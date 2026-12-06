@@ -1,0 +1,87 @@
+@import "tailwindcss";
+
+:root {
+  /* Ritch Capital Official Brand Colours */
+  --rc-royal-purple: #310264;      /* RGB: 49, 2, 100 */
+  --rc-vibrant-purple: #9403AC;    /* RGB: 148, 3, 172 */
+  --rc-deep-magenta: #A30653;      /* RGB: 163, 6, 83 */
+  /* Primary colour 2 – Orange */
+  --rc-rich-orange: #F86805;       /* RGB: 248, 104, 5 */
+  --rc-golden-orange: #FE9A02;     /* RGB: 254, 154, 2 */
+
+  /* Tertiary colour – Deep Teal */
+  --rc-deep-teal: #087F8C;         /* RGB: 8, 127, 140 */
+
+  /* Signature Brand Gradients */
+  --rc-spectrum-gradient: linear-gradient(135deg, #310264 0%, #9403AC 35%, #A30653 65%, #F86805 85%, #FE9A02 100%);
+  --rc-purple-magenta: linear-gradient(135deg, #310264 0%, #9403AC 55%, #A30653 100%);
+  --rc-magenta-orange: linear-gradient(135deg, #A30653 0%, #F86805 60%, #FE9A02 100%);
+
+  /* Neutrals */
+  --rc-bg-canvas: #F6F4FA;
+  --rc-bg-surface: #FFFFFF;
+  --rc-border: #E6E0F0;
+  --rc-text-primary: #1A0D2E;
+  --rc-text-secondary: #5B4D72;
+}
+
+body {
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  background-color: var(--rc-bg-canvas);
+  color: var(--rc-text-primary);
+}
+
+h1, h2, h3, .font-display {
+  font-family: 'Plus Jakarta Sans', 'Inter', sans-serif;
+}
+
+.font-mono-num {
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.rc-spectrum-bar {
+  background: var(--rc-spectrum-gradient);
+}
+
+.rc-btn-primary {
+  background: linear-gradient(135deg, #310264 0%, #9403AC 55%, #A30653 100%);
+  color: #FFFFFF;
+  transition: transform 0.15s ease, box-shadow 0.15s ease, filter 0.15s ease;
+}
+.rc-btn-primary:hover {
+  filter: brightness(1.08);
+  box-shadow: 0 6px 18px -4px rgba(148, 3, 172, 0.45);
+}
+
+.rc-btn-orange {
+  background: linear-gradient(135deg, #F86805 0%, #FE9A02 100%);
+  color: #FFFFFF;
+  transition: transform 0.15s ease, box-shadow 0.15s ease, filter 0.15s ease;
+}
+.rc-btn-orange:hover {
+  filter: brightness(1.05);
+  box-shadow: 0 6px 18px -4px rgba(248, 104, 5, 0.45);
+}
+
+/* Bold scrollbar for Deep Royal Purple sidebar */
+.rc-sidebar-scroll {
+  scrollbar-width: auto;
+  scrollbar-color: #FE9A02 rgba(255, 255, 255, 0.1);
+}
+.rc-sidebar-scroll::-webkit-scrollbar {
+  width: 9px;
+}
+.rc-sidebar-scroll::-webkit-scrollbar-track {
+  background: rgba(255, 255, 255, 0.08);
+  border-radius: 9999px;
+  margin: 6px 0;
+}
+.rc-sidebar-scroll::-webkit-scrollbar-thumb {
+  background: linear-gradient(180deg, #FE9A02 0%, #F86805 100%);
+  border-radius: 9999px;
+  border: 2px solid #310264;
+}
+.rc-sidebar-scroll::-webkit-scrollbar-thumb:hover {
+  background: linear-gradient(180deg, #FFB533 0%, #FF7A1F 100%);
+}

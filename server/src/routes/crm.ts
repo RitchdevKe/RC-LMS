@@ -1,0 +1,1650 @@
+import path from 'node:path';
+import { Router } from 'express';
+import { getDb, newId, runInTx } from '../db/index.js';
+import { hashPassword } from '../db/seed.js';
+import { hasCapability, isSubmoduleAllowed, resolveRoleIdForCode } from '../domain/rbac.js';
+import { requireAuth, requireCapability, requirePortal, requireSubmodule } from '../middleware/auth.js';
+import { kesToCents, nowNairobiISO } from '../domain/money.js';
+
+export const crmRouter = Router();
+crmRouter.use(requireAuth);
+
+// Marketing Leads & Campaigns (Admin)
+crmRouter.get(
+  '/leads',
+  requirePortal('ADMIN'),
+  requireSubmodule('crm:leads', 'crm:campaigns', 'crm:opportunities', 'crm:timeline'),
+  (_req, res) => {
+  const db = getDb();
+  const leads = db
+    .prepare(
+      `SELECT l.*,
+         c.name AS campaign_name,
+         a.full_name AS affiliate_name,
+         a.affiliate_code AS affiliate_code
+       FROM leads l
+       LEFT JOIN campaigns c ON c.id = l.campaign_id
+       LEFT JOIN affiliates a ON a.id = l.affiliate_id
+       ORDER BY l.created_at DESC`
+    )
+    .all();
+  const campaigns = db.prepare(`SELECT * FROM campaigns ORDER BY created_at DESC`).all();
+  const opportunities = db
+    .prepare(
+      `SELECT o.*,
+         COALESCE(
+           (SELECT s.trading_name FROM smes s WHERE s.id = o.sme_id),
+           (SELECT l.business_or_name FROM leads l WHERE l.id = o.lead_id),
+           o.title
+         ) AS entity_name
+       FROM opportunities o
+       ORDER BY o.created_at DESC`
+    )
+    .all();
+  const activities = db
+    .prepare(
+      `SELECT act.*,
+         CASE
+           WHEN act.entity_type = 'SME' THEN (SELECT s.legal_name FROM smes s WHERE s.id = act.entity_id)
+           WHEN act.entity_type = 'INDIVIDUAL' THEN (SELECT ic.full_name FROM individual_customers ic WHERE ic.id = act.entity_id)
+           WHEN act.entity_type = 'LEAD' THEN (SELECT l.business_or_name FROM leads l WHERE l.id = act.entity_id)
+           ELSE act.entity_id
+         END AS entity_name
+       FROM crm_activities act
+       ORDER BY act.created_at DESC LIMIT 250`
+    )
+    .all();
+  const smes = db
+    .prepare(`SELECT id, legal_name, trading_name, sector, relationship_manager FROM smes ORDER BY legal_name ASC`)
+    .all();
+  const individuals = db
+    .prepare(`SELECT id, full_name, business_activity, relationship_manager FROM individual_customers ORDER BY full_name ASC`)
+    .all();
+  const affiliates = db
+    .prepare(`SELECT id, affiliate_code, full_name, category, status FROM affiliates WHERE status = 'ACTIVE' ORDER BY full_name ASC`)
+    .all();
+
+  res.json({ leads, campaigns, opportunities, activities, smes, individuals, affiliates });
+});
+
+crmRouter.post('/activities', requirePortal('ADMIN'), requireSubmodule('crm:timeline'), requireCapability('canAdd'), (req, res) => {
+  const b = req.body as {
+    entityType?: string;
+    entityId?: string;
+    activityType: 'CALL' | 'MEETING' | 'EMAIL' | 'WHATSAPP' | 'NOTE' | 'FOLLOW_UP';
+    subject: string;
+    summary: string;
+    dueDate?: string;
+  };
+  if (!b.subject?.trim() || !b.summary?.trim() || !b.entityId?.trim()) {
+    res.status(400).json({ error: 'entityId, subject, and summary are required' });
+    return;
+  }
+  const entityType = b.entityType || 'SME';
+  const entityId = b.entityId.trim();
+  const allowedActivityTypes = new Set(['CALL', 'MEETING', 'EMAIL', 'WHATSAPP', 'NOTE', 'FOLLOW_UP']);
+  const activityType = b.activityType || 'CALL';
+  if (!allowedActivityTypes.has(activityType)) {
+    res.status(400).json({ error: 'Invalid activityType' });
+    return;
+  }
+  const db = getDb();
+  const exists =
+    entityType === 'SME'
+      ? db.prepare(`SELECT id FROM smes WHERE id = ?`).get(entityId)
+      : entityType === 'INDIVIDUAL'
+        ? db.prepare(`SELECT id FROM individual_customers WHERE id = ?`).get(entityId)
+        : entityType === 'LEAD'
+          ? db.prepare(`SELECT id FROM leads WHERE id = ?`).get(entityId)
+          : null;
+  if (!exists) {
+    res.status(404).json({ error: `${entityType} target entity not found` });
+    return;
+  }
+  const id = newId('act');
+  const now = nowNairobiISO();
+  db.prepare(
+    `INSERT INTO crm_activities (id, entity_type, entity_id, activity_type, subject, summary, owner_name, due_date, status, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'OPEN', ?)`
+  ).run(
+    id,
+    entityType,
+    entityId,
+    activityType,
+    b.subject.trim(),
+    b.summary.trim(),
+    req.auth!.fullName,
+    b.dueDate || null,
+    now
+  );
+  db.prepare(
+    `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, sme_id, action, entity_type, entity_id, after_json, reason, created_at)
+     VALUES (?, ?, ?, ?, 'ADMIN', ?, 'ACTIVITY_CREATED', 'CRM_ACTIVITY', ?, ?, ?, ?)`
+  ).run(
+    newId('aud'),
+    entityId,
+    req.auth!.userId,
+    req.auth!.role,
+    entityType === 'SME' ? entityId : null,
+    id,
+    JSON.stringify({ entityType, entityId, activityType, subject: b.subject.trim() }),
+    'Logged CRM relationship activity',
+    now
+  );
+  res.status(201).json({ activity: db.prepare(`SELECT * FROM crm_activities WHERE id = ?`).get(id) });
+});
+
+crmRouter.patch('/activities/:id/status', requirePortal('ADMIN'), requireSubmodule('crm:timeline'), requireCapability('canEdit'), (req, res) => {
+  const actId = String(req.params.id);
+  const { status } = req.body as { status?: 'OPEN' | 'DONE' | 'CANCELLED' };
+  const nextStatus = status || 'DONE';
+  if (!['OPEN', 'DONE', 'CANCELLED'].includes(nextStatus)) {
+    res.status(400).json({ error: 'Invalid status. Must be OPEN, DONE, or CANCELLED.' });
+    return;
+  }
+  const db = getDb();
+  const existing = db.prepare(`SELECT * FROM crm_activities WHERE id = ?`).get(actId) as any;
+  if (!existing) {
+    res.status(404).json({ error: 'Activity not found' });
+    return;
+  }
+  db.prepare(`UPDATE crm_activities SET status = ? WHERE id = ?`).run(nextStatus, actId);
+  db.prepare(
+    `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, sme_id, action, entity_type, entity_id, before_json, after_json, reason, created_at)
+     VALUES (?, ?, ?, ?, 'ADMIN', ?, 'ACTIVITY_STATUS_UPDATED', 'CRM_ACTIVITY', ?, ?, ?, ?, ?)`
+  ).run(
+    newId('aud'),
+    existing.entity_id,
+    req.auth!.userId,
+    req.auth!.role,
+    existing.entity_type === 'SME' ? existing.entity_id : null,
+    actId,
+    JSON.stringify({ status: existing.status }),
+    JSON.stringify({ status: nextStatus }),
+    `Marked CRM activity ${nextStatus}`,
+    nowNairobiISO()
+  );
+  res.json({ activity: db.prepare(`SELECT * FROM crm_activities WHERE id = ?`).get(actId) });
+});
+
+crmRouter.post('/campaigns', requirePortal('ADMIN'), requireSubmodule('crm:campaigns'), requireCapability('canAdd'), (req, res) => {
+  const b = req.body as {
+    name: string;
+    channel: string;
+    utmSource?: string;
+    budgetKes?: number;
+  };
+  if (!b.name?.trim() || !b.channel?.trim()) {
+    res.status(400).json({ error: 'name and channel are required' });
+    return;
+  }
+  const budgetKes = Number(b.budgetKes || 0);
+  if (!Number.isFinite(budgetKes) || budgetKes < 0) {
+    res.status(400).json({ error: 'budgetKes must be a non-negative number' });
+    return;
+  }
+  const db = getDb();
+  const id = newId('cmp');
+  const now = nowNairobiISO();
+  db.prepare(
+    `INSERT INTO campaigns (id, name, channel, utm_source, budget_cents, leads_count, conversions_count, status, created_at)
+     VALUES (?, ?, ?, ?, ?, 0, 0, 'ACTIVE', ?)`
+  ).run(
+    id,
+    b.name.trim(),
+    b.channel.trim(),
+    b.utmSource?.trim() || b.channel.trim().toLowerCase(),
+    kesToCents(budgetKes),
+    now
+  );
+  db.prepare(
+    `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, action, entity_type, entity_id, after_json, reason, created_at)
+     VALUES (?, ?, ?, ?, 'ADMIN', 'CAMPAIGN_CREATED', 'CAMPAIGN', ?, ?, 'Launched marketing campaign', ?)`
+  ).run(newId('aud'), id, req.auth!.userId, req.auth!.role, id, JSON.stringify({ name: b.name.trim(), channel: b.channel.trim(), budgetKes }), now);
+  res.status(201).json({ campaign: db.prepare(`SELECT * FROM campaigns WHERE id = ?`).get(id) });
+});
+
+crmRouter.patch('/campaigns/:id/status', requirePortal('ADMIN'), requireSubmodule('crm:campaigns'), requireCapability('canEdit'), (req, res) => {
+  const cmpId = String(req.params.id);
+  const { status } = req.body as { status: string };
+  if (!status || !['ACTIVE', 'PAUSED', 'COMPLETED'].includes(status)) {
+    res.status(400).json({ error: 'Invalid status. Must be ACTIVE, PAUSED, or COMPLETED.' });
+    return;
+  }
+  const db = getDb();
+  const existing = db.prepare(`SELECT * FROM campaigns WHERE id = ?`).get(cmpId) as any;
+  if (!existing) {
+    res.status(404).json({ error: 'Campaign not found' });
+    return;
+  }
+  db.prepare(`UPDATE campaigns SET status = ? WHERE id = ?`).run(status, cmpId);
+  db.prepare(
+    `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, action, entity_type, entity_id, before_json, after_json, reason, created_at)
+     VALUES (?, ?, ?, ?, 'ADMIN', 'CAMPAIGN_STATUS_UPDATED', 'CAMPAIGN', ?, ?, ?, 'Updated campaign status', ?)`
+  ).run(newId('aud'), cmpId, req.auth!.userId, req.auth!.role, cmpId, JSON.stringify({ status: existing.status }), JSON.stringify({ status }), nowNairobiISO());
+  res.json({ campaign: db.prepare(`SELECT * FROM campaigns WHERE id = ?`).get(cmpId) });
+});
+
+crmRouter.post('/opportunities', requirePortal('ADMIN'), requireSubmodule('crm:opportunities'), requireCapability('canAdd'), (req, res) => {
+  const b = req.body as {
+    smeId?: string;
+    leadId?: string;
+    title: string;
+    productFamily: string;
+    proposedAmountKes: number;
+    stage?: 'DISCOVERY' | 'PROPOSAL' | 'UNDERWRITING' | 'NEGOTIATION' | 'WON' | 'LOST';
+    probability?: number;
+    expectedCloseDate?: string;
+  };
+  if (!b.title?.trim() || !b.productFamily || b.proposedAmountKes === undefined) {
+    res.status(400).json({ error: 'title, productFamily, and proposedAmountKes are required' });
+    return;
+  }
+  const amountKes = Number(b.proposedAmountKes);
+  if (!Number.isFinite(amountKes) || amountKes <= 0) {
+    res.status(400).json({ error: 'proposedAmountKes must be greater than zero' });
+    return;
+  }
+  const allowedStages = new Set(['DISCOVERY', 'PROPOSAL', 'UNDERWRITING', 'NEGOTIATION', 'WON', 'LOST']);
+  const stage = b.stage || 'DISCOVERY';
+  if (!allowedStages.has(stage)) {
+    res.status(400).json({ error: 'Invalid opportunity stage' });
+    return;
+  }
+  const prob = b.probability !== undefined ? Number(b.probability) : 40;
+  if (!Number.isFinite(prob) || prob < 0 || prob > 100) {
+    res.status(400).json({ error: 'probability must be between 0 and 100' });
+    return;
+  }
+  const db = getDb();
+  if (b.smeId && !db.prepare(`SELECT id FROM smes WHERE id = ?`).get(b.smeId)) {
+    res.status(404).json({ error: 'Linked SME not found' });
+    return;
+  }
+  if (b.leadId && !db.prepare(`SELECT id FROM leads WHERE id = ?`).get(b.leadId)) {
+    res.status(404).json({ error: 'Linked Lead not found' });
+    return;
+  }
+  const id = newId('opp');
+  const now = nowNairobiISO();
+  db.prepare(
+    `INSERT INTO opportunities (id, sme_id, lead_id, title, product_family, proposed_amount_cents, stage, probability, expected_close_date, owner_name, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+  ).run(
+    id,
+    b.smeId || null,
+    b.leadId || null,
+    b.title.trim(),
+    b.productFamily,
+    kesToCents(amountKes),
+    stage,
+    Math.round(prob),
+    b.expectedCloseDate || '2026-12-31',
+    req.auth!.fullName,
+    now
+  );
+  db.prepare(
+    `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, sme_id, action, entity_type, entity_id, after_json, reason, created_at)
+     VALUES (?, ?, ?, ?, 'ADMIN', ?, 'OPPORTUNITY_CREATED', 'OPPORTUNITY', ?, ?, 'Created CRM business opportunity', ?)`
+  ).run(newId('aud'), id, req.auth!.userId, req.auth!.role, b.smeId || null, id, JSON.stringify({ title: b.title.trim(), productFamily: b.productFamily, amountKes, stage }), now);
+  res.status(201).json({ opportunity: db.prepare(`SELECT * FROM opportunities WHERE id = ?`).get(id) });
+});
+
+crmRouter.patch('/opportunities/:id', requirePortal('ADMIN'), requireSubmodule('crm:opportunities'), requireCapability('canEdit'), (req, res) => {
+  const oppId = String(req.params.id);
+  const b = req.body as {
+    stage?: 'DISCOVERY' | 'PROPOSAL' | 'UNDERWRITING' | 'NEGOTIATION' | 'WON' | 'LOST';
+    probability?: number;
+    expectedCloseDate?: string;
+  };
+  const allowedStages = new Set(['DISCOVERY', 'PROPOSAL', 'UNDERWRITING', 'NEGOTIATION', 'WON', 'LOST']);
+  if (b.stage !== undefined && !allowedStages.has(b.stage)) {
+    res.status(400).json({ error: 'Invalid opportunity stage' });
+    return;
+  }
+  if (b.probability !== undefined && (!Number.isFinite(Number(b.probability)) || Number(b.probability) < 0 || Number(b.probability) > 100)) {
+    res.status(400).json({ error: 'probability must be between 0 and 100' });
+    return;
+  }
+  const db = getDb();
+  const existing = db.prepare(`SELECT * FROM opportunities WHERE id = ?`).get(oppId) as any;
+  if (!existing) {
+    res.status(404).json({ error: 'Opportunity not found' });
+    return;
+  }
+  const defaultProbByStage: Record<string, number> = {
+    DISCOVERY: 25,
+    PROPOSAL: 50,
+    UNDERWRITING: 75,
+    NEGOTIATION: 90,
+    WON: 100,
+    LOST: 0,
+  };
+  const nextStage = b.stage || existing.stage;
+  const nextProb =
+    b.probability !== undefined
+      ? Math.round(Number(b.probability))
+      : b.stage && defaultProbByStage[b.stage] !== undefined
+      ? defaultProbByStage[b.stage]
+      : existing.probability;
+  db.prepare(
+    `UPDATE opportunities SET stage = ?, probability = ?, expected_close_date = ? WHERE id = ?`
+  ).run(nextStage, nextProb, b.expectedCloseDate ?? existing.expected_close_date, oppId);
+  db.prepare(
+    `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, sme_id, action, entity_type, entity_id, before_json, after_json, reason, created_at)
+     VALUES (?, ?, ?, ?, 'ADMIN', ?, 'OPPORTUNITY_UPDATED', 'OPPORTUNITY', ?, ?, ?, 'Updated CRM opportunity stage/forecast', ?)`
+  ).run(newId('aud'), oppId, req.auth!.userId, req.auth!.role, existing.sme_id || null, oppId, JSON.stringify({ stage: existing.stage }), JSON.stringify({ stage: nextStage, probability: nextProb }), nowNairobiISO());
+  res.json({ opportunity: db.prepare(`SELECT * FROM opportunities WHERE id = ?`).get(oppId) });
+});
+
+crmRouter.post('/opportunities/:id/convert', requirePortal('ADMIN'), requireSubmodule('crm:opportunities'), requireCapability('canApprove'), (req, res) => {
+  const oppId = String(req.params.id);
+  const db = getDb();
+  const opp = db.prepare(`SELECT * FROM opportunities WHERE id = ?`).get(oppId) as any;
+  if (!opp) {
+    res.status(404).json({ error: 'Opportunity not found' });
+    return;
+  }
+  if (opp.stage === 'WON' || opp.stage === 'LOST') {
+    res.status(400).json({ error: `Cannot convert an opportunity already marked ${opp.stage}.` });
+    return;
+  }
+
+  const now = nowNairobiISO();
+  const result = runInTx(db, () => {
+    const lead = opp.lead_id
+      ? (db.prepare(`SELECT * FROM leads WHERE id = ?`).get(opp.lead_id) as any)
+      : undefined;
+
+    let borrowerType: 'SME' | 'INDIVIDUAL' = 'SME';
+    let borrowerId: string = opp.sme_id || '';
+    let borrowerName = opp.title;
+
+    if (borrowerId) {
+      const smeRow = db.prepare(`SELECT trading_name FROM smes WHERE id = ?`).get(borrowerId) as { trading_name: string } | undefined;
+      borrowerName = smeRow?.trading_name || lead?.business_or_name || opp.title;
+    } else if (lead?.lead_type === 'INDIVIDUAL') {
+      const cleanName = (lead.business_or_name || lead.contact_name || opp.title).trim();
+      const existingInd = db
+        .prepare(`SELECT id, full_name FROM individual_customers WHERE phone = ? OR LOWER(full_name) = LOWER(?) LIMIT 1`)
+        .get(lead.phone, cleanName) as { id: string; full_name: string } | undefined;
+      if (existingInd) {
+        borrowerId = existingInd.id;
+        borrowerName = existingInd.full_name;
+      } else {
+        borrowerId = newId('ind');
+        const tempNatId = `CRM-${Date.now().toString().slice(-6)}`;
+        db.prepare(
+          `INSERT INTO individual_customers (id, full_name, national_id, phone, email, county, address, business_activity, referred_by_affiliate_id, created_by, kyc_status, risk_rating, relationship_manager, status, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, 'Sole Proprietor', ?, ?, 'PENDING', 'STANDARD', ?, 'ACTIVE', ?)`
+        ).run(
+          borrowerId,
+          cleanName,
+          tempNatId,
+          lead.phone || '+254700000000',
+          lead.email || null,
+          lead.location || 'Nairobi',
+          lead.location || 'Nairobi',
+          lead.affiliate_id || null,
+          req.auth!.userId,
+          lead.assigned_owner || req.auth!.fullName,
+          now
+        );
+        borrowerName = cleanName;
+      }
+      borrowerType = 'INDIVIDUAL';
+    } else {
+      const cleanName = (lead?.business_or_name || opp.title.split('—')[0]).trim();
+      const existingSme = lead?.phone
+        ? (db.prepare(`SELECT id, trading_name FROM smes WHERE primary_contact_phone = ? OR LOWER(legal_name) = LOWER(?) LIMIT 1`).get(lead.phone, cleanName) as { id: string; trading_name: string } | undefined)
+        : (db.prepare(`SELECT id, trading_name FROM smes WHERE LOWER(legal_name) = LOWER(?) LIMIT 1`).get(cleanName) as { id: string; trading_name: string } | undefined);
+      if (existingSme) {
+        borrowerId = existingSme.id;
+        borrowerName = existingSme.trading_name;
+      } else {
+        borrowerId = newId('sme');
+        const regSuffix = `${Date.now().toString().slice(-6)}`;
+        db.prepare(
+          `INSERT INTO smes (id, legal_name, trading_name, registration_number, kra_pin, sector, is_isp_telecom, county, address, primary_contact_name, primary_contact_phone, primary_contact_email, payroll_day_of_month, next_payroll_date, salary_advance_enabled, payroll_financing_enabled, kyb_status, risk_grade, relationship_manager, referred_by_affiliate_id, created_by, status, created_at)
+           VALUES (?, ?, ?, ?, ?, 'Technology', ?, ?, ?, ?, ?, ?, 28, '2026-12-28', 1, 1, 'PENDING', 'B', ?, ?, ?, 'ACTIVE', ?)`
+        ).run(
+          borrowerId,
+          cleanName,
+          cleanName,
+          `PVT-CRM-${regSuffix}`,
+          `P05CRM${regSuffix}`,
+          lead?.lead_type === 'ISP_TELECOM' ? 1 : 0,
+          lead?.location || 'Nairobi',
+          lead?.location || 'Nairobi',
+          lead?.contact_name || cleanName,
+          lead?.phone || '+254700000000',
+          lead?.email || `${borrowerId}@prospect.mkash.co.ke`,
+          lead?.assigned_owner || req.auth!.fullName,
+          lead?.affiliate_id || null,
+          req.auth!.userId,
+          now
+        );
+        borrowerName = cleanName;
+      }
+      db.prepare(`UPDATE opportunities SET sme_id = ? WHERE id = ?`).run(borrowerId, oppId);
+      if (lead?.affiliate_id) {
+        const refExists = db.prepare(`SELECT id FROM affiliate_referrals WHERE sme_id = ? AND affiliate_id = ?`).get(borrowerId, lead.affiliate_id);
+        if (!refExists) {
+          db.prepare(
+            `INSERT INTO affiliate_referrals (id, affiliate_id, sme_id, business_name, contact_person, contact_phone, attribution_status, approved_by, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, 'APPROVED', ?, ?)`
+          ).run(
+            newId('ref'),
+            lead.affiliate_id,
+            borrowerId,
+            cleanName,
+            lead.contact_name || cleanName,
+            lead.phone || '+254700000000',
+            req.auth!.userId,
+            now
+          );
+        }
+      }
+    }
+
+    const cnt = (db.prepare(`SELECT COUNT(*) AS cnt FROM credit_applications`).get() as { cnt: number }).cnt;
+    const appId = newId('app');
+    const appNo = `APP-2026-${String(cnt + 104).padStart(4, '0')}`;
+
+    db.prepare(
+      `INSERT INTO credit_applications (
+        id, application_no, product_family, product_subtype, structure, borrower_type, borrower_id, borrower_name,
+        requested_amount_cents, tenor_days, purpose, risk_score, risk_grade, affordability_status, assigned_officer, status, created_at
+      ) VALUES (?, ?, ?, 'STANDARD', 'TERM', ?, ?, ?, ?, 180, ?, 78, 'B+', 'PASS', ?, 'SUBMITTED', ?)`
+    ).run(
+      appId,
+      appNo,
+      opp.product_family,
+      borrowerType,
+      borrowerId,
+      borrowerName,
+      opp.proposed_amount_cents,
+      opp.title,
+      req.auth!.userId,
+      now
+    );
+
+    db.prepare(`UPDATE opportunities SET stage = 'WON', probability = 100 WHERE id = ?`).run(oppId);
+    if (opp.lead_id && lead) {
+      if (lead.status !== 'CONVERTED' && lead.campaign_id) {
+        db.prepare(`UPDATE campaigns SET conversions_count = conversions_count + 1 WHERE id = ?`).run(lead.campaign_id);
+      }
+      db.prepare(`UPDATE leads SET status = 'CONVERTED' WHERE id = ?`).run(opp.lead_id);
+    }
+
+    db.prepare(
+      `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, sme_id, action, entity_type, entity_id, after_json, reason, created_at)
+       VALUES (?, ?, ?, ?, 'ADMIN', ?, 'OPPORTUNITY_CONVERTED', 'OPPORTUNITY', ?, ?, 'Converted CRM opportunity into Credit Application & registered obligor', ?)`
+    ).run(
+      newId('aud'),
+      appNo,
+      req.auth!.userId,
+      req.auth!.role,
+      borrowerType === 'SME' ? borrowerId : null,
+      oppId,
+      JSON.stringify({ appId, appNo, borrowerType, borrowerId, borrowerName }),
+      now
+    );
+
+    return db.prepare(`SELECT * FROM credit_applications WHERE id = ?`).get(appId);
+  });
+
+  res.status(201).json({ application: result });
+});
+
+crmRouter.post('/leads', requirePortal('ADMIN'), requireSubmodule('crm:leads'), requireCapability('canAdd'), (req, res) => {
+  const b = req.body as {
+    leadType: string;
+    businessOrName: string;
+    contactName: string;
+    phone: string;
+    email?: string;
+    location?: string;
+    productInterest: string;
+    source?: string;
+    campaignId?: string;
+    referralCode?: string;
+    affiliateId?: string;
+    estimatedValueKes?: number;
+    notes?: string;
+  };
+  if (!b.businessOrName?.trim() || !b.contactName?.trim() || !b.phone?.trim()) {
+    res.status(400).json({ error: 'businessOrName, contactName, and phone are required' });
+    return;
+  }
+  const estKes = Number(b.estimatedValueKes || 0);
+  if (!Number.isFinite(estKes) || estKes < 0) {
+    res.status(400).json({ error: 'estimatedValueKes must be zero or positive' });
+    return;
+  }
+  const db = getDb();
+  if (b.campaignId && !db.prepare(`SELECT id FROM campaigns WHERE id = ?`).get(b.campaignId)) {
+    res.status(404).json({ error: 'Campaign not found' });
+    return;
+  }
+  let resolvedAffiliateId = b.affiliateId || null;
+  if (!resolvedAffiliateId && b.referralCode?.trim()) {
+    resolvedAffiliateId =
+      ((db.prepare(`SELECT id FROM affiliates WHERE UPPER(affiliate_code) = UPPER(?)`).get(b.referralCode.trim()) as any)?.id) || null;
+  }
+  if (resolvedAffiliateId && !db.prepare(`SELECT id FROM affiliates WHERE id = ?`).get(resolvedAffiliateId)) {
+    res.status(404).json({ error: 'Affiliate partner not found' });
+    return;
+  }
+
+  const id = newId('ld');
+  const now = nowNairobiISO();
+  db.prepare(
+    `INSERT INTO leads (id, lead_type, business_or_name, contact_name, phone, email, location, product_interest, source, campaign_id, referral_code, affiliate_id, assigned_owner, status, estimated_value_cents, notes, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'NEW', ?, ?, ?)`
+  ).run(
+    id,
+    b.leadType || 'SME',
+    b.businessOrName.trim(),
+    b.contactName.trim(),
+    b.phone.trim(),
+    b.email?.trim() || null,
+    b.location?.trim() || 'Nairobi',
+    b.productInterest || 'WORKING_CAPITAL',
+    b.source || 'DIRECT',
+    b.campaignId || null,
+    b.referralCode?.trim() || null,
+    resolvedAffiliateId,
+    req.auth!.fullName,
+    kesToCents(estKes),
+    b.notes?.trim() || null,
+    now
+  );
+  if (b.campaignId) {
+    db.prepare(`UPDATE campaigns SET leads_count = leads_count + 1 WHERE id = ?`).run(b.campaignId);
+  }
+  db.prepare(
+    `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, action, entity_type, entity_id, after_json, reason, created_at)
+     VALUES (?, ?, ?, ?, 'ADMIN', 'LEAD_CAPTURED', 'LEAD', ?, ?, 'Captured prospect lead', ?)`
+  ).run(newId('aud'), id, req.auth!.userId, req.auth!.role, id, JSON.stringify({ businessOrName: b.businessOrName.trim(), source: b.source || 'DIRECT', affiliateId: resolvedAffiliateId }), now);
+  res.status(201).json({ lead: db.prepare(`SELECT * FROM leads WHERE id = ?`).get(id) });
+});
+
+crmRouter.post('/leads/:id/promote', requirePortal('ADMIN'), requireSubmodule('crm:leads', 'crm:opportunities'), requireCapability('canAdd'), (req, res) => {
+  const leadId = String(req.params.id);
+  const db = getDb();
+  const lead = db.prepare(`SELECT * FROM leads WHERE id = ?`).get(leadId) as any;
+  if (!lead) {
+    res.status(404).json({ error: 'Lead not found' });
+    return;
+  }
+  if (['CONVERTED', 'LOST'].includes(lead.status) || db.prepare(`SELECT id FROM opportunities WHERE lead_id = ?`).get(lead.id)) {
+    res.status(400).json({ error: 'Lead has already been promoted or closed.' });
+    return;
+  }
+  const oppId = newId('opp');
+  const now = nowNairobiISO();
+  db.prepare(
+    `INSERT INTO opportunities (id, sme_id, lead_id, title, product_family, proposed_amount_cents, stage, probability, expected_close_date, owner_name, created_at)
+     VALUES (?, NULL, ?, ?, ?, ?, 'PROPOSAL', 55, '2026-12-20', ?, ?)`
+  ).run(
+    oppId,
+    lead.id,
+    `${lead.business_or_name} — ${lead.product_interest}`,
+    lead.product_interest,
+    lead.estimated_value_cents || kesToCents(1000000),
+    lead.assigned_owner || req.auth!.fullName,
+    now
+  );
+  db.prepare(`UPDATE leads SET status = 'QUALIFIED' WHERE id = ?`).run(lead.id);
+  db.prepare(
+    `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, action, entity_type, entity_id, after_json, reason, created_at)
+     VALUES (?, ?, ?, ?, 'ADMIN', 'LEAD_PROMOTED', 'LEAD', ?, ?, 'Promoted lead to CRM Opportunity', ?)`
+  ).run(newId('aud'), leadId, req.auth!.userId, req.auth!.role, leadId, JSON.stringify({ opportunityId: oppId }), now);
+  res.status(201).json({ opportunity: db.prepare(`SELECT * FROM opportunities WHERE id = ?`).get(oppId) });
+});
+
+crmRouter.patch('/leads/:id/status', requirePortal('ADMIN'), requireSubmodule('crm:leads'), requireCapability('canEdit'), (req, res) => {
+  const leadId = String(req.params.id);
+  const { status } = req.body as { status: string };
+  const allowedLeadStatuses = new Set(['NEW', 'CONTACTED', 'QUALIFIED', 'INVITED', 'CONVERTED', 'NURTURE', 'LOST']);
+  if (!status || !allowedLeadStatuses.has(status)) {
+    res.status(400).json({ error: 'Invalid lead status' });
+    return;
+  }
+  const db = getDb();
+  const existing = db.prepare(`SELECT * FROM leads WHERE id = ?`).get(leadId) as any;
+  if (!existing) {
+    res.status(404).json({ error: 'Lead not found' });
+    return;
+  }
+  db.prepare(`UPDATE leads SET status = ? WHERE id = ?`).run(status, leadId);
+  if (status === 'CONVERTED' && existing.status !== 'CONVERTED' && existing.campaign_id) {
+    db.prepare(`UPDATE campaigns SET conversions_count = conversions_count + 1 WHERE id = ?`).run(existing.campaign_id);
+  }
+  db.prepare(
+    `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, action, entity_type, entity_id, before_json, after_json, reason, created_at)
+     VALUES (?, ?, ?, ?, 'ADMIN', 'LEAD_STATUS_UPDATED', 'LEAD', ?, ?, ?, 'Updated lead qualification stage', ?)`
+  ).run(newId('aud'), leadId, req.auth!.userId, req.auth!.role, leadId, JSON.stringify({ status: existing.status }), JSON.stringify({ status }), nowNairobiISO());
+  res.json({ lead: db.prepare(`SELECT * FROM leads WHERE id = ?`).get(leadId) });
+});
+
+// Registration & Customer Registry (Individuals, SMEs, Branches, Directors, 360)
+crmRouter.get(
+  '/customers',
+  requirePortal('ADMIN'),
+  requireSubmodule(
+    'registration:smes',
+    'registration:individuals',
+    'registration:branches',
+    'registration:customer360',
+    'crm:leads',
+    'credit:applications'
+  ),
+  (_req, res) => {
+  const db = getDb();
+  const individuals = db
+    .prepare(
+      `SELECT ic.*,
+         a.full_name AS affiliate_name,
+         (SELECT COUNT(*) FROM users u WHERE u.individual_id = ic.id) AS portal_user_count,
+         (SELECT COUNT(*) FROM facilities f WHERE f.obligor_type = 'INDIVIDUAL' AND f.obligor_id = ic.id) AS facility_count,
+         (SELECT COALESCE(SUM(f.outstanding_principal_cents), 0) FROM facilities f WHERE f.obligor_type = 'INDIVIDUAL' AND f.obligor_id = ic.id) AS outstanding_principal_cents,
+         (SELECT COALESCE(SUM(f.approved_limit_cents), 0) FROM facilities f WHERE f.obligor_type = 'INDIVIDUAL' AND f.obligor_id = ic.id) AS approved_limit_cents,
+         (SELECT COUNT(*) FROM credit_applications ca WHERE ca.borrower_type = 'INDIVIDUAL' AND ca.borrower_id = ic.id) AS app_count,
+         (SELECT COUNT(*) FROM documents d WHERE d.subject_type = 'INDIVIDUAL' AND d.subject_id = ic.id) AS doc_count,
+         (SELECT COUNT(*) FROM documents d WHERE d.subject_type = 'INDIVIDUAL' AND d.subject_id = ic.id AND d.status = 'VERIFIED') AS verified_doc_count
+       FROM individual_customers ic
+       LEFT JOIN affiliates a ON a.id = ic.referred_by_affiliate_id
+       ORDER BY ic.created_at DESC`
+    )
+    .all();
+
+  const smes = db
+    .prepare(
+      `SELECT s.*,
+         a.full_name AS affiliate_name,
+         (SELECT COUNT(*) FROM users u WHERE u.sme_id = s.id AND u.portal = 'SME') AS portal_user_count,
+         (SELECT COUNT(*) FROM facilities f WHERE f.obligor_id = s.id) AS facility_count,
+         (SELECT COALESCE(SUM(f.approved_limit_cents), 0) FROM facilities f WHERE f.obligor_id = s.id) AS approved_limit_cents,
+         (SELECT COALESCE(SUM(f.outstanding_principal_cents), 0) FROM facilities f WHERE f.obligor_id = s.id) AS outstanding_principal_cents,
+         (SELECT COUNT(*) FROM sme_employees e WHERE e.sme_id = s.id AND e.status = 'ACTIVE') AS employee_count,
+         (SELECT COUNT(*) FROM sme_branches b WHERE b.sme_id = s.id) AS branch_count,
+         (SELECT COUNT(*) FROM directors_signatories ds WHERE ds.sme_id = s.id) AS director_count,
+         (SELECT COUNT(*) FROM documents d WHERE d.subject_type = 'SME' AND d.subject_id = s.id) AS doc_count,
+         (SELECT COUNT(*) FROM documents d WHERE d.subject_type = 'SME' AND d.subject_id = s.id AND d.status = 'VERIFIED') AS verified_doc_count
+       FROM smes s
+       LEFT JOIN affiliates a ON a.id = s.referred_by_affiliate_id
+       ORDER BY s.created_at DESC`
+    )
+    .all();
+
+  const branches = db
+    .prepare(
+      `SELECT b.*, s.legal_name AS sme_name, s.is_isp_telecom, s.sector
+       FROM sme_branches b
+       LEFT JOIN smes s ON s.id = b.sme_id
+       ORDER BY s.legal_name ASC, b.branch_name ASC`
+    )
+    .all();
+  const directors = db
+    .prepare(
+      `SELECT d.*, s.legal_name AS sme_name
+       FROM directors_signatories d
+       LEFT JOIN smes s ON s.id = d.sme_id
+       ORDER BY s.legal_name ASC, d.ownership_pct DESC`
+    )
+    .all();
+  const affiliates = db
+    .prepare(`SELECT id, affiliate_code, full_name, category FROM affiliates WHERE status = 'ACTIVE' ORDER BY full_name ASC`)
+    .all();
+  res.json({ individuals, smes, branches, directors, affiliates });
+});
+
+crmRouter.post('/individuals', requirePortal('ADMIN'), requireSubmodule('registration:individuals'), requireCapability('canAdd'), (req, res) => {
+  const b = req.body as {
+    fullName: string;
+    nationalId: string;
+    phone: string;
+    email?: string;
+    kraPin?: string;
+    county?: string;
+    address?: string;
+    businessActivity?: string;
+    referredByAffiliateId?: string;
+    createPortalUser?: boolean;
+    portalPassword?: string;
+  };
+  if (!b.fullName || !b.nationalId || !b.phone) {
+    res.status(400).json({ error: 'fullName, nationalId, and phone are required' });
+    return;
+  }
+  if (b.createPortalUser) {
+    if (!b.email?.trim()) {
+      res.status(400).json({ error: 'Email is required to create a linked Client Portal login.' });
+      return;
+    }
+    if (!b.portalPassword || b.portalPassword.trim().length < 6) {
+      res.status(400).json({ error: 'Portal login password must be at least 6 characters.' });
+      return;
+    }
+  }
+  const db = getDb();
+  const cleanEmail = b.email?.trim().toLowerCase() || null;
+  if (b.createPortalUser && cleanEmail && db.prepare(`SELECT id FROM users WHERE LOWER(email) = ?`).get(cleanEmail)) {
+    res.status(409).json({ error: 'A portal user with this email already exists.' });
+    return;
+  }
+
+  const id = newId('ind');
+  const now = nowNairobiISO();
+  db.prepare(
+    `INSERT INTO individual_customers (id, full_name, national_id, phone, email, kra_pin, county, address, business_activity, referred_by_affiliate_id, created_by, kyc_status, risk_rating, relationship_manager, status, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', 'STANDARD', ?, 'ACTIVE', ?)`
+  ).run(
+    id,
+    b.fullName.trim(),
+    b.nationalId.trim(),
+    b.phone.trim(),
+    cleanEmail,
+    b.kraPin?.trim() || null,
+    b.county?.trim() || 'Nairobi',
+    b.address?.trim() || 'Nairobi',
+    b.businessActivity?.trim() || 'Sole Proprietor',
+    b.referredByAffiliateId || null,
+    req.auth!.userId,
+    req.auth!.fullName,
+    now
+  );
+
+  let portalUser: any = null;
+  if (b.createPortalUser && cleanEmail && b.portalPassword) {
+    const uid = newId('usr');
+    const roleId = resolveRoleIdForCode(db, 'CLIENT_ADMIN');
+    db.prepare(
+      `INSERT INTO users (id, email, phone, full_name, password_hash, portal, role, role_id, individual_id, mfa_enabled, status, created_at)
+       VALUES (?, ?, ?, ?, ?, 'CLIENT', 'CLIENT_ADMIN', ?, ?, 1, 'ACTIVE', ?)`
+    ).run(uid, cleanEmail, b.phone.trim(), b.fullName.trim(), hashPassword(b.portalPassword.trim()), roleId, id, now);
+    portalUser = db.prepare(`SELECT id, email, full_name, portal, role, status FROM users WHERE id = ?`).get(uid);
+  }
+
+  db.prepare(
+    `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, action, entity_type, entity_id, after_json, reason, created_at)
+     VALUES (?, ?, ?, ?, 'ADMIN', 'INDIVIDUAL_REGISTERED', 'INDIVIDUAL', ?, ?, 'Registered individual/sole-proprietor customer', ?)`
+  ).run(newId('aud'), id, req.auth!.userId, req.auth!.role, id, JSON.stringify({ fullName: b.fullName, portalUser: portalUser?.email || null }), now);
+
+  res.status(201).json({ individual: db.prepare(`SELECT * FROM individual_customers WHERE id = ?`).get(id), portalUser });
+});
+
+crmRouter.post('/smes', requirePortal('ADMIN'), requireSubmodule('registration:smes'), requireCapability('canAdd'), (req, res) => {
+  const b = req.body as {
+    legalName: string;
+    tradingName: string;
+    registrationNumber: string;
+    kraPin: string;
+    sector: string;
+    isIspTelecom?: boolean;
+    county: string;
+    address: string;
+    primaryContactName: string;
+    primaryContactPhone: string;
+    primaryContactEmail: string;
+    payrollDayOfMonth?: number;
+    nextPayrollDate: string;
+    relationshipManager?: string;
+    referredByAffiliateId?: string;
+    createPortalUser?: boolean;
+    portalPassword?: string;
+  };
+  if (!b.legalName || !b.registrationNumber || !b.kraPin) {
+    res.status(400).json({ error: 'legalName, registrationNumber, and kraPin are required' });
+    return;
+  }
+  if (b.createPortalUser) {
+    if (!b.primaryContactEmail?.trim()) {
+      res.status(400).json({ error: 'Primary contact email is required to create an Employer Portal admin login.' });
+      return;
+    }
+    if (!b.portalPassword || b.portalPassword.trim().length < 6) {
+      res.status(400).json({ error: 'Employer Portal password must be at least 6 characters.' });
+      return;
+    }
+  }
+  const db = getDb();
+  const contactEmail = b.primaryContactEmail?.trim().toLowerCase();
+  if (b.createPortalUser && contactEmail && db.prepare(`SELECT id FROM users WHERE LOWER(email) = ?`).get(contactEmail)) {
+    res.status(409).json({ error: 'A portal user with this email already exists.' });
+    return;
+  }
+
+  const id = newId('sme');
+  const now = nowNairobiISO();
+  db.prepare(
+    `INSERT INTO smes (
+      id, legal_name, trading_name, registration_number, kra_pin, sector, is_isp_telecom,
+      county, address, primary_contact_name, primary_contact_phone, primary_contact_email,
+      payroll_day_of_month, next_payroll_date, salary_advance_enabled, payroll_financing_enabled,
+      kyb_status, risk_grade, relationship_manager, referred_by_affiliate_id, created_by, status, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1, 'PENDING', 'B', ?, ?, ?, 'ACTIVE', ?)`
+  ).run(
+    id,
+    b.legalName.trim(),
+    (b.tradingName || b.legalName).trim(),
+    b.registrationNumber.trim(),
+    b.kraPin.trim(),
+    b.sector || 'Technology',
+    b.isIspTelecom ? 1 : 0,
+    b.county || 'Nairobi',
+    b.address || 'Nairobi',
+    b.primaryContactName,
+    b.primaryContactPhone,
+    contactEmail,
+    b.payrollDayOfMonth || 28,
+    b.nextPayrollDate || '2026-11-28',
+    b.relationshipManager?.trim() || req.auth!.fullName,
+    b.referredByAffiliateId || null,
+    req.auth!.userId,
+    now
+  );
+
+  let portalUser: any = null;
+  if (b.createPortalUser && contactEmail && b.portalPassword) {
+    const uid = newId('usr');
+    const roleId = resolveRoleIdForCode(db, 'PRIMARY_OWNER');
+    db.prepare(
+      `INSERT INTO users (id, email, phone, full_name, password_hash, portal, role, role_id, sme_id, mfa_enabled, status, created_at)
+       VALUES (?, ?, ?, ?, ?, 'SME', 'PRIMARY_OWNER', ?, ?, 1, 'ACTIVE', ?)`
+    ).run(uid, contactEmail, b.primaryContactPhone, b.primaryContactName, hashPassword(b.portalPassword.trim()), roleId, id, now);
+    portalUser = db.prepare(`SELECT id, email, full_name, portal, role, status FROM users WHERE id = ?`).get(uid);
+  }
+
+  // Auto-link Registration affiliate attribution into Affiliate Referrals pipeline (Year-1 starts on first disbursement)
+  if (b.referredByAffiliateId) {
+    const affExists = db.prepare(`SELECT id FROM affiliates WHERE id = ?`).get(b.referredByAffiliateId);
+    if (affExists) {
+      db.prepare(
+        `INSERT INTO affiliate_referrals (id, affiliate_id, sme_id, business_name, contact_person, contact_phone, attribution_status, approved_by, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, 'APPROVED', ?, ?)`
+      ).run(
+        newId('ref'),
+        b.referredByAffiliateId,
+        id,
+        b.legalName.trim(),
+        b.primaryContactName || b.legalName.trim(),
+        b.primaryContactPhone || '+254700000000',
+        req.auth!.userId,
+        now
+      );
+    }
+  }
+
+  db.prepare(
+    `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, sme_id, action, entity_type, entity_id, after_json, reason, created_at)
+     VALUES (?, ?, ?, ?, 'ADMIN', ?, 'SME_REGISTERED', 'SME', ?, ?, 'Registered corporate SME / Employer', ?)`
+  ).run(newId('aud'), id, req.auth!.userId, req.auth!.role, id, id, JSON.stringify({ legalName: b.legalName, portalUser: portalUser?.email || null }), now);
+
+  res.status(201).json({ sme: db.prepare(`SELECT * FROM smes WHERE id = ?`).get(id), portalUser });
+});
+
+crmRouter.get('/smes/:id/360', requirePortal('ADMIN'), requireSubmodule('registration:customer360', 'registration:smes'), (req, res) => {
+  const smeId = String(req.params.id);
+  const db = getDb();
+  const sme = db.prepare(`SELECT * FROM smes WHERE id = ?`).get(smeId);
+  if (!sme) {
+    res.status(404).json({ error: 'SME not found' });
+    return;
+  }
+  const branches = db.prepare(`SELECT * FROM sme_branches WHERE sme_id = ?`).all(smeId);
+  const directors = db.prepare(`SELECT * FROM directors_signatories WHERE sme_id = ?`).all(smeId);
+  const facilities = db.prepare(`SELECT * FROM facilities WHERE obligor_id = ? ORDER BY created_at DESC`).all(smeId);
+  const applications = db
+    .prepare(`SELECT * FROM credit_applications WHERE borrower_type = 'SME' AND borrower_id = ? ORDER BY created_at DESC`)
+    .all(smeId);
+  const documents = db
+    .prepare(`SELECT * FROM documents WHERE subject_type = 'SME' AND subject_id = ? ORDER BY created_at DESC`)
+    .all(smeId);
+  const checks = db
+    .prepare(`SELECT * FROM verification_checks WHERE subject_type = 'SME' AND subject_id = ? ORDER BY checked_at DESC`)
+    .all(smeId);
+  const employees = db.prepare(`SELECT * FROM sme_employees WHERE sme_id = ? ORDER BY full_name ASC`).all(smeId);
+  const salaryAdvances = db
+    .prepare(`SELECT * FROM salary_advances WHERE sme_id = ? ORDER BY requested_at DESC`)
+    .all(smeId);
+  const assets = db.prepare(`SELECT * FROM assets_collateral WHERE sme_id = ? ORDER BY created_at DESC`).all(smeId);
+  const cases = db
+    .prepare(`SELECT * FROM support_cases WHERE requester_type = 'SME' AND requester_id = ? ORDER BY created_at DESC`)
+    .all(smeId);
+  const activities = db
+    .prepare(`SELECT * FROM crm_activities WHERE entity_type = 'SME' AND entity_id = ? ORDER BY created_at DESC`)
+    .all(smeId);
+  const portalUsers = db
+    .prepare(`SELECT id, full_name, email, phone, portal, role, status, created_at FROM users WHERE sme_id = ? ORDER BY created_at ASC`)
+    .all(smeId);
+  const receipts = db
+    .prepare(
+      `SELECT pr.*, f.facility_no
+       FROM payment_receipts pr
+       JOIN facilities f ON f.id = pr.facility_id
+       WHERE f.obligor_id = ?
+       ORDER BY pr.created_at DESC LIMIT 25`
+    )
+    .all(smeId);
+  const auditTrail = db
+    .prepare(`SELECT * FROM audit_events WHERE sme_id = ? OR entity_id = ? ORDER BY created_at DESC LIMIT 30`)
+    .all(smeId, smeId);
+
+  res.json({
+    sme,
+    branches,
+    directors,
+    facilities,
+    applications,
+    documents,
+    checks,
+    employees,
+    salaryAdvances,
+    assets,
+    cases,
+    activities,
+    portalUsers,
+    receipts,
+    auditTrail,
+  });
+});
+
+crmRouter.get('/individuals/:id/360', requirePortal('ADMIN'), requireSubmodule('registration:customer360', 'registration:individuals'), (req, res) => {
+  const indId = String(req.params.id);
+  const db = getDb();
+  const individual = db.prepare(`SELECT * FROM individual_customers WHERE id = ?`).get(indId);
+  if (!individual) {
+    res.status(404).json({ error: 'Individual customer not found' });
+    return;
+  }
+  const facilities = db
+    .prepare(`SELECT * FROM facilities WHERE obligor_type = 'INDIVIDUAL' AND obligor_id = ? ORDER BY created_at DESC`)
+    .all(indId);
+  const applications = db
+    .prepare(`SELECT * FROM credit_applications WHERE borrower_type = 'INDIVIDUAL' AND borrower_id = ? ORDER BY created_at DESC`)
+    .all(indId);
+  const documents = db
+    .prepare(`SELECT * FROM documents WHERE subject_type = 'INDIVIDUAL' AND subject_id = ? ORDER BY created_at DESC`)
+    .all(indId);
+  const checks = db
+    .prepare(`SELECT * FROM verification_checks WHERE subject_type = 'INDIVIDUAL' AND subject_id = ? ORDER BY checked_at DESC`)
+    .all(indId);
+  const cases = db
+    .prepare(`SELECT * FROM support_cases WHERE requester_type = 'INDIVIDUAL' AND requester_id = ? ORDER BY created_at DESC`)
+    .all(indId);
+  const activities = db
+    .prepare(`SELECT * FROM crm_activities WHERE entity_type = 'INDIVIDUAL' AND entity_id = ? ORDER BY created_at DESC`)
+    .all(indId);
+  const portalUsers = db
+    .prepare(`SELECT id, full_name, email, phone, portal, role, status, created_at FROM users WHERE individual_id = ? ORDER BY created_at ASC`)
+    .all(indId);
+  const receipts = db
+    .prepare(
+      `SELECT pr.*, f.facility_no
+       FROM payment_receipts pr
+       JOIN facilities f ON f.id = pr.facility_id
+       WHERE f.obligor_type = 'INDIVIDUAL' AND f.obligor_id = ?
+       ORDER BY pr.created_at DESC LIMIT 25`
+    )
+    .all(indId);
+  const auditTrail = db
+    .prepare(`SELECT * FROM audit_events WHERE entity_id = ? ORDER BY created_at DESC LIMIT 30`)
+    .all(indId);
+
+  res.json({ individual, facilities, applications, documents, checks, cases, activities, portalUsers, receipts, auditTrail });
+});
+
+crmRouter.patch('/smes/:id', requirePortal('ADMIN'), requireSubmodule('registration:smes', 'registration:customer360', 'kyc:verification'), requireCapability('canEdit'), (req, res) => {
+  const smeId = String(req.params.id);
+  const b = req.body as {
+    legalName?: string;
+    tradingName?: string;
+    sector?: string;
+    county?: string;
+    address?: string;
+    primaryContactName?: string;
+    primaryContactPhone?: string;
+    primaryContactEmail?: string;
+    referredByAffiliateId?: string | null;
+    payrollDayOfMonth?: number;
+    nextPayrollDate?: string;
+    salaryAdvanceEnabled?: boolean;
+    payrollFinancingEnabled?: boolean;
+    kybStatus?: string;
+    riskGrade?: string;
+    relationshipManager?: string;
+    status?: string;
+  };
+  const db = getDb();
+  const existing = db.prepare(`SELECT * FROM smes WHERE id = ?`).get(smeId) as any;
+  if (!existing) {
+    res.status(404).json({ error: 'SME not found' });
+    return;
+  }
+  const now = nowNairobiISO();
+  const nextKyb = b.kybStatus ?? existing.kyb_status;
+  if (b.kybStatus !== undefined && b.kybStatus !== existing.kyb_status && !hasCapability(req.auth!.access, 'canApprove')) {
+    res.status(403).json({ error: 'Permission denied: your role lacks Approve capability to update KYB verification status.' });
+    return;
+  }
+  const verifiedBy = nextKyb === 'VERIFIED' ? req.auth!.userId : existing.verified_by || null;
+  const verifiedAt = nextKyb === 'VERIFIED' && !existing.verified_at ? now : existing.verified_at || null;
+  const nextEmail = b.primaryContactEmail !== undefined ? b.primaryContactEmail.trim().toLowerCase() : existing.primary_contact_email;
+  const nextPhone = b.primaryContactPhone ?? existing.primary_contact_phone;
+  const nextStatus = b.status ?? existing.status;
+
+  db.prepare(
+    `UPDATE smes SET
+      legal_name = ?,
+      trading_name = ?,
+      sector = ?,
+      county = ?,
+      address = ?,
+      primary_contact_name = ?,
+      primary_contact_phone = ?,
+      primary_contact_email = ?,
+      referred_by_affiliate_id = ?,
+      payroll_day_of_month = ?,
+      next_payroll_date = ?,
+      salary_advance_enabled = ?,
+      payroll_financing_enabled = ?,
+      kyb_status = ?,
+      risk_grade = ?,
+      relationship_manager = ?,
+      status = ?,
+      verified_by = ?,
+      verified_at = ?
+     WHERE id = ?`
+  ).run(
+    b.legalName?.trim() || existing.legal_name,
+    b.tradingName?.trim() || existing.trading_name,
+    b.sector ?? existing.sector,
+    b.county ?? existing.county,
+    b.address ?? existing.address,
+    b.primaryContactName ?? existing.primary_contact_name,
+    nextPhone,
+    nextEmail,
+    b.referredByAffiliateId !== undefined ? b.referredByAffiliateId : existing.referred_by_affiliate_id,
+    b.payrollDayOfMonth ?? existing.payroll_day_of_month,
+    b.nextPayrollDate ?? existing.next_payroll_date,
+    b.salaryAdvanceEnabled !== undefined ? (b.salaryAdvanceEnabled ? 1 : 0) : existing.salary_advance_enabled,
+    b.payrollFinancingEnabled !== undefined ? (b.payrollFinancingEnabled ? 1 : 0) : existing.payroll_financing_enabled,
+    nextKyb,
+    b.riskGrade ?? existing.risk_grade,
+    b.relationshipManager ?? existing.relationship_manager,
+    nextStatus,
+    verifiedBy,
+    verifiedAt,
+    smeId
+  );
+
+  // Sync primary contact / lifecycle status to linked Employer Portal owner login(s)
+  if (nextEmail && nextEmail !== existing.primary_contact_email && !db.prepare(`SELECT id FROM users WHERE LOWER(email) = ? AND (sme_id IS NULL OR sme_id != ?)`).get(nextEmail, smeId)) {
+    db.prepare(`UPDATE users SET email = ?, phone = COALESCE(?, phone) WHERE sme_id = ? AND portal = 'SME' AND role = 'PRIMARY_OWNER'`).run(nextEmail, nextPhone, smeId);
+  } else if (nextPhone !== existing.primary_contact_phone) {
+    db.prepare(`UPDATE users SET phone = ? WHERE sme_id = ? AND portal = 'SME' AND role = 'PRIMARY_OWNER'`).run(nextPhone, smeId);
+  }
+  if (nextStatus === 'SUSPENDED' || nextStatus === 'CLOSED') {
+    db.prepare(`UPDATE users SET status = 'SUSPENDED' WHERE sme_id = ? AND portal = 'SME'`).run(smeId);
+    db.prepare(`DELETE FROM sessions WHERE user_id IN (SELECT id FROM users WHERE sme_id = ? AND portal = 'SME')`).run(smeId);
+  } else if (nextStatus === 'ACTIVE' && (existing.status === 'SUSPENDED' || existing.status === 'CLOSED')) {
+    db.prepare(`UPDATE users SET status = 'ACTIVE' WHERE sme_id = ? AND portal = 'SME'`).run(smeId);
+  }
+
+  db.prepare(
+    `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, sme_id, action, entity_type, entity_id, before_json, after_json, reason, created_at)
+     VALUES (?, ?, ?, ?, 'ADMIN', ?, 'SME_UPDATED', 'SME', ?, ?, ?, 'Updated SME profile, payroll rules, or KYB status', ?)`
+  ).run(
+    newId('aud'),
+    smeId,
+    req.auth!.userId,
+    req.auth!.role,
+    smeId,
+    smeId,
+    JSON.stringify({ kybStatus: existing.kyb_status, status: existing.status, riskGrade: existing.risk_grade }),
+    JSON.stringify({ kybStatus: nextKyb, status: nextStatus, riskGrade: b.riskGrade ?? existing.risk_grade }),
+    now
+  );
+
+  res.json({ sme: db.prepare(`SELECT * FROM smes WHERE id = ?`).get(smeId) });
+});
+
+crmRouter.patch('/individuals/:id', requirePortal('ADMIN'), requireSubmodule('registration:individuals', 'registration:customer360', 'kyc:verification'), requireCapability('canEdit'), (req, res) => {
+  const indId = String(req.params.id);
+  const b = req.body as {
+    fullName?: string;
+    phone?: string;
+    email?: string;
+    kraPin?: string;
+    county?: string;
+    kycStatus?: string;
+    riskRating?: string;
+    relationshipManager?: string;
+    status?: string;
+    businessActivity?: string;
+    address?: string;
+    referredByAffiliateId?: string | null;
+  };
+  const db = getDb();
+  const existing = db.prepare(`SELECT * FROM individual_customers WHERE id = ?`).get(indId) as any;
+  if (!existing) {
+    res.status(404).json({ error: 'Individual customer not found' });
+    return;
+  }
+  if (b.kycStatus !== undefined && b.kycStatus !== existing.kyc_status && !hasCapability(req.auth!.access, 'canApprove')) {
+    res.status(403).json({ error: 'Permission denied: your role lacks Approve capability to update KYC verification status.' });
+    return;
+  }
+  const now = nowNairobiISO();
+  const nextEmail = b.email !== undefined ? (b.email?.trim().toLowerCase() || null) : existing.email;
+  const nextPhone = b.phone?.trim() || existing.phone;
+  const nextStatus = b.status ?? existing.status;
+  const nextKyc = b.kycStatus ?? existing.kyc_status;
+
+  db.prepare(
+    `UPDATE individual_customers SET
+      full_name = ?,
+      phone = ?,
+      email = ?,
+      kra_pin = ?,
+      county = ?,
+      kyc_status = ?,
+      risk_rating = ?,
+      relationship_manager = ?,
+      status = ?,
+      business_activity = ?,
+      address = ?,
+      referred_by_affiliate_id = ?
+     WHERE id = ?`
+  ).run(
+    b.fullName?.trim() || existing.full_name,
+    nextPhone,
+    nextEmail,
+    b.kraPin !== undefined ? b.kraPin : existing.kra_pin,
+    b.county ?? existing.county,
+    nextKyc,
+    b.riskRating ?? existing.risk_rating,
+    b.relationshipManager ?? existing.relationship_manager,
+    nextStatus,
+    b.businessActivity ?? existing.business_activity,
+    b.address ?? existing.address,
+    b.referredByAffiliateId !== undefined ? b.referredByAffiliateId : existing.referred_by_affiliate_id,
+    indId
+  );
+
+  // Sync contact / lifecycle status to linked Client Portal login(s)
+  if (nextEmail && nextEmail !== existing.email && !db.prepare(`SELECT id FROM users WHERE LOWER(email) = ? AND (individual_id IS NULL OR individual_id != ?)`).get(nextEmail, indId)) {
+    db.prepare(`UPDATE users SET email = ?, phone = COALESCE(?, phone) WHERE individual_id = ? AND portal = 'CLIENT'`).run(nextEmail, nextPhone, indId);
+  } else if (nextPhone !== existing.phone) {
+    db.prepare(`UPDATE users SET phone = ? WHERE individual_id = ? AND portal = 'CLIENT'`).run(nextPhone, indId);
+  }
+  if (nextStatus === 'SUSPENDED' || nextStatus === 'CLOSED') {
+    db.prepare(`UPDATE users SET status = 'SUSPENDED' WHERE individual_id = ? AND portal = 'CLIENT'`).run(indId);
+    db.prepare(`DELETE FROM sessions WHERE user_id IN (SELECT id FROM users WHERE individual_id = ? AND portal = 'CLIENT')`).run(indId);
+  } else if (nextStatus === 'ACTIVE' && (existing.status === 'SUSPENDED' || existing.status === 'CLOSED')) {
+    db.prepare(`UPDATE users SET status = 'ACTIVE' WHERE individual_id = ? AND portal = 'CLIENT'`).run(indId);
+  }
+
+  db.prepare(
+    `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, action, entity_type, entity_id, before_json, after_json, reason, created_at)
+     VALUES (?, ?, ?, ?, 'ADMIN', 'INDIVIDUAL_UPDATED', 'INDIVIDUAL', ?, ?, ?, 'Updated individual borrower profile or KYC status', ?)`
+  ).run(
+    newId('aud'),
+    indId,
+    req.auth!.userId,
+    req.auth!.role,
+    indId,
+    JSON.stringify({ kycStatus: existing.kyc_status, status: existing.status, riskRating: existing.risk_rating }),
+    JSON.stringify({ kycStatus: nextKyc, status: nextStatus, riskRating: b.riskRating ?? existing.risk_rating }),
+    now
+  );
+
+  res.json({ individual: db.prepare(`SELECT * FROM individual_customers WHERE id = ?`).get(indId) });
+});
+
+crmRouter.post('/smes/:id/branches', requirePortal('ADMIN'), requireSubmodule('registration:branches', 'registration:smes'), requireCapability('canAdd'), (req, res) => {
+  const smeId = String(req.params.id);
+  const b = req.body as {
+    branchName: string;
+    branchType?: string;
+    county: string;
+    address: string;
+    gpsCoords?: string;
+    contactPerson?: string;
+    phone?: string;
+    email?: string;
+  };
+  if (!b.branchName || !b.county || !b.address) {
+    res.status(400).json({ error: 'branchName, county, and address are required' });
+    return;
+  }
+  const db = getDb();
+  if (!db.prepare(`SELECT id FROM smes WHERE id = ?`).get(smeId)) {
+    res.status(404).json({ error: 'SME not found' });
+    return;
+  }
+  const id = newId('br');
+  db.prepare(
+    `INSERT INTO sme_branches (id, sme_id, branch_name, branch_type, county, address, gps_coords, contact_person, phone, email, status)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE')`
+  ).run(
+    id,
+    smeId,
+    b.branchName,
+    b.branchType || 'BRANCH',
+    b.county,
+    b.address,
+    b.gpsCoords || null,
+    b.contactPerson || null,
+    b.phone || null,
+    b.email || null
+  );
+  db.prepare(
+    `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, sme_id, action, entity_type, entity_id, after_json, reason, created_at)
+     VALUES (?, ?, ?, ?, 'ADMIN', ?, 'BRANCH_CREATED', 'SME_BRANCH', ?, ?, 'Added SME branch / operating site', ?)`
+  ).run(newId('aud'), smeId, req.auth!.userId, req.auth!.role, smeId, id, JSON.stringify({ branchName: b.branchName, county: b.county }), nowNairobiISO());
+  res.status(201).json({ branch: db.prepare(`SELECT * FROM sme_branches WHERE id = ?`).get(id) });
+});
+
+crmRouter.patch('/branches/:branchId', requirePortal('ADMIN'), requireSubmodule('registration:branches', 'registration:smes'), requireCapability('canEdit'), (req, res) => {
+  const branchId = String(req.params.branchId);
+  const b = req.body as {
+    branchName?: string;
+    branchType?: string;
+    county?: string;
+    address?: string;
+    gpsCoords?: string;
+    contactPerson?: string;
+    phone?: string;
+    email?: string;
+    status?: string;
+  };
+  const db = getDb();
+  const existing = db.prepare(`SELECT * FROM sme_branches WHERE id = ?`).get(branchId) as any;
+  if (!existing) {
+    res.status(404).json({ error: 'Branch not found' });
+    return;
+  }
+  db.prepare(
+    `UPDATE sme_branches SET branch_name = ?, branch_type = ?, county = ?, address = ?, gps_coords = ?, contact_person = ?, phone = ?, email = ?, status = ? WHERE id = ?`
+  ).run(
+    b.branchName ?? existing.branch_name,
+    b.branchType ?? existing.branch_type,
+    b.county ?? existing.county,
+    b.address ?? existing.address,
+    b.gpsCoords !== undefined ? b.gpsCoords : existing.gps_coords,
+    b.contactPerson !== undefined ? b.contactPerson : existing.contact_person,
+    b.phone !== undefined ? b.phone : existing.phone,
+    b.email !== undefined ? b.email : existing.email,
+    b.status ?? existing.status ?? 'ACTIVE',
+    branchId
+  );
+  db.prepare(
+    `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, sme_id, action, entity_type, entity_id, after_json, reason, created_at)
+     VALUES (?, ?, ?, ?, 'ADMIN', ?, 'BRANCH_UPDATED', 'SME_BRANCH', ?, ?, 'Updated SME branch / operating site', ?)`
+  ).run(newId('aud'), existing.sme_id, req.auth!.userId, req.auth!.role, existing.sme_id, branchId, JSON.stringify(b), nowNairobiISO());
+  res.json({ branch: db.prepare(`SELECT * FROM sme_branches WHERE id = ?`).get(branchId) });
+});
+
+crmRouter.delete('/branches/:branchId', requirePortal('ADMIN'), requireSubmodule('registration:branches', 'registration:smes'), requireCapability('canDelete'), (req, res) => {
+  const branchId = String(req.params.branchId);
+  const db = getDb();
+  const existing = db.prepare(`SELECT * FROM sme_branches WHERE id = ?`).get(branchId) as any;
+  if (!existing) {
+    res.status(404).json({ error: 'Branch not found' });
+    return;
+  }
+  db.prepare(`DELETE FROM sme_branches WHERE id = ?`).run(branchId);
+  db.prepare(
+    `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, sme_id, action, entity_type, entity_id, before_json, reason, created_at)
+     VALUES (?, ?, ?, ?, 'ADMIN', ?, 'BRANCH_DELETED', 'SME_BRANCH', ?, ?, 'Removed SME branch / operating site', ?)`
+  ).run(newId('aud'), existing.sme_id, req.auth!.userId, req.auth!.role, existing.sme_id, branchId, JSON.stringify({ branchName: existing.branch_name }), nowNairobiISO());
+  res.json({ deleted: true });
+});
+
+crmRouter.post('/smes/:id/directors', requirePortal('ADMIN'), requireSubmodule('registration:branches', 'registration:smes'), requireCapability('canAdd'), (req, res) => {
+  const smeId = String(req.params.id);
+  const b = req.body as {
+    fullName: string;
+    nationalId: string;
+    capacity: 'DIRECTOR' | 'BENEFICIAL_OWNER' | 'SIGNATORY' | 'GUARANTOR';
+    ownershipPct?: number;
+    phone?: string;
+    email?: string;
+    verified?: boolean;
+  };
+  if (!b.fullName || !b.nationalId || !b.capacity) {
+    res.status(400).json({ error: 'fullName, nationalId, and capacity are required' });
+    return;
+  }
+  const db = getDb();
+  if (!db.prepare(`SELECT id FROM smes WHERE id = ?`).get(smeId)) {
+    res.status(404).json({ error: 'SME not found' });
+    return;
+  }
+  const id = newId('dir');
+  db.prepare(
+    `INSERT INTO directors_signatories (id, sme_id, full_name, national_id, capacity, ownership_pct, phone, email, status, verified)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', ?)`
+  ).run(id, smeId, b.fullName, b.nationalId, b.capacity, b.ownershipPct ?? 0, b.phone || null, b.email || null, b.verified ? 1 : 0);
+  db.prepare(
+    `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, sme_id, action, entity_type, entity_id, after_json, reason, created_at)
+     VALUES (?, ?, ?, ?, 'ADMIN', ?, 'DIRECTOR_ADDED', 'DIRECTOR_SIGNATORY', ?, ?, 'Added SME director / signatory', ?)`
+  ).run(newId('aud'), smeId, req.auth!.userId, req.auth!.role, smeId, id, JSON.stringify({ fullName: b.fullName, capacity: b.capacity }), nowNairobiISO());
+  res.status(201).json({ director: db.prepare(`SELECT * FROM directors_signatories WHERE id = ?`).get(id) });
+});
+
+crmRouter.patch('/directors/:directorId', requirePortal('ADMIN'), requireSubmodule('registration:branches', 'registration:smes'), requireCapability('canEdit'), (req, res) => {
+  const directorId = String(req.params.directorId);
+  const b = req.body as {
+    fullName?: string;
+    nationalId?: string;
+    capacity?: string;
+    ownershipPct?: number;
+    phone?: string;
+    email?: string;
+    verified?: boolean;
+    status?: string;
+  };
+  const db = getDb();
+  const existing = db.prepare(`SELECT * FROM directors_signatories WHERE id = ?`).get(directorId) as any;
+  if (!existing) {
+    res.status(404).json({ error: 'Director / signatory not found' });
+    return;
+  }
+  db.prepare(
+    `UPDATE directors_signatories SET full_name = ?, national_id = ?, capacity = ?, ownership_pct = ?, phone = ?, email = ?, verified = ?, status = ? WHERE id = ?`
+  ).run(
+    b.fullName ?? existing.full_name,
+    b.nationalId ?? existing.national_id,
+    b.capacity ?? existing.capacity,
+    b.ownershipPct ?? existing.ownership_pct,
+    b.phone !== undefined ? b.phone : existing.phone,
+    b.email !== undefined ? b.email : existing.email,
+    b.verified !== undefined ? (b.verified ? 1 : 0) : existing.verified,
+    b.status ?? existing.status ?? 'ACTIVE',
+    directorId
+  );
+  db.prepare(
+    `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, sme_id, action, entity_type, entity_id, after_json, reason, created_at)
+     VALUES (?, ?, ?, ?, 'ADMIN', ?, 'DIRECTOR_UPDATED', 'DIRECTOR_SIGNATORY', ?, ?, 'Updated SME director / signatory', ?)`
+  ).run(newId('aud'), existing.sme_id, req.auth!.userId, req.auth!.role, existing.sme_id, directorId, JSON.stringify(b), nowNairobiISO());
+  res.json({ director: db.prepare(`SELECT * FROM directors_signatories WHERE id = ?`).get(directorId) });
+});
+
+crmRouter.delete('/directors/:directorId', requirePortal('ADMIN'), requireSubmodule('registration:branches', 'registration:smes'), requireCapability('canDelete'), (req, res) => {
+  const directorId = String(req.params.directorId);
+  const db = getDb();
+  const existing = db.prepare(`SELECT * FROM directors_signatories WHERE id = ?`).get(directorId) as any;
+  if (!existing) {
+    res.status(404).json({ error: 'Director / signatory not found' });
+    return;
+  }
+  db.prepare(`DELETE FROM directors_signatories WHERE id = ?`).run(directorId);
+  db.prepare(
+    `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, sme_id, action, entity_type, entity_id, before_json, reason, created_at)
+     VALUES (?, ?, ?, ?, 'ADMIN', ?, 'DIRECTOR_DELETED', 'DIRECTOR_SIGNATORY', ?, ?, 'Removed SME director / signatory', ?)`
+  ).run(newId('aud'), existing.sme_id, req.auth!.userId, req.auth!.role, existing.sme_id, directorId, JSON.stringify({ fullName: existing.full_name }), nowNairobiISO());
+  res.json({ deleted: true });
+});
+
+// KYC & Documents
+crmRouter.get('/kyc', requirePortal('ADMIN', 'CLIENT', 'SME'), (req, res) => {
+  const db = getDb();
+  if (req.auth!.portal === 'CLIENT') {
+    const docs = db
+      .prepare(`SELECT * FROM documents WHERE subject_type = 'INDIVIDUAL' AND subject_id = ?`)
+      .all(req.auth!.individualId || '');
+    const checks = db
+      .prepare(`SELECT * FROM verification_checks WHERE subject_type = 'INDIVIDUAL' AND subject_id = ?`)
+      .all(req.auth!.individualId || '');
+    const profile = db
+      .prepare(`SELECT * FROM individual_customers WHERE id = ?`)
+      .get(req.auth!.individualId || '');
+    res.json({ profile, documents: docs, checks });
+    return;
+  }
+  if (req.auth!.portal === 'SME') {
+    const docs = db
+      .prepare(`SELECT * FROM documents WHERE subject_type = 'SME' AND subject_id = ?`)
+      .all(req.auth!.smeId || '');
+    const checks = db
+      .prepare(`SELECT * FROM verification_checks WHERE subject_type = 'SME' AND subject_id = ?`)
+      .all(req.auth!.smeId || '');
+    res.json({ documents: docs, checks });
+    return;
+  }
+  if (!isSubmoduleAllowed(req.auth!.access, 'kyc:verification', 'kyc:documents', 'kyc:compliance', 'registration:customer360')) {
+    res.status(403).json({ error: 'Access denied: your role is not permitted to access KYC & Compliance submodules.' });
+    return;
+  }
+  const documents = db
+    .prepare(
+      `SELECT d.*,
+         CASE
+           WHEN d.subject_type = 'SME' THEN (SELECT s.legal_name FROM smes s WHERE s.id = d.subject_id)
+           WHEN d.subject_type = 'INDIVIDUAL' THEN (SELECT ic.full_name FROM individual_customers ic WHERE ic.id = d.subject_id)
+           ELSE d.subject_id
+         END AS subject_name
+       FROM documents d
+       ORDER BY d.created_at DESC`
+    )
+    .all();
+  const checks = db
+    .prepare(
+      `SELECT vc.*,
+         CASE
+           WHEN vc.subject_type = 'SME' THEN (SELECT s.legal_name FROM smes s WHERE s.id = vc.subject_id)
+           WHEN vc.subject_type = 'INDIVIDUAL' THEN (SELECT ic.full_name FROM individual_customers ic WHERE ic.id = vc.subject_id)
+           ELSE vc.subject_id
+         END AS subject_name
+       FROM verification_checks vc
+       ORDER BY vc.checked_at DESC`
+    )
+    .all();
+  const smes = db
+    .prepare(
+      `SELECT id, legal_name, registration_number, kra_pin, sector, is_isp_telecom, kyb_status, risk_grade, relationship_manager, status
+       FROM smes ORDER BY legal_name ASC`
+    )
+    .all();
+  const individuals = db
+    .prepare(
+      `SELECT id, full_name, national_id, phone, kra_pin, business_activity, kyc_status, risk_rating, relationship_manager, status
+       FROM individual_customers ORDER BY full_name ASC`
+    )
+    .all();
+  res.json({ documents, checks, smes, individuals });
+});
+
+crmRouter.post('/kyc/documents', requirePortal('ADMIN', 'CLIENT', 'SME'), requireCapability('canAdd'), (req, res) => {
+  if (
+    req.auth!.portal === 'ADMIN' &&
+    !isSubmoduleAllowed(req.auth!.access, 'kyc:documents', 'kyc:verification', 'registration:customer360')
+  ) {
+    res.status(403).json({ error: 'Access denied: your role is not permitted to upload KYC documents.' });
+    return;
+  }
+  const { subjectType, subjectId, docType, title, fileName, expiryDate } = req.body as {
+    subjectType?: string;
+    subjectId?: string;
+    docType: string;
+    title: string;
+    fileName: string;
+    expiryDate?: string;
+  };
+  if (!docType || !title || !fileName) {
+    res.status(400).json({ error: 'docType, title, and fileName are required' });
+    return;
+  }
+  const resolvedType =
+    req.auth!.portal === 'CLIENT' ? 'INDIVIDUAL' : req.auth!.portal === 'SME' ? 'SME' : subjectType || 'SME';
+  const resolvedId =
+    req.auth!.portal === 'CLIENT'
+      ? req.auth!.individualId!
+      : req.auth!.portal === 'SME'
+      ? req.auth!.smeId!
+      : subjectId?.trim();
+  if (!resolvedId) {
+    res.status(400).json({ error: 'subjectId is required' });
+    return;
+  }
+
+  const db = getDb();
+  if (resolvedType === 'SME' && !db.prepare(`SELECT id FROM smes WHERE id = ?`).get(resolvedId)) {
+    res.status(404).json({ error: 'SME customer not found' });
+    return;
+  }
+  if (resolvedType === 'INDIVIDUAL' && !db.prepare(`SELECT id FROM individual_customers WHERE id = ?`).get(resolvedId)) {
+    res.status(404).json({ error: 'Individual customer not found' });
+    return;
+  }
+
+  const safeFileName = path.basename(fileName.trim()) || 'document.pdf';
+  const id = newId('doc');
+  const prev = db
+    .prepare(
+      `SELECT COALESCE(MAX(version), 0) AS max_ver FROM documents WHERE subject_type = ? AND subject_id = ? AND doc_type = ?`
+    )
+    .get(resolvedType, resolvedId, docType) as { max_ver: number };
+  const nextVersion = Number(prev?.max_ver || 0) + 1;
+  const now = nowNairobiISO();
+
+  db.prepare(
+    `INSERT INTO documents (id, subject_type, subject_id, doc_type, title, file_name, status, expiry_date, version, uploaded_by, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, 'PENDING', ?, ?, ?, ?)`
+  ).run(
+    id,
+    resolvedType,
+    resolvedId,
+    docType,
+    title.trim(),
+    safeFileName,
+    expiryDate || null,
+    nextVersion,
+    req.auth!.userId,
+    now
+  );
+  db.prepare(
+    `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, sme_id, action, entity_type, entity_id, after_json, reason, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, 'KYC_DOCUMENT_UPLOADED', 'DOCUMENT', ?, ?, 'Uploaded versioned KYC/KYB evidence', ?)`
+  ).run(
+    newId('aud'),
+    resolvedId,
+    req.auth!.userId,
+    req.auth!.role,
+    req.auth!.portal,
+    resolvedType === 'SME' ? resolvedId : null,
+    id,
+    JSON.stringify({ subjectType: resolvedType, docType, fileName: safeFileName, version: nextVersion }),
+    now
+  );
+  res.status(201).json({ document: db.prepare(`SELECT * FROM documents WHERE id = ?`).get(id) });
+});
+
+crmRouter.post('/kyc/documents/:id/verify', requirePortal('ADMIN'), requireSubmodule('kyc:documents', 'kyc:verification', 'registration:customer360'), requireCapability('canApprove'), (req, res) => {
+  const docId = String(req.params.id);
+  const { status, notes } = req.body as { status?: string; notes?: string };
+  const allowedStatuses = new Set(['VERIFIED', 'REJECTED', 'EXPIRED', 'PENDING']);
+  if (!status || !allowedStatuses.has(status)) {
+    res.status(400).json({ error: 'Valid status (VERIFIED, REJECTED, EXPIRED, PENDING) is required' });
+    return;
+  }
+  const db = getDb();
+  const existing = db.prepare(`SELECT * FROM documents WHERE id = ?`).get(docId) as any;
+  if (!existing) {
+    res.status(404).json({ error: 'Document not found' });
+    return;
+  }
+  if (status === 'REJECTED' && notes !== undefined && !notes.trim()) {
+    res.status(400).json({ error: 'Rejection reason notes cannot be blank when rejecting a document' });
+    return;
+  }
+  const now = nowNairobiISO();
+  db.prepare(`UPDATE documents SET status = ?, verified_by = ?, notes = COALESCE(?, notes) WHERE id = ?`).run(
+    status,
+    req.auth!.userId,
+    notes?.trim() || null,
+    docId
+  );
+  db.prepare(
+    `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, sme_id, action, entity_type, entity_id, before_json, after_json, reason, created_at)
+     VALUES (?, ?, ?, ?, 'ADMIN', ?, 'KYC_DOCUMENT_VERIFIED', 'DOCUMENT', ?, ?, ?, ?, ?)`
+  ).run(
+    newId('aud'),
+    existing.subject_id,
+    req.auth!.userId,
+    req.auth!.role,
+    existing.subject_type === 'SME' ? existing.subject_id : null,
+    docId,
+    JSON.stringify({ status: existing.status }),
+    JSON.stringify({ status, notes: notes?.trim() || existing.notes || null }),
+    notes?.trim() || `Marked document ${status}`,
+    now
+  );
+  res.json({ document: db.prepare(`SELECT * FROM documents WHERE id = ?`).get(docId) });
+});
+
+crmRouter.post('/kyc/verify-external', requirePortal('ADMIN'), requireSubmodule('kyc:verification', 'kyc:compliance'), requireCapability('canApprove'), (req, res) => {
+  const { subjectType, subjectId, provider, referenceNo, resultStatus, summary } = req.body as {
+    subjectType: 'INDIVIDUAL' | 'SME';
+    subjectId: string;
+    provider: 'IPRS_ID' | 'KRA_PIN' | 'BRS_CR12' | 'CRB_METROPOLE' | 'SANCTIONS';
+    referenceNo?: string;
+    resultStatus?: 'MATCHED' | 'MISMATCH' | 'PENDING' | 'UNAVAILABLE';
+    summary?: string;
+  };
+  if (!subjectType || !subjectId || !provider) {
+    res.status(400).json({ error: 'subjectType, subjectId, and provider are required' });
+    return;
+  }
+  const db = getDb();
+  if (subjectType === 'SME' && !db.prepare(`SELECT id FROM smes WHERE id = ?`).get(subjectId)) {
+    res.status(404).json({ error: 'SME customer not found' });
+    return;
+  }
+  if (subjectType === 'INDIVIDUAL' && !db.prepare(`SELECT id FROM individual_customers WHERE id = ?`).get(subjectId)) {
+    res.status(404).json({ error: 'Individual customer not found' });
+    return;
+  }
+  const id = newId('chk');
+  const ref = referenceNo || `${provider.slice(0, 3)}-${Date.now().toString(36).toUpperCase()}`;
+  const finalStatus = resultStatus || 'MATCHED';
+  const defaultSummary =
+    provider === 'SANCTIONS'
+      ? 'Cleared against OFAC, UN, EU & local PEP/Sanctions watchlists (0 hits).'
+      : `Verified via ${provider} external registry check (no adverse flags).`;
+  const now = nowNairobiISO();
+  db.prepare(
+    `INSERT INTO verification_checks (id, subject_type, subject_id, provider, reference_no, result_status, summary, checked_by, checked_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+  ).run(
+    id,
+    subjectType,
+    subjectId,
+    provider,
+    ref,
+    finalStatus,
+    summary || defaultSummary,
+    req.auth!.userId,
+    now
+  );
+  db.prepare(
+    `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, sme_id, action, entity_type, entity_id, after_json, reason, created_at)
+     VALUES (?, ?, ?, ?, 'ADMIN', ?, 'KYC_EXTERNAL_CHECK', 'VERIFICATION_CHECK', ?, ?, ?, ?)`
+  ).run(
+    newId('aud'),
+    subjectId,
+    req.auth!.userId,
+    req.auth!.role,
+    subjectType === 'SME' ? subjectId : null,
+    id,
+    JSON.stringify({ subjectType, subjectId, provider, resultStatus: finalStatus, referenceNo: ref }),
+    `Executed ${provider} verification check`,
+    now
+  );
+  res.status(201).json({ check: db.prepare(`SELECT * FROM verification_checks WHERE id = ?`).get(id) });
+});

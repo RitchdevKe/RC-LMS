@@ -1,0 +1,771 @@
+import type { DatabaseSync } from 'node:sqlite';
+import { newId, runInTx } from '../db/index.js';
+import {
+  addCalendarDaysISO,
+  dayBeforeISO,
+  earliestISODate,
+  nowNairobiISO,
+  todayNairobiISO,
+  twentyFourthOfFollowingMonthISO,
+} from './money.js';
+import { postJournal } from './ledgerEngine.js';
+import { accrueCommissionForDisbursement } from './affiliateEngine.js';
+
+export interface PayrollMaturityCalculation {
+  disbursementDate: string;
+  constraint30Days: string;
+  constraint24thNextMonth: string;
+  constraintBeforeNextPayroll: string;
+  effectiveDueDate: string;
+  controllingConstraint: 'WITHIN_30_DAYS' | 'BEFORE_25TH_NEXT_MONTH' | 'BEFORE_NEXT_PAYROLL';
+}
+
+/**
+ * Confirmed Payroll Financing Maturity Rule (Section 2.3.1):
+ * Earliest of:
+ * 1) 30 calendar days from disbursement
+ * 2) Before the 25th of the following month (i.e. 24th of following month)
+ * 3) Before the SME's recorded next payroll date (day before next payroll)
+ */
+export function calculatePayrollMaturity(
+  disbursementDateISO: string,
+  nextPayrollDateISO: string
+): PayrollMaturityCalculation {
+  const constraint30Days = addCalendarDaysISO(disbursementDateISO, 30);
+  const constraint24thNextMonth = twentyFourthOfFollowingMonthISO(disbursementDateISO);
+  const constraintBeforeNextPayroll = dayBeforeISO(nextPayrollDateISO);
+
+  const effectiveDueDate = earliestISODate(
+    constraint30Days,
+    constraint24thNextMonth,
+    constraintBeforeNextPayroll
+  );
+
+  let controllingConstraint: PayrollMaturityCalculation['controllingConstraint'] = 'WITHIN_30_DAYS';
+  if (effectiveDueDate === constraintBeforeNextPayroll) {
+    controllingConstraint = 'BEFORE_NEXT_PAYROLL';
+  } else if (effectiveDueDate === constraint24thNextMonth) {
+    controllingConstraint = 'BEFORE_25TH_NEXT_MONTH';
+  }
+
+  return {
+    disbursementDate: disbursementDateISO,
+    constraint30Days,
+    constraint24thNextMonth,
+    constraintBeforeNextPayroll,
+    effectiveDueDate,
+    controllingConstraint,
+  };
+}
+
+export function preparePayrollBatch(
+  db: DatabaseSync,
+  params: {
+    smeId: string;
+    facilityId: string;
+    periodLabel: string;
+    preparedBy: string;
+    lines: Array<{
+      employeeId: string;
+      netSalaryCents: number;
+      payoutChannel?: 'MPESA' | 'BANK';
+      payoutAccount?: string;
+    }>;
+  }
+) {
+  const facility = db
+    .prepare(
+      `SELECT * FROM facilities WHERE id = ? AND obligor_id = ? AND product_family = 'PAYROLL_FINANCING'`
+    )
+    .get(params.facilityId, params.smeId) as
+    | {
+        id: string;
+        approved_limit_cents: number;
+        outstanding_principal_cents: number;
+        status: string;
+      }
+    | undefined;
+
+  if (!facility || facility.status !== 'ACTIVE') {
+    throw new Error('Active Payroll Financing facility not found for this SME.');
+  }
+
+  if (!params.lines || params.lines.length === 0) {
+    throw new Error('Payroll batch must contain at least one employee line.');
+  }
+
+  // Prevent overlapping pending batches from reserving the same unsettled Salary Advances twice
+  const activePendingAdvanceIds = new Set<string>();
+  const pendingLineRows = db
+    .prepare(
+      `SELECT pl.linked_advance_ids
+       FROM payroll_lines pl
+       JOIN payroll_batches pb ON pb.id = pl.batch_id
+       WHERE pb.sme_id = ? AND pb.status IN ('PREPARED','SME_APPROVED','PARTIALLY_DISBURSED')`
+    )
+    .all(params.smeId) as Array<{ linked_advance_ids: string | null }>;
+  for (const pr of pendingLineRows) {
+    try {
+      const ids: string[] = JSON.parse(pr.linked_advance_ids || '[]');
+      for (const id of ids) activePendingAdvanceIds.add(id);
+    } catch {
+      // ignore malformed JSON
+    }
+  }
+
+  // Validate duplicates and active employee status
+  const seenEmployeeIds = new Set<string>();
+  const resolvedLines: Array<{
+    employeeId: string;
+    employeeName: string;
+    nationalId: string;
+    payoutChannel: string;
+    payoutAccount: string;
+    netSalaryCents: number;
+    saDeductionCents: number;
+    linkedAdvanceIds: string[];
+    netPayoutCents: number;
+  }> = [];
+
+  for (const inputLine of params.lines) {
+    if (seenEmployeeIds.has(inputLine.employeeId)) {
+      throw new Error(`Duplicate employee row in batch: ${inputLine.employeeId}`);
+    }
+    seenEmployeeIds.add(inputLine.employeeId);
+
+    const emp = db
+      .prepare(`SELECT * FROM sme_employees WHERE id = ? AND sme_id = ?`)
+      .get(inputLine.employeeId, params.smeId) as
+      | {
+          id: string;
+          full_name: string;
+          national_id: string;
+          payout_channel: string;
+          payout_account: string;
+          status: string;
+        }
+      | undefined;
+
+    if (!emp) {
+      throw new Error(`Employee ${inputLine.employeeId} does not belong to this SME.`);
+    }
+    if (emp.status !== 'ACTIVE') {
+      throw new Error(`Employee ${emp.full_name} is ${emp.status} and cannot be included in payroll payout.`);
+    }
+    if (inputLine.netSalaryCents <= 0) {
+      throw new Error(`Net salary for ${emp.full_name} must be positive.`);
+    }
+
+    // Lookup unsettled Salary Advances for netting (SA-06)
+    const openAdvances = db
+      .prepare(
+        `SELECT id, advance_no, requested_amount_cents FROM salary_advances
+         WHERE sme_id = ? AND employee_id = ?
+           AND status IN ('DISBURSED','APPROVED','EMPLOYER_OVERDUE')
+           AND settlement_ref IS NULL`
+      )
+      .all(params.smeId, emp.id) as Array<{ id: string; advance_no: string; requested_amount_cents: number }>;
+
+    for (const adv of openAdvances) {
+      if (activePendingAdvanceIds.has(adv.id)) {
+        throw new Error(
+          `Salary Advance ${adv.advance_no} for ${emp.full_name} is already locked in a pending payroll batch.`
+        );
+      }
+    }
+
+    const saDeductionCents = openAdvances.reduce((s, a) => s + a.requested_amount_cents, 0);
+    const netPayoutCents = inputLine.netSalaryCents - saDeductionCents;
+    if (netPayoutCents < 0) {
+      throw new Error(
+        `Salary Advance deduction (${saDeductionCents / 100}) exceeds net salary for ${emp.full_name}.`
+      );
+    }
+
+    resolvedLines.push({
+      employeeId: emp.id,
+      employeeName: emp.full_name,
+      nationalId: emp.national_id,
+      payoutChannel: inputLine.payoutChannel || emp.payout_channel,
+      payoutAccount: inputLine.payoutAccount || emp.payout_account,
+      netSalaryCents: inputLine.netSalaryCents,
+      saDeductionCents,
+      linkedAdvanceIds: openAdvances.map((a) => a.id),
+      netPayoutCents,
+    });
+  }
+
+  const totalNetSalaryCents = resolvedLines.reduce((s, l) => s + l.netSalaryCents, 0);
+  const totalSaDeductionCents = resolvedLines.reduce((s, l) => s + l.saDeductionCents, 0);
+  const totalPayoutCents = resolvedLines.reduce((s, l) => s + l.netPayoutCents, 0);
+
+  const availableLimitCents = facility.approved_limit_cents - facility.outstanding_principal_cents;
+  if (totalPayoutCents > availableLimitCents) {
+    throw new Error(
+      `Batch payout total (${totalPayoutCents / 100} KES) exceeds available Payroll Financing limit (${availableLimitCents / 100} KES).`
+    );
+  }
+
+  const now = nowNairobiISO();
+  return runInTx(db, () => {
+    let bSeq = (db.prepare(`SELECT COUNT(*) AS cnt FROM payroll_batches`).get() as { cnt: number }).cnt + 1;
+    let batchNo = `PB-${String(bSeq).padStart(5, '0')}`;
+    while (db.prepare(`SELECT 1 FROM payroll_batches WHERE batch_no = ?`).get(batchNo)) {
+      bSeq += 1;
+      batchNo = `PB-${String(bSeq).padStart(5, '0')}`;
+    }
+    const batchId = newId('pb');
+
+    db.prepare(
+      `INSERT INTO payroll_batches (
+        id, batch_no, sme_id, facility_id, period_label, version,
+        total_employees, total_net_salary_cents, total_sa_deduction_cents, total_payout_cents,
+        prepared_by, status, created_at
+      ) VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, 'PREPARED', ?)`
+    ).run(
+      batchId,
+      batchNo,
+      params.smeId,
+      params.facilityId,
+      params.periodLabel,
+      resolvedLines.length,
+      totalNetSalaryCents,
+      totalSaDeductionCents,
+      totalPayoutCents,
+      params.preparedBy,
+      now
+    );
+
+    const lineStmt = db.prepare(
+      `INSERT INTO payroll_lines (
+        id, batch_id, employee_id, employee_name, national_id, payout_channel, payout_account,
+        net_salary_cents, sa_deduction_cents, linked_advance_ids, net_payout_cents, payout_status
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING')`
+    );
+
+    for (const l of resolvedLines) {
+      lineStmt.run(
+        newId('pl'),
+        batchId,
+        l.employeeId,
+        l.employeeName,
+        l.nationalId,
+        l.payoutChannel,
+        l.payoutAccount,
+        l.netSalaryCents,
+        l.saDeductionCents,
+        JSON.stringify(l.linkedAdvanceIds),
+        l.netPayoutCents
+      );
+    }
+
+    db.prepare(
+      `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, sme_id, action, entity_type, entity_id, after_json, created_at)
+       VALUES (?, ?, ?, 'PAYROLL_PREPARER', 'SME', ?, 'PAYROLL_BATCH_PREPARED', 'PAYROLL_BATCH', ?, ?, ?)`
+    ).run(
+      newId('aud'),
+      batchNo,
+      params.preparedBy,
+      params.smeId,
+      batchId,
+      JSON.stringify({ batchNo, totalEmployees: resolvedLines.length, totalNetSalaryCents, totalSaDeductionCents, totalPayoutCents }),
+      now
+    );
+
+    return getPayrollBatchDetails(db, batchId);
+  });
+}
+
+export function approvePayrollBatchBySme(
+  db: DatabaseSync,
+  params: {
+    smeId: string;
+    batchId: string;
+    approverUserId: string;
+  }
+) {
+  const batch = db
+    .prepare(`SELECT * FROM payroll_batches WHERE id = ? AND sme_id = ?`)
+    .get(params.batchId, params.smeId) as
+    | {
+        id: string;
+        batch_no: string;
+        prepared_by: string;
+        status: string;
+      }
+    | undefined;
+
+  if (!batch) {
+    throw new Error('Payroll batch not found for this SME.');
+  }
+  if (batch.status !== 'PREPARED') {
+    throw new Error(`Batch is in status ${batch.status} and cannot be approved.`);
+  }
+  if (batch.prepared_by === params.approverUserId) {
+    const err = new Error(
+      'Maker-checker violation (SME-01): Payroll batch preparer cannot approve their own batch.'
+    );
+    (err as Error & { statusCode?: number }).statusCode = 403;
+    throw err;
+  }
+
+  const now = nowNairobiISO();
+  db.prepare(
+    `UPDATE payroll_batches
+     SET status = 'SME_APPROVED', approved_by_sme = ?, locked_at = ?
+     WHERE id = ?`
+  ).run(params.approverUserId, now, params.batchId);
+
+  db.prepare(
+    `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, sme_id, action, entity_type, entity_id, created_at)
+     VALUES (?, ?, ?, 'PAYROLL_APPROVER', 'SME', ?, 'PAYROLL_BATCH_SME_APPROVED', 'PAYROLL_BATCH', ?, ?)`
+  ).run(newId('aud'), batch.batch_no, params.approverUserId, params.smeId, params.batchId, now);
+
+  return getPayrollBatchDetails(db, params.batchId);
+}
+
+/**
+ * Releases an SME-approved payroll batch (PF-02, PF-03, PF-04, PF-07, SA-06):
+ * - Enforces SME_APPROVED status before release
+ * - Supports simulated line failure (for testing partial failures & idempotent retry without repaying successful lines)
+ * - Deducts Salary Advances once with unique settlement_ref
+ * - Creates Payroll Financing drawdown with earliest-of-3 maturity constraints
+ * - Posts balanced double-entry accounting journals
+ */
+export function releasePayrollBatch(
+  db: DatabaseSync,
+  params: {
+    batchId: string;
+    siscomApproverUserId: string;
+    disbursementDateISO?: string;
+    simulateFailEmployeeIds?: string[];
+  }
+) {
+  const batch = db
+    .prepare(
+      `SELECT pb.*, s.next_payroll_date, s.trading_name AS sme_name
+       FROM payroll_batches pb
+       JOIN smes s ON s.id = pb.sme_id
+       WHERE pb.id = ?`
+    )
+    .get(params.batchId) as
+    | {
+        id: string;
+        batch_no: string;
+        sme_id: string;
+        facility_id: string;
+        period_label: string;
+        total_net_salary_cents: number;
+        total_sa_deduction_cents: number;
+        total_payout_cents: number;
+        status: string;
+        next_payroll_date: string;
+        sme_name: string;
+      }
+    | undefined;
+
+  if (!batch) {
+    throw new Error('Payroll batch not found.');
+  }
+  if (batch.status !== 'SME_APPROVED' && batch.status !== 'PARTIALLY_DISBURSED') {
+    const err = new Error(
+      `Cannot release batch in status ${batch.status}. Employer approval (SME_APPROVED) is mandatory.`
+    );
+    (err as Error & { statusCode?: number }).statusCode = 400;
+    throw err;
+  }
+
+  const disbursementDate = params.disbursementDateISO || todayNairobiISO();
+  const maturity = calculatePayrollMaturity(disbursementDate, batch.next_payroll_date);
+  const now = nowNairobiISO();
+  const failSet = new Set(params.simulateFailEmployeeIds || []);
+
+  return runInTx(db, () => {
+    const lines = db
+      .prepare(`SELECT * FROM payroll_lines WHERE batch_id = ?`)
+      .all(batch.id) as Array<{
+      id: string;
+      employee_id: string;
+      employee_name: string;
+      payout_channel: string;
+      payout_account: string;
+      net_salary_cents: number;
+      sa_deduction_cents: number;
+      linked_advance_ids: string;
+      net_payout_cents: number;
+      payout_status: string;
+    }>;
+
+    let newlyPaidTotalCents = 0;
+    let newlySettledSaCents = 0;
+    let paidCount = 0;
+    let failedCount = 0;
+
+    for (const line of lines) {
+      // Idempotency rule PF-03: Never re-pay lines already marked PAID!
+      if (line.payout_status === 'PAID') {
+        paidCount++;
+        continue;
+      }
+
+      if (failSet.has(line.employee_id)) {
+        failedCount++;
+        db.prepare(
+          `UPDATE payroll_lines SET payout_status = 'FAILED', failure_reason = 'Simulated provider timeout / invalid account' WHERE id = ?`
+        ).run(line.id);
+
+        db.prepare(
+          `INSERT OR IGNORE INTO payment_instructions (
+            id, idempotency_key, direction, channel, source_type, source_id,
+            counterparty_name, account_ref, amount_cents, status, created_by, created_at, updated_at
+          ) VALUES (?, ?, 'OUTBOUND', ?, 'PAYROLL_LINE', ?, ?, ?, ?, 'FAILED', ?, ?, ?)`
+        ).run(
+          newId('pay'),
+          `pl_${batch.id}_${line.id}_${Date.now()}`,
+          line.payout_channel === 'MPESA' ? 'MPESA_B2C' : 'BANK_TRANSFER',
+          line.id,
+          line.employee_name,
+          line.payout_account,
+          line.net_payout_cents,
+          params.siscomApproverUserId,
+          now,
+          now
+        );
+        continue;
+      }
+
+      paidCount++;
+      newlyPaidTotalCents += line.net_payout_cents;
+      const providerRef = `PAY-${batch.batch_no}-${line.employee_id.slice(-4).toUpperCase()}`;
+
+      db.prepare(
+        `UPDATE payroll_lines SET payout_status = 'PAID', provider_ref = ?, failure_reason = NULL, paid_at = ? WHERE id = ?`
+      ).run(providerRef, now, line.id);
+
+      db.prepare(
+        `INSERT OR IGNORE INTO payment_instructions (
+          id, idempotency_key, direction, channel, source_type, source_id,
+          counterparty_name, account_ref, amount_cents, provider_ref, status, created_by, created_at, updated_at
+        ) VALUES (?, ?, 'OUTBOUND', ?, 'PAYROLL_LINE', ?, ?, ?, ?, ?, 'SUCCESS', ?, ?, ?)`
+      ).run(
+        newId('pay'),
+        `pl_${batch.id}_${line.id}`,
+        line.payout_channel === 'MPESA' ? 'MPESA_B2C' : 'BANK_TRANSFER',
+        line.id,
+        line.employee_name,
+        line.payout_account,
+        line.net_payout_cents,
+        providerRef,
+        params.siscomApproverUserId,
+        now,
+        now
+      );
+
+      // Apply Salary Advance netting once only (SA-06 & SA-07)
+      const advIds: string[] = JSON.parse(line.linked_advance_ids || '[]');
+      for (const advId of advIds) {
+        const adv = db
+          .prepare(`SELECT * FROM salary_advances WHERE id = ?`)
+          .get(advId) as { id: string; requested_amount_cents: number; settlement_ref: string | null } | undefined;
+        if (adv && !adv.settlement_ref) {
+          const settlementRef = `NET-${batch.batch_no}-${adv.id}`;
+          db.prepare(
+            `UPDATE salary_advances
+             SET status = 'SETTLED_BY_PAYROLL_NETTING', settlement_ref = ?, settled_via_batch_id = ?, settled_at = ?, employer_followup_flag = 0
+             WHERE id = ?`
+          ).run(settlementRef, batch.id, now, adv.id);
+          newlySettledSaCents += adv.requested_amount_cents;
+        }
+      }
+    }
+
+    const finalStatus = failedCount > 0 ? 'PARTIALLY_DISBURSED' : 'DISBURSED';
+
+    db.prepare(
+      `UPDATE payroll_batches
+       SET status = ?, approved_by_siscom = ?, disbursement_date = ?,
+           maturity_30d_date = ?, maturity_24th_next_month_date = ?, maturity_before_next_payroll_date = ?,
+           effective_maturity_date = ?, controlling_constraint = ?
+       WHERE id = ?`
+    ).run(
+      finalStatus,
+      params.siscomApproverUserId,
+      disbursementDate,
+      maturity.constraint30Days,
+      maturity.constraint24thNextMonth,
+      maturity.constraintBeforeNextPayroll,
+      maturity.effectiveDueDate,
+      maturity.controllingConstraint,
+      batch.id
+    );
+
+    if (newlyPaidTotalCents > 0 || newlySettledSaCents > 0) {
+      const totalDrawdownDelta = newlyPaidTotalCents + newlySettledSaCents;
+      const pfFac = db
+        .prepare(`SELECT approved_limit_cents, outstanding_principal_cents, status FROM facilities WHERE id = ?`)
+        .get(batch.facility_id) as
+        | { approved_limit_cents: number; outstanding_principal_cents: number; status: string }
+        | undefined;
+      if (!pfFac || pfFac.status !== 'ACTIVE') {
+        const err = new Error('Payroll Financing facility is no longer ACTIVE and cannot fund batch release.');
+        (err as Error & { statusCode?: number }).statusCode = 400;
+        throw err;
+      }
+      if (pfFac.outstanding_principal_cents + totalDrawdownDelta > pfFac.approved_limit_cents) {
+        const err = new Error('Batch release exceeds available Payroll Financing facility headroom.');
+        (err as Error & { statusCode?: number }).statusCode = 400;
+        throw err;
+      }
+
+      // Check if drawdown already exists for this batch (in case of partial retry)
+      const existingDrawdown = db
+        .prepare(`SELECT * FROM facility_drawdowns WHERE payroll_batch_id = ?`)
+        .get(batch.id) as { id: string } | undefined;
+
+      if (existingDrawdown) {
+        db.prepare(
+          `UPDATE facility_drawdowns
+           SET principal_cents = principal_cents + ?, outstanding_cents = outstanding_cents + ?
+           WHERE id = ?`
+        ).run(totalDrawdownDelta, totalDrawdownDelta, existingDrawdown.id);
+      } else {
+        let dSeq = (db.prepare(`SELECT COUNT(*) AS cnt FROM facility_drawdowns`).get() as { cnt: number }).cnt + 1;
+        let drwNo = `DRW-${String(dSeq).padStart(5, '0')}`;
+        while (db.prepare(`SELECT 1 FROM facility_drawdowns WHERE drawdown_no = ?`).get(drwNo)) {
+          dSeq += 1;
+          drwNo = `DRW-${String(dSeq).padStart(5, '0')}`;
+        }
+        db.prepare(
+          `INSERT INTO facility_drawdowns (
+            id, drawdown_no, facility_id, sme_id, payroll_batch_id,
+            principal_cents, outstanding_cents, disbursement_date,
+            maturity_30d_date, maturity_24th_date, maturity_next_payroll_date,
+            effective_due_date, controlling_constraint, status
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE')`
+        ).run(
+          newId('drw'),
+          drwNo,
+          batch.facility_id,
+          batch.sme_id,
+          batch.id,
+          totalDrawdownDelta,
+          totalDrawdownDelta,
+          disbursementDate,
+          maturity.constraint30Days,
+          maturity.constraint24thNextMonth,
+          maturity.constraintBeforeNextPayroll,
+          maturity.effectiveDueDate,
+          maturity.controllingConstraint
+        );
+      }
+
+      // Preserve earliest active drawdown maturity on master facility
+      const earliestDrw = db
+        .prepare(
+          `SELECT MIN(effective_due_date) AS min_due FROM facility_drawdowns
+           WHERE facility_id = ? AND status IN ('ACTIVE','PARTIALLY_PAID')`
+        )
+        .get(batch.facility_id) as { min_due: string | null } | undefined;
+      const facilityNextDue = earliestDrw?.min_due || maturity.effectiveDueDate;
+
+      db.prepare(
+        `UPDATE facilities
+         SET disbursed_principal_cents = disbursed_principal_cents + ?,
+             outstanding_principal_cents = outstanding_principal_cents + ?,
+             next_due_date = ?, maturity_date = ?
+         WHERE id = ?`
+      ).run(
+        totalDrawdownDelta,
+        totalDrawdownDelta,
+        facilityNextDue,
+        maturity.effectiveDueDate,
+        batch.facility_id
+      );
+
+      // Post balanced double-entry journal:
+      // Debit 1220 Payroll Financing Receivable = newlyPaidTotalCents + newlySettledSaCents
+      // Credit 1010 Bank/M-Pesa Outflow = newlyPaidTotalCents (when > 0)
+      // Credit 1210 Salary Advance Receivable (settled by netting) = newlySettledSaCents (when > 0)
+      const journalLines: Array<{ accountCode: string; debitCents?: number; creditCents?: number; subledgerRef?: string; memo?: string }> = [
+        {
+          accountCode: '1220',
+          debitCents: totalDrawdownDelta,
+          subledgerRef: `SME:${batch.sme_id}|BATCH:${batch.batch_no}`,
+          memo: 'Payroll Financing batch drawdown',
+        },
+      ];
+      if (newlyPaidTotalCents > 0) {
+        journalLines.push({
+          accountCode: '1010',
+          creditCents: newlyPaidTotalCents,
+          subledgerRef: batch.batch_no,
+          memo: 'Direct net payroll disbursement to employee beneficiaries',
+        });
+      }
+      if (newlySettledSaCents > 0) {
+        journalLines.push({
+          accountCode: '1210',
+          creditCents: newlySettledSaCents,
+          subledgerRef: batch.batch_no,
+          memo: 'Salary Advance set-off / netting from payroll batch',
+        });
+      }
+
+      postJournal(db, {
+        sourceModule: 'PAYROLL_FINANCING',
+        sourceEventId: batch.id,
+        description: `Payroll Batch ${batch.batch_no} release for ${batch.sme_name}`,
+        postedBy: params.siscomApproverUserId,
+        postingDate: disbursementDate,
+        lines: journalLines,
+      });
+
+      // Year-1 Affiliate Commission Accrual (Payroll Overdraft eligible, 0.25%–1.00%)
+      accrueCommissionForDisbursement(db, {
+        smeId: batch.sme_id,
+        facilityId: batch.facility_id,
+        productFamily: 'PAYROLL_FINANCING',
+        disbursedPrincipalCents: totalDrawdownDelta,
+        disbursementDateISO: disbursementDate,
+        actorUserId: params.siscomApproverUserId,
+      });
+    }
+
+    db.prepare(
+      `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, sme_id, action, entity_type, entity_id, after_json, reason, created_at)
+       VALUES (?, ?, ?, 'ADMIN', 'ADMIN', ?, ?, 'PAYROLL_BATCH', ?, ?, ?, ?)`
+    ).run(
+      newId('aud'),
+      batch.batch_no,
+      params.siscomApproverUserId,
+      batch.sme_id,
+      finalStatus === 'PARTIALLY_DISBURSED' ? 'PAYROLL_BATCH_PARTIAL_RELEASE' : 'PAYROLL_BATCH_DISBURSED',
+      batch.id,
+      JSON.stringify({ status: finalStatus, newlyPaidTotalCents, newlySettledSaCents, failedCount, effectiveMaturityDate: maturity.effectiveDueDate }),
+      `Batch ${batch.batch_no} processed (${finalStatus})`,
+      now
+    );
+
+    return getPayrollBatchDetails(db, batch.id);
+  });
+}
+
+/**
+ * Checks whether a Salary Advance is already settled (SA-07 duplicate recovery prevention)
+ */
+export function processEmployerSalaryAdvanceRemittance(
+  db: DatabaseSync,
+  params: {
+    smeId: string;
+    advanceIds: string[];
+    channel: 'BANK_TRANSFER' | 'MPESA';
+    externalRef: string;
+    actorUserId: string;
+  }
+) {
+  const results: Array<{ advanceId: string; status: 'ALLOCATED' | 'DUPLICATE_REJECTED'; reason: string }> = [];
+  const now = nowNairobiISO();
+
+  return runInTx(db, () => {
+    for (const advId of params.advanceIds) {
+      const adv = db
+        .prepare(`SELECT * FROM salary_advances WHERE id = ? AND sme_id = ?`)
+        .get(advId, params.smeId) as
+        | {
+            id: string;
+            advance_no: string;
+            requested_amount_cents: number;
+            status: string;
+            settlement_ref: string | null;
+          }
+        | undefined;
+
+      if (!adv) {
+        results.push({ advanceId: advId, status: 'DUPLICATE_REJECTED', reason: 'Advance not found for SME' });
+        continue;
+      }
+
+      if (
+        adv.settlement_ref ||
+        adv.status === 'SETTLED_BY_PAYROLL_NETTING' ||
+        adv.status === 'SETTLED_BY_EMPLOYER_REMITTANCE'
+      ) {
+        // SA-07: Prevent duplicate recovery & create exception work item
+        db.prepare(
+          `INSERT INTO work_items (
+            id, queue_type, title, entity_type, entity_id, priority, assigned_role, status, created_at
+          ) VALUES (?, 'RECONCILIATION_EXCEPTION', ?, 'SALARY_ADVANCE', ?, 'HIGH', 'FINANCE_OFFICER', 'OPEN', ?)`
+        ).run(
+          newId('wrk'),
+          `Duplicate Salary Advance recovery attempted for ${adv.advance_no} (already settled via ${adv.settlement_ref})`,
+          adv.id,
+          now
+        );
+
+        results.push({
+          advanceId: adv.id,
+          status: 'DUPLICATE_REJECTED',
+          reason: `Already settled via ${adv.settlement_ref}. Duplicate recovery blocked.`,
+        });
+        continue;
+      }
+
+      const ref = `REM-${params.externalRef}-${adv.id}`;
+      db.prepare(
+        `UPDATE salary_advances
+         SET status = 'SETTLED_BY_EMPLOYER_REMITTANCE', settlement_ref = ?, settled_at = ?, employer_followup_flag = 0
+         WHERE id = ?`
+      ).run(ref, now, adv.id);
+
+      postJournal(db, {
+        sourceModule: 'PAYMENTS',
+        sourceEventId: ref,
+        description: `Employer remittance for Salary Advance ${adv.advance_no}`,
+        postedBy: params.actorUserId,
+        lines: [
+          {
+            accountCode: params.channel === 'MPESA' ? '1020' : '1010',
+            debitCents: adv.requested_amount_cents,
+            subledgerRef: params.externalRef,
+            memo: 'Employer remittance received',
+          },
+          {
+            accountCode: '1210',
+            creditCents: adv.requested_amount_cents,
+            subledgerRef: `SME:${params.smeId}|${adv.advance_no}`,
+            memo: 'Salary Advance receivable settled',
+          },
+        ],
+      });
+
+      results.push({ advanceId: adv.id, status: 'ALLOCATED', reason: 'Settled by employer remittance' });
+    }
+    const actor = db
+      .prepare(`SELECT role, portal FROM users WHERE id = ?`)
+      .get(params.actorUserId) as { role?: string; portal?: string } | undefined;
+    db.prepare(
+      `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, sme_id, action, entity_type, entity_id, after_json, reason, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, 'SALARY_ADVANCE_REMITTANCE_ALLOCATED', 'SALARY_ADVANCE', ?, ?, ?, ?)`
+    ).run(
+      newId('aud'),
+      params.externalRef,
+      params.actorUserId,
+      actor?.role || 'SME',
+      actor?.portal || 'SME',
+      params.smeId,
+      params.advanceIds[0] || params.smeId,
+      JSON.stringify({ externalRef: params.externalRef, channel: params.channel, results }),
+      `Processed ${results.filter((r) => r.status === 'ALLOCATED').length} remittance allocations`,
+      now
+    );
+    return results;
+  });
+}
+
+export function getPayrollBatchDetails(db: DatabaseSync, batchId: string) {
+  const batch = db.prepare(`SELECT * FROM payroll_batches WHERE id = ?`).get(batchId);
+  const lines = db
+    .prepare(`SELECT * FROM payroll_lines WHERE batch_id = ? ORDER BY employee_name ASC`)
+    .all(batchId);
+  return { batch, lines };
+}

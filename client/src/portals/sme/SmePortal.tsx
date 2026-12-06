@@ -1,0 +1,226 @@
+import React, { useEffect, useState } from 'react';
+import {
+  AlertCircle,
+  CheckCircle2,
+} from 'lucide-react';
+import { apiFetch } from '../../api/client';
+import { AuthUser } from '../../types';
+import { SmeDashboardModule } from './SmeDashboardModule';
+import { SmeWorkforceModule } from './SmeWorkforceModule';
+import { SmePayrollModule } from './SmePayrollModule';
+import { SmeAdvancesModule } from './SmeAdvancesModule';
+import { SmeFacilitiesModule } from './SmeFacilitiesModule';
+import { SmeRepaymentsModule } from './SmeRepaymentsModule';
+import { SmeCollateralModule } from './SmeCollateralModule';
+import { SmeDocumentsModule } from './SmeDocumentsModule';
+import { SmeCompanyModule } from './SmeCompanyModule';
+
+export const SmePortal: React.FC<{
+  user: AuthUser;
+  activeNav: string;
+  onNavigate?: (navId: string) => void;
+}> = ({ user, activeNav, onNavigate }) => {
+  const [data, setData] = useState<any | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+
+  const loadOverview = async () => {
+    try {
+      const res = await apiFetch<any>('/sme/overview');
+      setData(res);
+    } catch (e: unknown) {
+      setErr(e instanceof Error ? e.message : 'Failed to load SME workspace');
+    }
+  };
+
+  useEffect(() => {
+    loadOverview();
+  }, [user.userId]);
+
+  if (!data) {
+    return (
+      <div className="rounded-2xl border border-[#E6E0F0] bg-white p-10 text-center text-xs text-[#5B4D72]">
+        Loading SME Employer Workspace...
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-5">
+      {msg && (
+        <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs font-medium text-emerald-800">
+          <CheckCircle2 className="h-4 w-4 shrink-0" /> {msg}
+        </div>
+      )}
+      {err && (
+        <div className="flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs font-medium text-rose-800">
+          <AlertCircle className="h-4 w-4 shrink-0" /> {err}
+        </div>
+      )}
+
+      {/* 1. DASHBOARD > OVERVIEW & ANALYTICS */}
+      {(activeNav === 'sme:dashboard' || activeNav === 'sme:analytics') && (
+        <SmeDashboardModule
+          user={user}
+          activeNav={activeNav}
+          data={data}
+          onReload={loadOverview}
+          onNavigate={onNavigate}
+        />
+      )}
+
+      {/* 2. WORKFORCE > ROSTER, BULK CSV UPLOAD & SNAPSHOT HISTORY */}
+      {(activeNav === 'sme:roster' ||
+        activeNav === 'sme:roster-upload' ||
+        activeNav === 'sme:roster-history') && (
+        <SmeWorkforceModule
+          activeNav={activeNav}
+          data={data}
+          onReload={loadOverview}
+          onNavigate={onNavigate}
+          onNotify={(m) => {
+            setErr(null);
+            setMsg(m);
+          }}
+          onError={(e) => {
+            setMsg(null);
+            setErr(e);
+          }}
+        />
+      )}
+
+      {/* 3. PAYROLL > NEW BATCH & BATCH APPROVALS */}
+      {(activeNav === 'sme:payroll-prepare' || activeNav === 'sme:payroll') && (
+        <SmePayrollModule
+          user={user}
+          activeNav={activeNav}
+          data={data}
+          onReload={loadOverview}
+          onNavigate={onNavigate}
+          onNotify={(m) => {
+            setErr(null);
+            setMsg(m);
+          }}
+          onError={(e) => {
+            setMsg(null);
+            setErr(e);
+          }}
+        />
+      )}
+
+      {/* 4. ADVANCES > SA LEDGER & MONTH-END REMITTANCES */}
+      {(activeNav === 'sme:sa-ledger' || activeNav === 'sme:sa-remit') && (
+        <SmeAdvancesModule
+          user={user}
+          activeNav={activeNav}
+          data={data}
+          onReload={loadOverview}
+          onNavigate={onNavigate}
+          onNotify={(m) => {
+            setErr(null);
+            setMsg(m);
+          }}
+          onError={(e) => {
+            setMsg(null);
+            setErr(e);
+          }}
+        />
+      )}
+
+      {/* 5. FACILITIES > CREDIT LINES & APPLY CREDIT */}
+      {(activeNav === 'sme:facilities' || activeNav === 'sme:apply') && (
+        <SmeFacilitiesModule
+          user={user}
+          activeNav={activeNav}
+          data={data}
+          onReload={loadOverview}
+          onNavigate={onNavigate}
+          onNotify={(m) => {
+            setErr(null);
+            setMsg(m);
+          }}
+          onError={(e) => {
+            setMsg(null);
+            setErr(e);
+          }}
+        />
+      )}
+
+      {/* 6. REPAYMENTS > PAY NOW & RECEIPTS */}
+      {(activeNav === 'sme:repayments' || activeNav === 'sme:receipts') && (
+        <SmeRepaymentsModule
+          user={user}
+          activeNav={activeNav}
+          data={data}
+          onReload={loadOverview}
+          onNavigate={onNavigate}
+          onNotify={(m) => {
+            setErr(null);
+            setMsg(m);
+          }}
+          onError={(e) => {
+            setMsg(null);
+            setErr(e);
+          }}
+        />
+      )}
+
+      {/* 7. COLLATERAL > ASSETS & INFRASTRUCTURE RIGHTS */}
+      {activeNav === 'sme:assets' && (
+        <SmeCollateralModule
+          user={user}
+          data={data}
+          onReload={loadOverview}
+          onNavigate={onNavigate}
+          onNotify={(m) => {
+            setErr(null);
+            setMsg(m);
+          }}
+          onError={(e) => {
+            setMsg(null);
+            setErr(e);
+          }}
+        />
+      )}
+
+      {/* 8. DOCUMENTS > KYB & CONTRACTS */}
+      {activeNav === 'sme:kyb' && (
+        <SmeDocumentsModule
+          user={user}
+          data={data}
+          onReload={loadOverview}
+          onNavigate={onNavigate}
+          onNotify={(m) => {
+            setErr(null);
+            setMsg(m);
+          }}
+          onError={(e) => {
+            setMsg(null);
+            setErr(e);
+          }}
+        />
+      )}
+
+      {/* 9. COMPANY > TEAM, BRANCHES & SUPPORT */}
+      {(activeNav === 'sme:team' ||
+        activeNav === 'sme:branches' ||
+        activeNav === 'sme:support') && (
+        <SmeCompanyModule
+          user={user}
+          activeNav={activeNav}
+          data={data}
+          onReload={loadOverview}
+          onNavigate={onNavigate}
+          onNotify={(m) => {
+            setErr(null);
+            setMsg(m);
+          }}
+          onError={(e) => {
+            setMsg(null);
+            setErr(e);
+          }}
+        />
+      )}
+    </div>
+  );
+};

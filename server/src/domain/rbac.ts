@@ -1,0 +1,275 @@
+import type { DatabaseSync } from 'node:sqlite';
+
+export interface UserCapabilities {
+  canAdd: boolean;
+  canEdit: boolean;
+  canDelete: boolean;
+  canApprove: boolean;
+  canImport: boolean;
+  canActivate: boolean;
+  canDeactivate: boolean;
+  canPublish: boolean;
+  canPay: boolean;
+  canResolve: boolean;
+  canView: boolean;
+  canCancel: boolean;
+}
+
+export interface UserAccessContext {
+  roleId: string | null;
+  roleCode: string;
+  roleName: string;
+  capabilities: UserCapabilities;
+  allowedSubmodules: string[];
+  allowedWidgets: string[];
+}
+
+export const ALL_ADMIN_SUBMODULES: Array<{ moduleKey: string; submoduleId: string }> = [
+  { moduleKey: 'dashboard', submoduleId: 'dashboard:overview' },
+  { moduleKey: 'dashboard', submoduleId: 'dashboard:quick-stats' },
+  { moduleKey: 'dashboard', submoduleId: 'dashboard:quick-search' },
+  { moduleKey: 'dashboard', submoduleId: 'dashboard:seer-ai' },
+  { moduleKey: 'registration', submoduleId: 'registration:smes' },
+  { moduleKey: 'registration', submoduleId: 'registration:individuals' },
+  { moduleKey: 'registration', submoduleId: 'registration:branches' },
+  { moduleKey: 'registration', submoduleId: 'registration:customer360' },
+  { moduleKey: 'registration', submoduleId: 'kyc:verification' },
+  { moduleKey: 'registration', submoduleId: 'kyc:documents' },
+  { moduleKey: 'registration', submoduleId: 'kyc:compliance' },
+  { moduleKey: 'crm', submoduleId: 'crm:leads' },
+  { moduleKey: 'crm', submoduleId: 'crm:campaigns' },
+  { moduleKey: 'crm', submoduleId: 'crm:opportunities' },
+  { moduleKey: 'crm', submoduleId: 'crm:timeline' },
+  { moduleKey: 'credit', submoduleId: 'credit:applications' },
+  { moduleKey: 'credit', submoduleId: 'credit:affordability' },
+  { moduleKey: 'credit', submoduleId: 'credit:decisions' },
+  { moduleKey: 'credit', submoduleId: 'credit:products' },
+  { moduleKey: 'loans', submoduleId: 'loans:register' },
+  { moduleKey: 'loans', submoduleId: 'loans:salary-advance' },
+  { moduleKey: 'loans', submoduleId: 'loans:payroll-financing' },
+  { moduleKey: 'loans', submoduleId: 'loans:working-capital' },
+  { moduleKey: 'loans', submoduleId: 'loans:digital-infra' },
+  { moduleKey: 'payroll', submoduleId: 'payroll:batches' },
+  { moduleKey: 'payroll', submoduleId: 'payroll:maturity' },
+  { moduleKey: 'payroll', submoduleId: 'payroll:rosters' },
+  { moduleKey: 'payments', submoduleId: 'payments:inbound' },
+  { moduleKey: 'payments', submoduleId: 'payments:outbound' },
+  { moduleKey: 'payments', submoduleId: 'payments:invoices' },
+  { moduleKey: 'payments', submoduleId: 'payments:reconciliations' },
+  { moduleKey: 'payments', submoduleId: 'payments:commissions' },
+  { moduleKey: 'collections', submoduleId: 'collections:arrears' },
+  { moduleKey: 'collections', submoduleId: 'collections:ptp' },
+  { moduleKey: 'collections', submoduleId: 'collections:employer-followups' },
+  { moduleKey: 'collections', submoduleId: 'collections:legal' },
+  { moduleKey: 'operations', submoduleId: 'operations:queues' },
+  { moduleKey: 'operations', submoduleId: 'operations:approvals' },
+  { moduleKey: 'operations', submoduleId: 'operations:exceptions' },
+  { moduleKey: 'operations', submoduleId: 'operations:controls' },
+  { moduleKey: 'assets', submoduleId: 'assets:registry' },
+  { moduleKey: 'assets', submoduleId: 'assets:coverage' },
+  { moduleKey: 'assets', submoduleId: 'assets:compliance' },
+  { moduleKey: 'accounting', submoduleId: 'accounting:trial-balance' },
+  { moduleKey: 'accounting', submoduleId: 'accounting:journals' },
+  { moduleKey: 'accounting', submoduleId: 'accounting:statements' },
+  { moduleKey: 'accounting', submoduleId: 'accounting:periods' },
+  { moduleKey: 'hr', submoduleId: 'hr:staff' },
+  { moduleKey: 'hr', submoduleId: 'hr:advances' },
+  { moduleKey: 'hr', submoduleId: 'hr:payroll' },
+  { moduleKey: 'hr', submoduleId: 'hr:statutory' },
+  { moduleKey: 'affiliates', submoduleId: 'affiliates:partners' },
+  { moduleKey: 'affiliates', submoduleId: 'affiliates:referrals' },
+  { moduleKey: 'affiliates', submoduleId: 'affiliates:commissions' },
+  { moduleKey: 'support', submoduleId: 'support:cases' },
+  { moduleKey: 'support', submoduleId: 'support:communications' },
+  { moduleKey: 'support', submoduleId: 'support:tasks' },
+  { moduleKey: 'reports', submoduleId: 'reports:portfolio' },
+  { moduleKey: 'reports', submoduleId: 'reports:risk-payroll' },
+  { moduleKey: 'reports', submoduleId: 'reports:treasury-compliance' },
+  { moduleKey: 'reports', submoduleId: 'reports:archive' },
+  { moduleKey: 'reports', submoduleId: 'reports:suite' },
+  { moduleKey: 'settings', submoduleId: 'settings:profile' },
+  { moduleKey: 'settings', submoduleId: 'settings:roles' },
+  { moduleKey: 'settings', submoduleId: 'settings:permissions' },
+  { moduleKey: 'settings', submoduleId: 'settings:widgets' },
+  { moduleKey: 'settings', submoduleId: 'settings:rates-rules' },
+  { moduleKey: 'settings', submoduleId: 'settings:constants' },
+  { moduleKey: 'settings', submoduleId: 'settings:audit-trail' },
+  { moduleKey: 'testing-hub', submoduleId: 'testing-hub:overview' },
+];
+
+export const ALL_WIDGET_DEFS: Array<{ widgetKey: string; category: string }> = [
+  { widgetKey: 'wgt_cutoff_banner', category: 'Dashboard' },
+  { widgetKey: 'wgt_core_kpis', category: 'Dashboard' },
+  { widgetKey: 'wgt_disbursement_velocity', category: 'Dashboard' },
+  { widgetKey: 'wgt_product_mix', category: 'Dashboard' },
+  { widgetKey: 'wgt_par_funnel', category: 'Credit & Risk' },
+  { widgetKey: 'wgt_risk_heatmap', category: 'Credit & Risk' },
+  { widgetKey: 'wgt_collateral_coverage', category: 'Credit & Risk' },
+  { widgetKey: 'wgt_cheque_suspense', category: 'Treasury & Collections' },
+  { widgetKey: 'wgt_4eyes_approvals', category: 'Treasury & Collections' },
+  { widgetKey: 'wgt_crb_notices', category: 'Treasury & Collections' },
+  { widgetKey: 'wgt_sa_window', category: 'Payroll & HR' },
+  { widgetKey: 'wgt_maturity_calendar', category: 'Payroll & HR' },
+  { widgetKey: 'wgt_statutory_due', category: 'Payroll & HR' },
+  { widgetKey: 'wgt_seer_ai', category: 'Portal Widgets' },
+  { widgetKey: 'wgt_my_tasks', category: 'Portal Widgets' },
+];
+
+export const FULL_CAPABILITIES: UserCapabilities = {
+  canAdd: true,
+  canEdit: true,
+  canDelete: true,
+  canApprove: true,
+  canImport: true,
+  canActivate: true,
+  canDeactivate: true,
+  canPublish: true,
+  canPay: true,
+  canResolve: true,
+  canView: true,
+  canCancel: true,
+};
+
+export function resolveRoleIdForCode(db: DatabaseSync, roleCode: string | null | undefined): string | null {
+  const clean = String(roleCode || '').trim();
+  if (!clean) return null;
+  const row = db
+    .prepare(`SELECT id FROM system_roles WHERE UPPER(code) = UPPER(?) OR LOWER(name) = LOWER(?) LIMIT 1`)
+    .get(clean, clean) as { id: string } | undefined;
+  return row?.id || null;
+}
+
+export function resolveUserAccess(
+  db: DatabaseSync,
+  user: { id?: string; userId?: string; portal: string; role: string; role_id?: string | null }
+): UserAccessContext {
+  const uid = user.id || user.userId || '';
+  const roleRow = (
+    user.role_id
+      ? db.prepare(`SELECT * FROM system_roles WHERE id = ?`).get(user.role_id)
+      : undefined
+  ) as any || (
+    db
+      .prepare(`SELECT * FROM system_roles WHERE UPPER(code) = UPPER(?) OR LOWER(name) = LOWER(?) LIMIT 1`)
+      .get(user.role, user.role) as any
+  );
+
+  const roleCode = String(roleRow?.code || user.role || '').toUpperCase();
+  const roleName = String(roleRow?.name || user.role || '');
+  const roleId = roleRow?.id ? String(roleRow.id) : null;
+
+  if (roleCode === 'SUPER_ADMIN') {
+    return {
+      roleId,
+      roleCode,
+      roleName,
+      capabilities: { ...FULL_CAPABILITIES },
+      allowedSubmodules: ALL_ADMIN_SUBMODULES.map((s) => s.submoduleId),
+      allowedWidgets: ALL_WIDGET_DEFS.map((w) => w.widgetKey),
+    };
+  }
+
+  const capabilities: UserCapabilities = roleRow
+    ? {
+        canAdd: Boolean(roleRow.can_add),
+        canEdit: Boolean(roleRow.can_edit),
+        canDelete: Boolean(roleRow.can_del),
+        canApprove: Boolean(roleRow.can_approve),
+        canImport: Boolean(roleRow.can_import),
+        canActivate: Boolean(roleRow.can_activate),
+        canDeactivate: Boolean(roleRow.can_deactivate),
+        canPublish: Boolean(roleRow.can_publish),
+        canPay: Boolean(roleRow.can_pay),
+        canResolve: Boolean(roleRow.can_resolve),
+        canView: roleRow.can_view !== 0,
+        canCancel: Boolean(roleRow.can_cancel),
+      }
+    : user.portal === 'ADMIN'
+      ? {
+          canAdd: false,
+          canEdit: false,
+          canDelete: false,
+          canApprove: false,
+          canImport: false,
+          canActivate: false,
+          canDeactivate: false,
+          canPublish: false,
+          canPay: false,
+          canResolve: false,
+          canView: true,
+          canCancel: false,
+        }
+      : { ...FULL_CAPABILITIES };
+
+  let allowedSubmodules: string[] = [];
+  if (user.portal === 'ADMIN' && roleRow) {
+    const roleRows = db
+      .prepare(`SELECT submodule_id, allowed FROM role_permissions WHERE role_id = ? AND user_id IS NULL`)
+      .all(roleRow.id) as Array<{ submodule_id: string; allowed: number }>;
+
+    const map = new Map<string, boolean>();
+    for (const r of roleRows) {
+      map.set(r.submodule_id, r.allowed === 1);
+    }
+
+    if (uid) {
+      const userRows = db
+        .prepare(`SELECT submodule_id, allowed FROM role_permissions WHERE role_id = ? AND user_id = ?`)
+        .all(roleRow.id, uid) as Array<{ submodule_id: string; allowed: number }>;
+      for (const u of userRows) {
+        map.set(u.submodule_id, u.allowed === 1);
+      }
+    }
+
+    allowedSubmodules = Array.from(map.entries())
+      .filter(([, allowed]) => allowed)
+      .map(([subId]) => subId);
+
+    // Keep sibling sub-tabs aligned with legacy `reports:suite` row when Reports parent is granted
+    if (allowedSubmodules.includes('reports:suite')) {
+      for (const rSub of ['reports:portfolio', 'reports:risk-payroll', 'reports:treasury-compliance', 'reports:archive']) {
+        if (!allowedSubmodules.includes(rSub)) allowedSubmodules.push(rSub);
+      }
+    }
+
+    if (allowedSubmodules.length === 0 && capabilities.canView) {
+      allowedSubmodules = ['dashboard:overview'];
+    }
+  } else if (user.portal === 'ADMIN') {
+    // Unknown or deleted role fails closed to overview-only read view
+    allowedSubmodules = ['dashboard:overview'];
+  }
+
+  let allowedWidgets: string[] = [];
+  if (roleRow) {
+    const wRows = db
+      .prepare(`SELECT widget_key FROM role_widgets WHERE role_id = ? AND allowed = 1`)
+      .all(roleRow.id) as Array<{ widget_key: string }>;
+    allowedWidgets = wRows.map((w) => w.widget_key);
+  } else if (user.portal === 'ADMIN') {
+    allowedWidgets = [];
+  } else {
+    allowedWidgets = ALL_WIDGET_DEFS.map((w) => w.widgetKey);
+  }
+
+  return {
+    roleId,
+    roleCode,
+    roleName,
+    capabilities,
+    allowedSubmodules,
+    allowedWidgets,
+  };
+}
+
+export function isSubmoduleAllowed(access: UserAccessContext, ...submoduleIds: string[]): boolean {
+  if (access.roleCode === 'SUPER_ADMIN') return true;
+  if (submoduleIds.length === 0) return true;
+  const set = new Set(access.allowedSubmodules);
+  return submoduleIds.some((id) => set.has(id));
+}
+
+export function hasCapability(access: UserAccessContext, cap: keyof UserCapabilities): boolean {
+  if (access.roleCode === 'SUPER_ADMIN') return true;
+  return Boolean(access.capabilities[cap]);
+}

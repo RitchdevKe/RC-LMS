@@ -1,0 +1,813 @@
+import React, { useEffect, useState } from 'react';
+import {
+  AlertCircle,
+  CheckCircle2,
+  CreditCard,
+  FileCheck2,
+  FileText,
+  Printer,
+  Receipt,
+  Search,
+  ShieldCheck,
+  Upload,
+  Wallet,
+} from 'lucide-react';
+import { apiFetch } from '../../api/client';
+import { AuthUser, formatKes } from '../../types';
+import { Badge } from '../../components/common/Badge';
+import { MpesaStkPushModal, StkPushSession } from '../../components/common/MpesaStkPushModal';
+import { ClientDashboardModule } from './ClientDashboardModule';
+import { ClientCreditScoringModule } from './ClientCreditScoringModule';
+import { ClientSplitPaymentsModule } from './ClientSplitPaymentsModule';
+import { ClientApplyFormState, ClientProductsModule } from './ClientProductsModule';
+import { ClientFacilitiesModule } from './ClientFacilitiesModule';
+import { ClientTeamModule } from './ClientTeamModule';
+
+export const ClientPortal: React.FC<{
+  user: AuthUser;
+  activeNav: string;
+  onNavigate?: (navId: string) => void;
+}> = ({
+  user,
+  activeNav,
+}) => {
+  const [facData, setFacData] = useState<{ facilities: any[]; receipts: any[] }>({
+    facilities: [],
+    receipts: [],
+  });
+  const [products, setProducts] = useState<any[]>([]);
+  const [apps, setApps] = useState<any[]>([]);
+  const [kyc, setKyc] = useState<{ profile: any; documents: any[]; checks: any[] }>({
+    profile: null,
+    documents: [],
+    checks: [],
+  });
+  const [cases, setCases] = useState<any[]>([]);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+
+  const [applyForm, setApplyForm] = useState<ClientApplyFormState>({
+    productFamily: 'WORKING_CAPITAL',
+    structure: 'TERM',
+    requestedAmountKes: 350000,
+    tenorDays: 180,
+    purpose: 'Sole-proprietor fibre drop-cable stock expansion',
+    monthlyRevenueKes: 420000,
+    monthlyExpenseKes: 230000,
+    mrrKes: 0,
+    collateralSummary: '',
+    technicalNotes: '',
+  });
+
+  const [payForm, setPayForm] = useState({
+    facilityId: '',
+    channel: 'MPESA',
+    externalRef: `MP-${Date.now().toString().slice(-6)}`,
+    amountKes: 50000,
+  });
+  const [mpesaPhone, setMpesaPhone] = useState('+254712345678');
+  const [stkSession, setStkSession] = useState<StkPushSession | null>(null);
+  const [initiatingStk, setInitiatingStk] = useState(false);
+  const [docForm, setDocForm] = useState({
+    docType: 'MPESA_STATEMENT',
+    title: '6-Month M-Pesa Till Statement',
+    fileName: 'amina_mpesa_till_2026.pdf',
+  });
+  const [caseForm, setCaseForm] = useState({ subject: '', description: '' });
+  const [receiptChannelFilter, setReceiptChannelFilter] = useState<'ALL' | 'MPESA' | 'BANK_TRANSFER' | 'CHEQUE'>('ALL');
+  const [receiptSearch, setReceiptSearch] = useState('');
+
+  const loadAll = async () => {
+    try {
+      const [f, p, a, k, c] = await Promise.all([
+        apiFetch<{ facilities: any[]; receipts: any[] }>('/credit/facilities'),
+        apiFetch<{ products: any[] }>('/credit/products'),
+        apiFetch<{ applications: any[] }>('/credit/applications'),
+        apiFetch<{ profile: any; documents: any[]; checks: any[] }>('/crm/kyc'),
+        apiFetch<{ cases: any[] }>('/operations/support-cases'),
+      ]);
+      setFacData(f);
+      setProducts(p.products || []);
+      setApps(a.applications || []);
+      setKyc(k);
+      if (k?.profile?.phone) {
+        setMpesaPhone((prev) => (prev === '+254712345678' || !prev ? k.profile.phone : prev));
+      }
+      setCases(c.cases || []);
+      if (f.facilities?.[0] && !payForm.facilityId) {
+        setPayForm((prev) => ({ ...prev, facilityId: f.facilities[0].id }));
+      }
+    } catch (e: unknown) {
+      setErr(e instanceof Error ? e.message : 'Failed to load client portal');
+    }
+  };
+
+  useEffect(() => {
+    loadAll();
+  }, [user.userId]);
+
+  const submitRepayment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErr(null);
+    if (payForm.channel === 'MPESA') {
+      if (!payForm.facilityId) {
+        setErr('Select a facility before triggering M-Pesa STK Push.');
+        return;
+      }
+      setInitiatingStk(true);
+      try {
+        const res = await apiFetch<{ stkRequest: StkPushSession }>('/mpesa/stk/initiate', {
+          method: 'POST',
+          body: JSON.stringify({
+            paymentPurpose: 'FACILITY_REPAYMENT',
+            facilityId: payForm.facilityId,
+            amountKes: payForm.amountKes,
+            phone: mpesaPhone,
+          }),
+        });
+        setStkSession(res.stkRequest);
+        setMsg(`M-Pesa STK Push sent to ${mpesaPhone}. Enter your M-Pesa PIN on your handset.`);
+      } catch (e: unknown) {
+        setErr(e instanceof Error ? e.message : 'M-Pesa STK Push failed');
+      } finally {
+        setInitiatingStk(false);
+      }
+      return;
+    }
+    try {
+      await apiFetch('/sme/repayments/manual', {
+        method: 'POST',
+        body: JSON.stringify(payForm),
+      });
+      setMsg('Repayment recorded and allocated to your facility.');
+      loadAll();
+    } catch (e: unknown) {
+      setErr(e instanceof Error ? e.message : 'Payment failed');
+    }
+  };
+
+  return (
+    <div className="space-y-5">
+      {![
+        'client:dashboard',
+        'client:analytics',
+        'client:ai-scoring',
+        'client:scoring-history',
+        'client:split-setup',
+        'client:split-ledger',
+        'client:products',
+        'client:apply',
+        'client:applications',
+        'client:facilities',
+        'client:schedules',
+        'client:team',
+      ].includes(activeNav) && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h1 className="font-display text-xl font-extrabold text-[#310264]">
+              Client Borrower Portal — {user.fullName}
+            </h1>
+            <p className="text-xs text-[#5B4D72]">
+              Individual & Sole-Proprietor Workspace • Activity:{' '}
+              <strong>{kyc.profile?.business_activity || 'Individual Borrower'}</strong> • KRA:{' '}
+              <strong>{kyc.profile?.kra_pin || '—'}</strong>
+            </p>
+          </div>
+          <Badge tone="teal">KYC {kyc.profile?.kyc_status || 'VERIFIED'}</Badge>
+        </div>
+      )}
+
+      {msg && (
+        <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-800">
+          <CheckCircle2 className="h-4 w-4 shrink-0" /> {msg}
+        </div>
+      )}
+      {err && (
+        <div className="flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800">
+          <AlertCircle className="h-4 w-4 shrink-0" /> {err}
+        </div>
+      )}
+
+      {/* 1. DASHBOARD > OVERVIEW & ANALYTICS */}
+      {(activeNav === 'client:dashboard' || activeNav === 'client:analytics') && (
+        <ClientDashboardModule
+          user={user}
+          activeNav={activeNav}
+          facilities={facData.facilities}
+          receipts={facData.receipts}
+          apps={apps}
+          kyc={kyc}
+          cases={cases}
+          onReload={loadAll}
+          onNotify={(m) => {
+            setErr(null);
+            setMsg(m);
+          }}
+          onError={(e) => {
+            setMsg(null);
+            setErr(e);
+          }}
+        />
+      )}
+
+      {/* 2. PRODUCTS, APPLY & APPLICATIONS */}
+      {(activeNav === 'client:products' ||
+        activeNav === 'client:apply' ||
+        activeNav === 'client:applications') && (
+        <ClientProductsModule
+          user={user}
+          activeNav={activeNav}
+          products={products}
+          apps={apps}
+          kyc={kyc}
+          applyForm={applyForm}
+          setApplyForm={setApplyForm}
+          onReload={loadAll}
+          onNotify={(m) => {
+            setErr(null);
+            setMsg(m);
+          }}
+          onError={(e) => {
+            setMsg(null);
+            setErr(e);
+          }}
+        />
+      )}
+
+      {/* 3. FACILITIES & SCHEDULES */}
+      {(activeNav === 'client:facilities' || activeNav === 'client:schedules') && (
+        <ClientFacilitiesModule
+          user={user}
+          activeNav={activeNav}
+          facilities={facData.facilities}
+          receipts={facData.receipts}
+          defaultPhone={kyc.profile?.phone || mpesaPhone}
+          onReload={loadAll}
+          onNotify={(m) => {
+            setErr(null);
+            setMsg(m);
+          }}
+          onError={(e) => {
+            setMsg(null);
+            setErr(e);
+          }}
+        />
+      )}
+
+      {/* 4A. PAYMENTS > MAKE PAYMENT (DEDICATED REPAYMENT DESK) */}
+      {activeNav === 'client:pay' && (
+        <div className="grid gap-5 lg:grid-cols-12">
+          <div className="lg:col-span-7 rounded-2xl border border-[#E6E0F0] bg-white p-5 space-y-3 text-xs">
+            <div>
+              <h2 className="flex items-center gap-2 text-sm font-bold text-[#310264]">
+                <Wallet className="h-4 w-4 text-[#087F8C]" /> Select Active Facility to Pay
+              </h2>
+              <p className="text-[#5B4D72] mt-0.5">
+                Pick a facility below to prefill the settlement amount on the right.
+              </p>
+            </div>
+            {facData.facilities.length === 0 ? (
+              <div className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-6 text-center text-[#5B4D72]">
+                No facilities available for payment yet.
+              </div>
+            ) : (
+              facData.facilities.map((f) => {
+                const isSelected = payForm.facilityId === f.id;
+                const outKes = Math.max(100, Math.round(Number(f.outstanding_principal_cents || 0) / 100));
+                return (
+                  <div
+                    key={f.id}
+                    className={`rounded-xl border p-4 transition ${
+                      isSelected
+                        ? 'border-[#310264] bg-[#F6F2FB] ring-1 ring-[#310264]/20'
+                        : 'border-[#E6E0F0] bg-[#FAF8FD]'
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2 font-bold text-[#310264]">
+                      <span>
+                        {f.facility_no} — {f.product_family.replace(/_/g, ' ')}
+                      </span>
+                      <Badge>{f.status}</Badge>
+                    </div>
+                    <div className="mt-2 grid grid-cols-3 gap-2">
+                      <div>
+                        Principal: <strong>{formatKes(f.disbursed_principal_cents)}</strong>
+                      </div>
+                      <div>
+                        Outstanding:{' '}
+                        <strong className="text-[#F86805]">{formatKes(f.outstanding_principal_cents)}</strong>
+                      </div>
+                      <div>
+                        Maturity: <strong>{f.maturity_date || '—'}</strong>
+                      </div>
+                    </div>
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      {[
+                        { label: '25%', pct: 0.25 },
+                        { label: '50%', pct: 0.5 },
+                        { label: 'Full Balance', pct: 1 },
+                      ].map((preset) => (
+                        <button
+                          key={preset.label}
+                          type="button"
+                          onClick={() =>
+                            setPayForm((prev) => ({
+                              ...prev,
+                              facilityId: f.id,
+                              amountKes: Math.max(100, Math.round(outKes * preset.pct)),
+                              externalRef: `MP-${Date.now().toString().slice(-6)}`,
+                            }))
+                          }
+                          className="rounded-lg border border-[#E6E0F0] bg-white px-2.5 py-1 font-semibold text-[#310264] hover:bg-purple-50"
+                        >
+                          Pay {preset.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+
+          <div className="lg:col-span-5 rounded-2xl border border-[#E6E0F0] bg-white p-5">
+            <h2 className="mb-3 flex items-center gap-2 text-sm font-bold text-[#310264]">
+              <CreditCard className="h-4 w-4 text-[#F86805]" /> Make Facility Repayment
+            </h2>
+            <form onSubmit={submitRepayment} className="space-y-3 text-xs">
+              <div>
+                <label className="mb-1 block font-semibold text-[#5B4D72]">Facility</label>
+                <select
+                  value={payForm.facilityId}
+                  onChange={(e) => setPayForm({ ...payForm, facilityId: e.target.value })}
+                  className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+                >
+                  {facData.facilities.map((f) => (
+                    <option key={f.id} value={f.id}>
+                      {f.facility_no} ({formatKes(f.outstanding_principal_cents)})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block font-semibold text-[#5B4D72]">Channel</label>
+                <select
+                  value={payForm.channel}
+                  onChange={(e) => setPayForm({ ...payForm, channel: e.target.value })}
+                  className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+                >
+                  <option value="MPESA">M-Pesa STK Push</option>
+                  <option value="BANK_TRANSFER">Bank Transfer</option>
+                  <option value="CHEQUE">Cheque</option>
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block font-semibold text-[#5B4D72]">Amount (KES)</label>
+                <input
+                  type="number"
+                  min={100}
+                  value={payForm.amountKes}
+                  onChange={(e) => setPayForm({ ...payForm, amountKes: Number(e.target.value) })}
+                  className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono font-bold"
+                />
+              </div>
+              {payForm.channel === 'MPESA' ? (
+                <div>
+                  <label className="mb-1 block font-semibold text-[#5B4D72]">M-Pesa Phone Number</label>
+                  <input
+                    required
+                    value={mpesaPhone}
+                    onChange={(e) => setMpesaPhone(e.target.value)}
+                    placeholder="0712345678 or +254712345678"
+                    className="w-full rounded-xl border border-emerald-300 bg-emerald-50/40 px-3 py-2 font-mono font-semibold text-[#065f46]"
+                  />
+                  <p className="mt-1 text-[11px] text-[#047857]">
+                    An STK Push prompt will be sent to this phone for Paybill 4092811.
+                  </p>
+                </div>
+              ) : (
+                <div>
+                  <label className="mb-1 block font-semibold text-[#5B4D72]">External Reference</label>
+                  <input
+                    value={payForm.externalRef}
+                    onChange={(e) => setPayForm({ ...payForm, externalRef: e.target.value })}
+                    className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono"
+                  />
+                </div>
+              )}
+              <button
+                type="submit"
+                disabled={initiatingStk}
+                className={`w-full rounded-xl py-2.5 font-semibold text-white disabled:opacity-50 ${
+                  payForm.channel === 'MPESA'
+                    ? 'bg-[#047857] hover:bg-[#065f46]'
+                    : 'rc-btn-primary'
+                }`}
+              >
+                {payForm.channel === 'MPESA'
+                  ? initiatingStk
+                    ? 'Sending STK Push...'
+                    : 'Push M-Pesa STK Prompt'
+                  : 'Submit Payment'}
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* 4B. PAYMENTS > RECEIPTS (DEDICATED RECEIPTS & CLEARING LEDGER) */}
+      {activeNav === 'client:receipts' && (
+        <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5 space-y-4 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="flex items-center gap-2 text-sm font-bold text-[#310264]">
+                <Receipt className="h-4 w-4 text-[#087F8C]" /> Payment Receipts &amp; Clearing Ledger
+              </h2>
+              <p className="text-[#5B4D72] mt-0.5">
+                Audit settled and pending-clearing payment receipts across all channels.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] px-3 py-2 font-semibold text-[#310264] hover:bg-purple-50"
+            >
+              <Printer className="h-3.5 w-3.5" /> Print Receipts
+            </button>
+          </div>
+
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div className="relative flex-1 max-w-sm">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={receiptSearch}
+                onChange={(e) => setReceiptSearch(e.target.value)}
+                placeholder="Search receipt no. or reference..."
+                className="w-full rounded-xl border border-[#E6E0F0] pl-8 pr-3 py-2"
+              />
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {(['ALL', 'MPESA', 'BANK_TRANSFER', 'CHEQUE'] as const).map((ch) => (
+                <button
+                  key={ch}
+                  type="button"
+                  onClick={() => setReceiptChannelFilter(ch)}
+                  className={`rounded-xl px-3 py-1.5 font-semibold ${
+                    receiptChannelFilter === ch
+                      ? 'bg-[#310264] text-white'
+                      : 'bg-[#FAF8FD] text-[#5B4D72] hover:bg-purple-50'
+                  }`}
+                >
+                  {ch.replace(/_/g, ' ')}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {(() => {
+            const q = receiptSearch.trim().toLowerCase();
+            const list = facData.receipts.filter((r) => {
+              if (receiptChannelFilter !== 'ALL' && r.channel !== receiptChannelFilter) return false;
+              if (!q) return true;
+              return (
+                String(r.receipt_no || '').toLowerCase().includes(q) ||
+                String(r.external_ref || '').toLowerCase().includes(q)
+              );
+            });
+            if (list.length === 0) {
+              return (
+                <div className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-8 text-center text-[#5B4D72]">
+                  No payment receipts match your filter.
+                </div>
+              );
+            }
+            return (
+              <div className="space-y-2">
+                {list.map((r) => (
+                  <div
+                    key={r.id}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E6E0F0] p-3.5"
+                  >
+                    <div>
+                      <div className="font-mono font-bold text-[#310264]">
+                        {r.receipt_no} &bull; {r.channel.replace(/_/g, ' ')}
+                      </div>
+                      <div className="text-[11px] text-[#5B4D72]">
+                        Ref: {r.external_ref} &bull; Value Date: {r.value_date || r.created_at?.slice(0, 10) || '—'}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2.5">
+                      <span className="font-mono-num font-bold text-emerald-700">
+                        {formatKes(r.amount_cents)}
+                      </span>
+                      <Badge tone={r.clearing_status === 'CLEARED' ? 'green' : 'gold'}>
+                        {r.clearing_status}
+                      </Badge>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            );
+          })()}
+        </div>
+      )}
+
+      {/* 5A. COMPLIANCE > KYC PROFILE (DEDICATED IDENTITY & REGISTRY PROFILE) */}
+      {activeNav === 'client:kyc' && (
+        <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5 space-y-4 text-xs">
+          <h2 className="flex items-center gap-2 text-sm font-bold text-[#310264]">
+            <ShieldCheck className="h-4 w-4 text-[#087F8C]" /> Verified KYC &amp; Compliance Profile
+          </h2>
+          {kyc.profile && (
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 rounded-xl bg-[#FAF8FD] p-4 border border-[#E6E0F0]">
+              <div>
+                <div className="text-[#5B4D72]">Full Name</div>
+                <div className="mt-0.5 font-bold text-[#310264]">{kyc.profile.full_name}</div>
+              </div>
+              <div>
+                <div className="text-[#5B4D72]">National ID</div>
+                <div className="mt-0.5 font-mono font-bold text-[#310264]">{kyc.profile.national_id}</div>
+              </div>
+              <div>
+                <div className="text-[#5B4D72]">KRA PIN</div>
+                <div className="mt-0.5 font-mono font-bold text-[#310264]">{kyc.profile.kra_pin}</div>
+              </div>
+              <div>
+                <div className="text-[#5B4D72]">Business Activity</div>
+                <div className="mt-0.5 font-bold text-[#310264]">{kyc.profile.business_activity}</div>
+              </div>
+            </div>
+          )}
+          <div className="space-y-2">
+            <h3 className="font-bold uppercase text-[#5B4D72]">External Registry Verification Checks</h3>
+            {kyc.checks.length === 0 ? (
+              <div className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-5 text-center text-[#5B4D72]">
+                No registry checks recorded yet.
+              </div>
+            ) : (
+              kyc.checks.map((chk) => (
+                <div
+                  key={chk.id}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E6E0F0] p-3.5"
+                >
+                  <div>
+                    <div className="font-bold text-[#310264]">
+                      {String(chk.provider || '').replace(/_/g, ' ')} &bull; Ref:{' '}
+                      <span className="font-mono">{chk.reference_no}</span>
+                    </div>
+                    <div className="text-[11px] text-[#5B4D72]">{chk.summary}</div>
+                  </div>
+                  <Badge tone={chk.result_status === 'MATCHED' ? 'green' : 'gold'}>{chk.result_status}</Badge>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* 5B. COMPLIANCE > DOCUMENTS (DEDICATED DOCUMENT VAULT & UPLOAD MANAGER) */}
+      {activeNav === 'client:documents' && (
+        <div className="grid gap-5 lg:grid-cols-12 text-xs">
+          <div className="lg:col-span-7 rounded-2xl border border-[#E6E0F0] bg-white p-5 space-y-3">
+            <h2 className="flex items-center gap-2 text-sm font-bold text-[#310264]">
+              <FileText className="h-4 w-4 text-[#9403AC]" /> Compliance Document Vault ({kyc.documents.length})
+            </h2>
+            {kyc.documents.length === 0 ? (
+              <div className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-6 text-center text-[#5B4D72]">
+                No KYC or statement documents uploaded yet.
+              </div>
+            ) : (
+              kyc.documents.map((d) => (
+                <div
+                  key={d.id}
+                  className="flex items-center justify-between rounded-xl border border-[#E6E0F0] p-3"
+                >
+                  <div>
+                    <div className="font-bold text-[#310264]">{d.title}</div>
+                    <div className="text-[11px] text-[#5B4D72]">
+                      {d.doc_type} &bull; {d.file_name}
+                    </div>
+                  </div>
+                  <Badge tone={d.status === 'VERIFIED' ? 'green' : 'gold'}>{d.status}</Badge>
+                </div>
+              ))
+            )}
+          </div>
+
+          <div className="lg:col-span-5 rounded-2xl border border-[#E6E0F0] bg-white p-5">
+            <h2 className="mb-3 flex items-center gap-2 text-sm font-bold text-[#310264]">
+              <Upload className="h-4 w-4 text-[#087F8C]" /> Upload KYC / Statement
+            </h2>
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                await apiFetch('/crm/kyc/documents', {
+                  method: 'POST',
+                  body: JSON.stringify(docForm),
+                });
+                setMsg(`Document "${docForm.title}" uploaded.`);
+                loadAll();
+              }}
+              className="space-y-3"
+            >
+              <div>
+                <label className="mb-1 block font-semibold text-[#5B4D72]">Document Category</label>
+                <select
+                  value={docForm.docType}
+                  onChange={(e) => setDocForm({ ...docForm, docType: e.target.value })}
+                  className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+                >
+                  <option value="MPESA_STATEMENT">M-Pesa Statement</option>
+                  <option value="BANK_STATEMENT">Bank Statement</option>
+                  <option value="KRA_TAX_COMPLIANCE">KRA Tax Compliance (TCC)</option>
+                  <option value="NATIONAL_ID">National ID</option>
+                  <option value="BUSINESS_PERMIT">Business Permit</option>
+                </select>
+              </div>
+              <input
+                required
+                placeholder="Document Title"
+                value={docForm.title}
+                onChange={(e) => setDocForm({ ...docForm, title: e.target.value })}
+                className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+              />
+              <input
+                required
+                placeholder="File Name (.pdf)"
+                value={docForm.fileName}
+                onChange={(e) => setDocForm({ ...docForm, fileName: e.target.value })}
+                className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+              />
+              <button
+                type="submit"
+                className="rc-btn-primary w-full rounded-xl py-2.5 font-semibold"
+              >
+                Upload Document
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* 5C. COMPLIANCE > CONTRACTS (DEDICATED EXECUTED AGREEMENTS VIEW) */}
+      {activeNav === 'client:contracts' && (
+        <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5 space-y-4 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="flex items-center gap-2 text-sm font-bold text-[#310264]">
+                <FileCheck2 className="h-4 w-4 text-[#087F8C]" /> Executed Facility Agreements &amp; Contracts
+              </h2>
+              <p className="text-[#5B4D72] mt-0.5">
+                Signed facility offer letters and legal agreements linked to your MKASH lines.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] px-3 py-2 font-semibold text-[#310264] hover:bg-purple-50"
+            >
+              <Printer className="h-3.5 w-3.5" /> Print Summary
+            </button>
+          </div>
+          {facData.facilities.length === 0 ? (
+            <div className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-6 text-center text-[#5B4D72]">
+              No executed facility agreements on file yet.
+            </div>
+          ) : (
+            <div className="space-y-2.5">
+              {facData.facilities.map((f) => (
+                <div
+                  key={f.id}
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-4"
+                >
+                  <div>
+                    <div className="font-bold text-[#310264]">
+                      {f.agreement_ref || `RITCH-AGR-${f.facility_no}`} &bull; {f.facility_no}
+                    </div>
+                    <div className="text-[11px] text-[#5B4D72]">
+                      Product: {String(f.product_family || '').replace(/_/g, ' ')} &bull; Approved:{' '}
+                      {formatKes(f.approved_limit_cents)} &bull; Maturity: {f.maturity_date || '—'}
+                    </div>
+                  </div>
+                  <Badge tone="teal">EXECUTED ({f.status})</Badge>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* 7. SUPPORT */}
+      {activeNav === 'client:support' && (
+        <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5 text-xs space-y-3">
+          <h2 className="text-sm font-bold text-[#310264]">Support Help Desk</h2>
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              await apiFetch('/operations/support-cases', {
+                method: 'POST',
+                body: JSON.stringify({
+                  category: 'CLIENT_SUPPORT',
+                  subject: caseForm.subject,
+                  description: caseForm.description,
+                }),
+              });
+              setCaseForm({ subject: '', description: '' });
+              setMsg('Support case created.');
+              loadAll();
+            }}
+            className="grid gap-2 sm:grid-cols-3"
+          >
+            <input
+              required
+              placeholder="Case Subject"
+              value={caseForm.subject}
+              onChange={(e) => setCaseForm({ ...caseForm, subject: e.target.value })}
+              className="rounded-xl border border-[#E6E0F0] px-3 py-2"
+            />
+            <input
+              required
+              placeholder="Description"
+              value={caseForm.description}
+              onChange={(e) => setCaseForm({ ...caseForm, description: e.target.value })}
+              className="rounded-xl border border-[#E6E0F0] px-3 py-2"
+            />
+            <button type="submit" className="rc-btn-primary rounded-xl px-4 py-2 font-semibold">
+              Open Support Case
+            </button>
+          </form>
+          {cases.map((c) => (
+            <div key={c.id} className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-3">
+              <div className="flex justify-between font-bold">
+                <span>
+                  {c.case_no} — {c.subject}
+                </span>
+                <Badge>{c.status}</Badge>
+              </div>
+              <p className="mt-1 text-[#5B4D72]">{c.description}</p>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* 7. AUTONOMOUS AI CREDIT SCORING */}
+      {(activeNav === 'client:ai-scoring' || activeNav === 'client:scoring-history') && (
+        <ClientCreditScoringModule
+          user={user}
+          activeNav={activeNav}
+          onNotify={(m) => {
+            setErr(null);
+            setMsg(m);
+          }}
+          onError={(e) => {
+            setMsg(null);
+            setErr(e);
+          }}
+        />
+      )}
+
+      {/* 8. AUTOMATED PAYBILL SPLIT PAYMENTS */}
+      {(activeNav === 'client:split-setup' || activeNav === 'client:split-ledger') && (
+        <ClientSplitPaymentsModule
+          user={user}
+          activeNav={activeNav}
+          onNotify={(m) => {
+            setErr(null);
+            setMsg(m);
+          }}
+          onError={(e) => {
+            setMsg(null);
+            setErr(e);
+          }}
+        />
+      )}
+
+      {/* 9. TEAM & USERS (SELF-CONTAINED PORTAL USER & ROLE MANAGEMENT) */}
+      {activeNav === 'client:team' && (
+        <ClientTeamModule
+          user={user}
+          onNotify={(m) => {
+            setErr(null);
+            setMsg(m);
+          }}
+          onError={(e) => {
+            setMsg(null);
+            setErr(e);
+          }}
+        />
+      )}
+
+      <MpesaStkPushModal
+        session={stkSession}
+        onClose={() => setStkSession(null)}
+        onCompleted={(completed) => {
+          setMsg(
+            `M-Pesa payment confirmed (${completed.mpesa_receipt_no}) — facility balance updated.`
+          );
+          loadAll();
+        }}
+      />
+    </div>
+  );
+};

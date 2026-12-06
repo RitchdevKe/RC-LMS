@@ -1,0 +1,2856 @@
+import { Router } from 'express';
+import crypto from 'node:crypto';
+import { getDb, newId, runInTx } from '../db/index.js';
+import { hasCapability } from '../domain/rbac.js';
+import { requireAuth, requireCapability, requirePortal, requireSubmodule } from '../middleware/auth.js';
+import { ensureChartOfAccounts, getFinancialStatements, getTrialBalance, postJournal } from '../domain/ledgerEngine.js';
+import { processEmployerSalaryAdvanceRemittance } from '../domain/payrollEngine.js';
+import { getConfigNumber } from '../domain/salaryAdvance.js';
+import { addCalendarDaysISO, kesToCents, nowNairobiISO, todayNairobiISO } from '../domain/money.js';
+import { determineActivationYear } from '../domain/affiliateEngine.js';
+
+export const financeRouter = Router();
+financeRouter.use(requireAuth, requirePortal('ADMIN'));
+
+function logFinanceAudit(
+  db: ReturnType<typeof getDb>,
+  req: { auth?: { userId: string; role: string } },
+  opts: {
+    correlationId: string;
+    action: string;
+    entityType: string;
+    entityId: string;
+    reason: string;
+    before?: unknown;
+    after?: unknown;
+    smeId?: string | null;
+  }
+) {
+  db.prepare(
+    `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, sme_id, action, entity_type, entity_id, before_json, after_json, reason, created_at)
+     VALUES (?, ?, ?, ?, 'ADMIN', ?, ?, ?, ?, ?, ?, ?, ?)`
+  ).run(
+    newId('aud'),
+    opts.correlationId,
+    req.auth?.userId || 'SYSTEM',
+    req.auth?.role || 'ADMIN',
+    opts.smeId || null,
+    opts.action,
+    opts.entityType,
+    opts.entityId,
+    opts.before !== undefined ? JSON.stringify(opts.before) : null,
+    opts.after !== undefined ? JSON.stringify(opts.after) : null,
+    opts.reason,
+    nowNairobiISO()
+  );
+}
+
+function normalizeKenyaWhatsAppPhone(phone: string): string {
+  const digits = phone.replace(/\D/g, '');
+  if (digits.startsWith('0') && digits.length === 10) return `254${digits.slice(1)}`;
+  if (digits.startsWith('7') && digits.length === 9) return `254${digits}`;
+  return digits;
+}
+
+function generateInvoiceShareToken(): string {
+  return `rcinv_${crypto.randomBytes(9).toString('hex')}`;
+}
+
+function receivableAccountFor(fac: { product_family: string; obligor_type: string }): string {
+  if (fac.product_family === 'PAYROLL_FINANCING') return '1220';
+  if (fac.product_family === 'DIGITAL_INFRASTRUCTURE') return '1240';
+  if (fac.obligor_type === 'INDIVIDUAL') return '1250';
+  return '1230';
+}
+
+financeRouter.get(
+  '/payments',
+  requireSubmodule('payments:inbound', 'payments:outbound', 'payments:invoices', 'payments:reconciliations', 'payments:commissions'),
+  (_req, res) => {
+  const db = getDb();
+  const today = todayNairobiISO();
+
+  const instructions = db
+    .prepare(`SELECT * FROM payment_instructions ORDER BY created_at DESC LIMIT 120`)
+    .all();
+
+  const receipts = db
+    .prepare(
+      `SELECT r.*, f.facility_no, f.product_family
+       FROM payment_receipts r
+       JOIN facilities f ON f.id = r.facility_id
+       ORDER BY r.created_at DESC`
+    )
+    .all();
+
+  const unsettledSalaryAdvances = db
+    .prepare(
+      `SELECT sa.*, s.trading_name AS sme_name
+       FROM salary_advances sa
+       JOIN smes s ON s.id = sa.sme_id
+       ORDER BY sa.requested_at DESC`
+    )
+    .all();
+
+  const facilities = db
+    .prepare(
+      `SELECT id, facility_no, product_family, obligor_type, obligor_id, obligor_name,
+              approved_limit_cents, disbursed_principal_cents, outstanding_principal_cents,
+              interest_rate_bps, fee_bps, access_fee_bps, maintenance_fee_bps, next_due_date, status
+       FROM facilities
+       ORDER BY created_at DESC`
+    )
+    .all();
+
+  const rawInvoices = db
+    .prepare(
+      `SELECT i.*, f.facility_no
+       FROM invoices i
+       LEFT JOIN facilities f ON f.id = i.facility_id
+       ORDER BY i.created_at DESC`
+    )
+    .all() as any[];
+
+  const shareLogs = db
+    .prepare(`SELECT * FROM invoice_share_logs ORDER BY created_at DESC LIMIT 200`)
+    .all() as any[];
+
+  const invoices = rawInvoices.map((inv) => ({
+    ...inv,
+    line_items: inv.line_items_json ? JSON.parse(inv.line_items_json) : [],
+    share_logs: shareLogs.filter((l) => l.invoice_id === inv.id),
+  }));
+
+  const smes = db
+    .prepare(
+      `SELECT id, legal_name, trading_name, primary_contact_name, primary_contact_email, primary_contact_phone
+       FROM smes ORDER BY legal_name ASC`
+    )
+    .all();
+
+  const individuals = db
+    .prepare(
+      `SELECT id, full_name, email, phone
+       FROM individual_customers ORDER BY full_name ASC`
+    )
+    .all();
+
+  const reconciliations = db
+    .prepare(`SELECT * FROM reconciliation_entries ORDER BY value_date DESC, created_at DESC`)
+    .all();
+
+  // GL Treasury Control Balances (1010 Bank, 1020 M-Pesa, 1030 Pending Cheques, 2110 Aff Payable, 2200 Suspense)
+  const tb = getTrialBalance(db);
+  const byCode = new Map(tb.accounts.map((a) => [a.code, a]));
+  const glControls = {
+    bankBalanceCents: byCode.get('1010')?.net_balance_cents ?? 0,
+    mpesaFloatCents: byCode.get('1020')?.net_balance_cents ?? 0,
+    pendingChequesCents: byCode.get('1030')?.net_balance_cents ?? 0,
+    suspenseLiabilityCents: byCode.get('2200')?.net_balance_cents ?? 0,
+    affiliatePayableCents: byCode.get('2110')?.net_balance_cents ?? 0,
+    isLedgerBalanced: tb.isBalanced,
+  };
+
+  // Affiliates & Year-1 Payroll Overdraft + Salary Advance Portfolio Summary
+  const rawAffiliates = db.prepare(`SELECT * FROM affiliates ORDER BY created_at DESC`).all() as any[];
+  const referrals = db
+    .prepare(
+      `SELECT ar.*, a.full_name AS affiliate_name, a.affiliate_code, s.trading_name AS sme_name,
+              s.activation_date AS sme_activation_date
+       FROM affiliate_referrals ar
+       JOIN affiliates a ON a.id = ar.affiliate_id
+       LEFT JOIN smes s ON s.id = ar.sme_id
+       ORDER BY ar.created_at DESC`
+    )
+    .all() as any[];
+
+  const commissions = db
+    .prepare(
+      `SELECT ca.*, a.full_name AS affiliate_name, a.affiliate_code, a.payout_channel, a.payout_account,
+              s.trading_name AS business_name
+       FROM commission_accruals ca
+       JOIN affiliates a ON a.id = ca.affiliate_id
+       JOIN smes s ON s.id = ca.sme_id
+       ORDER BY ca.disbursement_date DESC, ca.created_at DESC`
+    )
+    .all() as any[];
+
+  const affiliates = rawAffiliates.map((aff) => {
+    const isAffActive = aff.status === 'ACTIVE';
+    const affRefs = referrals.filter((r) => r.affiliate_id === aff.id && r.attribution_status === 'APPROVED' && r.sme_id);
+    let year1PayrollVolumeCents = 0;
+    let year1SalaryAdvanceVolumeCents = 0;
+    let year1ActiveSmes = 0;
+    let expiredSmes = 0;
+
+    for (const r of affRefs) {
+      const actDate = r.activation_date || r.sme_activation_date || today;
+      const yr = determineActivationYear(actDate, today);
+      if (yr === 1) {
+        year1ActiveSmes++;
+        if (isAffActive) {
+          const pfVol = (
+            db
+              .prepare(`SELECT COALESCE(SUM(disbursed_principal_cents), 0) AS v FROM facilities WHERE obligor_id = ? AND product_family = 'PAYROLL_FINANCING'`)
+              .get(r.sme_id) as { v: number }
+          ).v;
+          const saVol = (
+            db
+              .prepare(`SELECT COALESCE(SUM(requested_amount_cents), 0) AS v FROM salary_advances WHERE sme_id = ? AND status != 'FAILED'`)
+              .get(r.sme_id) as { v: number }
+          ).v;
+          year1PayrollVolumeCents += Number(pfVol || 0);
+          year1SalaryAdvanceVolumeCents += Number(saVol || 0);
+        }
+      } else {
+        expiredSmes++;
+      }
+    }
+
+    const affComms = commissions.filter((c) => c.affiliate_id === aff.id && c.status !== 'REVERSED');
+    const totalAccruedCents = affComms.reduce((s, c) => s + Number(c.commission_amount_cents || 0), 0);
+    const totalPaidCents = affComms
+      .filter((c) => c.status === 'PAID')
+      .reduce((s, c) => s + Number(c.commission_amount_cents || 0), 0);
+
+    return {
+      ...aff,
+      year1ActiveSmes,
+      expiredSmes,
+      year1PayrollVolumeCents,
+      year1SalaryAdvanceVolumeCents,
+      year1EligiblePortfolioCents: year1PayrollVolumeCents + year1SalaryAdvanceVolumeCents,
+      totalAccruedCents,
+      totalPaidCents,
+      pendingPayoutCents: Math.max(0, totalAccruedCents - totalPaidCents),
+    };
+  });
+
+  res.json({
+    instructions,
+    receipts,
+    unsettledSalaryAdvances,
+    facilities,
+    invoices,
+    smes,
+    individuals,
+    reconciliations,
+    glControls,
+    affiliates,
+    referrals,
+    commissions,
+  });
+});
+
+/**
+ * Record an Inbound Repayment from Admin Treasury (Bank EFT, M-Pesa Paybill, or Cheque)
+ * - Cheque -> PENDING_CLEARING (DR 1030 / CR 2200; does not reduce facility until cleared)
+ * - Bank/M-Pesa -> CLEARED immediately, reduces facility outstanding & posts balanced GL
+ * - Optional invoiceId updates invoice paid_amount_cents and status
+ */
+financeRouter.post(
+  '/payments/inbound',
+  requireSubmodule('payments:inbound', 'collections:arrears'),
+  requireCapability('canPay'),
+  (req, res) => {
+    const { facilityId, channel, externalRef, amountKes, valueDate, proofNotes, invoiceId } = req.body as {
+      facilityId: string;
+      channel: 'BANK_TRANSFER' | 'MPESA' | 'CHEQUE';
+      externalRef: string;
+      amountKes: number;
+      valueDate?: string;
+      proofNotes?: string;
+      invoiceId?: string;
+    };
+    const parsedAmt = Number(amountKes);
+    if (!facilityId || !['BANK_TRANSFER', 'MPESA', 'CHEQUE'].includes(channel) || !externalRef?.trim() || !Number.isFinite(parsedAmt) || parsedAmt <= 0) {
+      res.status(400).json({ error: 'facilityId, valid channel, externalRef, and positive finite amountKes are required.' });
+      return;
+    }
+
+    const db = getDb();
+    const fac = db.prepare(`SELECT * FROM facilities WHERE id = ?`).get(facilityId) as any;
+    if (!fac) {
+      res.status(404).json({ error: 'Facility not found.' });
+      return;
+    }
+    if (fac.status === 'WRITTEN_OFF' || fac.status === 'SETTLED') {
+      res.status(400).json({ error: `Facility ${fac.facility_no} is ${fac.status} and cannot receive inbound repayments.` });
+      return;
+    }
+
+    const amountCents = kesToCents(parsedAmt);
+    const outstandingCents = Number(fac.outstanding_principal_cents || 0);
+    if (outstandingCents <= 0 || amountCents > outstandingCents) {
+      res.status(400).json({
+        error: `Inbound amount (${parsedAmt} KES) exceeds facility outstanding principal (${outstandingCents / 100} KES).`,
+      });
+      return;
+    }
+    const now = nowNairobiISO();
+    const vDate = valueDate || todayNairobiISO();
+    const isCheque = channel === 'CHEQUE';
+
+    return runInTx(db, () => {
+      const cnt = (db.prepare(`SELECT COUNT(*) AS cnt FROM payment_receipts`).get() as { cnt: number }).cnt;
+      const rcpId = newId('rcp');
+      const rcpNo = `RCP-${vDate.slice(0, 4)}-${String(cnt + 1).padStart(4, '0')}`;
+
+      db.prepare(
+        `INSERT INTO payment_receipts (
+          id, receipt_no, facility_id, drawdown_id, obligor_type, obligor_id, obligor_name,
+          channel, external_ref, amount_cents, value_date, clearing_status, allocated_cents,
+          proof_notes, recorded_by, cleared_by, created_at
+        ) VALUES (?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      ).run(
+        rcpId,
+        rcpNo,
+        fac.id,
+        fac.obligor_type,
+        fac.obligor_id,
+        fac.obligor_name,
+        channel,
+        externalRef.trim(),
+        amountCents,
+        vDate,
+        isCheque ? 'PENDING_CLEARING' : 'CLEARED',
+        isCheque ? 0 : amountCents,
+        invoiceId ? `${proofNotes ? `${proofNotes} ` : ''}[INV:${invoiceId}]` : (proofNotes || `Inbound ${channel} recorded by Treasury`),
+        req.auth!.userId,
+        isCheque ? null : req.auth!.userId,
+        now
+      );
+
+      if (isCheque) {
+        postJournal(db, {
+          sourceModule: 'PAYMENTS',
+          sourceEventId: rcpId,
+          description: `Uncleared Cheque ${externalRef.trim()} (${rcpNo}) received from ${fac.obligor_name}`,
+          postedBy: req.auth!.userId,
+          postingDate: vDate,
+          lines: [
+            { accountCode: '1030', debitCents: amountCents, subledgerRef: externalRef.trim(), memo: 'Cheque pending clearing' },
+            { accountCode: '2200', creditCents: amountCents, subledgerRef: rcpNo, memo: 'Unallocated cheque suspense' },
+          ],
+        });
+      } else {
+        const nextOut = Math.max(0, outstandingCents - amountCents);
+        db.prepare(
+          `UPDATE facilities SET outstanding_principal_cents = ?, status = CASE WHEN ? = 0 THEN 'SETTLED' ELSE status END WHERE id = ?`
+        ).run(nextOut, nextOut, fac.id);
+
+        const cashAcct = channel === 'MPESA' ? '1020' : '1010';
+        const recAcct = receivableAccountFor(fac);
+        postJournal(db, {
+          sourceModule: 'PAYMENTS',
+          sourceEventId: rcpId,
+          description: `Inbound ${channel} ${externalRef.trim()} (${rcpNo}) allocated to ${fac.facility_no}`,
+          postedBy: req.auth!.userId,
+          postingDate: vDate,
+          lines: [
+            { accountCode: cashAcct, debitCents: amountCents, subledgerRef: externalRef.trim(), memo: `Inbound ${channel} settlement` },
+            { accountCode: recAcct, creditCents: amountCents, subledgerRef: `FAC:${fac.id}`, memo: 'Reduce facility receivable' },
+          ],
+        });
+
+        if (invoiceId) {
+          const inv = db.prepare(`SELECT * FROM invoices WHERE id = ?`).get(invoiceId) as any;
+          if (inv && inv.status !== 'VOID') {
+            const nextPaid = Number(inv.paid_amount_cents || 0) + amountCents;
+            const nextStatus = nextPaid >= Number(inv.total_amount_cents) ? 'PAID' : 'PARTIALLY_PAID';
+            db.prepare(`UPDATE invoices SET paid_amount_cents = ?, status = ? WHERE id = ?`).run(
+              Math.min(nextPaid, Number(inv.total_amount_cents)),
+              nextStatus,
+              inv.id
+            );
+          }
+        }
+      }
+
+      logFinanceAudit(db, req, {
+        correlationId: rcpNo,
+        action: isCheque ? 'INBOUND_CHEQUE_LOGGED' : 'INBOUND_PAYMENT_RECORDED',
+        entityType: 'PAYMENT_RECEIPT',
+        entityId: rcpId,
+        smeId: fac.obligor_type === 'SME' ? fac.obligor_id : null,
+        after: { receiptNo: rcpNo, facilityId: fac.id, channel, amountCents, externalRef: externalRef.trim() },
+        reason: `Recorded inbound ${channel} receipt ${rcpNo} against ${fac.facility_no}`,
+      });
+
+      res.status(201).json({
+        receipt: db.prepare(`SELECT * FROM payment_receipts WHERE id = ?`).get(rcpId),
+        facility: db.prepare(`SELECT * FROM facilities WHERE id = ?`).get(fac.id),
+      });
+    });
+  }
+);
+
+/**
+ * Idempotent Retry / Execute for FAILED or QUEUED Outbound Payment Instructions
+ */
+financeRouter.post(
+  '/payments/outbound/:id/retry',
+  requireSubmodule('payments:outbound'),
+  requireCapability('canPay'),
+  (req, res) => {
+    const payId = String(req.params.id);
+    const db = getDb();
+    const pi = db.prepare(`SELECT * FROM payment_instructions WHERE id = ?`).get(payId) as any;
+    if (!pi) {
+      res.status(404).json({ error: 'Payment instruction not found.' });
+      return;
+    }
+    if (!['FAILED', 'QUEUED', 'UNKNOWN'].includes(pi.status)) {
+      res.status(400).json({ error: `Instruction is already ${pi.status} and cannot be retried.` });
+      return;
+    }
+    const now = nowNairobiISO();
+    const providerRef = pi.provider_ref || `RETRY-${pi.channel.slice(0, 4)}-${Date.now().toString(36).toUpperCase()}`;
+
+    runInTx(db, () => {
+      db.prepare(`UPDATE payment_instructions SET status = 'SUCCESS', provider_ref = ?, updated_at = ? WHERE id = ?`).run(
+        providerRef,
+        now,
+        payId
+      );
+      if (pi.source_type === 'PAYROLL_LINE' && pi.source_id) {
+        db.prepare(`UPDATE payroll_lines SET payout_status = 'PAID', paid_at = COALESCE(paid_at, ?) WHERE id = ? AND payout_status != 'PAID'`).run(
+          now,
+          pi.source_id
+        );
+      } else if (pi.source_type === 'PAYROLL_BATCH' && pi.source_id) {
+        db.prepare(`UPDATE payroll_batches SET status = 'DISBURSED' WHERE id = ? AND status = 'PARTIALLY_DISBURSED'`).run(
+          pi.source_id
+        );
+      }
+      logFinanceAudit(db, req, {
+        correlationId: providerRef,
+        action: 'OUTBOUND_PAYMENT_RETRIED',
+        entityType: 'PAYMENT_INSTRUCTION',
+        entityId: payId,
+        before: { status: pi.status },
+        after: { status: 'SUCCESS', providerRef },
+        reason: `Retried outbound ${pi.source_type} instruction ${payId}`,
+      });
+    });
+    res.json({ instruction: db.prepare(`SELECT * FROM payment_instructions WHERE id = ?`).get(payId) });
+  }
+);
+
+/**
+ * Generate a full itemised invoice:
+ * - Supports Facility Billing (Principal, Monthly Interest, Processing, Access & Maintenance Fees)
+ * - Supports Custom / Ad-hoc SME, Individual, or Custom Customer Invoices with multi-line items
+ * - Automatically generates a cryptographic share_token for Email / WhatsApp / SMS / Direct Link sharing
+ */
+financeRouter.post(
+  '/invoices',
+  requireSubmodule('payments:invoices'),
+  requireCapability('canAdd'),
+  (req, res) => {
+  const {
+    facilityId,
+    obligorType,
+    obligorId,
+    obligorName,
+    productFamily,
+    billingPeriod,
+    issueDate,
+    dueDate,
+    principalDueKes,
+    interestDueKes,
+    processingFeeKes,
+    accessFeeKes,
+    maintenanceFeeKes,
+    lineItems,
+    recipientEmail,
+    recipientPhone,
+    status,
+    notes,
+  } = req.body as {
+    facilityId?: string;
+    obligorType?: 'SME' | 'INDIVIDUAL' | 'CUSTOM';
+    obligorId?: string;
+    obligorName?: string;
+    productFamily?: string;
+    billingPeriod?: string;
+    issueDate?: string;
+    dueDate?: string;
+    principalDueKes?: number;
+    interestDueKes?: number;
+    processingFeeKes?: number;
+    accessFeeKes?: number;
+    maintenanceFeeKes?: number;
+    lineItems?: Array<{ description: string; quantity: number; unitPriceKes: number }>;
+    recipientEmail?: string;
+    recipientPhone?: string;
+    status?: 'DRAFT' | 'ISSUED';
+    notes?: string;
+  };
+
+  const db = getDb();
+  let resolvedFacilityId: string | null = null;
+  let resolvedObligorType: string = obligorType || 'SME';
+  let resolvedObligorId: string = obligorId || 'custom';
+  let resolvedObligorName: string = obligorName?.trim() || '';
+  let resolvedProductFamily: string = productFamily || 'WORKING_CAPITAL';
+  let resolvedEmail: string | null = recipientEmail?.trim() || null;
+  let resolvedPhone: string | null = recipientPhone?.trim() || null;
+  let defaultDueDate: string | null = null;
+  let defaultNotes = 'Itemised MKASH billing statement';
+
+  if (facilityId) {
+    const fac = db.prepare(`SELECT * FROM facilities WHERE id = ?`).get(facilityId) as any;
+    if (!fac) {
+      res.status(404).json({ error: 'Facility not found.' });
+      return;
+    }
+    resolvedFacilityId = fac.id;
+    resolvedObligorType = fac.obligor_type;
+    resolvedObligorId = fac.obligor_id;
+    resolvedObligorName = resolvedObligorName || fac.obligor_name;
+    resolvedProductFamily = fac.product_family;
+    defaultDueDate = fac.next_due_date || null;
+    defaultNotes = `Monthly billing statement (${(Number(fac.interest_rate_bps || 0) / 100).toFixed(2)}% p.m.)`;
+  }
+
+  // Auto-fill recipient contact details from SME / Individual registry when not explicitly overridden
+  if (resolvedObligorType === 'SME' && resolvedObligorId && resolvedObligorId !== 'custom') {
+    const sme = db
+      .prepare(`SELECT legal_name, trading_name, primary_contact_email, primary_contact_phone FROM smes WHERE id = ?`)
+      .get(resolvedObligorId) as
+      | { legal_name: string; trading_name: string; primary_contact_email: string; primary_contact_phone: string }
+      | undefined;
+    if (sme) {
+      resolvedObligorName = resolvedObligorName || sme.trading_name || sme.legal_name;
+      resolvedEmail = resolvedEmail || sme.primary_contact_email || null;
+      resolvedPhone = resolvedPhone || sme.primary_contact_phone || null;
+    }
+  } else if (resolvedObligorType === 'INDIVIDUAL' && resolvedObligorId && resolvedObligorId !== 'custom') {
+    const ind = db
+      .prepare(`SELECT full_name, email, phone FROM individual_customers WHERE id = ?`)
+      .get(resolvedObligorId) as { full_name: string; email: string; phone: string } | undefined;
+    if (ind) {
+      resolvedObligorName = resolvedObligorName || ind.full_name;
+      resolvedEmail = resolvedEmail || ind.email || null;
+      resolvedPhone = resolvedPhone || ind.phone || null;
+    }
+  }
+
+  if (!resolvedObligorName) {
+    res.status(400).json({ error: 'Select a facility, customer, or provide an obligor name.' });
+    return;
+  }
+
+  const safeKes = (v: unknown) => {
+    const n = Number(v ?? 0);
+    if (!Number.isFinite(n) || n < 0) throw new Error('Invoice amounts must be finite non-negative numbers.');
+    return n;
+  };
+  let pCents = 0;
+  let iCents = 0;
+  let fCents = 0;
+  let aCents = 0;
+  let mCents = 0;
+  try {
+    pCents = kesToCents(safeKes(principalDueKes));
+    iCents = kesToCents(safeKes(interestDueKes));
+    fCents = kesToCents(safeKes(processingFeeKes));
+    aCents = kesToCents(safeKes(accessFeeKes));
+    mCents = kesToCents(safeKes(maintenanceFeeKes));
+  } catch (e: unknown) {
+    res.status(400).json({ error: e instanceof Error ? e.message : 'Invalid invoice amount.' });
+    return;
+  }
+
+  const cleanLineItems = Array.isArray(lineItems)
+    ? lineItems
+        .filter((li) => {
+          const qty = li.quantity === undefined ? 1 : Number(li.quantity);
+          const price = Number(li.unitPriceKes);
+          return Boolean(li.description?.trim()) && Number.isFinite(qty) && qty > 0 && Number.isFinite(price) && price > 0;
+        })
+        .map((li) => {
+          const qty = li.quantity === undefined ? 1 : Number(li.quantity);
+          const unitCents = kesToCents(Number(li.unitPriceKes));
+          return {
+            description: li.description.trim(),
+            quantity: qty,
+            unitPriceCents: unitCents,
+            amountCents: Math.round(qty * unitCents),
+          };
+        })
+    : [];
+
+  const customItemsTotalCents = cleanLineItems.reduce((s, li) => s + li.amountCents, 0);
+  const totalCents = pCents + iCents + fCents + aCents + mCents + customItemsTotalCents;
+
+  if (totalCents <= 0) {
+    res.status(400).json({ error: 'Invoice total amount must be greater than zero.' });
+    return;
+  }
+
+  const today = todayNairobiISO();
+  const now = nowNairobiISO();
+  const cnt = (db.prepare(`SELECT COUNT(*) AS cnt FROM invoices`).get() as { cnt: number }).cnt;
+  const invId = newId('inv');
+  const invNo = `INV-${today.slice(0, 4)}-${String(cnt + 1).padStart(4, '0')}`;
+  const shareToken = generateInvoiceShareToken();
+  const invStatus = status === 'DRAFT' ? 'DRAFT' : 'ISSUED';
+
+  db.prepare(
+    `INSERT INTO invoices (
+      id, invoice_no, facility_id, obligor_type, obligor_id, obligor_name, product_family,
+      billing_period, issue_date, due_date, principal_due_cents, interest_due_cents,
+      processing_fee_cents, access_fee_cents, maintenance_fee_cents, total_amount_cents,
+      paid_amount_cents, status, notes, share_token, recipient_email, recipient_phone,
+      line_items_json, share_count, created_by, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, 0, ?, ?)`
+  ).run(
+    invId,
+    invNo,
+    resolvedFacilityId,
+    resolvedObligorType,
+    resolvedObligorId,
+    resolvedObligorName,
+    resolvedProductFamily,
+    billingPeriod || today.slice(0, 7),
+    issueDate || today,
+    dueDate || defaultDueDate || addCalendarDaysISO(today, 30),
+    pCents,
+    iCents,
+    fCents,
+    aCents,
+    mCents,
+    totalCents,
+    invStatus,
+    notes?.trim() || defaultNotes,
+    shareToken,
+    resolvedEmail,
+    resolvedPhone,
+    cleanLineItems.length > 0 ? JSON.stringify(cleanLineItems) : null,
+    req.auth!.userId,
+    now
+  );
+
+  const created = db
+    .prepare(
+      `SELECT i.*, f.facility_no FROM invoices i LEFT JOIN facilities f ON f.id = i.facility_id WHERE i.id = ?`
+    )
+    .get(invId) as any;
+
+  logFinanceAudit(db, req, {
+    correlationId: invNo,
+    action: 'INVOICE_GENERATED',
+    entityType: 'INVOICE',
+    entityId: invId,
+    smeId: resolvedObligorType === 'SME' && resolvedObligorId !== 'custom' ? resolvedObligorId : null,
+    after: { invoiceNo: invNo, status: invStatus, totalCents },
+    reason: `Generated ${invStatus} invoice ${invNo} for ${resolvedObligorName}`,
+  });
+
+  res.status(201).json({
+    invoice: {
+      ...created,
+      line_items: cleanLineItems,
+      share_logs: [],
+    },
+  });
+});
+
+/**
+ * Share an Invoice via Email, WhatsApp, SMS Link, or Direct Copy Link
+ * - Ensures cryptographic share_token exists
+ * - Builds real public URL + ready-to-launch mailto:, wa.me, and sms: dispatch links
+ * - Logs immutable share audit entry in invoice_share_logs and audit_events
+ */
+financeRouter.post(
+  '/invoices/:id/share',
+  requireSubmodule('payments:invoices'),
+  requireCapability('canEdit'),
+  (req, res) => {
+    const invId = String(req.params.id);
+    const { channel, recipient, customMessage, origin } = req.body as {
+      channel: 'EMAIL' | 'WHATSAPP' | 'SMS' | 'LINK';
+      recipient?: string;
+      customMessage?: string;
+      origin?: string;
+    };
+    if (!['EMAIL', 'WHATSAPP', 'SMS', 'LINK'].includes(channel)) {
+      res.status(400).json({ error: 'channel must be EMAIL, WHATSAPP, SMS, or LINK.' });
+      return;
+    }
+
+    const db = getDb();
+    const inv = db
+      .prepare(`SELECT i.*, f.facility_no FROM invoices i LEFT JOIN facilities f ON f.id = i.facility_id WHERE i.id = ?`)
+      .get(invId) as any;
+    if (!inv) {
+      res.status(404).json({ error: 'Invoice not found.' });
+      return;
+    }
+    if (inv.status === 'VOID') {
+      res.status(400).json({ error: `Cannot share a VOID invoice (${inv.invoice_no}).` });
+      return;
+    }
+
+  let token: string = inv.share_token;
+  if (!token) {
+    token = generateInvoiceShareToken();
+    db.prepare(`UPDATE invoices SET share_token = ? WHERE id = ?`).run(token, invId);
+  }
+
+  const baseOrigin = (origin || `${req.protocol}://${req.get('host')}`).replace(/\/+$/, '');
+  const shareUrl = `${baseOrigin}/invoice/${token}`;
+  const balanceKes = Math.max(0, (Number(inv.total_amount_cents) - Number(inv.paid_amount_cents || 0)) / 100);
+  const totalKes = Number(inv.total_amount_cents || 0) / 100;
+  const displayAmt = (balanceKes > 0 ? balanceKes : totalKes).toLocaleString('en-KE', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+
+  const resolvedRecipient =
+    recipient?.trim() ||
+    (channel === 'EMAIL'
+      ? inv.recipient_email || ''
+      : channel === 'WHATSAPP' || channel === 'SMS'
+      ? inv.recipient_phone || ''
+      : 'Direct Share Link');
+
+  if (channel !== 'LINK' && !resolvedRecipient) {
+    res.status(400).json({ error: `Recipient ${channel === 'EMAIL' ? 'email address' : 'phone number'} is required.` });
+    return;
+  }
+
+  const emailSubject = `MKASH Invoice ${inv.invoice_no} — KES ${displayAmt} (Due ${inv.due_date})`;
+  const defaultBody =
+    channel === 'SMS'
+      ? `MKASH Invoice ${inv.invoice_no}: KES ${displayAmt} due ${inv.due_date}. Paybill 4092811 Acct ${inv.invoice_no}. View: ${shareUrl}`
+      : `Hello ${inv.obligor_name},\n\nYour MKASH invoice ${inv.invoice_no} for KES ${displayAmt} (Due: ${inv.due_date}) is ready.\n\nView & download invoice: ${shareUrl}\n\nPayment Details:\n• M-Pesa Paybill: 4092811 | Account: ${inv.invoice_no}\n• Bank EFT: KCB Bank A/C 1102998811 (MKASH Settlement)\n\nThank you,\nMKASH Treasury`;
+
+  const messageText = customMessage?.trim() || defaultBody;
+  const mailtoUrl = `mailto:${encodeURIComponent(channel === 'EMAIL' ? resolvedRecipient : inv.recipient_email || '')}?subject=${encodeURIComponent(emailSubject)}&body=${encodeURIComponent(messageText)}`;
+  const waPhone = normalizeKenyaWhatsAppPhone(channel === 'WHATSAPP' ? resolvedRecipient : inv.recipient_phone || '');
+  const whatsappUrl = waPhone
+    ? `https://wa.me/${waPhone}?text=${encodeURIComponent(messageText)}`
+    : `https://wa.me/?text=${encodeURIComponent(messageText)}`;
+  const smsPhone = channel === 'SMS' ? resolvedRecipient : inv.recipient_phone || '';
+  const smsUrl = `sms:${encodeURIComponent(smsPhone)}?body=${encodeURIComponent(messageText)}`;
+
+  const now = nowNairobiISO();
+  const logId = newId('ish');
+
+  // If invoice was DRAFT, promote to ISSUED upon sharing
+  const nextStatus = inv.status === 'DRAFT' ? 'ISSUED' : inv.status;
+  db.prepare(
+    `UPDATE invoices
+     SET status = ?,
+         last_shared_at = ?,
+         share_count = COALESCE(share_count, 0) + 1,
+         recipient_email = CASE WHEN ? = 'EMAIL' AND ? != '' THEN ? ELSE recipient_email END,
+         recipient_phone = CASE WHEN ? IN ('WHATSAPP','SMS') AND ? != '' THEN ? ELSE recipient_phone END
+     WHERE id = ?`
+  ).run(
+    nextStatus,
+    now,
+    channel,
+    resolvedRecipient,
+    resolvedRecipient,
+    channel,
+    resolvedRecipient,
+    resolvedRecipient,
+    invId
+  );
+
+  db.prepare(
+    `INSERT INTO invoice_share_logs (id, invoice_id, channel, recipient, share_url, message_preview, delivery_status, shared_by, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, 'DISPATCHED', ?, ?)`
+  ).run(logId, invId, channel, resolvedRecipient, shareUrl, messageText.slice(0, 320), req.auth!.fullName, now);
+
+  db.prepare(
+    `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, action, entity_type, entity_id, after_json, reason, created_at)
+     VALUES (?, ?, ?, ?, 'ADMIN', 'INVOICE_SHARED', 'INVOICE', ?, ?, ?, ?)`
+  ).run(
+    newId('aud'),
+    inv.invoice_no,
+    req.auth!.userId,
+    req.auth!.role,
+    invId,
+    JSON.stringify({ channel, recipient: resolvedRecipient, shareUrl }),
+    `Shared invoice ${inv.invoice_no} via ${channel}`,
+    now
+  );
+
+  res.status(201).json({
+    shareUrl,
+    emailSubject,
+    messageText,
+    mailtoUrl,
+    whatsappUrl,
+    smsUrl,
+    shareLog: db.prepare(`SELECT * FROM invoice_share_logs WHERE id = ?`).get(logId),
+    invoice: db.prepare(`SELECT * FROM invoices WHERE id = ?`).get(invId),
+  });
+});
+
+/**
+ * Record payment directly against an Invoice (creates payment receipt + posts balanced GL + updates invoice status)
+ */
+financeRouter.post(
+  '/invoices/:id/record-payment',
+  requireSubmodule('payments:invoices', 'payments:inbound'),
+  requireCapability('canPay'),
+  (req, res) => {
+    const invId = String(req.params.id);
+    const { channel, externalRef, amountKes } = req.body as {
+      channel: 'BANK_TRANSFER' | 'MPESA';
+      externalRef: string;
+      amountKes: number;
+    };
+    const parsedAmt = Number(amountKes);
+    const ch = channel || 'BANK_TRANSFER';
+    if (!externalRef?.trim() || !Number.isFinite(parsedAmt) || parsedAmt <= 0 || !['BANK_TRANSFER', 'MPESA'].includes(ch)) {
+      res.status(400).json({ error: 'Valid channel (BANK_TRANSFER/MPESA), externalRef, and finite positive amountKes are required.' });
+      return;
+    }
+    const db = getDb();
+    ensureChartOfAccounts(db);
+    const inv = db.prepare(`SELECT * FROM invoices WHERE id = ?`).get(invId) as any;
+    if (!inv) {
+      res.status(404).json({ error: 'Invoice not found.' });
+      return;
+    }
+    if (inv.status === 'PAID' || inv.status === 'VOID') {
+      res.status(400).json({ error: `Invoice is already ${inv.status}.` });
+      return;
+    }
+
+    const amountCents = kesToCents(parsedAmt);
+    const balanceRemaining = Math.max(0, Number(inv.total_amount_cents || 0) - Number(inv.paid_amount_cents || 0));
+    if (amountCents > balanceRemaining) {
+      res.status(400).json({
+        error: `Payment amount (${parsedAmt} KES) exceeds invoice balance due (${balanceRemaining / 100} KES).`,
+      });
+      return;
+    }
+
+    const today = todayNairobiISO();
+    const now = nowNairobiISO();
+
+    return runInTx(db, () => {
+      const fac = inv.facility_id
+        ? (db.prepare(`SELECT * FROM facilities WHERE id = ?`).get(inv.facility_id) as any)
+        : null;
+      if (fac && fac.status === 'WRITTEN_OFF') {
+        res.status(400).json({ error: `Linked facility ${fac.facility_no} is WRITTEN_OFF.` });
+        return;
+      }
+
+      let receiptRow: any = null;
+      if (fac) {
+        if (amountCents > Number(fac.outstanding_principal_cents || 0)) {
+          res.status(400).json({
+            error: `Payment (${parsedAmt} KES) exceeds linked facility outstanding principal (${Number(fac.outstanding_principal_cents || 0) / 100} KES).`,
+          });
+          return;
+        }
+        const cnt = (db.prepare(`SELECT COUNT(*) AS cnt FROM payment_receipts`).get() as { cnt: number }).cnt;
+        const rcpId = newId('rcp');
+        const rcpNo = `RCP-${today.slice(0, 4)}-${String(cnt + 1).padStart(4, '0')}`;
+
+        db.prepare(
+          `INSERT INTO payment_receipts (
+            id, receipt_no, facility_id, drawdown_id, obligor_type, obligor_id, obligor_name,
+            channel, external_ref, amount_cents, value_date, clearing_status, allocated_cents,
+            proof_notes, recorded_by, cleared_by, created_at
+          ) VALUES (?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, 'CLEARED', ?, ?, ?, ?, ?)`
+        ).run(
+          rcpId,
+          rcpNo,
+          fac.id,
+          fac.obligor_type,
+          fac.obligor_id,
+          fac.obligor_name,
+          ch,
+          externalRef.trim(),
+          amountCents,
+          today,
+          amountCents,
+          `Settlement against ${inv.invoice_no}`,
+          req.auth!.userId,
+          req.auth!.userId,
+          now
+        );
+
+        const nextOut = Math.max(0, Number(fac.outstanding_principal_cents || 0) - amountCents);
+        db.prepare(
+          `UPDATE facilities SET outstanding_principal_cents = ?, status = CASE WHEN ? = 0 THEN 'SETTLED' ELSE status END WHERE id = ?`
+        ).run(nextOut, nextOut, fac.id);
+
+        postJournal(db, {
+          sourceModule: 'INVOICE_SETTLEMENT',
+          sourceEventId: rcpId,
+          description: `Payment ${externalRef.trim()} against ${inv.invoice_no} (${fac.facility_no})`,
+          postedBy: req.auth!.userId,
+          postingDate: today,
+          lines: [
+            { accountCode: ch === 'MPESA' ? '1020' : '1010', debitCents: amountCents, subledgerRef: externalRef.trim(), memo: `Invoice ${inv.invoice_no} cash collection` },
+            { accountCode: receivableAccountFor(fac), creditCents: amountCents, subledgerRef: `INV:${inv.invoice_no}`, memo: 'Reduce facility receivable' },
+          ],
+        });
+        receiptRow = db.prepare(`SELECT * FROM payment_receipts WHERE id = ?`).get(rcpId);
+      } else {
+        const creditAcct = inv.product_family === 'SALARY_ADVANCE' ? '1210' : '4020';
+        postJournal(db, {
+          sourceModule: 'INVOICE_SETTLEMENT',
+          sourceEventId: `INV-${inv.id}-${Date.now()}`,
+          description: `Direct invoice settlement ${externalRef.trim()} against ${inv.invoice_no}`,
+          postedBy: req.auth!.userId,
+          postingDate: today,
+          lines: [
+            { accountCode: ch === 'MPESA' ? '1020' : '1010', debitCents: amountCents, subledgerRef: externalRef.trim(), memo: `Invoice ${inv.invoice_no} cash collection` },
+            {
+              accountCode: creditAcct,
+              creditCents: amountCents,
+              subledgerRef: `INV:${inv.invoice_no}`,
+              memo: creditAcct === '1210' ? 'Settle Salary Advance employer recovery invoice' : 'Recognize custom billing fee income',
+            },
+          ],
+        });
+      }
+
+      const nextPaid = Number(inv.paid_amount_cents || 0) + amountCents;
+      const nextStatus = nextPaid >= Number(inv.total_amount_cents) ? 'PAID' : 'PARTIALLY_PAID';
+      db.prepare(`UPDATE invoices SET paid_amount_cents = ?, status = ? WHERE id = ?`).run(
+        Math.min(nextPaid, Number(inv.total_amount_cents)),
+        nextStatus,
+        inv.id
+      );
+
+      logFinanceAudit(db, req, {
+        correlationId: inv.invoice_no,
+        action: 'INVOICE_PAYMENT_RECORDED',
+        entityType: 'INVOICE',
+        entityId: inv.id,
+        smeId: inv.obligor_type === 'SME' ? inv.obligor_id : null,
+        after: { amountCents, channel: ch, externalRef: externalRef.trim(), nextStatus },
+        reason: `Allocated ${ch} payment ${externalRef.trim()} against ${inv.invoice_no}`,
+      });
+
+      res.json({
+        invoice: db.prepare(`SELECT * FROM invoices WHERE id = ?`).get(inv.id),
+        receipt: receiptRow,
+      });
+    });
+  }
+);
+
+financeRouter.patch(
+  '/invoices/:id/status',
+  requireSubmodule('payments:invoices'),
+  requireCapability('canEdit'),
+  (req, res) => {
+    const invId = String(req.params.id);
+    const { status } = req.body as { status: 'ISSUED' | 'OVERDUE' | 'VOID' };
+    if (!['ISSUED', 'OVERDUE', 'VOID'].includes(status)) {
+      res.status(400).json({ error: 'status must be ISSUED, OVERDUE, or VOID.' });
+      return;
+    }
+    const db = getDb();
+    const existing = db.prepare(`SELECT * FROM invoices WHERE id = ?`).get(invId) as any;
+    if (!existing) {
+      res.status(404).json({ error: 'Invoice not found.' });
+      return;
+    }
+    if (existing.status === 'PAID' || existing.status === 'VOID') {
+      res.status(400).json({ error: `Cannot change status of a ${existing.status} invoice.` });
+      return;
+    }
+    if (status === 'VOID' && Number(existing.paid_amount_cents || 0) > 0) {
+      res.status(400).json({ error: 'Cannot void an invoice that already has recorded payments.' });
+      return;
+    }
+    if (existing.status !== 'DRAFT' && status === 'ISSUED') {
+      res.status(400).json({ error: `Cannot transition invoice from ${existing.status} back to ISSUED.` });
+      return;
+    }
+
+    db.prepare(`UPDATE invoices SET status = ? WHERE id = ?`).run(status, invId);
+    logFinanceAudit(db, req, {
+      correlationId: existing.invoice_no,
+      action: 'INVOICE_STATUS_UPDATED',
+      entityType: 'INVOICE',
+      entityId: invId,
+      before: { status: existing.status },
+      after: { status },
+      reason: `Updated invoice ${existing.invoice_no} status from ${existing.status} to ${status}`,
+    });
+    res.json({ invoice: db.prepare(`SELECT * FROM invoices WHERE id = ?`).get(invId) });
+  }
+);
+
+/**
+ * Bank / M-Pesa Statement Reconciliation Import & Auto-Matcher
+ */
+financeRouter.post(
+  '/reconciliations/import',
+  requireSubmodule('payments:reconciliations'),
+  requireCapability('canImport'),
+  (req, res) => {
+    const { statementRef, channel, direction, valueDate, counterparty, amountKes, notes } = req.body as {
+      statementRef: string;
+      channel: 'BANK_TRANSFER' | 'MPESA' | 'CHEQUE';
+      direction?: 'INBOUND' | 'OUTBOUND';
+      valueDate?: string;
+      counterparty: string;
+      amountKes: number;
+      notes?: string;
+    };
+    const parsedAmt = Number(amountKes);
+    const ch = channel || 'BANK_TRANSFER';
+    const dir = direction || 'INBOUND';
+    if (
+      !statementRef?.trim() ||
+      !counterparty?.trim() ||
+      !Number.isFinite(parsedAmt) ||
+      parsedAmt <= 0 ||
+      !['BANK_TRANSFER', 'MPESA', 'CHEQUE'].includes(ch) ||
+      !['INBOUND', 'OUTBOUND'].includes(dir)
+    ) {
+      res.status(400).json({ error: 'Valid statementRef, counterparty, channel, direction, and finite positive amountKes are required.' });
+      return;
+    }
+
+    const db = getDb();
+    const ref = statementRef.trim();
+    const dup = db
+      .prepare(
+        `SELECT id FROM reconciliation_entries WHERE UPPER(statement_ref) = UPPER(?) AND channel = ? AND direction = ?`
+      )
+      .get(ref, ch, dir) as { id: string } | undefined;
+    if (dup) {
+      res.status(409).json({ error: `Duplicate statement entry: ${ref} (${ch}/${dir}) was already imported.` });
+      return;
+    }
+
+    const amountCents = kesToCents(parsedAmt);
+    const vDate = valueDate || todayNairobiISO();
+    const now = nowNairobiISO();
+
+    let matchedEntityType: string | null = null;
+    let matchedEntityId: string | null = null;
+    let matchedRef: string | null = null;
+    let varianceCents = amountCents;
+    let matchStatus: 'MATCHED' | 'VARIANCE' | 'UNMATCHED' = 'UNMATCHED';
+
+    if (dir === 'INBOUND') {
+      const rcp = db
+        .prepare(`SELECT id, receipt_no, amount_cents, clearing_status FROM payment_receipts WHERE UPPER(external_ref) = UPPER(?) LIMIT 1`)
+        .get(ref) as { id: string; receipt_no: string; amount_cents: number; clearing_status: string } | undefined;
+      if (rcp) {
+        matchedEntityType = 'PAYMENT_RECEIPT';
+        matchedEntityId = rcp.id;
+        matchedRef = rcp.receipt_no;
+        varianceCents = amountCents - Number(rcp.amount_cents);
+        matchStatus = varianceCents === 0 && rcp.clearing_status === 'CLEARED' ? 'MATCHED' : 'VARIANCE';
+      }
+    } else {
+      const pi = db
+        .prepare(`SELECT id, source_type, amount_cents, status FROM payment_instructions WHERE UPPER(provider_ref) = UPPER(?) LIMIT 1`)
+        .get(ref) as { id: string; source_type: string; amount_cents: number; status: string } | undefined;
+      if (pi) {
+        matchedEntityType = 'PAYMENT_INSTRUCTION';
+        matchedEntityId = pi.id;
+        matchedRef = pi.source_type;
+        varianceCents = amountCents - Number(pi.amount_cents);
+        matchStatus = varianceCents === 0 && pi.status === 'SUCCESS' ? 'MATCHED' : 'VARIANCE';
+      }
+    }
+
+    const id = newId('rec');
+    db.prepare(
+      `INSERT INTO reconciliation_entries (
+        id, statement_ref, channel, direction, value_date, counterparty, amount_cents,
+        matched_entity_type, matched_entity_id, matched_ref, variance_cents, match_status,
+        notes, reconciled_by, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(
+      id,
+      ref,
+      ch,
+      dir,
+      vDate,
+      counterparty.trim(),
+      amountCents,
+      matchedEntityType,
+      matchedEntityId,
+      matchedRef,
+      varianceCents,
+      matchStatus,
+      notes || (matchStatus === 'MATCHED' ? `Auto-matched to ${matchedRef}` : 'Imported from statement for treasury review'),
+      matchStatus === 'MATCHED' ? req.auth!.userId : null,
+      now
+    );
+
+    logFinanceAudit(db, req, {
+      correlationId: ref,
+      action: 'RECONCILIATION_IMPORTED',
+      entityType: 'RECONCILIATION_ENTRY',
+      entityId: id,
+      after: { statementRef: ref, matchStatus, varianceCents },
+      reason: `Imported statement line ${ref} (${matchStatus})`,
+    });
+
+    res.status(201).json({ entry: db.prepare(`SELECT * FROM reconciliation_entries WHERE id = ?`).get(id) });
+  }
+);
+
+financeRouter.post(
+  '/reconciliations/:id/resolve',
+  requireSubmodule('payments:reconciliations'),
+  requireCapability('canResolve'),
+  (req, res) => {
+    const recId = String(req.params.id);
+    const { notes, matchedEntityType, matchedEntityId, matchedRef } = req.body as {
+      notes?: string;
+      matchedEntityType?: string;
+      matchedEntityId?: string;
+      matchedRef?: string;
+    };
+    const db = getDb();
+    const existing = db.prepare(`SELECT * FROM reconciliation_entries WHERE id = ?`).get(recId) as any;
+    if (!existing) {
+      res.status(404).json({ error: 'Reconciliation entry not found.' });
+      return;
+    }
+    if (!['UNMATCHED', 'VARIANCE'].includes(existing.match_status)) {
+      res.status(400).json({ error: `Reconciliation entry is already ${existing.match_status}.` });
+      return;
+    }
+
+    db.prepare(
+      `UPDATE reconciliation_entries
+       SET match_status = 'RESOLVED',
+           matched_entity_type = COALESCE(?, matched_entity_type),
+           matched_entity_id = COALESCE(?, matched_entity_id),
+           matched_ref = COALESCE(?, matched_ref),
+           variance_cents = 0,
+           notes = ?,
+           reconciled_by = ?
+       WHERE id = ?`
+    ).run(
+      matchedEntityType || null,
+      matchedEntityId || null,
+      matchedRef || null,
+      notes?.trim() || 'Resolved & verified by Treasury',
+      req.auth!.userId,
+      recId
+    );
+
+    logFinanceAudit(db, req, {
+      correlationId: existing.statement_ref,
+      action: 'RECONCILIATION_RESOLVED',
+      entityType: 'RECONCILIATION_ENTRY',
+      entityId: recId,
+      before: { matchStatus: existing.match_status, varianceCents: existing.variance_cents },
+      after: { matchStatus: 'RESOLVED', varianceCents: 0 },
+      reason: notes?.trim() || `Resolved statement line ${existing.statement_ref}`,
+    });
+
+    res.json({ entry: db.prepare(`SELECT * FROM reconciliation_entries WHERE id = ?`).get(recId) });
+  }
+);
+
+/**
+ * Clear or Return an Uncleared Cheque (PF-06):
+ * Moves funds from 1030 Cheques Pending Clearing + 2200 Suspense into 1010 Bank and reduces facility balance.
+ */
+financeRouter.post(
+  '/receipts/:id/clear-cheque',
+  requireSubmodule('payments:reconciliations', 'payments:inbound'),
+  requireCapability('canApprove'),
+  (req, res) => {
+    const { action, invoiceId } = req.body as { action: 'CLEAR' | 'RETURN'; invoiceId?: string };
+    if (action !== 'CLEAR' && action !== 'RETURN') {
+      res.status(400).json({ error: "action must be explicitly 'CLEAR' or 'RETURN'." });
+      return;
+    }
+    const db = getDb();
+    const receipt = db.prepare(`SELECT * FROM payment_receipts WHERE id = ?`).get(String(req.params.id)) as
+      | {
+          id: string;
+          receipt_no: string;
+          facility_id: string | null;
+          drawdown_id: string | null;
+          channel: string;
+          amount_cents: number;
+          clearing_status: string;
+          external_ref: string;
+          proof_notes: string | null;
+        }
+      | undefined;
+
+    if (!receipt) {
+      res.status(404).json({ error: 'Receipt not found' });
+      return;
+    }
+    if (receipt.channel !== 'CHEQUE') {
+      res.status(400).json({ error: `Receipt ${receipt.receipt_no} is ${receipt.channel}, not a CHEQUE.` });
+      return;
+    }
+    if (receipt.clearing_status !== 'PENDING_CLEARING') {
+      res.status(400).json({ error: `Receipt is already ${receipt.clearing_status}` });
+      return;
+    }
+
+    return runInTx(db, () => {
+      if (action === 'RETURN') {
+        db.prepare(`UPDATE payment_receipts SET clearing_status = 'RETURNED', cleared_by = ? WHERE id = ?`).run(
+          req.auth!.userId,
+          receipt.id
+        );
+        db.prepare(
+          `UPDATE reconciliation_entries SET match_status = 'RESOLVED', variance_cents = 0, notes = 'Cheque returned unpaid', reconciled_by = ? WHERE matched_entity_id = ?`
+        ).run(req.auth!.userId, receipt.id);
+        postJournal(db, {
+          sourceModule: 'PAYMENTS',
+          sourceEventId: `RET-${receipt.id}`,
+          description: `Returned Cheque ${receipt.external_ref} (${receipt.receipt_no})`,
+          postedBy: req.auth!.userId,
+          lines: [
+            { accountCode: '2200', debitCents: receipt.amount_cents, subledgerRef: receipt.receipt_no, memo: 'Reverse uncleared cheque suspense' },
+            { accountCode: '1030', creditCents: receipt.amount_cents, subledgerRef: receipt.external_ref, memo: 'Cheque returned unpaid' },
+          ],
+        });
+        logFinanceAudit(db, req, {
+          correlationId: receipt.receipt_no,
+          action: 'CHEQUE_RETURNED',
+          entityType: 'PAYMENT_RECEIPT',
+          entityId: receipt.id,
+          before: { clearingStatus: 'PENDING_CLEARING' },
+          after: { clearingStatus: 'RETURNED' },
+          reason: `Returned unpaid cheque ${receipt.external_ref}`,
+        });
+        res.json({ receipt: db.prepare(`SELECT * FROM payment_receipts WHERE id = ?`).get(receipt.id) });
+        return;
+      }
+
+      const fac = receipt.facility_id
+        ? (db.prepare(`SELECT * FROM facilities WHERE id = ?`).get(receipt.facility_id) as
+            | {
+                id: string;
+                facility_no: string;
+                product_family: string;
+                obligor_type: string;
+                status: string;
+                outstanding_principal_cents: number;
+              }
+            | undefined)
+        : undefined;
+
+      if (!fac) {
+        res.status(404).json({ error: `Target facility ${receipt.facility_id} not found for cheque clearance.` });
+        return;
+      }
+      if (fac.status === 'WRITTEN_OFF') {
+        res.status(400).json({ error: `Facility ${fac.facility_no} is WRITTEN_OFF and cannot clear a standard repayment.` });
+        return;
+      }
+      if (Number(receipt.amount_cents) > Number(fac.outstanding_principal_cents || 0)) {
+        res.status(400).json({
+          error: `Cheque amount (${Number(receipt.amount_cents) / 100} KES) exceeds remaining facility principal (${Number(fac.outstanding_principal_cents || 0) / 100} KES).`,
+        });
+        return;
+      }
+
+      db.prepare(
+        `UPDATE payment_receipts SET clearing_status = 'CLEARED', allocated_cents = ?, cleared_by = ? WHERE id = ?`
+      ).run(receipt.amount_cents, req.auth!.userId, receipt.id);
+
+      db.prepare(
+        `UPDATE reconciliation_entries SET match_status = 'MATCHED', variance_cents = 0, notes = 'Cheque cleared & allocated', reconciled_by = ? WHERE matched_entity_id = ?`
+      ).run(req.auth!.userId, receipt.id);
+
+      const nextOut = Math.max(0, Number(fac.outstanding_principal_cents) - Number(receipt.amount_cents));
+      db.prepare(
+        `UPDATE facilities SET outstanding_principal_cents = ?, status = CASE WHEN ? = 0 THEN 'SETTLED' ELSE status END WHERE id = ?`
+      ).run(nextOut, nextOut, fac.id);
+
+      if (receipt.drawdown_id) {
+        db.prepare(
+          `UPDATE facility_drawdowns SET outstanding_cents = MAX(0, outstanding_cents - ?), status = CASE WHEN outstanding_cents - ? <= 0 THEN 'SETTLED' ELSE 'PARTIALLY_PAID' END WHERE id = ?`
+        ).run(receipt.amount_cents, receipt.amount_cents, receipt.drawdown_id);
+      }
+
+      const taggedInvId = invoiceId || receipt.proof_notes?.match(/\[INV:([^\]]+)\]/)?.[1];
+      if (taggedInvId) {
+        const inv = db.prepare(`SELECT * FROM invoices WHERE id = ?`).get(taggedInvId) as any;
+        if (inv && inv.status !== 'VOID') {
+          const nextPaid = Number(inv.paid_amount_cents || 0) + Number(receipt.amount_cents);
+          const nextStatus = nextPaid >= Number(inv.total_amount_cents) ? 'PAID' : 'PARTIALLY_PAID';
+          db.prepare(`UPDATE invoices SET paid_amount_cents = ?, status = ? WHERE id = ?`).run(
+            Math.min(nextPaid, Number(inv.total_amount_cents)),
+            nextStatus,
+            inv.id
+          );
+        }
+      }
+
+      const recAcct = receivableAccountFor(fac);
+
+      postJournal(db, {
+        sourceModule: 'PAYMENTS',
+        sourceEventId: `CLR-${receipt.id}`,
+        description: `Cleared Cheque ${receipt.external_ref} (${receipt.receipt_no}) allocated to ${fac.facility_no}`,
+        postedBy: req.auth!.userId,
+        lines: [
+          { accountCode: '1010', debitCents: receipt.amount_cents, subledgerRef: receipt.external_ref, memo: 'Cheque cleared to Bank account' },
+          { accountCode: '1030', creditCents: receipt.amount_cents, subledgerRef: receipt.receipt_no, memo: 'Clear pending cheque asset' },
+          { accountCode: '2200', debitCents: receipt.amount_cents, subledgerRef: receipt.receipt_no, memo: 'Release cheque suspense' },
+          { accountCode: recAcct, creditCents: receipt.amount_cents, subledgerRef: `FAC:${fac.id}`, memo: 'Reduce facility principal receivable' },
+        ],
+      });
+
+      logFinanceAudit(db, req, {
+        correlationId: receipt.receipt_no,
+        action: 'CHEQUE_CLEARED',
+        entityType: 'PAYMENT_RECEIPT',
+        entityId: receipt.id,
+        before: { clearingStatus: 'PENDING_CLEARING', outstandingCents: fac.outstanding_principal_cents },
+        after: { clearingStatus: 'CLEARED', outstandingCents: nextOut },
+        reason: `Cleared cheque ${receipt.external_ref} against ${fac.facility_no}`,
+      });
+
+      res.json({
+        receipt: db.prepare(`SELECT * FROM payment_receipts WHERE id = ?`).get(receipt.id),
+        facility: db.prepare(`SELECT * FROM facilities WHERE id = ?`).get(fac.id),
+      });
+    });
+  }
+);
+
+/**
+ * Employer Salary Advance Remittance Allocation with Duplicate-Recovery Guard (SA-07)
+ */
+financeRouter.post(
+  '/salary-advance-remittance',
+  requireSubmodule('payments:inbound', 'collections:employer-followups'),
+  requireCapability('canPay'),
+  (req, res) => {
+    const { smeId, advanceIds, channel, externalRef } = req.body as {
+      smeId: string;
+      advanceIds: string[];
+      channel: 'BANK_TRANSFER' | 'MPESA';
+      externalRef: string;
+    };
+    if (!smeId || !Array.isArray(advanceIds) || !advanceIds.length || !externalRef?.trim()) {
+      res.status(400).json({ error: 'smeId, advanceIds, and externalRef are required.' });
+      return;
+    }
+    const results = processEmployerSalaryAdvanceRemittance(getDb(), {
+      smeId,
+      advanceIds,
+      channel: channel || 'BANK_TRANSFER',
+      externalRef: externalRef.trim(),
+      actorUserId: req.auth!.userId,
+    });
+    res.json({ results });
+  }
+);
+
+function parBucketFor(dpd: number): { key: 'WATCH_1_30' | 'SUBSTANDARD_31_60' | 'DOUBTFUL_61_90' | 'LOSS_90_PLUS' | 'CURRENT'; label: string; provisionRatePct: number } {
+  if (dpd >= 90) return { key: 'LOSS_90_PLUS', label: '90+ DPD (Loss)', provisionRatePct: 100 };
+  if (dpd >= 61) return { key: 'DOUBTFUL_61_90', label: '61–90 DPD (Doubtful)', provisionRatePct: 50 };
+  if (dpd >= 31) return { key: 'SUBSTANDARD_31_60', label: '31–60 DPD (Substandard)', provisionRatePct: 20 };
+  if (dpd >= 1) return { key: 'WATCH_1_30', label: '1–30 DPD (Watch)', provisionRatePct: 1 };
+  return { key: 'CURRENT', label: 'Current (0 DPD)', provisionRatePct: 0 };
+}
+
+financeRouter.get(
+  '/collections',
+  requireSubmodule('collections:arrears', 'collections:ptp', 'collections:employer-followups', 'collections:legal'),
+  (_req, res) => {
+    const db = getDb();
+  ensureChartOfAccounts(db);
+
+  const allFacilities = db.prepare(`SELECT * FROM facilities ORDER BY days_past_due DESC, created_at DESC`).all() as any[];
+  const smesMap = new Map(
+    (
+      db
+        .prepare(`SELECT id, trading_name, legal_name, primary_contact_name, primary_contact_email, primary_contact_phone, county FROM smes`)
+        .all() as any[]
+    ).map((s) => [s.id, s])
+  );
+  const indMap = new Map(
+    (db.prepare(`SELECT id, full_name, email, phone FROM individual_customers`).all() as any[]).map((i) => [i.id, i])
+  );
+  const casesMap = new Map(
+    (db.prepare(`SELECT * FROM collection_cases`).all() as any[]).map((c) => [c.facility_id, c])
+  );
+  const openInvoicesByFac = new Map<string, any>();
+  const rawOpenInvs = db
+    .prepare(`SELECT id, invoice_no, facility_id, share_token, total_amount_cents, paid_amount_cents, due_date, status FROM invoices WHERE status IN ('ISSUED','PARTIALLY_PAID','OVERDUE') ORDER BY created_at DESC`)
+    .all() as any[];
+  for (const inv of rawOpenInvs) {
+    if (inv.facility_id && !openInvoicesByFac.has(inv.facility_id)) {
+      openInvoicesByFac.set(inv.facility_id, inv);
+    }
+  }
+
+  const enrichFacility = (f: any) => {
+    const sme = f.obligor_type === 'SME' ? smesMap.get(f.obligor_id) : null;
+    const ind = f.obligor_type === 'INDIVIDUAL' ? indMap.get(f.obligor_id) : null;
+    const bucket = parBucketFor(Number(f.days_past_due || 0));
+    const recommendedProvisionCents = Math.round(
+      (Number(f.outstanding_principal_cents || 0) * bucket.provisionRatePct) / 100
+    );
+    const colCase = casesMap.get(f.id) || null;
+    const openInv = openInvoicesByFac.get(f.id) || null;
+    const collateralCount = (
+      db.prepare(`SELECT COUNT(*) AS cnt FROM assets_collateral WHERE facility_id = ? AND status = 'ACTIVE'`).get(f.id) as { cnt: number }
+    ).cnt;
+    return {
+      ...f,
+      contact_name: sme?.primary_contact_name || ind?.full_name || f.obligor_name,
+      contact_email: sme?.primary_contact_email || ind?.email || '',
+      contact_phone: sme?.primary_contact_phone || ind?.phone || '',
+      par_bucket: bucket.key,
+      par_label: bucket.label,
+      cbk_provision_rate_pct: bucket.provisionRatePct,
+      recommended_provision_cents: recommendedProvisionCents,
+      escalation_case: colCase,
+      latest_open_invoice: openInv,
+      collateral_count: collateralCount,
+    };
+  };
+
+  const enrichedAll = allFacilities.map(enrichFacility);
+  const overdueFacilities = enrichedAll.filter(
+    (f) => Number(f.days_past_due || 0) > 0 || f.status === 'OVERDUE' || f.status === 'WRITTEN_OFF'
+  );
+  const activeFacilities = enrichedAll.filter((f) => ['ACTIVE', 'OVERDUE', 'RESTRUCTURED'].includes(f.status));
+
+  // PAR & CBK/IFRS-9 Provisioning Summary
+  const totalBookCents = activeFacilities.reduce((s, f) => s + Number(f.outstanding_principal_cents || 0), 0);
+  const parFacilities = activeFacilities.filter((f) => Number(f.days_past_due || 0) > 0 || f.status === 'OVERDUE');
+  const totalParCents = parFacilities.reduce((s, f) => s + Number(f.outstanding_principal_cents || 0), 0);
+  const par30PlusCents = parFacilities
+    .filter((f) => Number(f.days_past_due || 0) > 30)
+    .reduce((s, f) => s + Number(f.outstanding_principal_cents || 0), 0);
+
+  const buildBucket = (key: string, label: string, ratePct: number) => {
+    const items = overdueFacilities.filter((f) => f.par_bucket === key && f.status !== 'WRITTEN_OFF');
+    const exposureCents = items.reduce((s, f) => s + Number(f.outstanding_principal_cents || 0), 0);
+    return {
+      key,
+      label,
+      provisionRatePct: ratePct,
+      count: items.length,
+      exposureCents,
+      recommendedProvisionCents: Math.round((exposureCents * ratePct) / 100),
+    };
+  };
+
+  const buckets = [
+    buildBucket('WATCH_1_30', '1–30 DPD (Watch)', 1),
+    buildBucket('SUBSTANDARD_31_60', '31–60 DPD (Substandard)', 20),
+    buildBucket('DOUBTFUL_61_90', '61–90 DPD (Doubtful)', 50),
+    buildBucket('LOSS_90_PLUS', '90+ DPD (Loss)', 100),
+  ];
+
+  // Employer Follow-ups (SA-04 / SA-05 — Employer is sole contractual obligor!)
+  const employerFollowups = db
+    .prepare(
+      `SELECT sa.*, s.trading_name AS sme_name, s.legal_name AS sme_legal_name,
+              s.primary_contact_name AS sme_contact_name, s.primary_contact_email AS sme_contact_email,
+              s.primary_contact_phone AS sme_contact_phone, e.status AS employee_status, e.employee_code
+       FROM salary_advances sa
+       JOIN smes s ON s.id = sa.sme_id
+       JOIN sme_employees e ON e.id = sa.employee_id
+       WHERE (sa.employer_followup_flag = 1 OR sa.status = 'EMPLOYER_OVERDUE')
+         AND sa.status NOT IN ('SETTLED_BY_PAYROLL_NETTING', 'SETTLED_BY_EMPLOYER_REMITTANCE')
+       ORDER BY sa.requested_at DESC`
+    )
+    .all() as any[];
+
+  // Also include all open Salary Advances for proactive employer visibility
+  const allOpenEmployerAdvances = db
+    .prepare(
+      `SELECT sa.*, s.trading_name AS sme_name, s.primary_contact_name AS sme_contact_name,
+              s.primary_contact_email AS sme_contact_email, s.primary_contact_phone AS sme_contact_phone,
+              e.status AS employee_status, e.employee_code
+       FROM salary_advances sa
+       JOIN smes s ON s.id = sa.sme_id
+       JOIN sme_employees e ON e.id = sa.employee_id
+       WHERE sa.status IN ('DISBURSED','EMPLOYER_OVERDUE')
+       ORDER BY sa.employer_followup_flag DESC, sa.requested_at DESC`
+    )
+    .all() as any[];
+
+  const ptps = db
+    .prepare(
+      `SELECT p.*, f.facility_no, f.product_family, f.days_past_due, f.outstanding_principal_cents
+       FROM collection_ptps p
+       JOIN facilities f ON f.id = p.facility_id
+       ORDER BY CASE p.status WHEN 'OPEN' THEN 0 WHEN 'BROKEN' THEN 1 ELSE 2 END, p.promised_date ASC`
+    )
+    .all() as any[];
+
+  const enrichedPtps = ptps.map((p) => {
+    const fac = enrichedAll.find((f) => f.id === p.facility_id);
+    return {
+      ...p,
+      contact_phone: fac?.contact_phone || '',
+      contact_email: fac?.contact_email || '',
+    };
+  });
+
+  const openPtps = enrichedPtps.filter((p) => p.status === 'OPEN');
+  const closedPtps = enrichedPtps.filter((p) => ['KEPT', 'PARTIALLY_KEPT', 'BROKEN'].includes(p.status));
+  const keptPtps = closedPtps.filter((p) => p.status === 'KEPT' || p.status === 'PARTIALLY_KEPT');
+  const openPtpValueCents = openPtps.reduce((s, p) => s + Number(p.promised_amount_cents || 0), 0);
+  const ptpKeptRatePct = closedPtps.length > 0 ? Math.round((keptPtps.length / closedPtps.length) * 100) : 100;
+
+  const actions = db
+    .prepare(
+      `SELECT a.*, f.facility_no, f.obligor_name
+       FROM collection_actions a
+       LEFT JOIN facilities f ON f.id = a.facility_id
+       ORDER BY a.created_at DESC LIMIT 80`
+    )
+    .all();
+
+  const cases = db
+    .prepare(
+      `SELECT c.*, f.facility_no, f.obligor_name, f.product_family, f.days_past_due,
+              f.outstanding_principal_cents, f.status AS facility_status, f.repayment_mode
+       FROM collection_cases c
+       JOIN facilities f ON f.id = c.facility_id
+       ORDER BY c.updated_at DESC`
+    )
+    .all() as any[];
+
+  const enrichedCases = cases.map((c) => {
+    const fac = enrichedAll.find((f) => f.id === c.facility_id);
+    return {
+      ...c,
+      contact_name: fac?.contact_name || c.obligor_name,
+      contact_email: fac?.contact_email || '',
+      contact_phone: fac?.contact_phone || '',
+      par_label: fac?.par_label || 'Current',
+      recommended_provision_cents: fac?.recommended_provision_cents || 0,
+    };
+  });
+
+  const tb = getTrialBalance(db);
+  const allowanceCents = tb.accounts.find((a) => a.code === '1290')?.net_balance_cents ?? 0;
+
+  res.json({
+    overdueFacilities,
+    activeFacilities,
+    employerFollowups,
+    allOpenEmployerAdvances,
+    ptps: enrichedPtps,
+    actions,
+    cases: enrichedCases,
+    portfolioSummary: {
+      totalBookCents,
+      totalParCents,
+      par30PlusCents,
+      parRatioPct: totalBookCents > 0 ? Math.round((totalParCents / totalBookCents) * 1000) / 10 : 0,
+      par30RatioPct: totalBookCents > 0 ? Math.round((par30PlusCents / totalBookCents) * 1000) / 10 : 0,
+      buckets,
+      recommendedProvisionCents: buckets.reduce((s, b) => s + b.recommendedProvisionCents, 0),
+      bookedAllowanceCents: allowanceCents,
+      openPtpValueCents,
+      openPtpCount: openPtps.length,
+      ptpKeptRatePct,
+    },
+  });
+});
+
+/**
+ * Log a collection action / reminder (Call, WhatsApp, Email, SMS, Site Visit, Demand Notice, Employer Indemnity)
+ * Returns ready-to-launch WhatsApp / Email / SMS dispatch URLs when sending reminders.
+ */
+financeRouter.post(
+  '/collections/actions',
+  requireSubmodule('collections:arrears', 'collections:ptp', 'collections:employer-followups', 'collections:legal'),
+  requireCapability('canAdd'),
+  (req, res) => {
+  const {
+    facilityId,
+    smeId,
+    salaryAdvanceId,
+    actionType,
+    channel,
+    recipient,
+    outcome,
+    notes,
+    nextFollowupDate,
+    messageText,
+  } = req.body as {
+    facilityId?: string;
+    smeId?: string;
+    salaryAdvanceId?: string;
+    actionType: string;
+    channel: string;
+    recipient?: string;
+    outcome: string;
+    notes: string;
+    nextFollowupDate?: string;
+    messageText?: string;
+  };
+  if (!actionType || !channel || !outcome || !notes?.trim()) {
+    res.status(400).json({ error: 'actionType, channel, outcome, and notes are required.' });
+    return;
+  }
+
+  const db = getDb();
+  const id = newId('cact');
+  const now = nowNairobiISO();
+  db.prepare(
+    `INSERT INTO collection_actions (
+      id, facility_id, sme_id, salary_advance_id, action_type, channel, recipient,
+      outcome, notes, next_followup_date, logged_by, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+  ).run(
+    id,
+    facilityId || null,
+    smeId || null,
+    salaryAdvanceId || null,
+    actionType,
+    channel,
+    recipient?.trim() || null,
+    outcome,
+    notes.trim(),
+    nextFollowupDate || null,
+    req.auth!.fullName,
+    now
+  );
+
+  const text = messageText?.trim() || notes.trim();
+  const waPhone = recipient ? normalizeKenyaWhatsAppPhone(recipient) : '';
+  const whatsappUrl = waPhone ? `https://wa.me/${waPhone}?text=${encodeURIComponent(text)}` : null;
+  const mailtoUrl =
+    recipient && recipient.includes('@')
+      ? `mailto:${encodeURIComponent(recipient)}?subject=${encodeURIComponent('MKASH — Account Payment Notice')}&body=${encodeURIComponent(text)}`
+      : null;
+  const smsUrl = recipient ? `sms:${encodeURIComponent(recipient)}?body=${encodeURIComponent(text)}` : null;
+
+  res.status(201).json({
+    action: db.prepare(`SELECT * FROM collection_actions WHERE id = ?`).get(id),
+    dispatch: { whatsappUrl, mailtoUrl, smsUrl },
+  });
+});
+
+/**
+ * Create a Promise to Pay (PTP) commitment on a facility
+ */
+financeRouter.post(
+  '/collections/ptps',
+  requireSubmodule('collections:arrears', 'collections:ptp'),
+  requireCapability('canAdd'),
+  (req, res) => {
+    const { facilityId, promisedAmountKes, promisedDate, expectedChannel, notes, assignedTo } = req.body as {
+      facilityId: string;
+      promisedAmountKes: number;
+      promisedDate: string;
+      expectedChannel?: 'BANK_TRANSFER' | 'MPESA' | 'CHEQUE';
+      notes?: string;
+      assignedTo?: string;
+    };
+    const parsedPromised = Number(promisedAmountKes);
+    if (!facilityId || !Number.isFinite(parsedPromised) || parsedPromised <= 0 || !promisedDate) {
+      res.status(400).json({ error: 'facilityId, positive finite promisedAmountKes, and promisedDate are required.' });
+      return;
+    }
+
+    const db = getDb();
+    const fac = db
+      .prepare(`SELECT id, facility_no, obligor_name, obligor_id, obligor_type, status FROM facilities WHERE id = ?`)
+      .get(facilityId) as any;
+    if (!fac) {
+      res.status(404).json({ error: 'Facility not found.' });
+      return;
+    }
+    if (fac.status === 'WRITTEN_OFF' || fac.status === 'SETTLED') {
+      res.status(400).json({ error: `Cannot log a PTP for ${fac.status} facility ${fac.facility_no}.` });
+      return;
+    }
+
+    const now = nowNairobiISO();
+    const today = todayNairobiISO();
+    const amountCents = kesToCents(parsedPromised);
+  const cnt = (db.prepare(`SELECT COUNT(*) AS cnt FROM collection_ptps`).get() as { cnt: number }).cnt;
+  const id = newId('ptp');
+  const ptpNo = `PTP-${today.slice(0, 4)}-${String(cnt + 1).padStart(4, '0')}`;
+
+  return runInTx(db, () => {
+    db.prepare(
+      `INSERT INTO collection_ptps (
+        id, ptp_no, facility_id, obligor_name, promised_amount_cents, paid_amount_cents,
+        promised_date, expected_channel, status, notes, assigned_to, created_by, created_at
+      ) VALUES (?, ?, ?, ?, ?, 0, ?, ?, 'OPEN', ?, ?, ?, ?)`
+    ).run(
+      id,
+      ptpNo,
+      fac.id,
+      fac.obligor_name,
+      amountCents,
+      promisedDate,
+      expectedChannel || 'BANK_TRANSFER',
+      notes?.trim() || `Promise to pay KES ${promisedAmountKes.toLocaleString()} by ${promisedDate}`,
+      assignedTo || req.auth!.fullName,
+      req.auth!.userId,
+      now
+    );
+
+    db.prepare(
+      `INSERT INTO collection_actions (
+        id, facility_id, sme_id, action_type, channel, recipient, outcome, notes, next_followup_date, logged_by, created_at
+      ) VALUES (?, ?, ?, 'PTP_FOLLOWUP', 'PHONE', ?, 'PTP_CREATED', ?, ?, ?, ?)`
+    ).run(
+      newId('cact'),
+      fac.id,
+      fac.obligor_type === 'SME' ? fac.obligor_id : null,
+      fac.obligor_name,
+      `Logged ${ptpNo}: KES ${promisedAmountKes.toLocaleString()} via ${expectedChannel || 'BANK_TRANSFER'} due ${promisedDate}.`,
+      promisedDate,
+      req.auth!.fullName,
+      now
+    );
+
+    res.status(201).json({ ptp: db.prepare(`SELECT * FROM collection_ptps WHERE id = ?`).get(id) });
+  });
+});
+
+/**
+ * Update Promise to Pay status (KEPT / PARTIALLY_KEPT with optional immediate receipt & balanced GL, or BROKEN / CANCELLED)
+ */
+financeRouter.patch(
+  '/collections/ptps/:id/status',
+  requireSubmodule('collections:arrears', 'collections:ptp'),
+  (req, res) => {
+    const ptpId = String(req.params.id);
+    const { status, recordPayment, paidAmountKes, channel, externalRef, notes } = req.body as {
+      status: 'KEPT' | 'PARTIALLY_KEPT' | 'BROKEN' | 'CANCELLED';
+      recordPayment?: boolean;
+      paidAmountKes?: number;
+      channel?: 'BANK_TRANSFER' | 'MPESA';
+      externalRef?: string;
+      notes?: string;
+    };
+    if (!['KEPT', 'PARTIALLY_KEPT', 'BROKEN', 'CANCELLED'].includes(status)) {
+      res.status(400).json({ error: 'Invalid PTP status.' });
+      return;
+    }
+    const wantsPayment = (status === 'KEPT' || status === 'PARTIALLY_KEPT') && Boolean(recordPayment);
+    const requiredCap = wantsPayment ? 'canPay' : 'canEdit';
+    if (req.auth!.portal === 'ADMIN' && !hasCapability(req.auth!.access, requiredCap)) {
+      res.status(403).json({
+        error: `Role capability denied: ${req.auth!.role} does not have '${requiredCap}' permission.`,
+      });
+      return;
+    }
+
+    const db = getDb();
+    const ptp = db.prepare(`SELECT * FROM collection_ptps WHERE id = ?`).get(ptpId) as any;
+    if (!ptp) {
+      res.status(404).json({ error: 'Promise to Pay not found.' });
+      return;
+    }
+    if (ptp.status !== 'OPEN') {
+      res.status(400).json({ error: `Promise to Pay ${ptp.ptp_no} is already ${ptp.status} and cannot be re-settled.` });
+      return;
+    }
+
+    if (wantsPayment) {
+      if (paidAmountKes !== undefined && (!Number.isFinite(Number(paidAmountKes)) || Number(paidAmountKes) <= 0)) {
+        res.status(400).json({ error: 'paidAmountKes must be a positive finite number when recording payment.' });
+        return;
+      }
+      const payAmtCents = paidAmountKes !== undefined ? kesToCents(Number(paidAmountKes)) : Number(ptp.promised_amount_cents);
+      if (payAmtCents <= 0) {
+        res.status(400).json({ error: 'Settlement payment amount must be greater than zero.' });
+        return;
+      }
+      const facCheck = db.prepare(`SELECT id, facility_no, status, outstanding_principal_cents FROM facilities WHERE id = ?`).get(ptp.facility_id) as any;
+      if (!facCheck || facCheck.status === 'WRITTEN_OFF' || facCheck.status === 'SETTLED') {
+        res.status(400).json({ error: `Facility is ${facCheck?.status || 'unavailable'} and cannot record PTP payment.` });
+        return;
+      }
+      if (payAmtCents > Number(facCheck.outstanding_principal_cents || 0)) {
+        res.status(400).json({
+          error: `PTP settlement (${payAmtCents / 100} KES) exceeds remaining facility principal (${Number(facCheck.outstanding_principal_cents || 0) / 100} KES).`,
+        });
+        return;
+      }
+    }
+
+    const now = nowNairobiISO();
+    const today = todayNairobiISO();
+
+    return runInTx(db, () => {
+      let paidCents = Number(ptp.paid_amount_cents || 0);
+      let receipt: any = null;
+
+      if (wantsPayment) {
+        const payAmtCents = paidAmountKes !== undefined ? kesToCents(Number(paidAmountKes)) : Number(ptp.promised_amount_cents);
+        const fac = db.prepare(`SELECT * FROM facilities WHERE id = ?`).get(ptp.facility_id) as any;
+        if (fac && payAmtCents > 0) {
+          const ch = channel || (ptp.expected_channel === 'MPESA' ? 'MPESA' : 'BANK_TRANSFER');
+          const extRef = externalRef?.trim() || `PTP-${ptp.ptp_no}`;
+          const rCnt = (db.prepare(`SELECT COUNT(*) AS cnt FROM payment_receipts`).get() as { cnt: number }).cnt;
+          const rcpId = newId('rcp');
+          const rcpNo = `RCP-${today.slice(0, 4)}-${String(rCnt + 1).padStart(4, '0')}`;
+
+          db.prepare(
+            `INSERT INTO payment_receipts (
+              id, receipt_no, facility_id, drawdown_id, obligor_type, obligor_id, obligor_name,
+              channel, external_ref, amount_cents, value_date, clearing_status, allocated_cents,
+              proof_notes, recorded_by, cleared_by, created_at
+            ) VALUES (?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, 'CLEARED', ?, ?, ?, ?, ?)`
+          ).run(
+            rcpId,
+            rcpNo,
+            fac.id,
+            fac.obligor_type,
+            fac.obligor_id,
+            fac.obligor_name,
+            ch,
+            extRef,
+            payAmtCents,
+            today,
+            payAmtCents,
+            `Settlement of ${ptp.ptp_no}`,
+            req.auth!.userId,
+            req.auth!.userId,
+            now
+          );
+
+          const nextOut = Math.max(0, Number(fac.outstanding_principal_cents || 0) - payAmtCents);
+          db.prepare(
+            `UPDATE facilities
+             SET outstanding_principal_cents = ?,
+                 status = CASE WHEN ? = 0 THEN 'SETTLED' ELSE status END,
+                 days_past_due = CASE WHEN ? = 0 THEN 0 ELSE days_past_due END
+             WHERE id = ?`
+          ).run(nextOut, nextOut, nextOut, fac.id);
+
+          postJournal(db, {
+            sourceModule: 'COLLECTIONS_RECOVERY',
+            sourceEventId: rcpId,
+            description: `PTP ${ptp.ptp_no} recovery (${extRef}) allocated to ${fac.facility_no}`,
+            postedBy: req.auth!.userId,
+            postingDate: today,
+            lines: [
+              { accountCode: ch === 'MPESA' ? '1020' : '1010', debitCents: payAmtCents, subledgerRef: extRef, memo: `PTP ${ptp.ptp_no} recovery cash` },
+              { accountCode: receivableAccountFor(fac), creditCents: payAmtCents, subledgerRef: `FAC:${fac.id}`, memo: 'Reduce overdue facility receivable' },
+            ],
+          });
+
+          paidCents += payAmtCents;
+          receipt = db.prepare(`SELECT * FROM payment_receipts WHERE id = ?`).get(rcpId);
+        }
+      }
+
+      db.prepare(
+        `UPDATE collection_ptps SET status = ?, paid_amount_cents = ?, notes = COALESCE(?, notes), resolved_at = ? WHERE id = ?`
+      ).run(status, paidCents, notes?.trim() || null, now, ptpId);
+
+      db.prepare(
+        `INSERT INTO collection_actions (
+          id, facility_id, action_type, channel, recipient, outcome, notes, logged_by, created_at
+        ) VALUES (?, ?, 'PTP_FOLLOWUP', 'INTERNAL', ?, ?, ?, ?, ?)`
+      ).run(
+        newId('cact'),
+        ptp.facility_id,
+        ptp.obligor_name,
+        `PTP_${status}`,
+        `${ptp.ptp_no} marked ${status}${notes ? `: ${notes}` : ''}.`,
+        req.auth!.fullName,
+        now
+      );
+
+      logFinanceAudit(db, req, {
+        correlationId: ptp.ptp_no,
+        action: `PTP_${status}`,
+        entityType: 'COLLECTION_PTP',
+        entityId: ptpId,
+        before: { status: ptp.status },
+        after: { status, paidCents },
+        reason: notes?.trim() || `${ptp.ptp_no} settled as ${status}`,
+      });
+
+      res.json({
+        ptp: db.prepare(`SELECT * FROM collection_ptps WHERE id = ?`).get(ptpId),
+        receipt,
+      });
+    });
+  }
+);
+
+/**
+ * Open or Advance an Escalation / Legal / Kenya CBK 30-Day CRB Notice Case
+ */
+financeRouter.post(
+  '/collections/cases',
+  requireSubmodule('collections:legal', 'collections:arrears'),
+  requireCapability('canEdit'),
+  (req, res) => {
+    const { facilityId, stage, crbDisputeHold, externalCounsel, notes } = req.body as {
+      facilityId: string;
+      stage: 'EARLY_ARREARS' | 'DEMAND_LETTER' | 'CRB_30DAY_NOTICE' | 'LEGAL_RECOVERY' | 'RESTRUCTURED';
+      crbDisputeHold?: boolean;
+      externalCounsel?: string;
+      notes?: string;
+    };
+    const allowedStages = new Set(['EARLY_ARREARS', 'DEMAND_LETTER', 'CRB_30DAY_NOTICE', 'LEGAL_RECOVERY', 'RESTRUCTURED']);
+    if (!facilityId || !stage || !allowedStages.has(stage)) {
+      res.status(400).json({ error: 'facilityId and valid collection stage are required.' });
+      return;
+    }
+
+    const db = getDb();
+    const fac = db.prepare(`SELECT * FROM facilities WHERE id = ?`).get(facilityId) as any;
+    if (!fac) {
+      res.status(404).json({ error: 'Facility not found.' });
+      return;
+    }
+
+    const today = todayNairobiISO();
+    const now = nowNairobiISO();
+    const existing = db.prepare(`SELECT * FROM collection_cases WHERE facility_id = ?`).get(facilityId) as any;
+    const noticeDays = getConfigNumber(db, 'CBK_CRB_NOTICE_DAYS', 30);
+    const disputeVal = crbDisputeHold !== undefined ? (crbDisputeHold ? 1 : 0) : Number(existing?.crb_dispute_hold || 0);
+
+    if (stage === 'LEGAL_RECOVERY') {
+      if (disputeVal === 1) {
+        res.status(400).json({
+          error: 'Active CRB Dispute Hold (Kenya CBK CRB Reg 40) blocks escalation to Legal / Adverse CRB listing.',
+        });
+        return;
+      }
+      if (!existing?.crb_notice_expiry_date || today < existing.crb_notice_expiry_date) {
+        res.status(400).json({
+          error: `CBK statutory ${noticeDays}-day CRB pre-listing wait has not elapsed (${existing?.crb_notice_expiry_date ? `cure expires ${existing.crb_notice_expiry_date}` : 'issue CRB_30DAY_NOTICE first'}).`,
+        });
+        return;
+      }
+    }
+
+    const isCrbStage = stage === 'CRB_30DAY_NOTICE';
+    const noticeDate =
+      isCrbStage || stage === 'DEMAND_LETTER'
+        ? existing?.notice_issued_date || today
+        : existing?.notice_issued_date || null;
+    const crbExpiry = isCrbStage
+      ? (existing?.stage === 'CRB_30DAY_NOTICE' && existing?.crb_notice_expiry_date
+          ? existing.crb_notice_expiry_date
+          : addCalendarDaysISO(today, noticeDays))
+      : existing?.crb_notice_expiry_date || null;
+
+    if (existing) {
+      db.prepare(
+        `UPDATE collection_cases
+         SET stage = ?, notice_issued_date = ?, crb_notice_expiry_date = ?,
+             crb_dispute_hold = ?, external_counsel = COALESCE(?, external_counsel),
+             notes = COALESCE(?, notes), updated_by = ?, updated_at = ?
+         WHERE id = ?`
+      ).run(
+        stage,
+        noticeDate,
+        crbExpiry,
+        disputeVal,
+        externalCounsel !== undefined ? externalCounsel : null,
+        notes?.trim() || null,
+        req.auth!.fullName,
+        now,
+        existing.id
+      );
+    } else {
+      const cnt = (db.prepare(`SELECT COUNT(*) AS cnt FROM collection_cases`).get() as { cnt: number }).cnt;
+      const caseNo = `COL-${today.slice(0, 4)}-${String(cnt + 1).padStart(4, '0')}`;
+      db.prepare(
+        `INSERT INTO collection_cases (
+          id, case_no, facility_id, stage, notice_issued_date, crb_notice_expiry_date,
+          crb_dispute_hold, external_counsel, provision_cents, notes, updated_by, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)`
+      ).run(
+        newId('ccas'),
+        caseNo,
+        facilityId,
+        stage,
+        noticeDate,
+        crbExpiry,
+        disputeVal,
+        externalCounsel || null,
+        notes?.trim() || `Escalated to ${stage}`,
+        req.auth!.fullName,
+        now,
+        now
+      );
+    }
+
+    db.prepare(
+      `INSERT INTO collection_actions (
+        id, facility_id, action_type, channel, recipient, outcome, notes, logged_by, created_at
+      ) VALUES (?, ?, 'ESCALATION', 'LEGAL', ?, ?, ?, ?, ?)`
+    ).run(
+      newId('cact'),
+      facilityId,
+      fac.obligor_name,
+      stage,
+      notes?.trim() || `Escalation stage set to ${stage}${isCrbStage ? ` (${noticeDays}-day CBK CRB statutory expiry: ${crbExpiry})` : ''}`,
+      req.auth!.fullName,
+      now
+    );
+
+    const caseItem = db.prepare(`SELECT * FROM collection_cases WHERE facility_id = ?`).get(facilityId) as any;
+    logFinanceAudit(db, req, {
+      correlationId: caseItem?.case_no || fac.facility_no,
+      action: 'COLLECTION_CASE_UPDATED',
+      entityType: 'COLLECTION_CASE',
+      entityId: caseItem?.id || facilityId,
+      before: existing ? { stage: existing.stage, crbDisputeHold: existing.crb_dispute_hold } : undefined,
+      after: { stage, crbDisputeHold: disputeVal, crbNoticeExpiry: crbExpiry },
+      reason: notes?.trim() || `Updated collection case stage to ${stage}`,
+    });
+
+    res.status(201).json({ caseItem });
+  }
+);
+
+/**
+ * Post IFRS-9 / CBK Credit Loss Provision Journal (DR 5030 Impairment Expense / CR 1290 Allowance)
+ */
+financeRouter.post(
+  '/collections/cases/:facilityId/provision',
+  requireSubmodule('collections:legal'),
+  requireCapability('canApprove'),
+  (req, res) => {
+    const facilityId = String(req.params.facilityId);
+    const { amountKes, reason } = req.body as { amountKes: number; reason?: string };
+    const parsedAmt = Number(amountKes);
+    if (!Number.isFinite(parsedAmt) || parsedAmt <= 0) {
+      res.status(400).json({ error: 'Positive finite provision amountKes is required.' });
+      return;
+    }
+
+    const db = getDb();
+    ensureChartOfAccounts(db);
+    const fac = db.prepare(`SELECT * FROM facilities WHERE id = ?`).get(facilityId) as any;
+    if (!fac) {
+      res.status(404).json({ error: 'Facility not found.' });
+      return;
+    }
+    if (fac.status === 'WRITTEN_OFF' || fac.status === 'SETTLED') {
+      res.status(400).json({ error: `Cannot book credit loss provision on a ${fac.status} facility.` });
+      return;
+    }
+
+    const provCents = kesToCents(parsedAmt);
+    const now = nowNairobiISO();
+    const today = todayNairobiISO();
+
+    return runInTx(db, () => {
+      const existing = db.prepare(`SELECT id FROM collection_cases WHERE facility_id = ?`).get(facilityId) as { id: string } | undefined;
+      if (existing) {
+        db.prepare(`UPDATE collection_cases SET provision_cents = provision_cents + ?, updated_by = ?, updated_at = ? WHERE id = ?`).run(
+          provCents,
+          req.auth!.fullName,
+          now,
+          existing.id
+        );
+      } else {
+        const cnt = (db.prepare(`SELECT COUNT(*) AS cnt FROM collection_cases`).get() as { cnt: number }).cnt;
+        db.prepare(
+          `INSERT INTO collection_cases (
+            id, case_no, facility_id, stage, crb_dispute_hold, provision_cents, notes, updated_by, created_at, updated_at
+          ) VALUES (?, ?, ?, 'EARLY_ARREARS', 0, ?, ?, ?, ?, ?)`
+        ).run(
+          newId('ccas'),
+          `COL-${today.slice(0, 4)}-${String(cnt + 1).padStart(4, '0')}`,
+          facilityId,
+          provCents,
+          reason?.trim() || 'CBK/IFRS-9 impairment provision booked',
+          req.auth!.fullName,
+          now,
+          now
+        );
+      }
+
+      postJournal(db, {
+        sourceModule: 'COLLECTIONS_PROVISION',
+        sourceEventId: `PROV-${facilityId}-${Date.now()}`,
+        description: `IFRS-9 / CBK Credit Loss Provision for ${fac.facility_no} (${fac.obligor_name})`,
+        postedBy: req.auth!.userId,
+        postingDate: today,
+        lines: [
+          { accountCode: '5030', debitCents: provCents, subledgerRef: `FAC:${fac.id}`, memo: reason?.trim() || 'Impairment provision expense' },
+          { accountCode: '1290', creditCents: provCents, subledgerRef: `FAC:${fac.id}`, memo: 'Allowance for credit losses (IFRS 9)' },
+        ],
+      });
+
+      logFinanceAudit(db, req, {
+        correlationId: fac.facility_no,
+        action: 'IFRS9_PROVISION_BOOKED',
+        entityType: 'FACILITY',
+        entityId: facilityId,
+        after: { provCents },
+        reason: reason?.trim() || `Booked IFRS-9 provision of ${parsedAmt} KES for ${fac.facility_no}`,
+      });
+
+      res.status(201).json({
+        caseItem: db.prepare(`SELECT * FROM collection_cases WHERE facility_id = ?`).get(facilityId),
+        trialBalance: getTrialBalance(db),
+      });
+    });
+  }
+);
+
+/**
+ * Controlled Write-Off (Requires rationale; blocked if CRB Dispute Hold is active; consumes GL 1290 allowance first + GL 5030 remainder)
+ */
+financeRouter.post(
+  '/collections/cases/:facilityId/write-off',
+  requireSubmodule('collections:legal'),
+  requireCapability('canApprove'),
+  (req, res) => {
+    const facilityId = String(req.params.facilityId);
+    const { rationale } = req.body as { rationale: string };
+    if (!rationale?.trim()) {
+      res.status(400).json({ error: 'Mandatory write-off approval rationale is required.' });
+      return;
+    }
+
+    const db = getDb();
+    ensureChartOfAccounts(db);
+    const fac = db.prepare(`SELECT * FROM facilities WHERE id = ?`).get(facilityId) as any;
+    if (!fac) {
+      res.status(404).json({ error: 'Facility not found.' });
+      return;
+    }
+    if (fac.status === 'WRITTEN_OFF' || fac.status === 'SETTLED') {
+      res.status(400).json({ error: `Facility is already ${fac.status}.` });
+      return;
+    }
+
+    const colCase = db.prepare(`SELECT * FROM collection_cases WHERE facility_id = ?`).get(facilityId) as any;
+    if (colCase?.crb_dispute_hold === 1) {
+      res.status(400).json({
+        error: 'Active CRB Dispute Hold (Kenya CBK CRB Reg 40) blocks adverse write-off escalation until the dispute is resolved.',
+      });
+      return;
+    }
+
+    const writeOffCents = Number(fac.outstanding_principal_cents || 0);
+    const existingProvCents = Math.max(0, Number(colCase?.provision_cents || 0));
+    const allowanceUsedCents = Math.min(writeOffCents, existingProvCents);
+    const expenseRemainderCents = writeOffCents - allowanceUsedCents;
+    const now = nowNairobiISO();
+    const today = todayNairobiISO();
+
+    return runInTx(db, () => {
+      db.prepare(`UPDATE facilities SET status = 'WRITTEN_OFF', outstanding_principal_cents = 0 WHERE id = ?`).run(facilityId);
+
+      if (colCase) {
+        db.prepare(
+          `UPDATE collection_cases SET stage = 'WRITTEN_OFF', provision_cents = ?, notes = ?, updated_by = ?, updated_at = ? WHERE id = ?`
+        ).run(
+          existingProvCents - allowanceUsedCents,
+          rationale.trim(),
+          req.auth!.fullName,
+          now,
+          colCase.id
+        );
+      } else {
+        const cnt = (db.prepare(`SELECT COUNT(*) AS cnt FROM collection_cases`).get() as { cnt: number }).cnt;
+        db.prepare(
+          `INSERT INTO collection_cases (
+            id, case_no, facility_id, stage, crb_dispute_hold, provision_cents, notes, updated_by, created_at, updated_at
+          ) VALUES (?, ?, ?, 'WRITTEN_OFF', 0, 0, ?, ?, ?, ?)`
+        ).run(
+          newId('ccas'),
+          `COL-${today.slice(0, 4)}-${String(cnt + 1).padStart(4, '0')}`,
+          facilityId,
+          rationale.trim(),
+          req.auth!.fullName,
+          now,
+          now
+        );
+      }
+
+      if (writeOffCents > 0) {
+        const lines: Array<{ accountCode: string; debitCents?: number; creditCents?: number; subledgerRef: string; memo: string }> = [];
+        if (allowanceUsedCents > 0) {
+          lines.push({
+            accountCode: '1290',
+            debitCents: allowanceUsedCents,
+            subledgerRef: `FAC:${fac.id}`,
+            memo: 'Consume booked IFRS-9 credit loss allowance on write-off',
+          });
+        }
+        if (expenseRemainderCents > 0) {
+          lines.push({
+            accountCode: '5030',
+            debitCents: expenseRemainderCents,
+            subledgerRef: `FAC:${fac.id}`,
+            memo: rationale.trim(),
+          });
+        }
+        lines.push({
+          accountCode: receivableAccountFor(fac),
+          creditCents: writeOffCents,
+          subledgerRef: `FAC:${fac.id}`,
+          memo: 'Derecognise written-off loan receivable',
+        });
+
+        postJournal(db, {
+          sourceModule: 'COLLECTIONS_WRITEOFF',
+          sourceEventId: `WO-${facilityId}`,
+          description: `Controlled Credit Write-Off of ${fac.facility_no} (${fac.obligor_name})`,
+          postedBy: req.auth!.userId,
+          postingDate: today,
+          lines,
+        });
+      }
+
+      db.prepare(
+        `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, action, entity_type, entity_id, reason, created_at)
+         VALUES (?, ?, ?, ?, 'ADMIN', 'FACILITY_WRITTEN_OFF', 'FACILITY', ?, ?, ?)`
+      ).run(newId('aud'), fac.facility_no, req.auth!.userId, req.auth!.role, facilityId, rationale.trim(), now);
+
+      res.json({
+        facility: db.prepare(`SELECT * FROM facilities WHERE id = ?`).get(facilityId),
+        caseItem: db.prepare(`SELECT * FROM collection_cases WHERE facility_id = ?`).get(facilityId),
+        trialBalance: getTrialBalance(db),
+      });
+    });
+  }
+);
+
+/**
+ * Generate an Employer Obligor Recovery Invoice for a departed employee's Salary Advance (SA-04 / SA-05)
+ */
+financeRouter.post(
+  '/collections/employer-followup/invoice',
+  requireSubmodule('collections:employer-followups', 'payments:invoices'),
+  requireCapability('canAdd'),
+  (req, res) => {
+    const { salaryAdvanceId } = req.body as { salaryAdvanceId: string };
+    if (!salaryAdvanceId) {
+      res.status(400).json({ error: 'salaryAdvanceId is required.' });
+      return;
+    }
+    const db = getDb();
+    const sa = db
+      .prepare(
+        `SELECT sa.*, s.trading_name, s.legal_name, s.primary_contact_email, s.primary_contact_phone, e.status AS employee_status
+         FROM salary_advances sa
+         JOIN smes s ON s.id = sa.sme_id
+         JOIN sme_employees e ON e.id = sa.employee_id
+         WHERE sa.id = ?`
+      )
+      .get(salaryAdvanceId) as any;
+    if (!sa) {
+      res.status(404).json({ error: 'Salary Advance record not found.' });
+      return;
+    }
+    if (['SETTLED_BY_PAYROLL_NETTING', 'SETTLED_BY_EMPLOYER_REMITTANCE', 'FAILED'].includes(sa.status)) {
+      res.status(400).json({ error: `Salary advance ${sa.advance_no} is already ${sa.status}.` });
+      return;
+    }
+
+    const dupInv = db
+      .prepare(
+        `SELECT id, invoice_no FROM invoices
+         WHERE obligor_id = ? AND product_family = 'SALARY_ADVANCE'
+           AND status IN ('DRAFT', 'ISSUED', 'PARTIALLY_PAID', 'OVERDUE')
+           AND line_items_json LIKE ?
+         LIMIT 1`
+      )
+      .get(sa.sme_id, `%${sa.advance_no}%`) as { id: string; invoice_no: string } | undefined;
+    if (dupInv) {
+      res.status(409).json({
+        error: `An open Employer Recovery Invoice (${dupInv.invoice_no}) already exists for ${sa.advance_no}.`,
+      });
+      return;
+    }
+
+    const today = todayNairobiISO();
+    const now = nowNairobiISO();
+    const cnt = (db.prepare(`SELECT COUNT(*) AS cnt FROM invoices`).get() as { cnt: number }).cnt;
+    const invId = newId('inv');
+    const invNo = `INV-${today.slice(0, 4)}-${String(cnt + 1).padStart(4, '0')}`;
+    const shareToken = generateInvoiceShareToken();
+    const lineItems = [
+      {
+        description: `Employer Obligor Indemnity Recovery — ${sa.advance_no} (Beneficiary: ${sa.employee_name}, Status: ${sa.employee_status})`,
+        quantity: 1,
+        unitPriceCents: Number(sa.requested_amount_cents),
+        amountCents: Number(sa.requested_amount_cents),
+      },
+    ];
+
+    db.prepare(
+      `INSERT INTO invoices (
+        id, invoice_no, facility_id, obligor_type, obligor_id, obligor_name, product_family,
+        billing_period, issue_date, due_date, principal_due_cents, interest_due_cents,
+        processing_fee_cents, access_fee_cents, maintenance_fee_cents, total_amount_cents,
+        paid_amount_cents, status, notes, share_token, recipient_email, recipient_phone,
+        line_items_json, share_count, created_by, created_at
+      ) VALUES (?, ?, NULL, 'SME', ?, ?, 'SALARY_ADVANCE', ?, ?, ?, 0, 0, 0, 0, 0, ?, 0, 'ISSUED', ?, ?, ?, ?, ?, 0, ?, ?)`
+    ).run(
+      invId,
+      invNo,
+      sa.sme_id,
+      sa.trading_name || sa.legal_name,
+      today.slice(0, 7),
+      today,
+      addCalendarDaysISO(today, 7),
+      Number(sa.requested_amount_cents),
+      `Employer Obligor Settlement Demand per signed Salary Advance Undertaking (Beneficiary ${sa.employee_name} marked ${sa.employee_status}).`,
+      shareToken,
+      sa.primary_contact_email || null,
+      sa.primary_contact_phone || null,
+      JSON.stringify(lineItems),
+      req.auth!.userId,
+      now
+    );
+
+    logFinanceAudit(db, req, {
+      correlationId: invNo,
+      action: 'EMPLOYER_RECOVERY_INVOICE_ISSUED',
+      entityType: 'INVOICE',
+      entityId: invId,
+      smeId: sa.sme_id,
+      after: { invoiceNo: invNo, salaryAdvanceId: sa.id, advanceNo: sa.advance_no, amountCents: sa.requested_amount_cents },
+      reason: `Issued Employer Obligor recovery invoice ${invNo} for ${sa.advance_no}`,
+    });
+
+    res.status(201).json({ invoice: db.prepare(`SELECT * FROM invoices WHERE id = ?`).get(invId) });
+  }
+);
+
+financeRouter.get(
+  '/accounting',
+  requireSubmodule('accounting:trial-balance', 'accounting:journals', 'accounting:statements', 'accounting:periods'),
+  (req, res) => {
+    const db = getDb();
+    ensureChartOfAccounts(db);
+    const rawAsOf = typeof req.query.asOf === 'string' && req.query.asOf.trim() ? req.query.asOf.trim() : undefined;
+    if (rawAsOf && !/^\d{4}-\d{2}-\d{2}$/.test(rawAsOf)) {
+      res.status(400).json({ error: 'asOf must be in YYYY-MM-DD format.' });
+      return;
+    }
+    const asOf = rawAsOf;
+
+    const trialBalance = getTrialBalance(db, asOf);
+    const financialStatements = getFinancialStatements(db, asOf);
+
+    const rawJournals = db
+      .prepare(
+        asOf
+          ? `SELECT * FROM journals WHERE posting_date <= ? ORDER BY posting_date DESC, created_at DESC LIMIT 80`
+          : `SELECT * FROM journals ORDER BY posting_date DESC, created_at DESC LIMIT 80`
+      )
+      .all(...(asOf ? [asOf] : [])) as any[];
+
+    let journalLines: any[] = [];
+    if (rawJournals.length > 0) {
+      const ids = rawJournals.map((j) => j.id);
+      const ph = ids.map(() => '?').join(', ');
+      journalLines = db
+        .prepare(
+          `SELECT jl.*, la.name AS account_name, la.account_type, j.journal_no, j.posting_date, j.source_module
+           FROM journal_lines jl
+           JOIN ledger_accounts la ON la.code = jl.account_code
+           JOIN journals j ON j.id = jl.journal_id
+           WHERE jl.journal_id IN (${ph})
+           ORDER BY j.posting_date DESC, j.created_at DESC, jl.id ASC`
+        )
+        .all(...ids) as any[];
+    }
+
+    const linesByJournal = new Map<string, any[]>();
+    for (const l of journalLines) {
+      const arr = linesByJournal.get(l.journal_id) || [];
+      arr.push(l);
+      linesByJournal.set(l.journal_id, arr);
+    }
+
+    const journals = rawJournals.map((j) => {
+      const lines = linesByJournal.get(j.id) || [];
+      const totalCents = lines.reduce((s, l) => s + Number(l.debit_cents || 0), 0);
+      return { ...j, lines, total_cents: totalCents };
+    });
+
+    // Collect all known periods from accounting_periods + journal posting months
+    const knownPeriodRows = db.prepare(`SELECT * FROM accounting_periods ORDER BY period_key DESC`).all() as any[];
+    const periodMap = new Map(knownPeriodRows.map((p) => [p.period_key, p]));
+    const journalMonths = db
+      .prepare(`SELECT DISTINCT substr(posting_date, 1, 7) AS pk, COUNT(*) AS jrn_count FROM journals GROUP BY pk ORDER BY pk DESC`)
+      .all() as Array<{ pk: string; jrn_count: number }>;
+    for (const m of journalMonths) {
+      if (m.pk && !periodMap.has(m.pk)) {
+        periodMap.set(m.pk, {
+          period_key: m.pk,
+          status: 'OPEN',
+          total_debits_cents: 0,
+          total_credits_cents: 0,
+          net_income_cents: 0,
+          closed_by: null,
+          closed_at: null,
+          notes: 'Active posting month',
+          jrn_count: m.jrn_count,
+        });
+      } else if (m.pk && periodMap.has(m.pk)) {
+        periodMap.get(m.pk).jrn_count = m.jrn_count;
+      }
+    }
+    const periods = Array.from(periodMap.values()).sort((a, b) => String(b.period_key).localeCompare(String(a.period_key)));
+
+    const bal = (code: string) => trialBalance.accounts.find((a) => a.code === code)?.net_balance_cents ?? 0;
+    const kcbBankCents = bal('1010');
+    const mpesaFloatCents = bal('1020');
+    const liquidFloatCents = kcbBankCents + mpesaFloatCents;
+    const grossPortfolioCents = ['1210', '1220', '1230', '1240', '1250', '1260'].reduce((s, c) => s + bal(c), 0);
+    const allowanceCents = bal('1290');
+    const netPortfolioCents = grossPortfolioCents - allowanceCents;
+    const suspenseAndClearingCents = bal('1030') + bal('2200');
+
+    const aggRow = db
+      .prepare(
+        asOf
+          ? `SELECT
+               SUM(CASE WHEN source_module LIKE 'MANUAL%' THEN 1 ELSE 0 END) AS manual_cnt,
+               SUM(CASE WHEN source_module = 'REVERSAL' THEN 1 ELSE 0 END) AS rev_cnt
+             FROM journals WHERE posting_date <= ?`
+          : `SELECT
+               SUM(CASE WHEN source_module LIKE 'MANUAL%' THEN 1 ELSE 0 END) AS manual_cnt,
+               SUM(CASE WHEN source_module = 'REVERSAL' THEN 1 ELSE 0 END) AS rev_cnt
+             FROM journals`
+      )
+      .get(...(asOf ? [asOf] : [])) as { manual_cnt: number | null; rev_cnt: number | null };
+
+    const manualJournalsCount = Number(aggRow?.manual_cnt || 0);
+    const reversalJournalsCount = Number(aggRow?.rev_cnt || 0);
+    const totalJournalVolumeCents = Number(trialBalance.totalDebitsCents || 0);
+
+    res.json({
+      trialBalance,
+      financialStatements,
+      journals,
+      journalLines,
+      periods,
+      summary: {
+        kcbBankCents,
+        mpesaFloatCents,
+        liquidFloatCents,
+        grossPortfolioCents,
+        allowanceCents,
+        netPortfolioCents,
+        suspenseAndClearingCents,
+        unclearedChequesCents: bal('1030'),
+        unallocatedSuspenseCents: bal('2200'),
+        statutoryPayrollLiabilityCents: bal('2130'),
+        manualJournalsCount,
+        reversalJournalsCount,
+        totalJournalVolumeCents,
+        netIncomeCents: financialStatements.incomeStatement.netIncomeCents,
+        totalAssetsCents: financialStatements.balanceSheet.totalAssetsCents,
+        totalLiabilitiesCents: financialStatements.balanceSheet.totalLiabilitiesCents,
+        openPeriodsCount: periods.filter((p) => p.status === 'OPEN').length,
+        closedPeriodsCount: periods.filter((p) => p.status === 'CLOSED').length,
+      },
+    });
+  }
+);
+
+/**
+ * Account Ledger Drill-Down (T-Account Statement with chronological running balance)
+ */
+financeRouter.get(
+  '/accounting/accounts/:code/ledger',
+  requireSubmodule('accounting:trial-balance', 'accounting:journals', 'accounting:statements', 'accounting:periods'),
+  (req, res) => {
+  const code = String(req.params.code);
+  const db = getDb();
+  const account = db.prepare(`SELECT * FROM ledger_accounts WHERE code = ?`).get(code) as
+    | { code: string; name: string; account_type: string; normal_balance: string }
+    | undefined;
+  if (!account) {
+    res.status(404).json({ error: `GL account ${code} not found` });
+    return;
+  }
+
+  const rows = db
+    .prepare(
+      `SELECT jl.*, j.journal_no, j.source_module, j.description AS journal_description,
+              j.posting_date, j.posted_by, j.status AS journal_status, j.created_at
+       FROM journal_lines jl
+       JOIN journals j ON j.id = jl.journal_id
+       WHERE jl.account_code = ?
+       ORDER BY j.posting_date ASC, j.created_at ASC, jl.id ASC`
+    )
+    .all(code) as any[];
+
+  let running = 0;
+  const entries = rows.map((r) => {
+    const delta =
+      account.normal_balance === 'DEBIT'
+        ? Number(r.debit_cents || 0) - Number(r.credit_cents || 0)
+        : Number(r.credit_cents || 0) - Number(r.debit_cents || 0);
+    running += delta;
+    return {
+      ...r,
+      running_balance_cents: running,
+    };
+  });
+
+  res.json({
+    account,
+    closingBalanceCents: running,
+    totalDebitsCents: entries.reduce((s, e) => s + Number(e.debit_cents || 0), 0),
+    totalCreditsCents: entries.reduce((s, e) => s + Number(e.credit_cents || 0), 0),
+    entries: entries.reverse(),
+  });
+});
+
+/**
+ * Add a Custom GL Account to the Chart of Accounts
+ */
+financeRouter.post(
+  '/accounting/accounts',
+  requireSubmodule('accounting:trial-balance'),
+  requireCapability('canAdd'),
+  (req, res) => {
+    const { code, name, accountType, normalBalance } = req.body as {
+      code: string;
+      name: string;
+      accountType: 'ASSET' | 'LIABILITY' | 'EQUITY' | 'INCOME' | 'EXPENSE';
+      normalBalance?: 'DEBIT' | 'CREDIT';
+    };
+    const allowedTypes = new Set(['ASSET', 'LIABILITY', 'EQUITY', 'INCOME', 'EXPENSE']);
+    if (!code?.trim() || !name?.trim() || !accountType || !allowedTypes.has(accountType)) {
+      res.status(400).json({ error: 'Valid code, name, and accountType (ASSET|LIABILITY|EQUITY|INCOME|EXPENSE) are required' });
+      return;
+    }
+    const cleanCode = code.trim();
+    if (!/^[A-Za-z0-9_-]{2,20}$/.test(cleanCode)) {
+      res.status(400).json({ error: 'GL account code must be 2–20 alphanumeric characters.' });
+      return;
+    }
+    if (normalBalance !== undefined && !['DEBIT', 'CREDIT'].includes(normalBalance)) {
+      res.status(400).json({ error: 'normalBalance must be DEBIT or CREDIT.' });
+      return;
+    }
+    const db = getDb();
+    const exists = db.prepare(`SELECT code FROM ledger_accounts WHERE code = ?`).get(cleanCode);
+    if (exists) {
+      res.status(409).json({ error: `GL account code ${cleanCode} already exists.` });
+      return;
+    }
+    const resolvedNormal =
+      normalBalance || (accountType === 'ASSET' || accountType === 'EXPENSE' ? 'DEBIT' : 'CREDIT');
+    db.prepare(
+      `INSERT INTO ledger_accounts (code, name, account_type, normal_balance) VALUES (?, ?, ?, ?)`
+    ).run(cleanCode, name.trim(), accountType, resolvedNormal);
+
+    db.prepare(
+      `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, action, entity_type, entity_id, after_json, reason, created_at)
+       VALUES (?, ?, ?, ?, 'ADMIN', 'GL_ACCOUNT_CREATED', 'LEDGER_ACCOUNT', ?, ?, ?, ?)`
+    ).run(
+      newId('aud'),
+      cleanCode,
+      req.auth!.userId,
+      req.auth!.role,
+      cleanCode,
+      JSON.stringify({ code: cleanCode, name: name.trim(), accountType, normalBalance: resolvedNormal }),
+      'Added custom GL account to Chart of Accounts',
+      nowNairobiISO()
+    );
+
+    res.status(201).json({ account: db.prepare(`SELECT * FROM ledger_accounts WHERE code = ?`).get(cleanCode) });
+  }
+);
+
+/**
+ * Post Balanced Manual Journal (supports both legacy 2-line and multi-line entries)
+ */
+financeRouter.post(
+  '/accounting/manual-journal',
+  requireSubmodule('accounting:journals', 'accounting:periods'),
+  requireCapability('canAdd'),
+  (req, res) => {
+    const body = req.body as {
+      description: string;
+      postingDate?: string;
+      sourceModule?: string;
+      debitAccountCode?: string;
+      creditAccountCode?: string;
+      amountKes?: number;
+      lines?: Array<{
+        accountCode: string;
+        debitKes?: number;
+        creditKes?: number;
+        subledgerRef?: string;
+        memo?: string;
+      }>;
+    };
+    if (!body.description?.trim()) {
+      res.status(400).json({ error: 'description is required' });
+      return;
+    }
+    const postingDate = body.postingDate?.trim() || todayNairobiISO();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(postingDate)) {
+      res.status(400).json({ error: 'postingDate must be in YYYY-MM-DD format.' });
+      return;
+    }
+    const allowedManualModules = new Set(['MANUAL_ADJUSTMENT', 'MANUAL_ACCRUAL', 'MANUAL_CLOSING']);
+    const resolvedModule = body.sourceModule && allowedManualModules.has(body.sourceModule)
+      ? body.sourceModule
+      : 'MANUAL_ADJUSTMENT';
+
+    let journalLines: Array<{
+      accountCode: string;
+      debitCents?: number;
+      creditCents?: number;
+      subledgerRef?: string;
+      memo?: string;
+    }> = [];
+
+    if (Array.isArray(body.lines) && body.lines.length >= 2) {
+      for (const l of body.lines) {
+        const d = Number(l.debitKes ?? 0);
+        const c = Number(l.creditKes ?? 0);
+        if (!Number.isFinite(d) || d < 0 || !Number.isFinite(c) || c < 0) {
+          res.status(400).json({ error: 'All debitKes and creditKes values must be finite non-negative numbers.' });
+          return;
+        }
+        if (d > 0 && c > 0) {
+          res.status(400).json({ error: `Account ${l.accountCode} cannot have both debitKes and creditKes on the same line.` });
+          return;
+        }
+        if (!l.accountCode?.trim() || (d === 0 && c === 0)) continue;
+        journalLines.push({
+          accountCode: l.accountCode.trim(),
+          debitCents: kesToCents(d),
+          creditCents: kesToCents(c),
+          subledgerRef: l.subledgerRef?.trim() || undefined,
+          memo: l.memo?.trim() || body.description.trim(),
+        });
+      }
+      if (journalLines.length < 2) {
+        res.status(400).json({ error: 'Multi-line manual journal requires at least 2 active non-zero lines.' });
+        return;
+      }
+    } else if (body.debitAccountCode?.trim() && body.creditAccountCode?.trim()) {
+      const parsedAmt = Number(body.amountKes);
+      if (!Number.isFinite(parsedAmt) || parsedAmt <= 0) {
+        res.status(400).json({ error: 'Positive finite amountKes is required.' });
+        return;
+      }
+      if (body.debitAccountCode.trim() === body.creditAccountCode.trim()) {
+        res.status(400).json({ error: 'Debit and credit accounts must differ.' });
+        return;
+      }
+      const amountCents = kesToCents(parsedAmt);
+      journalLines = [
+        { accountCode: body.debitAccountCode.trim(), debitCents: amountCents, memo: body.description.trim() },
+        { accountCode: body.creditAccountCode.trim(), creditCents: amountCents, memo: body.description.trim() },
+      ];
+    } else {
+      res.status(400).json({
+        error: 'Provide either multi-line lines[] (2+ balanced lines) or debitAccountCode, creditAccountCode, and positive amountKes.',
+      });
+      return;
+    }
+
+    const db = getDb();
+    try {
+      const result = runInTx(db, () => {
+        const journalId = postJournal(db, {
+          sourceModule: resolvedModule,
+          sourceEventId: `ADJ-${Date.now()}`,
+          description: body.description.trim(),
+          postedBy: req.auth!.userId,
+          postingDate,
+          lines: journalLines,
+        });
+        logFinanceAudit(db, req, {
+          correlationId: journalId,
+          action: 'MANUAL_JOURNAL_POSTED',
+          entityType: 'JOURNAL',
+          entityId: journalId,
+          after: { sourceModule: resolvedModule, postingDate, lineCount: journalLines.length },
+          reason: body.description.trim(),
+        });
+        return {
+          journalId,
+          journal: db.prepare(`SELECT * FROM journals WHERE id = ?`).get(journalId),
+          trialBalance: getTrialBalance(db),
+        };
+      });
+      res.status(201).json(result);
+    } catch (err: unknown) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Failed to post journal' });
+    }
+  }
+);
+
+/**
+ * Reversal / compensating transaction (Rule 9.1 & 14.1: never delete a posted journal)
+ */
+financeRouter.post(
+  '/accounting/journals/:id/reverse',
+  requireSubmodule('accounting:journals'),
+  requireCapability('canApprove'),
+  (req, res) => {
+    const journalId = String(req.params.id);
+    const { reason } = (req.body || {}) as { reason?: string };
+    const db = getDb();
+    const jrn = db.prepare(`SELECT * FROM journals WHERE id = ?`).get(journalId) as
+      | { id: string; journal_no: string; description: string; status: string; source_module: string }
+      | undefined;
+    if (!jrn) {
+      res.status(404).json({ error: 'Journal not found' });
+      return;
+    }
+    if (jrn.status === 'REVERSED') {
+      res.status(400).json({ error: 'Journal has already been reversed' });
+      return;
+    }
+    if (jrn.source_module === 'REVERSAL') {
+      res.status(400).json({ error: 'Cannot reverse a compensating REVERSAL journal.' });
+      return;
+    }
+    const lines = db.prepare(`SELECT * FROM journal_lines WHERE journal_id = ?`).all(journalId) as Array<{
+      account_code: string;
+      debit_cents: number;
+      credit_cents: number;
+      subledger_ref: string | null;
+    }>;
+
+    try {
+      return runInTx(db, () => {
+        const upd = db.prepare(`UPDATE journals SET status = 'REVERSED' WHERE id = ? AND status = 'POSTED'`).run(journalId);
+        if (upd.changes !== 1) {
+          throw new Error('Journal has already been reversed.');
+        }
+        const revId = postJournal(db, {
+          sourceModule: 'REVERSAL',
+          sourceEventId: jrn.id,
+          description: `Reversal of ${jrn.journal_no}: ${reason?.trim() || jrn.description}`,
+          postedBy: req.auth!.userId,
+          lines: lines.map((l) => ({
+            accountCode: l.account_code,
+            debitCents: l.credit_cents,
+            creditCents: l.debit_cents,
+            subledgerRef: l.subledger_ref || undefined,
+            memo: `Compensating reversal of ${jrn.journal_no}`,
+          })),
+        });
+        logFinanceAudit(db, req, {
+          correlationId: jrn.journal_no,
+          action: 'JOURNAL_REVERSED',
+          entityType: 'JOURNAL',
+          entityId: journalId,
+          before: { status: 'POSTED' },
+          after: { status: 'REVERSED', reversalJournalId: revId },
+          reason: reason?.trim() || `Compensating reversal of ${jrn.journal_no}`,
+        });
+        res.status(201).json({ reversalJournalId: revId, trialBalance: getTrialBalance(db) });
+      });
+    } catch (err: unknown) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Reversal failed' });
+    }
+  }
+);
+
+/**
+ * Close/Lock or Reopen an Accounting Period (YYYY-MM)
+ */
+financeRouter.post(
+  '/accounting/periods/:periodKey/close',
+  requireSubmodule('accounting:periods'),
+  requireCapability('canApprove'),
+  (req, res) => {
+    const periodKey = String(req.params.periodKey);
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(periodKey)) {
+      res.status(400).json({ error: 'periodKey must be in valid YYYY-MM format' });
+      return;
+    }
+    const { action, notes } = (req.body || {}) as { action?: 'CLOSE' | 'REOPEN'; notes?: string };
+    const resolvedAction = action || 'CLOSE';
+    if (resolvedAction !== 'CLOSE' && resolvedAction !== 'REOPEN') {
+      res.status(400).json({ error: "action must be 'CLOSE' or 'REOPEN'." });
+      return;
+    }
+    const targetStatus = resolvedAction === 'REOPEN' ? 'OPEN' : 'CLOSED';
+    const db = getDb();
+    const existingPeriod = db
+      .prepare(`SELECT status FROM accounting_periods WHERE period_key = ?`)
+      .get(periodKey) as { status: string } | undefined;
+    if (existingPeriod && existingPeriod.status === targetStatus) {
+      res.status(400).json({ error: `Accounting period ${periodKey} is already ${targetStatus}.` });
+      return;
+    }
+
+    const [yy, mm] = periodKey.split('-').map(Number);
+    const lastDay = new Date(Date.UTC(yy, mm, 0)).toISOString().slice(0, 10);
+    const now = nowNairobiISO();
+    const tb = getTrialBalance(db, lastDay);
+    const fs = getFinancialStatements(db, lastDay);
+
+    if (targetStatus === 'CLOSED' && !tb.isBalanced) {
+      res.status(400).json({ error: 'Cannot close accounting period while Trial Balance is out of balance.' });
+      return;
+    }
+
+    db.prepare(
+      `INSERT INTO accounting_periods (
+        period_key, status, total_debits_cents, total_credits_cents, net_income_cents,
+        closed_by, closed_at, notes, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(period_key) DO UPDATE SET
+        status = excluded.status,
+        total_debits_cents = excluded.total_debits_cents,
+        total_credits_cents = excluded.total_credits_cents,
+        net_income_cents = excluded.net_income_cents,
+        closed_by = excluded.closed_by,
+        closed_at = excluded.closed_at,
+        notes = excluded.notes,
+        updated_at = excluded.updated_at`
+    ).run(
+      periodKey,
+      targetStatus,
+      tb.totalDebitsCents,
+      tb.totalCreditsCents,
+      fs.incomeStatement.netIncomeCents,
+      targetStatus === 'CLOSED' ? req.auth!.fullName : null,
+      targetStatus === 'CLOSED' ? now : null,
+      notes?.trim() || (targetStatus === 'CLOSED' ? `Period ${periodKey} closed & locked.` : `Period ${periodKey} reopened for audit adjustment.`),
+      now
+    );
+
+    db.prepare(
+      `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, action, entity_type, entity_id, after_json, reason, created_at)
+       VALUES (?, ?, ?, ?, 'ADMIN', ?, 'ACCOUNTING_PERIOD', ?, ?, ?, ?)`
+    ).run(
+      newId('aud'),
+      periodKey,
+      req.auth!.userId,
+      req.auth!.role,
+      targetStatus === 'CLOSED' ? 'ACCOUNTING_PERIOD_CLOSED' : 'ACCOUNTING_PERIOD_REOPENED',
+      periodKey,
+      JSON.stringify({ periodKey, status: targetStatus, totalDebitsCents: tb.totalDebitsCents, netIncomeCents: fs.incomeStatement.netIncomeCents }),
+      notes?.trim() || `Period ${targetStatus}`,
+      now
+    );
+
+    res.json({ period: db.prepare(`SELECT * FROM accounting_periods WHERE period_key = ?`).get(periodKey) });
+  }
+);

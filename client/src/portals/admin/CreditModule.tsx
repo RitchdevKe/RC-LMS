@@ -1,0 +1,938 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  AlertTriangle,
+  Calculator,
+  CheckCircle2,
+  FileText,
+  Gavel,
+  Plus,
+  RotateCcw,
+  Search,
+  ShieldCheck,
+  XCircle,
+} from 'lucide-react';
+import { apiFetch } from '../../api/client';
+import { AuthUser, formatKes } from '../../types';
+import { Badge } from '../../components/common/Badge';
+import { MetricCard } from '../../components/common/MetricCard';
+import { Modal } from '../../components/common/Modal';
+import { RiskScoringLab } from './RiskScoringLab';
+
+interface CreditModuleProps {
+  activeNav: string;
+  user?: AuthUser;
+  creditData: { applications: any[]; smes: any[]; individuals: any[] };
+  onReload: () => void;
+  onNotify: (msg: string) => void;
+  onError: (err: string) => void;
+}
+
+const CONDITIONS_PRESETS = [
+  'Perfected BRS CR12 & Board Resolution',
+  'Signed Employer Payroll Undertaking',
+  'Valid CA Kenya ISP Licence Proof',
+  '6-Month Certified Bank / M-Pesa Statements',
+  'Personal Guarantee by Majority Director',
+  'Comprehensive Asset Insurance Endorsement',
+];
+
+function isScorecardApplicable(productFamily?: string | null): boolean {
+  return productFamily === 'WORKING_CAPITAL' || productFamily === 'DIGITAL_INFRASTRUCTURE';
+}
+
+function appTone(status: string): 'teal' | 'orange' | 'magenta' | 'purple' {
+  if (status === 'APPROVED' || status === 'DISBURSED' || status === 'PASS' || status === 'FULLY_SECURED') return 'teal';
+  if (
+    status === 'SUBMITTED' ||
+    status === 'UNDERWRITING' ||
+    status === 'CONDITIONALLY_APPROVED' ||
+    status === 'TIGHT_DSCR' ||
+    status === 'PROVISIONAL'
+  )
+    return 'orange';
+  if (status === 'DECLINED' || status === 'FAIL' || status === 'REVIEW_70PCT_ARR_CAP') return 'magenta';
+  return 'purple';
+}
+
+function authorityTierFor(amountCents: number): { label: string; tone: 'teal' | 'orange' | 'purple' } {
+  const kes = amountCents / 100;
+  if (kes <= 2_000_000) return { label: 'Credit Officer (≤ 2M)', tone: 'teal' };
+  if (kes <= 10_000_000) return { label: 'Head of Credit (≤ 10M)', tone: 'orange' };
+  return { label: 'Credit Committee (> 10M)', tone: 'purple' };
+}
+
+export const CreditModule: React.FC<CreditModuleProps> = ({
+  activeNav,
+  user,
+  creditData,
+  onReload,
+  onNotify,
+  onError,
+}) => {
+  const caps = user?.access?.capabilities;
+  const canAdd = caps ? caps.canAdd : true;
+  const canEdit = caps ? caps.canEdit : true;
+  const canApprove = caps ? caps.canApprove : true;
+  const sub = activeNav.split(':')[1] || 'applications';
+  const apps = creditData.applications || [];
+  const smes = creditData.smes || [];
+  const individuals = creditData.individuals || [];
+
+  // Assessments queue state
+  const [search, setSearch] = useState('');
+  const [stageFilter, setStageFilter] = useState('ALL');
+  const [productFilter, setProductFilter] = useState('ALL');
+  const [selectedAppId, setSelectedAppId] = useState<string>('');
+
+  // New application origination modal
+  const [newAppOpen, setNewAppOpen] = useState(false);
+  const [appForm, setAppForm] = useState({
+    borrowerType: 'SME' as 'SME' | 'INDIVIDUAL',
+    borrowerId: '',
+    productFamily: 'WORKING_CAPITAL' as
+      | 'SALARY_ADVANCE'
+      | 'PAYROLL_FINANCING'
+      | 'WORKING_CAPITAL'
+      | 'DIGITAL_INFRASTRUCTURE',
+    structure: 'TERM' as 'TERM' | 'REVOLVING' | 'ADVANCE',
+    requestedAmountKes: 2500000,
+    tenorDays: 180,
+    purpose: '',
+    monthlyRevenueKes: 1800000,
+    monthlyExpenseKes: 1200000,
+    drrKes: 0,
+    mrrKes: 0,
+    arrKes: 0,
+    collateralSummary: '',
+    technicalNotes: '',
+  });
+
+  // Committee Decision Modal state
+  const [decisionModal, setDecisionModal] = useState<any | null>(null);
+  const [rationale, setRationale] = useState('Cash flow, KYB/KYC, and collateral verified per MKASH credit policy.');
+  const [disburseImmediately, setDisburseImmediately] = useState(true);
+  const [selectedConditions, setSelectedConditions] = useState<string[]>([]);
+
+  // Default selected application
+  useEffect(() => {
+    if ((!selectedAppId || !apps.some((a) => a.id === selectedAppId)) && apps[0]) {
+      setSelectedAppId(apps[0].id);
+    }
+  }, [apps, selectedAppId]);
+
+  useEffect(() => {
+    if (!appForm.borrowerId) {
+      const defId = appForm.borrowerType === 'SME' ? smes[0]?.id || '' : individuals[0]?.id || '';
+      if (defId) setAppForm((prev) => ({ ...prev, borrowerId: defId }));
+    }
+  }, [appForm.borrowerType, smes, individuals, appForm.borrowerId]);
+
+  const selectedApp = useMemo(
+    () => apps.find((a) => a.id === selectedAppId) || apps[0] || null,
+    [apps, selectedAppId]
+  );
+
+  // Pipeline KPIs
+  const pipelineMetrics = useMemo(() => {
+    const activeStatuses = ['SUBMITTED', 'UNDERWRITING', 'CONDITIONALLY_APPROVED'];
+    const activeApps = apps.filter((a) => activeStatuses.includes(a.status));
+    const pipelineCents = activeApps.reduce((sum, a) => sum + Number(a.requested_amount_cents || 0), 0);
+    const scoredApps = apps.filter(
+      (a) => isScorecardApplicable(a.product_family) && a.risk_score !== null && a.risk_score !== undefined
+    );
+    const avgScore =
+      scoredApps.length > 0
+        ? Math.round(scoredApps.reduce((sum, a) => sum + Number(a.risk_score || 0), 0) / scoredApps.length)
+        : 0;
+    const committeeCount = activeApps.filter((a) => Number(a.requested_amount_cents || 0) > 200_000_000).length;
+    return {
+      total: apps.length,
+      activeCount: activeApps.length,
+      pipelineCents,
+      avgScore,
+      committeeCount,
+    };
+  }, [apps]);
+
+  const filteredApps = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return apps.filter((a) => {
+      const matchQ =
+        !q ||
+        a.application_no?.toLowerCase().includes(q) ||
+        a.borrower_name?.toLowerCase().includes(q) ||
+        a.purpose?.toLowerCase().includes(q);
+      const matchStage = stageFilter === 'ALL' || a.status === stageFilter;
+      const matchProd = productFilter === 'ALL' || a.product_family === productFilter;
+      return matchQ && matchStage && matchProd;
+    });
+  }, [apps, search, stageFilter, productFilter]);
+
+  const handleMoveToUnderwriting = async () => {
+    if (!selectedApp) return;
+    try {
+      await apiFetch(`/credit/applications/${selectedApp.id}/assessment`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status: 'UNDERWRITING' }),
+      });
+      onNotify(`Moved ${selectedApp.application_no} to Underwriting.`);
+      onReload();
+    } catch (e: unknown) {
+      onError(e instanceof Error ? e.message : 'Failed to move application to underwriting');
+    }
+  };
+
+  const handleDecide = async (
+    decision: 'APPROVE' | 'CONDITIONALLY_APPROVE' | 'DECLINE' | 'RETURN_TO_UNDERWRITING'
+  ) => {
+    if (!decisionModal) return;
+    if (!rationale.trim()) {
+      onError('Mandatory decision rationale is required for the audit trail.');
+      return;
+    }
+    try {
+      await apiFetch(`/credit/applications/${decisionModal.id}/decide`, {
+        method: 'POST',
+        body: JSON.stringify({
+          decision,
+          rationale,
+          disburseImmediately,
+          conditions: decision === 'CONDITIONALLY_APPROVE' ? selectedConditions : [],
+        }),
+      });
+      onNotify(`Application ${decisionModal.application_no} recorded as ${decision}.`);
+      setDecisionModal(null);
+      setSelectedConditions([]);
+      onReload();
+    } catch (e: unknown) {
+      onError(e instanceof Error ? e.message : 'Credit decision failed');
+    }
+  };
+
+  const toggleCondition = (cond: string) => {
+    setSelectedConditions((prev) =>
+      prev.includes(cond) ? prev.filter((c) => c !== cond) : [...prev, cond]
+    );
+  };
+
+  return (
+    <div className="space-y-5">
+      {/* ==================== 1. ASSESSMENTS — UNDERWRITING QUEUE & DEAL ORIGINATION ==================== */}
+      {sub === 'applications' && (
+        <>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h1 className="font-display text-xl font-extrabold text-[#310264]">
+                Credit Assessments & Deal Queue
+              </h1>
+              <p className="text-xs text-[#5B4D72]">
+                Originate credit applications, triage underwriting packs & review collateral / technical diligence
+              </p>
+            </div>
+            {canAdd && (
+              <button
+                type="button"
+                onClick={() => setNewAppOpen(true)}
+                className="rc-btn-primary inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold"
+              >
+                <Plus className="h-4 w-4" /> New Application
+              </button>
+            )}
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <MetricCard
+              label="Active Pipeline"
+              value={`${pipelineMetrics.activeCount} deals`}
+              tone="purple"
+            />
+            <MetricCard
+              label="Pipeline Volume"
+              value={formatKes(pipelineMetrics.pipelineCents)}
+              tone="orange"
+            />
+            <MetricCard
+              label="Average Risk Score"
+              value={`${pipelineMetrics.avgScore} / 100`}
+              tone="teal"
+            />
+            <MetricCard
+              label="Total Applications"
+              value={String(pipelineMetrics.total)}
+              tone="magenta"
+            />
+          </div>
+
+          {/* Filters */}
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#E6E0F0] bg-white px-4 py-2.5">
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-[#5B4D72]" />
+              <input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search app no, borrower, purpose..."
+                className="w-64 rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] py-1.5 pl-8 pr-3 text-xs text-[#310264] focus:border-[#9403AC] focus:outline-none"
+              />
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <select
+                value={stageFilter}
+                onChange={(e) => setStageFilter(e.target.value)}
+                className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] px-2.5 py-1.5 text-xs font-medium text-[#310264]"
+              >
+                <option value="ALL">All Stages</option>
+                <option value="SUBMITTED">Submitted</option>
+                <option value="UNDERWRITING">Underwriting</option>
+                <option value="CONDITIONALLY_APPROVED">Conditionally Approved</option>
+                <option value="APPROVED">Approved</option>
+                <option value="DISBURSED">Disbursed</option>
+                <option value="DECLINED">Declined</option>
+              </select>
+              <select
+                value={productFilter}
+                onChange={(e) => setProductFilter(e.target.value)}
+                className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] px-2.5 py-1.5 text-xs font-medium text-[#310264]"
+              >
+                <option value="ALL">All Product Families</option>
+                <option value="WORKING_CAPITAL">Working Capital</option>
+                <option value="PAYROLL_FINANCING">Payroll Financing</option>
+                <option value="DIGITAL_INFRASTRUCTURE">Digital Infrastructure</option>
+                <option value="SALARY_ADVANCE">Salary Advance</option>
+              </select>
+            </div>
+          </div>
+
+          {/* Split-Pane Queue (Left) + Deal Pack Inspector (Right) */}
+          <div className="grid gap-5 lg:grid-cols-12">
+            <div className="space-y-2.5 lg:col-span-5">
+              {filteredApps.map((app) => {
+                const active = selectedApp?.id === app.id;
+                return (
+                  <button
+                    key={app.id}
+                    type="button"
+                    onClick={() => setSelectedAppId(app.id)}
+                    className={`w-full rounded-2xl border p-4 text-left transition ${
+                      active
+                        ? 'border-[#310264] bg-[#FAF5FD] shadow-sm'
+                        : 'border-[#E6E0F0] bg-white hover:border-[#9403AC]/40'
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-mono-num text-xs font-extrabold text-[#310264]">
+                            {app.application_no}
+                          </span>
+                          <Badge tone="purple">{app.product_family}</Badge>
+                        </div>
+                        <div className="mt-1 truncate text-sm font-bold text-[#1A0D2E]">{app.borrower_name}</div>
+                        <div className="mt-0.5 line-clamp-1 text-[11px] text-[#5B4D72]">{app.purpose}</div>
+                      </div>
+                      <div className="shrink-0 text-right">
+                        <div className="font-mono-num text-sm font-extrabold text-[#310264]">
+                          {formatKes(app.requested_amount_cents)}
+                        </div>
+                        <div className="mt-1 flex justify-end">
+                          <Badge tone={appTone(app.status)} className="whitespace-nowrap">{app.status.replace(/_/g, ' ')}</Badge>
+                        </div>
+                      </div>
+                    </div>
+                    <div className="mt-3 flex items-center justify-between border-t border-[#E6E0F0] pt-2 text-[11px] text-[#5B4D72]">
+                      {isScorecardApplicable(app.product_family) ? (
+                        <>
+                          <span>
+                            Score: <strong className="text-[#310264]">{app.risk_score} ({app.risk_grade})</strong>
+                          </span>
+                          <Badge tone={appTone(app.affordability_status)}>{app.affordability_status}</Badge>
+                        </>
+                      ) : (
+                        <>
+                          <span className="font-semibold text-[#087F8C]">Fully Secured Facility</span>
+                          <Badge tone="teal">SCORING EXEMPT</Badge>
+                        </>
+                      )}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="lg:col-span-7">
+              {selectedApp ? (
+                <div className="overflow-hidden rounded-2xl border border-[#E6E0F0] bg-white shadow-xs">
+                  <div className="border-b border-[#E6E0F0] bg-gradient-to-r from-[#310264] to-[#4D078E] p-5 text-white">
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono-num text-xs font-bold text-[#FE9A02]">
+                            {selectedApp.application_no}
+                          </span>
+                          <span className="rounded-full bg-white/15 px-2.5 py-0.5 text-[10px] font-bold">
+                            {selectedApp.structure} • {selectedApp.tenor_days} days
+                          </span>
+                          <span className="rounded-full bg-[#FE9A02] px-2.5 py-0.5 text-[10px] font-extrabold text-[#310264]">
+                            {selectedApp.status}
+                          </span>
+                        </div>
+                        <h2 className="mt-1.5 font-display text-lg font-extrabold">{selectedApp.borrower_name}</h2>
+                        <p className="text-xs text-white/80">{selectedApp.purpose}</p>
+                      </div>
+                      <div className="text-right">
+                        <div className="text-[10px] uppercase text-white/75">Requested Facility</div>
+                        <div className="font-mono-num text-xl font-extrabold text-[#FE9A02]">
+                          {formatKes(selectedApp.requested_amount_cents)}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="space-y-4 p-5 text-xs">
+                    {/* Deal Summary Grid */}
+                    <div className="grid gap-3 sm:grid-cols-3">
+                      <div className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-3">
+                        <div className="text-[10px] font-bold uppercase text-[#5B4D72]">KYB / KYC Status</div>
+                        <div className="mt-1">
+                          <Badge tone={appTone(selectedApp.kyb_kyc_status === 'VERIFIED' ? 'APPROVED' : 'SUBMITTED')}>
+                            {selectedApp.kyb_kyc_status || 'PENDING'}
+                          </Badge>
+                        </div>
+                      </div>
+                      <div className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-3">
+                        <div className="text-[10px] font-bold uppercase text-[#5B4D72]">Existing Exposure</div>
+                        <div className="mt-1 font-mono-num text-sm font-extrabold text-[#310264]">
+                          {formatKes(selectedApp.existing_exposure_cents || 0)}
+                        </div>
+                      </div>
+                      <div className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-3">
+                        <div className="text-[10px] font-bold uppercase text-[#5B4D72]">Authority Tier</div>
+                        <div className="mt-1">
+                          <Badge tone={authorityTierFor(selectedApp.requested_amount_cents).tone}>
+                            {authorityTierFor(selectedApp.requested_amount_cents).label}
+                          </Badge>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Financial & ISP ARR Snapshot (Working Capital & Digital Infrastructure only) */}
+                    {isScorecardApplicable(selectedApp.product_family) ? (
+                      <div className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-4">
+                        <div className="mb-2 flex items-center justify-between gap-2">
+                          <span className="font-bold text-[#310264]">Financial & Recurring Revenue Snapshot</span>
+                          <span className="inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-0.5 text-[10px] font-bold text-[#9403AC] border border-[#E6E0F0]">
+                            <Calculator className="h-3 w-3" /> Policy v1.0 Eligible
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                          <div>Monthly Rev: <strong>{formatKes(selectedApp.monthly_revenue_cents || 0)}</strong></div>
+                          <div>Monthly Exp: <strong>{formatKes(selectedApp.monthly_expense_cents || 0)}</strong></div>
+                          <div>Risk Grade: <strong className="text-[#310264]">{selectedApp.risk_score} ({selectedApp.risk_grade})</strong></div>
+                          {Number(selectedApp.arr_cents || 0) > 0 && (
+                            <>
+                              <div>DRR: <strong>{formatKes(selectedApp.drr_cents || 0)}</strong></div>
+                              <div>MRR: <strong>{formatKes(selectedApp.mrr_cents || 0)}</strong></div>
+                              <div>70% ARR Cap: <strong className="text-[#087F8C]">{formatKes(Math.round(selectedApp.arr_cents * 0.7))}</strong></div>
+                            </>
+                          )}
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="rounded-xl border border-[#087F8C]/35 bg-[#F0FAFB] p-4">
+                        <div className="flex items-center justify-between">
+                          <span className="inline-flex items-center gap-1.5 font-bold text-[#06636D]">
+                            <ShieldCheck className="h-4 w-4 text-[#087F8C]" /> Fully Secured Facility — Risk Scoring Exempt
+                          </span>
+                          <Badge tone="teal">NO SCORING REQUIRED</Badge>
+                        </div>
+                        <p className="mt-1.5 text-[11px] text-[#310264]">
+                          {selectedApp.product_family === 'PAYROLL_FINANCING'
+                            ? 'Payroll Financing is fully secured via employer payroll undertaking, maker-checker roster verification, and 3-constraint maturity controls.'
+                            : 'Salary Advance is fully secured via employer obligor undertaking, 1/3 net-salary cap, and automatic monthly payroll deduction netting.'}{' '}
+                          Alternative-Data Credit Scoring (Policy v1.0) applies only to Working Capital and Digital Infrastructure Financing.
+                        </p>
+                      </div>
+                    )}
+
+                    {/* Collateral & Technical Diligence */}
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <div className="rounded-xl border border-[#E6E0F0] p-3.5">
+                        <div className="font-bold text-[#310264]">Collateral & Undertakings</div>
+                        <p className="mt-1 text-[#5B4D72]">
+                          {selectedApp.collateral_summary || 'No collateral summary recorded yet.'}
+                        </p>
+                      </div>
+                      <div className="rounded-xl border border-[#E6E0F0] p-3.5">
+                        <div className="font-bold text-[#310264]">Technical / Legal Diligence</div>
+                        <p className="mt-1 text-[#5B4D72]">
+                          {selectedApp.technical_notes || 'No technical or legal caveats recorded.'}
+                        </p>
+                      </div>
+                    </div>
+
+                    {selectedApp.decision_rationale && (
+                      <div className="rounded-xl border border-[#087F8C]/30 bg-[#F0FAFB] p-3.5">
+                        <div className="font-bold text-[#06636D]">Recorded Decision Rationale</div>
+                        <p className="mt-1 text-[#310264]">{selectedApp.decision_rationale}</p>
+                      </div>
+                    )}
+
+                    {/* Deal Pack Actions */}
+                    <div className="flex flex-wrap justify-end gap-2 border-t border-[#E6E0F0] pt-3">
+                      {canEdit && selectedApp.status === 'SUBMITTED' && (
+                        <button
+                          type="button"
+                          onClick={handleMoveToUnderwriting}
+                          className="rounded-xl border border-[#310264]/25 px-3.5 py-2 text-xs font-semibold text-[#310264] hover:bg-[#FAF5FD]"
+                        >
+                          Move to Underwriting
+                        </button>
+                      )}
+                      {canApprove && ['SUBMITTED', 'UNDERWRITING', 'CONDITIONALLY_APPROVED'].includes(selectedApp.status) && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDecisionModal(selectedApp);
+                            setSelectedConditions([]);
+                          }}
+                          className="rc-btn-primary rounded-xl px-4 py-2 text-xs font-semibold"
+                        >
+                          Record Credit Decision
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div className="rounded-2xl border border-[#E6E0F0] bg-white p-8 text-center text-xs text-[#5B4D72]">
+                  Select an application to inspect its underwriting deal pack.
+                </div>
+              )}
+            </div>
+          </div>
+        </>
+      )}
+
+      {/* ==================== 2. RISK SCORING & AFFORDABILITY LAB (POLICY v1.0) ==================== */}
+      {sub === 'affordability' && (
+        <RiskScoringLab
+          user={user}
+          applications={apps}
+          selectedAppId={selectedApp?.id || ''}
+          onSelectAppId={setSelectedAppId}
+          onOpenDecisionModal={(app) => {
+            setDecisionModal(app);
+            setSelectedConditions([]);
+          }}
+          onReloadApps={onReload}
+          onNotify={onNotify}
+          onError={onError}
+        />
+      )}
+
+      {/* ==================== 3. COMMITTEE — DECISIONS, AUTHORITY LIMITS & AUDIT REGISTER ==================== */}
+      {sub === 'decisions' && (
+        <>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h1 className="font-display text-xl font-extrabold text-[#310264]">
+                Credit Committee, Authority Limits & Decision Register
+              </h1>
+              <p className="text-xs text-[#5B4D72]">
+                Approval authority matrix, conditions precedent governance & immutable decision audit trail
+              </p>
+            </div>
+            <div className="rounded-xl border border-[#E6E0F0] bg-white px-3.5 py-2 text-xs font-semibold text-[#310264]">
+              Pending Committee Action: {apps.filter((a) => ['SUBMITTED', 'UNDERWRITING', 'CONDITIONALLY_APPROVED'].includes(a.status)).length}
+            </div>
+          </div>
+
+          {/* Authority Matrix Reference Strip */}
+          <div className="grid gap-3 sm:grid-cols-3">
+            <div className="rounded-2xl border-l-4 border-[#087F8C] bg-white p-4 shadow-xs">
+              <div className="text-[10px] font-bold uppercase text-[#087F8C]">Tier 1 — Credit Officer</div>
+              <div className="mt-1 font-mono-num text-sm font-extrabold text-[#310264]">Up to KES 2,000,000</div>
+              <div className="mt-0.5 text-[11px] text-[#5B4D72]">Standard passing score ≥ 70 • No policy exceptions</div>
+            </div>
+            <div className="rounded-2xl border-l-4 border-[#F86805] bg-white p-4 shadow-xs">
+              <div className="text-[10px] font-bold uppercase text-[#F86805]">Tier 2 — Head of Credit</div>
+              <div className="mt-1 font-mono-num text-sm font-extrabold text-[#310264]">KES 2,000,001 – 10,000,000</div>
+              <div className="mt-0.5 text-[11px] text-[#5B4D72]">SME Working Capital, Payroll Limits & minor conditions</div>
+            </div>
+            <div className="rounded-2xl border-l-4 border-[#310264] bg-white p-4 shadow-xs">
+              <div className="text-[10px] font-bold uppercase text-[#310264]">Tier 3 — Credit Committee</div>
+              <div className="mt-1 font-mono-num text-sm font-extrabold text-[#310264]">Above KES 10,000,000</div>
+              <div className="mt-0.5 text-[11px] text-[#5B4D72]">Digital Infrastructure, ISP ARR overrides & exceptions</div>
+            </div>
+          </div>
+
+          {/* Decision Register Table */}
+          <div className="overflow-x-auto rounded-2xl border border-[#E6E0F0] bg-white">
+            <table className="w-full text-left text-xs">
+              <thead className="border-b border-[#E6E0F0] bg-[#FAF8FD] text-[11px] font-bold uppercase text-[#5B4D72]">
+                <tr>
+                  <th className="px-4 py-3">Application & Borrower</th>
+                  <th className="px-4 py-3">Requested & Authority</th>
+                  <th className="px-4 py-3">Score / Policy</th>
+                  <th className="px-4 py-3">Status</th>
+                  <th className="px-4 py-3">Mandatory Rationale & Conditions</th>
+                  <th className="px-4 py-3 text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#E6E0F0]">
+                {apps.map((app) => {
+                  const tier = authorityTierFor(app.requested_amount_cents);
+                  const canDecide = ['SUBMITTED', 'UNDERWRITING', 'CONDITIONALLY_APPROVED'].includes(app.status);
+                  return (
+                    <tr key={app.id} className="hover:bg-[#FAF8FD]">
+                      <td className="px-4 py-3">
+                        <div className="font-mono-num font-bold text-[#310264]">{app.application_no}</div>
+                        <div className="font-semibold text-[#1A0D2E]">{app.borrower_name}</div>
+                        <div className="text-[10px] text-[#9403AC]">{app.product_family}</div>
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="font-mono-num font-bold text-[#310264]">
+                          {formatKes(app.requested_amount_cents)}
+                        </div>
+                        <div className="mt-1">
+                          <Badge tone={tier.tone}>{tier.label}</Badge>
+                        </div>
+                      </td>
+                      <td className="px-4 py-3">
+                        {isScorecardApplicable(app.product_family) ? (
+                          <>
+                            <div className="font-bold text-[#310264]">
+                              {app.risk_score} ({app.risk_grade})
+                            </div>
+                            <div className="mt-1">
+                              <Badge tone={appTone(app.affordability_status)}>{app.affordability_status}</Badge>
+                            </div>
+                          </>
+                        ) : (
+                          <>
+                            <div className="font-bold text-[#087F8C]">Fully Secured</div>
+                            <div className="mt-1">
+                              <Badge tone="teal">SCORING EXEMPT</Badge>
+                            </div>
+                          </>
+                        )}
+                      </td>
+                      <td className="px-4 py-3">
+                        <Badge tone={appTone(app.status)}>{app.status}</Badge>
+                        {app.decided_at && (
+                          <div className="mt-1 text-[10px] text-[#5B4D72]">
+                            {String(app.decided_at).slice(0, 10)}
+                          </div>
+                        )}
+                      </td>
+                      <td className="max-w-xs px-4 py-3 text-[11px] text-[#5B4D72]">
+                        {app.decision_rationale || <span className="italic">Pending decision</span>}
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        {canDecide ? (
+                          canApprove ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setDecisionModal(app);
+                                setSelectedConditions([]);
+                              }}
+                              className="rc-btn-primary inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-[11px] font-semibold"
+                            >
+                              <Gavel className="h-3 w-3" /> Decide
+                            </button>
+                          ) : (
+                            <span className="text-[11px] font-medium text-[#5B4D72]">Approval Restricted</span>
+                          )
+                        ) : (
+                          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#087F8C]">
+                            <ShieldCheck className="h-3.5 w-3.5" /> Finalized
+                          </span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+
+      {/* ==================== MODALS ==================== */}
+      {/* New Credit Application Origination Modal */}
+      <Modal open={newAppOpen} onClose={() => setNewAppOpen(false)} title="Originate New Credit Application">
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            try {
+              await apiFetch('/credit/applications', {
+                method: 'POST',
+                body: JSON.stringify(appForm),
+              });
+              setNewAppOpen(false);
+              setAppForm((prev) => ({ ...prev, purpose: '', collateralSummary: '', technicalNotes: '' }));
+              onNotify('Credit application originated and queued for underwriting.');
+              onReload();
+            } catch (err: unknown) {
+              onError(err instanceof Error ? err.message : 'Origination failed');
+            }
+          }}
+          className="space-y-3 text-xs"
+        >
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label className="mb-1 block font-bold text-[#310264]">Borrower Type</label>
+              <select
+                value={appForm.borrowerType}
+                onChange={(e) => {
+                  const next = e.target.value as 'SME' | 'INDIVIDUAL';
+                  setAppForm({
+                    ...appForm,
+                    borrowerType: next,
+                    borrowerId: next === 'SME' ? smes[0]?.id || '' : individuals[0]?.id || '',
+                  });
+                }}
+                className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+              >
+                <option value="SME">SME / Employer</option>
+                <option value="INDIVIDUAL">Individual Borrower</option>
+              </select>
+            </div>
+            <div>
+              <label className="mb-1 block font-bold text-[#310264]">Select Borrower</label>
+              <select
+                required
+                value={appForm.borrowerId}
+                onChange={(e) => setAppForm({ ...appForm, borrowerId: e.target.value })}
+                className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+              >
+                {(appForm.borrowerType === 'SME' ? smes : individuals).map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {appForm.borrowerType === 'SME' ? b.legal_name : b.full_name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label className="mb-1 block font-bold text-[#310264]">Product Family</label>
+              <select
+                value={appForm.productFamily}
+                onChange={(e) => setAppForm({ ...appForm, productFamily: e.target.value as any })}
+                className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+              >
+                <option value="WORKING_CAPITAL">Working Capital</option>
+                <option value="PAYROLL_FINANCING">Payroll Financing</option>
+                <option value="DIGITAL_INFRASTRUCTURE">Digital Infrastructure</option>
+                <option value="SALARY_ADVANCE">Salary Advance</option>
+              </select>
+            </div>
+            <div>
+              <label className="mb-1 block font-bold text-[#310264]">Facility Structure</label>
+              <select
+                value={appForm.structure}
+                onChange={(e) => setAppForm({ ...appForm, structure: e.target.value as any })}
+                className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+              >
+                <option value="TERM">Term Facility</option>
+                <option value="REVOLVING">Revolving Limit</option>
+                <option value="ADVANCE">Short-Term Advance</option>
+              </select>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label className="mb-1 block font-bold text-[#310264]">Requested Amount (KES)</label>
+              <input
+                type="number"
+                required
+                min={1000}
+                value={appForm.requestedAmountKes}
+                onChange={(e) => setAppForm({ ...appForm, requestedAmountKes: Number(e.target.value) })}
+                className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block font-bold text-[#310264]">Tenor (Days)</label>
+              <input
+                type="number"
+                required
+                min={30}
+                value={appForm.tenorDays}
+                onChange={(e) => setAppForm({ ...appForm, tenorDays: Number(e.target.value) })}
+                className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num"
+              />
+            </div>
+          </div>
+
+          <input
+            required
+            placeholder="Financing Purpose (e.g. Rack colocation expansion at iColo Nairobi)"
+            value={appForm.purpose}
+            onChange={(e) => setAppForm({ ...appForm, purpose: e.target.value })}
+            className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+          />
+
+          {!isScorecardApplicable(appForm.productFamily) && (
+            <div className="rounded-xl border border-[#087F8C]/35 bg-[#F0FAFB] px-3 py-2 text-[11px] text-[#06636D]">
+              <strong>Fully Secured Product:</strong> {appForm.productFamily.replace('_', ' ')} is exempt from Alternative-Data Risk Scoring (which applies only to Working Capital & Digital Infrastructure Financing).
+            </div>
+          )}
+
+          {isScorecardApplicable(appForm.productFamily) && (
+            <div className="grid grid-cols-2 gap-2">
+              <input
+                type="number"
+                placeholder="Monthly Revenue (KES)"
+                value={appForm.monthlyRevenueKes}
+                onChange={(e) => setAppForm({ ...appForm, monthlyRevenueKes: Number(e.target.value) })}
+                className="rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num"
+              />
+              <input
+                type="number"
+                placeholder="Monthly Expenses (KES)"
+                value={appForm.monthlyExpenseKes}
+                onChange={(e) => setAppForm({ ...appForm, monthlyExpenseKes: Number(e.target.value) })}
+                className="rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num"
+              />
+            </div>
+          )}
+
+          <button type="submit" className="rc-btn-primary w-full rounded-xl py-2.5 font-semibold">
+            Submit Credit Application
+          </button>
+        </form>
+      </Modal>
+
+      {/* Upgraded Credit Committee Decision Modal */}
+      <Modal
+        open={!!decisionModal}
+        onClose={() => setDecisionModal(null)}
+        title={decisionModal ? `Credit Decision — ${decisionModal.application_no}` : ''}
+      >
+        {decisionModal && (
+          <div className="space-y-4 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-3.5">
+              <div>
+                <div className="font-bold text-[#310264]">{decisionModal.borrower_name}</div>
+                <div className="text-[11px] text-[#5B4D72]">
+                  {decisionModal.product_family} • {formatKes(decisionModal.requested_amount_cents)}
+                </div>
+              </div>
+              <div className="text-right">
+                <Badge tone={authorityTierFor(decisionModal.requested_amount_cents).tone}>
+                  {authorityTierFor(decisionModal.requested_amount_cents).label}
+                </Badge>
+                <div className="mt-1 text-[10px] font-bold text-[#310264]">
+                  {isScorecardApplicable(decisionModal.product_family)
+                    ? `Score ${decisionModal.risk_score} (${decisionModal.risk_grade}) • ${decisionModal.affordability_status}`
+                    : 'Fully Secured • Risk Scoring Exempt'}
+                </div>
+              </div>
+            </div>
+
+            {(decisionModal.affordability_status === 'REVIEW_70PCT_ARR_CAP' ||
+              decisionModal.affordability_status === 'FAIL' ||
+              decisionModal.affordability_status === 'PROVISIONAL') && (
+              <div className="flex items-start gap-2 rounded-xl border border-[#A30653]/40 bg-[#FDF2F8] p-3 text-[#A30653]">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                <span>
+                  <strong>
+                    {decisionModal.affordability_status === 'PROVISIONAL'
+                      ? 'Provisional Scorecard Warning:'
+                      : 'Policy Exception Detected:'}
+                  </strong>{' '}
+                  {decisionModal.affordability_status}. Approving requires an explicit override justification in the
+                  rationale below.
+                </span>
+              </div>
+            )}
+
+            <div>
+              <label className="mb-1.5 block font-bold text-[#310264]">
+                Conditions Precedent (optional — attached to Conditional Approvals)
+              </label>
+              <div className="flex flex-wrap gap-1.5">
+                {CONDITIONS_PRESETS.map((cond) => {
+                  const active = selectedConditions.includes(cond);
+                  return (
+                    <button
+                      key={cond}
+                      type="button"
+                      onClick={() => toggleCondition(cond)}
+                      className={`rounded-full px-2.5 py-1 text-[10px] font-semibold transition ${
+                        active
+                          ? 'bg-[#310264] text-white'
+                          : 'border border-[#E6E0F0] bg-[#FAF8FD] text-[#5B4D72] hover:border-[#9403AC]'
+                      }`}
+                    >
+                      {active ? '✓ ' : '+ '}
+                      {cond}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div>
+              <label className="mb-1 block font-bold text-[#310264]">
+                Mandatory Decision Rationale & Audit Trail
+              </label>
+              <textarea
+                rows={3}
+                value={rationale}
+                onChange={(e) => setRationale(e.target.value)}
+                className="w-full rounded-xl border border-[#E6E0F0] p-2.5"
+              />
+            </div>
+
+            {decisionModal.product_family !== 'PAYROLL_FINANCING' && (
+              <label className="flex items-center gap-2 rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-3 font-semibold text-[#310264]">
+                <input
+                  type="checkbox"
+                  checked={disburseImmediately}
+                  onChange={(e) => setDisburseImmediately(e.target.checked)}
+                />
+                Disburse principal immediately upon approval (posts balanced GL journal)
+              </label>
+            )}
+
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => handleDecide('APPROVE')}
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#087F8C] py-2.5 font-semibold text-white hover:bg-[#06636D]"
+              >
+                <CheckCircle2 className="h-4 w-4" /> Approve Facility
+              </button>
+              <button
+                type="button"
+                onClick={() => handleDecide('CONDITIONALLY_APPROVE')}
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#F86805] py-2.5 font-semibold text-white hover:bg-[#D95900]"
+              >
+                <FileText className="h-4 w-4" /> Conditional Approval
+              </button>
+              <button
+                type="button"
+                onClick={() => handleDecide('RETURN_TO_UNDERWRITING')}
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#310264]/25 bg-white py-2 font-semibold text-[#310264] hover:bg-[#FAF5FD]"
+              >
+                <RotateCcw className="h-3.5 w-3.5" /> Return to Underwriting
+              </button>
+              <button
+                type="button"
+                onClick={() => handleDecide('DECLINE')}
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#A30653] py-2 font-semibold text-white hover:bg-[#8A0445]"
+              >
+                <XCircle className="h-3.5 w-3.5" /> Decline
+              </button>
+            </div>
+          </div>
+        )}
+      </Modal>
+    </div>
+  );
+};

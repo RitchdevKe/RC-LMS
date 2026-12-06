@@ -1,0 +1,803 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  AlertTriangle,
+  CalendarClock,
+  CheckCircle2,
+  CreditCard,
+  Play,
+  RefreshCw,
+  ShieldCheck,
+} from 'lucide-react';
+import { apiFetch } from '../../api/client';
+import { AuthUser, formatKes } from '../../types';
+import { Badge } from '../../components/common/Badge';
+import { MetricCard } from '../../components/common/MetricCard';
+import { Modal } from '../../components/common/Modal';
+
+interface PayrollOpsModuleProps {
+  activeNav: string;
+  user?: AuthUser;
+  payrollData: {
+    batches: any[];
+    drawdowns: any[];
+    employerProfiles: any[];
+    rosterPeriods: any[];
+    statusHistory: any[];
+  };
+  onReload: () => void;
+  onNotify: (msg: string) => void;
+  onError: (err: string) => void;
+}
+
+function payTone(status: string): 'teal' | 'orange' | 'magenta' | 'purple' {
+  if (['DISBURSED', 'SETTLED', 'PAID', 'CONFIRMED', 'ACTIVE'].includes(status)) return 'teal';
+  if (['PREPARED', 'SME_APPROVED', 'RELEASE_PENDING', 'PARTIALLY_DISBURSED', 'PARTIALLY_PAID', 'PENDING', 'DRAFT'].includes(status))
+    return 'orange';
+  if (['FAILED', 'REJECTED', 'OVERDUE', 'RETURNED', 'FIRED', 'LEFT', 'SUSPENDED'].includes(status))
+    return 'magenta';
+  return 'purple';
+}
+
+function addDaysISO(iso: string, days: number): string {
+  const d = new Date(`${iso}T00:00:00Z`);
+  if (Number.isNaN(d.getTime())) return iso;
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
+function nairobiTodayISO(): string {
+  return new Date(Date.now() + 3 * 60 * 60 * 1000).toISOString().slice(0, 10);
+}
+
+function compute3ConstraintPreview(disbDateISO: string, nextPayrollISO: string) {
+  const m30 = addDaysISO(disbDateISO, 30);
+  const d = new Date(`${disbDateISO}T00:00:00Z`);
+  const nextMonth = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 24));
+  const m24 = Number.isNaN(nextMonth.getTime()) ? disbDateISO : nextMonth.toISOString().slice(0, 10);
+  const mBeforeNext = addDaysISO(nextPayrollISO, -1);
+
+  const candidates = [
+    { key: 'BEFORE_NEXT_PAYROLL', label: 'Day Before Next Payroll', date: mBeforeNext },
+    { key: 'BEFORE_25TH_NEXT_MONTH', label: 'Before 25th Next Month', date: m24 },
+    { key: 'WITHIN_30_DAYS', label: 'Within 30 Days', date: m30 },
+  ].sort((a, b) => a.date.localeCompare(b.date));
+
+  return {
+    m30,
+    m24,
+    mBeforeNext,
+    effectiveDate: candidates[0].date,
+    controlling: candidates[0].label,
+    controllingKey: candidates[0].key,
+  };
+}
+
+function daysUntil(iso?: string | null): number | null {
+  if (!iso) return null;
+  const target = new Date(`${iso}T00:00:00Z`);
+  if (Number.isNaN(target.getTime())) return null;
+  const todayISO = nairobiTodayISO();
+  const [ty, tm, td] = todayISO.split('-').map(Number);
+  const todayUTC = Date.UTC(ty, (tm || 1) - 1, td || 1);
+  return Math.ceil((target.getTime() - todayUTC) / (1000 * 60 * 60 * 24));
+}
+
+export const PayrollOpsModule: React.FC<PayrollOpsModuleProps> = ({
+  activeNav,
+  user,
+  payrollData,
+  onReload,
+  onNotify,
+  onError,
+}) => {
+  const caps = user?.access?.capabilities;
+  const canApprove = caps ? caps.canApprove : true;
+  const canPay = caps ? caps.canPay : true;
+  const sub = activeNav.split(':')[1] || 'batches';
+  const batches = payrollData.batches || [];
+  const drawdowns = payrollData.drawdowns || [];
+  const employerProfiles = payrollData.employerProfiles || [];
+  const rosterPeriods = payrollData.rosterPeriods || [];
+  const statusHistory = payrollData.statusHistory || [];
+
+  // 1. Batches Workbench State
+  const [batchStatusFilter, setBatchStatusFilter] = useState('ALL');
+  const [selectedBatchId, setSelectedBatchId] = useState<string>('');
+  const [batchDetail, setBatchDetail] = useState<{ batch: any; lines: any[] } | null>(null);
+  const [loadingLines, setLoadingLines] = useState(false);
+  const [simFailFirst, setSimFailFirst] = useState(false);
+  const [releasing, setReleasing] = useState(false);
+
+  // 2. Maturity Simulator & Manual Repayment Modal
+  const [simDisbDate, setSimDisbDate] = useState(() => nairobiTodayISO());
+  const [simNextPayroll, setSimNextPayroll] = useState(() => addDaysISO(nairobiTodayISO(), 28));
+  const [repayModal, setRepayModal] = useState<any | null>(null);
+  const [repayForm, setRepayForm] = useState({
+    channel: 'BANK_TRANSFER' as 'BANK_TRANSFER' | 'MPESA' | 'CHEQUE',
+    externalRef: '',
+    amountKes: 0,
+    valueDate: nairobiTodayISO(),
+    proofNotes: '',
+  });
+
+  const filteredBatches = useMemo(() => {
+    if (batchStatusFilter === 'ALL') return batches;
+    return batches.filter((b) => b.status === batchStatusFilter);
+  }, [batches, batchStatusFilter]);
+
+  useEffect(() => {
+    if (filteredBatches.length === 0) {
+      setSelectedBatchId('');
+      setBatchDetail(null);
+      return;
+    }
+    if (!selectedBatchId || !filteredBatches.some((b) => b.id === selectedBatchId)) {
+      setSelectedBatchId(filteredBatches[0].id);
+    }
+  }, [filteredBatches, selectedBatchId]);
+
+  const loadBatchDetail = async (batchId: string) => {
+    setLoadingLines(true);
+    try {
+      const res = await apiFetch<{ batch: any; lines: any[] }>(`/sme/payroll-batches/${batchId}`);
+      setBatchDetail(res);
+    } catch (e: unknown) {
+      onError(e instanceof Error ? e.message : 'Failed to load batch lines');
+    } finally {
+      setLoadingLines(false);
+    }
+  };
+
+  useEffect(() => {
+    if (sub === 'batches' && selectedBatchId) {
+      loadBatchDetail(selectedBatchId);
+    }
+  }, [sub, selectedBatchId]);
+
+  // Metrics for Batches
+  const batchMetrics = useMemo(() => {
+    const totalFunded = batches.reduce((s, b) => s + Number(b.total_payout_cents || 0), 0);
+    const totalSaNetting = batches.reduce((s, b) => s + Number(b.total_sa_deduction_cents || 0), 0);
+    const actionable = batches.filter((b) => ['SME_APPROVED', 'PARTIALLY_DISBURSED'].includes(b.status)).length;
+    const totalStaff = batches.reduce((s, b) => s + Number(b.total_employees || 0), 0);
+    return { totalFunded, totalSaNetting, actionable, totalStaff };
+  }, [batches]);
+
+  const simPreview = useMemo(
+    () => compute3ConstraintPreview(simDisbDate, simNextPayroll),
+    [simDisbDate, simNextPayroll]
+  );
+
+  const handleRelease = async (batchId: string) => {
+    setReleasing(true);
+    try {
+      const targetFailLine = batchDetail?.lines?.find((l) => l.payout_status !== 'PAID') || batchDetail?.lines?.[0];
+      const failIds =
+        simFailFirst && targetFailLine?.employee_id
+          ? [targetFailLine.employee_id]
+          : undefined;
+      const res = await apiFetch<{ batch: any; lines: any[] }>(`/sme/payroll-batches/${batchId}/release`, {
+        method: 'POST',
+        body: JSON.stringify({ simulateFailEmployeeIds: failIds }),
+      });
+      setBatchDetail(res);
+      setSimFailFirst(false);
+      onNotify(`Batch ${res.batch.batch_no} processed — Status: ${res.batch.status}`);
+      onReload();
+    } catch (e: unknown) {
+      onError(e instanceof Error ? e.message : 'Batch release failed');
+    } finally {
+      setReleasing(false);
+    }
+  };
+
+  const openRepay = (drw: any) => {
+    setRepayForm({
+      channel: 'BANK_TRANSFER',
+      externalRef: `EFT-${Date.now().toString(36).toUpperCase().slice(-6)}`,
+      amountKes: Math.round(Number(drw.outstanding_cents || 0) / 100),
+      valueDate: nairobiTodayISO(),
+      proofNotes: `Manual settlement for ${drw.drawdown_no}`,
+    });
+    setRepayModal(drw);
+  };
+
+  return (
+    <div className="space-y-5">
+      {/* ==================== 1. BATCHES — DISBURSEMENT & NETTING COMMAND CENTER ==================== */}
+      {sub === 'batches' && (
+        <>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h1 className="font-display text-xl font-extrabold text-[#310264]">
+                External SME Payroll — Batch Disbursement & Netting
+              </h1>
+              <p className="text-xs text-[#5B4D72]">
+                Client companies&apos; funded payroll batches (separate from Internal MKASH Payroll) • Single-use SA netting & idempotent retries
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-1.5 text-xs">
+              {['ALL', 'PREPARED', 'SME_APPROVED', 'PARTIALLY_DISBURSED', 'DISBURSED', 'SETTLED'].map((st) => (
+                <button
+                  key={st}
+                  type="button"
+                  onClick={() => setBatchStatusFilter(st)}
+                  className={`rounded-xl px-2.5 py-1.5 font-semibold transition ${
+                    batchStatusFilter === st
+                      ? 'bg-[#310264] text-white'
+                      : 'border border-[#E6E0F0] bg-white text-[#5B4D72] hover:text-[#310264]'
+                  }`}
+                >
+                  {st}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <MetricCard
+              label="Net Payroll Funded"
+              value={formatKes(batchMetrics.totalFunded)}
+              tone="purple"
+            />
+            <MetricCard
+              label="SA Netting"
+              value={formatKes(batchMetrics.totalSaNetting)}
+              tone="magenta"
+            />
+            <MetricCard
+              label="Pending Release"
+              value={`${batchMetrics.actionable} batches`}
+              tone="orange"
+            />
+            <MetricCard
+              label="Paid Beneficiaries"
+              value={`${batchMetrics.totalStaff} lines`}
+              tone="teal"
+            />
+          </div>
+
+          <div className="grid gap-5 lg:grid-cols-12">
+            {/* Left Batch Queue (4 cols) */}
+            <div className="space-y-2.5 lg:col-span-4">
+              {filteredBatches.map((b) => {
+                const active = selectedBatchId === b.id;
+                return (
+                  <button
+                    key={b.id}
+                    type="button"
+                    onClick={() => setSelectedBatchId(b.id)}
+                    className={`w-full rounded-2xl border p-4 text-left text-xs transition ${
+                      active
+                        ? 'border-[#310264] bg-[#FAF5FD] shadow-sm'
+                        : 'border-[#E6E0F0] bg-white hover:border-[#9403AC]/40'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <span className="font-mono-num font-extrabold text-[#310264]">{b.batch_no}</span>
+                        <span className="ml-1.5 rounded bg-[#F3EEFA] px-1.5 py-0.5 text-[10px] font-bold text-[#9403AC]">
+                          v{b.version || 1}
+                        </span>
+                        <div className="mt-0.5 font-bold text-[#1A0D2E]">{b.sme_name}</div>
+                        <div className="text-[11px] text-[#5B4D72]">
+                          Period {b.period_label} • {b.total_employees} staff
+                        </div>
+                      </div>
+                      <Badge tone={payTone(b.status)}>{b.status}</Badge>
+                    </div>
+                    <div className="mt-3 flex items-center justify-between border-t border-[#E6E0F0] pt-2 font-mono-num">
+                      <span className="text-[#5B4D72]">Net Payout:</span>
+                      <strong className="text-[#310264]">{formatKes(b.total_payout_cents)}</strong>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Right Beneficiary Lines & Release Console (8 cols) */}
+            <div className="lg:col-span-8">
+              {loadingLines ? (
+                <div className="rounded-2xl border border-[#E6E0F0] bg-white p-8 text-center text-xs text-[#5B4D72]">
+                  Loading payroll batch lines...
+                </div>
+              ) : batchDetail?.batch ? (
+                <div className="overflow-hidden rounded-2xl border border-[#E6E0F0] bg-white shadow-xs">
+                  <div className="bg-gradient-to-r from-[#310264] to-[#4D078E] p-5 text-white">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono-num text-xs font-bold text-[#FE9A02]">
+                            {batchDetail.batch.batch_no}
+                          </span>
+                          <span className="rounded-full bg-white/15 px-2.5 py-0.5 text-[10px] font-bold">
+                            {batchDetail.batch.status}
+                          </span>
+                        </div>
+                        <h2 className="mt-1 font-display text-base font-extrabold">
+                          Period {batchDetail.batch.period_label} • {batchDetail.batch.total_employees} Employee Payout Lines
+                        </h2>
+                      </div>
+                      <div className="text-right text-xs">
+                        <div className="text-[10px] text-white/75">Effective Maturity</div>
+                        <div className="font-mono-num text-sm font-extrabold text-[#FE9A02]">
+                          {batchDetail.batch.effective_maturity_date || 'Computed on Release'}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Visual Netting Waterfall */}
+                    <div className="mt-4 grid grid-cols-3 gap-2 rounded-xl bg-white/10 p-3 text-xs backdrop-blur-sm">
+                      <div>
+                        <div className="text-[10px] text-white/75">Gross Net Salary</div>
+                        <div className="font-mono-num font-extrabold">
+                          {formatKes(batchDetail.batch.total_net_salary_cents)}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-[10px] text-[#FE9A02]">− Single-Use SA Netting</div>
+                        <div className="font-mono-num font-extrabold text-[#FE9A02]">
+                          {formatKes(batchDetail.batch.total_sa_deduction_cents)}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-[10px] text-white/75">= Direct Employee Payout</div>
+                        <div className="font-mono-num font-extrabold text-emerald-300">
+                          {formatKes(batchDetail.batch.total_payout_cents)}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Release / Idempotent Retry Controls */}
+                  {canApprove && ['SME_APPROVED', 'PARTIALLY_DISBURSED'].includes(batchDetail.batch.status) && (
+                    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E6E0F0] bg-[#FFFBEB] px-5 py-3 text-xs">
+                      <label className="flex items-center gap-2 font-semibold text-[#9C5C00]">
+                        <input
+                          type="checkbox"
+                          checked={simFailFirst}
+                          onChange={(e) => setSimFailFirst(e.target.checked)}
+                        />
+                        Simulate 1st-line rail failure (test idempotent partial retry)
+                      </label>
+                      <button
+                        type="button"
+                        disabled={releasing}
+                        onClick={() => handleRelease(batchDetail.batch.id)}
+                        className="rc-btn-orange inline-flex items-center gap-1.5 rounded-xl px-4 py-2 font-bold disabled:opacity-50"
+                      >
+                        {batchDetail.batch.status === 'PARTIALLY_DISBURSED' ? (
+                          <>
+                            <RefreshCw className="h-3.5 w-3.5" /> Retry Failed Lines Only
+                          </>
+                        ) : (
+                          <>
+                            <Play className="h-3.5 w-3.5" /> Release Payroll Batch
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  )}
+
+                  {/* Line-by-Line Beneficiary Table */}
+                  <div className="overflow-x-auto p-4">
+                    <table className="w-full text-left text-xs">
+                      <thead className="border-b border-[#E6E0F0] bg-[#FAF8FD] text-[10px] font-bold uppercase text-[#5B4D72]">
+                        <tr>
+                          <th className="px-3 py-2">Employee Beneficiary</th>
+                          <th className="px-3 py-2">Channel & Account</th>
+                          <th className="px-3 py-2">Net Salary</th>
+                          <th className="px-3 py-2">SA Netting</th>
+                          <th className="px-3 py-2">Net Payout</th>
+                          <th className="px-3 py-2">Status & Ref</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#E6E0F0]">
+                        {batchDetail.lines.length === 0 ? (
+                          <tr>
+                            <td colSpan={6} className="px-3 py-6 text-center text-xs text-[#5B4D72]">
+                              Summary-level historical batch ({batchDetail.batch.batch_no}) — no individual beneficiary lines stored on this snapshot.
+                            </td>
+                          </tr>
+                        ) : (
+                          batchDetail.lines.map((l) => (
+                            <tr key={l.id} className="hover:bg-[#FAF8FD]">
+                              <td className="px-3 py-2.5">
+                                <div className="font-bold text-[#310264]">{l.employee_name}</div>
+                                <div className="font-mono-num text-[10px] text-[#5B4D72]">ID: {l.national_id}</div>
+                              </td>
+                              <td className="px-3 py-2.5 font-mono-num text-[11px] text-[#5B4D72]">
+                                <span className="font-bold text-[#310264]">{l.payout_channel}</span> • {l.payout_account}
+                              </td>
+                              <td className="px-3 py-2.5 font-mono-num">{formatKes(l.net_salary_cents)}</td>
+                              <td className="px-3 py-2.5 font-mono-num font-semibold text-[#A30653]">
+                                {formatKes(l.sa_deduction_cents)}
+                              </td>
+                              <td className="px-3 py-2.5 font-mono-num font-bold text-[#310264]">
+                                {formatKes(l.net_payout_cents)}
+                              </td>
+                              <td className="px-3 py-2.5">
+                                <Badge tone={payTone(l.payout_status)}>{l.payout_status}</Badge>
+                                {l.provider_ref && (
+                                  <div className="mt-0.5 font-mono-num text-[10px] text-[#5B4D72]">{l.provider_ref}</div>
+                                )}
+                              </td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              ) : (
+                <div className="rounded-2xl border border-[#E6E0F0] bg-white p-8 text-center text-xs text-[#5B4D72]">
+                  Select a payroll batch to inspect employee lines and netting breakdown.
+                </div>
+              )}
+            </div>
+          </div>
+        </>
+      )}
+
+      {/* ==================== 2. MATURITIES — 3-CONSTRAINT BOARD & MANUAL SETTLEMENT ==================== */}
+      {sub === 'maturity' && (
+        <>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h1 className="font-display text-xl font-extrabold text-[#310264]">
+                3-Constraint Maturity Board & Manual Settlement
+              </h1>
+              <p className="text-xs text-[#5B4D72]">
+                Every payroll drawdown matures at the earliest of 30 days, 24th of next month, or day before next payroll
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              <Badge tone="magenta">Manual Settlement Only • Zero Auto-Debit</Badge>
+              <Badge tone="purple">Net-Salary Only (No Tax Engine)</Badge>
+            </div>
+          </div>
+
+          {/* Interactive 3-Constraint Maturity Simulator */}
+          <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <h2 className="inline-flex items-center gap-1.5 text-sm font-extrabold text-[#310264]">
+                <CalendarClock className="h-4 w-4 text-[#F86805]" /> Interactive 3-Constraint Maturity Simulator (PF-04)
+              </h2>
+              <span className="rounded-full bg-[#FAF5FD] px-3 py-1 text-[11px] font-bold text-[#9403AC]">
+                Controlling: {simPreview.controlling} → {simPreview.effectiveDate}
+              </span>
+            </div>
+            <div className="grid gap-3 md:grid-cols-5 text-xs">
+              <div>
+                <label className="mb-1 block font-bold text-[#310264]">Disbursement Date</label>
+                <input
+                  type="date"
+                  value={simDisbDate}
+                  onChange={(e) => setSimDisbDate(e.target.value)}
+                  className="w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] px-3 py-2 font-mono-num"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block font-bold text-[#310264]">Next Employer Payroll</label>
+                <input
+                  type="date"
+                  value={simNextPayroll}
+                  onChange={(e) => setSimNextPayroll(e.target.value)}
+                  className="w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] px-3 py-2 font-mono-num"
+                />
+              </div>
+              <div
+                className={`rounded-xl border p-3 ${
+                  simPreview.controllingKey === 'WITHIN_30_DAYS'
+                    ? 'border-[#F86805] bg-[#FFF7ED]'
+                    : 'border-[#E6E0F0] bg-[#FAF8FD]'
+                }`}
+              >
+                <div className="text-[10px] font-bold uppercase text-[#5B4D72]">1. +30 Calendar Days</div>
+                <div className="mt-1 font-mono-num text-sm font-extrabold text-[#310264]">{simPreview.m30}</div>
+              </div>
+              <div
+                className={`rounded-xl border p-3 ${
+                  simPreview.controllingKey === 'BEFORE_25TH_NEXT_MONTH'
+                    ? 'border-[#F86805] bg-[#FFF7ED]'
+                    : 'border-[#E6E0F0] bg-[#FAF8FD]'
+                }`}
+              >
+                <div className="text-[10px] font-bold uppercase text-[#5B4D72]">2. Before 25th Next Mo</div>
+                <div className="mt-1 font-mono-num text-sm font-extrabold text-[#310264]">{simPreview.m24}</div>
+              </div>
+              <div
+                className={`rounded-xl border p-3 ${
+                  simPreview.controllingKey === 'BEFORE_NEXT_PAYROLL'
+                    ? 'border-[#F86805] bg-[#FFF7ED]'
+                    : 'border-[#E6E0F0] bg-[#FAF8FD]'
+                }`}
+              >
+                <div className="text-[10px] font-bold uppercase text-[#5B4D72]">3. Day Before Payroll</div>
+                <div className="mt-1 font-mono-num text-sm font-extrabold text-[#310264]">{simPreview.mBeforeNext}</div>
+              </div>
+            </div>
+          </div>
+
+          {/* Urgency-Sorted Active Payroll Drawdowns Table */}
+          <div className="overflow-x-auto rounded-2xl border border-[#E6E0F0] bg-white">
+            <table className="w-full text-left text-xs">
+              <thead className="border-b border-[#E6E0F0] bg-[#FAF8FD] text-[11px] font-bold uppercase text-[#5B4D72]">
+                <tr>
+                  <th className="px-4 py-3">Drawdown & Employer</th>
+                  <th className="px-4 py-3">Disbursed</th>
+                  <th className="px-4 py-3">3-Constraint Dates</th>
+                  <th className="px-4 py-3">Effective Due & Countdown</th>
+                  <th className="px-4 py-3">Outstanding</th>
+                  <th className="px-4 py-3 text-right">Manual Settlement</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#E6E0F0]">
+                {drawdowns.map((d) => {
+                  const days = daysUntil(d.effective_due_date);
+                  return (
+                    <tr key={d.id} className="hover:bg-[#FAF8FD]">
+                      <td className="px-4 py-3">
+                        <div className="font-mono-num font-bold text-[#310264]">{d.drawdown_no}</div>
+                        <div className="font-semibold text-[#1A0D2E]">{d.obligor_name}</div>
+                        <div className="text-[10px] text-[#9403AC]">
+                          {d.facility_no} {d.batch_no ? `• ${d.batch_no}` : ''}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3 font-mono-num whitespace-nowrap text-[#5B4D72]">{d.disbursement_date}</td>
+                      <td className="px-4 py-3 font-mono-num text-[10px] text-[#5B4D72]">
+                        <div>30d: {d.maturity_30d_date || '-'}</div>
+                        <div>24th: {d.maturity_24th_date || '-'}</div>
+                        <div>Pre-Pay: {d.maturity_next_payroll_date || '-'}</div>
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="font-mono-num font-extrabold text-[#F86805]">{d.effective_due_date}</div>
+                        <div className="mt-1 flex flex-wrap gap-1">
+                          {d.controlling_constraint && <Badge tone="purple">{d.controlling_constraint}</Badge>}
+                          {days !== null && d.status !== 'SETTLED' && (
+                            <Badge tone={days < 0 ? 'magenta' : days <= 7 ? 'orange' : 'teal'}>
+                              {days < 0 ? `${Math.abs(days)}d Overdue` : `${days}d left`}
+                            </Badge>
+                          )}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3 font-mono-num">
+                        <div className="font-bold text-[#310264]">{formatKes(d.outstanding_cents)}</div>
+                        <div className="text-[10px] text-[#5B4D72]">of {formatKes(d.principal_cents)}</div>
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        {d.status !== 'SETTLED' ? (
+                          canPay ? (
+                            <button
+                              type="button"
+                              onClick={() => openRepay(d)}
+                              className="rc-btn-primary inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-[11px] font-semibold"
+                            >
+                              <CreditCard className="h-3 w-3" /> Record Repayment
+                            </button>
+                          ) : (
+                            <span className="text-[11px] text-[#5B4D72]">Repay Restricted</span>
+                          )
+                        ) : (
+                          <Badge tone="teal">SETTLED</Badge>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+
+      {/* ==================== 3. ROSTERS — EMPLOYER PAYROLL CALENDAR & COMPLIANCE ==================== */}
+      {sub === 'rosters' && (
+        <>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h1 className="font-display text-xl font-extrabold text-[#310264]">
+                Employer Payroll Calendars & Confirmed Rosters
+              </h1>
+              <p className="text-xs text-[#5B4D72]">
+                Monitor monthly roster confirmation readiness, payroll limits & workforce departure flags
+              </p>
+            </div>
+            <Badge tone="purple">{employerProfiles.length} Enrolled Employers</Badge>
+          </div>
+
+          <div className="grid gap-4 md:grid-cols-3">
+            {employerProfiles.map((emp) => {
+              const headroom = Math.max(0, Number(emp.pf_limit_cents || 0) - Number(emp.pf_outstanding_cents || 0));
+              return (
+                <div key={emp.id} className="rounded-2xl border border-[#E6E0F0] border-t-4 border-t-[#310264] bg-white p-5 text-xs">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <h3 className="text-sm font-extrabold text-[#310264]">{emp.trading_name}</h3>
+                      <div className="text-[11px] text-[#5B4D72] whitespace-nowrap">
+                        Payroll Day: <strong>Day {emp.payroll_day_of_month}</strong> • Next:{' '}
+                        <strong className="font-mono-num text-[#F86805]">{emp.next_payroll_date}</strong>
+                      </div>
+                    </div>
+                    <Badge tone={payTone(emp.latest_roster_status || 'DRAFT')} className="shrink-0 whitespace-nowrap">
+                      {emp.latest_roster_status || 'NO ROSTER'}
+                    </Badge>
+                  </div>
+
+                  <div className="mt-3 grid grid-cols-2 gap-2 rounded-xl bg-[#FAF8FD] p-3">
+                    <div>
+                      <div className="text-[10px] text-[#5B4D72]">Active Roster</div>
+                      <div className="font-bold text-[#310264]">{emp.active_employees || 0} staff</div>
+                    </div>
+                    <div>
+                      <div className="text-[10px] text-[#5B4D72]">Monthly Net Payroll</div>
+                      <div className="font-mono-num font-bold text-[#310264]">
+                        {formatKes(emp.monthly_net_payroll_cents || 0)}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[10px] text-[#5B4D72]">PF Limit</div>
+                      <div className="font-mono-num font-bold text-[#9403AC]">
+                        {formatKes(emp.pf_limit_cents || 0)}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[10px] text-[#5B4D72]">Available Headroom</div>
+                      <div className="font-mono-num font-bold text-[#087F8C]">{formatKes(headroom)}</div>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="grid gap-5 lg:grid-cols-2">
+            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5">
+              <h2 className="mb-3 inline-flex items-center gap-1.5 text-sm font-extrabold text-[#310264]">
+                <ShieldCheck className="h-4 w-4 text-[#087F8C]" /> Monthly Roster Period Snapshots ({rosterPeriods.length})
+              </h2>
+              <div className="space-y-2 text-xs">
+                {rosterPeriods.map((rp) => (
+                  <div key={rp.id} className="flex items-center justify-between rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-3">
+                    <div>
+                      <div className="font-bold text-[#310264]">
+                        {rp.sme_name} — Period {rp.period_label}
+                      </div>
+                      <div className="text-[11px] text-[#5B4D72]">
+                        {rp.total_employees} staff • Net Total: <strong className="font-mono-num">{formatKes(rp.total_net_salary_cents)}</strong>
+                      </div>
+                    </div>
+                    <Badge tone={payTone(rp.status)}>{rp.status}</Badge>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5">
+              <h2 className="mb-3 inline-flex items-center gap-1.5 text-sm font-extrabold text-[#310264]">
+                <AlertTriangle className="h-4 w-4 text-[#A30653]" /> Workforce Status & Departure Watchlist ({statusHistory.length})
+              </h2>
+              <div className="space-y-2 text-xs">
+                {statusHistory.length === 0 ? (
+                  <p className="text-[#5B4D72]">No recent employee status or salary amendments logged.</p>
+                ) : (
+                  statusHistory.map((h) => (
+                    <div key={h.id} className="flex items-center justify-between rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-3">
+                      <div>
+                        <div className="font-bold text-[#310264]">
+                          {h.employee_name || h.employee_id} ({h.sme_name})
+                        </div>
+                        <div className="text-[11px] text-[#5B4D72]">
+                          {h.previous_status} → <strong>{h.new_status}</strong> {h.reason ? `• ${h.reason}` : ''}
+                        </div>
+                      </div>
+                      <Badge tone={payTone(h.new_status)}>{h.new_status}</Badge>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          </div>
+        </>
+      )}
+
+      {/* ==================== MANUAL REPAYMENT MODAL (PF-05 / PF-06) ==================== */}
+      <Modal
+        open={!!repayModal}
+        onClose={() => setRepayModal(null)}
+        title={repayModal ? `Record Manual Payroll Repayment — ${repayModal.drawdown_no}` : ''}
+      >
+        {repayModal && (
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              try {
+                const res = await apiFetch<{ receipt: any }>('/sme/repayments/manual', {
+                  method: 'POST',
+                  body: JSON.stringify({
+                    facilityId: repayModal.facility_id,
+                    drawdownId: repayModal.id,
+                    ...repayForm,
+                  }),
+                });
+                setRepayModal(null);
+                onNotify(
+                  `Recorded ${repayForm.channel} receipt ${res.receipt.receipt_no} (${res.receipt.clearing_status}).`
+                );
+                onReload();
+              } catch (err: unknown) {
+                onError(err instanceof Error ? err.message : 'Failed to record manual repayment');
+              }
+            }}
+            className="space-y-3 text-xs"
+          >
+            <div className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-3">
+              <div><strong>Obligor:</strong> {repayModal.obligor_name} ({repayModal.facility_no})</div>
+              <div><strong>Outstanding Balance:</strong> <span className="font-mono-num font-bold text-[#F86805]">{formatKes(repayModal.outstanding_cents)}</span></div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="mb-1 block font-bold text-[#310264]">Manual Channel</label>
+                <select
+                  value={repayForm.channel}
+                  onChange={(e) => setRepayForm({ ...repayForm, channel: e.target.value as any })}
+                  className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+                >
+                  <option value="BANK_TRANSFER">Bank Transfer / EFT / RTGS</option>
+                  <option value="MPESA">M-Pesa PayBill</option>
+                  <option value="CHEQUE">Cheque (Held Pending Clearing)</option>
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block font-bold text-[#310264]">Amount (KES)</label>
+                <input
+                  type="number"
+                  required
+                  min={100}
+                  value={repayForm.amountKes}
+                  onChange={(e) => setRepayForm({ ...repayForm, amountKes: Number(e.target.value) })}
+                  className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num"
+                />
+              </div>
+            </div>
+
+            {repayForm.channel === 'CHEQUE' && (
+              <div className="rounded-xl border border-[#FE9A02]/50 bg-[#FFFBEB] p-2.5 text-[11px] text-[#9C5C00]">
+                <strong>PF-06 Cheque Control:</strong> Cheque receipts are posted as <strong>PENDING_CLEARING</strong> and do not reduce the facility balance until cleared by Finance.
+              </div>
+            )}
+
+            <div className="grid grid-cols-2 gap-2">
+              <input
+                required
+                placeholder="External Bank / M-Pesa / Cheque Ref"
+                value={repayForm.externalRef}
+                onChange={(e) => setRepayForm({ ...repayForm, externalRef: e.target.value })}
+                className="rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num"
+              />
+              <input
+                type="date"
+                required
+                value={repayForm.valueDate}
+                onChange={(e) => setRepayForm({ ...repayForm, valueDate: e.target.value })}
+                className="rounded-xl border border-[#E6E0F0] px-3 py-2"
+              />
+            </div>
+
+            <input
+              placeholder="Proof / Allocation Notes"
+              value={repayForm.proofNotes}
+              onChange={(e) => setRepayForm({ ...repayForm, proofNotes: e.target.value })}
+              className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+            />
+
+            <button type="submit" className="rc-btn-primary w-full rounded-xl py-2.5 font-semibold">
+              <CheckCircle2 className="mr-1.5 inline h-4 w-4" /> Post Manual Repayment Receipt
+            </button>
+          </form>
+        )}
+      </Modal>
+    </div>
+  );
+};

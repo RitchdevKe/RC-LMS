@@ -1,0 +1,453 @@
+import type { DatabaseSync } from 'node:sqlite';
+import { newId, runInTx } from '../db/index.js';
+import { postJournal } from './ledgerEngine.js';
+import { nowNairobiISO, todayNairobiISO, validateKenyanPhone } from './money.js';
+import { processEmployerSalaryAdvanceRemittance } from './payrollEngine.js';
+
+export interface DarajaConfig {
+  isLiveConfigured: boolean;
+  baseUrl: string;
+  shortcode: string;
+  consumerKey: string;
+  consumerSecret: string;
+  passkey: string;
+  callbackUrl: string;
+}
+
+export interface StkPushRecord {
+  id: string;
+  checkout_request_id: string;
+  merchant_request_id: string;
+  portal: 'CLIENT' | 'SME' | 'ADMIN';
+  payment_purpose: 'FACILITY_REPAYMENT' | 'SA_REMITTANCE';
+  obligor_type: string;
+  obligor_id: string;
+  obligor_name: string;
+  facility_id: string | null;
+  drawdown_id: string | null;
+  advance_ids_json: string | null;
+  phone_msisdn: string;
+  account_reference: string;
+  amount_cents: number;
+  daraja_mode: 'LIVE_DARAJA' | 'SANDBOX_SIMULATED';
+  status: 'PENDING' | 'COMPLETED' | 'FAILED' | 'CANCELLED' | 'EXPIRED';
+  result_code: number | null;
+  result_desc: string | null;
+  mpesa_receipt_no: string | null;
+  receipt_id: string | null;
+  settlement_summary_json: string | null;
+  initiated_by: string;
+  created_at: string;
+  completed_at: string | null;
+}
+
+/** Normalize Kenyan numbers (+2547XX / 07XX / 01XX) into Daraja 2547XXXXXXXX MSISDN format. */
+export function normalizeKenyanMsisdn(phone: string): string | null {
+  const e164 = validateKenyanPhone(String(phone || '').trim());
+  if (!e164) return null;
+  return e164.replace(/^\+/, '');
+}
+
+function readConfigMap(db: DatabaseSync): Map<string, string> {
+  const rows = db.prepare(`SELECT key, value FROM config_register`).all() as Array<{
+    key: string;
+    value: string;
+  }>;
+  const map = new Map<string, string>();
+  for (const r of rows) map.set(r.key, r.value);
+  return map;
+}
+
+function isUsableSecret(val: string | undefined): string {
+  const s = (val || '').trim();
+  if (!s || s.includes('••••') || s === '***MASKED***') return '';
+  return s;
+}
+
+/** Resolve Safaricom Daraja API config from environment variables or config_register. */
+export function resolveDarajaConfig(db: DatabaseSync): DarajaConfig {
+  const cfg = readConfigMap(db);
+  const envName = (process.env.DARAJA_ENV || cfg.get('CONST_DARAJA_ENV') || 'sandbox').toLowerCase();
+  const baseUrl =
+    envName === 'production'
+      ? 'https://api.safaricom.co.ke'
+      : 'https://sandbox.safaricom.co.ke';
+
+  const consumerKey = isUsableSecret(
+    process.env.DARAJA_CONSUMER_KEY || cfg.get('CONST_DARAJA_CONSUMER_KEY')
+  );
+  const consumerSecret = isUsableSecret(
+    process.env.DARAJA_CONSUMER_SECRET || cfg.get('CONST_DARAJA_SECRET_KEY')
+  );
+  const passkey = isUsableSecret(process.env.DARAJA_PASSKEY || cfg.get('CONST_DARAJA_PASSKEY'));
+  const shortcode =
+    (process.env.DARAJA_SHORTCODE || cfg.get('CONST_MPESA_SHORTCODE') || '4092811').trim() ||
+    '4092811';
+  const callbackBase = (
+    process.env.DARAJA_CALLBACK_BASE_URL ||
+    cfg.get('CONST_DARAJA_CALLBACK_BASE_URL') ||
+    ''
+  )
+    .trim()
+    .replace(/\/+$/, '');
+  const webhookSecret = isUsableSecret(
+    process.env.DARAJA_WEBHOOK_SECRET || cfg.get('CONST_DARAJA_WEBHOOK_SECRET')
+  );
+  const rawCallbackUrl = (
+    process.env.DARAJA_CALLBACK_URL ||
+    cfg.get('CONST_DARAJA_CALLBACK_URL') ||
+    (consumerKey && consumerSecret && passkey && callbackBase ? `${callbackBase}/stk/callback` : '')
+  ).trim();
+  const callbackUrl =
+    rawCallbackUrl && webhookSecret && !rawCallbackUrl.includes('token=')
+      ? `${rawCallbackUrl}${rawCallbackUrl.includes('?') ? '&' : '?'}token=${encodeURIComponent(webhookSecret)}`
+      : rawCallbackUrl;
+
+  const isLiveConfigured = Boolean(consumerKey && consumerSecret && passkey && callbackUrl);
+  return {
+    isLiveConfigured,
+    baseUrl,
+    shortcode,
+    consumerKey,
+    consumerSecret,
+    passkey,
+    callbackUrl,
+  };
+}
+
+function formatDarajaTimestamp(d = new Date()): string {
+  const nairobi = new Date(d.getTime() + 3 * 3600_000);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${nairobi.getUTCFullYear()}${pad(nairobi.getUTCMonth() + 1)}${pad(
+    nairobi.getUTCDate()
+  )}${pad(nairobi.getUTCHours())}${pad(nairobi.getUTCMinutes())}${pad(nairobi.getUTCSeconds())}`;
+}
+
+export async function dispatchDarajaStkPush(
+  cfg: DarajaConfig,
+  params: {
+    phoneMsisdn: string;
+    amountKes: number;
+    accountReference: string;
+    transactionDesc: string;
+  }
+): Promise<{
+  darajaMode: 'LIVE_DARAJA' | 'SANDBOX_SIMULATED';
+  merchantRequestId: string;
+  checkoutRequestId: string;
+  customerMessage: string;
+}> {
+  if (!cfg.isLiveConfigured) {
+    const suffix = `${Date.now().toString().slice(-6)}${Math.floor(100 + Math.random() * 900)}`;
+    return {
+      darajaMode: 'SANDBOX_SIMULATED',
+      merchantRequestId: `MR-${suffix}`,
+      checkoutRequestId: `ws_CO_${suffix}`,
+      customerMessage: 'Success. Request accepted for processing — check your M-Pesa phone prompt.',
+    };
+  }
+
+  const basicAuth = Buffer.from(`${cfg.consumerKey}:${cfg.consumerSecret}`).toString('base64');
+  const authRes = await fetch(`${cfg.baseUrl}/oauth/v1/generate?grant_type=client_credentials`, {
+    headers: { Authorization: `Basic ${basicAuth}` },
+  });
+  if (!authRes.ok) {
+    throw new Error(`Safaricom Daraja OAuth error (${authRes.status})`);
+  }
+  const authJson = (await authRes.json()) as { access_token?: string };
+  if (!authJson.access_token) {
+    throw new Error('Safaricom Daraja OAuth did not return an access_token.');
+  }
+
+  const timestamp = formatDarajaTimestamp();
+  const password = Buffer.from(`${cfg.shortcode}${cfg.passkey}${timestamp}`).toString('base64');
+
+  const stkRes = await fetch(`${cfg.baseUrl}/mpesa/stkpush/v1/processrequest`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${authJson.access_token}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      BusinessShortCode: cfg.shortcode,
+      Password: password,
+      Timestamp: timestamp,
+      TransactionType: 'CustomerPayBillOnline',
+      Amount: Math.max(1, Math.round(params.amountKes)),
+      PartyA: params.phoneMsisdn,
+      PartyB: cfg.shortcode,
+      PhoneNumber: params.phoneMsisdn,
+      CallBackURL: cfg.callbackUrl,
+      AccountReference: params.accountReference.slice(0, 12),
+      TransactionDesc: params.transactionDesc.slice(0, 32),
+    }),
+  });
+
+  const stkJson = (await stkRes.json()) as {
+    MerchantRequestID?: string;
+    CheckoutRequestID?: string;
+    ResponseCode?: string;
+    CustomerMessage?: string;
+    errorMessage?: string;
+  };
+  if (!stkRes.ok || stkJson.ResponseCode !== '0' || !stkJson.CheckoutRequestID) {
+    throw new Error(
+      stkJson.errorMessage || stkJson.CustomerMessage || `Daraja STK Push failed (${stkRes.status})`
+    );
+  }
+
+  return {
+    darajaMode: 'LIVE_DARAJA',
+    merchantRequestId: stkJson.MerchantRequestID || `MR-${Date.now()}`,
+    checkoutRequestId: stkJson.CheckoutRequestID,
+    customerMessage:
+      stkJson.CustomerMessage || 'Success. Request accepted for processing — check your M-Pesa phone prompt.',
+  };
+}
+
+export function generateMpesaReceiptCode(): string {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let out = 'S';
+  for (let i = 0; i < 9; i++) {
+    out += alphabet[Math.floor(Math.random() * alphabet.length)];
+  }
+  return out;
+}
+
+/**
+ * Idempotently settle or fail/cancel an STK Push request inside a single DB transaction.
+ * Guarantees duplicate callbacks never double-credit receipts or GL journals.
+ */
+export function applyStkPushCallback(
+  db: DatabaseSync,
+  params: {
+    checkoutRequestId: string;
+    resultCode: number;
+    resultDesc: string;
+    mpesaReceiptNo?: string;
+    actorUserId?: string;
+  }
+): { alreadyProcessed: boolean; stkRequest: StkPushRecord } {
+  return runInTx(db, () => {
+    const row = db
+      .prepare(`SELECT * FROM mpesa_stk_requests WHERE checkout_request_id = ?`)
+      .get(params.checkoutRequestId) as unknown as StkPushRecord | undefined;
+
+    if (!row) {
+      const err = new Error(`STK Push request ${params.checkoutRequestId} not found`) as Error & {
+        statusCode?: number;
+      };
+      err.statusCode = 404;
+      throw err;
+    }
+
+    if (row.status !== 'PENDING') {
+      return { alreadyProcessed: true, stkRequest: row };
+    }
+
+    const now = nowNairobiISO();
+    if (params.resultCode !== 0) {
+      const nextStatus = params.resultCode === 1032 ? 'CANCELLED' : 'FAILED';
+      db.prepare(
+        `UPDATE mpesa_stk_requests
+         SET status = ?, result_code = ?, result_desc = ?, completed_at = ?
+         WHERE id = ?`
+      ).run(nextStatus, params.resultCode, params.resultDesc, now, row.id);
+
+      const updated = db
+        .prepare(`SELECT * FROM mpesa_stk_requests WHERE id = ?`)
+        .get(row.id) as unknown as StkPushRecord;
+      return { alreadyProcessed: false, stkRequest: updated };
+    }
+
+    const receiptCode = (params.mpesaReceiptNo?.trim() || generateMpesaReceiptCode()).toUpperCase();
+    const vDate = todayNairobiISO();
+    const actor = params.actorUserId || row.initiated_by;
+
+    if (row.payment_purpose === 'FACILITY_REPAYMENT') {
+      const fac = db
+        .prepare(`SELECT * FROM facilities WHERE id = ?`)
+        .get(row.facility_id || '') as
+        | {
+            id: string;
+            facility_no: string;
+            obligor_type: string;
+            obligor_id: string;
+            obligor_name: string;
+            product_family: string;
+            outstanding_principal_cents: number;
+            status: string;
+          }
+        | undefined;
+
+      if (!fac) {
+        throw new Error(`Target facility ${row.facility_id} not found for STK Push settlement`);
+      }
+      if (fac.status === 'WRITTEN_OFF') {
+        throw new Error(`Facility ${fac.facility_no} is WRITTEN_OFF and cannot accept STK repayment.`);
+      }
+
+      const cnt = (
+        db.prepare(`SELECT COUNT(*) AS cnt FROM payment_receipts`).get() as { cnt: number }
+      ).cnt;
+      const rcpId = newId('rcp');
+      const rcpNo = `RCP-2026-${String(cnt + 1).padStart(3, '0')}`;
+
+      db.prepare(
+        `INSERT INTO payment_receipts (
+          id, receipt_no, facility_id, drawdown_id, obligor_type, obligor_id, obligor_name,
+          channel, external_ref, amount_cents, value_date, clearing_status, allocated_cents,
+          proof_notes, recorded_by, cleared_by, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, 'MPESA', ?, ?, ?, 'CLEARED', ?, ?, ?, ?, ?)`
+      ).run(
+        rcpId,
+        rcpNo,
+        fac.id,
+        row.drawdown_id || null,
+        fac.obligor_type,
+        fac.obligor_id,
+        fac.obligor_name,
+        receiptCode,
+        row.amount_cents,
+        vDate,
+        row.amount_cents,
+        `M-Pesa STK Push (+${row.phone_msisdn}) • ${row.checkout_request_id}`,
+        actor,
+        actor,
+        now
+      );
+
+      const nextOut = Math.max(0, Number(fac.outstanding_principal_cents || 0) - row.amount_cents);
+      db.prepare(
+        `UPDATE facilities
+         SET outstanding_principal_cents = ?,
+             status = CASE WHEN ? = 0 THEN 'SETTLED' ELSE status END
+         WHERE id = ?`
+      ).run(nextOut, nextOut, fac.id);
+
+      if (row.drawdown_id) {
+        db.prepare(
+          `UPDATE facility_drawdowns
+           SET outstanding_cents = MAX(0, outstanding_cents - ?),
+               status = CASE WHEN outstanding_cents - ? <= 0 THEN 'SETTLED' ELSE 'PARTIALLY_PAID' END
+           WHERE id = ?`
+        ).run(row.amount_cents, row.amount_cents, row.drawdown_id);
+      }
+
+      const recAcct =
+        fac.product_family === 'PAYROLL_FINANCING'
+          ? '1220'
+          : fac.product_family === 'DIGITAL_INFRASTRUCTURE'
+          ? '1240'
+          : fac.obligor_type === 'INDIVIDUAL'
+          ? '1250'
+          : '1230';
+
+      postJournal(db, {
+        sourceModule: 'PAYMENTS',
+        sourceEventId: rcpId,
+        description: `Cleared MPESA STK Push ${rcpNo} (${receiptCode}) for ${fac.facility_no}`,
+        postedBy: actor,
+        postingDate: vDate,
+        lines: [
+          {
+            accountCode: '1020',
+            debitCents: row.amount_cents,
+            subledgerRef: receiptCode,
+            memo: `M-Pesa STK Push (+${row.phone_msisdn})`,
+          },
+          {
+            accountCode: recAcct,
+            creditCents: row.amount_cents,
+            subledgerRef: `FAC:${fac.id}`,
+            memo: 'Facility principal repayment allocated via STK Push',
+          },
+        ],
+      });
+
+      const receipt = db.prepare(`SELECT * FROM payment_receipts WHERE id = ?`).get(rcpId);
+      const facility = db.prepare(`SELECT * FROM facilities WHERE id = ?`).get(fac.id);
+
+      db.prepare(
+        `INSERT INTO reconciliation_entries (
+          id, statement_ref, channel, direction, value_date, counterparty, amount_cents,
+          matched_entity_type, matched_entity_id, matched_ref, variance_cents, match_status, notes, reconciled_by, created_at
+        ) VALUES (?, ?, 'MPESA', 'INBOUND', ?, ?, ?, 'PAYMENT_RECEIPT', ?, ?, 0, 'MATCHED', ?, ?, ?)`
+      ).run(
+        newId('rec'),
+        receiptCode,
+        vDate,
+        fac.obligor_name,
+        row.amount_cents,
+        rcpId,
+        rcpNo,
+        `Auto-matched M-Pesa STK Push (+${row.phone_msisdn}) to ${fac.facility_no}`,
+        actor,
+        now
+      );
+
+      db.prepare(
+        `UPDATE mpesa_stk_requests
+         SET status = 'COMPLETED', result_code = 0, result_desc = ?, mpesa_receipt_no = ?,
+             receipt_id = ?, settlement_summary_json = ?, completed_at = ?
+         WHERE id = ?`
+      ).run(
+        params.resultDesc,
+        receiptCode,
+        rcpId,
+        JSON.stringify({ receipt, facility }),
+        now,
+        row.id
+      );
+    } else {
+      const advanceIds: string[] = JSON.parse(row.advance_ids_json || '[]');
+      const amountById = new Map<string, number>();
+      for (const advId of advanceIds) {
+        const advRow = db
+          .prepare(`SELECT id, requested_amount_cents FROM salary_advances WHERE id = ? AND sme_id = ?`)
+          .get(advId, row.obligor_id) as { id: string; requested_amount_cents: number } | undefined;
+        if (advRow) {
+          amountById.set(advRow.id, Number(advRow.requested_amount_cents || 0));
+        }
+      }
+
+      const results = processEmployerSalaryAdvanceRemittance(db, {
+        smeId: row.obligor_id,
+        advanceIds,
+        channel: 'MPESA',
+        externalRef: receiptCode,
+        actorUserId: actor,
+      });
+
+      const allocatedResults = results.filter((r) => r.status === 'ALLOCATED');
+      const rejectedCount = results.length - allocatedResults.length;
+      const totalSettledCents = allocatedResults.reduce(
+        (sum, r) => sum + (amountById.get(r.advanceId) ?? 0),
+        0
+      );
+
+      db.prepare(
+        `UPDATE mpesa_stk_requests
+         SET status = 'COMPLETED', result_code = 0, result_desc = ?, mpesa_receipt_no = ?,
+             settlement_summary_json = ?, completed_at = ?
+         WHERE id = ?`
+      ).run(
+        params.resultDesc,
+        receiptCode,
+        JSON.stringify({
+          results,
+          allocatedCount: allocatedResults.length,
+          rejectedCount,
+          totalSettledCents,
+        }),
+        now,
+        row.id
+      );
+    }
+
+    const updated = db
+      .prepare(`SELECT * FROM mpesa_stk_requests WHERE id = ?`)
+      .get(row.id) as unknown as StkPushRecord;
+    return { alreadyProcessed: false, stkRequest: updated };
+  });
+}

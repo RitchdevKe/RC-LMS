@@ -1,0 +1,1357 @@
+import React, { useMemo, useState } from 'react';
+import {
+  Award,
+  Calculator,
+  CheckCircle2,
+  Clock,
+  Copy,
+  Download,
+  Edit3,
+  MessageCircle,
+  Play,
+  Plus,
+  RefreshCw,
+  Search,
+  Share2,
+  ShieldCheck,
+  UserPlus,
+  X,
+} from 'lucide-react';
+import { apiFetch } from '../../api/client';
+import { AuthUser, formatKes } from '../../types';
+import { Badge } from '../../components/common/Badge';
+
+export interface AffiliatesPayload {
+  affiliates: any[];
+  referrals: any[];
+  commissions: any[];
+  smes?: Array<{
+    id: string;
+    trading_name: string;
+    legal_name?: string;
+    activation_date?: string | null;
+    referred_by_affiliate_id?: string | null;
+  }>;
+  summary?: {
+    activePartnersCount: number;
+    totalPartnersCount: number;
+    independentPartnersCount?: number;
+    bdStaffPartnersCount?: number;
+    totalEligiblePortfolioCents: number;
+    pendingAttributionsCount: number;
+    approvedAttributionsCount: number;
+    disputedAttributionsCount: number;
+    activeYear1ReferralsCount?: number;
+    expiredYear1ReferralsCount?: number;
+    accruedPayableCents: number;
+    paidOutCents: number;
+    payrollCommissionCents?: number;
+    salaryAdvanceCommissionCents?: number;
+    heldCommissionsCents?: number;
+    monthlyRetainersCents: number;
+  };
+}
+
+interface AffiliatesModuleProps {
+  activeNav?: string;
+  currentUser?: AuthUser;
+  affData: AffiliatesPayload;
+  onReload: () => void;
+  onNavigate?: (navId: string) => void;
+  onNotify: (msg: string) => void;
+  onError: (err: string) => void;
+}
+
+function downloadCsv(filename: string, headers: string[], rows: (string | number)[][]) {
+  const esc = (v: string | number) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const csv = [headers.map(esc).join(','), ...rows.map((r) => r.map(esc).join(','))].join('\n');
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+function normalizeWaPhone(phone: string): string {
+  const digits = (phone || '').replace(/\D/g, '');
+  if (digits.startsWith('0') && digits.length === 10) return `254${digits.slice(1)}`;
+  return digits;
+}
+
+export const AffiliatesModule: React.FC<AffiliatesModuleProps> = ({
+  activeNav,
+  currentUser,
+  affData,
+  onReload,
+  onNotify,
+  onError,
+}) => {
+  const caps = currentUser?.access?.capabilities;
+  const canAdd = caps ? caps.canAdd : true;
+  const canEdit = caps ? caps.canEdit : true;
+  const canApprove = caps ? caps.canApprove : true;
+  const canPay = caps ? caps.canPay : true;
+  const rawSub = activeNav?.startsWith('affiliates:') ? activeNav.split(':')[1] : 'partners';
+  const sub: 'partners' | 'referrals' | 'commissions' =
+    rawSub === 'referrals' || rawSub === 'commissions' ? rawSub : 'partners';
+
+  const [search, setSearch] = useState('');
+  const [catFilter, setCatFilter] = useState('ALL');
+  const [statusFilter, setStatusFilter] = useState('ALL');
+  const [selectedAffId, setSelectedAffId] = useState('');
+  const [simVolumeKes, setSimVolumeKes] = useState<number>(5000000);
+
+  // Referral & Commission filters
+  const [refStatusFilter, setRefStatusFilter] = useState('ALL');
+  const [refSearch, setRefSearch] = useState('');
+  const [comProdFilter, setComProdFilter] = useState('ALL');
+  const [comStatusFilter, setComStatusFilter] = useState('ALL');
+  const [comSearch, setComSearch] = useState('');
+  const [busyId, setBusyId] = useState<string | null>(null);
+
+  // Inline rate editor per selected partner
+  const [rateDraftBps, setRateDraftBps] = useState<number | null>(null);
+
+  // Modals
+  const [partnerModalOpen, setPartnerModalOpen] = useState(false);
+  const [editingPartner, setEditingPartner] = useState<any | null>(null);
+  const [partnerForm, setPartnerForm] = useState({
+    fullName: '',
+    category: 'INDEPENDENT_AFFILIATE' as 'INDEPENDENT_AFFILIATE' | 'BD_STAFF',
+    phone: '+2547',
+    email: '',
+    commissionRateBps: 75,
+    retainerMonthlyKes: 0,
+    payoutChannel: 'MPESA',
+    payoutAccount: '',
+    status: 'ACTIVE' as 'ACTIVE' | 'PAUSED' | 'TERMINATED',
+  });
+
+  const [newRefOpen, setNewRefOpen] = useState(false);
+  const [refForm, setRefForm] = useState({
+    affiliateId: affData.affiliates[0]?.id || '',
+    businessName: '',
+    contactPerson: '',
+    contactPhone: '+2547',
+  });
+
+  const [reviewRefModal, setReviewRefModal] = useState<any | null>(null);
+  const [reviewRefForm, setReviewRefForm] = useState({
+    smeId: '',
+    attributionStatus: 'APPROVED' as 'APPROVED' | 'DISPUTED' | 'REJECTED',
+    activationDate: new Date().toISOString().slice(0, 10),
+  });
+
+  const affiliates = affData.affiliates || [];
+  const referrals = affData.referrals || [];
+  const commissions = affData.commissions || [];
+  const smes = affData.smes || [];
+  const summary = affData.summary;
+
+  const filteredPartners = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return affiliates
+      .filter((a) => {
+        if (catFilter !== 'ALL' && a.category !== catFilter) return false;
+        if (statusFilter !== 'ALL' && a.status !== statusFilter) return false;
+        if (q && !`${a.affiliate_code} ${a.full_name} ${a.email} ${a.phone}`.toLowerCase().includes(q)) return false;
+        return true;
+      })
+      .sort((a, b) => Number(b.totalEarnedCents || 0) - Number(a.totalEarnedCents || 0));
+  }, [affiliates, search, catFilter, statusFilter]);
+
+  const selectedPartner = useMemo(() => {
+    return filteredPartners.find((a) => a.id === selectedAffId) || filteredPartners[0] || null;
+  }, [filteredPartners, selectedAffId]);
+
+  const activeRateBps = rateDraftBps !== null ? rateDraftBps : Number(selectedPartner?.commission_rate_bps ?? 100);
+  const simEstimatedMonthlyKes = Math.round((simVolumeKes * activeRateBps) / 10000);
+
+  const filteredReferrals = useMemo(() => {
+    const q = refSearch.trim().toLowerCase();
+    return referrals.filter((r) => {
+      if (refStatusFilter !== 'ALL' && r.attribution_status !== refStatusFilter) return false;
+      if (
+        q &&
+        !`${r.business_name} ${r.affiliate_name || ''} ${r.affiliate_code || ''} ${r.contact_person || ''} ${r.sme_name || ''}`
+          .toLowerCase()
+          .includes(q)
+      ) {
+        return false;
+      }
+      return true;
+    });
+  }, [referrals, refStatusFilter, refSearch]);
+
+  const filteredCommissions = useMemo(() => {
+    const q = comSearch.trim().toLowerCase();
+    return commissions.filter((c) => {
+      if (comProdFilter !== 'ALL' && c.product_family !== comProdFilter) return false;
+      if (comStatusFilter !== 'ALL' && c.status !== comStatusFilter) return false;
+      if (
+        q &&
+        !`${c.affiliate_name || ''} ${c.affiliate_code || ''} ${c.business_name || ''} ${c.disbursement_date || ''}`
+          .toLowerCase()
+          .includes(q)
+      ) {
+        return false;
+      }
+      return true;
+    });
+  }, [commissions, comProdFilter, comStatusFilter, comSearch]);
+
+  const metrics = useMemo(() => {
+    const indCount = summary?.independentPartnersCount ?? affiliates.filter((a) => a.category === 'INDEPENDENT_AFFILIATE').length;
+    const bdCount = summary?.bdStaffPartnersCount ?? affiliates.filter((a) => a.category === 'BD_STAFF').length;
+    const activeYr1 = summary?.activeYear1ReferralsCount ?? referrals.filter((r) => r.attribution_status === 'APPROVED' && r.year1_eligible).length;
+    const expiredYr1 = summary?.expiredYear1ReferralsCount ?? referrals.filter((r) => r.attribution_status === 'APPROVED' && r.year1_days_remaining === 0).length;
+    const payrollCommCents =
+      summary?.payrollCommissionCents ??
+      commissions.filter((c) => c.product_family === 'PAYROLL_FINANCING').reduce((s, c) => s + Number(c.commission_amount_cents || 0), 0);
+    const saCommCents =
+      summary?.salaryAdvanceCommissionCents ??
+      commissions.filter((c) => c.product_family === 'SALARY_ADVANCE').reduce((s, c) => s + Number(c.commission_amount_cents || 0), 0);
+    return {
+      indCount,
+      bdCount,
+      activeYr1,
+      expiredYr1,
+      payrollCommCents,
+      saCommCents,
+      lifetimePartnerEarningsCents: (summary?.accruedPayableCents || 0) + (summary?.paidOutCents || 0),
+    };
+  }, [summary, affiliates, referrals, commissions]);
+
+  const runAction = async (id: string, fn: () => Promise<void>) => {
+    setBusyId(id);
+    try {
+      await fn();
+    } catch (e: unknown) {
+      onError(e instanceof Error ? e.message : 'Operation failed');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const openOnboardPartner = () => {
+    setEditingPartner(null);
+    setPartnerForm({
+      fullName: '',
+      category: 'INDEPENDENT_AFFILIATE',
+      phone: '+2547',
+      email: '',
+      commissionRateBps: 75,
+      retainerMonthlyKes: 0,
+      payoutChannel: 'MPESA',
+      payoutAccount: '',
+      status: 'ACTIVE',
+    });
+    setPartnerModalOpen(true);
+  };
+
+  const openEditPartner = (p: any) => {
+    setEditingPartner(p);
+    setPartnerForm({
+      fullName: p.full_name || '',
+      category: p.category || 'INDEPENDENT_AFFILIATE',
+      phone: p.phone || '',
+      email: p.email || '',
+      commissionRateBps: Number(p.commission_rate_bps ?? 100),
+      retainerMonthlyKes: Math.round(Number(p.retainer_monthly_cents || 0) / 100),
+      payoutChannel: p.payout_channel || 'MPESA',
+      payoutAccount: p.payout_account || '',
+      status: p.status || 'ACTIVE',
+    });
+    setPartnerModalOpen(true);
+  };
+
+  const handleSavePartner = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await runAction('save-partner', async () => {
+      if (editingPartner) {
+        await apiFetch(`/affiliate/partners/${editingPartner.id}`, {
+          method: 'PATCH',
+          body: JSON.stringify(partnerForm),
+        });
+        onNotify(`Updated partner ${partnerForm.fullName} (${(partnerForm.commissionRateBps / 100).toFixed(2)}% Year-1 rate).`);
+      } else {
+        const res = await apiFetch<{ affiliate: any }>('/affiliate/partners', {
+          method: 'POST',
+          body: JSON.stringify(partnerForm),
+        });
+        if (res.affiliate?.id) setSelectedAffId(res.affiliate.id);
+        onNotify(`Onboarded affiliate partner ${res.affiliate.full_name} (${res.affiliate.affiliate_code}).`);
+      }
+      setPartnerModalOpen(false);
+      setRateDraftBps(null);
+      onReload();
+    });
+  };
+
+  const handleQuickSaveRate = async () => {
+    if (!selectedPartner) return;
+    await runAction(`rate-${selectedPartner.id}`, async () => {
+      await apiFetch(`/affiliate/${selectedPartner.id}/rate`, {
+        method: 'PATCH',
+        body: JSON.stringify({ commissionRateBps: activeRateBps }),
+      });
+      setRateDraftBps(null);
+      onNotify(`Year-1 commission rate for ${selectedPartner.full_name} calibrated to ${(activeRateBps / 100).toFixed(2)}%.`);
+      onReload();
+    });
+  };
+
+  const handleCreateReferral = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await runAction('new-ref', async () => {
+      await apiFetch('/affiliate/referrals', {
+        method: 'POST',
+        body: JSON.stringify({
+          ...refForm,
+          affiliateId: refForm.affiliateId || affiliates[0]?.id || 'aff_1',
+        }),
+      });
+      setNewRefOpen(false);
+      setRefForm({ affiliateId: affiliates[0]?.id || '', businessName: '', contactPerson: '', contactPhone: '+2547' });
+      onNotify(`Referral "${refForm.businessName}" logged for attribution approval.`);
+      onReload();
+    });
+  };
+
+  const handleReviewReferral = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!reviewRefModal) return;
+    await runAction(reviewRefModal.id, async () => {
+      await apiFetch(`/affiliate/referrals/${reviewRefModal.id}/approve`, {
+        method: 'POST',
+        body: JSON.stringify({
+          smeId: reviewRefForm.smeId || undefined,
+          attributionStatus: reviewRefForm.attributionStatus,
+          activationDate:
+            reviewRefForm.attributionStatus === 'APPROVED' && reviewRefForm.activationDate?.trim()
+              ? reviewRefForm.activationDate.trim()
+              : undefined,
+        }),
+      });
+      setReviewRefModal(null);
+      onNotify(`Attribution for "${reviewRefModal.business_name}" marked ${reviewRefForm.attributionStatus}.`);
+      onReload();
+    });
+  };
+
+  const handleRunPortfolioAccrual = async () => {
+    await runAction('run-accrual', async () => {
+      const res = await apiFetch<{ createdCount: number }>('/affiliate/commissions/run-portfolio', {
+        method: 'POST',
+        body: JSON.stringify({}),
+      });
+      onNotify(
+        res.createdCount > 0
+          ? `Accrued ${res.createdCount} incremental Year-1 Payroll/SA commission(s) to GL 5010 / 2110.`
+          : 'Portfolio accrual is up to date — no new unaccrued Year-1 Payroll/SA volume.'
+      );
+      onReload();
+    });
+  };
+
+  const handleCommissionStatus = async (c: any, status: 'APPROVED' | 'PAID' | 'HELD') => {
+    await runAction(c.id, async () => {
+      await apiFetch(`/affiliate/commissions/${c.id}/status`, {
+        method: 'POST',
+        body: JSON.stringify({ status }),
+      });
+      onNotify(
+        status === 'PAID'
+          ? `Paid ${formatKes(c.commission_amount_cents)} to ${c.affiliate_name} (DR 2110 / CR ${c.payout_channel?.includes('MPESA') ? '1020' : '1010'}).`
+          : `Commission for ${c.affiliate_name} marked ${status}.`
+      );
+      onReload();
+    });
+  };
+
+  const copyReferralKit = (p: any) => {
+    const link = `${window.location.origin}/?ref=${p.affiliate_code}`;
+    navigator.clipboard?.writeText(link);
+    onNotify(`Copied referral link for ${p.affiliate_code}: ${link}`);
+  };
+
+  const openWhatsAppKit = (p: any) => {
+    const link = `${window.location.origin}/?ref=${p.affiliate_code}`;
+    const msg = `Hello ${p.full_name}, here is your MKASH Affiliate Partner Referral Kit.\n\nPartner Code: ${p.affiliate_code}\nYear-1 Rate: ${(Number(p.commission_rate_bps ?? 100) / 100).toFixed(2)}% on Payroll Overdraft & Salary Advances (First 365 days)\nReferral Link: ${link}`;
+    window.open(`https://wa.me/${normalizeWaPhone(p.phone)}?text=${encodeURIComponent(msg)}`, '_blank', 'noopener,noreferrer');
+  };
+
+  const exportPartnersCsv = () => {
+    downloadCsv(
+      'ritch-capital-affiliate-partners.csv',
+      ['Code', 'Partner', 'Category', 'Status', 'Year-1 Rate %', 'Referrals', 'Approved', 'Eligible Portfolio (KES)', 'Payable (KES)', 'Paid Out (KES)', 'Monthly Retainer (KES)'],
+      filteredPartners.map((a) => [
+        a.affiliate_code,
+        a.full_name,
+        a.category,
+        a.status,
+        (Number(a.commission_rate_bps ?? 100) / 100).toFixed(2),
+        a.referralsCount || 0,
+        a.approvedReferralsCount || 0,
+        Math.round(Number(a.eligiblePortfolioCents || 0) / 100),
+        Math.round(Number(a.accruedPayableCents || 0) / 100),
+        Math.round(Number(a.paidOutCents || 0) / 100),
+        Math.round(Number(a.retainer_monthly_cents || 0) / 100),
+      ])
+    );
+  };
+
+  const exportReferralsCsv = () => {
+    downloadCsv(
+      'ritch-capital-affiliate-referrals.csv',
+      ['Business Name', 'Partner Code', 'Partner Name', 'Contact Person', 'Phone', 'Attribution Status', 'Linked SME', 'Activation Date', 'Yr-1 Days Remaining', 'Eligible Volume (KES)'],
+      filteredReferrals.map((r) => [
+        r.business_name,
+        r.affiliate_code || '',
+        r.affiliate_name || '',
+        r.contact_person || '',
+        r.contact_phone || '',
+        r.attribution_status,
+        r.sme_name || 'Unlinked',
+        r.activation_date || '',
+        r.year1_days_remaining ?? 'Pending',
+        Math.round(Number(r.eligible_volume_cents || 0) / 100),
+      ])
+    );
+  };
+
+  const exportCommissionsCsv = () => {
+    downloadCsv(
+      'ritch-capital-affiliate-commissions.csv',
+      ['Affiliate Code', 'Affiliate Name', 'Referred SME', 'Product', 'Disbursement Date', 'Rate %', 'Eligible Base (KES)', 'Commission (KES)', 'Status'],
+      filteredCommissions.map((c) => [
+        c.affiliate_code || '',
+        c.affiliate_name || '',
+        c.business_name || '',
+        c.product_family || 'PAYROLL_FINANCING',
+        c.disbursement_date || '',
+        (Number(c.rate_bps || 0) / 100).toFixed(2),
+        (Number(c.commission_base_cents || 0) / 100).toFixed(2),
+        (Number(c.commission_amount_cents || 0) / 100).toFixed(2),
+        c.status,
+      ])
+    );
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* ===================================================================== */}
+      {/* SUBMODULE 1: PARTNERS & LEADERBOARD (affiliates:partners)             */}
+      {/* ===================================================================== */}
+      {sub === 'partners' && (
+        <div className="space-y-5">
+          <div className="rounded-2xl bg-gradient-to-r from-[#310264] via-[#4A0580] to-[#9403AC] p-5 text-white shadow-sm">
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div>
+                <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-widest text-[#FE9A02]">
+                  <Award className="h-3.5 w-3.5" />
+                  Affiliate Partner Network &amp; Leaderboard
+                </div>
+                <h1 className="mt-1 font-display text-xl font-extrabold tracking-tight">
+                  Partner Roster, Year-1 Rate Calibration &amp; Referral Kits
+                </h1>
+                <p className="mt-0.5 text-xs text-white/80">
+                  Manage Independent Affiliates &amp; BD Staff, configure Year-1 rates (0.25%–1.00%), preview monthly commissions &amp; share kits.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {canAdd && (
+                  <button
+                    type="button"
+                    onClick={openOnboardPartner}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#F86805] px-3.5 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-[#E05C00]"
+                  >
+                    <UserPlus className="h-3.5 w-3.5" /> Onboard Partner
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={exportPartnersCsv}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-white/25 bg-white/10 px-3 py-2 text-xs font-semibold text-white transition hover:bg-white/20"
+                >
+                  <Download className="h-3.5 w-3.5" /> Export Statement CSV
+                </button>
+                <button
+                  type="button"
+                  onClick={onReload}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-white/25 bg-white/10 px-3 py-2 text-xs font-semibold text-white transition hover:bg-white/20"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" /> Refresh
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Partner-Only 4-Card KPI Strip */}
+          <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-2xs">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">Active Partners</div>
+              <div className="mt-1 font-mono-num text-xl font-extrabold text-[#310264]">
+                {summary?.activePartnersCount ?? affiliates.length} <span className="text-xs font-semibold text-[#5B4D72]">/ {summary?.totalPartnersCount ?? affiliates.length}</span>
+              </div>
+              <div className="mt-1 text-[11px] text-[#5B4D72]">Signed Year-1 agreements</div>
+            </div>
+
+            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-2xs">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">Partner Channel Mix</div>
+              <div className="mt-1 flex items-baseline gap-2">
+                <span className="font-mono-num text-xl font-extrabold text-[#087F8C]">{metrics.indCount}</span>
+                <span className="text-xs text-[#5B4D72]">Independent · <strong className="text-[#9403AC]">{metrics.bdCount}</strong> BD Staff</span>
+              </div>
+              <div className="mt-1 text-[11px] text-[#5B4D72]">Dual origination network</div>
+            </div>
+
+            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-2xs">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">Monthly Retainer Book</div>
+              <div className="mt-1 font-mono-num text-xl font-extrabold text-[#F86805]">
+                {formatKes(summary?.monthlyRetainersCents || 0)}
+              </div>
+              <div className="mt-1 text-[11px] text-[#5B4D72]">Active fixed BD / partner retainers</div>
+            </div>
+
+            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-2xs">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">Cumulative Partner Earnings</div>
+              <div className="mt-1 font-mono-num text-xl font-extrabold text-emerald-700">
+                {formatKes(metrics.lifetimePartnerEarningsCents)}
+              </div>
+              <div className="mt-1 text-[11px] text-[#5B4D72]">Accrued + settled commissions</div>
+            </div>
+          </div>
+
+          {/* Search & Category Filter */}
+          <div className="flex flex-wrap items-center gap-2.5 rounded-2xl border border-[#E6E0F0] bg-white p-3.5 text-xs">
+            <div className="relative flex-1 min-w-[200px]">
+              <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-[#5B4D72]" />
+              <input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search partner code, name, email, phone..."
+                className="w-full rounded-xl border border-[#E6E0F0] py-2 pl-8 pr-3 text-xs focus:border-[#9403AC] focus:outline-none"
+              />
+            </div>
+            <div className="flex gap-1.5">
+              {[
+                { id: 'ALL', label: 'All Partners' },
+                { id: 'INDEPENDENT_AFFILIATE', label: `Independent (${metrics.indCount})` },
+                { id: 'BD_STAFF', label: `BD Staff (${metrics.bdCount})` },
+              ].map((cat) => (
+                <button
+                  key={cat.id}
+                  type="button"
+                  onClick={() => setCatFilter(cat.id)}
+                  className={`rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
+                    catFilter === cat.id ? 'border-[#310264] bg-[#310264] text-white' : 'border-[#E6E0F0] bg-[#FAF8FD] text-[#5B4D72]'
+                  }`}
+                >
+                  {cat.label}
+                </button>
+              ))}
+            </div>
+            <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="rounded-xl border border-[#E6E0F0] px-3 py-2 text-xs">
+              <option value="ALL">All Statuses</option>
+              <option value="ACTIVE">Active</option>
+              <option value="PAUSED">Paused</option>
+              <option value="TERMINATED">Terminated</option>
+            </select>
+          </div>
+
+          <div className="grid gap-5 lg:grid-cols-12">
+            {/* Left 7 Cols: Ranked Partner Leaderboard */}
+            <div className="lg:col-span-7 space-y-2.5">
+              {filteredPartners.map((p, idx) => {
+                const isSel = selectedPartner?.id === p.id;
+                return (
+                  <div
+                    key={p.id}
+                    onClick={() => {
+                      setSelectedAffId(p.id);
+                      setRateDraftBps(null);
+                    }}
+                    className={`cursor-pointer rounded-2xl border p-4 text-xs transition ${
+                      isSel
+                        ? 'border-[#9403AC] bg-[#FAF5FF] shadow-xs ring-1 ring-[#9403AC]/30'
+                        : 'border-[#E6E0F0] bg-white hover:border-[#9403AC]/50'
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#310264] font-mono-num text-[10px] font-extrabold text-white">
+                          #{idx + 1}
+                        </span>
+                        <span className="font-mono-num font-bold text-[#9403AC]">{p.affiliate_code}</span>
+                        <span className="text-sm font-extrabold text-[#310264]">{p.full_name}</span>
+                        <Badge tone={p.category === 'BD_STAFF' ? 'purple' : 'teal'}>{p.category.replace(/_/g, ' ')}</Badge>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <Badge tone="orange">{(Number(p.commission_rate_bps ?? 100) / 100).toFixed(2)}% Yr-1</Badge>
+                        <Badge tone={p.status === 'ACTIVE' ? 'green' : p.status === 'PAUSED' ? 'gold' : 'red'}>{p.status}</Badge>
+                      </div>
+                    </div>
+
+                    <div className="mt-1 text-[11px] text-[#5B4D72]">
+                      {p.email} · {p.phone} · Payout: <strong>{p.payout_channel}</strong> ({p.payout_account})
+                    </div>
+
+                    <div className="mt-3 grid grid-cols-4 gap-2 rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-2.5 font-mono-num text-[11px]">
+                      <div>
+                        <div className="font-sans text-[10px] text-[#5B4D72]">Referrals</div>
+                        <div className="font-bold text-[#310264]">{p.approvedReferralsCount || 0}/{p.referralsCount || 0} ({p.conversionRatePct || 0}%)</div>
+                      </div>
+                      <div>
+                        <div className="font-sans text-[10px] text-[#5B4D72]">Yr-1 Portfolio</div>
+                        <div className="font-bold text-[#087F8C]">{formatKes(p.eligiblePortfolioCents || 0)}</div>
+                      </div>
+                      <div>
+                        <div className="font-sans text-[10px] text-[#5B4D72]">Payable</div>
+                        <div className="font-bold text-[#9403AC]">{formatKes(p.accruedPayableCents || 0)}</div>
+                      </div>
+                      <div className="text-right">
+                        <div className="font-sans text-[10px] text-[#5B4D72]">Paid Out</div>
+                        <div className="font-extrabold text-emerald-700">{formatKes(p.paidOutCents || 0)}</div>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Right 5 Cols: Sticky 360° Partner Dossier, Rate Calibrator & Earnings Estimator */}
+            <div className="lg:col-span-5">
+              {selectedPartner ? (
+                <div className="sticky top-4 rounded-2xl border border-[#E6E0F0] bg-white p-5 space-y-4 text-xs shadow-xs">
+                  <div className="flex items-start justify-between gap-2 border-b border-[#E6E0F0] pb-3">
+                    <div>
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-mono-num font-bold text-[#9403AC]">{selectedPartner.affiliate_code}</span>
+                        <Badge tone={selectedPartner.status === 'ACTIVE' ? 'teal' : 'magenta'}>{selectedPartner.status}</Badge>
+                      </div>
+                      <h2 className="mt-1 text-base font-extrabold text-[#310264]">{selectedPartner.full_name}</h2>
+                      <div className="text-[11px] text-[#5B4D72]">
+                        {selectedPartner.category.replace(/_/g, ' ')} · Since {selectedPartner.agreement_start}
+                      </div>
+                    </div>
+                    {canEdit && (
+                      <button
+                        type="button"
+                        onClick={() => openEditPartner(selectedPartner)}
+                        className="inline-flex items-center gap-1 rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] px-3 py-1.5 font-semibold text-[#310264] hover:border-[#9403AC]"
+                      >
+                        <Edit3 className="h-3.5 w-3.5" /> Edit
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Year-1 Configurable Rate Calibrator */}
+                  <div className="rounded-xl border border-[#9403AC]/25 bg-[#FAF5FF] p-3.5 space-y-2.5">
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold text-[#310264]">Year-1 Commission Rate (0.25% – 1.00%)</span>
+                      <span className="font-mono-num text-sm font-extrabold text-[#9403AC]">
+                        {(activeRateBps / 100).toFixed(2)}% ({activeRateBps} bps)
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={25}
+                      max={100}
+                      step={5}
+                      disabled={!canEdit}
+                      value={activeRateBps}
+                      onChange={(e) => setRateDraftBps(Number(e.target.value))}
+                      className="w-full accent-[#9403AC]"
+                    />
+                    <div className="flex items-center justify-between gap-1.5">
+                      <div className="flex gap-1">
+                        {[25, 50, 75, 100].map((bps) => (
+                          <button
+                            key={bps}
+                            type="button"
+                            disabled={!canEdit}
+                            onClick={() => setRateDraftBps(bps)}
+                            className={`rounded-lg border px-2 py-1 font-mono-num text-[10px] font-bold disabled:opacity-50 ${
+                              activeRateBps === bps ? 'border-[#9403AC] bg-[#9403AC] text-white' : 'border-[#E6E0F0] bg-white text-[#5B4D72]'
+                            }`}
+                          >
+                            {(bps / 100).toFixed(2)}%
+                          </button>
+                        ))}
+                      </div>
+                      {canEdit && (
+                        <button
+                          type="button"
+                          disabled={busyId === `rate-${selectedPartner.id}` || activeRateBps === Number(selectedPartner.commission_rate_bps)}
+                          onClick={handleQuickSaveRate}
+                          className="rounded-lg bg-[#310264] px-3 py-1 font-bold text-white hover:bg-[#4A0580] disabled:opacity-40"
+                        >
+                          Save Rate
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Interactive Partner Earnings Estimator */}
+                  <div className="rounded-xl border border-[#087F8C]/25 bg-[#F0FDFA] p-3.5 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="inline-flex items-center gap-1.5 font-bold text-[#06636D]">
+                        <Calculator className="h-3.5 w-3.5" /> Yr-1 Earnings Estimator
+                      </span>
+                      <span className="font-mono-num text-sm font-extrabold text-[#087F8C]">
+                        KES {simEstimatedMonthlyKes.toLocaleString()} / mo
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 text-[11px]">
+                      <span className="text-[#5B4D72]">Referred Monthly Payroll/SA Volume:</span>
+                      <input
+                        type="number"
+                        min={100000}
+                        step={500000}
+                        value={simVolumeKes}
+                        onChange={(e) => setSimVolumeKes(Number(e.target.value))}
+                        className="w-32 rounded-lg border border-[#E6E0F0] bg-white px-2 py-1 text-right font-mono-num font-bold text-[#310264]"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Payout & Retainer Summary */}
+                  <div className="grid grid-cols-2 gap-2.5 rounded-xl border border-[#E6E0F0] p-3 text-[11px]">
+                    <div>
+                      <div className="text-[10px] uppercase text-[#5B4D72]">Payout Channel</div>
+                      <div className="font-bold text-[#310264]">{selectedPartner.payout_channel}</div>
+                    </div>
+                    <div>
+                      <div className="text-[10px] uppercase text-[#5B4D72]">Account / M-Pesa</div>
+                      <div className="font-mono-num font-semibold text-[#1A0D2E]">{selectedPartner.payout_account}</div>
+                    </div>
+                    <div>
+                      <div className="text-[10px] uppercase text-[#5B4D72]">Monthly Retainer</div>
+                      <div className="font-mono-num font-bold text-[#087F8C]">{formatKes(selectedPartner.retainer_monthly_cents || 0)}</div>
+                    </div>
+                    <div>
+                      <div className="text-[10px] uppercase text-[#5B4D72]">Total Earned</div>
+                      <div className="font-mono-num font-bold text-[#9403AC]">{formatKes(selectedPartner.totalEarnedCents || 0)}</div>
+                    </div>
+                  </div>
+
+                  {/* Shareable Referral Kit */}
+                  <div className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-3.5 space-y-2.5">
+                    <div className="flex items-center gap-1.5 font-bold text-[#310264]">
+                      <Share2 className="h-3.5 w-3.5 text-[#087F8C]" /> Partner Referral Kit
+                    </div>
+                    <div className="truncate rounded-lg border border-[#E6E0F0] bg-white px-2.5 py-1.5 font-mono-num text-[11px] text-[#5B4D72]">
+                      {`${window.location.origin}/?ref=${selectedPartner.affiliate_code}`}
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => copyReferralKit(selectedPartner)}
+                        className="inline-flex items-center justify-center gap-1 rounded-xl border border-[#E6E0F0] bg-white px-3 py-1.5 font-semibold text-[#310264] hover:border-[#9403AC]"
+                      >
+                        <Copy className="h-3.5 w-3.5" /> Copy Link
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => openWhatsAppKit(selectedPartner)}
+                        className="inline-flex items-center justify-center gap-1 rounded-xl bg-[#087F8C] px-3 py-1.5 font-semibold text-white hover:bg-[#06636D]"
+                      >
+                        <MessageCircle className="h-3.5 w-3.5" /> WhatsApp Kit
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div className="rounded-2xl border border-[#E6E0F0] bg-white p-8 text-center text-xs text-[#5B4D72]">
+                  Select a partner to manage Year-1 rates, payout channels, and referral kits.
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ===================================================================== */}
+      {/* SUBMODULE 2: REFERRALS & YEAR-1 WINDOW (affiliates:referrals)         */}
+      {/* ===================================================================== */}
+      {sub === 'referrals' && (
+        <div className="space-y-5">
+          <div className="rounded-2xl bg-gradient-to-r from-[#F86805] via-[#d85704] to-[#310264] p-5 text-white shadow-sm">
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div>
+                <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-widest text-white/90">
+                  <Clock className="h-3.5 w-3.5" />
+                  Attribution Pipeline (AFF-02) &amp; 365-Day Year-1 Eligibility Window
+                </div>
+                <h1 className="mt-1 font-display text-xl font-extrabold tracking-tight">
+                  Referral Attribution Verification &amp; SME Year-1 Countdown
+                </h1>
+                <p className="mt-0.5 text-xs text-white/85">
+                  Enforce strict attribution verification before payouts, link approved referrals to onboarded SMEs &amp; monitor 365-day windows.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {canAdd && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRefForm({ ...refForm, affiliateId: selectedPartner?.id || affiliates[0]?.id || '' });
+                      setNewRefOpen(true);
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3.5 py-2 text-xs font-extrabold text-[#310264] shadow-xs transition hover:bg-[#FAF5FF]"
+                  >
+                    <Plus className="h-3.5 w-3.5" /> Log Referral
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={exportReferralsCsv}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-white/25 bg-white/10 px-3 py-2 text-xs font-semibold text-white transition hover:bg-white/20"
+                >
+                  <Download className="h-3.5 w-3.5" /> Export Referrals CSV
+                </button>
+                <button
+                  type="button"
+                  onClick={onReload}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-white/25 bg-white/10 px-3 py-2 text-xs font-semibold text-white transition hover:bg-white/20"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" /> Refresh
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Attribution-Only 4-Card KPI Strip */}
+          <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-2xs">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">Pending Attribution Review</div>
+              <div className="mt-1 flex items-baseline justify-between">
+                <span className="font-mono-num text-xl font-extrabold text-[#F86805]">{summary?.pendingAttributionsCount || 0}</span>
+                <Badge tone={(summary?.pendingAttributionsCount || 0) > 0 ? 'orange' : 'teal'}>Queue</Badge>
+              </div>
+              <div className="mt-1 text-[11px] text-[#5B4D72]">Awaiting SME link &amp; approval</div>
+            </div>
+
+            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-2xs">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">Approved Attributed SMEs</div>
+              <div className="mt-1 font-mono-num text-xl font-extrabold text-[#087F8C]">{summary?.approvedAttributionsCount || 0}</div>
+              <div className="mt-1 text-[11px] text-[#5B4D72]">Active eligible portfolio: {formatKes(summary?.totalEligiblePortfolioCents || 0)}</div>
+            </div>
+
+            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-2xs">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">Active Year-1 Windows</div>
+              <div className="mt-1 font-mono-num text-xl font-extrabold text-[#310264]">{metrics.activeYr1}</div>
+              <div className="mt-1 text-[11px] text-[#5B4D72]">Within first 365 days of activation</div>
+            </div>
+
+            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-2xs">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">Disputed / Yr-2+ Expired</div>
+              <div className="mt-1 flex items-baseline gap-2">
+                <span className="font-mono-num text-xl font-extrabold text-[#A30653]">{summary?.disputedAttributionsCount || 0}</span>
+                <span className="text-xs text-[#5B4D72]">disputed · {metrics.expiredYr1} expired</span>
+              </div>
+              <div className="mt-1 text-[11px] text-[#5B4D72]">0% commission in Year 2+</div>
+            </div>
+          </div>
+
+          {/* Pipeline Filter & Search */}
+          <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap gap-1.5">
+                {['ALL', 'PENDING', 'APPROVED', 'DISPUTED', 'REJECTED'].map((st) => (
+                  <button
+                    key={st}
+                    type="button"
+                    onClick={() => setRefStatusFilter(st)}
+                    className={`rounded-full border px-3 py-1 text-xs font-semibold transition ${
+                      refStatusFilter === st ? 'border-[#310264] bg-[#310264] text-white' : 'border-[#E6E0F0] bg-[#FAF8FD] text-[#5B4D72]'
+                    }`}
+                  >
+                    {st}
+                  </button>
+                ))}
+              </div>
+              <div className="relative min-w-[230px]">
+                <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-[#5B4D72]" />
+                <input
+                  value={refSearch}
+                  onChange={(e) => setRefSearch(e.target.value)}
+                  placeholder="Search SME, business, partner code..."
+                  className="w-full rounded-xl border border-[#E6E0F0] py-1.5 pl-8 pr-3 text-xs focus:border-[#F86805] focus:outline-none"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-3">
+              {filteredReferrals.length === 0 ? (
+                <div className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-8 text-center text-xs text-[#5B4D72]">
+                  No referrals match your current attribution filter.
+                </div>
+              ) : (
+                filteredReferrals.map((r) => {
+                  const daysRem = r.year1_days_remaining;
+                  const pctElapsed =
+                    r.year1_days_elapsed !== null && r.year1_days_elapsed !== undefined
+                      ? Math.min(100, Math.round((Number(r.year1_days_elapsed) / 365) * 100))
+                      : 0;
+                  return (
+                    <div key={r.id} className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-4 text-xs space-y-2.5">
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-sm font-extrabold text-[#310264]">{r.business_name}</span>
+                            <Badge tone={r.attribution_status === 'APPROVED' ? 'teal' : r.attribution_status === 'PENDING' ? 'orange' : 'magenta'}>
+                              {r.attribution_status}
+                            </Badge>
+                            {r.sme_name && <Badge tone="purple">Linked SME: {r.sme_name}</Badge>}
+                          </div>
+                          <div className="mt-0.5 text-[11px] text-[#5B4D72]">
+                            Affiliate: <strong>{r.affiliate_name}</strong> ({r.affiliate_code}) · Contact: {r.contact_person} ({r.contact_phone})
+                          </div>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <div className="text-right font-mono-num">
+                            <div className="text-[10px] text-[#5B4D72]">Eligible Payroll/SA Vol</div>
+                            <div className="font-bold text-[#087F8C]">{formatKes(r.eligible_volume_cents || 0)}</div>
+                          </div>
+                          {canApprove && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setReviewRefModal(r);
+                                setReviewRefForm({
+                                  smeId: r.sme_id || '',
+                                  attributionStatus: r.attribution_status === 'PENDING' ? 'APPROVED' : r.attribution_status,
+                                  activationDate: r.activation_date || r.sme_activation_date || '',
+                                });
+                              }}
+                              className="rounded-xl bg-[#310264] px-3 py-1.5 font-semibold text-white hover:bg-[#4A0580]"
+                            >
+                              {r.attribution_status === 'PENDING' ? 'Review & Link SME' : 'Edit Attribution'}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      {r.attribution_status === 'APPROVED' && (
+                        <div className="rounded-lg border border-[#E6E0F0] bg-white p-2.5 space-y-1">
+                          <div className="flex items-center justify-between text-[11px]">
+                            <span className="inline-flex items-center gap-1 font-semibold text-[#310264]">
+                              <Clock className="h-3 w-3 text-[#9403AC]" /> Year-1 Window (Activated {r.activation_date || 'Pending'})
+                            </span>
+                            {daysRem !== null && daysRem > 0 ? (
+                              <span className="font-mono-num font-bold text-[#087F8C]">{daysRem} days remaining in Year 1</span>
+                            ) : daysRem === 0 ? (
+                              <span className="font-bold text-[#A30653]">Year-1 Commission Window Expired (0% in Year 2+)</span>
+                            ) : (
+                              <span className="text-[#5B4D72]">Starts on first disbursement</span>
+                            )}
+                          </div>
+                          <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#E6E0F0]">
+                            <div
+                              className={`h-full rounded-full ${pctElapsed >= 100 ? 'bg-[#A30653]' : pctElapsed >= 80 ? 'bg-[#F86805]' : 'bg-[#087F8C]'}`}
+                              style={{ width: `${pctElapsed}%` }}
+                            />
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ===================================================================== */}
+      {/* SUBMODULE 3: COMMISSIONS & PAYOUTS (affiliates:commissions)           */}
+      {/* ===================================================================== */}
+      {sub === 'commissions' && (
+        <div className="space-y-5">
+          <div className="rounded-2xl bg-gradient-to-r from-[#087F8C] via-[#06636e] to-[#310264] p-5 text-white shadow-sm">
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div>
+                <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-widest text-[#FE9A02]">
+                  <ShieldCheck className="h-3.5 w-3.5" />
+                  Year-1 Accrual Engine (AFF-01) &amp; GL 2110 Commission Settlement
+                </div>
+                <h1 className="mt-1 font-display text-xl font-extrabold tracking-tight">
+                  Payroll Overdraft &amp; Salary Advance Commission Ledger
+                </h1>
+                <p className="mt-0.5 text-xs text-white/80">
+                  Run incremental Year-1 accruals strictly on attributed Payroll/SA drawdowns, approve vouchers, and settle GL 2110 payables.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {canApprove && (
+                  <button
+                    type="button"
+                    disabled={busyId === 'run-accrual'}
+                    onClick={handleRunPortfolioAccrual}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#FE9A02] px-3.5 py-2 text-xs font-extrabold text-[#310264] shadow-xs transition hover:bg-white disabled:opacity-50"
+                  >
+                    <Play className="h-3.5 w-3.5" /> Run Incremental Year-1 Accrual
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={exportCommissionsCsv}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-white/25 bg-white/10 px-3 py-2 text-xs font-semibold text-white transition hover:bg-white/20"
+                >
+                  <Download className="h-3.5 w-3.5" /> Export Ledger CSV
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Commission-Only 4-Card KPI Strip */}
+          <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-2xs">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">Unsettled Payable (GL 2110)</div>
+              <div className="mt-1 font-mono-num text-xl font-extrabold text-[#9403AC]">
+                {formatKes(summary?.accruedPayableCents || 0)}
+              </div>
+              <div className="mt-1 text-[11px] text-[#5B4D72]">Accrued + approved awaiting payout</div>
+            </div>
+
+            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-2xs">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">Total Settled / Paid Out</div>
+              <div className="mt-1 font-mono-num text-xl font-extrabold text-emerald-700">
+                {formatKes(summary?.paidOutCents || 0)}
+              </div>
+              <div className="mt-1 text-[11px] text-[#5B4D72]">Disbursed via M-Pesa / Bank EFT</div>
+            </div>
+
+            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-2xs">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">Payroll Overdraft Commissions</div>
+              <div className="mt-1 font-mono-num text-xl font-extrabold text-[#310264]">{formatKes(metrics.payrollCommCents)}</div>
+              <div className="mt-1 text-[11px] text-[#5B4D72]">Eligible product (Year-1 0.25%–1.00%)</div>
+            </div>
+
+            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-2xs">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">Salary Advance Commissions</div>
+              <div className="mt-1 font-mono-num text-xl font-extrabold text-[#087F8C]">{formatKes(metrics.saCommCents)}</div>
+              <div className="mt-1 text-[11px] text-[#5B4D72]">Eligible product (Year-1 0.25%–1.00%)</div>
+            </div>
+          </div>
+
+          {/* Policy Guard Strip */}
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#087F8C]/25 bg-[#F0FDFA] px-4 py-3 text-xs text-[#06636D]">
+            <span>
+              <strong>AFF-01 &amp; AFF-02 Guardrails Active:</strong> Commissions accrue strictly on <strong>Payroll Overdraft</strong> &amp; <strong>Employee Salary Advances</strong> within 365 days of SME activation. General SME loans &amp; Year-2+ renewals automatically yield 0%.
+            </span>
+            <Badge tone="teal">0.25% – 1.00% Bounds Enforced</Badge>
+          </div>
+
+          {/* Commission Ledger */}
+          <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <select value={comProdFilter} onChange={(e) => setComProdFilter(e.target.value)} className="rounded-xl border border-[#E6E0F0] px-3 py-1.5 text-xs">
+                  <option value="ALL">All Eligible Products</option>
+                  <option value="PAYROLL_FINANCING">Payroll Overdraft</option>
+                  <option value="SALARY_ADVANCE">Salary Advance</option>
+                </select>
+                <select value={comStatusFilter} onChange={(e) => setComStatusFilter(e.target.value)} className="rounded-xl border border-[#E6E0F0] px-3 py-1.5 text-xs">
+                  <option value="ALL">All Statuses</option>
+                  <option value="ACCRUED">Accrued</option>
+                  <option value="APPROVED">Approved</option>
+                  <option value="PAID">Paid</option>
+                  <option value="HELD">Held</option>
+                </select>
+              </div>
+              <div className="relative min-w-[220px]">
+                <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-[#5B4D72]" />
+                <input
+                  value={comSearch}
+                  onChange={(e) => setComSearch(e.target.value)}
+                  placeholder="Search partner, code, SME..."
+                  className="w-full rounded-xl border border-[#E6E0F0] py-1.5 pl-8 pr-3 text-xs focus:border-[#087F8C] focus:outline-none"
+                />
+              </div>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr className="border-b border-[#E6E0F0] bg-[#FAF8FD] text-[10px] uppercase text-[#5B4D72]">
+                    <th className="px-3 py-2.5">Affiliate</th>
+                    <th className="px-3 py-2.5">Referred SME</th>
+                    <th className="px-3 py-2.5">Product (Yr 1)</th>
+                    <th className="px-3 py-2.5 text-right">Rate</th>
+                    <th className="px-3 py-2.5 text-right">Eligible Base</th>
+                    <th className="px-3 py-2.5 text-right">Commission</th>
+                    <th className="px-3 py-2.5">Status</th>
+                    <th className="px-3 py-2.5 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#E6E0F0]">
+                  {filteredCommissions.length === 0 ? (
+                    <tr>
+                      <td colSpan={8} className="px-4 py-8 text-center text-[#5B4D72]">
+                        No commission entries match this filter.
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredCommissions.map((c) => (
+                      <tr key={c.id} className="hover:bg-[#FAF8FD]">
+                        <td className="px-3 py-2.5">
+                          <div className="font-bold text-[#310264]">{c.affiliate_name}</div>
+                          <div className="font-mono-num text-[10px] text-[#5B4D72]">{c.affiliate_code}</div>
+                        </td>
+                        <td className="px-3 py-2.5">
+                          <div className="font-semibold">{c.business_name}</div>
+                          <div className="font-mono-num text-[10px] text-[#5B4D72]">{c.disbursement_date}</div>
+                        </td>
+                        <td className="px-3 py-2.5">
+                          <Badge tone="purple">{String(c.product_family || 'PAYROLL_FINANCING').replace(/_/g, ' ')}</Badge>
+                        </td>
+                        <td className="px-3 py-2.5 text-right font-mono-num font-bold text-[#9403AC]">
+                          {(Number(c.rate_bps || 0) / 100).toFixed(2)}%
+                        </td>
+                        <td className="px-3 py-2.5 text-right font-mono-num">{formatKes(c.commission_base_cents)}</td>
+                        <td className="px-3 py-2.5 text-right font-mono-num font-extrabold text-[#310264]">
+                          {formatKes(c.commission_amount_cents)}
+                        </td>
+                        <td className="px-3 py-2.5"><Badge>{c.status}</Badge></td>
+                        <td className="px-3 py-2.5 text-right space-x-1">
+                          {canApprove && (c.status === 'ACCRUED' || c.status === 'HELD') && (
+                            <button
+                              type="button"
+                              disabled={busyId === c.id}
+                              onClick={() => handleCommissionStatus(c, 'APPROVED')}
+                              className="rounded-lg bg-[#310264] px-2.5 py-1 text-[10px] font-bold text-white hover:bg-[#4A0580]"
+                            >
+                              Approve
+                            </button>
+                          )}
+                          {canApprove && c.status === 'ACCRUED' && (
+                            <button
+                              type="button"
+                              disabled={busyId === c.id}
+                              onClick={() => handleCommissionStatus(c, 'HELD')}
+                              className="rounded-lg border border-[#E6E0F0] bg-white px-2 py-1 text-[10px] font-semibold text-[#5B4D72]"
+                            >
+                              Hold
+                            </button>
+                          )}
+                          {canPay && (c.status === 'APPROVED' || c.status === 'ACCRUED') && (
+                            <button
+                              type="button"
+                              disabled={busyId === c.id}
+                              onClick={() => handleCommissionStatus(c, 'PAID')}
+                              className="rounded-lg bg-[#087F8C] px-2.5 py-1 text-[10px] font-bold text-white hover:bg-[#06636D]"
+                            >
+                              Pay Out (GL 2110)
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL 1: ONBOARD / EDIT PARTNER */}
+      {partnerModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1A0D2E]/50 p-4 backdrop-blur-xs">
+          <div className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-[#E6E0F0] bg-white p-6 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-[#E6E0F0] pb-3">
+              <h3 className="font-display text-base font-extrabold text-[#310264]">
+                {editingPartner ? `Edit Partner — ${editingPartner.affiliate_code}` : 'Onboard Affiliate Partner'}
+              </h3>
+              <button type="button" onClick={() => setPartnerModalOpen(false)} className="text-[#5B4D72]"><X className="h-4 w-4" /></button>
+            </div>
+            <form onSubmit={handleSavePartner} className="mt-4 space-y-3 text-xs">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="mb-1 block font-bold text-[#310264]">Full Name</label>
+                  <input required value={partnerForm.fullName} onChange={(e) => setPartnerForm({ ...partnerForm, fullName: e.target.value })} className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2" />
+                </div>
+                <div>
+                  <label className="mb-1 block font-bold text-[#310264]">Category</label>
+                  <select value={partnerForm.category} onChange={(e) => setPartnerForm({ ...partnerForm, category: e.target.value as any })} className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2">
+                    <option value="INDEPENDENT_AFFILIATE">Independent Affiliate</option>
+                    <option value="BD_STAFF">BD Staff</option>
+                  </select>
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="mb-1 block font-bold text-[#310264]">Phone</label>
+                  <input required value={partnerForm.phone} onChange={(e) => setPartnerForm({ ...partnerForm, phone: e.target.value })} className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2" />
+                </div>
+                <div>
+                  <label className="mb-1 block font-bold text-[#310264]">Email</label>
+                  <input required type="email" value={partnerForm.email} onChange={(e) => setPartnerForm({ ...partnerForm, email: e.target.value })} className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2" />
+                </div>
+              </div>
+              <div className="grid grid-cols-3 gap-3">
+                <div>
+                  <label className="mb-1 block font-bold text-[#310264]">Yr-1 Rate (25–100 bps)</label>
+                  <input
+                    type="number"
+                    min={25}
+                    max={100}
+                    required
+                    value={partnerForm.commissionRateBps}
+                    onChange={(e) => setPartnerForm({ ...partnerForm, commissionRateBps: Number(e.target.value) })}
+                    className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num"
+                  />
+                  <div className="mt-0.5 text-[10px] text-[#9403AC]">{(Number(partnerForm.commissionRateBps || 0) / 100).toFixed(2)}%</div>
+                </div>
+                <div>
+                  <label className="mb-1 block font-bold text-[#310264]">Retainer (KES/mo)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={partnerForm.retainerMonthlyKes}
+                    onChange={(e) => setPartnerForm({ ...partnerForm, retainerMonthlyKes: Number(e.target.value) })}
+                    className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block font-bold text-[#310264]">Status</label>
+                  <select value={partnerForm.status} onChange={(e) => setPartnerForm({ ...partnerForm, status: e.target.value as any })} className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2">
+                    <option value="ACTIVE">ACTIVE</option>
+                    <option value="PAUSED">PAUSED</option>
+                    <option value="TERMINATED">TERMINATED</option>
+                  </select>
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="mb-1 block font-bold text-[#310264]">Payout Channel</label>
+                  <select value={partnerForm.payoutChannel} onChange={(e) => setPartnerForm({ ...partnerForm, payoutChannel: e.target.value })} className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2">
+                    <option value="MPESA">MPESA</option>
+                    <option value="BANK">BANK</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block font-bold text-[#310264]">Payout Account / Phone</label>
+                  <input required value={partnerForm.payoutAccount} onChange={(e) => setPartnerForm({ ...partnerForm, payoutAccount: e.target.value })} className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num" />
+                </div>
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button type="button" onClick={() => setPartnerModalOpen(false)} className="rounded-xl border border-[#E6E0F0] px-4 py-2 font-semibold text-[#5B4D72]">Cancel</button>
+                <button type="submit" disabled={busyId === 'save-partner'} className="rc-btn-primary rounded-xl px-4 py-2 font-bold">
+                  {editingPartner ? 'Save Changes' : 'Onboard Partner'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL 2: LOG NEW REFERRAL */}
+      {newRefOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1A0D2E]/50 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-md rounded-2xl border border-[#E6E0F0] bg-white p-6 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-[#E6E0F0] pb-3">
+              <h3 className="font-display text-base font-extrabold text-[#310264]">Log Affiliate Business Referral</h3>
+              <button type="button" onClick={() => setNewRefOpen(false)} className="text-[#5B4D72]"><X className="h-4 w-4" /></button>
+            </div>
+            <form onSubmit={handleCreateReferral} className="mt-4 space-y-3 text-xs">
+              <div>
+                <label className="mb-1 block font-bold text-[#310264]">Referring Partner</label>
+                <select value={refForm.affiliateId} onChange={(e) => setRefForm({ ...refForm, affiliateId: e.target.value })} className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2">
+                  {affiliates.map((a) => (
+                    <option key={a.id} value={a.id}>{a.affiliate_code} — {a.full_name}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block font-bold text-[#310264]">Referred SME / Business Name</label>
+                <input required value={refForm.businessName} onChange={(e) => setRefForm({ ...refForm, businessName: e.target.value })} placeholder="e.g., Mombasa Freight & Cold Chain Ltd" className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2" />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="mb-1 block font-bold text-[#310264]">Contact Person</label>
+                  <input required value={refForm.contactPerson} onChange={(e) => setRefForm({ ...refForm, contactPerson: e.target.value })} className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2" />
+                </div>
+                <div>
+                  <label className="mb-1 block font-bold text-[#310264]">Contact Phone</label>
+                  <input required value={refForm.contactPhone} onChange={(e) => setRefForm({ ...refForm, contactPhone: e.target.value })} className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2" />
+                </div>
+              </div>
+              <div className="flex justify-end gap-2">
+                <button type="button" onClick={() => setNewRefOpen(false)} className="rounded-xl border border-[#E6E0F0] px-4 py-2 font-semibold text-[#5B4D72]">Cancel</button>
+                <button type="submit" disabled={busyId === 'new-ref'} className="rc-btn-primary rounded-xl px-4 py-2 font-bold">Submit Referral</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL 3: REVIEW & LINK SME ATTRIBUTION */}
+      {reviewRefModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1A0D2E]/50 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-md rounded-2xl border border-[#E6E0F0] bg-white p-6 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-[#E6E0F0] pb-3">
+              <h3 className="font-display text-base font-extrabold text-[#310264]">Review Attribution &amp; Link SME</h3>
+              <button type="button" onClick={() => setReviewRefModal(null)} className="text-[#5B4D72]"><X className="h-4 w-4" /></button>
+            </div>
+            <form onSubmit={handleReviewReferral} className="mt-4 space-y-3 text-xs">
+              <div className="rounded-xl bg-[#FAF8FD] p-3">
+                <div className="font-bold text-[#310264]">{reviewRefModal.business_name}</div>
+                <div className="text-[11px] text-[#5B4D72]">Referred by {reviewRefModal.affiliate_name} ({reviewRefModal.affiliate_code})</div>
+              </div>
+              <div>
+                <label className="mb-1 block font-bold text-[#310264]">Decision</label>
+                <select
+                  value={reviewRefForm.attributionStatus}
+                  onChange={(e) => setReviewRefForm({ ...reviewRefForm, attributionStatus: e.target.value as any })}
+                  className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+                >
+                  <option value="APPROVED">APPROVED (Eligible for Year-1 Payroll/SA Commission)</option>
+                  <option value="DISPUTED">DISPUTED (Hold Attribution Pending Review)</option>
+                  <option value="REJECTED">REJECTED (No Commission Eligibility)</option>
+                </select>
+              </div>
+              {reviewRefForm.attributionStatus === 'APPROVED' && (
+                <>
+                  <div>
+                    <label className="mb-1 block font-bold text-[#310264]">Link Registered SME Account</label>
+                    <select
+                      value={reviewRefForm.smeId}
+                      onChange={(e) => setReviewRefForm({ ...reviewRefForm, smeId: e.target.value })}
+                      className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+                    >
+                      <option value="">Not yet registered as SME</option>
+                      {smes.map((s) => (
+                        <option key={s.id} value={s.id}>{s.trading_name} ({s.id})</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="mb-1 block font-bold text-[#310264]">Year-1 Activation Start Date</label>
+                    <input
+                      type="date"
+                      value={reviewRefForm.activationDate}
+                      onChange={(e) => setReviewRefForm({ ...reviewRefForm, activationDate: e.target.value })}
+                      className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+                    />
+                  </div>
+                </>
+              )}
+              <div className="flex justify-end gap-2">
+                <button type="button" onClick={() => setReviewRefModal(null)} className="rounded-xl border border-[#E6E0F0] px-4 py-2 font-semibold text-[#5B4D72]">Cancel</button>
+                <button type="submit" disabled={busyId === reviewRefModal.id} className="rounded-xl bg-[#087F8C] px-4 py-2 font-bold text-white hover:bg-[#06636D]">
+                  <CheckCircle2 className="mr-1 inline h-3.5 w-3.5" /> Save Attribution
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

@@ -1,0 +1,533 @@
+import React, { useEffect, useState } from 'react';
+import {
+  AlertTriangle,
+  ArrowLeftRight,
+  Award,
+  BarChart3,
+  Bell,
+  BookOpen,
+  Briefcase,
+  Building2,
+  ChevronDown,
+  ChevronRight,
+  GitBranch,
+  Handshake,
+  Landmark,
+  Layers,
+  LayoutDashboard,
+  LifeBuoy,
+  LogOut,
+  Megaphone,
+  Menu,
+  MessageSquare,
+  Scale,
+  Server,
+  Settings,
+  ShieldCheck,
+  Smartphone,
+  UserCheck,
+  Users,
+  Wallet,
+  X,
+} from 'lucide-react';
+import { AuthUser, NotificationItem, PersonaItem } from '../../types';
+import { ADMIN_NAV_MODULES, NavModule, PORTAL_NAVS } from './navConfig';
+import { apiFetch } from '../../api/client';
+import { Badge } from '../common/Badge';
+
+const ICON_MAP: Record<string, React.ComponentType<{ className?: string }>> = {
+  LayoutDashboard,
+  Megaphone,
+  Handshake,
+  Building2,
+  ShieldCheck,
+  Scale,
+  Layers,
+  Landmark,
+  Users,
+  ArrowLeftRight,
+  AlertTriangle,
+  GitBranch,
+  Server,
+  BookOpen,
+  Briefcase,
+  Award,
+  LifeBuoy,
+  BarChart3,
+  Settings,
+  Smartphone,
+  Wallet,
+};
+
+function formatNairobiClock(now: Date): string {
+  return new Intl.DateTimeFormat('en-KE', {
+    timeZone: 'Africa/Nairobi',
+    weekday: 'short',
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false,
+  }).format(now);
+}
+
+export const AppShell: React.FC<{
+  user: AuthUser;
+  activeNav: string;
+  onSelectNav: (navId: string) => void;
+  onLogout: () => void;
+  onSwitchPersona: (userId: string) => void;
+  personas: PersonaItem[];
+  children: React.ReactNode;
+}> = ({ user, activeNav, onSelectNav, onLogout, onSwitchPersona, personas, children }) => {
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [nairobiTime, setNairobiTime] = useState(() => formatNairobiClock(new Date()));
+  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [openPopover, setOpenPopover] = useState<'NOTIF' | 'MSG' | 'PROFILE' | null>(null);
+
+  const allModules: NavModule[] =
+    user.portal === 'ADMIN' ? ADMIN_NAV_MODULES : PORTAL_NAVS[user.portal];
+
+  const modules: NavModule[] =
+    user.portal === 'ADMIN' && user.access?.allowedSubmodules?.length
+      ? (() => {
+          const allowedSet = new Set(user.access.allowedSubmodules);
+          const filtered = allModules
+            .map((m) => ({
+              ...m,
+              children: m.children.filter((c) => allowedSet.has(c.id)),
+            }))
+            .filter((m) => m.children.length > 0);
+          return filtered.length > 0 ? filtered : [allModules[0]];
+        })()
+      : allModules;
+
+  const activeParentId =
+    modules.find((m) => m.children.some((c) => c.id === activeNav))?.id || modules[0]?.id;
+
+  const [expandedModules, setExpandedModules] = useState<Record<string, boolean>>(() => ({
+    [activeParentId]: true,
+  }));
+
+  useEffect(() => {
+    setExpandedModules((prev) => ({ ...prev, [activeParentId]: true }));
+  }, [activeParentId]);
+
+  useEffect(() => {
+    const timer = setInterval(() => setNairobiTime(formatNairobiClock(new Date())), 1000);
+    return () => clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    apiFetch<{ notifications: NotificationItem[] }>('/auth/notifications')
+      .then((d) => setNotifications(d.notifications || []))
+      .catch(() => {});
+  }, [user.userId, activeNav]);
+
+  const unreadCount = notifications.filter((n) => n.is_read === 0).length;
+  const initials = user.fullName
+    .split(' ')
+    .map((p) => p[0])
+    .join('')
+    .slice(0, 2)
+    .toUpperCase();
+
+  const toggleModule = (modId: string) => {
+    if (sidebarCollapsed) {
+      setSidebarCollapsed(false);
+      setExpandedModules((prev) => ({ ...prev, [modId]: true }));
+      return;
+    }
+    setExpandedModules((prev) => ({ ...prev, [modId]: !prev[modId] }));
+  };
+
+  const markNotifRead = async (id: string) => {
+    await apiFetch(`/auth/notifications/${id}/read`, { method: 'POST' });
+    setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, is_read: 1 } : n)));
+  };
+
+  const portalLabel =
+    user.portal === 'ADMIN'
+      ? 'ADMIN COMMAND PORTAL'
+      : user.portal === 'SME'
+      ? 'SME EMPLOYER PORTAL'
+      : user.portal === 'EMPLOYEE'
+      ? 'EMPLOYEE SALARY ADVANCE'
+      : user.portal === 'CLIENT'
+      ? 'CLIENT BORROWER PORTAL'
+      : 'AFFILIATE PARTNER PORTAL';
+
+  const SidebarBody = (isMobile: boolean) => (
+    <div
+      className={`flex h-full flex-col bg-[#310264] text-white select-none overflow-hidden shadow-xl border-2 border-[#F86805] ${
+        isMobile ? 'rounded-r-2xl border-l-0' : 'rounded-2xl'
+      }`}
+    >
+      {/* Mobile-only Brand Header inside drawer */}
+      {isMobile && (
+        <div className="flex h-14 items-center justify-between border-b border-white/10 px-4 shrink-0">
+          <img src="/images/mkash-logo.png" alt="MKASH" className="h-8 w-auto object-contain" />
+        </div>
+      )}
+
+      {/* Scrollable Navigation Tree */}
+      <nav
+        aria-label="Portal Navigation"
+        className="rc-sidebar-scroll flex-1 overflow-y-auto px-2 py-2.5 space-y-1"
+      >
+        {modules.map((mod) => {
+          const IconComp = ICON_MAP[mod.iconName] || LayoutDashboard;
+          const isParentActive = mod.id === activeParentId;
+          const isExpanded = !!expandedModules[mod.id];
+
+          return (
+            <div key={mod.id} className="space-y-0.5">
+              <button
+                type="button"
+                onClick={() => {
+                  if (mod.children.length === 1 && !isExpanded) {
+                    onSelectNav(mod.children[0].id);
+                    if (isMobile) setMobileMenuOpen(false);
+                  }
+                  toggleModule(mod.id);
+                }}
+                title={sidebarCollapsed && !isMobile ? mod.label : undefined}
+                className={`flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-left text-xs font-semibold transition-all ${
+                  isParentActive
+                    ? 'bg-gradient-to-r from-[#9403AC] via-[#A30653] to-[#F86805] text-white shadow-md'
+                    : 'text-white/80 hover:bg-white/10 hover:text-white'
+                }`}
+              >
+                <span className="flex items-center gap-2.5 min-w-0">
+                  <IconComp className="h-4 w-4 shrink-0" />
+                  {(!sidebarCollapsed || isMobile) && (
+                    <span className="truncate">{mod.label}</span>
+                  )}
+                </span>
+                {(!sidebarCollapsed || isMobile) && (
+                  <span className="flex items-center gap-1.5 shrink-0">
+                    {mod.badge && (
+                      <span className="rounded bg-[#FE9A02] px-1.5 py-0.5 text-[9px] font-bold text-[#310264]">
+                        {mod.badge}
+                      </span>
+                    )}
+                    {isExpanded ? (
+                      <ChevronDown className="h-3.5 w-3.5 opacity-80" />
+                    ) : (
+                      <ChevronRight className="h-3.5 w-3.5 opacity-60" />
+                    )}
+                  </span>
+                )}
+              </button>
+
+              {(!sidebarCollapsed || isMobile) && isExpanded && (
+                <div className="ml-4 space-y-0.5 border-l border-white/15 pl-2.5 py-1">
+                  {mod.children.map((child) => {
+                    const isChildActive = child.id === activeNav;
+                    return (
+                      <button
+                        key={child.id}
+                        type="button"
+                        onClick={() => {
+                          onSelectNav(child.id);
+                          if (isMobile) setMobileMenuOpen(false);
+                        }}
+                        className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[12px] transition-colors ${
+                          isChildActive
+                            ? 'bg-white/15 font-semibold text-[#FE9A02]'
+                            : 'text-white/70 hover:bg-white/8 hover:text-white'
+                        }`}
+                      >
+                        <span
+                          className={`h-1.5 w-1.5 rounded-full shrink-0 ${
+                            isChildActive ? 'bg-[#FE9A02]' : 'bg-white/30'
+                          }`}
+                        />
+                        <span className="truncate">{child.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </nav>
+
+      {/* Docked User Strip at Bottom (Preserved UI Section 4.2) */}
+      <div className="border-t border-white/10 bg-[#25014D] p-3 shrink-0">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#F86805] to-[#FE9A02] text-xs font-bold text-white shadow">
+              {initials}
+            </div>
+            {(!sidebarCollapsed || isMobile) && (
+              <div className="min-w-0">
+                <div className="truncate text-xs font-bold text-white">{user.fullName}</div>
+                <div className="truncate text-[10px] text-white/70">{user.role.replace(/_/g, ' ')}</div>
+              </div>
+            )}
+          </div>
+          {(!sidebarCollapsed || isMobile) && (
+            <button
+              type="button"
+              onClick={onLogout}
+              title="Sign Out"
+              className="rounded-lg p-1.5 text-white/75 hover:bg-white/10 hover:text-[#FE9A02]"
+            >
+              <LogOut className="h-4 w-4" />
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="flex h-screen w-full flex-col gap-2.5 overflow-hidden bg-[#F6F4FA] p-2.5">
+      {/* Preserved Global Top Header — End-to-End above Sidebar & Content, Curved Corners, Uniform Primary Colour & Secondary Border */}
+      <header className="relative z-40 flex h-16 w-full shrink-0 items-center justify-between rounded-2xl border-2 border-[#FE9A02] bg-[#310264] px-4 lg:px-6 text-white shadow-lg">
+        {/* Left: Sidebar Toggle & Brand */}
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={() => {
+              if (window.innerWidth < 768) {
+                setMobileMenuOpen((v) => !v);
+              } else {
+                setSidebarCollapsed((v) => !v);
+              }
+            }}
+            aria-label="Toggle navigation sidebar"
+            className="rounded-xl border border-white/25 bg-white/12 p-2 text-white transition hover:bg-white/22"
+          >
+            <Menu className="h-4 w-4" />
+          </button>
+          <div className="flex items-center gap-3">
+            <img
+              src="/images/mkash-logo.png"
+              alt="MKASH"
+              className="h-9 w-auto shrink-0 object-contain"
+            />
+            <span className="hidden sm:inline-block rounded-full bg-[#FE9A02] px-2 py-0.5 text-[10px] font-extrabold text-[#310264]">
+              KES • v1.0
+            </span>
+          </div>
+        </div>
+
+        {/* Center: Application Identity / Watermark */}
+        <div className="hidden lg:flex items-center gap-2 rounded-full border border-white/25 bg-white/12 px-4 py-1 backdrop-blur-xs">
+          <span className="h-2 w-2 rounded-full bg-[#FE9A02]" />
+          <span className="text-[11px] font-bold tracking-widest text-white">
+            {portalLabel}
+          </span>
+        </div>
+
+        {/* Right: Nairobi Time, Messages, Notifications, Profile Menu */}
+        <div className="flex items-center gap-2 sm:gap-2.5">
+          <div className="hidden xl:flex items-center gap-1.5 rounded-xl border border-white/20 bg-white/12 px-3 py-1.5 text-[11px] font-medium text-white">
+            <span className="font-bold text-[#FE9A02]">EAT</span>
+            <span className="font-mono-num">{nairobiTime}</span>
+          </div>
+
+          {/* Messages Popover Trigger */}
+          <div className="relative">
+            <button
+              type="button"
+              aria-label="Open messages"
+              onClick={() => setOpenPopover(openPopover === 'MSG' ? null : 'MSG')}
+              className="relative rounded-xl border border-white/25 bg-white/12 p-2 text-white transition hover:bg-white/22"
+            >
+              <MessageSquare className="h-4 w-4" />
+            </button>
+            {openPopover === 'MSG' && (
+              <div className="absolute right-0 mt-2 w-80 rounded-xl border border-[#E6E0F0] bg-white p-4 text-[#1A0D2E] shadow-xl z-50">
+                <div className="flex items-center justify-between border-b border-[#E6E0F0] pb-2 mb-2">
+                  <span className="text-xs font-bold text-[#310264]">Secure Portal Messages</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOpenPopover(null);
+                      if (user.portal === 'ADMIN') onSelectNav('support:cases');
+                    }}
+                    className="text-[11px] font-semibold text-[#9403AC] hover:underline"
+                  >
+                    View Support Desk
+                  </button>
+                </div>
+                <div className="space-y-2 text-xs">
+                  <div className="rounded-lg bg-[#F6F4FA] p-2.5">
+                    <div className="font-semibold text-[#310264]">Payroll Cut-Off Notice</div>
+                    <p className="mt-0.5 text-[#5B4D72]">
+                      Salary Advance window (15th–20th) is active. Ensure monthly rosters are confirmed.
+                    </p>
+                  </div>
+                  <div className="rounded-lg bg-[#FAF8FD] p-2.5 border border-[#E6E0F0]">
+                    <div className="font-semibold text-[#A30653]">Finance Clearing Desk</div>
+                    <p className="mt-0.5 text-[#5B4D72]">
+                      CHQ-004912-NCBA (KES 300,000) queued for clearing verification.
+                    </p>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Notifications Popover Trigger */}
+          <div className="relative">
+            <button
+              type="button"
+              aria-label="Open notifications"
+              onClick={() => setOpenPopover(openPopover === 'NOTIF' ? null : 'NOTIF')}
+              className="relative rounded-xl border border-white/25 bg-white/12 p-2 text-white transition hover:bg-white/22"
+            >
+              <Bell className="h-4 w-4" />
+              {unreadCount > 0 && (
+                <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#FE9A02] px-1 text-[10px] font-extrabold text-[#310264]">
+                  {unreadCount}
+                </span>
+              )}
+            </button>
+            {openPopover === 'NOTIF' && (
+              <div className="absolute right-0 mt-2 w-80 rounded-xl border border-[#E6E0F0] bg-white p-4 text-[#1A0D2E] shadow-xl z-50">
+                <div className="flex items-center justify-between border-b border-[#E6E0F0] pb-2 mb-2">
+                  <span className="text-xs font-bold text-[#310264]">
+                    Notifications ({unreadCount} unread)
+                  </span>
+                </div>
+                <div className="max-h-72 space-y-2 overflow-y-auto">
+                  {notifications.length === 0 ? (
+                    <p className="py-4 text-center text-xs text-[#5B4D72]">No notifications</p>
+                  ) : (
+                    notifications.map((n) => (
+                      <div
+                        key={n.id}
+                        onClick={() => markNotifRead(n.id)}
+                        className={`cursor-pointer rounded-lg border p-2.5 text-xs transition ${
+                          n.is_read ? 'border-[#E6E0F0] bg-white opacity-75' : 'border-[#9403AC]/30 bg-[#FAF5FD]'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-bold text-[#310264]">{n.title}</span>
+                          <Badge>{n.severity}</Badge>
+                        </div>
+                        <p className="mt-1 text-[#5B4D72]">{n.message}</p>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Profile & Instant Portal/Persona Switcher */}
+          <div className="relative">
+            <button
+              type="button"
+              aria-label="Open profile menu"
+              onClick={() => setOpenPopover(openPopover === 'PROFILE' ? null : 'PROFILE')}
+              className="flex items-center gap-2 rounded-xl border border-white/25 bg-white/15 px-2.5 py-1.5 text-white transition hover:bg-white/25"
+            >
+              <div className="flex h-7 w-7 items-center justify-center rounded-full bg-[#FE9A02] text-[11px] font-extrabold text-[#310264]">
+                {initials}
+              </div>
+              <div className="hidden sm:block text-left">
+                <div className="text-xs font-bold text-white leading-tight">{user.fullName}</div>
+                <div className="text-[10px] text-white/80 leading-tight">{user.portal} • {user.role}</div>
+              </div>
+              <ChevronDown className="h-3.5 w-3.5 text-white/85" />
+            </button>
+
+            {openPopover === 'PROFILE' && (
+              <div className="absolute right-0 mt-2 w-80 rounded-xl border border-[#E6E0F0] bg-white p-4 text-[#1A0D2E] shadow-xl z-50">
+                <div className="border-b border-[#E6E0F0] pb-3">
+                  <div className="text-sm font-bold text-[#310264]">{user.fullName}</div>
+                  <div className="text-xs text-[#5B4D72]">{user.email}</div>
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    <Badge tone="purple">{user.portal}</Badge>
+                    <Badge tone="orange">{user.role}</Badge>
+                    <Badge tone="green">MFA Active</Badge>
+                  </div>
+                </div>
+
+                <div className="mt-3">
+                  <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#5B4D72]">
+                    <UserCheck className="h-3.5 w-3.5 text-[#9403AC]" /> Switch Stakeholder Persona
+                  </div>
+                  <div className="max-h-52 space-y-1 overflow-y-auto pr-1">
+                    {personas.map((p) => (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() => {
+                          setOpenPopover(null);
+                          onSwitchPersona(p.id);
+                        }}
+                        className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs transition ${
+                          p.id === user.userId
+                            ? 'bg-[#310264] text-white'
+                            : 'hover:bg-[#F6F4FA] text-[#1A0D2E]'
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <div className="truncate font-semibold">{p.full_name}</div>
+                          <div className={`truncate text-[10px] ${p.id === user.userId ? 'text-white/75' : 'text-[#5B4D72]'}`}>
+                            {p.portal} • {p.role}{p.sme_name ? ` (${p.sme_name})` : ''}
+                          </div>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={onLogout}
+                  className="mt-3 flex w-full items-center justify-center gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-100"
+                >
+                  <LogOut className="h-3.5 w-3.5" /> Sign Out
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      </header>
+
+      {/* Bottom Row: Sidebar + Main Workspace (separated from header by gap-2.5) */}
+      <div className={`flex min-h-0 flex-1 overflow-hidden ${sidebarCollapsed ? 'gap-0' : 'gap-2.5'}`}>
+        {/* Desktop Sidebar — completely hidden when toggled off */}
+        {!sidebarCollapsed && (
+          <aside className="hidden md:block shrink-0 w-[216px]">
+            {SidebarBody(false)}
+          </aside>
+        )}
+
+        {/* Mobile Drawer Sidebar */}
+        {mobileMenuOpen && (
+          <div className="fixed inset-0 z-50 flex md:hidden">
+            <div className="fixed inset-0 bg-black/50" onClick={() => setMobileMenuOpen(false)} />
+            <aside className="relative z-10 w-[224px] h-full shadow-2xl">
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen(false)}
+                className="absolute right-3 top-4 rounded-lg p-1 text-white/80 hover:bg-white/10"
+                aria-label="Close navigation"
+              >
+                <X className="h-5 w-5" />
+              </button>
+              {SidebarBody(true)}
+            </aside>
+          </div>
+        )}
+
+        {/* Scrollable Workspace Content */}
+        <main className="flex-1 overflow-y-auto rounded-2xl px-2 py-1 lg:px-4">
+          <div className="mx-auto max-w-[1440px]">{children}</div>
+        </main>
+      </div>
+    </div>
+  );
+};

@@ -1,0 +1,1338 @@
+/**
+ * Normalized relational database schema for MKASH (Siscom Capital Redevelopment)
+ * Covers all 13 domain boundaries in Section 9 of the Master Specification.
+ */
+
+export const SCHEMA_SQL = `
+PRAGMA foreign_keys = ON;
+
+-- 1. Identity & Access
+CREATE TABLE IF NOT EXISTS users (
+  id TEXT PRIMARY KEY,
+  email TEXT UNIQUE NOT NULL,
+  phone TEXT,
+  full_name TEXT NOT NULL,
+  password_hash TEXT NOT NULL,
+  portal TEXT NOT NULL CHECK (portal IN ('ADMIN','CLIENT','SME','EMPLOYEE','AFFILIATE')),
+  role TEXT NOT NULL,
+  role_id TEXT,
+  sme_id TEXT,
+  individual_id TEXT,
+  employee_id TEXT,
+  affiliate_id TEXT,
+  mfa_enabled INTEGER NOT NULL DEFAULT 1,
+  department TEXT,
+  status TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE','SUSPENDED','LOCKED')),
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS sessions (
+  token TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id),
+  portal TEXT NOT NULL,
+  role TEXT NOT NULL,
+  sme_id TEXT,
+  created_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL
+);
+
+-- 2. Marketing & CRM
+CREATE TABLE IF NOT EXISTS leads (
+  id TEXT PRIMARY KEY,
+  lead_type TEXT NOT NULL CHECK (lead_type IN ('INDIVIDUAL','SME','EMPLOYER','ISP_TELECOM','INFRASTRUCTURE')),
+  business_or_name TEXT NOT NULL,
+  contact_name TEXT NOT NULL,
+  phone TEXT NOT NULL,
+  email TEXT,
+  location TEXT,
+  product_interest TEXT NOT NULL,
+  source TEXT NOT NULL,
+  campaign_id TEXT,
+  referral_code TEXT,
+  affiliate_id TEXT,
+  assigned_owner TEXT,
+  status TEXT NOT NULL DEFAULT 'NEW' CHECK (status IN ('NEW','CONTACTED','QUALIFIED','INVITED','CONVERTED','LOST','NURTURE')),
+  estimated_value_cents INTEGER NOT NULL DEFAULT 0,
+  notes TEXT,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS campaigns (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  channel TEXT NOT NULL,
+  utm_source TEXT,
+  budget_cents INTEGER NOT NULL DEFAULT 0,
+  leads_count INTEGER NOT NULL DEFAULT 0,
+  conversions_count INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'ACTIVE',
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS crm_activities (
+  id TEXT PRIMARY KEY,
+  entity_type TEXT NOT NULL,
+  entity_id TEXT NOT NULL,
+  activity_type TEXT NOT NULL CHECK (activity_type IN ('CALL','MEETING','EMAIL','WHATSAPP','NOTE','FOLLOW_UP')),
+  subject TEXT NOT NULL,
+  summary TEXT NOT NULL,
+  owner_name TEXT NOT NULL,
+  due_date TEXT,
+  status TEXT NOT NULL DEFAULT 'OPEN',
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS opportunities (
+  id TEXT PRIMARY KEY,
+  sme_id TEXT,
+  lead_id TEXT,
+  title TEXT NOT NULL,
+  product_family TEXT NOT NULL,
+  proposed_amount_cents INTEGER NOT NULL,
+  stage TEXT NOT NULL CHECK (stage IN ('DISCOVERY','PROPOSAL','UNDERWRITING','NEGOTIATION','WON','LOST')),
+  probability INTEGER NOT NULL DEFAULT 50,
+  expected_close_date TEXT,
+  owner_name TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+-- 3. Customer & SME Registry
+CREATE TABLE IF NOT EXISTS individual_customers (
+  id TEXT PRIMARY KEY,
+  full_name TEXT NOT NULL,
+  national_id TEXT UNIQUE NOT NULL,
+  phone TEXT NOT NULL,
+  email TEXT,
+  kra_pin TEXT,
+  address TEXT,
+  business_activity TEXT,
+  county TEXT,
+  referred_by_affiliate_id TEXT,
+  created_by TEXT,
+  kyc_status TEXT NOT NULL DEFAULT 'PENDING' CHECK (kyc_status IN ('PENDING','VERIFIED','REJECTED','EXPIRED')),
+  risk_rating TEXT NOT NULL DEFAULT 'STANDARD',
+  relationship_manager TEXT,
+  status TEXT NOT NULL DEFAULT 'ACTIVE',
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS smes (
+  id TEXT PRIMARY KEY,
+  legal_name TEXT NOT NULL,
+  trading_name TEXT NOT NULL,
+  registration_number TEXT UNIQUE NOT NULL,
+  kra_pin TEXT NOT NULL,
+  sector TEXT NOT NULL,
+  is_isp_telecom INTEGER NOT NULL DEFAULT 0,
+  county TEXT NOT NULL,
+  address TEXT NOT NULL,
+  primary_contact_name TEXT NOT NULL,
+  primary_contact_phone TEXT NOT NULL,
+  primary_contact_email TEXT NOT NULL,
+  payroll_day_of_month INTEGER NOT NULL DEFAULT 28,
+  next_payroll_date TEXT NOT NULL,
+  salary_advance_enabled INTEGER NOT NULL DEFAULT 1,
+  payroll_financing_enabled INTEGER NOT NULL DEFAULT 1,
+  kyb_status TEXT NOT NULL DEFAULT 'PENDING' CHECK (kyb_status IN ('PENDING','VERIFIED','REJECTED','EXCEPTION')),
+  risk_grade TEXT NOT NULL DEFAULT 'B',
+  relationship_manager TEXT,
+  referred_by_affiliate_id TEXT,
+  activation_date TEXT,
+  created_by TEXT,
+  verified_by TEXT,
+  verified_at TEXT,
+  status TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ONBOARDING','ACTIVE','SUSPENDED','CLOSED')),
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS sme_branches (
+  id TEXT PRIMARY KEY,
+  sme_id TEXT NOT NULL REFERENCES smes(id),
+  branch_name TEXT NOT NULL,
+  branch_type TEXT NOT NULL,
+  county TEXT NOT NULL,
+  address TEXT NOT NULL,
+  gps_coords TEXT,
+  contact_person TEXT,
+  phone TEXT,
+  email TEXT,
+  status TEXT NOT NULL DEFAULT 'ACTIVE'
+);
+
+CREATE TABLE IF NOT EXISTS directors_signatories (
+  id TEXT PRIMARY KEY,
+  sme_id TEXT NOT NULL REFERENCES smes(id),
+  full_name TEXT NOT NULL,
+  national_id TEXT NOT NULL,
+  capacity TEXT NOT NULL CHECK (capacity IN ('DIRECTOR','BENEFICIAL_OWNER','SIGNATORY','GUARANTOR')),
+  ownership_pct REAL DEFAULT 0,
+  phone TEXT,
+  email TEXT,
+  status TEXT NOT NULL DEFAULT 'ACTIVE',
+  verified INTEGER NOT NULL DEFAULT 0
+);
+
+-- 4. Employee Roster & Immutable Net Salary Snapshots
+CREATE TABLE IF NOT EXISTS sme_employees (
+  id TEXT PRIMARY KEY,
+  sme_id TEXT NOT NULL REFERENCES smes(id),
+  employee_code TEXT NOT NULL,
+  full_name TEXT NOT NULL,
+  national_id TEXT NOT NULL,
+  phone TEXT NOT NULL,
+  payout_channel TEXT NOT NULL CHECK (payout_channel IN ('MPESA','BANK')),
+  payout_account TEXT NOT NULL,
+  bank_name TEXT,
+  net_salary_cents INTEGER NOT NULL,
+  pre_approved_salary_advance INTEGER NOT NULL DEFAULT 1,
+  status TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE','SUSPENDED','DEACTIVATED','FIRED','LEFT')),
+  effective_period TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE(sme_id, national_id)
+);
+
+CREATE TABLE IF NOT EXISTS employee_roster_periods (
+  id TEXT PRIMARY KEY,
+  sme_id TEXT NOT NULL REFERENCES smes(id),
+  period_label TEXT NOT NULL,
+  uploaded_by TEXT NOT NULL,
+  approved_by TEXT,
+  status TEXT NOT NULL CHECK (status IN ('DRAFT','SUBMITTED','CONFIRMED','REJECTED')),
+  total_employees INTEGER NOT NULL,
+  new_count INTEGER NOT NULL DEFAULT 0,
+  amended_count INTEGER NOT NULL DEFAULT 0,
+  inactive_count INTEGER NOT NULL DEFAULT 0,
+  total_net_salary_cents INTEGER NOT NULL,
+  created_at TEXT NOT NULL,
+  confirmed_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS net_salary_snapshots (
+  id TEXT PRIMARY KEY,
+  sme_id TEXT NOT NULL REFERENCES smes(id),
+  employee_id TEXT NOT NULL REFERENCES sme_employees(id),
+  roster_period_id TEXT NOT NULL REFERENCES employee_roster_periods(id),
+  period_label TEXT NOT NULL,
+  net_salary_cents INTEGER NOT NULL,
+  employee_status TEXT NOT NULL,
+  effective_date TEXT NOT NULL,
+  created_by TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS employee_status_history (
+  id TEXT PRIMARY KEY,
+  sme_id TEXT NOT NULL,
+  employee_id TEXT NOT NULL REFERENCES sme_employees(id),
+  previous_status TEXT,
+  new_status TEXT NOT NULL,
+  previous_salary_cents INTEGER,
+  new_salary_cents INTEGER,
+  changed_by TEXT NOT NULL,
+  reason TEXT,
+  created_at TEXT NOT NULL
+);
+
+-- 5. KYC & Document Management
+CREATE TABLE IF NOT EXISTS documents (
+  id TEXT PRIMARY KEY,
+  subject_type TEXT NOT NULL CHECK (subject_type IN ('INDIVIDUAL','SME','FACILITY','COLLATERAL','AFFILIATE','EMPLOYEE')),
+  subject_id TEXT NOT NULL,
+  doc_type TEXT NOT NULL,
+  title TEXT NOT NULL,
+  file_name TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING','VERIFIED','REJECTED','EXPIRED')),
+  verified_by TEXT,
+  notes TEXT,
+  expiry_date TEXT,
+  version INTEGER NOT NULL DEFAULT 1,
+  uploaded_by TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS verification_checks (
+  id TEXT PRIMARY KEY,
+  subject_type TEXT NOT NULL,
+  subject_id TEXT NOT NULL,
+  provider TEXT NOT NULL CHECK (provider IN ('IPRS_ID','KRA_PIN','BRS_CR12','CRB_METROPOLE','SANCTIONS')),
+  reference_no TEXT NOT NULL,
+  result_status TEXT NOT NULL CHECK (result_status IN ('MATCHED','MISMATCH','PENDING','UNAVAILABLE')),
+  summary TEXT NOT NULL,
+  checked_by TEXT NOT NULL,
+  checked_at TEXT NOT NULL
+);
+
+-- 6. Products, Pricing & Credit Applications
+CREATE TABLE IF NOT EXISTS products (
+  id TEXT PRIMARY KEY,
+  code TEXT UNIQUE NOT NULL,
+  family TEXT NOT NULL CHECK (family IN ('SALARY_ADVANCE','PAYROLL_FINANCING','WORKING_CAPITAL','DIGITAL_INFRASTRUCTURE')),
+  name TEXT NOT NULL,
+  version INTEGER NOT NULL DEFAULT 1,
+  audience TEXT NOT NULL,
+  structure TEXT NOT NULL CHECK (structure IN ('ADVANCE','REVOLVING','TERM','TERM_OR_REVOLVING')),
+  min_amount_cents INTEGER NOT NULL,
+  max_amount_cents INTEGER NOT NULL,
+  fee_bps INTEGER NOT NULL DEFAULT 0,
+  access_fee_bps INTEGER NOT NULL DEFAULT 0,
+  maintenance_fee_bps INTEGER NOT NULL DEFAULT 0,
+  interest_rate_bps INTEGER NOT NULL DEFAULT 0,
+  interest_period TEXT NOT NULL DEFAULT 'MONTHLY',
+  rules_json TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'ACTIVE'
+);
+
+CREATE TABLE IF NOT EXISTS credit_applications (
+  id TEXT PRIMARY KEY,
+  application_no TEXT UNIQUE NOT NULL,
+  product_family TEXT NOT NULL CHECK (product_family IN ('SALARY_ADVANCE','PAYROLL_FINANCING','WORKING_CAPITAL','DIGITAL_INFRASTRUCTURE')),
+  product_subtype TEXT,
+  structure TEXT NOT NULL CHECK (structure IN ('TERM','REVOLVING','ADVANCE')),
+  borrower_type TEXT NOT NULL CHECK (borrower_type IN ('INDIVIDUAL','SME')),
+  borrower_id TEXT NOT NULL,
+  borrower_name TEXT NOT NULL,
+  requested_amount_cents INTEGER NOT NULL,
+  tenor_days INTEGER NOT NULL,
+  purpose TEXT NOT NULL,
+  drr_cents INTEGER DEFAULT 0,
+  mrr_cents INTEGER DEFAULT 0,
+  arr_cents INTEGER DEFAULT 0,
+  monthly_revenue_cents INTEGER DEFAULT 0,
+  monthly_expense_cents INTEGER DEFAULT 0,
+  collateral_summary TEXT,
+  technical_notes TEXT,
+  risk_score INTEGER DEFAULT 72,
+  risk_grade TEXT DEFAULT 'B',
+  affordability_status TEXT DEFAULT 'PASS',
+  assigned_officer TEXT,
+  status TEXT NOT NULL DEFAULT 'SUBMITTED' CHECK (status IN ('DRAFT','SUBMITTED','UNDERWRITING','CONDITIONALLY_APPROVED','APPROVED','DECLINED','DISBURSED')),
+  decision_rationale TEXT,
+  decided_by TEXT,
+  decided_at TEXT,
+  created_at TEXT NOT NULL
+);
+
+-- 6b. Alternative-Data Credit Scoring Snapshots & Human Overrides (Policy v1.0)
+CREATE TABLE IF NOT EXISTS credit_score_assessments (
+  id TEXT PRIMARY KEY,
+  application_id TEXT NOT NULL REFERENCES credit_applications(id),
+  version INTEGER NOT NULL DEFAULT 1,
+  policy_version TEXT NOT NULL,
+  feature_version TEXT NOT NULL,
+  policy_score INTEGER,
+  assessed_points INTEGER NOT NULL,
+  assessed_max INTEGER NOT NULL,
+  is_provisional INTEGER NOT NULL DEFAULT 0,
+  score_band TEXT NOT NULL,
+  data_confidence_score INTEGER NOT NULL,
+  data_confidence_band TEXT NOT NULL,
+  ai_pd_12m REAL,
+  decision_status TEXT NOT NULL,
+  inputs_json TEXT NOT NULL,
+  output_json TEXT NOT NULL,
+  assessed_by TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS credit_score_overrides (
+  id TEXT PRIMARY KEY,
+  application_id TEXT NOT NULL REFERENCES credit_applications(id),
+  assessment_version INTEGER NOT NULL,
+  factor_code TEXT NOT NULL,
+  original_value TEXT NOT NULL,
+  corrected_value TEXT NOT NULL,
+  reason_code TEXT NOT NULL,
+  rationale TEXT NOT NULL,
+  reviewer_id TEXT NOT NULL,
+  reviewer_name TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS credit_score_documents (
+  id TEXT PRIMARY KEY,
+  application_id TEXT NOT NULL REFERENCES credit_applications(id),
+  doc_category TEXT NOT NULL CHECK (doc_category IN (
+    'BANK_STATEMENT',
+    'MPESA_STATEMENT',
+    'COMPANY_CR12',
+    'CERT_INCORPORATION',
+    'KRA_PIN_TCC',
+    'ISP_CAK_LICENCE',
+    'MANAGEMENT_ACCOUNTS',
+    'AUDITED_FINANCIALS',
+    'MRR_CONTRACTS',
+    'CRB_REPORT',
+    'COLLATERAL_DOC',
+    'OTHER'
+  )),
+  policy_pillar TEXT NOT NULL CHECK (policy_pillar IN ('CAT1_STATEMENTS','CAT2_FINANCIALS','CAT3_COMPANY','CAT4_CRB','COLLATERAL')),
+  title TEXT NOT NULL,
+  file_name TEXT NOT NULL,
+  stored_path TEXT,
+  mime_type TEXT NOT NULL,
+  file_size_bytes INTEGER NOT NULL DEFAULT 0,
+  sha256_hash TEXT NOT NULL,
+  coverage_months INTEGER DEFAULT 0,
+  source_provenance TEXT DEFAULT 'OFFICIAL_DIGITAL_EXPORT',
+  review_status TEXT NOT NULL DEFAULT 'PENDING_REVIEW' CHECK (review_status IN ('PENDING_REVIEW','VERIFIED','FLAGGED_INTEGRITY','REJECTED')),
+  review_notes TEXT,
+  extracted_summary_json TEXT,
+  uploaded_by TEXT NOT NULL,
+  reviewed_by TEXT,
+  created_at TEXT NOT NULL,
+  reviewed_at TEXT
+);
+
+-- 7. Loans & Facilities
+CREATE TABLE IF NOT EXISTS facilities (
+  id TEXT PRIMARY KEY,
+  facility_no TEXT UNIQUE NOT NULL,
+  application_id TEXT,
+  product_family TEXT NOT NULL CHECK (product_family IN ('SALARY_ADVANCE','PAYROLL_FINANCING','WORKING_CAPITAL','DIGITAL_INFRASTRUCTURE')),
+  product_subtype TEXT,
+  structure TEXT NOT NULL CHECK (structure IN ('TERM','REVOLVING','ADVANCE')),
+  obligor_type TEXT NOT NULL CHECK (obligor_type IN ('INDIVIDUAL','SME')),
+  obligor_id TEXT NOT NULL,
+  obligor_name TEXT NOT NULL,
+  approved_limit_cents INTEGER NOT NULL,
+  disbursed_principal_cents INTEGER NOT NULL DEFAULT 0,
+  outstanding_principal_cents INTEGER NOT NULL DEFAULT 0,
+  accrued_interest_fees_cents INTEGER NOT NULL DEFAULT 0,
+  interest_rate_bps INTEGER NOT NULL DEFAULT 0,
+  interest_period TEXT NOT NULL DEFAULT 'MONTHLY',
+  fee_bps INTEGER NOT NULL DEFAULT 0,
+  access_fee_bps INTEGER NOT NULL DEFAULT 0,
+  maintenance_fee_bps INTEGER NOT NULL DEFAULT 0,
+  repayment_mode TEXT NOT NULL,
+  auto_debit_allowed INTEGER NOT NULL DEFAULT 0,
+  next_due_date TEXT,
+  maturity_date TEXT,
+  days_past_due INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE','OVERDUE','RESTRUCTURED','SETTLED','WRITTEN_OFF')),
+  product_version INTEGER NOT NULL DEFAULT 1,
+  agreement_ref TEXT,
+  created_at TEXT NOT NULL
+);
+
+-- 8. Salary Advance Requests (Employer is Obligor, Employee is Beneficiary)
+CREATE TABLE IF NOT EXISTS salary_advances (
+  id TEXT PRIMARY KEY,
+  advance_no TEXT UNIQUE NOT NULL,
+  sme_id TEXT NOT NULL REFERENCES smes(id),
+  employee_id TEXT NOT NULL REFERENCES sme_employees(id),
+  employee_name TEXT NOT NULL,
+  snapshot_id TEXT NOT NULL REFERENCES net_salary_snapshots(id),
+  net_salary_snapshot_cents INTEGER NOT NULL,
+  one_third_limit_cents INTEGER NOT NULL,
+  requested_amount_cents INTEGER NOT NULL,
+  processing_fee_cents INTEGER NOT NULL,
+  net_payout_cents INTEGER NOT NULL,
+  channel TEXT NOT NULL CHECK (channel IN ('EMPLOYEE_PORTAL','USSD')),
+  payout_destination TEXT NOT NULL,
+  auto_approved INTEGER NOT NULL DEFAULT 1,
+  approval_reason TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'DISBURSED' CHECK (status IN ('REQUESTED','APPROVED','DISBURSED','SETTLED_BY_PAYROLL_NETTING','SETTLED_BY_EMPLOYER_REMITTANCE','EMPLOYER_OVERDUE','FAILED')),
+  settlement_ref TEXT,
+  settled_via_batch_id TEXT,
+  provider_ref TEXT,
+  employer_followup_flag INTEGER NOT NULL DEFAULT 0,
+  requested_at TEXT NOT NULL,
+  settled_at TEXT
+);
+
+-- 9. Payroll Financing Batches & Drawdowns
+CREATE TABLE IF NOT EXISTS payroll_batches (
+  id TEXT PRIMARY KEY,
+  batch_no TEXT UNIQUE NOT NULL,
+  sme_id TEXT NOT NULL REFERENCES smes(id),
+  facility_id TEXT NOT NULL REFERENCES facilities(id),
+  period_label TEXT NOT NULL,
+  version INTEGER NOT NULL DEFAULT 1,
+  total_employees INTEGER NOT NULL,
+  total_net_salary_cents INTEGER NOT NULL,
+  total_sa_deduction_cents INTEGER NOT NULL,
+  total_payout_cents INTEGER NOT NULL,
+  prepared_by TEXT NOT NULL,
+  approved_by_sme TEXT,
+  approved_by_siscom TEXT,
+  status TEXT NOT NULL DEFAULT 'PREPARED' CHECK (status IN ('PREPARED','SME_APPROVED','RELEASE_PENDING','DISBURSED','PARTIALLY_DISBURSED','SETTLED','REJECTED')),
+  disbursement_date TEXT,
+  maturity_30d_date TEXT,
+  maturity_24th_next_month_date TEXT,
+  maturity_before_next_payroll_date TEXT,
+  effective_maturity_date TEXT,
+  controlling_constraint TEXT,
+  created_at TEXT NOT NULL,
+  locked_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS payroll_lines (
+  id TEXT PRIMARY KEY,
+  batch_id TEXT NOT NULL REFERENCES payroll_batches(id),
+  employee_id TEXT NOT NULL REFERENCES sme_employees(id),
+  employee_name TEXT NOT NULL,
+  national_id TEXT NOT NULL,
+  payout_channel TEXT NOT NULL,
+  payout_account TEXT NOT NULL,
+  net_salary_cents INTEGER NOT NULL,
+  sa_deduction_cents INTEGER NOT NULL DEFAULT 0,
+  linked_advance_ids TEXT,
+  net_payout_cents INTEGER NOT NULL,
+  payout_status TEXT NOT NULL DEFAULT 'PENDING' CHECK (payout_status IN ('PENDING','PAID','FAILED','RETURNED')),
+  provider_ref TEXT,
+  failure_reason TEXT,
+  paid_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS facility_drawdowns (
+  id TEXT PRIMARY KEY,
+  drawdown_no TEXT UNIQUE NOT NULL,
+  facility_id TEXT NOT NULL REFERENCES facilities(id),
+  sme_id TEXT,
+  payroll_batch_id TEXT,
+  principal_cents INTEGER NOT NULL,
+  outstanding_cents INTEGER NOT NULL,
+  disbursement_date TEXT NOT NULL,
+  maturity_30d_date TEXT,
+  maturity_24th_date TEXT,
+  maturity_next_payroll_date TEXT,
+  effective_due_date TEXT NOT NULL,
+  controlling_constraint TEXT,
+  status TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE','PARTIALLY_PAID','SETTLED','OVERDUE'))
+);
+
+-- 10. Payments, Receipts & Reconciliations
+CREATE TABLE IF NOT EXISTS payment_instructions (
+  id TEXT PRIMARY KEY,
+  idempotency_key TEXT UNIQUE,
+  direction TEXT NOT NULL CHECK (direction IN ('OUTBOUND','INBOUND')),
+  channel TEXT NOT NULL CHECK (channel IN ('MPESA_B2C','MPESA_PAYBILL','BANK_TRANSFER','CHEQUE','INTERNAL_NETTING')),
+  source_type TEXT NOT NULL,
+  source_id TEXT NOT NULL,
+  counterparty_name TEXT NOT NULL,
+  account_ref TEXT NOT NULL,
+  amount_cents INTEGER NOT NULL,
+  provider_ref TEXT,
+  status TEXT NOT NULL CHECK (status IN ('QUEUED','SUBMITTED','SUCCESS','FAILED','PENDING_CLEARING','CLEARED','RETURNED','UNKNOWN')),
+  created_by TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS payment_receipts (
+  id TEXT PRIMARY KEY,
+  receipt_no TEXT UNIQUE NOT NULL,
+  facility_id TEXT NOT NULL REFERENCES facilities(id),
+  drawdown_id TEXT,
+  obligor_type TEXT NOT NULL,
+  obligor_id TEXT NOT NULL,
+  obligor_name TEXT NOT NULL,
+  channel TEXT NOT NULL CHECK (channel IN ('BANK_TRANSFER','MPESA','CHEQUE')),
+  external_ref TEXT NOT NULL,
+  amount_cents INTEGER NOT NULL,
+  value_date TEXT NOT NULL,
+  clearing_status TEXT NOT NULL CHECK (clearing_status IN ('CLEARED','PENDING_CLEARING','RETURNED')),
+  allocated_cents INTEGER NOT NULL DEFAULT 0,
+  proof_notes TEXT,
+  recorded_by TEXT NOT NULL,
+  cleared_by TEXT,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS invoices (
+  id TEXT PRIMARY KEY,
+  invoice_no TEXT UNIQUE NOT NULL,
+  facility_id TEXT REFERENCES facilities(id),
+  obligor_type TEXT NOT NULL,
+  obligor_id TEXT NOT NULL,
+  obligor_name TEXT NOT NULL,
+  product_family TEXT NOT NULL,
+  billing_period TEXT NOT NULL,
+  issue_date TEXT NOT NULL,
+  due_date TEXT NOT NULL,
+  principal_due_cents INTEGER NOT NULL DEFAULT 0,
+  interest_due_cents INTEGER NOT NULL DEFAULT 0,
+  processing_fee_cents INTEGER NOT NULL DEFAULT 0,
+  access_fee_cents INTEGER NOT NULL DEFAULT 0,
+  maintenance_fee_cents INTEGER NOT NULL DEFAULT 0,
+  total_amount_cents INTEGER NOT NULL,
+  paid_amount_cents INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'ISSUED' CHECK (status IN ('DRAFT','ISSUED','PARTIALLY_PAID','PAID','OVERDUE','VOID')),
+  notes TEXT,
+  share_token TEXT UNIQUE,
+  recipient_email TEXT,
+  recipient_phone TEXT,
+  line_items_json TEXT,
+  last_shared_at TEXT,
+  share_count INTEGER NOT NULL DEFAULT 0,
+  created_by TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS invoice_share_logs (
+  id TEXT PRIMARY KEY,
+  invoice_id TEXT NOT NULL REFERENCES invoices(id),
+  channel TEXT NOT NULL CHECK (channel IN ('EMAIL','WHATSAPP','SMS','LINK')),
+  recipient TEXT NOT NULL,
+  share_url TEXT NOT NULL,
+  message_preview TEXT,
+  delivery_status TEXT NOT NULL DEFAULT 'DISPATCHED',
+  shared_by TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+-- 10b. Collections, Promises to Pay (PTP) & Legal / CRB Escalations
+CREATE TABLE IF NOT EXISTS collection_actions (
+  id TEXT PRIMARY KEY,
+  facility_id TEXT REFERENCES facilities(id),
+  sme_id TEXT,
+  salary_advance_id TEXT,
+  action_type TEXT NOT NULL CHECK (action_type IN ('CALL','WHATSAPP_REMINDER','EMAIL_REMINDER','SMS_REMINDER','SITE_VISIT','DEMAND_NOTICE','EMPLOYER_INDEMNITY','PTP_FOLLOWUP','ESCALATION')),
+  channel TEXT NOT NULL,
+  recipient TEXT,
+  outcome TEXT NOT NULL,
+  notes TEXT NOT NULL,
+  next_followup_date TEXT,
+  logged_by TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS collection_ptps (
+  id TEXT PRIMARY KEY,
+  ptp_no TEXT UNIQUE NOT NULL,
+  facility_id TEXT NOT NULL REFERENCES facilities(id),
+  obligor_name TEXT NOT NULL,
+  promised_amount_cents INTEGER NOT NULL,
+  paid_amount_cents INTEGER NOT NULL DEFAULT 0,
+  promised_date TEXT NOT NULL,
+  expected_channel TEXT NOT NULL CHECK (expected_channel IN ('BANK_TRANSFER','MPESA','CHEQUE')),
+  status TEXT NOT NULL DEFAULT 'OPEN' CHECK (status IN ('OPEN','KEPT','PARTIALLY_KEPT','BROKEN','CANCELLED')),
+  notes TEXT,
+  assigned_to TEXT NOT NULL,
+  created_by TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  resolved_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS collection_cases (
+  id TEXT PRIMARY KEY,
+  case_no TEXT UNIQUE NOT NULL,
+  facility_id TEXT UNIQUE NOT NULL REFERENCES facilities(id),
+  stage TEXT NOT NULL DEFAULT 'EARLY_ARREARS' CHECK (stage IN ('EARLY_ARREARS','DEMAND_LETTER','CRB_30DAY_NOTICE','LEGAL_RECOVERY','RESTRUCTURED','WRITTEN_OFF')),
+  notice_issued_date TEXT,
+  crb_notice_expiry_date TEXT,
+  crb_dispute_hold INTEGER NOT NULL DEFAULT 0,
+  external_counsel TEXT,
+  provision_cents INTEGER NOT NULL DEFAULT 0,
+  notes TEXT,
+  updated_by TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS reconciliation_entries (
+  id TEXT PRIMARY KEY,
+  statement_ref TEXT NOT NULL,
+  channel TEXT NOT NULL CHECK (channel IN ('BANK_TRANSFER','MPESA','CHEQUE')),
+  direction TEXT NOT NULL DEFAULT 'INBOUND' CHECK (direction IN ('INBOUND','OUTBOUND')),
+  value_date TEXT NOT NULL,
+  counterparty TEXT NOT NULL,
+  amount_cents INTEGER NOT NULL,
+  matched_entity_type TEXT,
+  matched_entity_id TEXT,
+  matched_ref TEXT,
+  variance_cents INTEGER NOT NULL DEFAULT 0,
+  match_status TEXT NOT NULL DEFAULT 'UNMATCHED' CHECK (match_status IN ('MATCHED','UNMATCHED','VARIANCE','RESOLVED')),
+  notes TEXT,
+  reconciled_by TEXT,
+  created_at TEXT NOT NULL
+);
+
+-- 11. Assets, Collateral & Infrastructure Rights
+CREATE TABLE IF NOT EXISTS assets_collateral (
+  id TEXT PRIMARY KEY,
+  sme_id TEXT NOT NULL REFERENCES smes(id),
+  facility_id TEXT,
+  asset_category TEXT NOT NULL CHECK (asset_category IN ('DATA_CENTRE_RACK','CROSS_CONNECT','ASN_NUMBER','ISP_LICENCE','NETWORK_EQUIPMENT','CORPORATE_GUARANTEE','EMPLOYER_UNDERTAKING','REAL_PROPERTY')),
+  title TEXT NOT NULL,
+  identifier_or_serial TEXT NOT NULL,
+  counterparty_or_issuer TEXT,
+  valuation_cents INTEGER NOT NULL,
+  haircut_pct REAL NOT NULL DEFAULT 25,
+  fsv_cents INTEGER NOT NULL DEFAULT 0,
+  pledgeable_legal_status TEXT NOT NULL CHECK (pledgeable_legal_status IN ('PLEDGEABLE_PERFECTED','LEGAL_REVIEW_PENDING','NON_ASSIGNABLE_CONTRACTUAL_RIGHT')),
+  mpsr_reg_no TEXT,
+  expiry_date TEXT,
+  insurance_policy TEXT,
+  insurance_expiry_date TEXT,
+  last_inspected_at TEXT,
+  inspection_status TEXT NOT NULL DEFAULT 'PENDING' CHECK (inspection_status IN ('PENDING','VERIFIED','DEFICIENT')),
+  location TEXT,
+  notes TEXT,
+  status TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE','RELEASED','ENFORCEMENT')),
+  released_at TEXT,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS collateral_events (
+  id TEXT PRIMARY KEY,
+  asset_id TEXT NOT NULL REFERENCES assets_collateral(id),
+  event_type TEXT NOT NULL CHECK (event_type IN ('REGISTERED','REVALUATION','LEGAL_PERFECTION','INSPECTION','INSURANCE_UPDATE','FACILITY_LINK','RELEASED','DOCUMENT_ADDED')),
+  previous_value TEXT,
+  new_value TEXT,
+  notes TEXT NOT NULL,
+  actor_name TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+-- 12. Affiliates & Commissions (Year 1 Only: 0.25%–1.00% on Payroll Overdraft & Salary Advances)
+CREATE TABLE IF NOT EXISTS affiliates (
+  id TEXT PRIMARY KEY,
+  affiliate_code TEXT UNIQUE NOT NULL,
+  full_name TEXT NOT NULL,
+  category TEXT NOT NULL CHECK (category IN ('INDEPENDENT_AFFILIATE','BD_STAFF')),
+  phone TEXT NOT NULL,
+  email TEXT NOT NULL,
+  retainer_monthly_cents INTEGER NOT NULL DEFAULT 0,
+  commission_rate_bps INTEGER NOT NULL DEFAULT 100,
+  payout_channel TEXT NOT NULL,
+  payout_account TEXT NOT NULL,
+  agreement_start TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE','PAUSED','TERMINATED')),
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS affiliate_referrals (
+  id TEXT PRIMARY KEY,
+  affiliate_id TEXT NOT NULL REFERENCES affiliates(id),
+  business_name TEXT NOT NULL,
+  contact_person TEXT NOT NULL,
+  contact_phone TEXT NOT NULL,
+  sme_id TEXT,
+  attribution_status TEXT NOT NULL DEFAULT 'PENDING' CHECK (attribution_status IN ('PENDING','APPROVED','DISPUTED','REJECTED')),
+  activation_date TEXT,
+  approved_by TEXT,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS commission_accruals (
+  id TEXT PRIMARY KEY,
+  affiliate_id TEXT NOT NULL REFERENCES affiliates(id),
+  referral_id TEXT NOT NULL REFERENCES affiliate_referrals(id),
+  sme_id TEXT NOT NULL,
+  facility_id TEXT NOT NULL,
+  product_family TEXT NOT NULL DEFAULT 'PAYROLL_FINANCING',
+  disbursement_date TEXT NOT NULL,
+  activation_year INTEGER NOT NULL CHECK (activation_year IN (1,2,3)),
+  rate_bps INTEGER NOT NULL,
+  commission_base_cents INTEGER NOT NULL,
+  commission_amount_cents INTEGER NOT NULL,
+  status TEXT NOT NULL DEFAULT 'ACCRUED' CHECK (status IN ('ACCRUED','APPROVED','PAID','HELD','REVERSED')),
+  created_at TEXT NOT NULL
+);
+
+-- 13. Double-Entry Accounting & Subledgers
+CREATE TABLE IF NOT EXISTS ledger_accounts (
+  code TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  account_type TEXT NOT NULL CHECK (account_type IN ('ASSET','LIABILITY','EQUITY','INCOME','EXPENSE')),
+  normal_balance TEXT NOT NULL CHECK (normal_balance IN ('DEBIT','CREDIT'))
+);
+
+CREATE TABLE IF NOT EXISTS journals (
+  id TEXT PRIMARY KEY,
+  journal_no TEXT UNIQUE NOT NULL,
+  source_module TEXT NOT NULL,
+  source_event_id TEXT NOT NULL,
+  description TEXT NOT NULL,
+  posting_date TEXT NOT NULL,
+  posted_by TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'POSTED' CHECK (status IN ('POSTED','REVERSED')),
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS journal_lines (
+  id TEXT PRIMARY KEY,
+  journal_id TEXT NOT NULL REFERENCES journals(id),
+  account_code TEXT NOT NULL REFERENCES ledger_accounts(code),
+  debit_cents INTEGER NOT NULL DEFAULT 0,
+  credit_cents INTEGER NOT NULL DEFAULT 0,
+  subledger_ref TEXT,
+  memo TEXT
+);
+
+CREATE TABLE IF NOT EXISTS accounting_periods (
+  period_key TEXT PRIMARY KEY,
+  status TEXT NOT NULL DEFAULT 'OPEN' CHECK (status IN ('OPEN','CLOSED')),
+  total_debits_cents INTEGER NOT NULL DEFAULT 0,
+  total_credits_cents INTEGER NOT NULL DEFAULT 0,
+  net_income_cents INTEGER NOT NULL DEFAULT 0,
+  closed_by TEXT,
+  closed_at TEXT,
+  notes TEXT,
+  updated_at TEXT NOT NULL
+);
+
+-- 14. Operations, Support, Internal HR, Config & Audit
+CREATE TABLE IF NOT EXISTS work_items (
+  id TEXT PRIMARY KEY,
+  queue_type TEXT NOT NULL,
+  title TEXT NOT NULL,
+  description TEXT,
+  entity_type TEXT NOT NULL,
+  entity_id TEXT NOT NULL,
+  priority TEXT NOT NULL CHECK (priority IN ('LOW','MEDIUM','HIGH','CRITICAL')),
+  assigned_role TEXT NOT NULL,
+  assigned_to TEXT,
+  sla_due_at TEXT,
+  status TEXT NOT NULL DEFAULT 'OPEN' CHECK (status IN ('OPEN','IN_PROGRESS','RESOLVED','ESCALATED')),
+  resolution_notes TEXT,
+  resolved_by TEXT,
+  resolved_at TEXT,
+  updated_at TEXT,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS work_item_notes (
+  id TEXT PRIMARY KEY,
+  work_item_id TEXT NOT NULL REFERENCES work_items(id),
+  author_name TEXT NOT NULL,
+  author_role TEXT NOT NULL,
+  note_type TEXT NOT NULL DEFAULT 'COMMENT' CHECK (note_type IN ('COMMENT','STATUS_CHANGE','ASSIGNMENT','ESCALATION','RESOLUTION')),
+  body TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS ops_runbook_runs (
+  id TEXT PRIMARY KEY,
+  run_no TEXT UNIQUE NOT NULL,
+  run_date TEXT NOT NULL,
+  overall_status TEXT NOT NULL CHECK (overall_status IN ('PASS','PASS_WITH_EXCEPTIONS','ACTION_REQUIRED')),
+  checks_json TEXT NOT NULL,
+  manual_checklist_json TEXT NOT NULL,
+  remarks TEXT,
+  signed_off_by TEXT NOT NULL,
+  signed_off_role TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS support_cases (
+  id TEXT PRIMARY KEY,
+  case_no TEXT UNIQUE NOT NULL,
+  portal TEXT NOT NULL,
+  requester_type TEXT NOT NULL,
+  requester_id TEXT NOT NULL,
+  requester_name TEXT NOT NULL,
+  category TEXT NOT NULL,
+  subject TEXT NOT NULL,
+  description TEXT NOT NULL,
+  priority TEXT NOT NULL DEFAULT 'MEDIUM',
+  status TEXT NOT NULL DEFAULT 'OPEN' CHECK (status IN ('OPEN','IN_PROGRESS','ESCALATED','RESOLVED','CLOSED')),
+  assigned_to TEXT,
+  sla_due_at TEXT,
+  resolution_notes TEXT,
+  updated_at TEXT,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS support_case_messages (
+  id TEXT PRIMARY KEY,
+  case_id TEXT NOT NULL REFERENCES support_cases(id),
+  sender_name TEXT NOT NULL,
+  sender_role TEXT NOT NULL,
+  is_internal INTEGER NOT NULL DEFAULT 0,
+  channel TEXT NOT NULL DEFAULT 'PORTAL',
+  body TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS support_communications (
+  id TEXT PRIMARY KEY,
+  comm_no TEXT UNIQUE NOT NULL,
+  mode TEXT NOT NULL CHECK (mode IN ('INDIVIDUAL','BULK')),
+  channel TEXT NOT NULL CHECK (channel IN ('SMS','WHATSAPP','EMAIL','IN_APP')),
+  audience_segment TEXT,
+  recipient_count INTEGER NOT NULL DEFAULT 1,
+  recipients_json TEXT NOT NULL,
+  subject TEXT,
+  message_body TEXT NOT NULL,
+  template_key TEXT,
+  status TEXT NOT NULL DEFAULT 'SENT' CHECK (status IN ('SENT','QUEUED','PARTIAL','FAILED')),
+  sent_by TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS support_tasks (
+  id TEXT PRIMARY KEY,
+  task_no TEXT UNIQUE NOT NULL,
+  title TEXT NOT NULL,
+  description TEXT,
+  category TEXT NOT NULL DEFAULT 'CUSTOMER_SUPPORT',
+  priority TEXT NOT NULL DEFAULT 'MEDIUM' CHECK (priority IN ('LOW','MEDIUM','HIGH','CRITICAL')),
+  status TEXT NOT NULL DEFAULT 'RECEIVED' CHECK (status IN ('RECEIVED','IN_PROGRESS','ESCALATED','REJECTED','COMPLETED')),
+  assigned_to TEXT,
+  department TEXT NOT NULL DEFAULT 'Support Desk',
+  linked_case_id TEXT REFERENCES support_cases(id),
+  linked_entity_label TEXT,
+  due_date TEXT,
+  status_reason TEXT,
+  created_by TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  completed_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS support_task_updates (
+  id TEXT PRIMARY KEY,
+  task_id TEXT NOT NULL REFERENCES support_tasks(id),
+  author_name TEXT NOT NULL,
+  event_type TEXT NOT NULL DEFAULT 'COMMENT' CHECK (event_type IN ('CREATED','STATUS_CHANGE','ASSIGNMENT','COMMENT','ESCALATION','REJECTION','COMPLETION')),
+  body TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS internal_staff (
+  id TEXT PRIMARY KEY,
+  staff_no TEXT UNIQUE NOT NULL,
+  full_name TEXT NOT NULL,
+  email TEXT,
+  phone TEXT,
+  national_id TEXT,
+  kra_pin TEXT,
+  department TEXT NOT NULL,
+  job_title TEXT NOT NULL,
+  payout_channel TEXT NOT NULL DEFAULT 'BANK',
+  payout_account TEXT,
+  bank_name TEXT,
+  gross_salary_cents INTEGER NOT NULL,
+  paye_cents INTEGER NOT NULL DEFAULT 0,
+  nssf_cents INTEGER NOT NULL DEFAULT 0,
+  shif_cents INTEGER NOT NULL DEFAULT 0,
+  ahl_cents INTEGER NOT NULL DEFAULT 0,
+  statutory_deductions_cents INTEGER NOT NULL,
+  net_salary_cents INTEGER NOT NULL,
+  leave_balance_days INTEGER NOT NULL DEFAULT 21,
+  status TEXT NOT NULL DEFAULT 'ACTIVE'
+);
+
+CREATE TABLE IF NOT EXISTS internal_salary_advances (
+  id TEXT PRIMARY KEY,
+  advance_no TEXT UNIQUE NOT NULL,
+  staff_id TEXT NOT NULL REFERENCES internal_staff(id),
+  staff_name TEXT NOT NULL,
+  net_salary_snapshot_cents INTEGER NOT NULL,
+  one_third_limit_cents INTEGER NOT NULL,
+  requested_amount_cents INTEGER NOT NULL,
+  fee_cents INTEGER NOT NULL DEFAULT 0,
+  net_payout_cents INTEGER NOT NULL,
+  payout_channel TEXT NOT NULL DEFAULT 'BANK',
+  reason TEXT,
+  status TEXT NOT NULL DEFAULT 'DISBURSED' CHECK (status IN ('PENDING','APPROVED','DISBURSED','DEDUCTED_IN_PAYROLL','REJECTED')),
+  payroll_run_id TEXT,
+  approved_by TEXT,
+  requested_at TEXT NOT NULL,
+  settled_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS internal_payroll_runs (
+  id TEXT PRIMARY KEY,
+  run_no TEXT UNIQUE NOT NULL,
+  period_label TEXT NOT NULL,
+  staff_count INTEGER NOT NULL,
+  total_gross_cents INTEGER NOT NULL,
+  total_paye_cents INTEGER NOT NULL DEFAULT 0,
+  total_nssf_cents INTEGER NOT NULL DEFAULT 0,
+  total_shif_cents INTEGER NOT NULL DEFAULT 0,
+  total_ahl_cents INTEGER NOT NULL DEFAULT 0,
+  total_statutory_cents INTEGER NOT NULL,
+  total_advance_deduction_cents INTEGER NOT NULL,
+  total_net_payout_cents INTEGER NOT NULL,
+  status TEXT NOT NULL DEFAULT 'PAID',
+  run_by TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS internal_payroll_lines (
+  id TEXT PRIMARY KEY,
+  run_id TEXT NOT NULL REFERENCES internal_payroll_runs(id),
+  period_label TEXT NOT NULL,
+  staff_id TEXT NOT NULL REFERENCES internal_staff(id),
+  staff_no TEXT NOT NULL,
+  full_name TEXT NOT NULL,
+  department TEXT NOT NULL,
+  job_title TEXT NOT NULL,
+  kra_pin TEXT,
+  payout_channel TEXT NOT NULL,
+  payout_account TEXT,
+  bank_name TEXT,
+  gross_salary_cents INTEGER NOT NULL,
+  nssf_cents INTEGER NOT NULL,
+  shif_cents INTEGER NOT NULL,
+  ahl_cents INTEGER NOT NULL,
+  paye_cents INTEGER NOT NULL,
+  statutory_deductions_cents INTEGER NOT NULL,
+  advance_deduction_cents INTEGER NOT NULL DEFAULT 0,
+  net_payout_cents INTEGER NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS internal_statutory_remittances (
+  id TEXT PRIMARY KEY,
+  run_id TEXT NOT NULL REFERENCES internal_payroll_runs(id),
+  period_label TEXT NOT NULL,
+  authority TEXT NOT NULL CHECK (authority IN ('KRA_PAYE','NSSF','SHA_SHIF','KRA_AHL')),
+  due_date TEXT NOT NULL,
+  amount_cents INTEGER NOT NULL,
+  status TEXT NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING','PAID')),
+  reference_no TEXT,
+  paid_by TEXT,
+  paid_at TEXT,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS config_register (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL,
+  category TEXT NOT NULL,
+  description TEXT NOT NULL,
+  version INTEGER NOT NULL DEFAULT 1,
+  owner TEXT NOT NULL,
+  updated_by TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS audit_events (
+  id TEXT PRIMARY KEY,
+  correlation_id TEXT NOT NULL,
+  actor_user_id TEXT NOT NULL,
+  actor_role TEXT NOT NULL,
+  portal TEXT NOT NULL,
+  sme_id TEXT,
+  action TEXT NOT NULL,
+  entity_type TEXT NOT NULL,
+  entity_id TEXT NOT NULL,
+  before_json TEXT,
+  after_json TEXT,
+  reason TEXT,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS idempotency_keys (
+  key TEXT PRIMARY KEY,
+  endpoint TEXT NOT NULL,
+  response_status INTEGER NOT NULL,
+  response_body TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS notifications (
+  id TEXT PRIMARY KEY,
+  target_portal TEXT NOT NULL,
+  target_user_id TEXT,
+  target_sme_id TEXT,
+  title TEXT NOT NULL,
+  message TEXT NOT NULL,
+  severity TEXT NOT NULL DEFAULT 'INFO' CHECK (severity IN ('INFO','SUCCESS','WARNING','ALERT')),
+  is_read INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL
+);
+
+-- 12. Role-Based Access Control, Widgets, Overrides & Login Activity Governance
+CREATE TABLE IF NOT EXISTS system_roles (
+  id TEXT PRIMARY KEY,
+  name TEXT UNIQUE NOT NULL,
+  code TEXT UNIQUE NOT NULL,
+  description TEXT,
+  is_system INTEGER NOT NULL DEFAULT 0,
+  can_add INTEGER NOT NULL DEFAULT 0,
+  can_edit INTEGER NOT NULL DEFAULT 0,
+  can_del INTEGER NOT NULL DEFAULT 0,
+  can_approve INTEGER NOT NULL DEFAULT 0,
+  can_import INTEGER NOT NULL DEFAULT 0,
+  can_activate INTEGER NOT NULL DEFAULT 0,
+  can_deactivate INTEGER NOT NULL DEFAULT 0,
+  can_publish INTEGER NOT NULL DEFAULT 0,
+  can_pay INTEGER NOT NULL DEFAULT 0,
+  can_resolve INTEGER NOT NULL DEFAULT 0,
+  can_view INTEGER NOT NULL DEFAULT 1,
+  can_cancel INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS role_permissions (
+  id TEXT PRIMARY KEY,
+  role_id TEXT NOT NULL REFERENCES system_roles(id) ON DELETE CASCADE,
+  user_id TEXT,
+  module_key TEXT NOT NULL,
+  submodule_id TEXT NOT NULL,
+  allowed INTEGER NOT NULL DEFAULT 1,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS role_widgets (
+  id TEXT PRIMARY KEY,
+  role_id TEXT NOT NULL REFERENCES system_roles(id) ON DELETE CASCADE,
+  widget_key TEXT NOT NULL,
+  category TEXT NOT NULL,
+  allowed INTEGER NOT NULL DEFAULT 1,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS rate_overrides (
+  id TEXT PRIMARY KEY,
+  entity_type TEXT NOT NULL CHECK (entity_type IN ('AFFILIATE','SME')),
+  entity_id TEXT NOT NULL,
+  entity_name TEXT NOT NULL,
+  rule_key TEXT NOT NULL,
+  override_value TEXT NOT NULL,
+  notes TEXT,
+  updated_by TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS login_activity_logs (
+  id TEXT PRIMARY KEY,
+  user_id TEXT,
+  full_name TEXT NOT NULL,
+  email TEXT NOT NULL,
+  role_name TEXT NOT NULL,
+  portal TEXT NOT NULL,
+  action TEXT NOT NULL,
+  details TEXT NOT NULL,
+  device TEXT,
+  ip_address TEXT,
+  status TEXT NOT NULL DEFAULT 'SUCCESS' CHECK (status IN ('SUCCESS','FAILED','BLOCKED')),
+  created_at TEXT NOT NULL
+);
+
+-- 13. Governed Report Snapshots & Recurring Board/CBK Schedules
+CREATE TABLE IF NOT EXISTS generated_reports (
+  id TEXT PRIMARY KEY,
+  report_no TEXT UNIQUE NOT NULL,
+  report_key TEXT NOT NULL,
+  title TEXT NOT NULL,
+  as_of_date TEXT NOT NULL,
+  filters_json TEXT,
+  columns_json TEXT,
+  row_count INTEGER NOT NULL DEFAULT 0,
+  control_total_cents INTEGER NOT NULL DEFAULT 0,
+  summary_json TEXT,
+  rows_snapshot_json TEXT,
+  generated_by TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS report_schedules (
+  id TEXT PRIMARY KEY,
+  schedule_no TEXT UNIQUE NOT NULL,
+  report_key TEXT NOT NULL,
+  title TEXT NOT NULL,
+  cadence TEXT NOT NULL CHECK (cadence IN ('DAILY_EOD','WEEKLY_MON','MONTHLY_1ST','MONTHLY_9TH_STATUTORY')),
+  format TEXT NOT NULL CHECK (format IN ('PDF_PACK','CSV','JSON')),
+  recipients TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE','PAUSED')),
+  last_run_at TEXT,
+  created_by TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+-- 14. Client Autonomous AI Credit Scoring & Automated Paybill Split Payments
+CREATE TABLE IF NOT EXISTS client_ai_scoring_docs (
+  id TEXT PRIMARY KEY,
+  owner_type TEXT NOT NULL CHECK (owner_type IN ('CLIENT','SME')),
+  owner_id TEXT NOT NULL,
+  doc_category TEXT NOT NULL,
+  policy_pillar TEXT NOT NULL,
+  title TEXT NOT NULL,
+  file_name TEXT NOT NULL,
+  mime_type TEXT NOT NULL,
+  file_size_bytes INTEGER NOT NULL DEFAULT 0,
+  sha256_hash TEXT NOT NULL,
+  coverage_months INTEGER NOT NULL DEFAULT 0,
+  extracted_json TEXT,
+  ai_status TEXT NOT NULL DEFAULT 'PARSED',
+  uploaded_by TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS client_ai_scoring_runs (
+  id TEXT PRIMARY KEY,
+  assessment_no TEXT UNIQUE NOT NULL,
+  owner_type TEXT NOT NULL,
+  owner_id TEXT NOT NULL,
+  version INTEGER NOT NULL DEFAULT 1,
+  policy_score INTEGER,
+  assessed_points INTEGER NOT NULL,
+  assessed_max INTEGER NOT NULL,
+  is_provisional INTEGER NOT NULL DEFAULT 0,
+  risk_grade TEXT NOT NULL,
+  score_band TEXT NOT NULL,
+  data_confidence INTEGER NOT NULL,
+  decision_status TEXT NOT NULL,
+  qualifying_limit_cents INTEGER NOT NULL,
+  arr_70_cap_cents INTEGER NOT NULL,
+  dscr_cap_cents INTEGER NOT NULL,
+  recommended_tenor_days INTEGER NOT NULL,
+  estimated_monthly_cents INTEGER NOT NULL,
+  estimated_daily_split_cents INTEGER NOT NULL,
+  ai_engine_mode TEXT NOT NULL,
+  ai_narrative TEXT NOT NULL,
+  pillars_json TEXT NOT NULL,
+  timing_json TEXT NOT NULL,
+  reason_codes_json TEXT NOT NULL,
+  documents_used_count INTEGER NOT NULL DEFAULT 0,
+  created_by TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS split_payment_mandates (
+  id TEXT PRIMARY KEY,
+  owner_type TEXT NOT NULL,
+  owner_id TEXT NOT NULL,
+  facility_id TEXT,
+  company_paybill_no TEXT NOT NULL,
+  company_account_name TEXT NOT NULL,
+  ritch_paybill_no TEXT NOT NULL DEFAULT '4092811',
+  ritch_whitelisted INTEGER NOT NULL DEFAULT 0,
+  daraja_consumer_key TEXT,
+  daraja_consumer_secret TEXT,
+  daraja_passkey TEXT,
+  daraja_initiator_name TEXT,
+  webhook_url TEXT,
+  monthly_instalment_cents INTEGER NOT NULL DEFAULT 0,
+  billing_cycle_days INTEGER NOT NULL DEFAULT 30,
+  daily_target_cents INTEGER NOT NULL DEFAULT 0,
+  mpesa_charge_cents INTEGER NOT NULL DEFAULT 10500,
+  sweep_cutoff_eat TEXT NOT NULL DEFAULT '23:00',
+  status TEXT NOT NULL DEFAULT 'DRAFT' CHECK (status IN ('DRAFT','ACTIVE','PAUSED')),
+  last_tested_at TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE(owner_type, owner_id)
+);
+
+CREATE TABLE IF NOT EXISTS split_payment_daily_cycles (
+  id TEXT PRIMARY KEY,
+  mandate_id TEXT NOT NULL REFERENCES split_payment_mandates(id),
+  cycle_date TEXT NOT NULL,
+  daily_target_cents INTEGER NOT NULL,
+  carry_forward_in_cents INTEGER NOT NULL DEFAULT 0,
+  total_required_cents INTEGER NOT NULL,
+  mpesa_charge_cents INTEGER NOT NULL,
+  gross_inflows_cents INTEGER NOT NULL DEFAULT 0,
+  available_paybill_balance_cents INTEGER NOT NULL DEFAULT 0,
+  deducted_principal_cents INTEGER NOT NULL DEFAULT 0,
+  deducted_mpesa_fee_cents INTEGER NOT NULL DEFAULT 0,
+  untouched_sme_funds_cents INTEGER NOT NULL DEFAULT 0,
+  carry_forward_out_cents INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'LISTENING' CHECK (status IN ('LISTENING','SATISFIED','PARTIAL_SWEEP_11PM','MISSED_11PM')),
+  swept_at TEXT,
+  created_at TEXT NOT NULL,
+  UNIQUE(mandate_id, cycle_date)
+);
+
+CREATE TABLE IF NOT EXISTS split_payment_events (
+  id TEXT PRIMARY KEY,
+  mandate_id TEXT NOT NULL REFERENCES split_payment_mandates(id),
+  cycle_date TEXT NOT NULL,
+  event_type TEXT NOT NULL CHECK (event_type IN ('INFLOW_RECEIVED','AUTO_DEDUCTED','EXCESS_UNTOUCHED','SWEEP_11PM_PARTIAL','SWEEP_11PM_ZERO','CARRY_FORWARD_POSTED','API_CONNECTED')),
+  amount_cents INTEGER NOT NULL DEFAULT 0,
+  fee_cents INTEGER NOT NULL DEFAULT 0,
+  provider_ref TEXT,
+  narration TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+-- 15. M-Pesa STK Push Requests (Client Portal & Employer Portal)
+CREATE TABLE IF NOT EXISTS mpesa_stk_requests (
+  id TEXT PRIMARY KEY,
+  checkout_request_id TEXT UNIQUE NOT NULL,
+  merchant_request_id TEXT NOT NULL,
+  portal TEXT NOT NULL CHECK (portal IN ('CLIENT','SME','ADMIN')),
+  payment_purpose TEXT NOT NULL CHECK (payment_purpose IN ('FACILITY_REPAYMENT','SA_REMITTANCE')),
+  obligor_type TEXT NOT NULL,
+  obligor_id TEXT NOT NULL,
+  obligor_name TEXT NOT NULL,
+  facility_id TEXT,
+  drawdown_id TEXT,
+  advance_ids_json TEXT,
+  phone_msisdn TEXT NOT NULL,
+  account_reference TEXT NOT NULL,
+  amount_cents INTEGER NOT NULL,
+  daraja_mode TEXT NOT NULL CHECK (daraja_mode IN ('LIVE_DARAJA','SANDBOX_SIMULATED')),
+  status TEXT NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING','COMPLETED','FAILED','CANCELLED','EXPIRED')),
+  result_code INTEGER,
+  result_desc TEXT,
+  mpesa_receipt_no TEXT,
+  receipt_id TEXT,
+  settlement_summary_json TEXT,
+  initiated_by TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  completed_at TEXT
+);
+
+-- 16. M-Pesa B2C Disbursements (BusinessPayment / SalaryPayment)
+CREATE TABLE IF NOT EXISTS mpesa_b2c_transactions (
+  id TEXT PRIMARY KEY,
+  conversation_id TEXT UNIQUE NOT NULL,
+  originator_conversation_id TEXT NOT NULL,
+  command_id TEXT NOT NULL CHECK (command_id IN ('BusinessPayment','SalaryPayment','PromotionPayment')),
+  phone_msisdn TEXT NOT NULL,
+  amount_cents INTEGER NOT NULL,
+  source_type TEXT NOT NULL DEFAULT 'DIRECT_DISBURSEMENT',
+  source_id TEXT,
+  instruction_id TEXT,
+  remarks TEXT,
+  occasion TEXT,
+  daraja_mode TEXT NOT NULL CHECK (daraja_mode IN ('LIVE_DARAJA','SANDBOX_SIMULATED')),
+  status TEXT NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING','COMPLETED','FAILED','TIMEOUT')),
+  result_code INTEGER,
+  result_desc TEXT,
+  mpesa_receipt_no TEXT,
+  recipient_name TEXT,
+  utility_balance_cents INTEGER,
+  working_balance_cents INTEGER,
+  initiated_by TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  completed_at TEXT
+);
+
+-- 17. M-Pesa C2B Paybill Transactions & Pull/Verified Recoveries
+CREATE TABLE IF NOT EXISTS mpesa_c2b_transactions (
+  id TEXT PRIMARY KEY,
+  trans_id TEXT UNIQUE NOT NULL,
+  trans_type TEXT NOT NULL DEFAULT 'Pay Bill',
+  trans_time TEXT NOT NULL,
+  amount_cents INTEGER NOT NULL,
+  business_short_code TEXT NOT NULL,
+  bill_ref_number TEXT NOT NULL,
+  invoice_number TEXT,
+  org_account_balance TEXT,
+  msisdn TEXT NOT NULL,
+  payer_name TEXT,
+  source_channel TEXT NOT NULL CHECK (source_channel IN ('C2B_CALLBACK','PULL_API','TX_STATUS_VERIFY','SANDBOX_SIMULATED')),
+  allocation_status TEXT NOT NULL DEFAULT 'SUSPENSE' CHECK (allocation_status IN ('ALLOCATED','SUSPENSE','UNMATCHED')),
+  matched_facility_id TEXT,
+  receipt_id TEXT,
+  reconciliation_id TEXT,
+  raw_payload_json TEXT,
+  created_at TEXT NOT NULL
+);
+
+-- 18. M-Pesa Pull API & Transaction Status Verification Logs
+CREATE TABLE IF NOT EXISTS mpesa_pull_logs (
+  id TEXT PRIMARY KEY,
+  pull_type TEXT NOT NULL CHECK (pull_type IN ('PULL_REGISTER','PULL_QUERY','TX_STATUS_QUERY')),
+  start_date TEXT,
+  end_date TEXT,
+  query_ref TEXT,
+  transactions_found INTEGER NOT NULL DEFAULT 0,
+  newly_recorded INTEGER NOT NULL DEFAULT 0,
+  already_recorded INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL,
+  response_json TEXT,
+  initiated_by TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+`;

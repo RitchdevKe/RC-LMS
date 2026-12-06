@@ -1,0 +1,465 @@
+import type { DatabaseSync } from 'node:sqlite';
+import { newId, runInTx } from '../db/index.js';
+import {
+  getNairobiDateParts,
+  nowNairobiISO,
+  oneThirdCapCents,
+  percentOfCents,
+} from './money.js';
+import { postJournal } from './ledgerEngine.js';
+import { accrueCommissionForDisbursement } from './affiliateEngine.js';
+
+export interface SalaryAdvanceEligibility {
+  eligible: boolean;
+  reasons: string[];
+  employeeId: string;
+  employeeName: string;
+  employeeStatus: string;
+  smeId: string;
+  smeName: string;
+  snapshotId: string | null;
+  periodLabel: string | null;
+  netSalaryCents: number;
+  oneThirdLimitCents: number;
+  usedThisCycleCents: number;
+  availableLimitCents: number;
+  feeBps: number;
+  windowStartDay: number;
+  windowEndDay: number;
+  currentDayOfMonth: number;
+  withinWindow: boolean;
+  employerObligorNotice: string;
+}
+
+export function getConfigNumber(db: DatabaseSync, key: string, fallback: number): number {
+  const row = db.prepare(`SELECT value FROM config_register WHERE key = ?`).get(key) as
+    | { value: string }
+    | undefined;
+  if (!row) return fallback;
+  const n = Number(row.value);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+export function getConfigString(db: DatabaseSync, key: string, fallback: string): string {
+  const row = db.prepare(`SELECT value FROM config_register WHERE key = ?`).get(key) as
+    | { value: string }
+    | undefined;
+  return row ? row.value : fallback;
+}
+
+export function checkSalaryAdvanceEligibility(
+  db: DatabaseSync,
+  employeeId: string,
+  overrideDayOfMonth?: number
+): SalaryAdvanceEligibility {
+  const emp = db
+    .prepare(
+      `SELECT e.*, s.trading_name AS sme_name, s.status AS sme_status, s.salary_advance_enabled
+       FROM sme_employees e
+       JOIN smes s ON s.id = e.sme_id
+       WHERE e.id = ?`
+    )
+    .get(employeeId) as
+    | {
+        id: string;
+        sme_id: string;
+        full_name: string;
+        status: string;
+        pre_approved_salary_advance: number;
+        net_salary_cents: number;
+        effective_period: string;
+        payout_channel: string;
+        payout_account: string;
+        sme_name: string;
+        sme_status: string;
+        salary_advance_enabled: number;
+      }
+    | undefined;
+
+  if (!emp) {
+    throw new Error('Employee record not found');
+  }
+
+  const windowStartDay = getConfigNumber(db, 'SA_WINDOW_START_DAY', 15);
+  const windowEndDay = getConfigNumber(db, 'SA_WINDOW_END_DAY', 20);
+  const feeBps = getConfigNumber(db, 'SA_PROCESSING_FEE_BPS', 750);
+  const simDayRaw = getConfigString(db, 'SA_SIMULATED_DAY_OF_MONTH', 'LIVE');
+
+  const nairobiDay =
+    overrideDayOfMonth ??
+    (simDayRaw !== 'LIVE' && Number.isFinite(Number(simDayRaw))
+      ? Number(simDayRaw)
+      : getNairobiDateParts().day);
+
+  const withinWindow = nairobiDay >= windowStartDay && nairobiDay <= windowEndDay;
+
+  // Fetch latest net salary snapshot for this employee
+  const snapshot = db
+    .prepare(
+      `SELECT * FROM net_salary_snapshots
+       WHERE employee_id = ?
+       ORDER BY created_at DESC LIMIT 1`
+    )
+    .get(employeeId) as
+    | {
+        id: string;
+        period_label: string;
+        net_salary_cents: number;
+        employee_status: string;
+      }
+    | undefined;
+
+  const netSalaryCents = snapshot ? snapshot.net_salary_cents : emp.net_salary_cents;
+  const oneThirdLimitCents = oneThirdCapCents(netSalaryCents, 'WHOLE_SHILLING_FLOOR');
+
+  const activeUsedRow = db
+    .prepare(
+      `SELECT COALESCE(SUM(requested_amount_cents), 0) AS used_cents
+       FROM salary_advances
+       WHERE employee_id = ?
+         AND status IN ('REQUESTED','APPROVED','DISBURSED','EMPLOYER_OVERDUE')`
+    )
+    .get(employeeId) as { used_cents: number };
+
+  const usedThisCycleCents = activeUsedRow.used_cents;
+  const availableLimitCents = Math.max(0, oneThirdLimitCents - usedThisCycleCents);
+
+  const reasons: string[] = [];
+  if (emp.sme_status !== 'ACTIVE' || emp.salary_advance_enabled !== 1) {
+    reasons.push('Employer Salary Advance programme is currently inactive or suspended.');
+  }
+  if (emp.status !== 'ACTIVE') {
+    reasons.push(`Employee status is ${emp.status}; Salary Advance requests are blocked.`);
+  }
+  if (emp.pre_approved_salary_advance !== 1) {
+    reasons.push('Employee is not pre-approved on the confirmed employer roster.');
+  }
+  if (!snapshot) {
+    reasons.push('No confirmed monthly net salary snapshot found for this employee.');
+  }
+  if (!withinWindow) {
+    reasons.push(
+      `Salary Advance window is open from the ${windowStartDay}th to the ${windowEndDay}th of each month (current Nairobi day: ${nairobiDay}).`
+    );
+  }
+  if (availableLimitCents <= 0) {
+    reasons.push('One-third net salary eligibility limit has been fully utilised for this cycle.');
+  }
+
+  return {
+    eligible: reasons.length === 0,
+    reasons,
+    employeeId: emp.id,
+    employeeName: emp.full_name,
+    employeeStatus: emp.status,
+    smeId: emp.sme_id,
+    smeName: emp.sme_name,
+    snapshotId: snapshot ? snapshot.id : null,
+    periodLabel: snapshot ? snapshot.period_label : emp.effective_period,
+    netSalaryCents,
+    oneThirdLimitCents,
+    usedThisCycleCents,
+    availableLimitCents,
+    feeBps,
+    windowStartDay,
+    windowEndDay,
+    currentDayOfMonth: nairobiDay,
+    withinWindow,
+    employerObligorNotice: `Repayment is managed under your employer's (${emp.sme_name}) signed Salary Advance arrangement. Your employer is the contractual repayment obligor.`,
+  };
+}
+
+export function requestSalaryAdvance(
+  db: DatabaseSync,
+  params: {
+    employeeId: string;
+    requestedAmountCents: number;
+    channel: 'EMPLOYEE_PORTAL' | 'USSD';
+    actorUserId: string;
+    overrideDayOfMonth?: number;
+    idempotencyKey?: string;
+  }
+) {
+  if (!Number.isFinite(params.requestedAmountCents) || params.requestedAmountCents <= 0) {
+    throw new Error('Requested amount must be greater than zero.');
+  }
+
+  return runInTx(db, () => {
+    if (params.idempotencyKey) {
+      const existingPay = db
+        .prepare(
+          `SELECT source_id FROM payment_instructions WHERE idempotency_key = ? AND source_type = 'SALARY_ADVANCE' LIMIT 1`
+        )
+        .get(params.idempotencyKey) as { source_id: string } | undefined;
+      if (existingPay) {
+        const existingAdv = db.prepare(`SELECT * FROM salary_advances WHERE id = ?`).get(existingPay.source_id);
+        if (existingAdv) return existingAdv;
+      }
+    }
+
+    const saProd = db
+      .prepare(`SELECT status, min_amount_cents, max_amount_cents FROM products WHERE family = 'SALARY_ADVANCE' ORDER BY version DESC LIMIT 1`)
+      .get() as { status: string; min_amount_cents: number; max_amount_cents: number } | undefined;
+    if (saProd?.status === 'PAUSED') {
+      const err = new Error('Salary Advance programme is currently PAUSED.');
+      (err as Error & { statusCode?: number }).statusCode = 400;
+      throw err;
+    }
+
+    const elig = checkSalaryAdvanceEligibility(db, params.employeeId, params.overrideDayOfMonth);
+    if (!elig.eligible) {
+      const err = new Error(elig.reasons.join(' '));
+      (err as Error & { statusCode?: number }).statusCode = 400;
+      throw err;
+    }
+    if (params.requestedAmountCents > elig.availableLimitCents) {
+      const err = new Error(
+        `Requested amount exceeds available one-third net salary limit (${elig.availableLimitCents / 100} KES).`
+      );
+      (err as Error & { statusCode?: number }).statusCode = 400;
+      throw err;
+    }
+
+    const emp = db
+      .prepare(`SELECT * FROM sme_employees WHERE id = ?`)
+      .get(params.employeeId) as {
+      id: string;
+      sme_id: string;
+      full_name: string;
+      payout_channel: string;
+      payout_account: string;
+    };
+
+    const processingFeeCents = percentOfCents(params.requestedAmountCents, elig.feeBps);
+    const netPayoutCents = params.requestedAmountCents - processingFeeCents;
+    const now = nowNairobiISO();
+
+    let advSeq = (db.prepare(`SELECT COUNT(*) AS cnt FROM salary_advances`).get() as { cnt: number }).cnt + 1;
+    let advanceNo = `SA-${String(advSeq).padStart(6, '0')}`;
+    while (db.prepare(`SELECT 1 FROM salary_advances WHERE advance_no = ?`).get(advanceNo)) {
+      advSeq += 1;
+      advanceNo = `SA-${String(advSeq).padStart(6, '0')}`;
+    }
+    const advanceId = newId('sa');
+    const providerRef = `MPESA-${Date.now().toString(36).toUpperCase()}-${newId('tx').slice(-4).toUpperCase()}`;
+
+    db.prepare(
+      `INSERT INTO salary_advances (
+        id, advance_no, sme_id, employee_id, employee_name, snapshot_id,
+        net_salary_snapshot_cents, one_third_limit_cents, requested_amount_cents,
+        processing_fee_cents, net_payout_cents, channel, payout_destination,
+        auto_approved, approval_reason, status, provider_ref, requested_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, 'DISBURSED', ?, ?)`
+    ).run(
+      advanceId,
+      advanceNo,
+      emp.sme_id,
+      emp.id,
+      emp.full_name,
+      elig.snapshotId!,
+      elig.netSalaryCents,
+      elig.oneThirdLimitCents,
+      params.requestedAmountCents,
+      processingFeeCents,
+      netPayoutCents,
+      params.channel,
+      `${emp.payout_channel}:${emp.payout_account}`,
+      'Auto-approved: Employer pre-approved active employee within 1/3 net salary cap and 15th-20th window.',
+      providerRef,
+      now
+    );
+
+    // Record idempotent payment instruction
+    db.prepare(
+      `INSERT INTO payment_instructions (
+        id, idempotency_key, direction, channel, source_type, source_id,
+        counterparty_name, account_ref, amount_cents, provider_ref, status, created_by, created_at, updated_at
+      ) VALUES (?, ?, 'OUTBOUND', ?, 'SALARY_ADVANCE', ?, ?, ?, ?, ?, 'SUCCESS', ?, ?, ?)`
+    ).run(
+      newId('pay'),
+      params.idempotencyKey || `sa_${advanceId}`,
+      emp.payout_channel === 'MPESA' ? 'MPESA_B2C' : 'BANK_TRANSFER',
+      advanceId,
+      emp.full_name,
+      emp.payout_account,
+      netPayoutCents,
+      providerRef,
+      params.actorUserId,
+      now,
+      now
+    );
+
+    // Post balanced double-entry accounting journal (Employer is obligor -> 1210 Receivable)
+    const payoutAccountCode = emp.payout_channel === 'MPESA' ? '1020' : '1010';
+    postJournal(db, {
+      sourceModule: 'SALARY_ADVANCE',
+      sourceEventId: advanceId,
+      description: `Salary Advance ${advanceNo} for ${emp.full_name} (Employer obligor: ${elig.smeName})`,
+      postedBy: params.actorUserId,
+      lines: [
+        {
+          accountCode: '1210',
+          debitCents: params.requestedAmountCents,
+          subledgerRef: `SME:${emp.sme_id}|EMP:${emp.id}`,
+          memo: 'Employer-obligated Salary Advance receivable',
+        },
+        {
+          accountCode: payoutAccountCode,
+          creditCents: netPayoutCents,
+          subledgerRef: providerRef,
+          memo: 'Net cash disbursed to employee beneficiary',
+        },
+        {
+          accountCode: '4010',
+          creditCents: processingFeeCents,
+          subledgerRef: advanceNo,
+          memo: 'Salary Advance processing fee income',
+        },
+      ],
+    });
+
+    // Year-1 Affiliate Commission Accrual (Salary Advance eligible, 0.25%–1.00%)
+    accrueCommissionForDisbursement(db, {
+      smeId: emp.sme_id,
+      facilityId: advanceNo,
+      productFamily: 'SALARY_ADVANCE',
+      disbursedPrincipalCents: params.requestedAmountCents,
+      actorUserId: params.actorUserId,
+    });
+
+    // Audit event
+    db.prepare(
+      `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, sme_id, action, entity_type, entity_id, after_json, reason, created_at)
+       VALUES (?, ?, ?, 'EMPLOYEE', ?, ?, 'SALARY_ADVANCE_AUTO_DISBURSED', 'SALARY_ADVANCE', ?, ?, 'Auto-approved within employer roster rules', ?)`
+    ).run(
+      newId('aud'),
+      advanceNo,
+      params.actorUserId,
+      params.channel,
+      emp.sme_id,
+      advanceId,
+      JSON.stringify({
+        advanceNo,
+        requestedAmountCents: params.requestedAmountCents,
+        processingFeeCents,
+        netPayoutCents,
+        employerObligorId: emp.sme_id,
+      }),
+      now
+    );
+
+    return db.prepare(`SELECT * FROM salary_advances WHERE id = ?`).get(advanceId);
+  });
+}
+
+export function updateEmployeeStatusWithObligorProtection(
+  db: DatabaseSync,
+  params: {
+    smeId: string;
+    employeeId: string;
+    newStatus: 'ACTIVE' | 'SUSPENDED' | 'DEACTIVATED' | 'FIRED' | 'LEFT';
+    newNetSalaryCents?: number;
+    reason?: string;
+    actorUserId: string;
+  }
+) {
+  const emp = db
+    .prepare(`SELECT * FROM sme_employees WHERE id = ? AND sme_id = ?`)
+    .get(params.employeeId, params.smeId) as
+    | {
+        id: string;
+        sme_id: string;
+        full_name: string;
+        status: string;
+        net_salary_cents: number;
+      }
+    | undefined;
+
+  if (!emp) {
+    throw new Error('Employee not found in this SME tenant.');
+  }
+
+  const now = nowNairobiISO();
+  const nextSalary = params.newNetSalaryCents ?? emp.net_salary_cents;
+
+  return runInTx(db, () => {
+    db.prepare(
+      `UPDATE sme_employees
+       SET status = ?, net_salary_cents = ?, updated_at = ?
+       WHERE id = ? AND sme_id = ?`
+    ).run(params.newStatus, nextSalary, now, params.employeeId, params.smeId);
+
+    db.prepare(
+      `INSERT INTO employee_status_history (
+        id, sme_id, employee_id, previous_status, new_status,
+        previous_salary_cents, new_salary_cents, changed_by, reason, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(
+      newId('esh'),
+      params.smeId,
+      params.employeeId,
+      emp.status,
+      params.newStatus,
+      emp.net_salary_cents,
+      nextSalary,
+      params.actorUserId,
+      params.reason || null,
+      now
+    );
+
+    // If employee departed (FIRED/LEFT), flag any outstanding advances for employer follow-up (never convert employee to primary debtor)
+    let flaggedCount = 0;
+    if (params.newStatus === 'FIRED' || params.newStatus === 'LEFT') {
+      const openAdvances = db
+        .prepare(
+          `SELECT id, advance_no, requested_amount_cents FROM salary_advances
+           WHERE employee_id = ? AND status IN ('DISBURSED','APPROVED','EMPLOYER_OVERDUE')`
+        )
+        .all(params.employeeId) as Array<{
+        id: string;
+        advance_no: string;
+        requested_amount_cents: number;
+      }>;
+
+      flaggedCount = openAdvances.length;
+      if (openAdvances.length > 0) {
+        db.prepare(
+          `UPDATE salary_advances SET employer_followup_flag = 1
+           WHERE employee_id = ? AND status IN ('DISBURSED','APPROVED','EMPLOYER_OVERDUE')`
+        ).run(params.employeeId);
+
+        const totalOutstanding = openAdvances.reduce((s, a) => s + a.requested_amount_cents, 0);
+        db.prepare(
+          `INSERT INTO work_items (
+            id, queue_type, title, entity_type, entity_id, priority, assigned_role, status, created_at
+          ) VALUES (?, 'EMPLOYER_COLLECTIONS', ?, 'SME', ?, 'HIGH', 'COLLECTIONS_OFFICER', 'OPEN', ?)`
+        ).run(
+          newId('wrk'),
+          `Departed employee (${emp.full_name} - ${params.newStatus}) has KES ${totalOutstanding / 100} Salary Advance; follow up with Employer Obligor`,
+          params.smeId,
+          now
+        );
+      }
+    }
+
+    db.prepare(
+      `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, sme_id, action, entity_type, entity_id, before_json, after_json, reason, created_at)
+       VALUES (?, ?, ?, 'SME_ADMIN', 'SME', ?, 'EMPLOYEE_STATUS_UPDATED', 'SME_EMPLOYEE', ?, ?, ?, ?, ?)`
+    ).run(
+      newId('aud'),
+      params.employeeId,
+      params.actorUserId,
+      params.smeId,
+      params.employeeId,
+      JSON.stringify({ status: emp.status, netSalaryCents: emp.net_salary_cents }),
+      JSON.stringify({ status: params.newStatus, netSalaryCents: nextSalary, flaggedAdvances: flaggedCount }),
+      params.reason || 'Roster update',
+      now
+    );
+
+    return {
+      employee: db.prepare(`SELECT * FROM sme_employees WHERE id = ?`).get(params.employeeId),
+      flaggedAdvancesForEmployerFollowup: flaggedCount,
+    };
+  });
+}

@@ -1,0 +1,19 @@
+{
+  "name": "ritch-capital-platform",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Ritch Capital (Siscom Capital Redevelopment) Integrated Financing Platform — Admin, Client, SME, Employee & Affiliate Portals",
+  "scripts": {
+    "dev": "concurrently -n API,MAIN,SME,EMP,CLIENT -c magenta,yellow,cyan,green,blue \"npm --workspace=server run dev\" \"npm --workspace=client run dev\" \"npm --workspace=client run dev:sme\" \"npm --workspace=client run dev:employee\" \"npm --workspace=client run dev:client\"",
+    "build": "npm --workspace=client run build && npm --workspace=server run build",
+    "start": "node -e \"process.env.ENABLE_PORTAL_PORTS='true'; import('./server/dist/index.js')\"",
+    "test": "npm --workspace=server run test"
+  },
+  "workspaces": [
+    "server",
+    "client"
+  ],
+  "devDependencies": {
+    "concurrently": "^9.1.2"
+  }
+}

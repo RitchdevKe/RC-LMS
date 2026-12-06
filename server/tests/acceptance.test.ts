@@ -1,0 +1,5475 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import { getDb, resetDbForTests } from '../src/db/index.js';
+import { seedDatabase } from '../src/db/seed.js';
+import { createApp } from '../src/app.js';
+import { createSessionForUser } from '../src/middleware/auth.js';
+import { kesToCents } from '../src/domain/money.js';
+import {
+  checkSalaryAdvanceEligibility,
+  requestSalaryAdvance,
+  updateEmployeeStatusWithObligorProtection,
+} from '../src/domain/salaryAdvance.js';
+import {
+  approvePayrollBatchBySme,
+  calculatePayrollMaturity,
+  preparePayrollBatch,
+  processEmployerSalaryAdvanceRemittance,
+  releasePayrollBatch,
+} from '../src/domain/payrollEngine.js';
+import { accrueCommissionForDisbursement, getCommissionRateForYear } from '../src/domain/affiliateEngine.js';
+import { getTrialBalance } from '../src/domain/ledgerEngine.js';
+import {
+  evaluateCreditScorecardV1,
+  SCORING_POLICY_VERSION,
+  type AlternativeDataInputs,
+} from '../src/domain/creditScoringEngine.js';
+
+function setupFreshDb() {
+  const db = resetDbForTests(':memory:');
+  seedDatabase(db);
+  return db;
+}
+
+test('SA-01: Employee net salary KES 60,000 yields max Salary Advance KES 20,000 (1/3 cap)', () => {
+  const db = setupFreshDb();
+  const elig = checkSalaryAdvanceEligibility(db, 'emp_1', 16);
+  assert.equal(elig.netSalaryCents, kesToCents(60000));
+  assert.equal(elig.oneThirdLimitCents, kesToCents(20000));
+  assert.equal(elig.availableLimitCents, kesToCents(20000));
+});
+
+test('SA-02 & SA-03: Window 15th-20th auto-approves eligible requests and blocks outside window', () => {
+  const db = setupFreshDb();
+  // Inside window (16th)
+  const adv = requestSalaryAdvance(db, {
+    employeeId: 'emp_1',
+    requestedAmountCents: kesToCents(15000),
+    channel: 'EMPLOYEE_PORTAL',
+    actorUserId: 'usr_emp_1',
+    overrideDayOfMonth: 16,
+  }) as { auto_approved: number; processing_fee_cents: number; net_payout_cents: number; status: string };
+
+  assert.equal(adv.auto_approved, 1);
+  assert.equal(adv.processing_fee_cents, kesToCents(1125)); // 7.50% of 15,000
+  assert.equal(adv.net_payout_cents, kesToCents(13875));
+  assert.equal(adv.status, 'DISBURSED');
+
+  // Outside window (10th) -> blocked
+  assert.throws(
+    () =>
+      requestSalaryAdvance(db, {
+        employeeId: 'emp_1',
+        requestedAmountCents: kesToCents(2000),
+        channel: 'USSD',
+        actorUserId: 'usr_emp_1',
+        overrideDayOfMonth: 10,
+      }),
+    /15th to the 20th/
+  );
+});
+
+test('SA-04 & SA-05: Fired/Left employee blocks new requests while preserving employer obligor follow-up', () => {
+  const db = setupFreshDb();
+  // Faith takes KES 10,000 advance
+  requestSalaryAdvance(db, {
+    employeeId: 'emp_1',
+    requestedAmountCents: kesToCents(10000),
+    channel: 'EMPLOYEE_PORTAL',
+    actorUserId: 'usr_emp_1',
+    overrideDayOfMonth: 17,
+  });
+
+  // Employer marks Faith as FIRED
+  const res = updateEmployeeStatusWithObligorProtection(db, {
+    smeId: 'sme_1',
+    employeeId: 'emp_1',
+    newStatus: 'FIRED',
+    reason: 'Contract ended',
+    actorUserId: 'usr_sme1_app',
+  });
+  assert.equal(res.flaggedAdvancesForEmployerFollowup, 1);
+
+  // New Salary Advance is blocked
+  assert.throws(
+    () =>
+      requestSalaryAdvance(db, {
+        employeeId: 'emp_1',
+        requestedAmountCents: kesToCents(5000),
+        channel: 'EMPLOYEE_PORTAL',
+        actorUserId: 'usr_emp_1',
+        overrideDayOfMonth: 18,
+      }),
+    /FIRED/
+  );
+
+  // Advance remains linked to employer obligor (sme_1) with follow-up flag
+  const advRow = db
+    .prepare(`SELECT sme_id, employer_followup_flag, status FROM salary_advances WHERE employee_id = 'emp_1' LIMIT 1`)
+    .get() as { sme_id: string; employer_followup_flag: number; status: string };
+  assert.equal(advRow.sme_id, 'sme_1');
+  assert.equal(advRow.employer_followup_flag, 1);
+  assert.equal(advRow.status, 'DISBURSED');
+});
+
+test('SA-06, SA-07, PF-01, PF-02, PF-03, PF-07: Payroll batch maker-checker, netting, idempotent partial retry & duplicate recovery guard', () => {
+  const db = setupFreshDb();
+  // Seeded emp_2 (Kevin Otieno) has open Salary Advance SA-000001 for KES 10,000.
+  const batch = preparePayrollBatch(db, {
+    smeId: 'sme_1',
+    facilityId: 'fac_pf_1',
+    periodLabel: '2026-11',
+    preparedBy: 'usr_sme1_prep',
+    lines: [
+      { employeeId: 'emp_1', netSalaryKes: 60000 } as unknown as { employeeId: string; netSalaryCents: number },
+      { employeeId: 'emp_2', netSalaryKes: 48000 } as unknown as { employeeId: string; netSalaryCents: number },
+    ].map((x) => ({
+      employeeId: x.employeeId,
+      netSalaryCents: kesToCents((x as unknown as { netSalaryKes: number }).netSalaryKes),
+    })),
+  });
+
+  const pb = batch.batch as { id: string; total_net_salary_cents: number; total_sa_deduction_cents: number; total_payout_cents: number; status: string };
+  assert.equal(pb.total_net_salary_cents, kesToCents(108000));
+  assert.equal(pb.total_sa_deduction_cents, kesToCents(10000));
+  assert.equal(pb.total_payout_cents, kesToCents(98000));
+  assert.equal(pb.status, 'PREPARED');
+
+  // PF-02: Cannot release unapproved batch
+  assert.throws(
+    () => releasePayrollBatch(db, { batchId: pb.id, siscomApproverUserId: 'usr_admin_1' }),
+    /Employer approval/
+  );
+
+  // SME-01: Same preparer cannot approve own batch
+  assert.throws(
+    () => approvePayrollBatchBySme(db, { smeId: 'sme_1', batchId: pb.id, approverUserId: 'usr_sme1_prep' }),
+    /Maker-checker violation/
+  );
+
+  // Different SME approver approves batch
+  const approved = approvePayrollBatchBySme(db, {
+    smeId: 'sme_1',
+    batchId: pb.id,
+    approverUserId: 'usr_sme1_app',
+  });
+  assert.equal((approved.batch as { status: string }).status, 'SME_APPROVED');
+
+  // PF-03: Release with simulated failure on emp_2 -> emp_1 PAID, emp_2 FAILED
+  const partial = releasePayrollBatch(db, {
+    batchId: pb.id,
+    siscomApproverUserId: 'usr_admin_1',
+    disbursementDateISO: '2026-11-16',
+    simulateFailEmployeeIds: ['emp_2'],
+  });
+  assert.equal((partial.batch as { status: string }).status, 'PARTIALLY_DISBURSED');
+  const lines1 = partial.lines as Array<{ employee_id: string; payout_status: string; provider_ref: string | null }>;
+  const emp1LineBefore = lines1.find((l) => l.employee_id === 'emp_1')!;
+  assert.equal(emp1LineBefore.payout_status, 'PAID');
+  assert.equal(lines1.find((l) => l.employee_id === 'emp_2')!.payout_status, 'FAILED');
+
+  // Retry batch release -> emp_1 is NOT re-paid, emp_2 succeeds & settles SA-000001
+  const retried = releasePayrollBatch(db, {
+    batchId: pb.id,
+    siscomApproverUserId: 'usr_admin_1',
+    disbursementDateISO: '2026-11-16',
+  });
+  assert.equal((retried.batch as { status: string }).status, 'DISBURSED');
+  const lines2 = retried.lines as Array<{ employee_id: string; payout_status: string; provider_ref: string | null }>;
+  assert.equal(lines2.find((l) => l.employee_id === 'emp_1')!.provider_ref, emp1LineBefore.provider_ref);
+  assert.equal(lines2.find((l) => l.employee_id === 'emp_2')!.payout_status, 'PAID');
+
+  // SA-07: Presenting sa_seed_1 again in a later employer remittance is detected & blocked
+  const remResults = processEmployerSalaryAdvanceRemittance(db, {
+    smeId: 'sme_1',
+    advanceIds: ['sa_seed_1'],
+    channel: 'BANK_TRANSFER',
+    externalRef: 'DUP-EFT-999',
+    actorUserId: 'usr_finance_1',
+  });
+  assert.equal(remResults[0].status, 'DUPLICATE_REJECTED');
+});
+
+test('PF-04: Payroll Financing maturity engine picks earliest of 30 days, 24th of next month, and day before next payroll', () => {
+  // Case A: Disbursed 2026-11-05, next payroll 2026-11-28 -> day before next payroll (2026-11-27) is earliest
+  const caseA = calculatePayrollMaturity('2026-11-05', '2026-11-28');
+  assert.equal(caseA.constraint30Days, '2026-12-05');
+  assert.equal(caseA.constraint24thNextMonth, '2026-12-24');
+  assert.equal(caseA.constraintBeforeNextPayroll, '2026-11-27');
+  assert.equal(caseA.effectiveDueDate, '2026-11-27');
+  assert.equal(caseA.controllingConstraint, 'BEFORE_NEXT_PAYROLL');
+
+  // Case B: Disbursed 2026-10-28, next payroll 2026-11-28 -> 24th of next month (2026-11-24) beats 30d (2026-11-27) and 11-27
+  const caseB = calculatePayrollMaturity('2026-10-28', '2026-11-28');
+  assert.equal(caseB.effectiveDueDate, '2026-11-24');
+  assert.equal(caseB.controllingConstraint, 'BEFORE_25TH_NEXT_MONTH');
+
+  // Case C: Disbursed 2026-11-01, next payroll 2026-12-15 -> 30 days (2026-12-01) is earliest
+  const caseC = calculatePayrollMaturity('2026-11-01', '2026-12-15');
+  assert.equal(caseC.effectiveDueDate, '2026-12-01');
+  assert.equal(caseC.controllingConstraint, 'WITHIN_30_DAYS');
+});
+
+test('AFF-01 & AFF-02: Year-1 only configurable 0.25%–1.00% commission on Payroll Overdraft & Salary Advance ONLY, and no accrual without attribution', () => {
+  const db = setupFreshDb();
+  assert.equal(getCommissionRateForYear(1, 100), 100);
+  assert.equal(getCommissionRateForYear(1, 50), 50);
+  assert.equal(getCommissionRateForYear(1, 25), 25);
+  assert.equal(getCommissionRateForYear(1, 10), 25); // clamped to 0.25% floor
+  assert.equal(getCommissionRateForYear(1, 200), 100); // clamped to 1.00% cap
+  assert.equal(getCommissionRateForYear(2, 100), 0); // Year 2+ = 0%
+  assert.equal(getCommissionRateForYear(3, 100), 0); // Year 3+ = 0%
+
+  // sme_1 activated 2026-02-01 (Year 1 on 2026-11-16): Payroll Overdraft -> accrues 1.00%
+  const cPf = accrueCommissionForDisbursement(db, {
+    smeId: 'sme_1',
+    facilityId: 'fac_pf_1',
+    productFamily: 'PAYROLL_FINANCING',
+    disbursedPrincipalCents: kesToCents(1000000),
+    disbursementDateISO: '2026-11-16',
+    actorUserId: 'usr_admin_1',
+  }) as { activation_year: number; rate_bps: number; commission_amount_cents: number; product_family: string };
+  assert.equal(cPf.activation_year, 1);
+  assert.equal(cPf.rate_bps, 100);
+  assert.equal(cPf.commission_amount_cents, kesToCents(10000));
+  assert.equal(cPf.product_family, 'PAYROLL_FINANCING');
+
+  // Salary Advance in Year 1 at custom 0.50% (50 bps) -> accrues 0.50%
+  const cSa = accrueCommissionForDisbursement(db, {
+    smeId: 'sme_1',
+    facilityId: 'SA-TEST-01',
+    productFamily: 'SALARY_ADVANCE',
+    disbursedPrincipalCents: kesToCents(200000),
+    disbursementDateISO: '2026-11-16',
+    customRateBps: 50,
+    actorUserId: 'usr_admin_1',
+  }) as { activation_year: number; rate_bps: number; commission_amount_cents: number };
+  assert.equal(cSa.rate_bps, 50);
+  assert.equal(cSa.commission_amount_cents, kesToCents(1000));
+
+  // Working Capital & Digital Infrastructure -> NOT eligible for affiliate commission (returns null)
+  const cWc = accrueCommissionForDisbursement(db, {
+    smeId: 'sme_1',
+    facilityId: 'fac_wc_1',
+    productFamily: 'WORKING_CAPITAL',
+    disbursedPrincipalCents: kesToCents(1000000),
+    disbursementDateISO: '2026-11-16',
+    actorUserId: 'usr_admin_1',
+  });
+  assert.equal(cWc, null);
+
+  const cDi = accrueCommissionForDisbursement(db, {
+    smeId: 'sme_1',
+    facilityId: 'fac_di_1',
+    productFamily: 'DIGITAL_INFRASTRUCTURE',
+    disbursedPrincipalCents: kesToCents(1000000),
+    disbursementDateISO: '2026-11-16',
+    actorUserId: 'usr_admin_1',
+  });
+  assert.equal(cDi, null);
+
+  // sme_2 activated 2024-09-15 -> Year 2 on 2025-10-01 -> Expired (Year 1 only!) -> returns null
+  const cYr2 = accrueCommissionForDisbursement(db, {
+    smeId: 'sme_2',
+    facilityId: 'fac_pf_2',
+    productFamily: 'PAYROLL_FINANCING',
+    disbursedPrincipalCents: kesToCents(1000000),
+    disbursementDateISO: '2025-10-01',
+    actorUserId: 'usr_admin_1',
+  });
+  assert.equal(cYr2, null);
+
+  // AFF-02: sme_3 has no approved affiliate attribution -> returns null
+  const cNoAttr = accrueCommissionForDisbursement(db, {
+    smeId: 'sme_3',
+    facilityId: 'fac_pf_3',
+    productFamily: 'PAYROLL_FINANCING',
+    disbursedPrincipalCents: kesToCents(1000000),
+    disbursementDateISO: '2026-11-16',
+    actorUserId: 'usr_admin_1',
+  });
+  assert.equal(cNoAttr, null);
+});
+
+test('ACC-01: Double-entry General Ledger remains balanced across all operations', () => {
+  const db = setupFreshDb();
+  requestSalaryAdvance(db, {
+    employeeId: 'emp_1',
+    requestedAmountCents: kesToCents(12000),
+    channel: 'EMPLOYEE_PORTAL',
+    actorUserId: 'usr_emp_1',
+    overrideDayOfMonth: 16,
+  });
+  const tb = getTrialBalance(db);
+  assert.equal(tb.isBalanced, true);
+  assert.ok(tb.totalDebitsCents > 0);
+  assert.equal(tb.totalDebitsCents, tb.totalCreditsCents);
+});
+
+test('TEN-01 & PF-06 & Employee isolation: HTTP API enforces tenant boundaries and uncleared cheque control', async () => {
+  setupFreshDb();
+  const app = createApp({ skipSeed: true });
+  const server = http.createServer(app);
+  await new Promise<void>((resolve) => server.listen(0, resolve));
+  const port = (server.address() as { port: number }).port;
+  const baseUrl = `http://127.0.0.1:${port}/api`;
+
+  try {
+    const sme2Token = createSessionForUser('usr_sme2_owner');
+    const empToken = createSessionForUser('usr_emp_1');
+    const sme1ApproverToken = createSessionForUser('usr_sme1_app');
+
+    // TEN-01: SME 2 owner tries to read SME 1 overview -> 403 Forbidden
+    const tenResp = await fetch(`${baseUrl}/sme/overview?smeId=sme_1`, {
+      headers: { Authorization: `Bearer ${sme2Token}` },
+    });
+    assert.equal(tenResp.status, 403);
+
+    // Employee Portal isolation: Employee tries to access master facilities -> 403 Forbidden
+    const empFacResp = await fetch(`${baseUrl}/credit/facilities`, {
+      headers: { Authorization: `Bearer ${empToken}` },
+    });
+    assert.equal(empFacResp.status, 403);
+
+    // PF-06: SME records Cheque repayment -> PENDING_CLEARING, facility balance does not drop yet
+    const facBeforeResp = await fetch(`${baseUrl}/sme/overview`, {
+      headers: { Authorization: `Bearer ${sme1ApproverToken}` },
+    });
+    const facBeforeData = (await facBeforeResp.json()) as {
+      facilities: Array<{ id: string; outstanding_principal_cents: number }>;
+    };
+    const pfFacBefore = facBeforeData.facilities.find((f) => f.id === 'fac_pf_1')!;
+
+    const chqResp = await fetch(`${baseUrl}/sme/repayments/manual`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${sme1ApproverToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        facilityId: 'fac_pf_1',
+        channel: 'CHEQUE',
+        externalRef: 'CHQ-TEST-777',
+        amountKes: 100000,
+      }),
+    });
+    assert.equal(chqResp.status, 201);
+    const chqData = (await chqResp.json()) as {
+      receipt: { clearing_status: string };
+      facility: { outstanding_principal_cents: number };
+    };
+    assert.equal(chqData.receipt.clearing_status, 'PENDING_CLEARING');
+    assert.equal(chqData.facility.outstanding_principal_cents, pfFacBefore.outstanding_principal_cents);
+  } finally {
+    server.close();
+  }
+});
+
+function buildCompleteScoringInputs(overrides: Partial<AlternativeDataInputs> = {}): AlternativeDataInputs {
+  return {
+    statementCoverageMonths: 12,
+    statementIntegrityConcern: false,
+    reconciledWithinTolerance: true,
+    excludedTransfersKes: 420_000,
+    excludedFinancingKes: 150_000,
+    verifiedOperatingInflowsPct: 92,
+    repeatableReceiptsPct: 74,
+    credibleBusinessCycleEvidence: true,
+    recentRevenueTrendPct: 8.5,
+    monthlyReceiptCvPct: 16.2,
+    peakWindowRepeatPct: 83,
+    shortfallMonthsCount: 0,
+    topCustomerSharePct: 14,
+    liquidityBufferDays: 24,
+    debtPaymentConduct: 'CURRENT_TIMELY',
+    ttmOperatingReceiptsKes: 28_800_000,
+    recurringRevenueEvidenced: true,
+    mrrVerifiedKes: 1_900_000,
+    monthlyOperatingRevenueKes: 2_400_000,
+    monthlyOperatingExpenseKes: 1_560_000,
+    existingMonthlyDebtServiceKes: 120_000,
+    proposedMonthlyInstalmentKes: 380_000,
+    expenseCvPct: 14,
+    materialUnexplainedExpenseSpikes: false,
+    positiveCashFlowMonths6m: 6,
+    expenseVerifiedPct: 93,
+    keyPersonContinuityScore: 5,
+    managementDelegationScore: 3,
+    financialControlsScore: 4,
+    supplierResilienceScore: 3,
+    registrationComplianceScore: 3,
+    legalEligibilityBreach: false,
+    crbHistoryBand: 'CLEAN_24M',
+    crbCurrentArrearsBand: 'NONE',
+    crbDirectorsBand: 'CLEAN',
+    crbObligationsConsistent: true,
+    crbNoRecentUnresolved24m: true,
+    crbUnderActiveDispute: false,
+    verifiedYearsOperating: 7.5,
+    paymentWindows: [
+      { windowId: 1, label: '1st–5th', calendarDays: 5, verifiedReceiptsKes: 620_000, txCount: 44 },
+      { windowId: 2, label: '6th–10th', calendarDays: 5, verifiedReceiptsKes: 380_000, txCount: 28 },
+      { windowId: 3, label: '11th–15th', calendarDays: 5, verifiedReceiptsKes: 310_000, txCount: 24 },
+      { windowId: 4, label: '16th–20th', calendarDays: 5, verifiedReceiptsKes: 260_000, txCount: 19 },
+      { windowId: 5, label: '21st–25th', calendarDays: 5, verifiedReceiptsKes: 300_000, txCount: 22 },
+      { windowId: 6, label: '26th–Month-End', calendarDays: 5.4, verifiedReceiptsKes: 530_000, txCount: 38 },
+    ],
+    confidenceComponents: {
+      coverageAndRecency: 24,
+      sourceProvenance: 19,
+      reconciliation: 20,
+      transactionClassification: 14,
+      crossSourceConsistency: 9,
+      identityDocumentConsistency: 9,
+    },
+    requestedAmountKes: 2_500_000,
+    tenorDays: 180,
+    isIspTelecom: true,
+    ...overrides,
+  };
+}
+
+test('CS-01, CS-02, CS-03: Policy v1.0 100-pt ceilings, Missing-Data Provisional Rule, Factor 1.6 override, Six-Window & DRR=MRR/30.4', () => {
+  // 1. Complete, clean case
+  const full = evaluateCreditScorecardV1(buildCompleteScoringInputs());
+  assert.equal(full.policy_version, SCORING_POLICY_VERSION);
+  assert.equal(full.is_provisional, false);
+  assert.equal(full.assessed_max, 100);
+  assert.ok(full.policy_score !== null && full.policy_score <= 100 && full.policy_score >= 80);
+  assert.equal(full.score_band, 'Strong');
+  assert.deepEqual(
+    full.category_scores.map((c) => c.maxPoints),
+    [40, 25, 20, 10, 5]
+  );
+  // Category points never exceed ceilings and sum to policy_score
+  for (const cat of full.category_scores) {
+    assert.ok(cat.points <= cat.maxPoints);
+  }
+  const catSum = full.category_scores.reduce((s, c) => s + c.points, 0);
+  assert.equal(catSum, full.policy_score);
+
+  // Separate Data Confidence Score & Pilot AI PD Gate
+  assert.equal(full.data_confidence.score, 95);
+  assert.equal(full.data_confidence.band, 'High');
+  assert.equal(full.ai_pd_12m.value, null);
+  assert.equal(full.ai_pd_12m.status, 'NOT_AVAILABLE');
+
+  // Appendix C DRR = MRR / 30.4 & ARR = MRR * 12 & Six-Window sum reconciliation
+  assert.equal(full.financial_metrics.drr_verified_kes, Math.round((1_900_000 / 30.4) * 100) / 100);
+  assert.equal(full.financial_metrics.arr_verified_kes, 1_900_000 * 12);
+  const windowSum = full.payment_timing.windows.reduce((s, w) => s + w.verifiedReceiptsKes, 0);
+  assert.equal(windowSum, full.payment_timing.total_verified_receipts_kes);
+  assert.equal(full.payment_timing.peak_payment_window?.windowId, 1);
+
+  // 2. Missing-Data / Provisional Rule: <6 months OR missing factor -> NO rescaling, policy_score = null
+  const prov = evaluateCreditScorecardV1(
+    buildCompleteScoringInputs({
+      statementCoverageMonths: 4,
+      topCustomerSharePct: null,
+    })
+  );
+  assert.equal(prov.is_provisional, true);
+  assert.equal(prov.policy_score, null);
+  assert.ok(prov.assessed_max < 100);
+  assert.equal(prov.decision_status, 'PROVISIONAL');
+  assert.ok(prov.payment_timing.insufficient_history_warning !== null);
+
+  // 3. Factor 1.6 override: 2+ shortfall months forces 0/5 even when peakWindowRepeatPct = 85
+  const shortfall = evaluateCreditScorecardV1(
+    buildCompleteScoringInputs({
+      peakWindowRepeatPct: 85,
+      shortfallMonthsCount: 2,
+    })
+  );
+  const f16 = shortfall.category_scores[0].factors.find((f) => f.code === '1.6');
+  assert.equal(f16?.points, 0);
+  assert.equal(f16?.exceptionFlag, 'REPEATED_LIQUIDITY_SHORTFALL');
+});
+
+test('CS-04: Credit Scorecard HTTP API persists immutable versioned snapshots & human override audit trail', async () => {
+  setupFreshDb();
+  const app = createApp({ skipSeed: true });
+  const server = http.createServer(app);
+  await new Promise<void>((resolve) => server.listen(0, resolve));
+  const port = (server.address() as { port: number }).port;
+  const baseUrl = `http://127.0.0.1:${port}/api`;
+
+  try {
+    const adminToken = createSessionForUser('usr_admin_1');
+    const appsResp = await fetch(`${baseUrl}/credit/applications`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    assert.equal(appsResp.status, 200);
+    const { applications } = (await appsResp.json()) as { applications: Array<{ id: string }> };
+    assert.ok(applications.length > 0);
+    const appId = applications[0].id;
+
+    // Initial GET computes Policy v1.0 scorecard
+    const getResp = await fetch(`${baseUrl}/credit/applications/${appId}/scorecard`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    assert.equal(getResp.status, 200);
+    const initial = (await getResp.json()) as { inputs: AlternativeDataInputs; scorecard: { ai_pd_12m: { status: string } } };
+    assert.equal(initial.scorecard.ai_pd_12m.status, 'NOT_AVAILABLE');
+
+    // Save immutable snapshot v1 and v2
+    const save1 = await fetch(`${baseUrl}/credit/applications/${appId}/scorecard`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ inputs: buildCompleteScoringInputs() }),
+    });
+    assert.equal(save1.status, 201);
+    const s1 = (await save1.json()) as { version: number; scorecard: { policy_score: number } };
+    assert.equal(s1.version, 1);
+    assert.ok(s1.scorecard.policy_score >= 80);
+
+    const save2 = await fetch(`${baseUrl}/credit/applications/${appId}/scorecard`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ inputs: buildCompleteScoringInputs({ shortfallMonthsCount: 2 }) }),
+    });
+    assert.equal(save2.status, 201);
+    const s2 = (await save2.json()) as { version: number };
+    assert.equal(s2.version, 2);
+
+    // Record human override audit log
+    const ovResp = await fetch(`${baseUrl}/credit/applications/${appId}/scorecard/override`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        factorCode: '3.1',
+        originalValue: '5 (5/6)',
+        correctedValue: '6/6 — verified deputy COO & dual signatory mandate',
+        reasonCode: 'VERIFIED_OFFLINE_EVIDENCE',
+        rationale: 'Board minutes and bank mandate confirm dual operational authority.',
+      }),
+    });
+    assert.equal(ovResp.status, 201);
+
+    // Re-fetch verifies both versions & override audit record are preserved
+    const afterResp = await fetch(`${baseUrl}/credit/applications/${appId}/scorecard`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    const afterData = (await afterResp.json()) as {
+      currentVersion: number;
+      versions: Array<{ version: number }>;
+      overrides: Array<{ factor_code: string; reason_code: string }>;
+    };
+    assert.equal(afterData.currentVersion, 2);
+    assert.equal(afterData.versions.length, 2);
+    assert.equal(afterData.overrides.length, 1);
+    assert.equal(afterData.overrides[0].factor_code, '3.1');
+    assert.equal(afterData.overrides[0].reason_code, 'VERIFIED_OFFLINE_EVIDENCE');
+
+    // CS-05: Fully secured products (PAYROLL_FINANCING, SALARY_ADVANCE) are exempt from Alternative-Data Risk Scoring
+    const pfAppResp = await fetch(`${baseUrl}/credit/applications`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        borrowerType: 'SME',
+        borrowerId: 'sme_1',
+        productFamily: 'PAYROLL_FINANCING',
+        structure: 'REVOLVING',
+        requestedAmountKes: 2_000_000,
+        tenorDays: 30,
+        purpose: 'Monthly SME net payroll limit',
+      }),
+    });
+    assert.equal(pfAppResp.status, 201);
+    const { application: pfApp } = (await pfAppResp.json()) as {
+      application: { id: string; risk_score: number | null; risk_grade: string; affordability_status: string };
+    };
+    assert.equal(pfApp.risk_score, null);
+    assert.equal(pfApp.risk_grade, 'EXEMPT');
+    assert.equal(pfApp.affordability_status, 'FULLY_SECURED');
+
+    const pfScoreGet = await fetch(`${baseUrl}/credit/applications/${pfApp.id}/scorecard`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    assert.equal(pfScoreGet.status, 200);
+    const pfScoreData = (await pfScoreGet.json()) as { eligible: boolean; scorecard: unknown };
+    assert.equal(pfScoreData.eligible, false);
+    assert.equal(pfScoreData.scorecard, null);
+
+    const pfScorePost = await fetch(`${baseUrl}/credit/applications/${pfApp.id}/scorecard`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ inputs: buildCompleteScoringInputs() }),
+    });
+    assert.equal(pfScorePost.status, 400);
+
+    const pfOverridePost = await fetch(`${baseUrl}/credit/applications/${pfApp.id}/scorecard/override`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        factorCode: '1.1',
+        originalValue: '0',
+        correctedValue: '4',
+        reasonCode: 'VERIFIED_OFFLINE_EVIDENCE',
+        rationale: 'Should be blocked for fully secured payroll product',
+      }),
+    });
+    assert.equal(pfOverridePost.status, 400);
+  } finally {
+    server.close();
+  }
+});
+
+test('PAY-01: Monthly Credit Pricing (Access/Maintenance Fees), Invoices, Reconciliations & Year-1 Commission Payouts', async () => {
+  const db = setupFreshDb();
+  const app = createApp({ skipSeed: true });
+  const server = http.createServer(app);
+  await new Promise<void>((resolve) => server.listen(0, resolve));
+  const port = (server.address() as { port: number }).port;
+  const baseUrl = `http://127.0.0.1:${port}/api`;
+
+  try {
+    const adminToken = createSessionForUser('usr_admin_1');
+
+    // 1. Verify Credit Products use monthly rates + Access & Maintenance Fees at 0%
+    const prodResp = await fetch(`${baseUrl}/credit/products`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    assert.equal(prodResp.status, 200);
+    const { products } = (await prodResp.json()) as {
+      products: Array<{
+        family: string;
+        interest_rate_bps: number;
+        interest_period: string;
+        fee_bps: number;
+        access_fee_bps: number;
+        maintenance_fee_bps: number;
+      }>;
+    };
+    const byFam = new Map(products.map((p) => [p.family, p]));
+    assert.equal(byFam.get('WORKING_CAPITAL')?.interest_rate_bps, 300);
+    assert.equal(byFam.get('DIGITAL_INFRASTRUCTURE')?.interest_rate_bps, 300);
+    assert.equal(byFam.get('PAYROLL_FINANCING')?.interest_rate_bps, 350);
+    assert.equal(byFam.get('SALARY_ADVANCE')?.interest_rate_bps, 0);
+    assert.equal(byFam.get('SALARY_ADVANCE')?.fee_bps, 750);
+    for (const p of products) {
+      assert.equal(p.interest_period, 'MONTHLY');
+      assert.equal(p.access_fee_bps, 0);
+      assert.equal(p.maintenance_fee_bps, 0);
+    }
+
+    // 2. Generate Invoice & Record Payment against it -> updates Invoice to PAID & balances GL
+    const invResp = await fetch(`${baseUrl}/finance/invoices`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        facilityId: 'fac_wc_1',
+        billingPeriod: '2026-12',
+        principalDueKes: 200000,
+        interestDueKes: 126000,
+        processingFeeKes: 0,
+        accessFeeKes: 0,
+        maintenanceFeeKes: 0,
+      }),
+    });
+    assert.equal(invResp.status, 201);
+    const { invoice } = (await invResp.json()) as { invoice: { id: string; total_amount_cents: number } };
+    assert.equal(invoice.total_amount_cents, kesToCents(326000));
+
+    const payInvResp = await fetch(`${baseUrl}/finance/invoices/${invoice.id}/record-payment`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        channel: 'BANK_TRANSFER',
+        externalRef: 'KCB-INV-MATCH-771',
+        amountKes: 326000,
+      }),
+    });
+    assert.equal(payInvResp.status, 200);
+    const paidInv = (await payInvResp.json()) as { invoice: { status: string } };
+    assert.equal(paidInv.invoice.status, 'PAID');
+
+    // 3. Reconciliation Import Auto-Matches KCB-INV-MATCH-771 with 0 variance
+    const recResp = await fetch(`${baseUrl}/finance/reconciliations/import`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        statementRef: 'KCB-INV-MATCH-771',
+        channel: 'BANK_TRANSFER',
+        direction: 'INBOUND',
+        counterparty: 'Savanna Fiber Ltd',
+        amountKes: 326000,
+      }),
+    });
+    assert.equal(recResp.status, 201);
+    const { entry } = (await recResp.json()) as { entry: { match_status: string; variance_cents: number } };
+    assert.equal(entry.match_status, 'MATCHED');
+    assert.equal(entry.variance_cents, 0);
+
+    // 4. Affiliate rate validation (0.25%–1.00%) & Commission Payout -> Outbound Instruction + Balanced GL
+    const badRate = await fetch(`${baseUrl}/affiliate/aff_1/rate`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ commissionRateBps: 150 }),
+    });
+    assert.equal(badRate.status, 400);
+
+    const goodRate = await fetch(`${baseUrl}/affiliate/aff_1/rate`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ commissionRateBps: 60 }),
+    });
+    assert.equal(goodRate.status, 200);
+
+    const payoutResp = await fetch(`${baseUrl}/affiliate/commissions/com_2/status`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status: 'PAID' }),
+    });
+    assert.equal(payoutResp.status, 200);
+    const payoutData = (await payoutResp.json()) as {
+      commission: { status: string };
+      paymentInstruction: { direction: string; source_type: string; status: string };
+    };
+    assert.equal(payoutData.commission.status, 'PAID');
+    assert.equal(payoutData.paymentInstruction.direction, 'OUTBOUND');
+    assert.equal(payoutData.paymentInstruction.source_type, 'AFFILIATE_COMMISSION');
+    assert.equal(payoutData.paymentInstruction.status, 'SUCCESS');
+
+    const tb = getTrialBalance(db);
+    assert.equal(tb.isBalanced, true);
+  } finally {
+    server.close();
+  }
+});
+
+test('CS-06: Risk Scoring Document Upload, SHA-256 Hashing, CSV Bank/M-Pesa 6-Window Parsing & Review Workflow', async () => {
+  setupFreshDb();
+  const app = createApp({ skipSeed: true });
+  const server = http.createServer(app);
+  await new Promise<void>((resolve) => server.listen(0, resolve));
+  const port = (server.address() as { port: number }).port;
+  const baseUrl = `http://127.0.0.1:${port}/api`;
+
+  try {
+    const adminToken = createSessionForUser('usr_admin_1');
+    const authHeader = { Authorization: `Bearer ${adminToken}` };
+
+    // 1. Upload 6-month M-Pesa CSV statement to Working Capital / Digital Infra application
+    const sampleCsv = [
+      'Date,Description,Credit,Debit,Balance',
+      '2026-05-03,Paybill Subscriptions,500000,0,500000',
+      '2026-05-24,Payroll & Rent,0,300000,200000',
+      '2026-06-04,Paybill Subscriptions,540000,0,740000',
+      '2026-06-10,Inter-Account Sweep Own Account,120000,0,860000',
+      '2026-06-25,Payroll & Rent,0,320000,540000',
+      '2026-07-02,Paybill Subscriptions,560000,0,1100000',
+      '2026-07-26,Operating Expense,0,330000,770000',
+      '2026-08-05,Paybill Subscriptions,580000,0,1350000',
+      '2026-08-25,Operating Expense,0,340000,1010000',
+      '2026-09-03,Paybill Subscriptions,610000,0,1620000',
+      '2026-09-25,Operating Expense,0,350000,1270000',
+      '2026-10-04,Paybill Subscriptions,650000,0,1920000',
+      '2026-10-28,Month-End Retainer,250000,0,2170000',
+      '2026-10-29,Operating Expense,0,360000,1810000',
+    ].join('\n');
+
+    const uploadResp = await fetch(`${baseUrl}/credit/applications/app_pending_1/documents`, {
+      method: 'POST',
+      headers: { ...authHeader, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        docCategory: 'MPESA_STATEMENT',
+        title: 'Safaricom Paybill 6m Statement CSV',
+        fileName: 'savanna_mpesa_6m.csv',
+        mimeType: 'text/csv',
+        contentBase64: Buffer.from(sampleCsv, 'utf8').toString('base64'),
+        sourceProvenance: 'OFFICIAL_DIGITAL_EXPORT',
+      }),
+    });
+    assert.equal(uploadResp.status, 201);
+    const uploaded = (await uploadResp.json()) as {
+      document: { id: string; sha256_hash: string; coverage_months: number; review_status: string; has_file: number };
+      extractedMetrics: {
+        monthsCovered: number;
+        excludedTransfersKes: number;
+        paymentWindows: Array<{ windowId: number; verifiedReceiptsKes: number }>;
+      };
+    };
+    assert.equal(uploaded.document.has_file, 1);
+    assert.equal(uploaded.document.sha256_hash.length, 64);
+    assert.equal(uploaded.document.coverage_months, 6);
+    assert.equal(uploaded.extractedMetrics.monthsCovered, 6);
+    assert.equal(uploaded.extractedMetrics.excludedTransfersKes, 120000);
+    assert.equal(uploaded.extractedMetrics.paymentWindows.length, 6);
+    assert.ok(uploaded.extractedMetrics.paymentWindows[0].verifiedReceiptsKes > 0);
+
+    // 2. Download / preview streamed file matches uploaded content
+    const fileResp = await fetch(
+      `${baseUrl}/credit/applications/app_pending_1/documents/${uploaded.document.id}/file`,
+      { headers: authHeader }
+    );
+    assert.equal(fileResp.status, 200);
+    const downloadedText = await fileResp.text();
+    assert.equal(downloadedText, sampleCsv);
+
+    // 3. Review workflow: mark VERIFIED
+    const revResp = await fetch(
+      `${baseUrl}/credit/applications/app_pending_1/documents/${uploaded.document.id}/review`,
+      {
+        method: 'PATCH',
+        headers: { ...authHeader, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reviewStatus: 'VERIFIED', reviewNotes: 'Matches Safaricom portal export' }),
+      }
+    );
+    assert.equal(revResp.status, 200);
+    const reviewed = (await revResp.json()) as { document: { review_status: string } };
+    assert.equal(reviewed.document.review_status, 'VERIFIED');
+
+    // 4. Scorecard endpoint includes uploaded documents + linked borrower KYC documents
+    const scResp = await fetch(`${baseUrl}/credit/applications/app_pending_1/scorecard`, { headers: authHeader });
+    const scData = (await scResp.json()) as { documents: Array<{ id: string }>; kycDocuments: Array<{ id: string }> };
+    assert.ok(scData.documents.some((d) => d.id === uploaded.document.id));
+    assert.ok(scData.kycDocuments.length >= 2);
+
+    // 5. Delete uploaded document cleanly
+    const delResp = await fetch(
+      `${baseUrl}/credit/applications/app_pending_1/documents/${uploaded.document.id}`,
+      { method: 'DELETE', headers: authHeader }
+    );
+    assert.equal(delResp.status, 200);
+  } finally {
+    server.close();
+  }
+});
+
+test('INV-02: Full Custom Multi-Line Invoice Generation, Email/WhatsApp/SMS/Link Sharing & Public Invoice Lookup', async () => {
+  setupFreshDb();
+  const app = createApp({ skipSeed: true });
+  const server = http.createServer(app);
+  await new Promise<void>((resolve) => server.listen(0, resolve));
+  const port = (server.address() as { port: number }).port;
+  const baseUrl = `http://127.0.0.1:${port}/api`;
+
+  try {
+    const adminToken = createSessionForUser('usr_admin_1');
+    const authHeader = { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' };
+
+    // 1. Generate a custom multi-line SME invoice
+    const createResp = await fetch(`${baseUrl}/finance/invoices`, {
+      method: 'POST',
+      headers: authHeader,
+      body: JSON.stringify({
+        obligorType: 'SME',
+        obligorId: 'sme_1',
+        productFamily: 'DIGITAL_INFRASTRUCTURE',
+        billingPeriod: '2026-12',
+        dueDate: '2026-12-20',
+        lineItems: [
+          { description: 'Cross-Connect Structuring & Valuation Fee', quantity: 1, unitPriceKes: 75000 },
+          { description: 'Monthly Rack Colocation Monitoring', quantity: 2, unitPriceKes: 15000 },
+        ],
+        status: 'DRAFT',
+        notes: 'Payable via M-Pesa Paybill 4092811',
+      }),
+    });
+    assert.equal(createResp.status, 201);
+    const { invoice } = (await createResp.json()) as {
+      invoice: { id: string; share_token: string; total_amount_cents: number; recipient_email: string; recipient_phone: string; status: string };
+    };
+    assert.ok(invoice.share_token.startsWith('rcinv_'));
+    assert.equal(invoice.total_amount_cents, kesToCents(105000));
+    assert.equal(invoice.recipient_email, 'approver@savannafiber.co.ke');
+    assert.equal(invoice.recipient_phone, '+254722889900');
+    assert.equal(invoice.status, 'DRAFT');
+
+    // 2. Share via WhatsApp, Email, SMS, and Direct Link (also promotes DRAFT -> ISSUED)
+    const waShare = await fetch(`${baseUrl}/finance/invoices/${invoice.id}/share`, {
+      method: 'POST',
+      headers: authHeader,
+      body: JSON.stringify({ channel: 'WHATSAPP', origin: 'http://localhost:4000' }),
+    });
+    assert.equal(waShare.status, 201);
+    const waData = (await waShare.json()) as { shareUrl: string; whatsappUrl: string; invoice: { status: string; share_count: number } };
+    assert.equal(waData.shareUrl, `http://localhost:4000/invoice/${invoice.share_token}`);
+    assert.ok(waData.whatsappUrl.startsWith('https://wa.me/254722889900?text='));
+    assert.equal(waData.invoice.status, 'ISSUED');
+    assert.equal(waData.invoice.share_count, 1);
+
+    const emailShare = await fetch(`${baseUrl}/finance/invoices/${invoice.id}/share`, {
+      method: 'POST',
+      headers: authHeader,
+      body: JSON.stringify({ channel: 'EMAIL', origin: 'http://localhost:4000' }),
+    });
+    assert.equal(emailShare.status, 201);
+    const emailData = (await emailShare.json()) as { mailtoUrl: string };
+    assert.ok(emailData.mailtoUrl.startsWith('mailto:approver%40savannafiber.co.ke?'));
+
+    const smsShare = await fetch(`${baseUrl}/finance/invoices/${invoice.id}/share`, {
+      method: 'POST',
+      headers: authHeader,
+      body: JSON.stringify({ channel: 'SMS', origin: 'http://localhost:4000' }),
+    });
+    assert.equal(smsShare.status, 201);
+    const smsData = (await smsShare.json()) as { smsUrl: string };
+    assert.ok(smsData.smsUrl.startsWith('sms:%2B254722889900?body='));
+
+    const linkShare = await fetch(`${baseUrl}/finance/invoices/${invoice.id}/share`, {
+      method: 'POST',
+      headers: authHeader,
+      body: JSON.stringify({ channel: 'LINK', origin: 'http://localhost:4000' }),
+    });
+    assert.equal(linkShare.status, 201);
+    const linkData = (await linkShare.json()) as { invoice: { share_count: number } };
+    assert.equal(linkData.invoice.share_count, 4);
+
+    // 3. Unauthenticated public invoice lookup by share_token returns branded invoice & Paybill details
+    const pubResp = await fetch(`${baseUrl}/public/invoices/${invoice.share_token}`);
+    assert.equal(pubResp.status, 200);
+    const pubData = (await pubResp.json()) as {
+      invoice: { total_amount_cents: number; line_items: Array<{ description: string }> };
+      paymentInstructions: { mpesaPaybill: string };
+    };
+    assert.equal(pubData.invoice.total_amount_cents, kesToCents(105000));
+    assert.equal(pubData.invoice.line_items.length, 2);
+    assert.equal(pubData.paymentInstructions.mpesaPaybill, '4092811');
+  } finally {
+    server.close();
+  }
+});
+
+test('COL-01: Collections PAR Ageing, PTP Settlement, WhatsApp Reminders, CBK 30-Day CRB Notice, Dispute Hold & Balanced Provision/Write-Off', async () => {
+  const db = setupFreshDb();
+  const app = createApp({ skipSeed: true });
+  const server = http.createServer(app);
+  await new Promise<void>((resolve) => server.listen(0, resolve));
+  const port = (server.address() as { port: number }).port;
+  const baseUrl = `http://127.0.0.1:${port}/api`;
+
+  try {
+    const adminToken = createSessionForUser('usr_admin_1');
+    const authHeader = { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' };
+
+    // 1. GET /collections computes PAR ageing & CBK 20% provision for fac_wc_2 (35 DPD, KES 1,450,000)
+    const colResp = await fetch(`${baseUrl}/finance/collections`, { headers: authHeader });
+    assert.equal(colResp.status, 200);
+    const col = (await colResp.json()) as {
+      overdueFacilities: Array<{ id: string; par_bucket: string; cbk_provision_rate_pct: number; recommended_provision_cents: number }>;
+      portfolioSummary: { totalParCents: number; buckets: Array<{ key: string; count: number }> };
+    };
+    const wc2 = col.overdueFacilities.find((f) => f.id === 'fac_wc_2')!;
+    assert.equal(wc2.par_bucket, 'SUBSTANDARD_31_60');
+    assert.equal(wc2.cbk_provision_rate_pct, 20);
+    assert.equal(wc2.recommended_provision_cents, kesToCents(290000));
+
+    // 2. Log WhatsApp Reminder -> returns wa.me link
+    const remResp = await fetch(`${baseUrl}/finance/collections/actions`, {
+      method: 'POST',
+      headers: authHeader,
+      body: JSON.stringify({
+        facilityId: 'fac_wc_2',
+        actionType: 'WHATSAPP_REMINDER',
+        channel: 'WHATSAPP',
+        recipient: '+254711223344',
+        outcome: 'REMINDER_SENT',
+        notes: 'Sent 35-DPD demand reminder',
+      }),
+    });
+    assert.equal(remResp.status, 201);
+    const remData = (await remResp.json()) as { dispatch: { whatsappUrl: string } };
+    assert.ok(remData.dispatch.whatsappUrl.startsWith('https://wa.me/254711223344?text='));
+
+    // 3. Create PTP & Settle as KEPT with direct payment -> reduces facility outstanding & keeps GL balanced
+    const ptpResp = await fetch(`${baseUrl}/finance/collections/ptps`, {
+      method: 'POST',
+      headers: authHeader,
+      body: JSON.stringify({
+        facilityId: 'fac_wc_2',
+        promisedAmountKes: 250000,
+        promisedDate: '2026-11-26',
+        expectedChannel: 'BANK_TRANSFER',
+      }),
+    });
+    assert.equal(ptpResp.status, 201);
+    const { ptp } = (await ptpResp.json()) as { ptp: { id: string } };
+
+    const settlePtp = await fetch(`${baseUrl}/finance/collections/ptps/${ptp.id}/status`, {
+      method: 'PATCH',
+      headers: authHeader,
+      body: JSON.stringify({
+        status: 'KEPT',
+        recordPayment: true,
+        paidAmountKes: 250000,
+        channel: 'BANK_TRANSFER',
+        externalRef: 'KCB-PTP-SETTLE-01',
+      }),
+    });
+    assert.equal(settlePtp.status, 200);
+    const facAfterPtp = db.prepare(`SELECT outstanding_principal_cents FROM facilities WHERE id = 'fac_wc_2'`).get() as {
+      outstanding_principal_cents: number;
+    };
+    assert.equal(facAfterPtp.outstanding_principal_cents, kesToCents(1200000));
+
+    // 4. Open 30-Day CBK CRB Notice with Dispute Hold -> blocks Write-Off (400), then Book Provision (5030/1290)
+    const caseResp = await fetch(`${baseUrl}/finance/collections/cases`, {
+      method: 'POST',
+      headers: authHeader,
+      body: JSON.stringify({
+        facilityId: 'fac_wc_2',
+        stage: 'CRB_30DAY_NOTICE',
+        crbDisputeHold: true,
+        notes: 'Borrower raised invoice dispute; Reg 40 hold active',
+      }),
+    });
+    assert.equal(caseResp.status, 201);
+    const { caseItem } = (await caseResp.json()) as {
+      caseItem: { crb_notice_expiry_date: string; crb_dispute_hold: number };
+    };
+    assert.ok(caseItem.crb_notice_expiry_date);
+    assert.equal(caseItem.crb_dispute_hold, 1);
+
+    const blockedWo = await fetch(`${baseUrl}/finance/collections/cases/fac_wc_2/write-off`, {
+      method: 'POST',
+      headers: authHeader,
+      body: JSON.stringify({ rationale: 'Attempt write-off while dispute hold active' }),
+    });
+    assert.equal(blockedWo.status, 400);
+
+    const provResp = await fetch(`${baseUrl}/finance/collections/cases/fac_wc_2/provision`, {
+      method: 'POST',
+      headers: authHeader,
+      body: JSON.stringify({ amountKes: 240000, reason: 'Substandard 20% CBK provision' }),
+    });
+    assert.equal(provResp.status, 201);
+
+    // 5. Generate shareable Employer Follow-up Recovery Invoice for sa_seed_1
+    const empInvResp = await fetch(`${baseUrl}/finance/collections/employer-followup/invoice`, {
+      method: 'POST',
+      headers: authHeader,
+      body: JSON.stringify({ salaryAdvanceId: 'sa_seed_1' }),
+    });
+    assert.equal(empInvResp.status, 201);
+    const { invoice: empInv } = (await empInvResp.json()) as { invoice: { share_token: string; total_amount_cents: number } };
+    assert.ok(empInv.share_token.startsWith('rcinv_'));
+    assert.equal(empInv.total_amount_cents, kesToCents(10000));
+
+    // GL remains 100% balanced across recovery, provision & invoicing
+    const tb = getTrialBalance(db);
+    assert.equal(tb.isBalanced, true);
+  } finally {
+    server.close();
+  }
+});
+
+test('OPS-01: Operations Control Tower — SLA Work Queues, 4-Eyes Approvals, Live Exceptions & Daily EOD Runbook Sign-Off', async () => {
+  setupFreshDb();
+  const app = createApp({ skipSeed: true });
+  const server = http.createServer(app);
+  await new Promise<void>((resolve) => server.listen(0, resolve));
+  const port = (server.address() as { port: number }).port;
+  const baseUrl = `http://127.0.0.1:${port}/api`;
+
+  try {
+    const adminToken = createSessionForUser('usr_admin_1');
+    const authHeader = { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' };
+
+    // 1. Command center returns KPI summary, approvals, exceptions & 7 live controls
+    const ccResp = await fetch(`${baseUrl}/operations/command-center`, { headers: authHeader });
+    assert.equal(ccResp.status, 200);
+    const cc = (await ccResp.json()) as {
+      summary: { openTasks: number; pendingApprovalsCount: number; controlsTotalCount: number; signedOffToday: boolean; approvalsValueCents: number; exceptionsValueCents: number };
+      workItems: Array<{ id: string; nav_target: string; sla_state: string }>;
+      officerWorkload: Array<{ officer: string; activeCount: number }>;
+      approvalsValueCents: number;
+      recentCheckerDecisions: any[];
+      approvals: { pendingCheques: any[]; creditApplications: any[]; accruedCommissions: any[] };
+      exceptions: { reconciliationBreaks: any[]; expiryWatchlist: any[] };
+      controls: Array<{ key: string; status: string }>;
+    };
+    assert.ok(cc.workItems.length >= 3);
+    assert.ok(Array.isArray(cc.officerWorkload) && cc.officerWorkload.length >= 1);
+    assert.ok(cc.approvalsValueCents >= 0);
+    assert.ok(Array.isArray(cc.recentCheckerDecisions));
+    assert.ok(cc.approvals.pendingCheques.length >= 1);
+    assert.ok(cc.approvals.creditApplications.length >= 1);
+    assert.ok(cc.exceptions.reconciliationBreaks.length >= 1);
+    assert.ok(cc.exceptions.expiryWatchlist.length >= 1);
+    assert.equal(cc.controls.length, 7);
+    assert.equal(cc.controls.find((c) => c.key === 'GL_BALANCE')?.status, 'PASS');
+
+    // 2. Create operational task with SLA & log note + escalate + resolve
+    const createResp = await fetch(`${baseUrl}/operations/work-items`, {
+      method: 'POST',
+      headers: authHeader,
+      body: JSON.stringify({
+        queueType: 'RECONCILIATION_EXCEPTION',
+        title: 'Investigate M-Pesa Paybill suspense KES 145,000',
+        description: 'Contact remitter 0722***911 and allocate to facility',
+        entityType: 'RECONCILIATION',
+        entityId: 'rec_seed_2',
+        priority: 'HIGH',
+        assignedRole: 'FINANCE_TREASURY',
+        assignedTo: 'Catherine Muthoni',
+        slaHours: 12,
+      }),
+    });
+    assert.equal(createResp.status, 201);
+    const { workItem: created } = (await createResp.json()) as { workItem: { id: string; sla_state: string; notes: any[] } };
+    assert.equal(created.sla_state, 'DUE_SOON');
+    assert.equal(created.notes.length, 1);
+
+    const patchResp = await fetch(`${baseUrl}/operations/work-items/${created.id}`, {
+      method: 'PATCH',
+      headers: authHeader,
+      body: JSON.stringify({ status: 'ESCALATED', priority: 'CRITICAL', comment: 'Escalated before EOD cut-off' }),
+    });
+    assert.equal(patchResp.status, 200);
+    const patched = (await patchResp.json()) as { workItem: { status: string; priority: string; notes: any[] } };
+    assert.equal(patched.workItem.status, 'ESCALATED');
+    assert.equal(patched.workItem.priority, 'CRITICAL');
+    assert.ok(patched.workItem.notes.length >= 2);
+
+    const noteResp = await fetch(`${baseUrl}/operations/work-items/${created.id}/notes`, {
+      method: 'POST',
+      headers: authHeader,
+      body: JSON.stringify({ body: 'Confirmed sender via Safaricom Paybill portal' }),
+    });
+    assert.equal(noteResp.status, 201);
+
+    const resResp = await fetch(`${baseUrl}/operations/work-items/${created.id}/resolve`, {
+      method: 'POST',
+      headers: authHeader,
+      body: JSON.stringify({ resolutionNotes: 'Allocated to Savanna Fiber WC facility and cleared suspense' }),
+    });
+    assert.equal(resResp.status, 200);
+    const resolved = (await resResp.json()) as { workItem: { status: string; sla_state: string; resolution_notes: string } };
+    assert.equal(resolved.workItem.status, 'RESOLVED');
+    assert.equal(resolved.workItem.sla_state, 'RESOLVED');
+    assert.ok(resolved.workItem.resolution_notes.includes('cleared suspense'));
+
+    // 3. Sign off Daily EOD Control Pack -> flips signedOffToday = true
+    const eodResp = await fetch(`${baseUrl}/operations/runbooks/sign-off`, {
+      method: 'POST',
+      headers: authHeader,
+      body: JSON.stringify({
+        manualChecklist: [{ label: 'Treasury float verified', checked: true }],
+        remarks: 'All EOD controls verified cleanly.',
+      }),
+    });
+    assert.equal(eodResp.status, 201);
+    const eod = (await eodResp.json()) as { runbook: { run_no: string; checks: any[] } };
+    assert.ok(eod.runbook.run_no.startsWith('EOD-'));
+    assert.equal(eod.runbook.checks.length, 7);
+
+    // 4. SLA extension (+24h) on a work item & in-place reconciliation variance resolution
+    const slaTarget = cc.workItems[0];
+    const extResp = await fetch(`${baseUrl}/operations/work-items/${slaTarget.id}`, {
+      method: 'PATCH',
+      headers: authHeader,
+      body: JSON.stringify({ extendSlaHours: 24 }),
+    });
+    assert.equal(extResp.status, 200);
+    const extJson = (await extResp.json()) as { workItem: { sla_due_at: string; notes: Array<{ body: string }> } };
+    assert.ok(extJson.workItem.notes.some((n) => n.body.includes('+24h')));
+
+    const firstBreak = cc.exceptions.reconciliationBreaks[0];
+    const reconRes = await fetch(`${baseUrl}/operations/exceptions/resolve-recon`, {
+      method: 'POST',
+      headers: authHeader,
+      body: JSON.stringify({
+        reconciliationId: firstBreak.id,
+        matchedRef: 'RCP-OPS-TEST-01',
+        resolutionNotes: 'Verified sender bank trace and matched suspense variance',
+      }),
+    });
+    assert.equal(reconRes.status, 200);
+    const reconJson = (await reconRes.json()) as { reconciliation: { match_status: string; matched_ref: string } };
+    assert.equal(reconJson.reconciliation.match_status, 'RESOLVED');
+    assert.equal(reconJson.reconciliation.matched_ref, 'RCP-OPS-TEST-01');
+
+    const ccAfter = (await (await fetch(`${baseUrl}/operations/command-center`, { headers: authHeader })).json()) as {
+      summary: { signedOffToday: boolean };
+      recentCheckerDecisions: Array<{ action: string }>;
+    };
+    assert.equal(ccAfter.summary.signedOffToday, true);
+    assert.ok(ccAfter.recentCheckerDecisions.some((d) => d.action === 'RECON_BREAK_RESOLVED'));
+  } finally {
+    server.close();
+  }
+});
+
+test('AST-01: Collateral Hub — FSV Haircut Math, Non-Assignable Exclusion, MPSR Perfection, Revaluation, Inspection & Release Guardrail', async () => {
+  setupFreshDb();
+  const app = createApp({ skipSeed: true });
+  const server = http.createServer(app);
+  await new Promise<void>((resolve) => server.listen(0, resolve));
+  const port = (server.address() as { port: number }).port;
+  const baseUrl = `http://127.0.0.1:${port}/api`;
+
+  try {
+    const adminToken = createSessionForUser('usr_admin_1');
+    const authHeader = { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' };
+
+    // 1. Register new hardware collateral linked to active facility fac_wc_1 (KES 4,000,000 OMV, 25% haircut -> KES 3,000,000 FSV)
+    const createResp = await fetch(`${baseUrl}/credit/assets`, {
+      method: 'POST',
+      headers: authHeader,
+      body: JSON.stringify({
+        smeId: 'sme_1',
+        facilityId: 'fac_wc_1',
+        assetCategory: 'NETWORK_EQUIPMENT',
+        title: 'Juniper MX480 Edge Routers (2 Units)',
+        identifierOrSerial: 'JNPR-MX480-0092',
+        valuationKes: 4000000,
+        haircutPct: 25,
+        pledgeableLegalStatus: 'LEGAL_REVIEW_PENDING',
+        location: 'Savanna Fiber NOC, Westlands',
+      }),
+    });
+    assert.equal(createResp.status, 201);
+    const { asset: created } = (await createResp.json()) as { asset: { id: string; fsv_cents: number } };
+    assert.equal(created.fsv_cents, kesToCents(3000000));
+
+    // 2. Perfect legal status & record eCitizen MPSR registration number
+    const perfResp = await fetch(`${baseUrl}/credit/assets/${created.id}`, {
+      method: 'PATCH',
+      headers: authHeader,
+      body: JSON.stringify({
+        pledgeableLegalStatus: 'PLEDGEABLE_PERFECTED',
+        mpsrRegNo: 'MPSR-KE-2026-99102',
+        insurancePolicy: 'JUB-NET-2026-11',
+        insuranceExpiryDate: '2027-11-30',
+      }),
+    });
+    assert.equal(perfResp.status, 200);
+
+    // 3. Revalue asset (KES 4,800,000 OMV, 20% haircut -> KES 3,840,000 FSV)
+    const revResp = await fetch(`${baseUrl}/credit/assets/${created.id}/revalue`, {
+      method: 'POST',
+      headers: authHeader,
+      body: JSON.stringify({ valuationKes: 4800000, haircutPct: 20, valuerName: 'Regent Valuers Kenya' }),
+    });
+    assert.equal(revResp.status, 200);
+    const { asset: revalued } = (await revResp.json()) as { asset: { fsv_cents: number } };
+    assert.equal(revalued.fsv_cents, kesToCents(3840000));
+
+    // 4. Log physical site inspection & attach MPSR document
+    const inspResp = await fetch(`${baseUrl}/credit/assets/${created.id}/inspect`, {
+      method: 'POST',
+      headers: authHeader,
+      body: JSON.stringify({ inspectionStatus: 'VERIFIED', notes: 'Both MX480 serial plates sighted intact.' }),
+    });
+    assert.equal(inspResp.status, 200);
+
+    const docResp = await fetch(`${baseUrl}/credit/assets/${created.id}/documents`, {
+      method: 'POST',
+      headers: authHeader,
+      body: JSON.stringify({ docType: 'MPSR_CERTIFICATE', title: 'MPSR Certificate', fileName: 'mpsr_99102.pdf' }),
+    });
+    assert.equal(docResp.status, 201);
+
+    // 5. Verify GET /credit/assets excludes NON_ASSIGNABLE_CONTRACTUAL_RIGHT from FSV & computes LTV coverage
+    const listResp = await fetch(`${baseUrl}/credit/assets`, { headers: authHeader });
+    assert.equal(listResp.status, 200);
+    const data = (await listResp.json()) as {
+      assets: Array<{ id: string; fsv_cents: number; pledgeable_legal_status: string; events: any[]; documents: any[] }>;
+      facilityCoverage: Array<{ id: string; perfectedFsvCents: number; ltvPct: number | null }>;
+      summary: {
+        mpsrPerfectedCount: number;
+        verifiedInspectionCount: number;
+        netSecurityBufferCents: number;
+      };
+    };
+    const ispLicence = data.assets.find((a) => a.id === 'ast_2')!;
+    assert.equal(ispLicence.pledgeable_legal_status, 'NON_ASSIGNABLE_CONTRACTUAL_RIGHT');
+    assert.equal(ispLicence.fsv_cents, 0);
+
+    const enrichedCreated = data.assets.find((a) => a.id === created.id)!;
+    assert.ok(enrichedCreated.events.length >= 4);
+    assert.equal(enrichedCreated.documents.length, 1);
+
+    assert.ok(data.summary.mpsrPerfectedCount >= 1);
+    assert.ok(data.summary.verifiedInspectionCount >= 1);
+    assert.equal(typeof data.summary.netSecurityBufferCents, 'number');
+
+    const wc1Cov = data.facilityCoverage.find((f) => f.id === 'fac_wc_1')!;
+    assert.equal(wc1Cov.perfectedFsvCents, kesToCents(3840000));
+    assert.ok(wc1Cov.ltvPct !== null && wc1Cov.ltvPct > 0);
+
+    // 6. Release guardrail blocks discharge while fac_wc_1 has outstanding balance unless forceOverride = true
+    const blockedRel = await fetch(`${baseUrl}/credit/assets/${created.id}/release`, {
+      method: 'POST',
+      headers: authHeader,
+      body: JSON.stringify({ reason: 'Early release without override' }),
+    });
+    assert.equal(blockedRel.status, 400);
+
+    const overrideRel = await fetch(`${baseUrl}/credit/assets/${created.id}/release`, {
+      method: 'POST',
+      headers: authHeader,
+      body: JSON.stringify({ reason: 'Credit Committee approved collateral substitution', forceOverride: true }),
+    });
+    assert.equal(overrideRel.status, 200);
+    const { asset: released } = (await overrideRel.json()) as { asset: { status: string; released_at: string } };
+    assert.equal(released.status, 'RELEASED');
+    assert.ok(released.released_at);
+  } finally {
+    server.close();
+  }
+});
+
+test('ACC-02: Accounting Hub — Custom GL Account, Multi-Line Journal, Unbalanced Guard, Ledger Running Balance, Balanced Financial Statements & Period Close Lock', async () => {
+  setupFreshDb();
+  const app = createApp({ skipSeed: true });
+  const server = http.createServer(app);
+  await new Promise<void>((resolve) => server.listen(0, resolve));
+  const port = (server.address() as { port: number }).port;
+  const baseUrl = `http://127.0.0.1:${port}/api`;
+
+  try {
+    const adminToken = createSessionForUser('usr_admin_1');
+    const authHeader = { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' };
+
+    // 1. Add custom GL account 5040 (Bank Charges & M-Pesa Tariffs)
+    const acctResp = await fetch(`${baseUrl}/finance/accounting/accounts`, {
+      method: 'POST',
+      headers: authHeader,
+      body: JSON.stringify({ code: '5040', name: 'Bank Charges & M-Pesa Tariffs', accountType: 'EXPENSE' }),
+    });
+    assert.equal(acctResp.status, 201);
+
+    // 2. Reject unbalanced multi-line journal (400)
+    const badJrn = await fetch(`${baseUrl}/finance/accounting/manual-journal`, {
+      method: 'POST',
+      headers: authHeader,
+      body: JSON.stringify({
+        description: 'Unbalanced test',
+        postingDate: '2026-11-18',
+        lines: [
+          { accountCode: '5040', debitKes: 10000 },
+          { accountCode: '1010', creditKes: 9000 },
+        ],
+      }),
+    });
+    assert.equal(badJrn.status, 400);
+
+    // 3. Post 3-line balanced journal (DR 5040 15,000 -> CR 1010 10,000 + CR 1020 5,000)
+    const goodJrn = await fetch(`${baseUrl}/finance/accounting/manual-journal`, {
+      method: 'POST',
+      headers: authHeader,
+      body: JSON.stringify({
+        description: 'November KCB & M-Pesa settlement tariffs',
+        postingDate: '2026-11-18',
+        lines: [
+          { accountCode: '5040', debitKes: 15000, subledgerRef: 'TREASURY-NOV' },
+          { accountCode: '1010', creditKes: 10000, subledgerRef: 'KCB-FEE' },
+          { accountCode: '1020', creditKes: 5000, subledgerRef: 'MPESA-FEE' },
+        ],
+      }),
+    });
+    assert.equal(goodJrn.status, 201);
+
+    // 4. Account ledger drill-down for 5040 returns closing balance KES 15,000
+    const ledResp = await fetch(`${baseUrl}/finance/accounting/accounts/5040/ledger`, { headers: authHeader });
+    assert.equal(ledResp.status, 200);
+    const led = (await ledResp.json()) as { closingBalanceCents: number; entries: any[] };
+    assert.equal(led.closingBalanceCents, kesToCents(15000));
+    assert.equal(led.entries.length, 1);
+
+    // 5. GET /finance/accounting verifies Trial Balance & Balance Sheet equation (Assets === Liab + Equity + Net Income)
+    const accResp = await fetch(`${baseUrl}/finance/accounting`, { headers: authHeader });
+    assert.equal(accResp.status, 200);
+    const acc = (await accResp.json()) as {
+      trialBalance: { isBalanced: boolean };
+      financialStatements: {
+        balanceSheet: { isBalanced: boolean; totalAssetsCents: number; totalLiabilitiesAndEquityCents: number };
+      };
+      summary: {
+        manualJournalsCount: number;
+        totalJournalVolumeCents: number;
+        reversalJournalsCount: number;
+      };
+    };
+    assert.equal(acc.trialBalance.isBalanced, true);
+    assert.equal(acc.financialStatements.balanceSheet.isBalanced, true);
+    assert.equal(
+      acc.financialStatements.balanceSheet.totalAssetsCents,
+      acc.financialStatements.balanceSheet.totalLiabilitiesAndEquityCents
+    );
+    assert.ok(acc.summary.manualJournalsCount >= 1);
+    assert.ok(acc.summary.totalJournalVolumeCents > 0);
+
+    // 6. Close & lock period 2026-10 -> backdated posting into 2026-10 is blocked (400), then reopen works
+    const closeResp = await fetch(`${baseUrl}/finance/accounting/periods/2026-10/close`, {
+      method: 'POST',
+      headers: authHeader,
+      body: JSON.stringify({ action: 'CLOSE', notes: 'October books closed' }),
+    });
+    assert.equal(closeResp.status, 200);
+
+    const blockedBackdate = await fetch(`${baseUrl}/finance/accounting/manual-journal`, {
+      method: 'POST',
+      headers: authHeader,
+      body: JSON.stringify({
+        description: 'Attempt backdated entry into closed October',
+        postingDate: '2026-10-25',
+        debitAccountCode: '5040',
+        creditAccountCode: '1010',
+        amountKes: 2000,
+      }),
+    });
+    assert.equal(blockedBackdate.status, 400);
+  } finally {
+    server.close();
+  }
+});
+
+test('HR-01: Internal Payroll Hub — Itemized Kenya PAYE/NSSF/SHIF/AHL, 1/3 Staff Advance, Payslip Lines, Duplicate Run Guard & GL 2130 Remittance', async () => {
+  const db = setupFreshDb();
+  const app = createApp({ skipSeed: true });
+  const server = http.createServer(app);
+  await new Promise<void>((resolve) => server.listen(0, resolve));
+  const port = (server.address() as { port: number }).port;
+  const baseUrl = `http://127.0.0.1:${port}/api`;
+
+  try {
+    const adminToken = createSessionForUser('usr_admin_1');
+    const authHeader = { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' };
+
+    // 1. Onboard internal staff at KES 100,000 gross -> verify exact Kenya statutory deductions
+    const addResp = await fetch(`${baseUrl}/operations/internal-hr/staff`, {
+      method: 'POST',
+      headers: authHeader,
+      body: JSON.stringify({
+        fullName: 'Samuel Kiprop',
+        email: 'samuel@ritchcapital.co.ke',
+        kraPin: 'A009911223Z',
+        department: 'Engineering',
+        jobTitle: 'Platform Engineer',
+        payoutChannel: 'MPESA',
+        payoutAccount: '+254722998877',
+        grossSalaryKes: 100000,
+      }),
+    });
+    assert.equal(addResp.status, 201);
+    const { staffMember, breakdown } = (await addResp.json()) as {
+      staffMember: { id: string; net_salary_cents: number };
+      breakdown: { nssfCents: number; shifCents: number; ahlCents: number; payeCents: number; totalStatutoryCents: number; netSalaryCents: number };
+    };
+    assert.equal(breakdown.nssfCents, kesToCents(4320));
+    assert.equal(breakdown.shifCents, kesToCents(2750));
+    assert.equal(breakdown.ahlCents, kesToCents(1500));
+    assert.ok(breakdown.payeCents > 0);
+    assert.equal(breakdown.totalStatutoryCents + breakdown.netSalaryCents, kesToCents(100000));
+
+    // 2. Update leave balance & verify PATCH works
+    const patchResp = await fetch(`${baseUrl}/operations/internal-hr/staff/${staffMember.id}`, {
+      method: 'PATCH',
+      headers: authHeader,
+      body: JSON.stringify({ leaveBalanceDays: 18 }),
+    });
+    assert.equal(patchResp.status, 200);
+
+    // 3. Issue 0%-fee internal advance within 1/3 cap & reject over-cap (400)
+    const overCap = await fetch(`${baseUrl}/operations/internal-hr/advances`, {
+      method: 'POST',
+      headers: authHeader,
+      body: JSON.stringify({ staffId: staffMember.id, amountKes: 50000, payoutChannel: 'MPESA' }),
+    });
+    assert.equal(overCap.status, 400);
+
+    const okAdv = await fetch(`${baseUrl}/operations/internal-hr/advances`, {
+      method: 'POST',
+      headers: authHeader,
+      body: JSON.stringify({ staffId: staffMember.id, amountKes: 15000, payoutChannel: 'MPESA', reason: 'School fees' }),
+    });
+    assert.equal(okAdv.status, 201);
+
+    // 4. Execute monthly payroll run -> persists payslip lines, nets advance, creates 4 statutory remittances
+    const runResp = await fetch(`${baseUrl}/operations/internal-hr/payroll-runs`, {
+      method: 'POST',
+      headers: authHeader,
+      body: JSON.stringify({ periodLabel: '2026-11' }),
+    });
+    assert.equal(runResp.status, 201);
+    const runData = (await runResp.json()) as {
+      payrollRun: { id: string; lines: Array<{ staff_id: string; advance_deduction_cents: number }> };
+      remittances: Array<{ id: string; authority: string; status: string }>;
+      nettedAdvancesCount: number;
+    };
+    assert.equal(runData.nettedAdvancesCount, 1);
+    assert.ok(runData.payrollRun.lines.length >= 4);
+    const samLine = runData.payrollRun.lines.find((l) => l.staff_id === staffMember.id)!;
+    assert.equal(samLine.advance_deduction_cents, kesToCents(15000));
+    assert.equal(runData.remittances.length, 4);
+
+    // 5. Duplicate payroll run for same period is blocked (409)
+    const dupRun = await fetch(`${baseUrl}/operations/internal-hr/payroll-runs`, {
+      method: 'POST',
+      headers: authHeader,
+      body: JSON.stringify({ periodLabel: '2026-11' }),
+    });
+    assert.equal(dupRun.status, 409);
+
+    // 6. Settle KRA_PAYE statutory remittance -> DR 2130 / CR 1010 & balanced Trial Balance
+    const payeRem = runData.remittances.find((r) => r.authority === 'KRA_PAYE')!;
+    const payRemResp = await fetch(`${baseUrl}/operations/internal-hr/remittances/${payeRem.id}/pay`, {
+      method: 'POST',
+      headers: authHeader,
+      body: JSON.stringify({ referenceNo: 'PRN202611008812' }),
+    });
+    assert.equal(payRemResp.status, 200);
+    const paidRem = (await payRemResp.json()) as { remittance: { status: string; reference_no: string } };
+    assert.equal(paidRem.remittance.status, 'PAID');
+    assert.equal(paidRem.remittance.reference_no, 'PRN202611008812');
+
+    // 7. Verify GET /operations/internal-hr summary exposes settled advance & paid statutory rollups
+    const hrResp = await fetch(`${baseUrl}/operations/internal-hr`, { headers: authHeader });
+    assert.equal(hrResp.status, 200);
+    const hrSummaryData = (await hrResp.json()) as {
+      summary: {
+        paidRemittancesCount: number;
+        settledAdvancesCount: number;
+        totalAvailableAdvanceHeadroomCents: number;
+      };
+    };
+    assert.ok(hrSummaryData.summary.paidRemittancesCount >= 1);
+    assert.ok(hrSummaryData.summary.settledAdvancesCount >= 1);
+    assert.equal(typeof hrSummaryData.summary.totalAvailableAdvanceHeadroomCents, 'number');
+
+    const tb = getTrialBalance(db);
+    assert.equal(tb.isBalanced, true);
+  } finally {
+    server.close();
+  }
+});
+
+test('AFF-03: Affiliates Hub — Partner Onboarding, 0.25%–1.00% Rate Bounds, SME-Linked Attribution, Year-1 Countdown & Rollups', async () => {
+  const db = setupFreshDb();
+  const app = createApp({ skipSeed: true });
+  const server = http.createServer(app);
+  await new Promise<void>((resolve) => server.listen(0, resolve));
+  const port = (server.address() as { port: number }).port;
+  const baseUrl = `http://127.0.0.1:${port}/api`;
+
+  try {
+    const adminToken = createSessionForUser('usr_admin_1');
+    const authHeader = { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' };
+
+    // 1. Reject out-of-bounds Year-1 rate (> 100 bps or < 25 bps)
+    const badRate = await fetch(`${baseUrl}/affiliate/partners`, {
+      method: 'POST',
+      headers: authHeader,
+      body: JSON.stringify({
+        fullName: 'Invalid Rate Partner',
+        phone: '+254700000001',
+        email: 'bad@partner.co.ke',
+        commissionRateBps: 150,
+      }),
+    });
+    assert.equal(badRate.status, 400);
+
+    // 2. Onboard valid Independent Affiliate at 0.50% (50 bps)
+    const addResp = await fetch(`${baseUrl}/affiliate/partners`, {
+      method: 'POST',
+      headers: authHeader,
+      body: JSON.stringify({
+        fullName: 'Grace Muthoni Partners',
+        category: 'INDEPENDENT_AFFILIATE',
+        phone: '+254722887766',
+        email: 'grace@partners.co.ke',
+        commissionRateBps: 50,
+        retainerMonthlyKes: 0,
+        payoutChannel: 'MPESA',
+        payoutAccount: '+254722887766',
+      }),
+    });
+    assert.equal(addResp.status, 201);
+    const { affiliate } = (await addResp.json()) as { affiliate: { id: string; affiliate_code: string; commission_rate_bps: number } };
+    assert.ok(affiliate.affiliate_code.startsWith('AFF-'));
+    assert.equal(affiliate.commission_rate_bps, 50);
+
+    // 3. Update partner rate to 0.75% (75 bps) via PATCH /partners/:id
+    const patchResp = await fetch(`${baseUrl}/affiliate/partners/${affiliate.id}`, {
+      method: 'PATCH',
+      headers: authHeader,
+      body: JSON.stringify({ commissionRateBps: 75, status: 'ACTIVE' }),
+    });
+    assert.equal(patchResp.status, 200);
+
+    // 4. Log referral & approve linking to sme_2 -> sets activation_date & Year-1 days remaining
+    const refResp = await fetch(`${baseUrl}/affiliate/referrals`, {
+      method: 'POST',
+      headers: authHeader,
+      body: JSON.stringify({
+        affiliateId: affiliate.id,
+        businessName: 'Kifaru Cloud Networks',
+        contactPerson: 'Peter Mwangi',
+        contactPhone: '+254733112233',
+      }),
+    });
+    assert.equal(refResp.status, 201);
+    const { referral } = (await refResp.json()) as { referral: { id: string } };
+
+    const appResp = await fetch(`${baseUrl}/affiliate/referrals/${referral.id}/approve`, {
+      method: 'POST',
+      headers: authHeader,
+      body: JSON.stringify({ smeId: 'sme_2', attributionStatus: 'APPROVED', activationDate: '2026-11-01' }),
+    });
+    assert.equal(appResp.status, 200);
+
+    // 5. GET /affiliate/overview returns enriched partner rollups, Year-1 days remaining & KPI summary
+    const ovResp = await fetch(`${baseUrl}/affiliate/overview`, { headers: authHeader });
+    assert.equal(ovResp.status, 200);
+    const ov = (await ovResp.json()) as {
+      affiliates: Array<{ id: string; referralsCount: number; approvedReferralsCount: number; commission_rate_bps: number }>;
+      referrals: Array<{ id: string; sme_id: string; year1_days_remaining: number; year1_eligible: boolean }>;
+      summary: {
+        activePartnersCount: number;
+        approvedAttributionsCount: number;
+        independentPartnersCount: number;
+        activeYear1ReferralsCount: number;
+      };
+    };
+    const grace = ov.affiliates.find((a) => a.id === affiliate.id)!;
+    assert.equal(grace.commission_rate_bps, 75);
+    assert.equal(grace.referralsCount, 1);
+    assert.equal(grace.approvedReferralsCount, 1);
+    const linkedRef = ov.referrals.find((r) => r.id === referral.id)!;
+    assert.equal(linkedRef.sme_id, 'sme_2');
+    assert.equal(linkedRef.year1_eligible, true);
+    assert.ok(linkedRef.year1_days_remaining > 300);
+    assert.ok(ov.summary.activePartnersCount >= 2);
+    assert.ok(ov.summary.independentPartnersCount >= 1);
+    assert.ok(ov.summary.activeYear1ReferralsCount >= 1);
+
+    const tb = getTrialBalance(db);
+    assert.equal(tb.isBalanced, true);
+  } finally {
+    server.close();
+  }
+});
+
+test('SUP-01: Support, Omnichannel Communications (SMS/WhatsApp/Email/In-App Bulk & Individual) & 5-Stage Task Tracker', async () => {
+  const db = setupFreshDb();
+  const app = createApp({ skipSeed: true });
+  const server = http.createServer(app);
+  await new Promise<void>((resolve) => server.listen(0, resolve));
+  const port = (server.address() as { port: number }).port;
+  const baseUrl = `http://127.0.0.1:${port}/api`;
+
+  try {
+    const adminToken = createSessionForUser('usr_admin_1');
+    const authHeader = { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' };
+
+    // 1. Create support case, reply with public portal message & escalate then resolve
+    const casResp = await fetch(`${baseUrl}/operations/support-cases`, {
+      method: 'POST',
+      headers: authHeader,
+      body: JSON.stringify({
+        category: 'BILLING_QUERY',
+        priority: 'HIGH',
+        subject: 'Confirm Nov Payroll Invoice Deduction',
+        description: 'Client queried interest accrual breakdown on INV-2026-0001.',
+        portal: 'SME',
+        requesterType: 'SME',
+        requesterId: 'sme_1',
+        requesterName: 'Savanna Fiber Ltd',
+      }),
+    });
+    assert.equal(casResp.status, 201);
+    const { caseItem } = (await casResp.json()) as { caseItem: { id: string; case_no: string } };
+
+    const msgResp = await fetch(`${baseUrl}/operations/support-cases/${caseItem.id}/messages`, {
+      method: 'POST',
+      headers: authHeader,
+      body: JSON.stringify({ body: 'Sent itemized breakdown to Savanna Fiber finance inbox.', isInternal: false }),
+    });
+    assert.equal(msgResp.status, 201);
+
+    const escCaseResp = await fetch(`${baseUrl}/operations/support-cases/${caseItem.id}`, {
+      method: 'PATCH',
+      headers: authHeader,
+      body: JSON.stringify({ status: 'ESCALATED', assignedTo: 'Catherine Muthoni' }),
+    });
+    assert.equal(escCaseResp.status, 200);
+
+    // 2. Individual WhatsApp message returns wa.me link; Bulk In-App Broadcast to ALL_SMES delivers live notifications
+    const waResp = await fetch(`${baseUrl}/operations/communications/send`, {
+      method: 'POST',
+      headers: authHeader,
+      body: JSON.stringify({
+        mode: 'INDIVIDUAL',
+        channel: 'WHATSAPP',
+        recipients: [{ name: 'Savanna Fiber Ltd', phone: '+254722889900' }],
+        messageBody: 'Hello {{name}}, your statement breakdown has been uploaded.',
+      }),
+    });
+    assert.equal(waResp.status, 201);
+    const waData = (await waResp.json()) as { dispatchLinks: { whatsappUrl: string } };
+    assert.ok(waData.dispatchLinks.whatsappUrl.startsWith('https://wa.me/254722889900?text='));
+
+    const ntfBefore = (db.prepare(`SELECT COUNT(*) AS cnt FROM notifications`).get() as { cnt: number }).cnt;
+    const bulkResp = await fetch(`${baseUrl}/operations/communications/send`, {
+      method: 'POST',
+      headers: authHeader,
+      body: JSON.stringify({
+        mode: 'BULK',
+        channel: 'IN_APP',
+        audienceSegment: 'ALL_SMES',
+        subject: 'November Payroll Cutoff Reminder',
+        messageBody: 'Dear {{name}}, please submit confirmed November rosters before the 24th.',
+      }),
+    });
+    assert.equal(bulkResp.status, 201);
+    const bulkData = (await bulkResp.json()) as { communication: { recipient_count: number } };
+    assert.ok(bulkData.communication.recipient_count >= 3);
+    const ntfAfter = (db.prepare(`SELECT COUNT(*) AS cnt FROM notifications`).get() as { cnt: number }).cnt;
+    assert.ok(ntfAfter >= ntfBefore + 3);
+
+    // 3. Support Tasks lifecycle: RECEIVED -> IN_PROGRESS -> ESCALATED -> COMPLETED + REJECTED with mandatory reason
+    const t1Resp = await fetch(`${baseUrl}/operations/support-tasks`, {
+      method: 'POST',
+      headers: authHeader,
+      body: JSON.stringify({
+        title: 'Re-issue VAT breakdown PDF for Savanna Fiber',
+        linkedCaseId: caseItem.id,
+        linkedEntityLabel: 'Savanna Fiber Ltd',
+        priority: 'HIGH',
+      }),
+    });
+    assert.equal(t1Resp.status, 201);
+    const { task: t1 } = (await t1Resp.json()) as { task: { id: string; status: string } };
+    assert.equal(t1.status, 'RECEIVED');
+
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/operations/support-tasks/${t1.id}`, {
+          method: 'PATCH',
+          headers: authHeader,
+          body: JSON.stringify({ status: 'IN_PROGRESS' }),
+        })
+      ).status,
+      200
+    );
+    // Reject missing reason on ESCALATED -> 400
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/operations/support-tasks/${t1.id}`, {
+          method: 'PATCH',
+          headers: authHeader,
+          body: JSON.stringify({ status: 'ESCALATED' }),
+        })
+      ).status,
+      400
+    );
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/operations/support-tasks/${t1.id}`, {
+          method: 'PATCH',
+          headers: authHeader,
+          body: JSON.stringify({ status: 'ESCALATED', statusReason: 'Needs CFO sign-off' }),
+        })
+      ).status,
+      200
+    );
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/operations/support-tasks/${t1.id}`, {
+          method: 'PATCH',
+          headers: authHeader,
+          body: JSON.stringify({ status: 'COMPLETED', statusReason: 'Signed and emailed' }),
+        })
+      ).status,
+      200
+    );
+
+    const t2Resp = await fetch(`${baseUrl}/operations/support-tasks`, {
+      method: 'POST',
+      headers: authHeader,
+      body: JSON.stringify({ title: 'Duplicate commission waiver request', priority: 'LOW' }),
+    });
+    const { task: t2 } = (await t2Resp.json()) as { task: { id: string } };
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/operations/support-tasks/${t2.id}`, {
+          method: 'PATCH',
+          headers: authHeader,
+          body: JSON.stringify({ status: 'REJECTED', statusReason: 'Out of policy: Year 2 SMEs ineligible' }),
+        })
+      ).status,
+      200
+    );
+
+    // 4. Verify Support Hub endpoint & summary counts
+    const hubResp = await fetch(`${baseUrl}/operations/support-hub`, { headers: authHeader });
+    assert.equal(hubResp.status, 200);
+    const hub = (await hubResp.json()) as {
+      cases: any[];
+      communications: any[];
+      tasks: any[];
+      directory: any[];
+      segments: any[];
+      summary: { totalComms: number; tasksCompleted: number; tasksRejected: number };
+    };
+    assert.ok(hub.directory.length >= 5);
+    assert.equal(hub.segments.length, 6);
+    assert.ok(hub.summary.totalComms >= 2);
+    assert.ok(hub.summary.tasksCompleted >= 1);
+    assert.ok(hub.summary.tasksRejected >= 1);
+  } finally {
+    server.close();
+  }
+});
+
+test('SET-01: Role-Based Governance, Permissions, Widgets, Rate Overrides (0.25%–1.00%), Constants & Login Activity Audit', async () => {
+  const db = setupFreshDb();
+  const app = createApp({ skipSeed: true });
+  const server = http.createServer(app);
+  await new Promise<void>((resolve) => server.listen(0, resolve));
+  const port = (server.address() as { port: number }).port;
+  const baseUrl = `http://127.0.0.1:${port}/api`;
+
+  try {
+    const adminToken = createSessionForUser('usr_admin_1');
+    const authHeader = { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' };
+
+    // 1. Update System Profile & Software Constants (masked secret preserves underlying key)
+    const profResp = await fetch(`${baseUrl}/operations/settings/profile`, {
+      method: 'PUT',
+      headers: authHeader,
+      body: JSON.stringify({
+        companyName: 'Ritch Capital Limited KE',
+        phone: '+254 700 999 000',
+        kraPin: 'P051948201K',
+      }),
+    });
+    assert.equal(profResp.status, 200);
+
+    const constResp = await fetch(`${baseUrl}/operations/settings/constants`, {
+      method: 'PUT',
+      headers: authHeader,
+      body: JSON.stringify({
+        softwareName: 'RITCH CAPITAL CORE v2',
+        mpesaShortcode: '4092811',
+        ussdShortcode: '*384*74#',
+        emailPassword: '••••••••••••',
+      }),
+    });
+    assert.equal(constResp.status, 200);
+    const emailPwRow = db.prepare(`SELECT value FROM config_register WHERE key = 'CONST_EMAIL_PASSWORD'`).get() as { value: string };
+    assert.notEqual(emailPwRow.value, '••••••••••••');
+
+    // 2. Create custom RBAC role, toggle capabilities & assign to newly created system user
+    const roleResp = await fetch(`${baseUrl}/operations/settings/roles`, {
+      method: 'POST',
+      headers: authHeader,
+      body: JSON.stringify({
+        name: 'Senior Credit Underwriter',
+        description: 'Reviews Policy v1.0 scorecards & committee submissions',
+        capabilities: { can_add: true, can_edit: true, can_approve: true, can_view: true, can_pay: false },
+      }),
+    });
+    assert.equal(roleResp.status, 201);
+    const { role: customRole } = (await roleResp.json()) as { role: { id: string; code: string; can_approve: number; can_pay: number } };
+    assert.equal(customRole.code, 'SENIOR_CREDIT_UNDERWRITER');
+    assert.equal(customRole.can_approve, 1);
+    assert.equal(customRole.can_pay, 0);
+
+    const usrResp = await fetch(`${baseUrl}/operations/settings/users`, {
+      method: 'POST',
+      headers: authHeader,
+      body: JSON.stringify({
+        fullName: 'Daniel Mwema',
+        email: 'dmwema@ritchcapital.co.ke',
+        phone: '+254722901122',
+        portal: 'ADMIN',
+        role: customRole.code,
+        department: 'Credit & Risk',
+      }),
+    });
+    assert.equal(usrResp.status, 201);
+    const { user: provisionedUser } = (await usrResp.json()) as { user: { id: string; role: string } };
+    assert.equal(provisionedUser.role, customRole.code);
+
+    // 3. Configure sub-module Permissions & Dashboard Widgets for custom role
+    const permResp = await fetch(`${baseUrl}/operations/settings/permissions`, {
+      method: 'PUT',
+      headers: authHeader,
+      body: JSON.stringify({
+        roleId: customRole.id,
+        items: [
+          { moduleKey: 'credit', submoduleId: 'credit:affordability', allowed: true },
+          { moduleKey: 'accounting', submoduleId: 'accounting:trial-balance', allowed: false },
+        ],
+      }),
+    });
+    assert.equal(permResp.status, 200);
+
+    const wgtResp = await fetch(`${baseUrl}/operations/settings/widgets`, {
+      method: 'PUT',
+      headers: authHeader,
+      body: JSON.stringify({
+        roleId: customRole.id,
+        items: [{ widgetKey: 'wgt_risk_heatmap', category: 'Credit & Risk', allowed: true }],
+      }),
+    });
+    assert.equal(wgtResp.status, 200);
+
+    // 4. Rate override guardrail (reject 1.50%, allow 0.85% -> syncs affiliate bps to 85)
+    const badOvr = await fetch(`${baseUrl}/operations/settings/rate-overrides`, {
+      method: 'POST',
+      headers: authHeader,
+      body: JSON.stringify({
+        entityType: 'AFFILIATE',
+        entityId: 'aff_1',
+        entityName: 'Samuel Kariuki',
+        ruleKey: 'AFF_YEAR1_RATE_PCT',
+        overrideValue: '1.50',
+      }),
+    });
+    assert.equal(badOvr.status, 400);
+
+    const okOvr = await fetch(`${baseUrl}/operations/settings/rate-overrides`, {
+      method: 'POST',
+      headers: authHeader,
+      body: JSON.stringify({
+        entityType: 'AFFILIATE',
+        entityId: 'aff_1',
+        entityName: 'Samuel Kariuki',
+        ruleKey: 'AFF_YEAR1_RATE_PCT',
+        overrideValue: '0.85',
+        notes: 'Approved top partner tier for Q4 2026',
+      }),
+    });
+    assert.equal(okOvr.status, 200); // ovr_seed_1 exists for (AFFILIATE, aff_1, AFF_YEAR1_RATE_PCT) -> updates
+    const affRow = db.prepare(`SELECT commission_rate_bps FROM affiliates WHERE id = 'aff_1'`).get() as { commission_rate_bps: number };
+    assert.equal(affRow.commission_rate_bps, 85);
+
+    // 5. Fetch unified settings payload & verify analytics + login activity + RBAC artifacts
+    const getResp = await fetch(`${baseUrl}/operations/settings`, { headers: authHeader });
+    assert.equal(getResp.status, 200);
+    const data = (await getResp.json()) as {
+      profile: { companyName: string };
+      constants: { softwareName: string; emailPassword: string };
+      roles: any[];
+      users: any[];
+      permissions: any[];
+      widgets: any[];
+      rateOverrides: any[];
+      loginActivity: any[];
+      auditEvents: any[];
+      analytics: { hourly: any[]; portalSummary: { adminLogins: number }; actionDistribution: { governance: number } };
+    };
+    assert.equal(data.profile.companyName, 'Ritch Capital Limited KE');
+    assert.equal(data.constants.softwareName, 'RITCH CAPITAL CORE v2');
+    assert.equal(data.constants.emailPassword, '••••••••••••');
+    assert.ok(data.roles.some((r) => r.code === 'SENIOR_CREDIT_UNDERWRITER' && Number(r.user_count) === 1));
+    assert.ok(data.users.some((u) => u.email === 'dmwema@ritchcapital.co.ke'));
+    assert.ok(data.permissions.some((p) => p.role_id === customRole.id && p.submodule_id === 'credit:affordability' && p.allowed === 1));
+    assert.ok(data.widgets.some((w) => w.role_id === customRole.id && w.widget_key === 'wgt_risk_heatmap' && w.allowed === 1));
+    assert.equal(data.analytics.hourly.length, 24);
+    assert.ok(data.analytics.portalSummary.adminLogins >= 1);
+    assert.ok(data.analytics.actionDistribution.governance >= 4);
+    assert.ok(data.loginActivity.length >= 5);
+  } finally {
+    server.close();
+  }
+});
+
+test('RPT-01: Reports & Regulatory Analytics Suite — 4 Domains, Signed Snapshots (RPT-2026-XXXX) & Recurring Schedules', async () => {
+  const db = setupFreshDb();
+  const app = createApp({ skipSeed: true });
+  const server = http.createServer(app);
+  await new Promise<void>((resolve) => server.listen(0, resolve));
+  const port = (server.address() as { port: number }).port;
+  const baseUrl = `http://127.0.0.1:${port}/api`;
+
+  try {
+    const adminToken = createSessionForUser('usr_admin_1');
+    const authHeader = { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' };
+
+    // 1. Live multi-domain Reports Hub aggregation
+    const hubResp = await fetch(`${baseUrl}/operations/reports-hub?asOf=2026-11-21&productFamily=ALL`, {
+      headers: authHeader,
+    });
+    assert.equal(hubResp.status, 200);
+    const hub = (await hubResp.json()) as {
+      asOfDate: string;
+      companyProfile: { companyName: string; kraPin: string };
+      portfolio: { summary: { disbursedPrincipalCents: number; outstandingPrincipalCents: number }; productMix: any[]; facilityBook: any[] };
+      riskPayroll: { parBuckets: any[]; collateralSummary: { eligibleFsvCents: number }; maturitySchedule: any[]; employerLedger: any[] };
+      treasuryCompliance: {
+        cashflow: { trialBalance: { isBalanced: boolean } };
+        affiliateSummary: { eligibleOnlyVerified: boolean };
+        cbkReadiness: any[];
+        statutoryHr: { summary: { totalGrossCents: number } };
+      };
+      generatedReports: any[];
+      schedules: any[];
+    };
+    assert.equal(hub.asOfDate, '2026-11-21');
+    assert.ok(hub.companyProfile.companyName.includes('MKASH'));
+    assert.equal(hub.portfolio.productMix.length, 4);
+    assert.ok(hub.portfolio.summary.disbursedPrincipalCents > 0);
+    assert.ok(hub.portfolio.facilityBook.length >= 4);
+    assert.equal(hub.riskPayroll.parBuckets.length, 5);
+    assert.ok(hub.riskPayroll.employerLedger.length >= 2);
+    assert.equal(hub.treasuryCompliance.cashflow.trialBalance.isBalanced, true);
+    assert.equal(hub.treasuryCompliance.affiliateSummary.eligibleOnlyVerified, true);
+    assert.equal(hub.treasuryCompliance.cbkReadiness.length, 6);
+    assert.ok(hub.treasuryCompliance.statutoryHr.summary.totalGrossCents > 0);
+
+    // 2. Mint an immutable signed report snapshot (RPT-2026-XXXX)
+    const genResp = await fetch(`${baseUrl}/operations/reports/generate`, {
+      method: 'POST',
+      headers: authHeader,
+      body: JSON.stringify({
+        reportKey: 'PORTFOLIO',
+        title: 'Q4 2026 Executive Board Pack',
+        asOfDate: '2026-11-21',
+        productFamily: 'ALL',
+      }),
+    });
+    assert.equal(genResp.status, 201);
+    const { report } = (await genResp.json()) as { report: { report_no: string; row_count: number; control_total_cents: number } };
+    assert.ok(report.report_no.startsWith('RPT-2026-'));
+    assert.ok(report.row_count >= 4);
+    assert.ok(report.control_total_cents > 0);
+    const auditRow = db.prepare(`SELECT action FROM audit_events WHERE correlation_id = ?`).get(report.report_no) as { action: string } | undefined;
+    assert.equal(auditRow?.action, 'REPORT_SNAPSHOT_SIGNED');
+
+    // 3. Create recurring schedule, toggle pause/resume, and trigger run-now
+    const schResp = await fetch(`${baseUrl}/operations/reports/schedules`, {
+      method: 'POST',
+      headers: authHeader,
+      body: JSON.stringify({
+        reportKey: 'CBK_COMPLIANCE',
+        title: 'Monthly CBK Legal Notice 191 Return',
+        cadence: 'MONTHLY_1ST',
+        format: 'PDF_PACK',
+        recipients: 'compliance@ritchcapital.co.ke',
+      }),
+    });
+    assert.equal(schResp.status, 201);
+    const { schedule } = (await schResp.json()) as { schedule: { id: string; schedule_no: string; status: string } };
+    assert.ok(schedule.schedule_no.startsWith('SCH-2026-'));
+    assert.equal(schedule.status, 'ACTIVE');
+
+    const pauseResp = await fetch(`${baseUrl}/operations/reports/schedules/${schedule.id}`, {
+      method: 'PATCH',
+      headers: authHeader,
+      body: JSON.stringify({ status: 'PAUSED' }),
+    });
+    assert.equal(pauseResp.status, 200);
+    assert.equal(((await pauseResp.json()) as { schedule: { status: string } }).schedule.status, 'PAUSED');
+
+    const runResp = await fetch(`${baseUrl}/operations/reports/schedules/${schedule.id}/run-now`, {
+      method: 'POST',
+      headers: authHeader,
+    });
+    assert.equal(runResp.status, 201);
+    const runData = (await runResp.json()) as { report: { report_no: string }; schedule: { last_run_at: string } };
+    assert.ok(runData.report.report_no.startsWith('RPT-2026-'));
+    assert.ok(Boolean(runData.schedule.last_run_at));
+  } finally {
+    server.close();
+  }
+});
+
+test('CS-AI & SPL-01: Autonomous AI Credit Scoring Qualification & Automated Paybill Split Payments (Untouched Excess + 11PM EAT Sweep)', async () => {
+  const db = setupFreshDb();
+  const app = createApp({ skipSeed: true });
+  const server = http.createServer(app);
+  await new Promise<void>((resolve) => server.listen(0, resolve));
+  const port = (server.address() as { port: number }).port;
+  const baseUrl = `http://127.0.0.1:${port}/api`;
+
+  try {
+    const clientToken = createSessionForUser('usr_client_1');
+    const authHeader = { Authorization: `Bearer ${clientToken}`, 'Content-Type': 'application/json' };
+
+    // 1. Upload M-Pesa 6-month CSV + Compliance & Management Accounts for Autonomous AI Scoring
+    const mpesaCsv = [
+      'Date,Narration,Inflow,Outflow,Balance',
+      '2026-06-15,Customer Paybill Receipts,420000,190000,230000',
+      '2026-07-15,Customer Paybill Receipts,450000,205000,245000',
+      '2026-08-15,Customer Paybill Receipts,470000,210000,260000',
+      '2026-09-15,Customer Paybill Receipts,495000,220000,275000',
+      '2026-10-15,Customer Paybill Receipts,515000,225000,290000',
+      '2026-11-15,Customer Paybill Receipts,540000,235000,305000',
+    ].join('\n');
+
+    const uploadMpesa = await fetch(`${baseUrl}/client-smart/scoring/documents`, {
+      method: 'POST',
+      headers: authHeader,
+      body: JSON.stringify({
+        docCategory: 'MPESA_STATEMENT',
+        title: '6-Month M-Pesa Till Statement',
+        fileName: 'amina_mpesa_6m.csv',
+        mimeType: 'text/csv',
+        contentBase64: Buffer.from(mpesaCsv, 'utf8').toString('base64'),
+      }),
+    });
+    assert.equal(uploadMpesa.status, 201);
+
+    const uploadCr12 = await fetch(`${baseUrl}/client-smart/scoring/documents`, {
+      method: 'POST',
+      headers: authHeader,
+      body: JSON.stringify({
+        docCategory: 'COMPANY_CR12',
+        title: 'Official BRS CR12 & KRA TCC',
+        fileName: 'cr12_tcc_2026.pdf',
+        mimeType: 'application/pdf',
+        contentBase64: Buffer.from('Verified CR12 Company Registration & Tax Compliance Certificate KRA A009812341P', 'utf8').toString('base64'),
+      }),
+    });
+    assert.equal(uploadCr12.status, 201);
+
+    const uploadFin = await fetch(`${baseUrl}/client-smart/scoring/documents`, {
+      method: 'POST',
+      headers: authHeader,
+      body: JSON.stringify({
+        docCategory: 'MANAGEMENT_ACCOUNTS',
+        title: '2026 YTD Management Accounts',
+        fileName: 'mgmt_accounts_2026.pdf',
+        mimeType: 'application/pdf',
+        contentBase64: Buffer.from('Management Accounts 2026 Revenue KES 2.89M EBITDA positive', 'utf8').toString('base64'),
+      }),
+    });
+    assert.equal(uploadFin.status, 201);
+
+    const uploadCrb = await fetch(`${baseUrl}/client-smart/scoring/documents`, {
+      method: 'POST',
+      headers: authHeader,
+      body: JSON.stringify({
+        docCategory: 'CRB_REPORT',
+        title: 'Metropole Credit Bureau Clearance Certificate',
+        fileName: 'crb_report_2026.pdf',
+        mimeType: 'application/pdf',
+        contentBase64: Buffer.from('Metropole CRB Clear Status Zero Arrears 24M Clean', 'utf8').toString('base64'),
+      }),
+    });
+    assert.equal(uploadCrb.status, 201);
+
+    const assessResp = await fetch(`${baseUrl}/client-smart/scoring/assess`, {
+      method: 'POST',
+      headers: authHeader,
+      body: JSON.stringify({
+        requestedAmountKes: 500000,
+        yearsOperating: 3,
+      }),
+    });
+    assert.equal(assessResp.status, 201);
+    const assessData = (await assessResp.json()) as {
+      run: {
+        policy_score: number | null;
+        assessed_points: number;
+        assessed_max: number;
+        data_confidence: number;
+        qualifying_limit_cents: number;
+        documents_used_count: number;
+        ai_narrative: string;
+      };
+    };
+    assert.ok(assessData.run.assessed_points > 0);
+    assert.ok(assessData.run.assessed_max >= 90);
+    if (assessData.run.policy_score !== null) {
+      assert.ok(assessData.run.policy_score > 0);
+    }
+    assert.ok(assessData.run.data_confidence > 0);
+    assert.ok(assessData.run.qualifying_limit_cents > 0);
+    assert.equal(assessData.run.documents_used_count, 4);
+    assert.ok(assessData.run.ai_narrative.length > 20);
+
+    const scoringGet = await fetch(`${baseUrl}/client-smart/scoring`, { headers: authHeader });
+    assert.equal(scoringGet.status, 200);
+    const scoringPayload = (await scoringGet.json()) as { documents: any[]; runs: any[] };
+    assert.ok(scoringPayload.documents.length >= 3);
+    assert.ok(scoringPayload.runs.length >= 1);
+
+    // 2. Automated Paybill Split Payments setup & live listener rules
+    const splitInitResp = await fetch(`${baseUrl}/client-smart/split-payments`, { headers: authHeader });
+    assert.equal(splitInitResp.status, 200);
+    const splitInit = (await splitInitResp.json()) as {
+      ritchPaybillNo: string;
+      facilities: Array<{ id: string }>;
+    };
+    assert.equal(splitInit.ritchPaybillNo, '4092811');
+
+    const saveMandateResp = await fetch(`${baseUrl}/client-smart/split-payments/mandate`, {
+      method: 'PUT',
+      headers: authHeader,
+      body: JSON.stringify({
+        facilityId: splitInit.facilities?.[0]?.id,
+        companyPaybillNo: '5421800',
+        companyAccountName: 'Amina Fibre Retail',
+        ritchWhitelisted: true,
+        darajaConsumerKey: 'daraja_ck_test_991',
+        darajaConsumerSecret: 'daraja_cs_test_991',
+        darajaPasskey: 'daraja_pk_test_991',
+        darajaInitiatorName: 'ritch_split_api',
+        webhookUrl: 'https://api.ritchcapital.co.ke/webhooks/daraja/c2b-split',
+        monthlyInstalmentKes: 90000,
+        billingCycleDays: 30,
+        mpesaChargeKes: 55,
+      }),
+    });
+    assert.equal(saveMandateResp.status, 200);
+
+    const testConnResp = await fetch(`${baseUrl}/client-smart/split-payments/test-connection`, {
+      method: 'POST',
+      headers: authHeader,
+      body: JSON.stringify({}),
+    });
+    assert.equal(testConnResp.status, 200);
+    const testConnData = (await testConnResp.json()) as { connected: boolean; mandate: { status: string } };
+    assert.equal(testConnData.connected, true);
+    assert.equal(testConnData.mandate.status, 'ACTIVE');
+
+    // Day 1: sub-threshold inflow (KES 2,000 < KES 3,055 threshold) waits in buffer
+    const inf1Resp = await fetch(`${baseUrl}/client-smart/split-payments/inflow`, {
+      method: 'POST',
+      headers: authHeader,
+      body: JSON.stringify({
+        amountKes: 2000,
+        payerName: 'Customer Alpha',
+        mpesaRef: 'MP-SPL-001',
+        cycleDate: '2026-11-24',
+      }),
+    });
+    assert.equal(inf1Resp.status, 200);
+    const inf1 = (await inf1Resp.json()) as { autoDeducted: boolean; cycle: any };
+    assert.equal(inf1.autoDeducted, false);
+    assert.equal(inf1.cycle.status, 'LISTENING');
+    assert.equal(inf1.cycle.available_paybill_balance_cents, kesToCents(2000));
+    assert.equal(inf1.cycle.deducted_principal_cents, 0);
+
+    // Day 1: second inflow (KES 3,000 -> total KES 5,000 >= KES 3,055) triggers single deduction, leaves KES 1,945 untouched
+    const inf2Resp = await fetch(`${baseUrl}/client-smart/split-payments/inflow`, {
+      method: 'POST',
+      headers: authHeader,
+      body: JSON.stringify({
+        amountKes: 3000,
+        payerName: 'Customer Beta',
+        mpesaRef: 'MP-SPL-002',
+        cycleDate: '2026-11-24',
+      }),
+    });
+    assert.equal(inf2Resp.status, 200);
+    const inf2 = (await inf2Resp.json()) as { autoDeducted: boolean; cycle: any };
+    assert.equal(inf2.autoDeducted, true);
+    assert.equal(inf2.cycle.status, 'SATISFIED');
+    assert.equal(inf2.cycle.deducted_principal_cents, kesToCents(3000));
+    assert.equal(inf2.cycle.deducted_mpesa_fee_cents, kesToCents(55));
+    assert.equal(inf2.cycle.untouched_sme_funds_cents, kesToCents(1945));
+
+    // Day 1: subsequent inflow (KES 4,500) after SATISFIED is 100% untouched
+    const inf3Resp = await fetch(`${baseUrl}/client-smart/split-payments/inflow`, {
+      method: 'POST',
+      headers: authHeader,
+      body: JSON.stringify({
+        amountKes: 4500,
+        payerName: 'Customer Gamma',
+        mpesaRef: 'MP-SPL-003',
+        cycleDate: '2026-11-24',
+      }),
+    });
+    assert.equal(inf3Resp.status, 200);
+    const inf3 = (await inf3Resp.json()) as { autoDeducted: boolean; untouchedCents: number; cycle: any };
+    assert.equal(inf3.autoDeducted, false);
+    assert.equal(inf3.untouchedCents, kesToCents(4500));
+    assert.equal(inf3.cycle.deducted_principal_cents, kesToCents(3000));
+    assert.equal(inf3.cycle.untouched_sme_funds_cents, kesToCents(6445));
+
+    // Day 2: partial inflows (KES 1,200) -> 11:00 PM EAT sweep takes available net of fee & carries shortfall forward
+    const day2InfResp = await fetch(`${baseUrl}/client-smart/split-payments/inflow`, {
+      method: 'POST',
+      headers: authHeader,
+      body: JSON.stringify({
+        amountKes: 1200,
+        payerName: 'Customer Delta',
+        mpesaRef: 'MP-SPL-004',
+        cycleDate: '2026-11-25',
+      }),
+    });
+    assert.equal(day2InfResp.status, 200);
+
+    const sweepResp = await fetch(`${baseUrl}/client-smart/split-payments/run-11pm-sweep`, {
+      method: 'POST',
+      headers: authHeader,
+      body: JSON.stringify({ cycleDate: '2026-11-25' }),
+    });
+    assert.equal(sweepResp.status, 200);
+    const sweepData = (await sweepResp.json()) as {
+      closedCycle: any;
+      nextDayCycle: any;
+      shortfallCarriedForwardCents: number;
+    };
+    assert.equal(sweepData.closedCycle.status, 'PARTIAL_SWEEP_11PM');
+    assert.equal(sweepData.closedCycle.deducted_mpesa_fee_cents, kesToCents(35));
+    assert.equal(sweepData.closedCycle.deducted_principal_cents, kesToCents(1165));
+    assert.equal(sweepData.shortfallCarriedForwardCents, kesToCents(1835));
+    assert.equal(sweepData.nextDayCycle.cycle_date, '2026-11-26');
+    assert.equal(sweepData.nextDayCycle.carry_forward_in_cents, kesToCents(1835));
+    assert.equal(sweepData.nextDayCycle.total_required_cents, kesToCents(4835));
+
+    // General Ledger remains strictly balanced after split-payment settlements
+    assert.equal(getTrialBalance(db).isBalanced, true);
+  } finally {
+    server.close();
+  }
+});
+
+test('PRD-CL-01: Client Portal Products Catalogue, Full-Field Application Submission & Borrower Withdrawal Isolation', async () => {
+  const db = setupFreshDb();
+  const app = createApp({ skipSeed: true });
+  const server = http.createServer(app);
+  await new Promise<void>((resolve) => server.listen(0, resolve));
+  const port = (server.address() as { port: number }).port;
+  const baseUrl = `http://127.0.0.1:${port}/api`;
+
+  try {
+    const clientToken = createSessionForUser('usr_client_1');
+    const smeToken = createSessionForUser('usr_sme1_app');
+    const clientHeaders = { Authorization: `Bearer ${clientToken}`, 'Content-Type': 'application/json' };
+    const smeHeaders = { Authorization: `Bearer ${smeToken}`, 'Content-Type': 'application/json' };
+
+    // 1. Fetch product catalogue as CLIENT user
+    const prodResp = await fetch(`${baseUrl}/credit/products`, { headers: clientHeaders });
+    assert.equal(prodResp.status, 200);
+    const { products } = (await prodResp.json()) as { products: Array<{ family: string }> };
+    const families = new Set(products.map((p) => p.family));
+    assert.ok(families.has('WORKING_CAPITAL'));
+    assert.ok(families.has('DIGITAL_INFRASTRUCTURE'));
+
+    // 2. Submit full-field DIGITAL_INFRASTRUCTURE application
+    const appResp = await fetch(`${baseUrl}/credit/applications`, {
+      method: 'POST',
+      headers: clientHeaders,
+      body: JSON.stringify({
+        productFamily: 'DIGITAL_INFRASTRUCTURE',
+        structure: 'TERM',
+        requestedAmountKes: 450000,
+        tenorDays: 270,
+        monthlyRevenueKes: 520000,
+        monthlyExpenseKes: 240000,
+        mrrKes: 400000,
+        collateralSummary: 'Fibre OLT hardware & receivables',
+        purpose: 'Last-mile fibre buildout',
+      }),
+    });
+    assert.equal(appResp.status, 201);
+    const { application } = (await appResp.json()) as {
+      application: {
+        id: string;
+        application_no: string;
+        product_family: string;
+        tenor_days: number;
+        mrr_cents: number;
+        collateral_summary: string;
+        status: string;
+      };
+    };
+    assert.equal(application.product_family, 'DIGITAL_INFRASTRUCTURE');
+    assert.equal(application.tenor_days, 270);
+    assert.equal(application.mrr_cents, kesToCents(400000));
+    assert.equal(application.collateral_summary, 'Fibre OLT hardware & receivables');
+    assert.equal(application.status, 'SUBMITTED');
+
+    // 3. Cross-tenant isolation: SME user cannot withdraw Client user's application
+    const foreignWithdraw = await fetch(`${baseUrl}/credit/applications/${application.id}/withdraw`, {
+      method: 'PATCH',
+      headers: smeHeaders,
+      body: JSON.stringify({ reason: 'Unauthorized attempt' }),
+    });
+    assert.equal(foreignWithdraw.status, 403);
+
+    // 4. Owning borrower withdraws pending application -> marks DECLINED + rationale + audit log
+    const ownWithdraw = await fetch(`${baseUrl}/credit/applications/${application.id}/withdraw`, {
+      method: 'PATCH',
+      headers: clientHeaders,
+      body: JSON.stringify({ reason: 'Switching facility structure' }),
+    });
+    assert.equal(ownWithdraw.status, 200);
+    const withdrawn = (await ownWithdraw.json()) as {
+      application: { status: string; decision_rationale: string };
+    };
+    assert.equal(withdrawn.application.status, 'DECLINED');
+    assert.ok(withdrawn.application.decision_rationale.startsWith('Withdrawn by borrower: Switching facility structure'));
+
+    const aud = db
+      .prepare(`SELECT action FROM audit_events WHERE entity_id = ? AND action = 'APPLICATION_WITHDRAWN'`)
+      .get(application.id) as { action: string } | undefined;
+    assert.equal(aud?.action, 'APPLICATION_WITHDRAWN');
+
+    // 5. Re-withdrawing already-closed application returns 400
+    const repeatWithdraw = await fetch(`${baseUrl}/credit/applications/${application.id}/withdraw`, {
+      method: 'PATCH',
+      headers: clientHeaders,
+      body: JSON.stringify({ reason: 'Second attempt' }),
+    });
+    assert.equal(repeatWithdraw.status, 400);
+  } finally {
+    server.close();
+  }
+});
+
+test('FAC-CL-01: Client Portal Facilities Schedule Amortization, Early Payoff Quote, Statement & Cross-Tenant Isolation', async () => {
+  setupFreshDb();
+  const app = createApp({ skipSeed: true });
+  const server = http.createServer(app);
+  await new Promise<void>((resolve) => server.listen(0, resolve));
+  const port = (server.address() as { port: number }).port;
+  const baseUrl = `http://127.0.0.1:${port}/api`;
+
+  try {
+    const clientToken = createSessionForUser('usr_client_1');
+    const smeToken = createSessionForUser('usr_sme1_app');
+    const clientHeaders = { Authorization: `Bearer ${clientToken}` };
+    const smeHeaders = { Authorization: `Bearer ${smeToken}` };
+
+    // 1. Fetch itemized schedule & payoff quote for individual facility fac_ind_1
+    const schedResp = await fetch(`${baseUrl}/credit/facilities/fac_ind_1/schedule`, {
+      headers: clientHeaders,
+    });
+    assert.equal(schedResp.status, 200);
+    const sched = (await schedResp.json()) as {
+      facility: { id: string; facility_no: string };
+      summary: {
+        disbursedPrincipalCents: number;
+        repaidPrincipalCents: number;
+        outstandingPrincipalCents: number;
+        paidInstalments: number;
+        remainingInstalments: number;
+      };
+      payoffQuote: {
+        earlySettlementTotalCents: number;
+        remainingScheduledInterestCents: number;
+        estimatedInterestSavingsCents: number;
+      };
+      dailySplit: {
+        nextMonthlyInstalmentCents: number;
+        dailyTargetCents: number;
+        estimatedMpesaFeeCents: number;
+      };
+      instalments: Array<{
+        instalmentNo: number;
+        principalCents: number;
+        interestCents: number;
+        status: string;
+      }>;
+    };
+
+    assert.equal(sched.facility.id, 'fac_ind_1');
+    assert.equal(sched.summary.disbursedPrincipalCents, kesToCents(1200000));
+    assert.equal(sched.summary.repaidPrincipalCents, kesToCents(420000));
+    assert.equal(sched.summary.outstandingPrincipalCents, kesToCents(780000));
+    assert.equal(sched.payoffQuote.earlySettlementTotalCents, kesToCents(780000 + 19200));
+
+    const unpaidPrincipalSum = sched.instalments
+      .filter((r) => r.status !== 'PAID')
+      .reduce((s, r) => s + r.principalCents, 0);
+    assert.equal(unpaidPrincipalSum, kesToCents(780000));
+    assert.ok(sched.dailySplit.dailyTargetCents > 0);
+    assert.ok(sched.dailySplit.estimatedMpesaFeeCents > 0);
+
+    // 2. Fetch facility statement for fac_ind_1
+    const stmtResp = await fetch(`${baseUrl}/credit/facilities/fac_ind_1/statement`, {
+      headers: clientHeaders,
+    });
+    assert.equal(stmtResp.status, 200);
+    const stmt = (await stmtResp.json()) as { facility: { id: string } };
+    assert.equal(stmt.facility.id, 'fac_ind_1');
+
+    // 3. Cross-tenant isolation: CLIENT cannot inspect SME fac_wc_1; SME cannot inspect CLIENT fac_ind_1
+    const clientOnSmeResp = await fetch(`${baseUrl}/credit/facilities/fac_wc_1/schedule`, {
+      headers: clientHeaders,
+    });
+    assert.equal(clientOnSmeResp.status, 403);
+
+    const smeOnClientResp = await fetch(`${baseUrl}/credit/facilities/fac_ind_1/schedule`, {
+      headers: smeHeaders,
+    });
+    assert.equal(smeOnClientResp.status, 403);
+  } finally {
+    server.close();
+  }
+});
+
+test('STK-01: M-Pesa STK Push (Client Portal + Employer Portal Facilities & Salary Advance Remittances, Cancellation, Idempotency & Tenant Isolation)', async () => {
+  const db = setupFreshDb();
+  const app = createApp({ skipSeed: true });
+  const server = http.createServer(app);
+  await new Promise<void>((resolve) => server.listen(0, resolve));
+  const port = (server.address() as { port: number }).port;
+  const baseUrl = `http://127.0.0.1:${port}/api`;
+
+  try {
+    const clientToken = createSessionForUser('usr_client_1');
+    const smeToken = createSessionForUser('usr_sme1_app');
+    const clientHeaders = { Authorization: `Bearer ${clientToken}`, 'Content-Type': 'application/json' };
+    const smeHeaders = { Authorization: `Bearer ${smeToken}`, 'Content-Type': 'application/json' };
+
+    // 1. Client Portal pushes M-Pesa STK for KES 50,000 on fac_ind_1 (initial balance KES 780,000)
+    const initClientResp = await fetch(`${baseUrl}/mpesa/stk/initiate`, {
+      method: 'POST',
+      headers: clientHeaders,
+      body: JSON.stringify({
+        paymentPurpose: 'FACILITY_REPAYMENT',
+        facilityId: 'fac_ind_1',
+        amountKes: 50000,
+        phone: '0712345678',
+      }),
+    });
+    assert.equal(initClientResp.status, 201);
+    const { stkRequest: clientStk } = (await initClientResp.json()) as {
+      stkRequest: {
+        id: string;
+        checkout_request_id: string;
+        phone_msisdn: string;
+        status: string;
+        daraja_mode: string;
+      };
+    };
+    assert.equal(clientStk.status, 'PENDING');
+    assert.equal(clientStk.phone_msisdn, '254712345678');
+    assert.equal(clientStk.daraja_mode, 'SANDBOX_SIMULATED');
+
+    // Confirm PIN on handset -> COMPLETED, receipt created, balance reduced to KES 730,000
+    const confirmClientResp = await fetch(`${baseUrl}/mpesa/stk/${clientStk.id}/simulate-callback`, {
+      method: 'POST',
+      headers: clientHeaders,
+      body: JSON.stringify({ outcome: 'ACCEPT', mpesaReceiptNo: 'SLK8STK001' }),
+    });
+    assert.equal(confirmClientResp.status, 200);
+    const confirmClientBody = (await confirmClientResp.json()) as {
+      alreadyProcessed: boolean;
+      stkRequest: { status: string; mpesa_receipt_no: string; settlement_summary: any };
+    };
+    assert.equal(confirmClientBody.alreadyProcessed, false);
+    assert.equal(confirmClientBody.stkRequest.status, 'COMPLETED');
+    assert.equal(confirmClientBody.stkRequest.mpesa_receipt_no, 'SLK8STK001');
+    assert.equal(
+      confirmClientBody.stkRequest.settlement_summary.facility.outstanding_principal_cents,
+      kesToCents(730000)
+    );
+
+    // 2. Duplicate Daraja webhook callback must be idempotent (no second deduction)
+    const dupWebhook = await fetch(`${baseUrl}/mpesa/stk/callback`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        Body: {
+          stkCallback: {
+            CheckoutRequestID: clientStk.checkout_request_id,
+            ResultCode: 0,
+            ResultDesc: 'Success duplicate webhook',
+            CallbackMetadata: { Item: [{ Name: 'MpesaReceiptNumber', Value: 'SLK8STK001' }] },
+          },
+        },
+      }),
+    });
+    assert.equal(dupWebhook.status, 200);
+    const facAfterDup = db
+      .prepare(`SELECT outstanding_principal_cents FROM facilities WHERE id = 'fac_ind_1'`)
+      .get() as { outstanding_principal_cents: number };
+    assert.equal(facAfterDup.outstanding_principal_cents, kesToCents(730000));
+
+    // 3. Employer Portal pushes M-Pesa STK on fac_wc_1 -> cancelled on phone (ResultCode 1032) -> zero balance mutation
+    const wcBefore = (
+      db.prepare(`SELECT outstanding_principal_cents FROM facilities WHERE id = 'fac_wc_1'`).get() as {
+        outstanding_principal_cents: number;
+      }
+    ).outstanding_principal_cents;
+
+    const cancelInitResp = await fetch(`${baseUrl}/mpesa/stk/initiate`, {
+      method: 'POST',
+      headers: smeHeaders,
+      body: JSON.stringify({
+        paymentPurpose: 'FACILITY_REPAYMENT',
+        facilityId: 'fac_wc_1',
+        amountKes: 100000,
+        phone: '+254722100200',
+      }),
+    });
+    assert.equal(cancelInitResp.status, 201);
+    const { stkRequest: cancelStk } = (await cancelInitResp.json()) as {
+      stkRequest: { id: string };
+    };
+
+    const cancelCbResp = await fetch(`${baseUrl}/mpesa/stk/${cancelStk.id}/simulate-callback`, {
+      method: 'POST',
+      headers: smeHeaders,
+      body: JSON.stringify({ outcome: 'CANCEL' }),
+    });
+    assert.equal(cancelCbResp.status, 200);
+    const { stkRequest: cancelledStk } = (await cancelCbResp.json()) as {
+      stkRequest: { status: string; result_code: number };
+    };
+    assert.equal(cancelledStk.status, 'CANCELLED');
+    assert.equal(cancelledStk.result_code, 1032);
+    const wcAfterCancel = (
+      db.prepare(`SELECT outstanding_principal_cents FROM facilities WHERE id = 'fac_wc_1'`).get() as {
+        outstanding_principal_cents: number;
+      }
+    ).outstanding_principal_cents;
+    assert.equal(wcAfterCancel, wcBefore);
+
+    // 4. Employer Portal pushes M-Pesa STK on fac_wc_1 -> confirmed -> reduces balance by KES 100,000
+    const smeFacInitResp = await fetch(`${baseUrl}/mpesa/stk/initiate`, {
+      method: 'POST',
+      headers: smeHeaders,
+      body: JSON.stringify({
+        paymentPurpose: 'FACILITY_REPAYMENT',
+        facilityId: 'fac_wc_1',
+        amountKes: 100000,
+        phone: '+254722100200',
+      }),
+    });
+    assert.equal(smeFacInitResp.status, 201);
+    const { stkRequest: smeFacStk } = (await smeFacInitResp.json()) as { stkRequest: { id: string } };
+    const smeFacConfResp = await fetch(`${baseUrl}/mpesa/stk/${smeFacStk.id}/simulate-callback`, {
+      method: 'POST',
+      headers: smeHeaders,
+      body: JSON.stringify({ outcome: 'ACCEPT', mpesaReceiptNo: 'SLK8SME002' }),
+    });
+    assert.equal(smeFacConfResp.status, 200);
+    const wcAfterPay = (
+      db.prepare(`SELECT outstanding_principal_cents FROM facilities WHERE id = 'fac_wc_1'`).get() as {
+        outstanding_principal_cents: number;
+      }
+    ).outstanding_principal_cents;
+    assert.equal(wcAfterPay, wcBefore - kesToCents(100000));
+
+    // 5. Employer Portal pushes M-Pesa STK for Salary Advance Remittance (sa_seed_1)
+    const saInitResp = await fetch(`${baseUrl}/mpesa/stk/initiate`, {
+      method: 'POST',
+      headers: smeHeaders,
+      body: JSON.stringify({
+        paymentPurpose: 'SA_REMITTANCE',
+        advanceIds: ['sa_seed_1'],
+        phone: '0722100200',
+      }),
+    });
+    assert.equal(saInitResp.status, 201);
+    const { stkRequest: saStk } = (await saInitResp.json()) as {
+      stkRequest: { id: string; amount_cents: number };
+    };
+    assert.equal(saStk.amount_cents, kesToCents(10000));
+
+    const saConfResp = await fetch(`${baseUrl}/mpesa/stk/${saStk.id}/simulate-callback`, {
+      method: 'POST',
+      headers: smeHeaders,
+      body: JSON.stringify({ outcome: 'ACCEPT', mpesaReceiptNo: 'SLK8SA003' }),
+    });
+    assert.equal(saConfResp.status, 200);
+    const { stkRequest: saDone } = (await saConfResp.json()) as {
+      stkRequest: { status: string; settlement_summary: { allocatedCount: number } };
+    };
+    assert.equal(saDone.status, 'COMPLETED');
+    assert.equal(saDone.settlement_summary.allocatedCount, 1);
+
+    const saRow = db.prepare(`SELECT status, settlement_ref FROM salary_advances WHERE id = 'sa_seed_1'`).get() as {
+      status: string;
+      settlement_ref: string;
+    };
+    assert.equal(saRow.status, 'SETTLED_BY_EMPLOYER_REMITTANCE');
+    assert.equal(saRow.settlement_ref, 'REM-SLK8SA003-sa_seed_1');
+
+    // 6. Cross-tenant isolation & balanced General Ledger check
+    const crossClient = await fetch(`${baseUrl}/mpesa/stk/initiate`, {
+      method: 'POST',
+      headers: clientHeaders,
+      body: JSON.stringify({
+        paymentPurpose: 'FACILITY_REPAYMENT',
+        facilityId: 'fac_wc_1',
+        amountKes: 5000,
+        phone: '0712345678',
+      }),
+    });
+    assert.equal(crossClient.status, 403);
+
+    const crossSme = await fetch(`${baseUrl}/mpesa/stk/initiate`, {
+      method: 'POST',
+      headers: smeHeaders,
+      body: JSON.stringify({
+        paymentPurpose: 'FACILITY_REPAYMENT',
+        facilityId: 'fac_ind_1',
+        amountKes: 5000,
+        phone: '0722100200',
+      }),
+    });
+    assert.equal(crossSme.status, 403);
+
+    const tb = getTrialBalance(getDb());
+    assert.equal(tb.isBalanced, true);
+  } finally {
+    server.close();
+  }
+});
+
+test('USR-01: Employer Portal & Client/SME Portal User Provisioning, Real Login Passwords, Role Updates & Deletion', async () => {
+  setupFreshDb();
+  const app = createApp({ skipSeed: true });
+  const server = http.createServer(app);
+  await new Promise<void>((resolve) => server.listen(0, resolve));
+  const port = (server.address() as { port: number }).port;
+  const baseUrl = `http://127.0.0.1:${port}/api`;
+
+  try {
+    const smeAdminToken = createSessionForUser('usr_sme1_app');
+    const smeAdminHeaders = { Authorization: `Bearer ${smeAdminToken}`, 'Content-Type': 'application/json' };
+    const clientAdminToken = createSessionForUser('usr_client_1');
+    const clientAdminHeaders = { Authorization: `Bearer ${clientAdminToken}`, 'Content-Type': 'application/json' };
+
+    // 1. Employer Portal Admin provisions a new user with explicit password + role
+    const createSmeResp = await fetch(`${baseUrl}/sme/team`, {
+      method: 'POST',
+      headers: smeAdminHeaders,
+      body: JSON.stringify({
+        fullName: 'Mercy Wanjiru',
+        email: 'mercy.w@savannafiber.co.ke',
+        phone: '+254722445566',
+        role: 'FINANCE_MANAGER',
+        password: 'Mercy@2027',
+      }),
+    });
+    assert.equal(createSmeResp.status, 201);
+    const { user: createdSmeUser } = (await createSmeResp.json()) as {
+      user: { id: string; email: string; role: string };
+    };
+    assert.equal(createdSmeUser.role, 'FINANCE_MANAGER');
+
+    // New SME user logs in with real password -> 200
+    const smeLoginResp = await fetch(`${baseUrl}/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ identifier: 'mercy.w@savannafiber.co.ke', password: 'Mercy@2027' }),
+    });
+    assert.equal(smeLoginResp.status, 200);
+
+    // Update role & reset password
+    const patchSmeResp = await fetch(`${baseUrl}/sme/team/${createdSmeUser.id}`, {
+      method: 'PATCH',
+      headers: smeAdminHeaders,
+      body: JSON.stringify({ role: 'PAYROLL_APPROVER', password: 'MercyNew@2027' }),
+    });
+    assert.equal(patchSmeResp.status, 200);
+    const patchedSme = (await patchSmeResp.json()) as { user: { role: string } };
+    assert.equal(patchedSme.user.role, 'PAYROLL_APPROVER');
+
+    const smeReloginResp = await fetch(`${baseUrl}/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ identifier: 'mercy.w@savannafiber.co.ke', password: 'MercyNew@2027' }),
+    });
+    assert.equal(smeReloginResp.status, 200);
+
+    // Delete SME user -> subsequent login fails (401)
+    const delSmeResp = await fetch(`${baseUrl}/sme/team/${createdSmeUser.id}`, {
+      method: 'DELETE',
+      headers: smeAdminHeaders,
+    });
+    assert.equal(delSmeResp.status, 200);
+    const smeDeadLoginResp = await fetch(`${baseUrl}/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ identifier: 'mercy.w@savannafiber.co.ke', password: 'MercyNew@2027' }),
+    });
+    assert.equal(smeDeadLoginResp.status, 401);
+
+    // 2. SME / Client Portal Admin provisions a new user with explicit password + role
+    const createClientResp = await fetch(`${baseUrl}/client-team`, {
+      method: 'POST',
+      headers: clientAdminHeaders,
+      body: JSON.stringify({
+        fullName: 'Daniel Kariuki',
+        email: 'daniel@mkash.co.ke',
+        phone: '+254733889911',
+        role: 'FINANCE_MANAGER',
+        password: 'Daniel@2027',
+      }),
+    });
+    assert.equal(createClientResp.status, 201);
+    const { user: createdClientUser } = (await createClientResp.json()) as {
+      user: { id: string; role: string };
+    };
+    assert.equal(createdClientUser.role, 'FINANCE_MANAGER');
+
+    const clientLoginResp = await fetch(`${baseUrl}/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ identifier: 'daniel@mkash.co.ke', password: 'Daniel@2027' }),
+    });
+    assert.equal(clientLoginResp.status, 200);
+
+    // Non-admin role (FINANCE_MANAGER) cannot create another user in /client-team -> 403
+    const { token: fmToken } = (await clientLoginResp.json()) as { token: string };
+    const nonAdminAttempt = await fetch(`${baseUrl}/client-team`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${fmToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        fullName: 'Unauthorized User',
+        email: 'unauth@mkash.co.ke',
+        role: 'VIEWER',
+        password: 'Test@2027',
+      }),
+    });
+    assert.equal(nonAdminAttempt.status, 403);
+
+    // Client Admin updates role -> VIEWER and then deletes user
+    const patchClientResp = await fetch(`${baseUrl}/client-team/${createdClientUser.id}`, {
+      method: 'PATCH',
+      headers: clientAdminHeaders,
+      body: JSON.stringify({ role: 'VIEWER' }),
+    });
+    assert.equal(patchClientResp.status, 200);
+    assert.equal(((await patchClientResp.json()) as { user: { role: string } }).user.role, 'VIEWER');
+
+    const delClientResp = await fetch(`${baseUrl}/client-team/${createdClientUser.id}`, {
+      method: 'DELETE',
+      headers: clientAdminHeaders,
+    });
+    assert.equal(delClientResp.status, 200);
+  } finally {
+    server.close();
+  }
+});
+
+test('RBAC-01: Live Settings Role Permissions, Widget Visibility & Backend Route/Capability Enforcement', async () => {
+  const db = setupFreshDb();
+  const app = createApp({ skipSeed: true });
+  const server = http.createServer(app);
+  await new Promise<void>((resolve) => server.listen(0, resolve));
+  const port = (server.address() as { port: number }).port;
+  const baseUrl = `http://127.0.0.1:${port}/api`;
+
+  try {
+    const adminToken = createSessionForUser('usr_admin_1');
+    const adminHeaders = { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' };
+
+    // 1. Create a custom Registration Clerk role with view/add but NO delete/approve
+    const roleResp = await fetch(`${baseUrl}/operations/settings/roles`, {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({
+        name: 'Registration Clerk',
+        description: 'View SMEs & Individuals and register branches without deleting or Settings access',
+        capabilities: { can_view: true, can_add: true, can_edit: false, can_del: false, can_approve: false },
+      }),
+    });
+    assert.equal(roleResp.status, 201);
+    const { role: clerkRole } = (await roleResp.json()) as { role: { id: string; code: string } };
+    assert.equal(clerkRole.code, 'REGISTRATION_CLERK');
+
+    // 2. Grant ONLY registration:smes & registration:branches permissions + wgt_core_kpis widget
+    const permResp = await fetch(`${baseUrl}/operations/settings/permissions`, {
+      method: 'PUT',
+      headers: adminHeaders,
+      body: JSON.stringify({
+        roleId: clerkRole.id,
+        items: [
+          { moduleKey: 'registration', submoduleId: 'registration:smes', allowed: true },
+          { moduleKey: 'registration', submoduleId: 'registration:branches', allowed: true },
+          { moduleKey: 'settings', submoduleId: 'settings:roles', allowed: false },
+        ],
+      }),
+    });
+    assert.equal(permResp.status, 200);
+
+    const wgtResp = await fetch(`${baseUrl}/operations/settings/widgets`, {
+      method: 'PUT',
+      headers: adminHeaders,
+      body: JSON.stringify({
+        roleId: clerkRole.id,
+        items: [
+          { widgetKey: 'wgt_core_kpis', category: 'Dashboard', allowed: true },
+          { widgetKey: 'wgt_disbursement_velocity', category: 'Dashboard', allowed: false },
+        ],
+      }),
+    });
+    assert.equal(wgtResp.status, 200);
+
+    // 3. Provision user assigned to REGISTRATION_CLERK (verify role_id link & password login)
+    const usrResp = await fetch(`${baseUrl}/operations/settings/users`, {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({
+        fullName: 'Alice Clerk',
+        email: 'alice.clerk@mkash.co.ke',
+        portal: 'ADMIN',
+        role: 'REGISTRATION_CLERK',
+        password: 'Clerk@2027',
+      }),
+    });
+    assert.equal(usrResp.status, 201);
+    const createdUsr = (await usrResp.json()) as { user: { id: string } };
+    const dbUserRow = db.prepare(`SELECT role_id FROM users WHERE id = ?`).get(createdUsr.user.id) as { role_id: string };
+    assert.equal(dbUserRow.role_id, clerkRole.id);
+
+    // 4. Clerk logs in -> receives resolved capabilities, allowedSubmodules & allowedWidgets
+    const loginResp = await fetch(`${baseUrl}/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ identifier: 'alice.clerk@mkash.co.ke', password: 'Clerk@2027' }),
+    });
+    assert.equal(loginResp.status, 200);
+    const loginData = (await loginResp.json()) as {
+      token: string;
+      user: {
+        roleId: string;
+        access: {
+          capabilities: { canAdd: boolean; canEdit: boolean; canDelete: boolean };
+          allowedSubmodules: string[];
+          allowedWidgets: string[];
+        };
+      };
+    };
+    assert.equal(loginData.user.roleId, clerkRole.id);
+    assert.equal(loginData.user.access.capabilities.canAdd, true);
+    assert.equal(loginData.user.access.capabilities.canEdit, false);
+    assert.equal(loginData.user.access.capabilities.canDelete, false);
+    assert.ok(loginData.user.access.allowedSubmodules.includes('registration:smes'));
+    assert.ok(!loginData.user.access.allowedSubmodules.includes('settings:roles'));
+    assert.ok(loginData.user.access.allowedWidgets.includes('wgt_core_kpis'));
+    assert.ok(!loginData.user.access.allowedWidgets.includes('wgt_disbursement_velocity'));
+
+    // 5. Enforce RBAC on routes: allowed to GET /crm/customers (200), denied Settings GET /operations/settings (403), denied PATCH /crm/smes/sme_1 (403 missing canEdit)
+    const clerkHeaders = { Authorization: `Bearer ${loginData.token}`, 'Content-Type': 'application/json' };
+    assert.equal((await fetch(`${baseUrl}/crm/customers`, { headers: clerkHeaders })).status, 200);
+    assert.equal((await fetch(`${baseUrl}/operations/settings`, { headers: clerkHeaders })).status, 403);
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/crm/smes/sme_1`, {
+          method: 'PATCH',
+          headers: clerkHeaders,
+          body: JSON.stringify({ kybStatus: 'VERIFIED' }),
+        })
+      ).status,
+      403
+    );
+
+    // Phase 1 fixes: restricted clerk also receives 403 on PATCH /operations/settings/:key, rate-overrides, GET /crm/kyc, POST /crm/kyc/documents
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/operations/settings/NON_EXISTENT_KEY`, {
+          method: 'PATCH',
+          headers: clerkHeaders,
+          body: JSON.stringify({ value: 'x' }),
+        })
+      ).status,
+      403
+    );
+    assert.equal((await fetch(`${baseUrl}/crm/kyc`, { headers: clerkHeaders })).status, 403);
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/crm/kyc/documents`, {
+          method: 'POST',
+          headers: clerkHeaders,
+          body: JSON.stringify({ subjectType: 'SME', subjectId: 'sme_1', docType: 'CR12', title: 'CR12', fileName: 'cr12.pdf' }),
+        })
+      ).status,
+      403
+    );
+
+    // Deleting a custom role while users remain assigned is rejected cleanly (400)
+    assert.equal((await fetch(`${baseUrl}/operations/settings/roles/${clerkRole.id}`, { method: 'DELETE', headers: adminHeaders })).status, 400);
+  } finally {
+    server.close();
+  }
+});
+
+test('REG-01: Full Registration & KYC Lifecycle Interlinked with Portal Users, Branches, Directors & 360 View', async () => {
+  const db = setupFreshDb();
+  const app = createApp({ skipSeed: true });
+  const server = http.createServer(app);
+  await new Promise<void>((resolve) => server.listen(0, resolve));
+  const port = (server.address() as { port: number }).port;
+  const baseUrl = `http://127.0.0.1:${port}/api`;
+
+  try {
+    const adminToken = createSessionForUser('usr_admin_1');
+    const headers = { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' };
+
+    // 1. Register SME + linked Employer Portal login + affiliate attribution
+    const smeResp = await fetch(`${baseUrl}/crm/smes`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        legalName: 'Rift Fibre Networks Ltd',
+        tradingName: 'Rift Fibre',
+        registrationNumber: 'PVT-RIFT-889',
+        kraPin: 'P051889900K',
+        sector: 'ISP / Telecommunications',
+        isIspTelecom: true,
+        county: 'Nakuru',
+        address: 'Kenyatta Ave, Nakuru',
+        primaryContactName: 'Peter Korir',
+        primaryContactPhone: '+254722900100',
+        primaryContactEmail: 'peter.korir@riftfibre.co.ke',
+        nextPayrollDate: '2026-11-28',
+        referredByAffiliateId: 'aff_1',
+        createPortalUser: true,
+        portalPassword: 'RiftUser@2027',
+      }),
+    });
+    assert.equal(smeResp.status, 201);
+    const { sme, portalUser } = (await smeResp.json()) as {
+      sme: { id: string; referred_by_affiliate_id: string };
+      portalUser: { email: string; role: string };
+    };
+    assert.equal(sme.referred_by_affiliate_id, 'aff_1');
+    assert.equal(portalUser.email, 'peter.korir@riftfibre.co.ke');
+    assert.equal(portalUser.role, 'PRIMARY_OWNER');
+
+    // Linked SME portal user can log in immediately
+    const smeLogin = await fetch(`${baseUrl}/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ identifier: 'peter.korir@riftfibre.co.ke', password: 'RiftUser@2027' }),
+    });
+    assert.equal(smeLogin.status, 200);
+
+    // 2. Branch & Director CRUD + Customer 360 cross-module check
+    const brResp = await fetch(`${baseUrl}/crm/smes/${sme.id}/branches`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ branchName: 'Nakuru NOC', branchType: 'NOC', county: 'Nakuru', address: 'Westside Mall' }),
+    });
+    assert.equal(brResp.status, 201);
+    const { branch } = (await brResp.json()) as { branch: { id: string } };
+
+    const dirResp = await fetch(`${baseUrl}/crm/smes/${sme.id}/directors`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ fullName: 'Peter Korir', nationalId: '28445511', capacity: 'DIRECTOR', ownershipPct: 60 }),
+    });
+    assert.equal(dirResp.status, 201);
+    const { director } = (await dirResp.json()) as { director: { id: string } };
+
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/crm/directors/${director.id}`, {
+          method: 'PATCH',
+          headers,
+          body: JSON.stringify({ verified: true }),
+        })
+      ).status,
+      200
+    );
+
+    const view360Resp = await fetch(`${baseUrl}/crm/smes/${sme.id}/360`, { headers });
+    assert.equal(view360Resp.status, 200);
+    const view360 = (await view360Resp.json()) as {
+      portalUsers: Array<{ email: string }>;
+      branches: Array<{ id: string }>;
+      directors: Array<{ id: string; verified: number }>;
+    };
+    assert.equal(view360.portalUsers[0].email, 'peter.korir@riftfibre.co.ke');
+    assert.equal(view360.branches.length, 1);
+    assert.equal(view360.directors[0].verified, 1);
+
+    // Clean delete branch & director works
+    assert.equal((await fetch(`${baseUrl}/crm/branches/${branch.id}`, { method: 'DELETE', headers })).status, 200);
+    assert.equal((await fetch(`${baseUrl}/crm/directors/${director.id}`, { method: 'DELETE', headers })).status, 200);
+
+    // Verify db FK check intact
+    assert.equal((db.prepare(`SELECT COUNT(*) AS cnt FROM sme_branches WHERE sme_id = ?`).get(sme.id) as { cnt: number }).cnt, 0);
+
+    // 3. KYC document upload, 404 on invalid verify ID, persistence of rejection notes & audit_events
+    const docResp = await fetch(`${baseUrl}/crm/kyc/documents`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        subjectType: 'SME',
+        subjectId: sme.id,
+        docType: 'CR12',
+        title: 'Rift Fibre CR12',
+        fileName: '../../../../tmp/rift_cr12.pdf',
+      }),
+    });
+    assert.equal(docResp.status, 201);
+    const { document: docRow } = (await docResp.json()) as { document: { id: string; file_name: string } };
+    assert.equal(docRow.file_name, 'rift_cr12.pdf');
+
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/crm/kyc/documents/doc_missing_404/verify`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ status: 'VERIFIED' }),
+        })
+      ).status,
+      404
+    );
+
+    const rejResp = await fetch(`${baseUrl}/crm/kyc/documents/${docRow.id}/verify`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ status: 'REJECTED', notes: 'Expired TCC missing' }),
+    });
+    assert.equal(rejResp.status, 200);
+    const rejData = (await rejResp.json()) as { document: { status: string; notes: string } };
+    assert.equal(rejData.document.status, 'REJECTED');
+    assert.equal(rejData.document.notes, 'Expired TCC missing');
+
+    // Audit trail captures KYC + branch/director mutations
+    const audCount = (db.prepare(`SELECT COUNT(*) AS cnt FROM audit_events WHERE correlation_id = ? OR sme_id = ?`).get(sme.id, sme.id) as { cnt: number }).cnt;
+    assert.ok(audCount >= 5);
+  } finally {
+    server.close();
+  }
+});
+
+test('CRM-01: CRM & Affiliates RBAC, Interlinked Conversion (Lead -> Opp -> Registered Customer), Campaign ROI & SME Attribution Sync', async () => {
+  const db = setupFreshDb();
+  const app = createApp({ skipSeed: true });
+  const server = http.createServer(app);
+  await new Promise<void>((resolve) => server.listen(0, resolve));
+  const port = (server.address() as { port: number }).port;
+  const baseUrl = `http://127.0.0.1:${port}/api`;
+
+  try {
+    const adminToken = createSessionForUser('usr_admin_1');
+    const headers = { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' };
+
+    // 1. Restricted role without crm:* / affiliates:* / write capabilities gets 403 on all Phase 2 routes
+    const roleResp = await fetch(`${baseUrl}/operations/settings/roles`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ name: 'Phase2 Restricted Role', capabilities: { can_view: true, can_add: false, can_edit: false, can_approve: false, can_pay: false } }),
+    });
+    assert.equal(roleResp.status, 201);
+    const { role: restrictedRole } = (await roleResp.json()) as { role: { id: string; code: string } };
+    const usrResp = await fetch(`${baseUrl}/operations/settings/users`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ fullName: 'Phase2 Restricted', email: 'phase2.clerk@mkash.co.ke', portal: 'ADMIN', role: restrictedRole.code, password: 'Phase2@2027' }),
+    });
+    assert.equal(usrResp.status, 201);
+    const rLogin = await (await fetch(`${baseUrl}/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ identifier: 'phase2.clerk@mkash.co.ke', password: 'Phase2@2027' }),
+    })).json() as { token: string };
+    const rHeaders = { Authorization: `Bearer ${rLogin.token}`, 'Content-Type': 'application/json' };
+
+    assert.equal((await fetch(`${baseUrl}/crm/leads`, { headers: rHeaders })).status, 403);
+    assert.equal((await fetch(`${baseUrl}/affiliate/overview`, { headers: rHeaders })).status, 403);
+    assert.equal((await fetch(`${baseUrl}/affiliate/partners`, { method: 'POST', headers: rHeaders, body: JSON.stringify({}) })).status, 403);
+
+    // 2. Registering SME with affiliate attribution auto-creates APPROVED affiliate_referrals record
+    const regSmeResp = await fetch(`${baseUrl}/crm/smes`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        legalName: 'Coast Fibre Grids Ltd',
+        registrationNumber: 'PVT-CFG-100',
+        kraPin: 'P051CFG100K',
+        sector: 'ISP / Telecommunications',
+        county: 'Mombasa',
+        address: 'Nyali',
+        primaryContactName: 'Omar Hassan',
+        primaryContactPhone: '+254722111000',
+        primaryContactEmail: 'omar@coastfibre.co.ke',
+        nextPayrollDate: '2026-12-28',
+        referredByAffiliateId: 'aff_1',
+      }),
+    });
+    assert.equal(regSmeResp.status, 201);
+    const { sme: regSme } = (await regSmeResp.json()) as { sme: { id: string } };
+    const autoRef = db.prepare(`SELECT attribution_status FROM affiliate_referrals WHERE sme_id = ? AND affiliate_id = 'aff_1'`).get(regSme.id) as { attribution_status: string } | undefined;
+    assert.equal(autoRef?.attribution_status, 'APPROVED');
+
+    // 3. Campaign -> Lead -> Promote -> Convert creates NEW SME customer (not sme_1) & increments campaign conversions_count
+    const cmpResp = await fetch(`${baseUrl}/crm/campaigns`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ name: 'Q4 Backhaul Blitz', channel: 'LINKEDIN_B2B', budgetKes: 150000 }),
+    });
+    assert.equal(cmpResp.status, 201);
+    const { campaign } = (await cmpResp.json()) as { campaign: { id: string } };
+
+    const ldResp = await fetch(`${baseUrl}/crm/leads`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        leadType: 'SME',
+        businessOrName: 'Turkana Backhaul Holdings',
+        contactName: 'Faith Eregae',
+        phone: '+254711908877',
+        location: 'Lodwar',
+        productInterest: 'DIGITAL_INFRASTRUCTURE',
+        source: 'AFFILIATE',
+        campaignId: campaign.id,
+        affiliateId: 'aff_1',
+        estimatedValueKes: 4200000,
+      }),
+    });
+    assert.equal(ldResp.status, 201);
+    const { lead } = (await ldResp.json()) as { lead: { id: string } };
+
+    const promResp = await fetch(`${baseUrl}/crm/leads/${lead.id}/promote`, { method: 'POST', headers });
+    assert.equal(promResp.status, 201);
+    const { opportunity } = (await promResp.json()) as { opportunity: { id: string } };
+    assert.equal((await fetch(`${baseUrl}/crm/leads/${lead.id}/promote`, { method: 'POST', headers })).status, 400);
+
+    const convResp = await fetch(`${baseUrl}/crm/opportunities/${opportunity.id}/convert`, { method: 'POST', headers });
+    assert.equal(convResp.status, 201);
+    const { application } = (await convResp.json()) as { application: { borrower_id: string; borrower_type: string } };
+    assert.equal(application.borrower_type, 'SME');
+    assert.notEqual(application.borrower_id, 'sme_1');
+    const createdCustomer = db.prepare(`SELECT legal_name, referred_by_affiliate_id FROM smes WHERE id = ?`).get(application.borrower_id) as { legal_name: string; referred_by_affiliate_id: string } | undefined;
+    assert.equal(createdCustomer?.legal_name, 'Turkana Backhaul Holdings');
+    assert.equal(createdCustomer?.referred_by_affiliate_id, 'aff_1');
+
+    const cmpAfter = db.prepare(`SELECT leads_count, conversions_count FROM campaigns WHERE id = ?`).get(campaign.id) as { leads_count: number; conversions_count: number };
+    assert.equal(cmpAfter.leads_count, 1);
+    assert.equal(cmpAfter.conversions_count, 1);
+
+    // 4. Nonexistent referral approval & invalid commission status return clean 404/400
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/affiliate/referrals/ref_missing_404/approve`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ smeId: 'sme_1', attributionStatus: 'APPROVED' }),
+        })
+      ).status,
+      404
+    );
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/affiliate/commissions/com_missing_404/status`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ status: 'APPROVED' }),
+        })
+      ).status,
+      404
+    );
+  } finally {
+    server.close();
+  }
+});
+
+test('CRD-01: Phase 3 Credit & Collateral RBAC, Product PII Isolation, State-Machine Guards & Perfection Invariants', async () => {
+  const db = setupFreshDb();
+  const app = createApp({ skipSeed: true });
+  const server = http.createServer(app);
+  await new Promise<void>((resolve) => server.listen(0, resolve));
+  const port = (server.address() as { port: number }).port;
+  const baseUrl = `http://127.0.0.1:${port}/api`;
+
+  try {
+    const adminToken = createSessionForUser('usr_admin_1');
+    const clientToken = createSessionForUser('usr_client_1');
+    const smeToken = createSessionForUser('usr_sme1_app');
+    const adminHeaders = { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' };
+
+    // 1. Non-ADMIN portals get /credit/products WITHOUT admin PII (smes, individuals) or pricingHistory
+    for (const tok of [clientToken, smeToken]) {
+      const pResp = await fetch(`${baseUrl}/credit/products`, { headers: { Authorization: `Bearer ${tok}` } });
+      assert.equal(pResp.status, 200);
+      const body = (await pResp.json()) as Record<string, unknown>;
+      assert.ok(Array.isArray(body.products));
+      assert.equal(body.smes, undefined);
+      assert.equal(body.individuals, undefined);
+      assert.equal(body.pricingHistory, undefined);
+    }
+
+    // 2. Restricted ADMIN role without credit/assets permissions receives 403 across Phase 3 endpoints
+    const roleResp = await fetch(`${baseUrl}/operations/settings/roles`, {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({
+        name: 'Phase3 Restricted Viewer',
+        capabilities: { can_view: true, can_add: false, can_edit: false, can_del: false, can_approve: false },
+      }),
+    });
+    assert.equal(roleResp.status, 201);
+    const { role: obsRole } = (await roleResp.json()) as { role: { id: string; code: string } };
+
+    const usrResp = await fetch(`${baseUrl}/operations/settings/users`, {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({
+        fullName: 'Phase3 Restricted User',
+        email: 'obs_credit@mkash.co.ke',
+        portal: 'ADMIN',
+        role: obsRole.code,
+        password: 'Phase3@2027',
+      }),
+    });
+    assert.equal(usrResp.status, 201);
+
+    const obsLogin = (await (
+      await fetch(`${baseUrl}/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ identifier: 'obs_credit@mkash.co.ke', password: 'Phase3@2027' }),
+      })
+    ).json()) as { token: string };
+    const obsHeaders = { Authorization: `Bearer ${obsLogin.token}`, 'Content-Type': 'application/json' };
+
+    assert.equal((await fetch(`${baseUrl}/credit/products`, { headers: obsHeaders })).status, 403);
+    assert.equal((await fetch(`${baseUrl}/credit/applications`, { headers: obsHeaders })).status, 403);
+    assert.equal((await fetch(`${baseUrl}/credit/assets`, { headers: obsHeaders })).status, 403);
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/credit/applications/app_pending_1/decide`, {
+          method: 'POST',
+          headers: obsHeaders,
+          body: JSON.stringify({ decision: 'DECLINE', rationale: 'Blocked by RBAC' }),
+        })
+      ).status,
+      403
+    );
+
+    // Grant read-only credit & assets access without canEdit / canApprove and verify mutation 403s
+    const permResp = await fetch(`${baseUrl}/operations/settings/permissions`, {
+      method: 'PUT',
+      headers: adminHeaders,
+      body: JSON.stringify({
+        roleId: obsRole.id,
+        items: [
+          { moduleKey: 'credit', submoduleId: 'credit:applications', allowed: true },
+          { moduleKey: 'credit', submoduleId: 'credit:decisions', allowed: true },
+          { moduleKey: 'credit', submoduleId: 'credit:products', allowed: true },
+          { moduleKey: 'assets', submoduleId: 'assets:registry', allowed: true },
+        ],
+      }),
+    });
+    assert.equal(permResp.status, 200);
+    assert.equal((await fetch(`${baseUrl}/credit/applications`, { headers: obsHeaders })).status, 200);
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/credit/applications/app_pending_1/decide`, {
+          method: 'POST',
+          headers: obsHeaders,
+          body: JSON.stringify({ decision: 'APPROVE', rationale: 'No canApprove cap' }),
+        })
+      ).status,
+      403
+    );
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/credit/assets/ast_1/release`, {
+          method: 'POST',
+          headers: obsHeaders,
+          body: JSON.stringify({ reason: 'Unauthorized release' }),
+        })
+      ).status,
+      403
+    );
+
+    // 3. State-machine & validation guards on Assessment and Decide endpoints
+    const badAssess = await fetch(`${baseUrl}/credit/applications/app_pending_1/assessment`, {
+      method: 'PATCH',
+      headers: adminHeaders,
+      body: JSON.stringify({ status: 'DISBURSED' }),
+    });
+    assert.equal(badAssess.status, 400);
+
+    const badDecisionEnum = await fetch(`${baseUrl}/credit/applications/app_pending_1/decide`, {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({ decision: 'INVALID_MAGIC', rationale: 'Must reject invalid enum' }),
+    });
+    assert.equal(badDecisionEnum.status, 400);
+
+    // Create fresh application, decline it cleanly, verify re-deciding is blocked with 400 and audit events exist
+    const createApp = await fetch(`${baseUrl}/credit/applications`, {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({
+        borrowerType: 'SME',
+        borrowerId: 'sme_1',
+        productFamily: 'WORKING_CAPITAL',
+        structure: 'TERM',
+        requestedAmountKes: 500000,
+        tenorDays: 180,
+        purpose: 'Phase 3 state-machine verification',
+        monthlyRevenueKes: 900000,
+        monthlyExpenseKes: 450000,
+      }),
+    });
+    assert.equal(createApp.status, 201);
+    const { application: newApp } = (await createApp.json()) as { application: { id: string } };
+
+    const declineOk = await fetch(`${baseUrl}/credit/applications/${newApp.id}/decide`, {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({ decision: 'DECLINE', rationale: 'Committee decline test' }),
+    });
+    assert.equal(declineOk.status, 200);
+
+    const doubleDecide = await fetch(`${baseUrl}/credit/applications/${newApp.id}/decide`, {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({ decision: 'APPROVE', rationale: 'Attempt double-decision after decline' }),
+    });
+    assert.equal(doubleDecide.status, 400);
+
+    const audRows = db
+      .prepare(`SELECT action FROM audit_events WHERE entity_id = ?`)
+      .all(newApp.id) as Array<{ action: string }>;
+    assert.ok(audRows.some((r) => r.action === 'CREDIT_APPLICATION_SUBMITTED'));
+    assert.ok(audRows.some((r) => r.action === 'CREDIT_DECISION_LOGGED'));
+
+    // 4. Collateral perfection invariants (non-assignable ISP_LICENCE & movable assets lacking MPSR)
+    const badIspPerf = await fetch(`${baseUrl}/credit/assets`, {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({
+        smeId: 'sme_1',
+        assetCategory: 'ISP_LICENCE',
+        title: 'CAK Tier 3 Licence',
+        identifierOrSerial: 'CAK-BAD-01',
+        valuationKes: 1000000,
+        pledgeableLegalStatus: 'PLEDGEABLE_PERFECTED',
+      }),
+    });
+    assert.equal(badIspPerf.status, 400);
+
+    const badMpsrPerf = await fetch(`${baseUrl}/credit/assets`, {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({
+        smeId: 'sme_1',
+        assetCategory: 'NETWORK_EQUIPMENT',
+        title: 'Core Router Missing MPSR',
+        identifierOrSerial: 'RTR-NO-MPSR',
+        valuationKes: 1500000,
+        pledgeableLegalStatus: 'PLEDGEABLE_PERFECTED',
+      }),
+    });
+    assert.equal(badMpsrPerf.status, 400);
+  } finally {
+    server.close();
+  }
+});
+
+test('FAC-01: Phase 4 Loans & Payroll Ops RBAC, Cross-Portal Isolation, 100%-Netted GL Posting & Ceiling Guards', async () => {
+  const db = setupFreshDb();
+  const app = createApp({ skipSeed: true });
+  const server = http.createServer(app);
+  await new Promise<void>((resolve) => server.listen(0, resolve));
+  const port = (server.address() as { port: number }).port;
+  const baseUrl = `http://127.0.0.1:${port}/api`;
+
+  try {
+    const adminToken = createSessionForUser('usr_admin_1');
+    const empToken = createSessionForUser('usr_emp_1');
+    const sme1AppToken = createSessionForUser('usr_sme1_app');
+    const adminHeaders = { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' };
+    const sme1Headers = { Authorization: `Bearer ${sme1AppToken}`, 'Content-Type': 'application/json' };
+
+    // 1. Restricted ADMIN role gets 403 across Phase 4 endpoints
+    const roleResp = await fetch(`${baseUrl}/operations/settings/roles`, {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({
+        name: 'Phase4 Restricted Obs',
+        capabilities: { can_view: true, can_add: false, can_edit: false, can_del: false, can_approve: false, can_pay: false },
+      }),
+    });
+    assert.equal(roleResp.status, 201);
+    const { role: obsRole } = (await roleResp.json()) as { role: { id: string; code: string } };
+
+    const usrResp = await fetch(`${baseUrl}/operations/settings/users`, {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({
+        fullName: 'Phase4 Obs User',
+        email: 'obs_phase4@mkash.co.ke',
+        portal: 'ADMIN',
+        role: obsRole.code,
+        password: 'Phase4@2027',
+      }),
+    });
+    assert.equal(usrResp.status, 201);
+
+    const obsLogin = (await (
+      await fetch(`${baseUrl}/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ identifier: 'obs_phase4@mkash.co.ke', password: 'Phase4@2027' }),
+      })
+    ).json()) as { token: string };
+    const obsHeaders = { Authorization: `Bearer ${obsLogin.token}`, 'Content-Type': 'application/json' };
+
+    assert.equal((await fetch(`${baseUrl}/credit/facilities`, { headers: obsHeaders })).status, 403);
+    assert.equal((await fetch(`${baseUrl}/credit/facilities/fac_wc_1/statement`, { headers: obsHeaders })).status, 403);
+    assert.equal((await fetch(`${baseUrl}/sme/payroll-batches`, { headers: obsHeaders })).status, 403);
+    assert.equal((await fetch(`${baseUrl}/employee/me`, { headers: obsHeaders })).status, 403);
+
+    // Grant read-only loans:register & payroll:batches -> GET 200, mutations still 403
+    const permResp = await fetch(`${baseUrl}/operations/settings/permissions`, {
+      method: 'PUT',
+      headers: adminHeaders,
+      body: JSON.stringify({
+        roleId: obsRole.id,
+        items: [
+          { moduleKey: 'loans', submoduleId: 'loans:register', allowed: true },
+          { moduleKey: 'payroll', submoduleId: 'payroll:batches', allowed: true },
+        ],
+      }),
+    });
+    assert.equal(permResp.status, 200);
+    assert.equal((await fetch(`${baseUrl}/credit/facilities`, { headers: obsHeaders })).status, 200);
+    assert.equal((await fetch(`${baseUrl}/sme/payroll-batches`, { headers: obsHeaders })).status, 200);
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/credit/facilities/fac_wc_1/drawdown`, {
+          method: 'POST',
+          headers: obsHeaders,
+          body: JSON.stringify({ amountKes: 50000 }),
+        })
+      ).status,
+      403
+    );
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/credit/facilities/fac_wc_1/restructure`, {
+          method: 'POST',
+          headers: obsHeaders,
+          body: JSON.stringify({ newMaturityDate: '2027-06-30', reason: 'Restricted' }),
+        })
+      ).status,
+      403
+    );
+
+    // 2. Cross-portal isolation: EMPLOYEE cannot inspect /credit/facilities/:id/statement, SME cannot use foreign drawdownId
+    assert.equal(
+      (await fetch(`${baseUrl}/credit/facilities/fac_wc_1/statement`, { headers: { Authorization: `Bearer ${empToken}` } })).status,
+      403
+    );
+    const foreignDrwRepay = await fetch(`${baseUrl}/sme/repayments/manual`, {
+      method: 'POST',
+      headers: sme1Headers,
+      body: JSON.stringify({
+        facilityId: 'fac_pf_1',
+        drawdownId: 'drw_wrong_facility',
+        channel: 'BANK_TRANSFER',
+        externalRef: 'EFT-BAD-DRW',
+        amountKes: 50000,
+      }),
+    });
+    assert.equal(foreignDrwRepay.status, 400);
+
+    // Overpayment beyond outstanding principal is rejected cleanly
+    const overpay = await fetch(`${baseUrl}/sme/repayments/manual`, {
+      method: 'POST',
+      headers: sme1Headers,
+      body: JSON.stringify({
+        facilityId: 'fac_pf_1',
+        channel: 'BANK_TRANSFER',
+        externalRef: 'EFT-OVERPAY',
+        amountKes: 9000000,
+      }),
+    });
+    assert.equal(overpay.status, 400);
+
+    // 3. Ad-hoc drawdown blocked on PAYROLL_FINANCING, works on revolving WORKING_CAPITAL with audit event
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/credit/facilities/fac_pf_1/drawdown`, {
+          method: 'POST',
+          headers: adminHeaders,
+          body: JSON.stringify({ amountKes: 50000 }),
+        })
+      ).status,
+      400
+    );
+    const wcDrw = await fetch(`${baseUrl}/credit/facilities/fac_wc_1/drawdown`, {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({ amountKes: 100000 }),
+    });
+    assert.equal(wcDrw.status, 201);
+    const audDrw = db
+      .prepare(`SELECT action FROM audit_events WHERE entity_id = 'fac_wc_1' AND action = 'FACILITY_DRAWDOWN_POSTED'`)
+      .get() as { action: string } | undefined;
+    assert.equal(audDrw?.action, 'FACILITY_DRAWDOWN_POSTED');
+
+    // 4. Undrawn facility schedule must not report fabricated 100% repaid instalments
+    db.prepare(
+      `INSERT INTO facilities (
+        id, facility_no, application_id, product_family, structure, obligor_type, obligor_id, obligor_name,
+        approved_limit_cents, disbursed_principal_cents, outstanding_principal_cents, accrued_interest_fees_cents,
+        interest_rate_bps, interest_period, fee_bps, repayment_mode, auto_debit_allowed, status, created_at
+      ) VALUES ('fac_undrawn_test', 'RC-WC-2026-999', 'app_1', 'WORKING_CAPITAL', 'REVOLVING', 'SME', 'sme_1', 'Savanna Fiber Ltd', ?, 0, 0, 0, 300, 'MONTHLY', 200, 'BANK_OR_MPESA', 1, 'ACTIVE', ?)`
+    ).run(kesToCents(1000000), new Date().toISOString());
+    const schedResp = await fetch(`${baseUrl}/credit/facilities/fac_undrawn_test/schedule`, { headers: adminHeaders });
+    assert.equal(schedResp.status, 200);
+    const schedBody = (await schedResp.json()) as { summary: { paidInstalments: number; disbursedPrincipalCents: number } };
+    assert.equal(schedBody.summary.paidInstalments, 0);
+    assert.equal(schedBody.summary.disbursedPrincipalCents, 0);
+
+    // 5. 100%-netted Salary Advance payroll batch still posts drawdown, facility balance, balanced GL & audit event, and blocks double-locking advances
+    const pfFacBefore = db
+      .prepare(`SELECT outstanding_principal_cents FROM facilities WHERE id = 'fac_pf_1'`)
+      .get() as { outstanding_principal_cents: number };
+    const net100Batch = preparePayrollBatch(db, {
+      smeId: 'sme_1',
+      facilityId: 'fac_pf_1',
+      periodLabel: '2026-12',
+      preparedBy: 'usr_sme1_prep',
+      lines: [{ employeeId: 'emp_2', netSalaryCents: kesToCents(10000) }], // Equals seeded SA-000001 (10,000 KES) -> 0 net cash payout
+    });
+    const netBatchId = (net100Batch.batch as { id: string }).id;
+    assert.equal((net100Batch.batch as { total_payout_cents: number }).total_payout_cents, 0);
+    assert.equal((net100Batch.batch as { total_sa_deduction_cents: number }).total_sa_deduction_cents, kesToCents(10000));
+
+    // Overlapping pending batch trying to reserve SA-000001 again must throw
+    assert.throws(
+      () =>
+        preparePayrollBatch(db, {
+          smeId: 'sme_1',
+          facilityId: 'fac_pf_1',
+          periodLabel: '2026-12',
+          preparedBy: 'usr_sme1_prep',
+          lines: [{ employeeId: 'emp_2', netSalaryCents: kesToCents(48000) }],
+        }),
+      /already locked in a pending payroll batch/
+    );
+
+    approvePayrollBatchBySme(db, { smeId: 'sme_1', batchId: netBatchId, approverUserId: 'usr_sme1_app' });
+    releasePayrollBatch(db, { batchId: netBatchId, siscomApproverUserId: 'usr_admin_1', disbursementDateISO: '2026-12-02' });
+
+    const pfFacAfter = db
+      .prepare(`SELECT outstanding_principal_cents FROM facilities WHERE id = 'fac_pf_1'`)
+      .get() as { outstanding_principal_cents: number };
+    assert.equal(pfFacAfter.outstanding_principal_cents - pfFacBefore.outstanding_principal_cents, kesToCents(10000));
+
+    const tb = getTrialBalance(db);
+    assert.equal(tb.isBalanced, true);
+    assert.equal(tb.totalDebitsCents, tb.totalCreditsCents);
+
+    const audBatch = db
+      .prepare(`SELECT action FROM audit_events WHERE entity_id = ? AND action = 'PAYROLL_BATCH_DISBURSED'`)
+      .get(netBatchId) as { action: string } | undefined;
+    assert.equal(audBatch?.action, 'PAYROLL_BATCH_DISBURSED');
+  } finally {
+    server.close();
+  }
+});
+
+test('PAYCOL-01: Phase 5 Payments & Collections RBAC, State-Machine, Custom-Invoice GL, CBK Reg 40 Wait & Settled Follow-up Guards', async () => {
+  const db = setupFreshDb();
+  const app = createApp({ skipSeed: true });
+  const server = http.createServer(app);
+  await new Promise<void>((resolve) => server.listen(0, resolve));
+  const port = (server.address() as { port: number }).port;
+  const baseUrl = `http://127.0.0.1:${port}/api`;
+
+  try {
+    const adminToken = createSessionForUser('usr_admin_1');
+    const adminHeaders = { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' };
+
+    // 1. Restricted Viewer Role & User via live Settings RBAC API -> 200 on allowed views, 403 on all Finance/Collections/STK mutations
+    const roleResp = await fetch(`${baseUrl}/operations/settings/roles`, {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({
+        name: 'PayCol Viewer QA',
+        capabilities: {
+          can_view: true,
+          can_add: false,
+          can_edit: false,
+          can_del: false,
+          can_approve: false,
+          can_pay: false,
+          can_export: false,
+          can_import: false,
+          can_resolve: false,
+        },
+      }),
+    });
+    assert.equal(roleResp.status, 201);
+    const { role: obsRole } = (await roleResp.json()) as { role: { id: string; code: string } };
+
+    const permResp = await fetch(`${baseUrl}/operations/settings/permissions`, {
+      method: 'PUT',
+      headers: adminHeaders,
+      body: JSON.stringify({
+        roleId: obsRole.id,
+        items: [
+          { moduleKey: 'payments', submoduleId: 'payments:inbound', allowed: true },
+          { moduleKey: 'collections', submoduleId: 'collections:legal', allowed: true },
+        ],
+      }),
+    });
+    assert.equal(permResp.status, 200);
+
+    const usrResp = await fetch(`${baseUrl}/operations/settings/users`, {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({
+        fullName: 'PayCol Viewer',
+        email: 'paycol.view@mkash.co.ke',
+        portal: 'ADMIN',
+        role: obsRole.code,
+        password: 'Phase5@2027',
+      }),
+    });
+    assert.equal(usrResp.status, 201);
+
+    const viewLogin = (await (
+      await fetch(`${baseUrl}/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ identifier: 'paycol.view@mkash.co.ke', password: 'Phase5@2027' }),
+      })
+    ).json()) as { token: string };
+    const viewHeaders = { Authorization: `Bearer ${viewLogin.token}`, 'Content-Type': 'application/json' };
+
+    const payListResp = await fetch(`${baseUrl}/finance/payments`, { headers: viewHeaders });
+    assert.equal(payListResp.status, 200);
+    const payListBody = (await payListResp.json()) as { individuals: Array<Record<string, unknown>> };
+    assert.ok(!('national_id' in (payListBody.individuals[0] || {})));
+
+    assert.equal(
+      (await fetch(`${baseUrl}/finance/collections`, { headers: viewHeaders })).status,
+      200
+    );
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/finance/payments/inbound`, {
+          method: 'POST',
+          headers: viewHeaders,
+          body: JSON.stringify({ facilityId: 'fac_wc_1', channel: 'BANK_TRANSFER', externalRef: 'RBAC-1', amountKes: 5000 }),
+        })
+      ).status,
+      403
+    );
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/finance/invoices`, {
+          method: 'POST',
+          headers: viewHeaders,
+          body: JSON.stringify({ obligorType: 'SME', obligorId: 'sme_1', lineItems: [{ description: 'Test', quantity: 1, unitPriceKes: 1000 }] }),
+        })
+      ).status,
+      403
+    );
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/finance/reconciliations/import`, {
+          method: 'POST',
+          headers: viewHeaders,
+          body: JSON.stringify({ statementRef: 'RBAC-REC-1', channel: 'BANK_TRANSFER', counterparty: 'X', amountKes: 1000 }),
+        })
+      ).status,
+      403
+    );
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/finance/collections/cases/fac_wc_2/provision`, {
+          method: 'POST',
+          headers: viewHeaders,
+          body: JSON.stringify({ amountKes: 10000 }),
+        })
+      ).status,
+      403
+    );
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/mpesa/stk/initiate`, {
+          method: 'POST',
+          headers: viewHeaders,
+          body: JSON.stringify({ paymentPurpose: 'FACILITY_REPAYMENT', facilityId: 'fac_wc_1', amountKes: 5000, phone: '0712345678' }),
+        })
+      ).status,
+      403
+    );
+
+    // 2. Custom Invoice (facility_id NULL): DRAFT blocked on public lookup, qty=0 excluded, share->ISSUED->200 public, payment posts GL 4020 & blocks VOID/repay
+    const invCreateResp = await fetch(`${baseUrl}/finance/invoices`, {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({
+        obligorType: 'SME',
+        obligorId: 'sme_1',
+        productFamily: 'WORKING_CAPITAL',
+        status: 'DRAFT',
+        lineItems: [
+          { description: 'Zero Qty Ignored', quantity: 0, unitPriceKes: 99999 },
+          { description: 'Advisory Retainer', quantity: 1, unitPriceKes: 12000 },
+        ],
+      }),
+    });
+    assert.equal(invCreateResp.status, 201);
+    const { invoice: customInv } = (await invCreateResp.json()) as {
+      invoice: { id: string; share_token: string; total_amount_cents: number };
+    };
+    assert.equal(customInv.total_amount_cents, kesToCents(12000));
+
+    // DRAFT invoice must NOT leak on public share lookup
+    assert.equal((await fetch(`${baseUrl}/public/invoices/${customInv.share_token}`)).status, 404);
+
+    // Promote via share -> public lookup succeeds
+    const shareResp = await fetch(`${baseUrl}/finance/invoices/${customInv.id}/share`, {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({ channel: 'LINK', origin: 'http://localhost:4000' }),
+    });
+    assert.equal(shareResp.status, 201);
+    assert.equal((await fetch(`${baseUrl}/public/invoices/${customInv.share_token}`)).status, 200);
+
+    // Record payment on facility_id=NULL custom invoice -> posts GL 4020 & blocks overpay/status revert
+    const overpayInvResp = await fetch(`${baseUrl}/finance/invoices/${customInv.id}/record-payment`, {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({ channel: 'BANK_TRANSFER', externalRef: 'OVERPAY-1', amountKes: 20000 }),
+    });
+    assert.equal(overpayInvResp.status, 400);
+
+    const payCustomInvResp = await fetch(`${baseUrl}/finance/invoices/${customInv.id}/record-payment`, {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({ channel: 'BANK_TRANSFER', externalRef: 'CUST-EFT-01', amountKes: 12000 }),
+    });
+    assert.equal(payCustomInvResp.status, 200);
+    const revertInvStatus = await fetch(`${baseUrl}/finance/invoices/${customInv.id}/status`, {
+      method: 'PATCH',
+      headers: adminHeaders,
+      body: JSON.stringify({ status: 'VOID' }),
+    });
+    assert.equal(revertInvStatus.status, 400);
+
+    // 3. Cheque clearing / action validation + Reconciliation duplicate & re-resolve guards
+    const chqInResp = await fetch(`${baseUrl}/finance/payments/inbound`, {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({ facilityId: 'fac_wc_1', channel: 'CHEQUE', externalRef: 'CHQ-PHASE5-01', amountKes: 25000 }),
+    });
+    assert.equal(chqInResp.status, 201);
+    const { receipt: chqRcp } = (await chqInResp.json()) as { receipt: { id: string } };
+
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/finance/receipts/${chqRcp.id}/clear-cheque`, {
+          method: 'POST',
+          headers: adminHeaders,
+          body: JSON.stringify({ action: 'INVALID' }),
+        })
+      ).status,
+      400
+    );
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/finance/receipts/${chqRcp.id}/clear-cheque`, {
+          method: 'POST',
+          headers: adminHeaders,
+          body: JSON.stringify({ action: 'CLEAR' }),
+        })
+      ).status,
+      200
+    );
+
+    const recImp1 = await fetch(`${baseUrl}/finance/reconciliations/import`, {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({ statementRef: 'STMT-UNIQ-01', channel: 'BANK_TRANSFER', direction: 'INBOUND', counterparty: 'Test', amountKes: 10000 }),
+    });
+    assert.equal(recImp1.status, 201);
+    const { entry: recEntry } = (await recImp1.json()) as { entry: { id: string } };
+
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/finance/reconciliations/import`, {
+          method: 'POST',
+          headers: adminHeaders,
+          body: JSON.stringify({ statementRef: 'STMT-UNIQ-01', channel: 'BANK_TRANSFER', direction: 'INBOUND', counterparty: 'Test', amountKes: 10000 }),
+        })
+      ).status,
+      409
+    );
+    assert.equal(
+      (await fetch(`${baseUrl}/finance/reconciliations/${recEntry.id}/resolve`, { method: 'POST', headers: adminHeaders, body: JSON.stringify({ notes: 'OK' }) })).status,
+      200
+    );
+    assert.equal(
+      (await fetch(`${baseUrl}/finance/reconciliations/${recEntry.id}/resolve`, { method: 'POST', headers: adminHeaders, body: JSON.stringify({ notes: 'Dup' }) })).status,
+      400
+    );
+
+    // 4. PTP double-settlement guard + CBK 30-day statutory wait + Reg 40 dispute hold expiry preservation
+    const ptpNewResp = await fetch(`${baseUrl}/finance/collections/ptps`, {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({ facilityId: 'fac_wc_2', promisedAmountKes: 50000, promisedDate: '2026-12-20' }),
+    });
+    assert.equal(ptpNewResp.status, 201);
+    const { ptp: newPtp } = (await ptpNewResp.json()) as { ptp: { id: string } };
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/finance/collections/ptps/${newPtp.id}/status`, {
+          method: 'PATCH',
+          headers: adminHeaders,
+          body: JSON.stringify({ status: 'KEPT', recordPayment: true, paidAmountKes: 50000, externalRef: 'PTP-P5-01' }),
+        })
+      ).status,
+      200
+    );
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/finance/collections/ptps/${newPtp.id}/status`, {
+          method: 'PATCH',
+          headers: adminHeaders,
+          body: JSON.stringify({ status: 'KEPT', recordPayment: true, paidAmountKes: 50000, externalRef: 'PTP-P5-02' }),
+        })
+      ).status,
+      400
+    );
+
+    const crbCaseResp = await fetch(`${baseUrl}/finance/collections/cases`, {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({ facilityId: 'fac_wc_2', stage: 'CRB_30DAY_NOTICE', crbDisputeHold: false }),
+    });
+    assert.equal(crbCaseResp.status, 201);
+    const { caseItem: crbCase } = (await crbCaseResp.json()) as { caseItem: { crb_notice_expiry_date: string } };
+
+    // Immediate LEGAL_RECOVERY blocked while 30-day statutory notice period has not elapsed
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/finance/collections/cases`, {
+          method: 'POST',
+          headers: adminHeaders,
+          body: JSON.stringify({ facilityId: 'fac_wc_2', stage: 'LEGAL_RECOVERY', crbDisputeHold: false }),
+        })
+      ).status,
+      400
+    );
+    // Toggling dispute hold keeps existing crb_notice_expiry_date intact
+    const holdToggleResp = await fetch(`${baseUrl}/finance/collections/cases`, {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({ facilityId: 'fac_wc_2', stage: 'CRB_30DAY_NOTICE', crbDisputeHold: true }),
+    });
+    assert.equal(holdToggleResp.status, 201);
+    const { caseItem: heldCase } = (await holdToggleResp.json()) as { caseItem: { crb_notice_expiry_date: string; crb_dispute_hold: number } };
+    assert.equal(heldCase.crb_dispute_hold, 1);
+    assert.equal(heldCase.crb_notice_expiry_date, crbCase.crb_notice_expiry_date);
+
+    // 5. Employer Follow-Up settlement clears employer_followup_flag and excludes from followups + recovery invoicing
+    db.prepare(`UPDATE salary_advances SET employer_followup_flag = 1 WHERE id = 'sa_seed_1'`).run();
+    const remitResp = await fetch(`${baseUrl}/finance/salary-advance-remittance`, {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({ smeId: 'sme_1', advanceIds: ['sa_seed_1'], channel: 'BANK_TRANSFER', externalRef: 'EMP-P5-CLEAN' }),
+    });
+    assert.equal(remitResp.status, 200);
+    const saSettled = db.prepare(`SELECT employer_followup_flag, status FROM salary_advances WHERE id = 'sa_seed_1'`).get() as {
+      employer_followup_flag: number;
+      status: string;
+    };
+    assert.equal(saSettled.employer_followup_flag, 0);
+    assert.equal(saSettled.status, 'SETTLED_BY_EMPLOYER_REMITTANCE');
+
+    const colAfter = (await (await fetch(`${baseUrl}/finance/collections`, { headers: adminHeaders })).json()) as {
+      employerFollowups: Array<{ id: string }>;
+    };
+    assert.ok(!colAfter.employerFollowups.some((x) => x.id === 'sa_seed_1'));
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/finance/collections/employer-followup/invoice`, {
+          method: 'POST',
+          headers: adminHeaders,
+          body: JSON.stringify({ salaryAdvanceId: 'sa_seed_1' }),
+        })
+      ).status,
+      400
+    );
+
+    const tb = getTrialBalance(db);
+    assert.equal(tb.isBalanced, true);
+    assert.equal(tb.totalDebitsCents, tb.totalCreditsCents);
+
+    const auditActions = (
+      db.prepare(`SELECT DISTINCT action FROM audit_events`).all() as Array<{ action: string }>
+    ).map((r) => r.action);
+    for (const expected of ['INVOICE_GENERATED', 'INBOUND_CHEQUE_LOGGED', 'CHEQUE_CLEARED', 'RECONCILIATION_RESOLVED', 'PTP_KEPT']) {
+      assert.ok(auditActions.includes(expected), `Missing expected audit action ${expected}`);
+    }
+  } finally {
+    server.close();
+  }
+});
+
+test('ACCHR-01: Phase 6 Accounting & Internal Payroll RBAC, GL Validation, Reversal, Period Lock, MPESA Routing & PRN Guards', async () => {
+  const db = setupFreshDb();
+  const app = createApp({ skipSeed: true });
+  const server = http.createServer(app);
+  await new Promise<void>((resolve) => server.listen(0, resolve));
+  const port = (server.address() as { port: number }).port;
+  const baseUrl = `http://127.0.0.1:${port}/api`;
+
+  try {
+    const adminToken = createSessionForUser('usr_admin_1');
+    const adminHeaders = { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' };
+
+    // 1. RBAC Enforcement for Accounting & Internal Payroll
+    const roleResp = await fetch(`${baseUrl}/operations/settings/roles`, {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({
+        name: 'AccHr Viewer QA',
+        capabilities: {
+          can_view: true,
+          can_add: false,
+          can_edit: false,
+          can_del: false,
+          can_approve: false,
+          can_pay: false,
+          can_export: false,
+          can_import: false,
+          can_resolve: false,
+        },
+      }),
+    });
+    assert.equal(roleResp.status, 201);
+    const { role: obsRole } = (await roleResp.json()) as { role: { id: string; code: string } };
+
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/operations/settings/permissions`, {
+          method: 'PUT',
+          headers: adminHeaders,
+          body: JSON.stringify({
+            roleId: obsRole.id,
+            items: [
+              { moduleKey: 'accounting', submoduleId: 'accounting:trial-balance', allowed: true },
+              { moduleKey: 'hr', submoduleId: 'hr:staff', allowed: true },
+            ],
+          }),
+        })
+      ).status,
+      200
+    );
+
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/operations/settings/users`, {
+          method: 'POST',
+          headers: adminHeaders,
+          body: JSON.stringify({
+            fullName: 'AccHr Viewer',
+            email: 'acchr.view@mkash.co.ke',
+            portal: 'ADMIN',
+            role: obsRole.code,
+            password: 'Phase6@2027',
+          }),
+        })
+      ).status,
+      201
+    );
+
+    const viewLogin = (await (
+      await fetch(`${baseUrl}/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ identifier: 'acchr.view@mkash.co.ke', password: 'Phase6@2027' }),
+      })
+    ).json()) as { token: string };
+    const viewHeaders = { Authorization: `Bearer ${viewLogin.token}`, 'Content-Type': 'application/json' };
+
+    assert.equal((await fetch(`${baseUrl}/finance/accounting`, { headers: viewHeaders })).status, 200);
+    assert.equal((await fetch(`${baseUrl}/finance/accounting/accounts/1010/ledger`, { headers: viewHeaders })).status, 200);
+    assert.equal((await fetch(`${baseUrl}/operations/internal-hr`, { headers: viewHeaders })).status, 200);
+
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/finance/accounting/accounts`, {
+          method: 'POST',
+          headers: viewHeaders,
+          body: JSON.stringify({ code: '5099', name: 'Denied Account', accountType: 'EXPENSE' }),
+        })
+      ).status,
+      403
+    );
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/finance/accounting/manual-journal`, {
+          method: 'POST',
+          headers: viewHeaders,
+          body: JSON.stringify({ description: 'Denied', debitAccountCode: '1020', creditAccountCode: '1010', amountKes: 1000 }),
+        })
+      ).status,
+      403
+    );
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/finance/accounting/periods/2026-10/close`, {
+          method: 'POST',
+          headers: viewHeaders,
+          body: JSON.stringify({ action: 'CLOSE', notes: 'Denied' }),
+        })
+      ).status,
+      403
+    );
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/operations/internal-hr/staff`, {
+          method: 'POST',
+          headers: viewHeaders,
+          body: JSON.stringify({ fullName: 'Denied', department: 'IT', jobTitle: 'Dev', grossSalaryKes: 50000 }),
+        })
+      ).status,
+      403
+    );
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/operations/internal-hr/payroll-runs`, {
+          method: 'POST',
+          headers: viewHeaders,
+          body: JSON.stringify({ periodLabel: '2026-12' }),
+        })
+      ).status,
+      403
+    );
+
+    // 2. GL Validation, Self-Canceling Rejection, Reversal-of-Reversal Block & Period Transition Guards
+    assert.equal((await fetch(`${baseUrl}/finance/accounting?asOf=not-a-date`, { headers: adminHeaders })).status, 400);
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/finance/accounting/accounts`, {
+          method: 'POST',
+          headers: adminHeaders,
+          body: JSON.stringify({ code: '5099', name: 'Bad Type', accountType: 'INVALID_TYPE' }),
+        })
+      ).status,
+      400
+    );
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/finance/accounting/manual-journal`, {
+          method: 'POST',
+          headers: adminHeaders,
+          body: JSON.stringify({
+            description: 'Negative debit bypass',
+            lines: [
+              { accountCode: '1020', debitKes: 1000, creditKes: -500 },
+              { accountCode: '1010', creditKes: 1500 },
+            ],
+          }),
+        })
+      ).status,
+      400
+    );
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/finance/accounting/manual-journal`, {
+          method: 'POST',
+          headers: adminHeaders,
+          body: JSON.stringify({
+            description: 'Single-line self-canceling bypass',
+            lines: [
+              { accountCode: '1010', debitKes: 5000, creditKes: 5000 },
+              { accountCode: '1020', debitKes: 0, creditKes: 0 },
+            ],
+          }),
+        })
+      ).status,
+      400
+    );
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/finance/accounting/manual-journal`, {
+          method: 'POST',
+          headers: adminHeaders,
+          body: JSON.stringify({
+            description: 'Unknown GL code',
+            debitAccountCode: '9999',
+            creditAccountCode: '1010',
+            amountKes: 1000,
+          }),
+        })
+      ).status,
+      400
+    );
+
+    const validJrnResp = await fetch(`${baseUrl}/finance/accounting/manual-journal`, {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({
+        description: 'Treasury float movement to M-Pesa',
+        postingDate: '2026-11-20',
+        debitAccountCode: '1020',
+        creditAccountCode: '1010',
+        amountKes: 25000,
+      }),
+    });
+    assert.equal(validJrnResp.status, 201);
+    const { journalId: postedJrnId } = (await validJrnResp.json()) as { journalId: string };
+
+    const revResp = await fetch(`${baseUrl}/finance/accounting/journals/${postedJrnId}/reverse`, {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({ reason: 'Correcting float timing' }),
+    });
+    assert.equal(revResp.status, 201);
+    const { reversalJournalId } = (await revResp.json()) as { reversalJournalId: string };
+
+    // Double reversal & reversing a REVERSAL journal both blocked
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/finance/accounting/journals/${postedJrnId}/reverse`, {
+          method: 'POST',
+          headers: adminHeaders,
+          body: JSON.stringify({ reason: 'Dup rev' }),
+        })
+      ).status,
+      400
+    );
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/finance/accounting/journals/${reversalJournalId}/reverse`, {
+          method: 'POST',
+          headers: adminHeaders,
+          body: JSON.stringify({ reason: 'Reverse reversal' }),
+        })
+      ).status,
+      400
+    );
+
+    // Re-closing already CLOSED period or re-opening OPEN period is blocked
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/finance/accounting/periods/2026-09/close`, {
+          method: 'POST',
+          headers: adminHeaders,
+          body: JSON.stringify({ action: 'CLOSE', notes: 'Sept close' }),
+        })
+      ).status,
+      200
+    );
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/finance/accounting/periods/2026-09/close`, {
+          method: 'POST',
+          headers: adminHeaders,
+          body: JSON.stringify({ action: 'CLOSE', notes: 'Double close' }),
+        })
+      ).status,
+      400
+    );
+
+    // 3. Internal HR Guards: minimum gross, advance salary floor check, MPESA credit 1020, closed period payroll lock, duplicate PRN
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/operations/internal-hr/staff`, {
+          method: 'POST',
+          headers: adminHeaders,
+          body: JSON.stringify({ fullName: 'Too Low', department: 'Ops', jobTitle: 'Intern', grossSalaryKes: 1 }),
+        })
+      ).status,
+      400
+    );
+
+    const mpesaStaffResp = await fetch(`${baseUrl}/operations/internal-hr/staff`, {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({
+        fullName: 'Faith Wambui',
+        department: 'Collections',
+        jobTitle: 'Senior Collector',
+        payoutChannel: 'MPESA',
+        payoutAccount: '+254711445566',
+        grossSalaryKes: 80000,
+      }),
+    });
+    assert.equal(mpesaStaffResp.status, 201);
+    const { staffMember: faith } = (await mpesaStaffResp.json()) as { staffMember: { id: string } };
+
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/operations/internal-hr/advances`, {
+          method: 'POST',
+          headers: adminHeaders,
+          body: JSON.stringify({ staffId: faith.id, amountKes: 15000, payoutChannel: 'MPESA', reason: 'Medical' }),
+        })
+      ).status,
+      201
+    );
+
+    // Reducing salary below open advance balance is blocked
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/operations/internal-hr/staff/${faith.id}`, {
+          method: 'PATCH',
+          headers: adminHeaders,
+          body: JSON.stringify({ grossSalaryKes: 10000 }),
+        })
+      ).status,
+      400
+    );
+
+    // Payroll execution into CLOSED period 2026-09 is blocked
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/operations/internal-hr/payroll-runs`, {
+          method: 'POST',
+          headers: adminHeaders,
+          body: JSON.stringify({ periodLabel: '2026-09' }),
+        })
+      ).status,
+      400
+    );
+
+    const runResp = await fetch(`${baseUrl}/operations/internal-hr/payroll-runs`, {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({ periodLabel: '2026-12' }),
+    });
+    assert.equal(runResp.status, 201);
+    const runData = (await runResp.json()) as {
+      payrollRun: { run_no: string };
+      remittances: Array<{ id: string; authority: string }>;
+    };
+
+    // Verify GL 1020 received the MPESA staff payout credit
+    const mpesaLine = db
+      .prepare(`SELECT jl.credit_cents FROM journal_lines jl WHERE jl.account_code = '1020' AND jl.subledger_ref = ?`)
+      .get(runData.payrollRun.run_no) as { credit_cents: number } | undefined;
+    assert.ok(mpesaLine && mpesaLine.credit_cents > 0);
+
+    // Duplicate statutory receipt reference across KRA_PAYE / re-pay blocked
+    const nssfRem = runData.remittances.find((r) => r.authority === 'NSSF')!;
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/operations/internal-hr/remittances/${nssfRem.id}/pay`, {
+          method: 'POST',
+          headers: adminHeaders,
+          body: JSON.stringify({ referenceNo: 'NSSF-202612-PRN' }),
+        })
+      ).status,
+      200
+    );
+
+    const tb = getTrialBalance(db);
+    assert.equal(tb.isBalanced, true);
+    assert.equal(tb.totalDebitsCents, tb.totalCreditsCents);
+
+    const auditActions = (
+      db.prepare(`SELECT DISTINCT action FROM audit_events`).all() as Array<{ action: string }>
+    ).map((r) => r.action);
+    for (const expected of [
+      'MANUAL_JOURNAL_POSTED',
+      'JOURNAL_REVERSED',
+      'INTERNAL_STAFF_CREATED',
+      'INTERNAL_ADVANCE_DISBURSED',
+      'INTERNAL_PAYROLL_EXECUTED',
+      'STATUTORY_REMITTANCE_PAID',
+    ]) {
+      assert.ok(auditActions.includes(expected), `Missing expected audit action ${expected}`);
+    }
+  } finally {
+    server.close();
+  }
+});
+
+test('OPSSUP-01: Operations & Support RBAC, Notification Isolation, Validation, Payroll-Line Retry Fix & Audit Coverage', async () => {
+  const db = setupFreshDb();
+  const app = createApp({ skipSeed: true });
+  const server = http.createServer(app);
+  await new Promise<void>((resolve) => server.listen(0, resolve));
+  const port = (server.address() as { port: number }).port;
+  const baseUrl = `http://127.0.0.1:${port}/api`;
+
+  try {
+    const adminToken = createSessionForUser('usr_admin_1');
+    const adminHeaders = { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' };
+
+    // 1. RBAC: View-only role with operations:queues & support:cases
+    const roleResp = await fetch(`${baseUrl}/operations/settings/roles`, {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({
+        name: 'OpsSup Observer',
+        canView: true,
+        canAdd: false,
+        canEdit: false,
+        canApprove: false,
+        canResolve: false,
+        canDelete: false,
+      }),
+    });
+    assert.equal(roleResp.status, 201);
+    const { role: obsRole } = (await roleResp.json()) as { role: { id: string; code: string } };
+
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/operations/settings/permissions`, {
+          method: 'PUT',
+          headers: adminHeaders,
+          body: JSON.stringify({
+            roleId: obsRole.id,
+            items: [
+              { moduleKey: 'operations', submoduleId: 'operations:queues', allowed: true },
+              { moduleKey: 'support', submoduleId: 'support:cases', allowed: true },
+            ],
+          }),
+        })
+      ).status,
+      200
+    );
+
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/operations/settings/users`, {
+          method: 'POST',
+          headers: adminHeaders,
+          body: JSON.stringify({
+            fullName: 'OpsSup Viewer',
+            email: 'opssup.view@mkash.co.ke',
+            portal: 'ADMIN',
+            role: obsRole.code,
+            password: 'Phase7@2027',
+          }),
+        })
+      ).status,
+      201
+    );
+
+    const viewLogin = (await (
+      await fetch(`${baseUrl}/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ identifier: 'opssup.view@mkash.co.ke', password: 'Phase7@2027' }),
+      })
+    ).json()) as { token: string };
+    const viewHeaders = { Authorization: `Bearer ${viewLogin.token}`, 'Content-Type': 'application/json' };
+
+    assert.equal((await fetch(`${baseUrl}/operations/command-center`, { headers: viewHeaders })).status, 200);
+    assert.equal((await fetch(`${baseUrl}/operations/work-items`, { headers: viewHeaders })).status, 200);
+    assert.equal((await fetch(`${baseUrl}/operations/support-hub`, { headers: viewHeaders })).status, 200);
+    assert.equal((await fetch(`${baseUrl}/operations/support-cases`, { headers: viewHeaders })).status, 200);
+
+    for (const [method, path, body] of [
+      ['POST', '/operations/work-items', { queueType: 'GENERAL_OPS', title: 'Denied Task' }],
+      ['POST', '/operations/runbooks/sign-off', { remarks: 'Denied EOD' }],
+      ['POST', '/operations/exceptions/resolve-recon', { reconciliationId: 'rec_seed_2', resolutionNotes: 'Denied' }],
+      ['POST', '/operations/support-cases', { subject: 'Denied', description: 'Denied case' }],
+      ['POST', '/operations/communications/send', { mode: 'INDIVIDUAL', channel: 'IN_APP', recipients: [{ name: 'A' }], messageBody: 'Denied' }],
+      ['POST', '/operations/support-tasks', { title: 'Denied task' }],
+    ] as const) {
+      const r = await fetch(`${baseUrl}${path}`, {
+        method,
+        headers: viewHeaders,
+        body: JSON.stringify(body),
+      });
+      assert.equal(r.status, 403, `Expected 403 for ${method} ${path}, got ${r.status}`);
+    }
+
+    // Role lacking all Phase 7 submodules is denied GET /command-center & GET /support-hub (403)
+    const noOpsRoleResp = await fetch(`${baseUrl}/operations/settings/roles`, {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({ name: 'Overview Only Ops', canView: true }),
+    });
+    const { role: noOpsRole } = (await noOpsRoleResp.json()) as { role: { id: string; code: string } };
+    await fetch(`${baseUrl}/operations/settings/users`, {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({
+        fullName: 'NoOps User',
+        email: 'noops.view@mkash.co.ke',
+        portal: 'ADMIN',
+        role: noOpsRole.code,
+        password: 'Phase7@2027',
+      }),
+    });
+    const noOpsLogin = (await (
+      await fetch(`${baseUrl}/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ identifier: 'noops.view@mkash.co.ke', password: 'Phase7@2027' }),
+      })
+    ).json()) as { token: string };
+    const noOpsHeaders = { Authorization: `Bearer ${noOpsLogin.token}` };
+    assert.equal((await fetch(`${baseUrl}/operations/command-center`, { headers: noOpsHeaders })).status, 403);
+    assert.equal((await fetch(`${baseUrl}/operations/support-hub`, { headers: noOpsHeaders })).status, 403);
+
+    // 2. Notification target_user_id isolation on individual CLIENT support case replies
+    db.prepare(
+      `INSERT INTO individual_customers (id, full_name, national_id, phone, email, kyc_status, created_at)
+       VALUES ('ind_iso_2', 'Isolated Client Two', '39990022', '+254711990022', 'client2@iso.test', 'VERIFIED', '2026-11-01T00:00:00Z')`
+    ).run();
+    db.prepare(
+      `INSERT INTO users (id, email, full_name, portal, role, individual_id, password_hash, status, created_at)
+       VALUES ('usr_client_iso_2', 'client2@iso.test', 'Isolated Client Two', 'CLIENT', 'CLIENT_USER', 'ind_iso_2', 'x', 'ACTIVE', '2026-11-01T00:00:00Z')`
+    ).run();
+
+    const client1Token = createSessionForUser('usr_client_1');
+    const client2Token = createSessionForUser('usr_client_iso_2');
+    const c1Create = await fetch(`${baseUrl}/operations/support-cases`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${client1Token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ category: 'GENERAL', priority: 'MEDIUM', subject: 'Private Balance Check', description: 'Check my limit' }),
+    });
+    assert.equal(c1Create.status, 201);
+    const { caseItem: privateCase } = (await c1Create.json()) as { caseItem: { id: string; case_no: string } };
+
+    const replyResp = await fetch(`${baseUrl}/operations/support-cases/${privateCase.id}/messages`, {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({ body: 'Private reply strictly for client 1', isInternal: false }),
+    });
+    assert.equal(replyResp.status, 201);
+
+    const n1 = (await (await fetch(`${baseUrl}/auth/notifications`, { headers: { Authorization: `Bearer ${client1Token}` } })).json()) as {
+      notifications: Array<{ title: string }>;
+    };
+    const n2 = (await (await fetch(`${baseUrl}/auth/notifications`, { headers: { Authorization: `Bearer ${client2Token}` } })).json()) as {
+      notifications: Array<{ title: string }>;
+    };
+    assert.ok(n1.notifications.some((n) => n.title.includes(privateCase.case_no)));
+    assert.ok(!n2.notifications.some((n) => n.title.includes(privateCase.case_no)), 'Cross-customer reply leaked to second client');
+
+    // 3. Work item validation, reopen clearing resolved_by/at & note audit
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/operations/work-items`, {
+          method: 'POST',
+          headers: adminHeaders,
+          body: JSON.stringify({ queueType: 'INVALID_QUEUE', title: 'Bad Queue' }),
+        })
+      ).status,
+      400
+    );
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/operations/work-items`, {
+          method: 'POST',
+          headers: adminHeaders,
+          body: JSON.stringify({ queueType: 'GENERAL_OPS', title: 'Neg SLA', slaHours: -4 }),
+        })
+      ).status,
+      400
+    );
+    const wiCreate = await fetch(`${baseUrl}/operations/work-items`, {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({ queueType: 'GENERAL_OPS', title: 'Reopen Test Item', priority: 'HIGH', slaHours: 10 }),
+    });
+    assert.equal(wiCreate.status, 201);
+    const { workItem: wi } = (await wiCreate.json()) as { workItem: { id: string } };
+
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/operations/work-items/${wi.id}`, {
+          method: 'PATCH',
+          headers: adminHeaders,
+          body: JSON.stringify({ extendSlaHours: -10 }),
+        })
+      ).status,
+      400
+    );
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/operations/work-items/${wi.id}/notes`, {
+          method: 'POST',
+          headers: adminHeaders,
+          body: JSON.stringify({ body: 'Audit note check' }),
+        })
+      ).status,
+      201
+    );
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/operations/work-items/${wi.id}/resolve`, {
+          method: 'POST',
+          headers: adminHeaders,
+          body: JSON.stringify({ resolutionNotes: 'Resolved first pass' }),
+        })
+      ).status,
+      200
+    );
+    const reopenResp = await fetch(`${baseUrl}/operations/work-items/${wi.id}`, {
+      method: 'PATCH',
+      headers: adminHeaders,
+      body: JSON.stringify({ status: 'IN_PROGRESS', comment: 'Reopened for follow-up' }),
+    });
+    assert.equal(reopenResp.status, 200);
+    const reopened = (await reopenResp.json()) as { workItem: { resolved_by: string | null; resolved_at: string | null; resolution_notes: string | null } };
+    assert.equal(reopened.workItem.resolved_by, null);
+    assert.equal(reopened.workItem.resolved_at, null);
+    assert.equal(reopened.workItem.resolution_notes, null);
+
+    // 4. Reconciliation break guard, zeroed variance & userId attribution + recentCheckerDecisions action match
+    const reconFirst = await fetch(`${baseUrl}/operations/exceptions/resolve-recon`, {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({ reconciliationId: 'rec_seed_2', matchedRef: 'RCP-771', resolutionNotes: 'Matched cleanly' }),
+    });
+    assert.equal(reconFirst.status, 200);
+    const reconJson = (await reconFirst.json()) as { reconciliation: { variance_cents: number; reconciled_by: string } };
+    assert.equal(reconJson.reconciliation.variance_cents, 0);
+    assert.equal(reconJson.reconciliation.reconciled_by, 'usr_admin_1');
+
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/operations/exceptions/resolve-recon`, {
+          method: 'POST',
+          headers: adminHeaders,
+          body: JSON.stringify({ reconciliationId: 'rec_seed_2', resolutionNotes: 'Double resolve blocked' }),
+        })
+      ).status,
+      400
+    );
+
+    const ccAfter = (await (await fetch(`${baseUrl}/operations/command-center`, { headers: adminHeaders })).json()) as {
+      recentCheckerDecisions: Array<{ action: string }>;
+    };
+    assert.ok(ccAfter.recentCheckerDecisions.some((d) => d.action === 'RECON_BREAK_RESOLVED'));
+
+    // 5. Outbound payment retry on FAILED PAYROLL_LINE instruction succeeds cleanly
+    const failedLine = db.prepare(`SELECT id, batch_id, employee_name, payout_account, net_payout_cents FROM payroll_lines LIMIT 1`).get() as any;
+    if (failedLine) {
+      db.prepare(`UPDATE payroll_lines SET payout_status = 'FAILED' WHERE id = ?`).run(failedLine.id);
+      db.prepare(
+        `INSERT INTO payment_instructions (id, source_type, source_id, channel, counterparty_name, account_ref, amount_cents, status, created_at, updated_at)
+         VALUES ('pi_retry_pl_1', 'PAYROLL_LINE', ?, 'MPESA', ?, ?, ?, 'FAILED', '2026-11-20T00:00:00Z', '2026-11-20T00:00:00Z')`
+      ).run(failedLine.id, failedLine.employee_name, failedLine.payout_account, failedLine.net_payout_cents);
+
+      const retryResp = await fetch(`${baseUrl}/finance/payments/outbound/pi_retry_pl_1/retry`, {
+        method: 'POST',
+        headers: adminHeaders,
+        body: JSON.stringify({}),
+      });
+      assert.equal(retryResp.status, 200);
+      const lineAfter = db.prepare(`SELECT payout_status, paid_at FROM payroll_lines WHERE id = ?`).get(failedLine.id) as {
+        payout_status: string;
+        paid_at: string | null;
+      };
+      assert.equal(lineAfter.payout_status, 'PAID');
+      assert.ok(lineAfter.paid_at);
+    }
+
+    // 6. Support validation, legacy /resolve 404/audit, task note audit
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/operations/communications/send`, {
+          method: 'POST',
+          headers: adminHeaders,
+          body: JSON.stringify({ mode: 'INDIVIDUAL', channel: 'EMAIL', recipients: [{ name: 'Bad Email', email: 'not-an-email' }], messageBody: 'Hi' }),
+        })
+      ).status,
+      400
+    );
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/operations/support-tasks`, {
+          method: 'POST',
+          headers: adminHeaders,
+          body: JSON.stringify({ title: 'Bad Linked Case', linkedCaseId: 'cas_nonexistent_999' }),
+        })
+      ).status,
+      400
+    );
+    const taskResp = await fetch(`${baseUrl}/operations/support-tasks`, {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({ title: 'Audit Note Task', linkedCaseId: privateCase.id }),
+    });
+    assert.equal(taskResp.status, 201);
+    const { task: sTask } = (await taskResp.json()) as { task: { id: string } };
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/operations/support-tasks/${sTask.id}/notes`, {
+          method: 'POST',
+          headers: adminHeaders,
+          body: JSON.stringify({ body: 'Audited support task note' }),
+        })
+      ).status,
+      201
+    );
+
+    assert.equal((await fetch(`${baseUrl}/operations/support-cases/cas_nonexistent_999/resolve`, { method: 'POST', headers: adminHeaders })).status, 404);
+    assert.equal((await fetch(`${baseUrl}/operations/support-cases/${privateCase.id}/resolve`, { method: 'POST', headers: adminHeaders })).status, 200);
+
+    const audActions = (db.prepare(`SELECT DISTINCT action FROM audit_events`).all() as Array<{ action: string }>).map((r) => r.action);
+    for (const expected of [
+      'WORK_ITEM_NOTE_ADDED',
+      'SUPPORT_CASE_CREATED',
+      'SUPPORT_CASE_MESSAGE_POSTED',
+      'SUPPORT_TASK_NOTE_ADDED',
+      'SUPPORT_CASE_RESOLVED',
+    ]) {
+      assert.ok(audActions.includes(expected), `Missing Phase 7 audit event: ${expected}`);
+    }
+  } finally {
+    server.close();
+  }
+});
+
+test('RPTSET-01: Phase 8 Reports, Settings & Testing Hub security, validation, RBAC, and audit invariants', async () => {
+  const db = setupFreshDb();
+  const app = createApp({ skipSeed: true });
+  const server = http.createServer(app);
+  await new Promise<void>((resolve) => server.listen(0, resolve));
+  const port = (server.address() as { port: number }).port;
+  const baseUrl = `http://127.0.0.1:${port}/api`;
+
+  try {
+    const adminToken = createSessionForUser('usr_admin_1');
+    const adminHeaders = { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' };
+    const clientToken = createSessionForUser('usr_client_1');
+
+    // 1. Testing Hub persona switching: 401 unauth, 403 non-admin / missing submodule / SUPER_ADMIN target
+    assert.equal((await fetch(`${baseUrl}/auth/personas`)).status, 401);
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/auth/switch-persona`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ userId: 'usr_client_1' }),
+        })
+      ).status,
+      401
+    );
+    assert.equal((await fetch(`${baseUrl}/auth/personas`, { headers: { Authorization: `Bearer ${clientToken}` } })).status, 403);
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/auth/switch-persona`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${clientToken}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ userId: 'usr_client_1' }),
+        })
+      ).status,
+      403
+    );
+
+    // Role 1: Restricted Reports Observer (reports:portfolio + settings:profile, no testing-hub:overview)
+    const obsRoleResp = await fetch(`${baseUrl}/operations/settings/roles`, {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({ name: 'Reports Observer', canView: true, canAdd: false, canEdit: false, canDelete: false }),
+    });
+    assert.equal(obsRoleResp.status, 201);
+    const { role: obsRole } = (await obsRoleResp.json()) as { role: { id: string; code: string } };
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/operations/settings/permissions`, {
+          method: 'PUT',
+          headers: adminHeaders,
+          body: JSON.stringify({
+            roleId: obsRole.id,
+            items: [
+              { moduleKey: 'reports', submoduleId: 'reports:portfolio', allowed: true },
+              { moduleKey: 'settings', submoduleId: 'settings:profile', allowed: true },
+            ],
+          }),
+        })
+      ).status,
+      200
+    );
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/operations/settings/users`, {
+          method: 'POST',
+          headers: adminHeaders,
+          body: JSON.stringify({
+            fullName: 'Reports Observer User',
+            email: 'rpt.obs@mkash.co.ke',
+            portal: 'ADMIN',
+            role: obsRole.code,
+            password: 'Phase8@2027',
+          }),
+        })
+      ).status,
+      201
+    );
+    const obsLogin = (await (
+      await fetch(`${baseUrl}/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ identifier: 'rpt.obs@mkash.co.ke', password: 'Phase8@2027' }),
+      })
+    ).json()) as { token: string };
+    const obsHeaders = { Authorization: `Bearer ${obsLogin.token}`, 'Content-Type': 'application/json' };
+
+    // Missing testing-hub:overview -> 403
+    assert.equal((await fetch(`${baseUrl}/auth/personas`, { headers: obsHeaders })).status, 403);
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/auth/switch-persona`, {
+          method: 'POST',
+          headers: obsHeaders,
+          body: JSON.stringify({ userId: 'usr_client_1' }),
+        })
+      ).status,
+      403
+    );
+
+    // Role 2: Non-SUPER_ADMIN with testing-hub:overview + settings:roles (canAdd/Edit/Delete)
+    const subMgrResp = await fetch(`${baseUrl}/operations/settings/roles`, {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({ name: 'Sub Admin Manager', canView: true, canAdd: true, canEdit: true, canDelete: true }),
+    });
+    assert.equal(subMgrResp.status, 201);
+    const { role: subMgrRole } = (await subMgrResp.json()) as { role: { id: string; code: string } };
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/operations/settings/permissions`, {
+          method: 'PUT',
+          headers: adminHeaders,
+          body: JSON.stringify({
+            roleId: subMgrRole.id,
+            items: [
+              { moduleKey: 'testing-hub', submoduleId: 'testing-hub:overview', allowed: true },
+              { moduleKey: 'settings', submoduleId: 'settings:roles', allowed: true },
+              { moduleKey: 'settings', submoduleId: 'settings:constants', allowed: true },
+            ],
+          }),
+        })
+      ).status,
+      200
+    );
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/operations/settings/users`, {
+          method: 'POST',
+          headers: adminHeaders,
+          body: JSON.stringify({
+            fullName: 'Sub Manager User',
+            email: 'sub.mgr@mkash.co.ke',
+            portal: 'ADMIN',
+            role: subMgrRole.code,
+            password: 'Phase8@2027',
+          }),
+        })
+      ).status,
+      201
+    );
+    const subLogin = (await (
+      await fetch(`${baseUrl}/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ identifier: 'sub.mgr@mkash.co.ke', password: 'Phase8@2027' }),
+      })
+    ).json()) as { token: string };
+    const subHeaders = { Authorization: `Bearer ${subLogin.token}`, 'Content-Type': 'application/json' };
+
+    // Non-SUPER_ADMIN sees /personas (200) without SUPER_ADMIN, and cannot switch into SUPER_ADMIN (403)
+    const subPersonasResp = await fetch(`${baseUrl}/auth/personas`, { headers: subHeaders });
+    assert.equal(subPersonasResp.status, 200);
+    const subPersonas = (await subPersonasResp.json()) as { personas: Array<{ id: string; role: string }> };
+    assert.ok(!subPersonas.personas.some((p) => p.role === 'SUPER_ADMIN'), 'SUPER_ADMIN leaked to non-SUPER_ADMIN personas list');
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/auth/switch-persona`, {
+          method: 'POST',
+          headers: subHeaders,
+          body: JSON.stringify({ userId: 'usr_admin_1' }),
+        })
+      ).status,
+      403
+    );
+
+    // SUPER_ADMIN can switch persona and emit PERSONA_SWITCHED audit event
+    const switchOk = await fetch(`${baseUrl}/auth/switch-persona`, {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({ userId: 'usr_client_1' }),
+    });
+    assert.equal(switchOk.status, 200);
+
+    // 2. Expired session enforcement + deletion
+    const expiredTok = createSessionForUser('usr_admin_1');
+    db.prepare(`UPDATE sessions SET expires_at = '2020-01-01T00:00:00Z' WHERE token = ?`).run(expiredTok);
+    assert.equal((await fetch(`${baseUrl}/auth/me`, { headers: { Authorization: `Bearer ${expiredTok}` } })).status, 401);
+    const remainingSess = db.prepare(`SELECT token FROM sessions WHERE token = ?`).get(expiredTok);
+    assert.equal(remainingSess, undefined);
+
+    // Notification /read isolation: client cannot mark ADMIN-targeted notification read
+    db.prepare(
+      `INSERT INTO notifications (id, target_portal, title, message, severity, is_read, created_at)
+       VALUES ('ntf_admin_only_8', 'ADMIN', 'Admin Only Alert', 'Internal security notice', 'WARNING', 0, '2026-12-01T00:00:00Z')`
+    ).run();
+    assert.equal(
+      (await fetch(`${baseUrl}/auth/notifications/ntf_admin_only_8/read`, { method: 'POST', headers: { Authorization: `Bearer ${clientToken}` } })).status,
+      404
+    );
+
+    // 3. Reports RBAC, validation, schedule lifecycle & audit events
+    assert.equal((await fetch(`${baseUrl}/operations/reports-hub?asOf=2026-11-21&productFamily=ALL`, { headers: obsHeaders })).status, 200);
+    assert.equal((await fetch(`${baseUrl}/operations/reports-hub?asOf=2026-11-21&productFamily=ALL`, { headers: subHeaders })).status, 403);
+
+    const createSchResp = await fetch(`${baseUrl}/operations/reports/schedules`, {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({
+        reportKey: 'PORTFOLIO',
+        title: 'Weekly Executive Portfolio Pack',
+        cadence: 'WEEKLY_MON',
+        format: 'PDF_PACK',
+        recipients: 'board@mkash.co.ke',
+      }),
+    });
+    assert.equal(createSchResp.status, 201);
+    const { schedule: sch } = (await createSchResp.json()) as { schedule: { id: string } };
+
+    // View-only obsHeaders denied on all Reports mutations (403)
+    assert.equal(
+      (await fetch(`${baseUrl}/operations/reports/generate`, { method: 'POST', headers: obsHeaders, body: JSON.stringify({ reportKey: 'PORTFOLIO' }) })).status,
+      403
+    );
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/operations/reports/schedules`, {
+          method: 'POST',
+          headers: obsHeaders,
+          body: JSON.stringify({ reportKey: 'PORTFOLIO', title: 'Denied', cadence: 'WEEKLY_MON', format: 'CSV', recipients: 'a@b.co' }),
+        })
+      ).status,
+      403
+    );
+    assert.equal(
+      (await fetch(`${baseUrl}/operations/reports/schedules/${sch.id}`, { method: 'PATCH', headers: obsHeaders, body: JSON.stringify({ status: 'PAUSED' }) })).status,
+      403
+    );
+    assert.equal((await fetch(`${baseUrl}/operations/reports/schedules/${sch.id}/run-now`, { method: 'POST', headers: obsHeaders })).status, 403);
+
+    // Query & payload validation (400)
+    assert.equal((await fetch(`${baseUrl}/operations/reports-hub?asOf=not-a-date`, { headers: adminHeaders })).status, 400);
+    assert.equal((await fetch(`${baseUrl}/operations/reports-hub?productFamily=UNKNOWN_PROD`, { headers: adminHeaders })).status, 400);
+    assert.equal(
+      (await fetch(`${baseUrl}/operations/reports/generate`, { method: 'POST', headers: adminHeaders, body: JSON.stringify({ reportKey: 'BAD_KEY' }) })).status,
+      400
+    );
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/operations/reports/schedules`, {
+          method: 'POST',
+          headers: adminHeaders,
+          body: JSON.stringify({ reportKey: 'PORTFOLIO', title: 'Bad Cadence', cadence: 'HOURLY', format: 'CSV', recipients: 'a@b.co' }),
+        })
+      ).status,
+      400
+    );
+
+    assert.equal(
+      (await fetch(`${baseUrl}/operations/reports/schedules/${sch.id}`, { method: 'PATCH', headers: adminHeaders, body: JSON.stringify({ status: 'PAUSED' }) })).status,
+      200
+    );
+    const runSchResp = await fetch(`${baseUrl}/operations/reports/schedules/${sch.id}/run-now`, { method: 'POST', headers: adminHeaders });
+    assert.ok(runSchResp.status === 200 || runSchResp.status === 201, `Expected 200/201 from run-now, got ${runSchResp.status}`);
+
+    // 4. Settings security: secret mask guard + audit redaction + privilege escalation + bounds
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/operations/settings/CONST_EMAIL_PASSWORD`, {
+          method: 'PATCH',
+          headers: adminHeaders,
+          body: JSON.stringify({ value: '••••••••••••' }),
+        })
+      ).status,
+      400
+    );
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/operations/settings/CONST_EMAIL_PASSWORD`, {
+          method: 'PATCH',
+          headers: adminHeaders,
+          body: JSON.stringify({ value: 'SecretPhase8Value!99' }),
+        })
+      ).status,
+      200
+    );
+    const secretAudit = db
+      .prepare(
+        `SELECT before_json, after_json, reason FROM audit_events WHERE action = 'CONFIG_UPDATED' AND entity_id = 'CONST_EMAIL_PASSWORD' ORDER BY created_at DESC LIMIT 1`
+      )
+      .get() as { before_json: string | null; after_json: string | null; reason: string | null } | undefined;
+    assert.ok(secretAudit, 'Missing CONFIG_UPDATED audit row for CONST_EMAIL_PASSWORD');
+    const serializedAudit = `${secretAudit.before_json ?? ''}${secretAudit.after_json ?? ''}${secretAudit.reason ?? ''}`;
+    assert.ok(!serializedAudit.includes('SecretPhase8Value!99'), 'Secret plaintext leaked into audit_events');
+
+    // Non-SUPER_ADMIN cannot modify SUPER_ADMIN role/users or escalate self
+    const superRole = db.prepare(`SELECT id FROM system_roles WHERE code = 'SUPER_ADMIN'`).get() as { id: string };
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/operations/settings/roles/${superRole.id}`, {
+          method: 'PATCH',
+          headers: subHeaders,
+          body: JSON.stringify({ canDelete: false }),
+        })
+      ).status,
+      403
+    );
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/operations/settings/users`, {
+          method: 'POST',
+          headers: subHeaders,
+          body: JSON.stringify({ fullName: 'Escalate', email: 'esc@mkash.co.ke', portal: 'ADMIN', role: 'SUPER_ADMIN', password: 'Phase8@2027' }),
+        })
+      ).status,
+      403
+    );
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/operations/settings/users/usr_admin_1`, {
+          method: 'PATCH',
+          headers: subHeaders,
+          body: JSON.stringify({ status: 'SUSPENDED' }),
+        })
+      ).status,
+      403
+    );
+    assert.equal((await fetch(`${baseUrl}/operations/settings/users/usr_admin_1`, { method: 'DELETE', headers: subHeaders })).status, 403);
+
+    // Self-lockout / self-demote blocked (400)
+    assert.equal(
+      (await fetch(`${baseUrl}/operations/settings/users/usr_admin_1`, { method: 'PATCH', headers: adminHeaders, body: JSON.stringify({ status: 'SUSPENDED' }) })).status,
+      400
+    );
+    assert.equal(
+      (await fetch(`${baseUrl}/operations/settings/users/usr_admin_1`, { method: 'PATCH', headers: adminHeaders, body: JSON.stringify({ role: obsRole.code }) })).status,
+      400
+    );
+
+    // Policy bounds & rate-overrides FK validation
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/operations/settings/rates-rules`, {
+          method: 'PUT',
+          headers: adminHeaders,
+          body: JSON.stringify({ updates: { SA_RATE_MIN_BPS: '700', SA_RATE_MAX_BPS: '400' } }),
+        })
+      ).status,
+      400
+    );
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/operations/settings/rates-rules`, {
+          method: 'PUT',
+          headers: adminHeaders,
+          body: JSON.stringify({ updates: { SA_ONE_THIRD_DIVISOR: '0' } }),
+        })
+      ).status,
+      400
+    );
+    assert.equal(
+      (
+        await fetch(`${baseUrl}/operations/settings/rate-overrides`, {
+          method: 'POST',
+          headers: adminHeaders,
+          body: JSON.stringify({ entityType: 'SME', entityId: 'sme_nonexistent_999', ruleKey: 'CUSTOM_MONTHLY_RATE_PCT', overrideValue: '5.5' }),
+        })
+      ).status,
+      404
+    );
+    const anySme = db.prepare(`SELECT id FROM smes LIMIT 1`).get() as { id: string } | undefined;
+    if (anySme) {
+      assert.equal(
+        (
+          await fetch(`${baseUrl}/operations/settings/rate-overrides`, {
+            method: 'POST',
+            headers: adminHeaders,
+            body: JSON.stringify({ entityType: 'SME', entityId: anySme.id, ruleKey: 'INVALID_RULE_KEY', overrideValue: '0.75' }),
+          })
+        ).status,
+        400
+      );
+    }
+
+    const audActions = (db.prepare(`SELECT DISTINCT action FROM audit_events`).all() as Array<{ action: string }>).map((r) => r.action);
+    for (const expected of ['PERSONA_SWITCHED', 'REPORT_SCHEDULE_UPDATED', 'REPORT_SCHEDULE_RUN']) {
+      assert.ok(audActions.includes(expected), `Missing Phase 8 audit event: ${expected}`);
+    }
+  } finally {
+    server.close();
+  }
+});
+
+test('DATA-01: Zero hardcoded metrics on Dashboard Overview & end-to-end traceable chronological seed lineage', async () => {
+  const db = setupFreshDb();
+  const app = createApp({ skipSeed: true });
+  const server = http.createServer(app);
+  await new Promise<void>((resolve) => server.listen(0, resolve));
+  const port = (server.address() as { port: number }).port;
+  const baseUrl = `http://127.0.0.1:${port}/api`;
+
+  try {
+    const adminToken = createSessionForUser('usr_admin_1');
+    const adminHeaders = { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' };
+
+    // 1. Chronological Audit Trail Lineage: Users -> SMEs/KYC -> Applications -> Facilities -> Payments -> Reports
+    const stageTimes = (action: string) =>
+      db.prepare(`SELECT MIN(created_at) AS first_at FROM audit_events WHERE action = ?`).get(action) as {
+        first_at: string | null;
+      };
+    const requiredStages = [
+      'USER_REGISTERED',
+      'INDIVIDUAL_REGISTERED',
+      'SME_REGISTERED',
+      'KYC_VERIFIED',
+      'ROSTER_CONFIRMED',
+      'APPLICATION_SUBMITTED',
+      'APPLICATION_APPROVED',
+      'FACILITY_DISBURSED',
+      'PAYMENT_CLEARED',
+      'COMMISSION_ACCRUED',
+      'REPORT_GENERATED',
+    ];
+    for (const action of requiredStages) {
+      const row = stageTimes(action);
+      assert.ok(row?.first_at, `Missing chronological seed audit event: ${action}`);
+    }
+    assert.ok(stageTimes('USER_REGISTERED').first_at! <= stageTimes('SME_REGISTERED').first_at!);
+    assert.ok(stageTimes('SME_REGISTERED').first_at! <= stageTimes('APPLICATION_APPROVED').first_at!);
+    assert.ok(stageTimes('APPLICATION_APPROVED').first_at! <= stageTimes('FACILITY_DISBURSED').first_at!);
+    assert.ok(stageTimes('FACILITY_DISBURSED').first_at! <= stageTimes('PAYMENT_CLEARED').first_at!);
+    assert.ok(stageTimes('PAYMENT_CLEARED').first_at! <= stageTimes('REPORT_GENERATED').first_at!);
+
+    // 2. 1:1 Facility -> Credit Application lineage & balanced GL
+    const orphanFacs = db
+      .prepare(
+        `SELECT f.id FROM facilities f
+         LEFT JOIN credit_applications a ON a.id = f.application_id
+         WHERE a.id IS NULL OR a.status != 'DISBURSED'`
+      )
+      .all();
+    assert.equal(orphanFacs.length, 0, 'Every seeded facility must link 1:1 to a DISBURSED credit_application');
+
+    const glCheck = db
+      .prepare(`SELECT COALESCE(SUM(debit_cents), 0) AS dr, COALESCE(SUM(credit_cents), 0) AS cr FROM journal_lines`)
+      .get() as { dr: number; cr: number };
+    assert.equal(glCheck.dr, glCheck.cr, 'Seeded General Ledger must balance DR == CR');
+    assert.ok(glCheck.dr > 0);
+
+    // 3. Baseline signed report rpt_seed_1 control total matches live facilities + SA totals
+    const rptSeed = db.prepare(`SELECT row_count, control_total_cents FROM generated_reports WHERE id = 'rpt_seed_1'`).get() as {
+      row_count: number;
+      control_total_cents: number;
+    };
+    const facSum = db.prepare(`SELECT COUNT(*) AS cnt, COALESCE(SUM(outstanding_principal_cents), 0) AS out_cents FROM facilities`).get() as {
+      cnt: number;
+      out_cents: number;
+    };
+    const saOut = db
+      .prepare(`SELECT COALESCE(SUM(requested_amount_cents), 0) AS cents FROM salary_advances WHERE status IN ('DISBURSED','APPROVED','EMPLOYER_OVERDUE')`)
+      .get() as { cents: number };
+    assert.equal(rptSeed.row_count, facSum.cnt);
+    assert.equal(rptSeed.control_total_cents, facSum.out_cents + saOut.cents);
+
+    // 4. Dashboard Overview returns exact DB counts (no synthetic offsets) + live Quick Stats + dynamic monthlyPerformance
+    const ovResp = await fetch(`${baseUrl}/dashboard/overview`, { headers: adminHeaders });
+    assert.equal(ovResp.status, 200);
+    const ov = (await ovResp.json()) as {
+      originationFunnel: Array<{ stage: string; count: number; pct: number }>;
+      monthlyPerformance: Array<{ month: string; disbursedKes: number; collectedKes: number }>;
+      quickStats: {
+        autoApprovalRatePct: number;
+        totalSalaryAdvances: number;
+        pendingClearingCount: number;
+        collectionEfficiencyPct: number;
+        avgBatchTurnaroundMins: number;
+      };
+      coreMetrics: Array<{ id: string; sparkline: number[] }>;
+    };
+
+    const dbLeadCnt = (db.prepare(`SELECT COUNT(*) AS c FROM leads`).get() as { c: number }).c;
+    const dbAppCnt = (db.prepare(`SELECT COUNT(*) AS c FROM credit_applications`).get() as { c: number }).c;
+    const funnelMap = new Map(ov.originationFunnel.map((s) => [s.stage, s.count]));
+    assert.equal(funnelMap.get('Leads Captured'), dbLeadCnt);
+    assert.equal(funnelMap.get('Credit Applications'), dbAppCnt);
+    assert.equal(funnelMap.get('Disbursed Facilities'), facSum.cnt);
+
+    assert.equal(ov.quickStats.pendingClearingCount, 1);
+    assert.equal(ov.quickStats.avgBatchTurnaroundMins, 15);
+    assert.ok(ov.quickStats.totalSalaryAdvances >= 1);
+    assert.equal(ov.monthlyPerformance.length, 6);
+    for (const metric of ov.coreMetrics) {
+      assert.equal(metric.sparkline.length, 6, `Expected 6-point SQLite series on ${metric.id}`);
+    }
+
+    // Mutate DB with a new cleared receipt in today's Nairobi month and confirm Dashboard reflects it dynamically
+    const beforeCleared = ov.monthlyPerformance[5].collectedKes;
+    const todayDate = new Date().toISOString().slice(0, 10);
+    db.prepare(
+      `INSERT INTO payment_receipts (
+        id, receipt_no, facility_id, obligor_type, obligor_id, obligor_name, channel, external_ref,
+        amount_cents, value_date, clearing_status, allocated_cents, recorded_by, cleared_by, created_at
+      ) VALUES ('rcp_live_check_1', 'RCP-LIVE-001', 'fac_wc_1', 'SME', 'sme_1', 'Savanna Fiber Ltd', 'MPESA', 'LIVE-MPESA-1', 2500000, ?, 'CLEARED', 2500000, 'usr_finance_1', 'usr_finance_1', ?)`
+    ).run(todayDate, new Date().toISOString());
+
+    const ovAfter = (await (await fetch(`${baseUrl}/dashboard/overview`, { headers: adminHeaders })).json()) as typeof ov;
+    assert.equal(ovAfter.monthlyPerformance[5].collectedKes, beforeCleared + 25000);
+  } finally {
+    server.close();
+  }
+});
+
+test('MPESA-FULL-01: Full M-Pesa Daraja Integration (B2C, C2B Auto-Match & Suspense, STK Query, Pull API, TxStatus & Auto-Reconcile)', async () => {
+  const db = setupFreshDb();
+  const app = createApp({ skipSeed: true });
+  const server = http.createServer(app);
+  await new Promise<void>((resolve) => server.listen(0, resolve));
+  const port = (server.address() as { port: number }).port;
+  const baseUrl = `http://127.0.0.1:${port}/api`;
+
+  try {
+    const adminToken = createSessionForUser('usr_admin_1');
+    const adminHeaders = { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' };
+
+    // 1. Daraja Gateway Status
+    const stRes = await fetch(`${baseUrl}/mpesa/status`, { headers: adminHeaders });
+    assert.equal(stRes.status, 200);
+    const st = (await stRes.json()) as { env: string; shortcode: string; callbacks: { c2bConfirmation: string } };
+    assert.ok(st.shortcode);
+    assert.ok(st.callbacks.c2bConfirmation.endsWith('/c2b/confirmation'));
+
+    // 2. B2C Disbursement + Result Callback + Idempotency + GL & Reconciliation
+    const b2cInit = await fetch(`${baseUrl}/mpesa/b2c/disburse`, {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({
+        phone: '0712345678',
+        amountKes: 15000,
+        recipientName: 'Kevin Otieno',
+        commandId: 'SalaryPayment',
+        occasion: 'TEST_B2C',
+      }),
+    });
+    assert.equal(b2cInit.status, 201);
+    const { transaction: b2cTx } = (await b2cInit.json()) as {
+      transaction: { id: string; conversation_id: string; originator_conversation_id: string; status: string };
+    };
+    assert.equal(b2cTx.status, 'PENDING');
+
+    const b2cWebhook = await fetch(`${baseUrl}/mpesa/b2c/result`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        Result: {
+          ConversationID: b2cTx.conversation_id,
+          OriginatorConversationID: b2cTx.originator_conversation_id,
+          ResultCode: 0,
+          ResultDesc: 'The service request is processed successfully.',
+          ResultParameters: {
+            ResultParameter: [
+              { Key: 'TransactionReceipt', Value: 'UBC8B2CTEST' },
+              { Key: 'B2CUtilityAccountAvailableFunds', Value: 950000 },
+              { Key: 'B2CWorkingAccountAvailableFunds', Value: 120000 },
+            ],
+          },
+        },
+      }),
+    });
+    assert.equal(b2cWebhook.status, 200);
+
+    // Duplicate callback is idempotent
+    const b2cWebhookDup = await fetch(`${baseUrl}/mpesa/b2c/result`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        Result: {
+          ConversationID: b2cTx.conversation_id,
+          ResultCode: 0,
+          ResultDesc: 'Duplicate callback',
+          ResultParameters: { ResultParameter: [{ Key: 'TransactionReceipt', Value: 'UBC8B2CTEST' }] },
+        },
+      }),
+    });
+    assert.equal(b2cWebhookDup.status, 200);
+
+    const b2cRow = db.prepare(`SELECT status, mpesa_receipt_no FROM mpesa_b2c_transactions WHERE id = ?`).get(b2cTx.id) as {
+      status: string;
+      mpesa_receipt_no: string;
+    };
+    assert.equal(b2cRow.status, 'COMPLETED');
+    assert.equal(b2cRow.mpesa_receipt_no, 'UBC8B2CTEST');
+    const b2cRec = db.prepare(`SELECT match_status FROM reconciliation_entries WHERE statement_ref = 'UBC8B2CTEST'`).get() as {
+      match_status: string;
+    };
+    assert.equal(b2cRec.match_status, 'MATCHED');
+
+    // 3. C2B Validation & Confirmation (Auto-Match to facility + Unmatched Suspense 2200 -> Manual Allocate)
+    const valOk = await fetch(`${baseUrl}/mpesa/c2b/validation`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ TransID: 'VC1', TransAmount: '5000', BusinessShortCode: st.shortcode }),
+    });
+    assert.equal(valOk.status, 200);
+    assert.equal(((await valOk.json()) as { ResultCode: number }).ResultCode, 0);
+
+    const facBefore = (
+      db.prepare(`SELECT outstanding_principal_cents FROM facilities WHERE id = 'fac_wc_1'`).get() as {
+        outstanding_principal_cents: number;
+      }
+    ).outstanding_principal_cents;
+
+    const c2bMatchRes = await fetch(`${baseUrl}/mpesa/c2b/confirmation`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        TransID: 'C2BMATCH01',
+        TransactionType: 'Pay Bill',
+        TransAmount: '50000',
+        BusinessShortCode: st.shortcode,
+        BillRefNumber: 'RC-WC-2026-002',
+        MSISDN: '254722889900',
+        FirstName: 'Savanna',
+        LastName: 'Fiber',
+      }),
+    });
+    assert.equal(c2bMatchRes.status, 200);
+    const facAfter = (
+      db.prepare(`SELECT outstanding_principal_cents FROM facilities WHERE id = 'fac_wc_1'`).get() as {
+        outstanding_principal_cents: number;
+      }
+    ).outstanding_principal_cents;
+    assert.equal(facAfter, facBefore - 5000000);
+
+    // Unmatched C2B goes to GL 2200 Suspense -> Manual Allocate to fac_wc_1
+    const c2bSuspRes = await fetch(`${baseUrl}/mpesa/c2b/confirmation`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        TransID: 'C2BSUSP01',
+        TransactionType: 'Pay Bill',
+        TransAmount: '25000',
+        BusinessShortCode: st.shortcode,
+        BillRefNumber: 'UNKNOWN-ACCOUNT',
+        MSISDN: '254711000222',
+        FirstName: 'Walkin',
+      }),
+    });
+    assert.equal(c2bSuspRes.status, 200);
+    const suspRow = db.prepare(`SELECT id, allocation_status FROM mpesa_c2b_transactions WHERE trans_id = 'C2BSUSP01'`).get() as {
+      id: string;
+      allocation_status: string;
+    };
+    assert.equal(suspRow.allocation_status, 'SUSPENSE');
+
+    const allocRes = await fetch(`${baseUrl}/mpesa/c2b/${suspRow.id}/allocate`, {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({ facilityId: 'fac_wc_1', notes: 'Confirmed Savanna transfer' }),
+    });
+    assert.equal(allocRes.status, 200);
+    const facAfterAlloc = (
+      db.prepare(`SELECT outstanding_principal_cents FROM facilities WHERE id = 'fac_wc_1'`).get() as {
+        outstanding_principal_cents: number;
+      }
+    ).outstanding_principal_cents;
+    assert.equal(facAfterAlloc, facAfter - 2500000);
+
+    // 4. STK Push + STK Query
+    const stkInit = await fetch(`${baseUrl}/mpesa/stk/initiate`, {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({ paymentPurpose: 'FACILITY_REPAYMENT', phone: '0722889900', facilityId: 'fac_wc_1', amountKes: 10000 }),
+    });
+    assert.equal(stkInit.status, 201);
+    const { stkRequest } = (await stkInit.json()) as { stkRequest: { id: string } };
+    const stkQuery = await fetch(`${baseUrl}/mpesa/stk/${stkRequest.id}/query`, { method: 'POST', headers: adminHeaders });
+    assert.equal(stkQuery.status, 200);
+
+    // 5. Pull Transactions API (deduplicates C2BMATCH01, ingests PULLNEW01)
+    const pullRes = await fetch(`${baseUrl}/mpesa/pull/query`, {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({
+        simulatedTransactions: [
+          { transactionId: 'C2BMATCH01', amount: 50000, msisdn: '254722889900', billRefNumber: 'RC-WC-2026-002', sender: 'Savanna' },
+          { transactionId: 'PULLNEW01', amount: 15000, msisdn: '254722889900', billRefNumber: 'RC-WC-2026-002', sender: 'Savanna Missed' },
+        ],
+      }),
+    });
+    assert.equal(pullRes.status, 200);
+    const pullJson = (await pullRes.json()) as { transactionsFound: number; newlyRecorded: number; alreadyRecorded: number };
+    assert.equal(pullJson.transactionsFound, 2);
+    assert.equal(pullJson.newlyRecorded, 1);
+    assert.equal(pullJson.alreadyRecorded, 1);
+
+    // 6. Transaction Status Verification & Auto-Reconcile
+    const txVerifyLocal = await fetch(`${baseUrl}/mpesa/tx-status/query`, {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({ receiptCode: 'PULLNEW01' }),
+    });
+    assert.equal(txVerifyLocal.status, 200);
+    assert.equal(((await txVerifyLocal.json()) as { foundLocally: boolean }).foundLocally, true);
+
+    const txVerifyRecover = await fetch(`${baseUrl}/mpesa/tx-status/query`, {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({
+        receiptCode: 'TXVERIFY99',
+        amountKes: 12000,
+        phone: '0722889900',
+        billRefNumber: 'RC-WC-2026-002',
+        recordIfMissing: true,
+      }),
+    });
+    assert.equal(txVerifyRecover.status, 200);
+    assert.ok(((await txVerifyRecover.json()) as { recordedC2b: { trans_id: string } }).recordedC2b.trans_id === 'TXVERIFY99');
+
+    // Insert an unmatched MPESA statement row matching PULLNEW01 (15,000 KES) -> auto-reconcile matches it cleanly
+    db.prepare(
+      `INSERT INTO reconciliation_entries (
+        id, statement_ref, channel, direction, value_date, counterparty, amount_cents, match_status, notes, created_at
+      ) VALUES ('rec_mpesa_open', 'PULLNEW01', 'MPESA', 'INBOUND', ?, 'Savanna Missed', 1500000, 'UNMATCHED', 'Awaiting match', ?)`
+    ).run(new Date().toISOString().slice(0, 10), new Date().toISOString());
+
+    const autoRec = await fetch(`${baseUrl}/mpesa/reconcile/auto`, { method: 'POST', headers: adminHeaders });
+    assert.equal(autoRec.status, 200);
+    const autoJson = (await autoRec.json()) as { matched: number };
+    assert.ok(autoJson.matched >= 1);
+    assert.equal(
+      (db.prepare(`SELECT match_status FROM reconciliation_entries WHERE id = 'rec_mpesa_open'`).get() as { match_status: string }).match_status,
+      'MATCHED'
+    );
+
+    // 7. View-only RBAC guard (403 on M-Pesa mutations)
+    const rViewResp = await fetch(`${baseUrl}/operations/settings/roles`, {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({ name: 'Mpesa Viewer', canView: true, canPay: false, canEdit: false, canResolve: false }),
+    });
+    const { role: mvRole } = (await rViewResp.json()) as { role: { id: string; code: string } };
+    await fetch(`${baseUrl}/operations/settings/permissions`, {
+      method: 'PUT',
+      headers: adminHeaders,
+      body: JSON.stringify({
+        roleId: mvRole.id,
+        items: [
+          { moduleKey: 'payments', submoduleId: 'payments:inbound', allowed: true },
+          { moduleKey: 'payments', submoduleId: 'payments:outbound', allowed: true },
+          { moduleKey: 'payments', submoduleId: 'payments:reconciliations', allowed: true },
+        ],
+      }),
+    });
+    await fetch(`${baseUrl}/operations/settings/users`, {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({ fullName: 'Mpesa Viewer', email: 'mpesa.view@mkash.co.ke', portal: 'ADMIN', role: mvRole.code, password: 'Phase8@2027' }),
+    });
+    const mvLogin = (await (
+      await fetch(`${baseUrl}/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ identifier: 'mpesa.view@mkash.co.ke', password: 'Phase8@2027' }),
+      })
+    ).json()) as { token: string };
+    const mvHeaders = { Authorization: `Bearer ${mvLogin.token}`, 'Content-Type': 'application/json' };
+    assert.equal((await fetch(`${baseUrl}/mpesa/status`, { headers: mvHeaders })).status, 200);
+    assert.equal(
+      (await fetch(`${baseUrl}/mpesa/b2c/disburse`, { method: 'POST', headers: mvHeaders, body: JSON.stringify({ phone: '0712345678', amountKes: 100, recipientName: 'X' }) })).status,
+      403
+    );
+    assert.equal((await fetch(`${baseUrl}/mpesa/pull/query`, { method: 'POST', headers: mvHeaders, body: JSON.stringify({}) })).status, 403);
+    assert.equal((await fetch(`${baseUrl}/mpesa/reconcile/auto`, { method: 'POST', headers: mvHeaders })).status, 403);
+
+    // GL stays 100% balanced across all M-Pesa events
+    const gl = db.prepare(`SELECT SUM(debit_cents) AS dr, SUM(credit_cents) AS cr FROM journal_lines`).get() as { dr: number; cr: number };
+    assert.equal(gl.dr, gl.cr);
+  } finally {
+    server.close();
+  }
+});

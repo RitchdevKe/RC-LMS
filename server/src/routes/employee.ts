@@ -1,0 +1,244 @@
+import { Router } from 'express';
+import { getDb } from '../db/index.js';
+import { requireAuth, requirePortal, requireSubmodule } from '../middleware/auth.js';
+import { checkSalaryAdvanceEligibility, requestSalaryAdvance } from '../domain/salaryAdvance.js';
+import { formatKes, kesToCents } from '../domain/money.js';
+
+export const employeeRouter = Router();
+employeeRouter.use(requireAuth, requirePortal('EMPLOYEE', 'ADMIN'), requireSubmodule('loans:salary-advance'));
+
+function parseOverrideDay(raw: unknown): number | undefined {
+  if (raw === undefined || raw === null || raw === '') return undefined;
+  const num = Number(raw);
+  if (!Number.isInteger(num) || num < 1 || num > 31) return undefined;
+  return num;
+}
+
+/**
+ * Employee Portal Home (Section 6.3):
+ * Strictly scoped to Employee Salary Advance ONLY.
+ * NEVER returns the employer's Payroll Financing facility, limit, utilisation, pricing, or drawdowns.
+ */
+employeeRouter.get('/me', (req, res) => {
+  const employeeId =
+    req.auth!.portal === 'ADMIN'
+      ? String(req.query.employeeId || 'emp_1')
+      : req.auth!.employeeId;
+
+  if (!employeeId) {
+    res.status(403).json({ error: 'No employee beneficiary profile linked to this account.' });
+    return;
+  }
+
+  const overrideDay = parseOverrideDay(req.query.dayOfMonth);
+  const db = getDb();
+  try {
+    const eligibility = checkSalaryAdvanceEligibility(db, employeeId, overrideDay);
+    const history = db
+      .prepare(
+        `SELECT id, advance_no, net_salary_snapshot_cents, one_third_limit_cents, requested_amount_cents,
+                processing_fee_cents, net_payout_cents, channel, payout_destination, auto_approved,
+                approval_reason, status, provider_ref, requested_at, settled_at
+         FROM salary_advances
+         WHERE employee_id = ?
+         ORDER BY requested_at DESC`
+      )
+      .all(employeeId);
+
+    const employeeProfile = db
+      .prepare(
+        `SELECT id, employee_code, full_name, national_id, phone, payout_channel, payout_account, bank_name, net_salary_cents, status, effective_period, updated_at
+         FROM sme_employees WHERE id = ?`
+      )
+      .get(employeeId);
+
+    const snapshots = db
+      .prepare(
+        `SELECT id, period_label, net_salary_cents, employee_status, effective_date, created_at
+         FROM net_salary_snapshots WHERE employee_id = ? ORDER BY created_at DESC`
+      )
+      .all(employeeId);
+
+    const supportCases = db
+      .prepare(
+        `SELECT * FROM support_cases WHERE requester_id = ? OR requester_id = ? ORDER BY created_at DESC`
+      )
+      .all(employeeId, req.auth!.userId);
+
+    res.json({ eligibility, history, employeeProfile, snapshots, supportCases });
+  } catch (err: unknown) {
+    res.status(404).json({ error: err instanceof Error ? err.message : 'Employee not found' });
+  }
+});
+
+employeeRouter.post('/salary-advance/request', (req, res) => {
+  const employeeId =
+    req.auth!.portal === 'ADMIN'
+      ? String(req.body.employeeId || 'emp_1')
+      : req.auth!.employeeId;
+
+  if (!employeeId) {
+    res.status(403).json({ error: 'Employee identity required' });
+    return;
+  }
+
+  const { amountKes, channel, overrideDayOfMonth, idempotencyKey } = req.body as {
+    amountKes: number;
+    channel?: 'EMPLOYEE_PORTAL' | 'USSD';
+    overrideDayOfMonth?: number;
+    idempotencyKey?: string;
+  };
+
+  if (typeof amountKes !== 'number' || !Number.isFinite(amountKes) || amountKes <= 0) {
+    res.status(400).json({ error: 'Positive finite amountKes is required.' });
+    return;
+  }
+
+  const parsedOverrideDay = parseOverrideDay(overrideDayOfMonth);
+  const db = getDb();
+  try {
+    const advance = requestSalaryAdvance(db, {
+      employeeId,
+      requestedAmountCents: kesToCents(amountKes),
+      channel: channel || 'EMPLOYEE_PORTAL',
+      actorUserId: req.auth!.userId,
+      overrideDayOfMonth: parsedOverrideDay,
+      idempotencyKey,
+    });
+    res.status(201).json({
+      advance,
+      eligibility: checkSalaryAdvanceEligibility(db, employeeId, parsedOverrideDay),
+    });
+  } catch (err: unknown) {
+    const status = (err as Error & { statusCode?: number }).statusCode || 400;
+    res.status(status).json({ error: err instanceof Error ? err.message : 'Salary advance failed' });
+  }
+});
+
+/**
+ * Interactive USSD *384*74# Gateway Simulation (Section 6.3 & 10)
+ */
+employeeRouter.post('/ussd', (req, res) => {
+  const employeeId =
+    req.auth!.portal === 'ADMIN'
+      ? String(req.body.employeeId || 'emp_1')
+      : req.auth!.employeeId;
+
+  if (!employeeId) {
+    res.status(403).json({ error: 'No employee beneficiary profile linked to this account.' });
+    return;
+  }
+
+  const { inputSequence, overrideDayOfMonth } = req.body as {
+    inputSequence: string; // e.g., "" | "1" | "2" | "1*15000" | "1*15000*1"
+    overrideDayOfMonth?: number;
+  };
+  const parsedOverrideDay = parseOverrideDay(overrideDayOfMonth);
+
+  const db = getDb();
+  let elig;
+  try {
+    elig = checkSalaryAdvanceEligibility(db, employeeId, parsedOverrideDay);
+  } catch (err: unknown) {
+    res.status(404).json({ type: 'END', screen: err instanceof Error ? err.message : 'Employee not found' });
+    return;
+  }
+  const parts = (inputSequence || '').split('*').filter(Boolean);
+
+  if (parts.length === 0) {
+    res.json({
+      type: 'CON',
+      screen: `MKASH Salary Advance (*384*74#)\nEmployer: ${elig.smeName}\n1. Check 1/3 Limit & Request Advance\n2. My Advance Status & History\n0. Exit`,
+    });
+    return;
+  }
+
+  if (parts[0] === '0') {
+    res.json({ type: 'END', screen: 'Thank you for using MKASH Salary Advance.' });
+    return;
+  }
+
+  if (parts[0] === '2') {
+    const latest = db
+      .prepare(`SELECT advance_no, requested_amount_cents, status FROM salary_advances WHERE employee_id = ? ORDER BY requested_at DESC LIMIT 2`)
+      .all(employeeId) as Array<{ advance_no: string; requested_amount_cents: number; status: string }>;
+    const summary =
+      latest.length > 0
+        ? latest.map((a) => `${a.advance_no}: ${formatKes(a.requested_amount_cents)} (${a.status})`).join('\n')
+        : 'No advances recorded yet.';
+    res.json({
+      type: 'END',
+      screen: `Recent Advances:\n${summary}\nNote: Employer is repayment obligor.`,
+    });
+    return;
+  }
+
+  if (parts[0] === '1') {
+    if (!elig.eligible) {
+      res.json({
+        type: 'END',
+        screen: `Unavailable:\n${elig.reasons.join(' ')}`,
+      });
+      return;
+    }
+
+    if (parts.length === 1) {
+      res.json({
+        type: 'CON',
+        screen: `Net Salary: ${formatKes(elig.netSalaryCents)}\n1/3 Max Limit: ${formatKes(elig.oneThirdLimitCents)}\nAvailable Now: ${formatKes(elig.availableLimitCents)}\nEnter amount in KES:`,
+      });
+      return;
+    }
+
+    const reqKes = Number(parts[1]);
+    if (!Number.isFinite(reqKes) || reqKes <= 0) {
+      res.json({ type: 'END', screen: 'Invalid amount entered. Session ended.' });
+      return;
+    }
+    const reqCents = kesToCents(reqKes);
+    if (reqCents > elig.availableLimitCents) {
+      res.json({
+        type: 'END',
+        screen: `Amount ${formatKes(reqCents)} exceeds your 1/3 net salary limit of ${formatKes(elig.availableLimitCents)}.`,
+      });
+      return;
+    }
+    const feeCents = Math.round((reqCents * elig.feeBps) / 10000);
+    const netPayoutCents = reqCents - feeCents;
+
+    if (parts.length === 2) {
+      res.json({
+        type: 'CON',
+        screen: `Confirm Salary Advance:\nRequested: ${formatKes(reqCents)}\nFee (${elig.feeBps / 100}%): ${formatKes(feeCents)}\nNet Payout: ${formatKes(netPayoutCents)}\n1. Accept & Disburse\n2. Cancel`,
+      });
+      return;
+    }
+
+    if (parts[2] === '1') {
+      try {
+        const adv = requestSalaryAdvance(db, {
+          employeeId,
+          requestedAmountCents: reqCents,
+          channel: 'USSD',
+          actorUserId: req.auth!.userId,
+          overrideDayOfMonth: parsedOverrideDay,
+        }) as { advance_no: string; net_payout_cents: number; provider_ref: string };
+        res.json({
+          type: 'END',
+          screen: `APPROVED & PAID!\nRef: ${adv.advance_no}\nNet Sent: ${formatKes(adv.net_payout_cents)}\nM-Pesa Ref: ${adv.provider_ref}`,
+        });
+      } catch (err: unknown) {
+        res.json({
+          type: 'END',
+          screen: `Declined: ${err instanceof Error ? err.message : 'Rule check failed'}`,
+        });
+      }
+      return;
+    }
+
+    res.json({ type: 'END', screen: 'Salary Advance request cancelled.' });
+    return;
+  }
+
+  res.json({ type: 'END', screen: 'Invalid menu selection.' });
+});
