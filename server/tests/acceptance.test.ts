@@ -1984,6 +1984,10 @@ test('RPT-01: Reports & Regulatory Analytics Suite — 4 Domains, Signed Snapsho
     const adminToken = createSessionForUser('usr_admin_1');
     const authHeader = { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' };
 
+    const saved = await fetch(`${baseUrl}/operations/settings/profile`, {
+      method: 'PUT', headers: authHeader, body: JSON.stringify({ companyName: 'QA Reporting Entity' }),
+    });
+    assert.equal(saved.status, 200);
     // 1. Live multi-domain Reports Hub aggregation
     const hubResp = await fetch(`${baseUrl}/operations/reports-hub?asOf=2026-11-21&productFamily=ALL`, {
       headers: authHeader,
@@ -2004,7 +2008,7 @@ test('RPT-01: Reports & Regulatory Analytics Suite — 4 Domains, Signed Snapsho
       schedules: any[];
     };
     assert.equal(hub.asOfDate, '2026-11-21');
-    assert.ok(hub.companyProfile.companyName.includes('MKASH'));
+    assert.equal(hub.companyProfile.companyName, 'QA Reporting Entity');
     assert.equal(hub.portfolio.productMix.length, 4);
     assert.ok(hub.portfolio.summary.disbursedPrincipalCents > 0);
     assert.ok(hub.portfolio.facilityBook.length >= 4);
@@ -2987,6 +2991,18 @@ test('REG-01: Full Registration & KYC Lifecycle Interlinked with Portal Users, B
     const adminToken = createSessionForUser('usr_admin_1');
     const headers = { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' };
 
+    const emptyProfile = await fetch(`${baseUrl}/operations/settings/profile`, {
+      method: 'PUT', headers, body: JSON.stringify({ cbkLicense: '', settlementBank: '' }),
+    });
+    assert.equal(emptyProfile.status, 200);
+    const settings = await (await fetch(`${baseUrl}/operations/settings`, { headers })).json() as any;
+    assert.equal(settings.profile.cbkLicense, '');
+    assert.equal(settings.profile.settlementBank, '');
+    const incomplete = await fetch(`${baseUrl}/crm/smes`, {
+      method: 'POST', headers, body: JSON.stringify({legalName: 'Incomplete', registrationNumber: 'QA-01', kraPin: 'QA'}),
+    });
+    assert.equal(incomplete.status, 400);
+
     // 1. Register SME + linked Employer Portal login + affiliate attribution
     const smeResp = await fetch(`${baseUrl}/crm/smes`, {
       method: 'POST',
@@ -3108,6 +3124,21 @@ test('REG-01: Full Registration & KYC Lifecycle Interlinked with Portal Users, B
     const rejData = (await rejResp.json()) as { document: { status: string; notes: string } };
     assert.equal(rejData.document.status, 'REJECTED');
     assert.equal(rejData.document.notes, 'Expired TCC missing');
+
+    const verify = (data: Record<string, string>) => fetch(`${baseUrl}/crm/kyc/verify-external`, {
+      method: 'POST', headers, body: JSON.stringify({ subjectType: 'SME', subjectId: sme.id, provider: 'SANCTIONS', ...data }),
+    });
+    assert.equal((await verify({ resultStatus: 'MATCHED' })).status, 400);
+    const pending = await verify({});
+    assert.equal(pending.status, 201);
+    assert.equal(((await pending.json()) as any).check.result_status, 'PENDING');
+    const reviewed = await verify({ resultStatus: 'MISMATCH', referenceNo: 'QA-EVIDENCE-001', summary: 'Name differs on report' });
+    assert.equal(reviewed.status, 201);
+    const check = ((await reviewed.json()) as any).check;
+    const event = db.prepare('SELECT actor_user_id, correlation_id, after_json FROM audit_events WHERE entity_id = ?').get(check.id)!;
+    assert.equal(event.actor_user_id, 'usr_admin_1');
+    assert.equal(event.correlation_id, sme.id);
+    assert.equal(JSON.parse(String(event.after_json)).referenceNo, 'QA-EVIDENCE-001');
 
     // Audit trail captures KYC + branch/director mutations
     const audCount = (db.prepare(`SELECT COUNT(*) AS cnt FROM audit_events WHERE correlation_id = ? OR sme_id = ?`).get(sme.id, sme.id) as { cnt: number }).cnt;

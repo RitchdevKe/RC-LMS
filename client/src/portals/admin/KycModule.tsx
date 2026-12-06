@@ -190,7 +190,7 @@ export const KycModule: React.FC<KycModuleProps> = ({
         method: 'POST',
         body: JSON.stringify({ subjectType, subjectId, provider }),
       });
-      onNotify(`${provider} registry check completed and logged.`);
+      onNotify(`${provider} check recorded as pending external evidence.`);
       onReload();
     } catch (e: unknown) {
       onError(e instanceof Error ? e.message : 'External check failed');
@@ -455,7 +455,7 @@ export const KycModule: React.FC<KycModuleProps> = ({
                     {/* Interactive External Registry Runner */}
                     <div>
                       <h3 className="mb-2.5 text-xs font-extrabold uppercase tracking-wider text-[#310264]">
-                        Run External Registry & Bureau Checks
+                        Request External Registry & Bureau Checks
                       </h3>
                       <div className="flex flex-wrap gap-2">
                         {canApprove ? (
@@ -770,13 +770,17 @@ export const KycModule: React.FC<KycModuleProps> = ({
                           type="button"
                           onClick={async () => {
                             try {
+                              const referenceNo = window.prompt('Provider report reference');
+                              if (!referenceNo?.trim()) return;
+                              const summary = window.prompt('Record the evidence supporting this sanctions clearance');
+                              if (!summary?.trim()) return;
                               await apiFetch('/crm/kyc/verify-external', {
                                 method: 'POST',
                                 body: JSON.stringify({
                                   subjectType: ex.type,
                                   subjectId: ex.id,
                                   provider: 'SANCTIONS',
-                                  resultStatus: 'MATCHED',
+                                  resultStatus: 'MATCHED', referenceNo, summary,
                                 }),
                               });
                               await apiFetch(
@@ -800,7 +804,7 @@ export const KycModule: React.FC<KycModuleProps> = ({
                           }}
                           className="rounded-lg bg-[#310264] px-2.5 py-1 text-[11px] font-semibold text-white"
                         >
-                          Clear &amp; Verify
+                          Record Clearance &amp; Verify
                         </button>
                       )}
                     </div>

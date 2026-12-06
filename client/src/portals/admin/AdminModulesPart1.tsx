@@ -87,14 +87,14 @@ export const AdminModulesPart1: React.FC<{ activeNav: string; user?: AuthUser; o
     tradingName: '',
     registrationNumber: '',
     kraPin: '',
-    sector: 'ISP / Telecommunications',
-    isIspTelecom: true,
-    county: 'Nairobi',
-    address: 'Nairobi',
+    sector: '',
+    isIspTelecom: false,
+    county: '',
+    address: '',
     primaryContactName: '',
-    primaryContactPhone: '+254722000222',
+    primaryContactPhone: '',
     primaryContactEmail: '',
-    nextPayrollDate: '2026-11-28',
+    nextPayrollDate: '',
     referredByAffiliateId: '',
     createPortalUser: true,
     portalPassword: '',
@@ -102,11 +102,11 @@ export const AdminModulesPart1: React.FC<{ activeNav: string; user?: AuthUser; o
   const [indForm, setIndForm] = useState({
     fullName: '',
     nationalId: '',
-    phone: '+254712000333',
+    phone: '',
     email: '',
     kraPin: '',
-    county: 'Nairobi',
-    businessActivity: 'Sole Proprietor',
+    county: '',
+    businessActivity: '',
     referredByAffiliateId: '',
     createPortalUser: false,
     portalPassword: '',
@@ -300,14 +300,14 @@ export const AdminModulesPart1: React.FC<{ activeNav: string; user?: AuthUser; o
                 tradingName: '',
                 registrationNumber: '',
                 kraPin: '',
-                sector: 'ISP / Telecommunications',
-                isIspTelecom: true,
-                county: 'Nairobi',
-                address: 'Nairobi',
+                sector: '',
+                isIspTelecom: false,
+                county: '',
+                address: '',
                 primaryContactName: '',
-                primaryContactPhone: '+254722000222',
+                primaryContactPhone: '',
                 primaryContactEmail: '',
-                nextPayrollDate: '2026-11-28',
+                nextPayrollDate: '',
                 referredByAffiliateId: '',
                 createPortalUser: true,
                 portalPassword: '',
@@ -326,8 +326,9 @@ export const AdminModulesPart1: React.FC<{ activeNav: string; user?: AuthUser; o
           </div>
           <div className="grid grid-cols-2 gap-2">
             <input required placeholder="Sector (e.g. ISP / Telecom)" value={smeForm.sector} onChange={(e) => setSmeForm({ ...smeForm, sector: e.target.value })} className="rounded-xl border border-[#E6E0F0] px-3 py-2" />
-            <input required placeholder="County (e.g. Nairobi)" value={smeForm.county} onChange={(e) => setSmeForm({ ...smeForm, county: e.target.value, address: e.target.value })} className="rounded-xl border border-[#E6E0F0] px-3 py-2" />
+            <input required placeholder="County (e.g. Nairobi)" value={smeForm.county} onChange={(e) => setSmeForm({ ...smeForm, county: e.target.value })} className="rounded-xl border border-[#E6E0F0] px-3 py-2" />
           </div>
+          <input required placeholder="Physical address" value={smeForm.address} onChange={(e) => setSmeForm({ ...smeForm, address: e.target.value })} className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2" />
           <div className="grid grid-cols-2 gap-2">
             <input required placeholder="Primary Contact Name" value={smeForm.primaryContactName} onChange={(e) => setSmeForm({ ...smeForm, primaryContactName: e.target.value })} className="rounded-xl border border-[#E6E0F0] px-3 py-2" />
             <input required type="email" placeholder="Contact Email" value={smeForm.primaryContactEmail} onChange={(e) => setSmeForm({ ...smeForm, primaryContactEmail: e.target.value })} className="rounded-xl border border-[#E6E0F0] px-3 py-2" />
@@ -342,7 +343,7 @@ export const AdminModulesPart1: React.FC<{ activeNav: string; user?: AuthUser; o
             </select>
           </div>
           <div className="grid grid-cols-2 items-center gap-2">
-            <input type="date" value={smeForm.nextPayrollDate} onChange={(e) => setSmeForm({ ...smeForm, nextPayrollDate: e.target.value })} className="rounded-xl border border-[#E6E0F0] px-3 py-2" title="Next Payroll Date" />
+            <input required type="date" value={smeForm.nextPayrollDate} onChange={(e) => setSmeForm({ ...smeForm, nextPayrollDate: e.target.value })} className="rounded-xl border border-[#E6E0F0] px-3 py-2" title="Next Payroll Date" />
             <label className="flex items-center gap-2 font-medium text-[#310264] cursor-pointer px-1">
               <input type="checkbox" checked={smeForm.isIspTelecom} onChange={(e) => setSmeForm({ ...smeForm, isIspTelecom: e.target.checked })} className="accent-[#310264]" />
               ISP / Telecom Sector
@@ -391,11 +392,11 @@ export const AdminModulesPart1: React.FC<{ activeNav: string; user?: AuthUser; o
               setIndForm({
                 fullName: '',
                 nationalId: '',
-                phone: '+254712000333',
+                phone: '',
                 email: '',
                 kraPin: '',
-                county: 'Nairobi',
-                businessActivity: 'Sole Proprietor',
+                county: '',
+                businessActivity: '',
                 referredByAffiliateId: '',
                 createPortalUser: false,
                 portalPassword: '',

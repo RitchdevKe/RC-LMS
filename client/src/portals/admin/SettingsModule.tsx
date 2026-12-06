@@ -297,7 +297,7 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
 
   // ==================== 1. PROFILE STATE ====================
   const [profileForm, setProfileForm] = useState({
-    companyName: settingsData.profile?.companyName || 'MKASH Limited',
+    companyName: settingsData.profile?.companyName || '',
     address: settingsData.profile?.address || '',
     phone: settingsData.profile?.phone || '',
     email: settingsData.profile?.email || '',
@@ -309,7 +309,7 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
   useEffect(() => {
     if (settingsData.profile) {
       setProfileForm({
-        companyName: settingsData.profile.companyName || 'MKASH Limited',
+        companyName: settingsData.profile.companyName || '',
         address: settingsData.profile.address || '',
         phone: settingsData.profile.phone || '',
         email: settingsData.profile.email || '',
@@ -756,14 +756,14 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
                   {profileForm.address} &middot; {profileForm.phone} &middot; {profileForm.email}
                 </div>
                 <div className="mt-0.5 font-mono-num text-[10px] text-[#9403AC]">
-                  KRA PIN: {profileForm.kraPin || '—'} &middot; {profileForm.cbkLicense || 'CBK Regulated'}
+                  KRA PIN: {profileForm.kraPin || '—'} &middot; {profileForm.cbkLicense || 'Licence not recorded'}
                 </div>
               </div>
             </div>
             <div className="rounded-xl border border-[#E6E0F0] bg-white px-3.5 py-2 text-right">
               <div className="text-[10px] font-bold uppercase text-[#5B4D72]">Settlement Coordinates</div>
               <div className="mt-0.5 font-mono-num text-[11px] font-bold text-[#310264]">
-                {profileForm.settlementBank || 'KCB Bank Kenya · Paybill 4092811'}
+                {profileForm.settlementBank || 'Settlement details not recorded'}
               </div>
             </div>
           </div>

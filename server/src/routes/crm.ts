@@ -736,44 +736,51 @@ crmRouter.post('/individuals', requirePortal('ADMIN'), requireSubmodule('registr
     return;
   }
 
-  const id = newId('ind');
-  const now = nowNairobiISO();
-  db.prepare(
-    `INSERT INTO individual_customers (id, full_name, national_id, phone, email, kra_pin, county, address, business_activity, referred_by_affiliate_id, created_by, kyc_status, risk_rating, relationship_manager, status, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', 'STANDARD', ?, 'ACTIVE', ?)`
-  ).run(
-    id,
-    b.fullName.trim(),
-    b.nationalId.trim(),
-    b.phone.trim(),
-    cleanEmail,
-    b.kraPin?.trim() || null,
-    b.county?.trim() || 'Nairobi',
-    b.address?.trim() || 'Nairobi',
-    b.businessActivity?.trim() || 'Sole Proprietor',
-    b.referredByAffiliateId || null,
-    req.auth!.userId,
-    req.auth!.fullName,
-    now
-  );
-
-  let portalUser: any = null;
-  if (b.createPortalUser && cleanEmail && b.portalPassword) {
-    const uid = newId('usr');
-    const roleId = resolveRoleIdForCode(db, 'CLIENT_ADMIN');
-    db.prepare(
-      `INSERT INTO users (id, email, phone, full_name, password_hash, portal, role, role_id, individual_id, mfa_enabled, status, created_at)
-       VALUES (?, ?, ?, ?, ?, 'CLIENT', 'CLIENT_ADMIN', ?, ?, 1, 'ACTIVE', ?)`
-    ).run(uid, cleanEmail, b.phone.trim(), b.fullName.trim(), hashPassword(b.portalPassword.trim()), roleId, id, now);
-    portalUser = db.prepare(`SELECT id, email, full_name, portal, role, status FROM users WHERE id = ?`).get(uid);
+  if (b.referredByAffiliateId && !db.prepare('SELECT id FROM affiliates WHERE id = ?').get(b.referredByAffiliateId)) {
+    res.status(400).json({ error: 'Selected affiliate does not exist' });
+    return;
   }
+  const result = runInTx(db, () => {
+    const id = newId('ind');
+    const now = nowNairobiISO();
+    db.prepare(
+      `INSERT INTO individual_customers (id, full_name, national_id, phone, email, kra_pin, county, address, business_activity, referred_by_affiliate_id, created_by, kyc_status, risk_rating, relationship_manager, status, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', 'STANDARD', ?, 'ACTIVE', ?)`
+    ).run(
+      id,
+      b.fullName.trim(),
+      b.nationalId.trim(),
+      b.phone.trim(),
+      cleanEmail,
+      b.kraPin?.trim() || null,
+      b.county?.trim() || null,
+      b.address?.trim() || null,
+      b.businessActivity?.trim() || null,
+      b.referredByAffiliateId || null,
+      req.auth!.userId,
+      req.auth!.fullName,
+      now
+    );
 
-  db.prepare(
-    `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, action, entity_type, entity_id, after_json, reason, created_at)
-     VALUES (?, ?, ?, ?, 'ADMIN', 'INDIVIDUAL_REGISTERED', 'INDIVIDUAL', ?, ?, 'Registered individual/sole-proprietor customer', ?)`
-  ).run(newId('aud'), id, req.auth!.userId, req.auth!.role, id, JSON.stringify({ fullName: b.fullName, portalUser: portalUser?.email || null }), now);
+    let portalUser: any = null;
+    if (b.createPortalUser && cleanEmail && b.portalPassword) {
+      const uid = newId('usr');
+      const roleId = resolveRoleIdForCode(db, 'CLIENT_ADMIN');
+      db.prepare(
+        `INSERT INTO users (id, email, phone, full_name, password_hash, portal, role, role_id, individual_id, mfa_enabled, status, created_at)
+         VALUES (?, ?, ?, ?, ?, 'CLIENT', 'CLIENT_ADMIN', ?, ?, 1, 'ACTIVE', ?)`
+      ).run(uid, cleanEmail, b.phone.trim(), b.fullName.trim(), hashPassword(b.portalPassword.trim()), roleId, id, now);
+      portalUser = db.prepare(`SELECT id, email, full_name, portal, role, status FROM users WHERE id = ?`).get(uid);
+    }
 
-  res.status(201).json({ individual: db.prepare(`SELECT * FROM individual_customers WHERE id = ?`).get(id), portalUser });
+    db.prepare(
+      `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, action, entity_type, entity_id, after_json, reason, created_at)
+       VALUES (?, ?, ?, ?, 'ADMIN', 'INDIVIDUAL_REGISTERED', 'INDIVIDUAL', ?, ?, 'Registered individual/sole-proprietor customer', ?)`
+    ).run(newId('aud'), id, req.auth!.userId, req.auth!.role, id, JSON.stringify({ fullName: b.fullName, portalUser: portalUser?.email || null }), now);
+
+    return { individual: db.prepare(`SELECT * FROM individual_customers WHERE id = ?`).get(id), portalUser };
+  });
+  res.status(201).json(result);
 });
 
 crmRouter.post('/smes', requirePortal('ADMIN'), requireSubmodule('registration:smes'), requireCapability('canAdd'), (req, res) => {
@@ -796,8 +803,8 @@ crmRouter.post('/smes', requirePortal('ADMIN'), requireSubmodule('registration:s
     createPortalUser?: boolean;
     portalPassword?: string;
   };
-  if (!b.legalName || !b.registrationNumber || !b.kraPin) {
-    res.status(400).json({ error: 'legalName, registrationNumber, and kraPin are required' });
+  if (![b.legalName, b.registrationNumber, b.kraPin, b.county, b.address, b.sector, b.nextPayrollDate, b.primaryContactName, b.primaryContactPhone, b.primaryContactEmail].every(v => typeof v === 'string' && v.trim())) {
+    res.status(400).json({ error: 'Enter legal name, registration number, KRA PIN, sector, county, physical address, contact details and next payroll date' });
     return;
   }
   if (b.createPortalUser) {
@@ -817,73 +824,80 @@ crmRouter.post('/smes', requirePortal('ADMIN'), requireSubmodule('registration:s
     return;
   }
 
-  const id = newId('sme');
-  const now = nowNairobiISO();
-  db.prepare(
-    `INSERT INTO smes (
-      id, legal_name, trading_name, registration_number, kra_pin, sector, is_isp_telecom,
-      county, address, primary_contact_name, primary_contact_phone, primary_contact_email,
-      payroll_day_of_month, next_payroll_date, salary_advance_enabled, payroll_financing_enabled,
-      kyb_status, risk_grade, relationship_manager, referred_by_affiliate_id, created_by, status, created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1, 'PENDING', 'B', ?, ?, ?, 'ACTIVE', ?)`
-  ).run(
-    id,
-    b.legalName.trim(),
-    (b.tradingName || b.legalName).trim(),
-    b.registrationNumber.trim(),
-    b.kraPin.trim(),
-    b.sector || 'Technology',
-    b.isIspTelecom ? 1 : 0,
-    b.county || 'Nairobi',
-    b.address || 'Nairobi',
-    b.primaryContactName,
-    b.primaryContactPhone,
-    contactEmail,
-    b.payrollDayOfMonth || 28,
-    b.nextPayrollDate || '2026-11-28',
-    b.relationshipManager?.trim() || req.auth!.fullName,
-    b.referredByAffiliateId || null,
-    req.auth!.userId,
-    now
-  );
-
-  let portalUser: any = null;
-  if (b.createPortalUser && contactEmail && b.portalPassword) {
-    const uid = newId('usr');
-    const roleId = resolveRoleIdForCode(db, 'PRIMARY_OWNER');
+  if (b.referredByAffiliateId && !db.prepare('SELECT id FROM affiliates WHERE id = ?').get(b.referredByAffiliateId)) {
+    res.status(400).json({ error: 'Selected affiliate does not exist' });
+    return;
+  }
+  const result = runInTx(db, () => {
+    const id = newId('sme');
+    const now = nowNairobiISO();
     db.prepare(
-      `INSERT INTO users (id, email, phone, full_name, password_hash, portal, role, role_id, sme_id, mfa_enabled, status, created_at)
-       VALUES (?, ?, ?, ?, ?, 'SME', 'PRIMARY_OWNER', ?, ?, 1, 'ACTIVE', ?)`
-    ).run(uid, contactEmail, b.primaryContactPhone, b.primaryContactName, hashPassword(b.portalPassword.trim()), roleId, id, now);
-    portalUser = db.prepare(`SELECT id, email, full_name, portal, role, status FROM users WHERE id = ?`).get(uid);
-  }
+      `INSERT INTO smes (
+        id, legal_name, trading_name, registration_number, kra_pin, sector, is_isp_telecom,
+        county, address, primary_contact_name, primary_contact_phone, primary_contact_email,
+        payroll_day_of_month, next_payroll_date, salary_advance_enabled, payroll_financing_enabled,
+        kyb_status, risk_grade, relationship_manager, referred_by_affiliate_id, created_by, status, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1, 'PENDING', 'B', ?, ?, ?, 'ACTIVE', ?)`
+    ).run(
+      id,
+      b.legalName.trim(),
+      (b.tradingName || b.legalName).trim(),
+      b.registrationNumber.trim(),
+      b.kraPin.trim(),
+      b.sector.trim(),
+      b.isIspTelecom ? 1 : 0,
+      b.county.trim(),
+      b.address.trim(),
+      b.primaryContactName,
+      b.primaryContactPhone,
+      contactEmail,
+      b.payrollDayOfMonth || 28,
+      b.nextPayrollDate.trim(),
+      b.relationshipManager?.trim() || req.auth!.fullName,
+      b.referredByAffiliateId || null,
+      req.auth!.userId,
+      now
+    );
 
-  // Auto-link Registration affiliate attribution into Affiliate Referrals pipeline (Year-1 starts on first disbursement)
-  if (b.referredByAffiliateId) {
-    const affExists = db.prepare(`SELECT id FROM affiliates WHERE id = ?`).get(b.referredByAffiliateId);
-    if (affExists) {
+    let portalUser: any = null;
+    if (b.createPortalUser && contactEmail && b.portalPassword) {
+      const uid = newId('usr');
+      const roleId = resolveRoleIdForCode(db, 'PRIMARY_OWNER');
       db.prepare(
-        `INSERT INTO affiliate_referrals (id, affiliate_id, sme_id, business_name, contact_person, contact_phone, attribution_status, approved_by, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, 'APPROVED', ?, ?)`
-      ).run(
-        newId('ref'),
-        b.referredByAffiliateId,
-        id,
-        b.legalName.trim(),
-        b.primaryContactName || b.legalName.trim(),
-        b.primaryContactPhone || '+254700000000',
-        req.auth!.userId,
-        now
-      );
+        `INSERT INTO users (id, email, phone, full_name, password_hash, portal, role, role_id, sme_id, mfa_enabled, status, created_at)
+         VALUES (?, ?, ?, ?, ?, 'SME', 'PRIMARY_OWNER', ?, ?, 1, 'ACTIVE', ?)`
+      ).run(uid, contactEmail, b.primaryContactPhone, b.primaryContactName, hashPassword(b.portalPassword.trim()), roleId, id, now);
+      portalUser = db.prepare(`SELECT id, email, full_name, portal, role, status FROM users WHERE id = ?`).get(uid);
     }
-  }
 
-  db.prepare(
-    `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, sme_id, action, entity_type, entity_id, after_json, reason, created_at)
-     VALUES (?, ?, ?, ?, 'ADMIN', ?, 'SME_REGISTERED', 'SME', ?, ?, 'Registered corporate SME / Employer', ?)`
-  ).run(newId('aud'), id, req.auth!.userId, req.auth!.role, id, id, JSON.stringify({ legalName: b.legalName, portalUser: portalUser?.email || null }), now);
+    // Auto-link Registration affiliate attribution into Affiliate Referrals pipeline (Year-1 starts on first disbursement)
+    if (b.referredByAffiliateId) {
+      const affExists = db.prepare(`SELECT id FROM affiliates WHERE id = ?`).get(b.referredByAffiliateId);
+      if (affExists) {
+        db.prepare(
+          `INSERT INTO affiliate_referrals (id, affiliate_id, sme_id, business_name, contact_person, contact_phone, attribution_status, approved_by, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, 'APPROVED', ?, ?)`
+        ).run(
+          newId('ref'),
+          b.referredByAffiliateId,
+          id,
+          b.legalName.trim(),
+          b.primaryContactName || b.legalName.trim(),
+          b.primaryContactPhone.trim(),
+          req.auth!.userId,
+          now
+        );
+      }
+    }
 
-  res.status(201).json({ sme: db.prepare(`SELECT * FROM smes WHERE id = ?`).get(id), portalUser });
+    db.prepare(
+      `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, sme_id, action, entity_type, entity_id, after_json, reason, created_at)
+       VALUES (?, ?, ?, ?, 'ADMIN', ?, 'SME_REGISTERED', 'SME', ?, ?, 'Registered corporate SME / Employer', ?)`
+    ).run(newId('aud'), id, req.auth!.userId, req.auth!.role, id, id, JSON.stringify({ legalName: b.legalName, portalUser: portalUser?.email || null }), now);
+
+    return { sme: db.prepare(`SELECT * FROM smes WHERE id = ?`).get(id), portalUser };
+  });
+  res.status(201).json(result);
 });
 
 crmRouter.get('/smes/:id/360', requirePortal('ADMIN'), requireSubmodule('registration:customer360', 'registration:smes'), (req, res) => {
@@ -1611,40 +1625,48 @@ crmRouter.post('/kyc/verify-external', requirePortal('ADMIN'), requireSubmodule(
     return;
   }
   const id = newId('chk');
+  const finalStatus = resultStatus ?? 'PENDING';
+  if (!['SME', 'INDIVIDUAL'].includes(subjectType) || !['IPRS_ID','KRA_PIN','BRS_CR12','CRB_METROPOLE','SANCTIONS'].includes(provider)
+      || !['MATCHED','MISMATCH','PENDING','UNAVAILABLE'].includes(finalStatus)) {
+    res.status(400).json({ error: 'Invalid subject, provider or verification result' });
+    return;
+  }
+  if (finalStatus !== 'PENDING' && !(typeof referenceNo === 'string' && referenceNo.trim() && typeof summary === 'string' && summary.trim())) {
+    res.status(400).json({ error: 'A provider reference and evidence summary are required to record a result' });
+    return;
+  }
   const ref = referenceNo || `${provider.slice(0, 3)}-${Date.now().toString(36).toUpperCase()}`;
-  const finalStatus = resultStatus || 'MATCHED';
-  const defaultSummary =
-    provider === 'SANCTIONS'
-      ? 'Cleared against OFAC, UN, EU & local PEP/Sanctions watchlists (0 hits).'
-      : `Verified via ${provider} external registry check (no adverse flags).`;
+  const defaultSummary = 'Awaiting external evidence.';
   const now = nowNairobiISO();
-  db.prepare(
-    `INSERT INTO verification_checks (id, subject_type, subject_id, provider, reference_no, result_status, summary, checked_by, checked_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
-  ).run(
-    id,
-    subjectType,
-    subjectId,
-    provider,
-    ref,
-    finalStatus,
-    summary || defaultSummary,
-    req.auth!.userId,
-    now
-  );
-  db.prepare(
-    `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, sme_id, action, entity_type, entity_id, after_json, reason, created_at)
-     VALUES (?, ?, ?, ?, 'ADMIN', ?, 'KYC_EXTERNAL_CHECK', 'VERIFICATION_CHECK', ?, ?, ?, ?)`
-  ).run(
-    newId('aud'),
-    subjectId,
-    req.auth!.userId,
-    req.auth!.role,
-    subjectType === 'SME' ? subjectId : null,
-    id,
-    JSON.stringify({ subjectType, subjectId, provider, resultStatus: finalStatus, referenceNo: ref }),
-    `Executed ${provider} verification check`,
-    now
-  );
+  runInTx(db, () => {
+    db.prepare(
+      `INSERT INTO verification_checks (id, subject_type, subject_id, provider, reference_no, result_status, summary, checked_by, checked_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(
+      id,
+      subjectType,
+      subjectId,
+      provider,
+      ref,
+      finalStatus,
+      summary || defaultSummary,
+      req.auth!.userId,
+      now
+    );
+    db.prepare(
+      `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, sme_id, action, entity_type, entity_id, after_json, reason, created_at)
+       VALUES (?, ?, ?, ?, 'ADMIN', ?, 'KYC_EXTERNAL_CHECK', 'VERIFICATION_CHECK', ?, ?, ?, ?)`
+    ).run(
+      newId('aud'),
+      subjectId,
+      req.auth!.userId,
+      req.auth!.role,
+      subjectType === 'SME' ? subjectId : null,
+      id,
+      JSON.stringify({ subjectType, subjectId, provider, resultStatus: finalStatus, referenceNo: ref }),
+      `Recorded ${provider} verification status: ${finalStatus}`,
+      now
+    );
+  });
   res.status(201).json({ check: db.prepare(`SELECT * FROM verification_checks WHERE id = ?`).get(id) });
 });

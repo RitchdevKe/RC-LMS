@@ -610,13 +610,13 @@ function applyIdempotentMigrations(db: DatabaseSync): void {
   }
   const govNow = new Date().toISOString();
   const extraConfigs: Array<[string, string, string, string, string]> = [
-    ['PROFILE_COMPANY_NAME', 'MKASH Limited', 'PROFILE', 'Official registered entity name', 'Super Admin'],
-    ['PROFILE_ADDRESS', '4th Floor, Delta Corner, Westlands, Nairobi', 'PROFILE', 'Registered physical HQ address', 'Super Admin'],
-    ['PROFILE_PHONE', '+254 700 100 100', 'PROFILE', 'Primary official customer & regulatory phone', 'Super Admin'],
-    ['PROFILE_EMAIL', 'support@ritchcapital.co.ke', 'PROFILE', 'Official entity correspondence email', 'Super Admin'],
-    ['PROFILE_KRA_PIN', 'P051948201K', 'PROFILE', 'Corporate KRA PIN certificate number', 'Finance'],
-    ['PROFILE_CBK_LICENSE', 'CBK/DCP/2026/0191 (Legal Notice 191 of 2026)', 'PROFILE', 'CBK Non-Deposit Taking Credit Providers license reference', 'Compliance'],
-    ['PROFILE_SETTLEMENT_BANK', 'KCB Bank Kenya · Kencom House · Acc 1104882900 · Paybill 4092811', 'PROFILE', 'Primary collection bank & M-Pesa Paybill coordinates', 'Treasury'],
+    ['PROFILE_COMPANY_NAME', '', 'PROFILE', 'Official registered entity name', 'Super Admin'],
+    ['PROFILE_ADDRESS', '', 'PROFILE', 'Registered physical HQ address', 'Super Admin'],
+    ['PROFILE_PHONE', '', 'PROFILE', 'Primary official customer & regulatory phone', 'Super Admin'],
+    ['PROFILE_EMAIL', '', 'PROFILE', 'Official entity correspondence email', 'Super Admin'],
+    ['PROFILE_KRA_PIN', '', 'PROFILE', 'Corporate KRA PIN certificate number', 'Finance'],
+    ['PROFILE_CBK_LICENSE', '', 'PROFILE', 'CBK Non-Deposit Taking Credit Providers license reference', 'Compliance'],
+    ['PROFILE_SETTLEMENT_BANK', '', 'PROFILE', 'Primary collection bank & M-Pesa Paybill coordinates', 'Treasury'],
     ['PROFILE_LOGO_DATA_URL', '/images/mkash-logo.png', 'PROFILE', 'Brand logo asset path or uploaded image data URL', 'Super Admin'],
 
     ['CONST_SOFTWARE_NAME', 'MKASH CORE', 'CONSTANTS', 'Core lending platform software identifier', 'Engineering'],

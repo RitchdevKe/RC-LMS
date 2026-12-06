@@ -2771,13 +2771,13 @@ operationsRouter.get(
   for (const c of rawConfig) cfgMap.set(c.key, c.value);
 
   const profile = {
-    companyName: cfgMap.get('PROFILE_COMPANY_NAME') || 'MKASH Limited',
-    address: cfgMap.get('PROFILE_ADDRESS') || '4th Floor, Delta Corner, Westlands, Nairobi',
-    phone: cfgMap.get('PROFILE_PHONE') || '+254 700 100 100',
-    email: cfgMap.get('PROFILE_EMAIL') || 'support@ritchcapital.co.ke',
-    kraPin: cfgMap.get('PROFILE_KRA_PIN') || 'P051948201K',
-    cbkLicense: cfgMap.get('PROFILE_CBK_LICENSE') || 'CBK/DCP/2026/0191 (Legal Notice 191 of 2026)',
-    settlementBank: cfgMap.get('PROFILE_SETTLEMENT_BANK') || 'KCB Bank Kenya · Kencom House · Paybill 4092811',
+    companyName: cfgMap.get('PROFILE_COMPANY_NAME') ?? '',
+    address: cfgMap.get('PROFILE_ADDRESS') ?? '',
+    phone: cfgMap.get('PROFILE_PHONE') ?? '',
+    email: cfgMap.get('PROFILE_EMAIL') ?? '',
+    kraPin: cfgMap.get('PROFILE_KRA_PIN') ?? '',
+    cbkLicense: cfgMap.get('PROFILE_CBK_LICENSE') ?? '',
+    settlementBank: cfgMap.get('PROFILE_SETTLEMENT_BANK') ?? '',
     logoDataUrl: cfgMap.get('PROFILE_LOGO_DATA_URL') || '/images/mkash-logo.png',
   };
 
@@ -2939,7 +2939,7 @@ operationsRouter.put('/settings/profile', requirePortal('ADMIN'), requireSubmodu
     db.prepare(
       `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, action, entity_type, entity_id, after_json, reason, created_at)
        VALUES (?, ?, ?, ?, 'ADMIN', 'PROFILE_UPDATED', 'CONFIG_REGISTER', 'PROFILE', ?, 'Updated System Profile & Branding', ?)`
-    ).run(newId('aud'), 'PROFILE', req.auth!.userId, req.auth!.role, JSON.stringify({ companyName, phone, email, kraPin }), now);
+    ).run(newId('aud'), 'PROFILE', req.auth!.userId, req.auth!.role, JSON.stringify({ companyName, address, phone, email, kraPin, cbkLicense, settlementBank, logoDataUrl }), now);
   });
 
   res.json({ ok: true });
@@ -3847,13 +3847,13 @@ function buildReportsHubPayload(
   for (const r of profileRows) cfg.set(r.key, r.value);
 
   const companyProfile = {
-    companyName: cfg.get('PROFILE_COMPANY_NAME') || 'MKASH Limited',
-    address: cfg.get('PROFILE_ADDRESS') || '4th Floor, Delta Corner, Westlands, Nairobi',
-    phone: cfg.get('PROFILE_PHONE') || '+254 700 100 100',
-    email: cfg.get('PROFILE_EMAIL') || 'support@ritchcapital.co.ke',
-    kraPin: cfg.get('PROFILE_KRA_PIN') || 'P051948201K',
-    cbkLicense: cfg.get('PROFILE_CBK_LICENSE') || 'CBK/DCP/2026/0191 (Legal Notice 191 of 2026)',
-    settlementBank: cfg.get('PROFILE_SETTLEMENT_BANK') || 'KCB Bank Kenya · Kencom House · Acc 1104882900 · Paybill 4092811',
+    companyName: cfg.get('PROFILE_COMPANY_NAME') ?? '',
+    address: cfg.get('PROFILE_ADDRESS') ?? '',
+    phone: cfg.get('PROFILE_PHONE') ?? '',
+    email: cfg.get('PROFILE_EMAIL') ?? '',
+    kraPin: cfg.get('PROFILE_KRA_PIN') ?? '',
+    cbkLicense: cfg.get('PROFILE_CBK_LICENSE') ?? '',
+    settlementBank: cfg.get('PROFILE_SETTLEMENT_BANK') ?? '',
     logoDataUrl: cfg.get('PROFILE_LOGO_DATA_URL') || '/images/mkash-logo.png',
   };
 

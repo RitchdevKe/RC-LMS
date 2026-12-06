@@ -110,7 +110,7 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
   const [branchForm, setBranchForm] = useState({
     branchName: '',
     branchType: 'BRANCH',
-    county: 'Nairobi',
+    county: '',
     address: '',
     gpsCoords: '',
     contactPerson: '',
@@ -126,7 +126,7 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
     ownershipPct: 25,
     phone: '',
     email: '',
-    verified: true,
+    verified: false,
   });
 
   // Reset filters when switching submodule so each submodule starts clean
@@ -1611,7 +1611,7 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
                 setBranchForm({
                   branchName: '',
                   branchType: 'BRANCH',
-                  county: 'Nairobi',
+                  county: '',
                   address: '',
                   gpsCoords: '',
                   contactPerson: '',
@@ -1737,7 +1737,7 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
                   ownershipPct: 25,
                   phone: '',
                   email: '',
-                  verified: true,
+                  verified: false,
                 });
                 onNotify(`Added director/signatory to ${directorModalSme.legal_name}.`);
                 onReload();
