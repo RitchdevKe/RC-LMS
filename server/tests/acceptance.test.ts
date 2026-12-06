@@ -5504,3 +5504,28 @@ test('MPESA-FULL-01: Full M-Pesa Daraja Integration (B2C, C2B Auto-Match & Suspe
     server.close();
   }
 });
+
+test('Credit submission sources retain the borrower, evidence and exact product terms after later edits', () => {
+  const db = setupFreshDb();
+  const id = 'app_pending_1';
+  const app = db.prepare('SELECT * FROM credit_applications WHERE id=?').get(id)!;
+  const snapshot = () => db.prepare('SELECT * FROM application_submission_sources WHERE application_id=?').get(id)!;
+  const first = snapshot();
+  assert.equal(first.borrower_id, app.borrower_id);
+  const product = db.prepare('SELECT * FROM products WHERE id=?').get(first.product_id)!;
+  assert.equal(product.family, app.product_family);
+  assert.equal(first.product_version, product.version);
+  assert.equal(first.interest_rate_bps, product.interest_rate_bps);
+  const docs = JSON.parse(String(first.documents_json));
+  assert.ok(docs.length > 0);
+  for (const doc of docs) {
+    const stored = db.prepare('SELECT * FROM documents WHERE id=?').get(doc.id)!;
+    assert.equal(stored.subject_id, app.borrower_id);
+    assert.equal(stored.subject_type, app.borrower_type);
+    assert.equal(stored.version, doc.version);
+    assert.equal(stored.status, doc.status);
+  }
+  db.prepare('UPDATE products SET interest_rate_bps=interest_rate_bps+17 WHERE id=?').run(product.id);
+  db.prepare("UPDATE documents SET status='EXPIRED' WHERE id=?").run(docs[0].id);
+  assert.deepEqual(snapshot(), first);
+});

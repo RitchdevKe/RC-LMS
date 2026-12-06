@@ -2,7 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { SCHEMA_SQL } from './schema.js';
+import { SCHEMA_SQL, APPLICATION_SOURCE_TRIGGER } from './schema.js';
 import { calculateKenyaPayroll } from '../domain/kenyaPayroll.js';
 
 let dbInstance: DatabaseSync | null = null;
@@ -1013,6 +1013,7 @@ export function getDb(dbPath?: string): DatabaseSync {
   const db = new DatabaseSync(resolved);
   db.exec(SCHEMA_SQL);
   applyIdempotentMigrations(db);
+  db.exec(APPLICATION_SOURCE_TRIGGER);
   dbInstance = db;
   return db;
 }

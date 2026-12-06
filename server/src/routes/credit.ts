@@ -272,7 +272,11 @@ creditRouter.get(
     }
     const apps = db
       .prepare(
-        `SELECT ca.*,
+        `SELECT ca.*, src.product_id AS submission_product_id, src.product_version AS submission_product_version,
+           src.interest_rate_bps AS submission_interest_bps, src.interest_period AS submission_interest_period,
+           src.fee_bps AS submission_fee_bps, src.access_fee_bps AS submission_access_bps,
+           src.maintenance_fee_bps AS submission_maintenance_bps, src.documents_json AS submission_documents,
+           src.checks_json AS submission_checks,
            (SELECT COALESCE(SUM(f.outstanding_principal_cents), 0)
               FROM facilities f
              WHERE f.obligor_type = ca.borrower_type AND f.obligor_id = ca.borrower_id AND f.status IN ('ACTIVE','OVERDUE','RESTRUCTURED')) AS existing_exposure_cents,
@@ -289,6 +293,7 @@ creditRouter.get(
              ELSE 0
            END AS is_isp_telecom
          FROM credit_applications ca
+         LEFT JOIN application_submission_sources src ON src.application_id=ca.id
          ORDER BY ca.created_at DESC`
       )
       .all();
@@ -356,9 +361,13 @@ creditRouter.post(
 
     const db = getDb();
     const product = db
-      .prepare(`SELECT name, status, min_amount_cents, max_amount_cents FROM products WHERE family = ? ORDER BY version DESC LIMIT 1`)
+      .prepare(`SELECT name, status, min_amount_cents, max_amount_cents FROM products WHERE family = ? ORDER BY version DESC, id LIMIT 1`)
       .get(b.productFamily) as { name: string; status: string; min_amount_cents: number; max_amount_cents: number } | undefined;
-    if (product?.status === 'PAUSED') {
+    if (!product) {
+      res.status(400).json({ error: 'No configured product matches this application' });
+      return;
+    }
+    if (product.status === 'PAUSED') {
       res.status(400).json({ error: `${product.name} is currently PAUSED and cannot accept new applications.` });
       return;
     }

@@ -313,6 +313,22 @@ CREATE TABLE IF NOT EXISTS credit_applications (
 );
 
 -- 6b. Alternative-Data Credit Scoring Snapshots & Human Overrides (Policy v1.0)
+
+CREATE TABLE IF NOT EXISTS application_submission_sources (
+  application_id TEXT PRIMARY KEY REFERENCES credit_applications(id),
+  borrower_type TEXT NOT NULL,
+  borrower_id TEXT NOT NULL,
+  product_id TEXT NOT NULL,
+  product_version INTEGER NOT NULL,
+  interest_rate_bps INTEGER NOT NULL,
+  interest_period TEXT NOT NULL,
+  fee_bps INTEGER NOT NULL,
+  access_fee_bps INTEGER NOT NULL,
+  maintenance_fee_bps INTEGER NOT NULL,
+  documents_json TEXT NOT NULL,
+  checks_json TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS credit_score_assessments (
   id TEXT PRIMARY KEY,
   application_id TEXT NOT NULL REFERENCES credit_applications(id),
@@ -1336,3 +1352,21 @@ CREATE TABLE IF NOT EXISTS mpesa_pull_logs (
   created_at TEXT NOT NULL
 );
 `;
+
+export const APPLICATION_SOURCE_TRIGGER = `CREATE TRIGGER IF NOT EXISTS capture_application_submission_sources
+AFTER INSERT ON credit_applications
+BEGIN
+  SELECT CASE WHEN NOT EXISTS (SELECT 1 FROM products WHERE family = NEW.product_family)
+    THEN RAISE(ABORT, 'Missing application product') END;
+  SELECT CASE WHEN NOT EXISTS (SELECT 1 FROM smes WHERE NEW.borrower_type='SME' AND id=NEW.borrower_id)
+    AND NOT EXISTS (SELECT 1 FROM individual_customers WHERE NEW.borrower_type='INDIVIDUAL' AND id=NEW.borrower_id)
+    THEN RAISE(ABORT, 'Missing application borrower') END;
+  INSERT INTO application_submission_sources
+  SELECT NEW.id, NEW.borrower_type, NEW.borrower_id, p.id, p.version, p.interest_rate_bps, p.interest_period,
+    p.fee_bps, p.access_fee_bps, p.maintenance_fee_bps,
+    (SELECT json_group_array(json_object('id',id,'version',version,'status',status)) FROM documents
+      WHERE subject_type=NEW.borrower_type AND subject_id=NEW.borrower_id),
+    (SELECT json_group_array(json_object('id',id,'reference',reference_no,'status',result_status)) FROM verification_checks
+      WHERE subject_type=NEW.borrower_type AND subject_id=NEW.borrower_id)
+  FROM products p WHERE p.family=NEW.product_family ORDER BY p.version DESC, p.id LIMIT 1;
+END;`;

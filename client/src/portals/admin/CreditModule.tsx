@@ -388,6 +388,16 @@ export const CreditModule: React.FC<CreditModuleProps> = ({
                   </div>
 
                   <div className="space-y-4 p-5 text-xs">
+                    <details className="rounded-xl border border-[#E6E0F0] p-3">
+                      <summary className="cursor-pointer font-semibold">Submission sources</summary>
+                      <p className="mt-2">Borrower: {selectedApp.borrower_type} · {selectedApp.borrower_id}</p>
+                      {selectedApp.submission_product_id ? <>
+                        <p>Product: {selectedApp.submission_product_id} · version {selectedApp.submission_product_version}</p>
+                        <p>Interest: {selectedApp.submission_interest_bps / 100}% ({selectedApp.submission_interest_period}) · Fee: {selectedApp.submission_fee_bps / 100}% · Access: {selectedApp.submission_access_bps / 100}% · Maintenance: {selectedApp.submission_maintenance_bps / 100}%</p>
+                        <p>Documents: {JSON.parse(selectedApp.submission_documents).map((d: {id: string; version: number; status: string}) => d.id + ' v' + d.version + ' (' + d.status + ')').join(', ') || 'None recorded at submission'}</p>
+                        <p>External checks: {JSON.parse(selectedApp.submission_checks).map((c: {id: string; reference: string; status: string}) => c.id + ' · ' + c.reference + ' (' + c.status + ')').join(', ') || 'None recorded at submission'}</p>
+                      </> : <p>Historical application. Submission-time evidence and rate snapshot unavailable.</p>}
+                    </details>
                     {/* Deal Summary Grid */}
                     <div className="grid gap-3 sm:grid-cols-3">
                       <div className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-3">

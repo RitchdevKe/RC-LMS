@@ -3006,6 +3006,10 @@ const POLICY_RULE_BOUNDS: Record<string, { min: number; max: number; label: stri
   SA_WINDOW_START_DAY: { min: 1, max: 31, label: 'Salary Advance Window Start Day' },
   SA_WINDOW_END_DAY: { min: 1, max: 31, label: 'Salary Advance Window End Day' },
   PF_MONTHLY_RATE_PCT: { min: 0, max: 50, label: 'Payroll Financing Monthly Rate %' },
+  PF_ACCESS_FEE_PCT: { min: 0, max: 50, label: 'Payroll Financing Access Fee %' },
+  PF_MAX_CALENDAR_DAYS: { min: 1, max: 365, label: 'Maximum payroll financing days' },
+  PF_BEFORE_25TH_DAY: { min: 1, max: 24, label: 'Latest payroll maturity day before the 25th' },
+  SA_SIMULATED_DAY_OF_MONTH: { min: 1, max: 31, label: 'Salary advance simulation day' },
   PF_MATURITY_CAP_DAYS: { min: 1, max: 365, label: 'Payroll Financing Maturity Cap (days)' },
   PF_CUTOFF_DAY_OF_MONTH: { min: 1, max: 31, label: 'Payroll Financing Cut-Off Day' },
   WC_MONTHLY_RATE_PCT: { min: 0, max: 50, label: 'Working Capital Monthly Rate %' },
@@ -3021,6 +3025,8 @@ const POLICY_RULE_BOUNDS: Record<string, { min: number; max: number; label: stri
 };
 
 function validatePolicyUpdate(key: string, value: string): string | null {
+  if (key === 'SA_SIMULATED_DAY_OF_MONTH' && value === 'LIVE') return null;
+  if (['SA_SIMULATED_DAY_OF_MONTH', 'PF_MAX_CALENDAR_DAYS', 'PF_BEFORE_25TH_DAY'].includes(key) && !Number.isInteger(Number(value))) return 'Enter a whole calendar day.';
   const rule = POLICY_RULE_BOUNDS[key];
   if (!rule) return null;
   const n = Number(value);
