@@ -26,11 +26,16 @@ interface FacilitiesModuleProps {
     facilities: any[];
     drawdowns: any[];
     salaryAdvances: any[];
+    salaryAdvanceWindow?: { startDay: number; endDay: number };
     assets?: any[];
   };
   onReload: () => void;
   onNotify: (msg: string) => void;
   onError: (err: string) => void;
+}
+
+function isIssuedAdvance(status: string): boolean {
+  return ['DISBURSED', 'EMPLOYER_OVERDUE', 'SETTLED_BY_EMPLOYER_REMITTANCE', 'SETTLED_BY_PAYROLL_NETTING'].includes(status);
 }
 
 function facTone(status: string): 'teal' | 'orange' | 'magenta' | 'purple' {
@@ -78,9 +83,9 @@ export const FacilitiesModule: React.FC<FacilitiesModuleProps> = ({
   const [statementModal, setStatementModal] = useState<any | null>(null);
   const [restructureModal, setRestructureModal] = useState<any | null>(null);
   const [restructureForm, setRestructureForm] = useState({
-    newMaturityDate: '2027-06-30',
+    newMaturityDate: '',
     newInterestRatePct: '',
-    reason: 'Agreed restructuring schedule with obligor',
+    reason: '',
   });
 
   const openStatement = async (facId: string) => {
@@ -95,17 +100,17 @@ export const FacilitiesModule: React.FC<FacilitiesModuleProps> = ({
   const openDrawdown = (fac: any) => {
     const headroomKes = Math.max(
       0,
-      Math.floor((Number(fac.approved_limit_cents || 0) - Number(fac.outstanding_principal_cents || 0)) / 100)
+      (Number(fac.approved_limit_cents || 0) - Number(fac.outstanding_principal_cents || 0)) / 100
     );
     setDrawdownAmtKes(headroomKes > 0 ? Math.min(250000, headroomKes) : 0);
-    setDrawdownModal(fac);
+    setDrawdownModal({ ...fac, requestId: crypto.randomUUID() });
   };
 
   const openRestructure = (fac: any) => {
     setRestructureForm({
-      newMaturityDate: fac.maturity_date || '2027-06-30',
-      newInterestRatePct: ((Number(fac.interest_rate_bps || 300)) / 100).toFixed(2),
-      reason: 'Agreed restructuring schedule with obligor',
+      newMaturityDate: fac.maturity_date || '',
+      newInterestRatePct: ((Number(fac.interest_rate_bps ?? 0)) / 100).toFixed(2),
+      reason: '',
     });
     setRestructureModal(fac);
   };
@@ -115,7 +120,7 @@ export const FacilitiesModule: React.FC<FacilitiesModuleProps> = ({
       ['Facility No', 'Obligor', 'Product Family', 'Structure', 'Limit (KES)', 'Outstanding (KES)', 'Rate %', 'Next Due', 'Maturity', 'Status'],
       ...filteredRegister.map((f) => [
         f.facility_no,
-        `"${f.obligor_name}"`,
+        f.obligor_name,
         f.product_family,
         f.structure,
         (Number(f.approved_limit_cents || 0) / 100).toFixed(2),
@@ -126,8 +131,12 @@ export const FacilitiesModule: React.FC<FacilitiesModuleProps> = ({
         f.status,
       ]),
     ]
-      .map((r) => r.join(','))
-      .join('\n');
+      .map((row) => row.map((value) => {
+        const text = String(value ?? '');
+        const cell = /^[=+@\-\t\r]/.test(text) ? "'" + text : text;
+        return '"' + cell.replace(/"/g, '""') + '"';
+      }).join(','))
+      .join('\r\n');
     const blob = new Blob([rows], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -137,6 +146,36 @@ export const FacilitiesModule: React.FC<FacilitiesModuleProps> = ({
     URL.revokeObjectURL(url);
     onNotify('Exported Master Facility Register to CSV.');
   };
+
+  const registerActions = (f: any) => (
+    <div className="inline-flex gap-1.5">
+      {canPay && f.status === 'ACTIVE' && f.structure === 'REVOLVING' && f.product_family !== 'PAYROLL_FINANCING' && Number(f.outstanding_principal_cents) < Number(f.approved_limit_cents) && (
+        <button
+          type="button"
+          onClick={() => openDrawdown(f)}
+          className="rounded-lg bg-[#9403AC]/10 px-2.5 py-1 text-[11px] font-semibold text-[#9403AC] hover:bg-[#9403AC] hover:text-white"
+        >
+          +Drawdown
+        </button>
+      )}
+      <button
+        type="button"
+        onClick={() => openStatement(f.id)}
+        className="rounded-lg border border-[#087F8C]/35 px-2.5 py-1 text-[11px] font-semibold text-[#06636D] hover:bg-[#087F8C] hover:text-white"
+      >
+        Statement
+      </button>
+      {canApprove && !['SETTLED', 'WRITTEN_OFF'].includes(f.status) && (
+        <button
+          type="button"
+          onClick={() => openRestructure(f)}
+          className="rounded-lg border border-[#E6E0F0] px-2.5 py-1 text-[11px] font-semibold text-[#310264] hover:bg-[#FAF5FD]"
+        >
+          Restructure
+        </button>
+      )}
+    </div>
+  );
 
   // Metrics for Register
   const regMetrics = useMemo(() => {
@@ -176,7 +215,7 @@ export const FacilitiesModule: React.FC<FacilitiesModuleProps> = ({
         map[key] = { smeName: sa.sme_name || sa.sme_id, count: 0, totalReq: 0, activeOut: 0, flagged: 0 };
       }
       map[key].count += 1;
-      map[key].totalReq += Number(sa.requested_amount_cents || 0);
+      if (isIssuedAdvance(sa.status)) map[key].totalReq += Number(sa.requested_amount_cents || 0);
       if (sa.status === 'DISBURSED' || sa.status === 'EMPLOYER_OVERDUE') {
         map[key].activeOut += Number(sa.requested_amount_cents || 0);
       }
@@ -257,6 +296,7 @@ export const FacilitiesModule: React.FC<FacilitiesModuleProps> = ({
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <select
+                aria-label="Product family"
                 value={familyFilter}
                 onChange={(e) => setFamilyFilter(e.target.value)}
                 className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] px-2.5 py-1.5 text-xs font-medium text-[#310264]"
@@ -268,6 +308,7 @@ export const FacilitiesModule: React.FC<FacilitiesModuleProps> = ({
                 <option value="DIGITAL_INFRASTRUCTURE">Digital Infra</option>
               </select>
               <select
+                aria-label="Facility structure"
                 value={structureFilter}
                 onChange={(e) => setStructureFilter(e.target.value)}
                 className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] px-2.5 py-1.5 text-xs font-medium text-[#310264]"
@@ -277,6 +318,7 @@ export const FacilitiesModule: React.FC<FacilitiesModuleProps> = ({
                 <option value="TERM">Term</option>
               </select>
               <select
+                aria-label="Facility status"
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value)}
                 className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] px-2.5 py-1.5 text-xs font-medium text-[#310264]"
@@ -291,6 +333,8 @@ export const FacilitiesModule: React.FC<FacilitiesModuleProps> = ({
               <div className="flex rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-0.5">
                 <button
                   type="button"
+                  aria-label="Table view"
+                  aria-pressed={viewMode === 'table'}
                   onClick={() => setViewMode('table')}
                   className={`rounded-lg p-1.5 ${viewMode === 'table' ? 'bg-[#310264] text-white' : 'text-[#5B4D72]'}`}
                 >
@@ -298,6 +342,8 @@ export const FacilitiesModule: React.FC<FacilitiesModuleProps> = ({
                 </button>
                 <button
                   type="button"
+                  aria-label="Card view"
+                  aria-pressed={viewMode === 'cards'}
                   onClick={() => setViewMode('cards')}
                   className={`rounded-lg p-1.5 ${viewMode === 'cards' ? 'bg-[#310264] text-white' : 'text-[#5B4D72]'}`}
                 >
@@ -307,7 +353,9 @@ export const FacilitiesModule: React.FC<FacilitiesModuleProps> = ({
             </div>
           </div>
 
-          {viewMode === 'table' ? (
+          {filteredRegister.length === 0 ? (
+            <p role="status" className="rounded-2xl border border-[#E6E0F0] bg-white p-5 text-sm text-[#5B4D72]">No facilities match these filters.</p>
+          ) : viewMode === 'table' ? (
             <div className="overflow-x-auto rounded-2xl border border-[#E6E0F0] bg-white">
               <table className="w-full text-left text-xs">
                 <thead className="border-b border-[#E6E0F0] bg-[#FAF8FD] text-[11px] font-bold uppercase text-[#5B4D72]">
@@ -360,33 +408,7 @@ export const FacilitiesModule: React.FC<FacilitiesModuleProps> = ({
                           <Badge tone={facTone(f.status)}>{f.status}</Badge>
                         </td>
                         <td className="px-4 py-3 text-right">
-                          <div className="inline-flex gap-1.5">
-                            {canPay && f.status === 'ACTIVE' && f.structure === 'REVOLVING' && f.product_family !== 'PAYROLL_FINANCING' && (
-                              <button
-                                type="button"
-                                onClick={() => openDrawdown(f)}
-                                className="rounded-lg bg-[#9403AC]/10 px-2.5 py-1 text-[11px] font-semibold text-[#9403AC] hover:bg-[#9403AC] hover:text-white"
-                              >
-                                +Drawdown
-                              </button>
-                            )}
-                            <button
-                              type="button"
-                              onClick={() => openStatement(f.id)}
-                              className="rounded-lg border border-[#087F8C]/35 px-2.5 py-1 text-[11px] font-semibold text-[#06636D] hover:bg-[#087F8C] hover:text-white"
-                            >
-                              Statement
-                            </button>
-                            {canApprove && !['SETTLED', 'WRITTEN_OFF'].includes(f.status) && (
-                              <button
-                                type="button"
-                                onClick={() => openRestructure(f)}
-                                className="rounded-lg border border-[#E6E0F0] px-2.5 py-1 text-[11px] font-semibold text-[#310264] hover:bg-[#FAF5FD]"
-                              >
-                                Restructure
-                              </button>
-                            )}
-                          </div>
+                          {registerActions(f)}
                         </td>
                       </tr>
                     );
@@ -418,12 +440,7 @@ export const FacilitiesModule: React.FC<FacilitiesModuleProps> = ({
                       <div>Limit: <strong className="font-mono-num">{formatKes(f.approved_limit_cents)}</strong></div>
                       <div>Outstanding: <strong className="font-mono-num text-[#F86805]">{formatKes(f.outstanding_principal_cents)}</strong></div>
                     </div>
-                    <div className="mt-3 flex justify-end gap-2">
-                      <button type="button" onClick={() => openStatement(f.id)} className="rounded-lg border border-[#087F8C]/35 px-3 py-1.5 font-semibold text-[#06636D]">Statement</button>
-                      {canApprove && !['SETTLED', 'WRITTEN_OFF'].includes(f.status) && (
-                        <button type="button" onClick={() => openRestructure(f)} className="rc-btn-primary rounded-lg px-3 py-1.5 font-semibold">Restructure</button>
-                      )}
-                    </div>
+                    <div className="mt-3 flex justify-end">{registerActions(f)}</div>
                   </div>
                 );
               })}
@@ -441,11 +458,11 @@ export const FacilitiesModule: React.FC<FacilitiesModuleProps> = ({
                 Salary Advance — Employer Obligor Ledger
               </h1>
               <p className="text-xs text-[#5B4D72]">
-                Employer-sponsored programme • Strictly 1/3 net salary cap • 15th–20th access window • Employer remains repayment obligor
+                Employer-sponsored advances and payroll recovery by employer and employee.
               </p>
             </div>
             <div className="flex gap-2">
-              <Badge tone="teal">Window: 15th–20th Monthly</Badge>
+              {facData.salaryAdvanceWindow && <Badge tone="teal">Monthly window: days {facData.salaryAdvanceWindow.startDay}–{facData.salaryAdvanceWindow.endDay}</Badge>}
               <Badge tone="purple">Cap: 1/3 Net Salary</Badge>
             </div>
           </div>
@@ -498,6 +515,7 @@ export const FacilitiesModule: React.FC<FacilitiesModuleProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E6E0F0]">
+                {salaryAdvances.length === 0 && <tr><td colSpan={5} className="px-4 py-6 text-center text-[#5B4D72]">No salary advances recorded.</td></tr>}
                 {salaryAdvances.map((sa) => {
                   const capPct = pctOf(sa.requested_amount_cents, sa.one_third_limit_cents);
                   return (
@@ -505,6 +523,13 @@ export const FacilitiesModule: React.FC<FacilitiesModuleProps> = ({
                       <td className="px-4 py-3">
                         <div className="font-mono-num font-bold text-[#310264]">{sa.advance_no}</div>
                         <div className="text-[10px] text-[#9403AC]">{sa.channel}</div>
+                        <details className="mt-1 text-[11px]">
+                          <summary className="cursor-pointer text-[#06636D]">Payroll source</summary>
+                          <div>Salary snapshot: {sa.snapshot_id}</div>
+                          <div>Roster: {sa.roster_id || 'Unavailable'} {sa.roster_period && ('· ' + sa.roster_period)}</div>
+                          {sa.settlement_ref && <div>Settlement: {sa.settlement_ref}</div>}
+                          {sa.settled_via_batch_id && <div>Payroll batch: {sa.settlement_batch_no || sa.settled_via_batch_id}</div>}
+                        </details>
                       </td>
                       <td className="px-4 py-3">
                         <div className="font-bold text-[#1A0D2E]">{sa.employee_name}</div>
@@ -523,7 +548,7 @@ export const FacilitiesModule: React.FC<FacilitiesModuleProps> = ({
                       <td className="px-4 py-3 font-mono-num">
                         <div>Req: <strong>{formatKes(sa.requested_amount_cents)}</strong></div>
                         <div className="text-[10px] text-[#5B4D72]">
-                          Fee: {formatKes(sa.processing_fee_cents)} • Net Paid: <strong className="text-[#310264]">{formatKes(sa.net_payout_cents)}</strong>
+                          Fee: {formatKes(sa.processing_fee_cents)} • Net Paid: <strong className="text-[#310264]">{formatKes(isIssuedAdvance(sa.status) ? sa.net_payout_cents : 0)}</strong>
                         </div>
                       </td>
                       <td className="px-4 py-3">
@@ -663,7 +688,7 @@ export const FacilitiesModule: React.FC<FacilitiesModuleProps> = ({
                 Revolving working capital headroom redraws & scheduled term facility servicing
               </p>
             </div>
-            <Badge tone="purple">{wcFacilities.length} Active Accounts</Badge>
+            <Badge tone="purple">{wcFacilities.filter((f) => f.status === 'ACTIVE').length} Active Accounts</Badge>
           </div>
 
           <div className="grid gap-4 md:grid-cols-2">
@@ -747,25 +772,25 @@ export const FacilitiesModule: React.FC<FacilitiesModuleProps> = ({
                 Data-centre racks, cross-connects, ASN/IP blocks, CA ISP licences & legal perfection coverage
               </p>
             </div>
-            <Badge tone="orange">{diFacilities.length} Infra Facilities • {assets.length} Registered Assets</Badge>
+            <Badge tone="orange">{diFacilities.length} Infra Facilities</Badge>
           </div>
 
           <div className="space-y-4">
             {diFacilities.map((f) => {
               const linkedAssets = assets.filter(
-                (a) => a.status !== 'RELEASED' && (a.facility_id === f.id || (!a.facility_id && a.sme_id === f.obligor_id))
+                (a) => a.status === 'ACTIVE' && a.facility_id === f.id
               );
               const totalFsv = linkedAssets.reduce(
                 (s, a) =>
                   s +
-                  (a.pledgeable_legal_status === 'NON_ASSIGNABLE_CONTRACTUAL_RIGHT'
-                    ? 0
-                    : Number(a.fsv_cents ?? a.valuation_cents ?? 0)),
+                  (a.pledgeable_legal_status === 'PLEDGEABLE_PERFECTED'
+                    ? Number(a.fsv_cents)
+                    : 0),
                 0
               );
               const coverage =
                 Number(f.outstanding_principal_cents || 0) > 0
-                  ? (totalFsv / Number(f.outstanding_principal_cents)).toFixed(2)
+                  ? (totalFsv / Number(f.outstanding_principal_cents)).toFixed(2) + 'x'
                   : 'N/A';
 
               return (
@@ -788,8 +813,8 @@ export const FacilitiesModule: React.FC<FacilitiesModuleProps> = ({
                         </div>
                       </div>
                       <div>
-                        <div className="text-[10px] text-white/75">Asset Coverage</div>
-                        <div className="font-mono-num text-base font-extrabold">{coverage}x</div>
+                        <div className="text-[10px] text-white/75">Perfected Asset Coverage</div>
+                        <div className="font-mono-num text-base font-extrabold">{coverage}</div>
                       </div>
                     </div>
                   </div>
@@ -866,7 +891,7 @@ export const FacilitiesModule: React.FC<FacilitiesModuleProps> = ({
                 try {
                   await apiFetch(`/credit/facilities/${drawdownModal.id}/drawdown`, {
                     method: 'POST',
-                    body: JSON.stringify({ amountKes: drawdownAmtKes }),
+                    body: JSON.stringify({ amountKes: drawdownAmtKes, requestId: drawdownModal.requestId }),
                   });
                   setDrawdownModal(null);
                   onNotify(`Posted KES ${drawdownAmtKes.toLocaleString()} drawdown on ${drawdownModal.facility_no} with balanced GL journal.`);
@@ -886,8 +911,9 @@ export const FacilitiesModule: React.FC<FacilitiesModuleProps> = ({
                 <input
                   type="number"
                   required
-                  min={Math.min(10000, Math.max(1, Math.floor(headroomCents / 100)))}
-                  max={Math.floor(headroomCents / 100)}
+                  min={0.01}
+                  step="0.01"
+                  max={headroomCents / 100}
                   value={drawdownAmtKes}
                   onChange={(e) => setDrawdownAmtKes(Number(e.target.value))}
                   className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num"
@@ -912,7 +938,8 @@ export const FacilitiesModule: React.FC<FacilitiesModuleProps> = ({
         title={statementModal ? `Facility Statement — ${statementModal.facility.facility_no}` : ''}
       >
         {statementModal && (
-          <div className="space-y-4 text-xs">
+          <div className="facility-statement space-y-4 text-xs">
+            <h2 className="hidden print:block">Facility Statement — {statementModal.facility.facility_no} · {statementModal.facility.obligor_name}</h2>
             <div className="grid grid-cols-3 gap-2 rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-3.5">
               <div>Limit: <strong className="font-mono-num">{formatKes(statementModal.facility.approved_limit_cents)}</strong></div>
               <div>Disbursed: <strong className="font-mono-num">{formatKes(statementModal.facility.disbursed_principal_cents)}</strong></div>
@@ -920,7 +947,7 @@ export const FacilitiesModule: React.FC<FacilitiesModuleProps> = ({
             </div>
             <div>
               <h4 className="mb-1.5 font-bold text-[#310264]">Drawdowns ({statementModal.drawdowns.length})</h4>
-              {statementModal.drawdowns.length === 0 && <p className="text-[#5B4D72]">Single initial disbursement.</p>}
+              {statementModal.drawdowns.length === 0 && <p className="text-[#5B4D72]">No drawdowns recorded.</p>}
               {statementModal.drawdowns.map((d: any) => (
                 <div key={d.id} className="mb-1.5 flex justify-between rounded-lg border border-[#E6E0F0] p-2.5">
                   <span>{d.drawdown_no} • Due {d.effective_due_date}</span>
@@ -999,7 +1026,8 @@ export const FacilitiesModule: React.FC<FacilitiesModuleProps> = ({
                 <label className="mb-1 block font-bold text-[#310264]">Revised Rate (% p.m.)</label>
                 <input
                   type="number"
-                  step="0.1"
+                  step="0.01"
+                  max={100}
                   min={0}
                   value={restructureForm.newInterestRatePct}
                   onChange={(e) => setRestructureForm({ ...restructureForm, newInterestRatePct: e.target.value })}

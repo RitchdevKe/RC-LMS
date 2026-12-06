@@ -85,3 +85,9 @@ h1, h2, h3, .font-display {
 .rc-sidebar-scroll::-webkit-scrollbar-thumb:hover {
   background: linear-gradient(180deg, #FFB533 0%, #FF7A1F 100%);
 }
+
+@media print {
+  body:has(.facility-statement) *:has(.facility-statement) { display: contents !important; }
+  body:has(.facility-statement) *:not(:has(.facility-statement)):not(.facility-statement):not(.facility-statement *),
+  .facility-statement button { display: none !important; }
+}

@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { getConfigNumber } from '../domain/salaryAdvance.js';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -1778,9 +1779,15 @@ creditRouter.get(
       .all();
     const salaryAdvances = db
       .prepare(
-        `SELECT sa.*, s.trading_name AS sme_name
+        `SELECT sa.*, s.trading_name AS sme_name, roster.period_label AS roster_period,
+                roster.id AS roster_id, batch.batch_no AS settlement_batch_no
          FROM salary_advances sa
          JOIN smes s ON s.id = sa.sme_id
+         LEFT JOIN net_salary_snapshots snap ON snap.id = sa.snapshot_id
+           AND snap.sme_id = sa.sme_id AND snap.employee_id = sa.employee_id
+         LEFT JOIN employee_roster_periods roster ON roster.id = snap.roster_period_id
+           AND roster.sme_id = sa.sme_id AND roster.period_label = snap.period_label
+         LEFT JOIN payroll_batches batch ON batch.id = sa.settled_via_batch_id AND batch.sme_id = sa.sme_id
          ORDER BY sa.requested_at DESC`
       )
       .all();
@@ -1793,7 +1800,10 @@ creditRouter.get(
          ORDER BY a.created_at DESC`
       )
       .all();
-    res.json({ facilities, drawdowns, salaryAdvances, assets });
+    res.json({ facilities, drawdowns, salaryAdvances, assets: assets.map((asset: any) => ({ ...asset, fsv_cents: effectiveFsvCents(asset) })), salaryAdvanceWindow: {
+      startDay: getConfigNumber(db, 'SA_WINDOW_START_DAY', 15),
+      endDay: getConfigNumber(db, 'SA_WINDOW_END_DAY', 20),
+    } });
   }
 );
 
@@ -1804,7 +1814,7 @@ creditRouter.post(
   requireCapability('canPay'),
   (req, res) => {
     const facId = String(req.params.id);
-    const { amountKes } = req.body as { amountKes: number };
+    const { amountKes, requestId } = req.body as { amountKes: number; requestId?: string };
     if (typeof amountKes !== 'number' || !Number.isFinite(amountKes) || amountKes <= 0) {
       res.status(400).json({ error: 'Positive finite amountKes is required' });
       return;
@@ -1812,6 +1822,15 @@ creditRouter.post(
     const db = getDb();
     const amtCents = kesToCents(amountKes);
 
+    if (!Number.isSafeInteger(amtCents) || amtCents <= 0 || amtCents / 100 !== amountKes) {
+      res.status(400).json({ error: 'Enter a positive amount with at most two decimal places' });
+      return;
+    }
+    if (requestId !== undefined && (typeof requestId !== 'string' || !/^[a-zA-Z0-9-]{1,80}$/.test(requestId))) {
+      res.status(400).json({ error: 'Invalid drawdown request identifier' });
+      return;
+    }
+    const paymentKey = requestId && `fac_req:${req.auth!.userId}:${facId}:${requestId}`;
     return runInTx(db, () => {
       const fac = db.prepare(`SELECT * FROM facilities WHERE id = ?`).get(facId) as
         | {
@@ -1830,6 +1849,17 @@ creditRouter.post(
       if (!fac) {
         res.status(404).json({ error: 'Facility not found' });
         return;
+      }
+      if (paymentKey) {
+        const prior = db.prepare('SELECT source_id, amount_cents FROM payment_instructions WHERE idempotency_key = ?').get(paymentKey) as { source_id: string; amount_cents: number } | undefined;
+        if (prior) {
+          if (prior.amount_cents !== amtCents) {
+            res.status(409).json({ error: 'This request already posted a different amount. Reopen the drawdown form.' });
+          } else {
+            res.json({ facility: fac, drawdownId: prior.source_id });
+          }
+          return;
+        }
       }
       if (fac.status !== 'ACTIVE') {
         res.status(400).json({ error: `Cannot post drawdown on facility with status ${fac.status}.` });
@@ -1865,7 +1895,7 @@ creditRouter.post(
       db.prepare(
         `INSERT INTO facility_drawdowns (id, drawdown_no, facility_id, sme_id, principal_cents, outstanding_cents, disbursement_date, effective_due_date, status)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE')`
-      ).run(drwId, drwNo, fac.id, fac.obligor_id, amtCents, amtCents, today, due);
+      ).run(drwId, drwNo, fac.id, fac.obligor_type === 'SME' ? fac.obligor_id : null, amtCents, amtCents, today, due);
 
       db.prepare(
         `INSERT INTO payment_instructions (
@@ -1874,8 +1904,8 @@ creditRouter.post(
         ) VALUES (?, ?, 'OUTBOUND', 'BANK_TRANSFER', 'FACILITY_DRAWDOWN', ?, ?, ?, ?, ?, 'SUCCESS', ?, ?, ?)`
       ).run(
         newId('pay'),
-        `fac_drw_${drwId}`,
-        fac.id,
+        paymentKey || `fac_drw_${drwId}`,
+        drwId,
         fac.obligor_name,
         fac.facility_no,
         amtCents,
@@ -1909,11 +1939,11 @@ creditRouter.post(
         entityType: 'FACILITY',
         entityId: fac.id,
         before: { outstandingPrincipalCents: fac.outstanding_principal_cents },
-        after: { drawdownNo: drwNo, drawdownCents: amtCents, outstandingPrincipalCents: fac.outstanding_principal_cents + amtCents },
+        after: { drawdownId: drwId, drawdownNo: drwNo, drawdownCents: amtCents, outstandingPrincipalCents: fac.outstanding_principal_cents + amtCents },
         reason: `Revolving drawdown ${drwNo} disbursed`,
       });
 
-      res.status(201).json({ facility: db.prepare(`SELECT * FROM facilities WHERE id = ?`).get(fac.id) });
+      res.status(201).json({ drawdownId: drwId, facility: db.prepare(`SELECT * FROM facilities WHERE id = ?`).get(fac.id) });
     });
   }
 );
@@ -1930,13 +1960,14 @@ creditRouter.post(
       newInterestRateBps?: number;
       reason: string;
     };
-    if (!newMaturityDate || !/^\d{4}-\d{2}-\d{2}$/.test(String(newMaturityDate).trim()) || !reason?.trim()) {
+    const maturity = new Date(newMaturityDate + 'T00:00:00Z');
+    if (typeof newMaturityDate !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(newMaturityDate) || !Number.isFinite(maturity.getTime()) || maturity.toISOString().slice(0, 10) !== newMaturityDate || typeof reason !== 'string' || !reason.trim()) {
       res.status(400).json({ error: 'Valid YYYY-MM-DD newMaturityDate and non-empty reason are required' });
       return;
     }
     if (
       newInterestRateBps !== undefined &&
-      (typeof newInterestRateBps !== 'number' || !Number.isFinite(newInterestRateBps) || newInterestRateBps < 0 || newInterestRateBps > 10000)
+      (typeof newInterestRateBps !== 'number' || !Number.isInteger(newInterestRateBps) || newInterestRateBps < 0 || newInterestRateBps > 10000)
     ) {
       res.status(400).json({ error: 'newInterestRateBps must be between 0 and 10000' });
       return;
@@ -2328,6 +2359,12 @@ function computeFsvCents(valuationCents: number, haircutPct: number, legalStatus
   return Math.round((Number(valuationCents || 0) * (100 - clamped)) / 100);
 }
 
+function effectiveFsvCents(asset: any): number {
+  if (asset.pledgeable_legal_status === 'NON_ASSIGNABLE_CONTRACTUAL_RIGHT') return 0;
+  if (Number(asset.fsv_cents) > 0) return Number(asset.fsv_cents);
+  return computeFsvCents(Number(asset.valuation_cents || 0), Number(asset.haircut_pct ?? 25), asset.pledgeable_legal_status);
+}
+
 const VALID_LEGAL_STATUSES = [
   'PLEDGEABLE_PERFECTED',
   'LEGAL_REVIEW_PENDING',
@@ -2413,12 +2450,7 @@ creditRouter.get(
     ['DATA_CENTRE_RACK', 'NETWORK_EQUIPMENT', 'REAL_PROPERTY', 'CROSS_CONNECT'].includes(cat);
 
   const assets = rawAssets.map((a) => {
-    const fsvCents =
-      a.pledgeable_legal_status === 'NON_ASSIGNABLE_CONTRACTUAL_RIGHT'
-        ? 0
-        : Number(a.fsv_cents || 0) > 0
-          ? Number(a.fsv_cents)
-          : computeFsvCents(Number(a.valuation_cents || 0), Number(a.haircut_pct ?? 25), a.pledgeable_legal_status);
+    const fsvCents = effectiveFsvCents(a);
 
     let insuranceState: 'VALID' | 'EXPIRING_SOON' | 'EXPIRED' | 'MISSING' | 'N/A' = 'N/A';
     if (needsInsurance(a.asset_category) && a.status === 'ACTIVE') {

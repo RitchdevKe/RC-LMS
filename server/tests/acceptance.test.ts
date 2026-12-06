@@ -3609,12 +3609,21 @@ test('FAC-01: Phase 4 Loans & Payroll Ops RBAC, Cross-Portal Isolation, 100%-Net
       ).status,
       400
     );
-    const wcDrw = await fetch(`${baseUrl}/credit/facilities/fac_wc_1/drawdown`, {
+    const drawWorkingCapital = (amountKes: number) => fetch(`${baseUrl}/credit/facilities/fac_wc_1/drawdown`, {
       method: 'POST',
       headers: adminHeaders,
-      body: JSON.stringify({ amountKes: 100000 }),
+      body: JSON.stringify({ amountKes, requestId: 'working-capital-retry' }),
     });
+    assert.equal((await drawWorkingCapital(0.001)).status, 400);
+    const wcDrw = await drawWorkingCapital(100000.01);
     assert.equal(wcDrw.status, 201);
+    const { drawdownId } = await wcDrw.json() as { drawdownId: string };
+    const replay = await drawWorkingCapital(100000.01);
+    assert.equal(replay.status, 200);
+    assert.equal((await replay.json() as { drawdownId: string }).drawdownId, drawdownId);
+    assert.equal((await drawWorkingCapital(1)).status, 409);
+    const payment = db.prepare('SELECT amount_cents FROM payment_instructions WHERE source_id = ?').get(drawdownId);
+    assert.equal(payment?.amount_cents, 10000001);
     const audDrw = db
       .prepare(`SELECT action FROM audit_events WHERE entity_id = 'fac_wc_1' AND action = 'FACILITY_DRAWDOWN_POSTED'`)
       .get() as { action: string } | undefined;
