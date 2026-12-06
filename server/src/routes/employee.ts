@@ -8,6 +8,7 @@ export const employeeRouter = Router();
 employeeRouter.use(requireAuth, requirePortal('EMPLOYEE', 'ADMIN'), requireSubmodule('loans:salary-advance'));
 
 function parseOverrideDay(raw: unknown): number | undefined {
+  if (process.env.ENABLE_EMPLOYEE_WINDOW_SIMULATOR !== 'true') return undefined;
   if (raw === undefined || raw === null || raw === '') return undefined;
   const num = Number(raw);
   if (!Number.isInteger(num) || num < 1 || num > 31) return undefined;
@@ -36,7 +37,7 @@ employeeRouter.get('/me', (req, res) => {
     const eligibility = checkSalaryAdvanceEligibility(db, employeeId, overrideDay);
     const history = db
       .prepare(
-        `SELECT id, advance_no, net_salary_snapshot_cents, one_third_limit_cents, requested_amount_cents,
+        `SELECT id, advance_no, snapshot_id, settled_via_batch_id, settlement_ref, net_salary_snapshot_cents, one_third_limit_cents, requested_amount_cents,
                 processing_fee_cents, net_payout_cents, channel, payout_destination, auto_approved,
                 approval_reason, status, provider_ref, requested_at, settled_at
          FROM salary_advances
@@ -65,7 +66,10 @@ employeeRouter.get('/me', (req, res) => {
       )
       .all(employeeId, req.auth!.userId);
 
-    res.json({ eligibility, history, employeeProfile, snapshots, supportCases });
+    const signIns = db.prepare(
+      'SELECT action, status, created_at FROM login_activity_logs WHERE user_id = ? ORDER BY created_at DESC LIMIT 10'
+    ).all(req.auth!.userId);
+    res.json({ signIns, windowSimulatorEnabled: process.env.ENABLE_EMPLOYEE_WINDOW_SIMULATOR === 'true', eligibility, history, employeeProfile, snapshots, supportCases });
   } catch (err: unknown) {
     res.status(404).json({ error: err instanceof Error ? err.message : 'Employee not found' });
   }

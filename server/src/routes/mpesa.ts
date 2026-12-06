@@ -1,3 +1,4 @@
+import { payrollReservation } from '../domain/payrollEngine.js';
 import { Router } from 'express';
 import { getDb, newId } from '../db/index.js';
 import {
@@ -443,6 +444,11 @@ mpesaRouter.post(
         }
         if (!openStatuses.has(adv.status)) {
           res.status(400).json({ error: `Salary advance ${advId} is already settled or closed (${adv.status}).` });
+          return;
+        }
+        const reserved = payrollReservation(db, smeId, advId);
+        if (reserved) {
+          res.status(409).json({ error: 'Advance already reserved for payroll batch ' + reserved.batch_no });
           return;
         }
         openTotalCents += Number(adv.requested_amount_cents || 0);

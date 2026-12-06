@@ -18,12 +18,14 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string }> = (
   activeNav,
 }) => {
   const [elig, setElig] = useState<any | null>(null);
+  const [signIns, setSignIns] = useState<Array<{ action: string; status: string; created_at: string }>>([]);
   const [history, setHistory] = useState<any[]>([]);
   const [profile, setProfile] = useState<any | null>(null);
   const [snapshots, setSnapshots] = useState<any[]>([]);
   const [supportCases, setSupportCases] = useState<any[]>([]);
   const [amountKes, setAmountKes] = useState(15000);
   const [calcSalaryKes, setCalcSalaryKes] = useState(60000);
+  const [windowSimulatorEnabled, setWindowSimulatorEnabled] = useState(false);
   const [simDay, setSimDay] = useState<string>('LIVE');
   const [masked, setMasked] = useState(true);
   const [msg, setMsg] = useState<string | null>(null);
@@ -42,6 +44,8 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string }> = (
     const qs = activeSim !== 'LIVE' ? `?dayOfMonth=${activeSim}` : '';
     try {
       const res = await apiFetch<{
+        signIns: typeof signIns;
+        windowSimulatorEnabled: boolean;
         eligibility: any;
         history: any[];
         employeeProfile: any;
@@ -49,6 +53,8 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string }> = (
         supportCases: any[];
       }>(`/employee/me${qs}`);
       setElig(res.eligibility);
+      setSignIns(res.signIns);
+      setWindowSimulatorEnabled(res.windowSimulatorEnabled);
       setHistory(res.history || []);
       setProfile(res.employeeProfile || null);
       setSnapshots(res.snapshots || []);
@@ -164,7 +170,7 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string }> = (
         </div>
 
         {/* QA Date Window Toggle to demonstrate SA-02 (15th-20th) vs SA-03 (Outside window) */}
-        <div className="flex items-center gap-2 rounded-xl border border-[#E6E0F0] bg-white px-3 py-1.5 text-xs">
+        {windowSimulatorEnabled && <div className="flex items-center gap-2 rounded-xl border border-[#E6E0F0] bg-white px-3 py-1.5 text-xs">
           <span className="font-semibold text-[#5B4D72]">Window Simulator:</span>
           {['LIVE', '16', '10'].map((d) => (
             <button
@@ -181,7 +187,7 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string }> = (
               {d === 'LIVE' ? `Live (Day ${elig.currentDayOfMonth})` : `Day ${d}`}
             </button>
           ))}
-        </div>
+        </div>}
       </div>
 
       {/* Product Boundary Banner (Section 6.3) */}
@@ -602,8 +608,7 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string }> = (
 
       {/* 5 & 6. PROFILE, SALARY SNAPSHOTS & SECURITY */}
       {(activeNav === 'employee:profile' ||
-        activeNav === 'employee:snapshots' ||
-        activeNav === 'employee:security') && (
+        activeNav === 'employee:snapshots') && (
         <div className="grid gap-5 lg:grid-cols-2 text-xs">
           <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5 space-y-3">
             <div className="flex items-center justify-between">
@@ -671,6 +676,19 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string }> = (
             ))}
           </div>
         </div>
+      )}
+
+      {activeNav === 'employee:security' && (
+        <section className="rounded-2xl border border-[#E6E0F0] bg-white p-5 text-xs">
+          <h2 className="font-display text-sm font-bold">Recent sign-in activity</h2>
+          <p className="my-2">Sign-in method: account password.</p>
+          {signIns.length === 0 && <p>No sign-ins recorded.</p>}
+          {signIns.map((event, index) => (
+            <div key={index} className="flex justify-between gap-3 border-t py-2">
+              <span>{event.action}</span><time dateTime={event.created_at}>{event.created_at}</time><Badge>{event.status}</Badge>
+            </div>
+          ))}
+        </section>
       )}
 
       {/* 7. SUPPORT & FAQs */}

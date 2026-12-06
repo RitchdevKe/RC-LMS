@@ -73,141 +73,141 @@ export function preparePayrollBatch(
     }>;
   }
 ) {
-  const facility = db
-    .prepare(
-      `SELECT * FROM facilities WHERE id = ? AND obligor_id = ? AND product_family = 'PAYROLL_FINANCING'`
-    )
-    .get(params.facilityId, params.smeId) as
-    | {
-        id: string;
-        approved_limit_cents: number;
-        outstanding_principal_cents: number;
-        status: string;
-      }
-    | undefined;
-
-  if (!facility || facility.status !== 'ACTIVE') {
-    throw new Error('Active Payroll Financing facility not found for this SME.');
-  }
-
-  if (!params.lines || params.lines.length === 0) {
-    throw new Error('Payroll batch must contain at least one employee line.');
-  }
-
-  // Prevent overlapping pending batches from reserving the same unsettled Salary Advances twice
-  const activePendingAdvanceIds = new Set<string>();
-  const pendingLineRows = db
-    .prepare(
-      `SELECT pl.linked_advance_ids
-       FROM payroll_lines pl
-       JOIN payroll_batches pb ON pb.id = pl.batch_id
-       WHERE pb.sme_id = ? AND pb.status IN ('PREPARED','SME_APPROVED','PARTIALLY_DISBURSED')`
-    )
-    .all(params.smeId) as Array<{ linked_advance_ids: string | null }>;
-  for (const pr of pendingLineRows) {
-    try {
-      const ids: string[] = JSON.parse(pr.linked_advance_ids || '[]');
-      for (const id of ids) activePendingAdvanceIds.add(id);
-    } catch {
-      // ignore malformed JSON
-    }
-  }
-
-  // Validate duplicates and active employee status
-  const seenEmployeeIds = new Set<string>();
-  const resolvedLines: Array<{
-    employeeId: string;
-    employeeName: string;
-    nationalId: string;
-    payoutChannel: string;
-    payoutAccount: string;
-    netSalaryCents: number;
-    saDeductionCents: number;
-    linkedAdvanceIds: string[];
-    netPayoutCents: number;
-  }> = [];
-
-  for (const inputLine of params.lines) {
-    if (seenEmployeeIds.has(inputLine.employeeId)) {
-      throw new Error(`Duplicate employee row in batch: ${inputLine.employeeId}`);
-    }
-    seenEmployeeIds.add(inputLine.employeeId);
-
-    const emp = db
-      .prepare(`SELECT * FROM sme_employees WHERE id = ? AND sme_id = ?`)
-      .get(inputLine.employeeId, params.smeId) as
+  return runInTx(db, () => {
+    const facility = db
+      .prepare(
+        `SELECT * FROM facilities WHERE id = ? AND obligor_id = ? AND product_family = 'PAYROLL_FINANCING'`
+      )
+      .get(params.facilityId, params.smeId) as
       | {
           id: string;
-          full_name: string;
-          national_id: string;
-          payout_channel: string;
-          payout_account: string;
+          approved_limit_cents: number;
+          outstanding_principal_cents: number;
           status: string;
         }
       | undefined;
 
-    if (!emp) {
-      throw new Error(`Employee ${inputLine.employeeId} does not belong to this SME.`);
-    }
-    if (emp.status !== 'ACTIVE') {
-      throw new Error(`Employee ${emp.full_name} is ${emp.status} and cannot be included in payroll payout.`);
-    }
-    if (inputLine.netSalaryCents <= 0) {
-      throw new Error(`Net salary for ${emp.full_name} must be positive.`);
+    if (!facility || facility.status !== 'ACTIVE') {
+      throw new Error('Active Payroll Financing facility not found for this SME.');
     }
 
-    // Lookup unsettled Salary Advances for netting (SA-06)
-    const openAdvances = db
+    if (!params.lines || params.lines.length === 0) {
+      throw new Error('Payroll batch must contain at least one employee line.');
+    }
+
+    // Prevent overlapping pending batches from reserving the same unsettled Salary Advances twice
+    const activePendingAdvanceIds = new Set<string>();
+    const pendingLineRows = db
       .prepare(
-        `SELECT id, advance_no, requested_amount_cents FROM salary_advances
-         WHERE sme_id = ? AND employee_id = ?
-           AND status IN ('DISBURSED','APPROVED','EMPLOYER_OVERDUE')
-           AND settlement_ref IS NULL`
+        `SELECT pl.linked_advance_ids
+         FROM payroll_lines pl
+         JOIN payroll_batches pb ON pb.id = pl.batch_id
+         WHERE pb.sme_id = ? AND pb.status IN ('PREPARED','SME_APPROVED','PARTIALLY_DISBURSED')`
       )
-      .all(params.smeId, emp.id) as Array<{ id: string; advance_no: string; requested_amount_cents: number }>;
-
-    for (const adv of openAdvances) {
-      if (activePendingAdvanceIds.has(adv.id)) {
-        throw new Error(
-          `Salary Advance ${adv.advance_no} for ${emp.full_name} is already locked in a pending payroll batch.`
-        );
+      .all(params.smeId) as Array<{ linked_advance_ids: string | null }>;
+    for (const pr of pendingLineRows) {
+      try {
+        const ids: string[] = JSON.parse(pr.linked_advance_ids || '[]');
+        for (const id of ids) activePendingAdvanceIds.add(id);
+      } catch {
+        // ignore malformed JSON
       }
     }
 
-    const saDeductionCents = openAdvances.reduce((s, a) => s + a.requested_amount_cents, 0);
-    const netPayoutCents = inputLine.netSalaryCents - saDeductionCents;
-    if (netPayoutCents < 0) {
+    // Validate duplicates and active employee status
+    const seenEmployeeIds = new Set<string>();
+    const resolvedLines: Array<{
+      employeeId: string;
+      employeeName: string;
+      nationalId: string;
+      payoutChannel: string;
+      payoutAccount: string;
+      netSalaryCents: number;
+      saDeductionCents: number;
+      linkedAdvanceIds: string[];
+      netPayoutCents: number;
+    }> = [];
+
+    for (const inputLine of params.lines) {
+      if (seenEmployeeIds.has(inputLine.employeeId)) {
+        throw new Error(`Duplicate employee row in batch: ${inputLine.employeeId}`);
+      }
+      seenEmployeeIds.add(inputLine.employeeId);
+
+      const emp = db
+        .prepare(`SELECT * FROM sme_employees WHERE id = ? AND sme_id = ?`)
+        .get(inputLine.employeeId, params.smeId) as
+        | {
+            id: string;
+            full_name: string;
+            national_id: string;
+            payout_channel: string;
+            payout_account: string;
+            status: string;
+          }
+        | undefined;
+
+      if (!emp) {
+        throw new Error(`Employee ${inputLine.employeeId} does not belong to this SME.`);
+      }
+      if (emp.status !== 'ACTIVE') {
+        throw new Error(`Employee ${emp.full_name} is ${emp.status} and cannot be included in payroll payout.`);
+      }
+      if (inputLine.netSalaryCents <= 0) {
+        throw new Error(`Net salary for ${emp.full_name} must be positive.`);
+      }
+
+      // Lookup unsettled Salary Advances for netting (SA-06)
+      const openAdvances = db
+        .prepare(
+          `SELECT id, advance_no, requested_amount_cents FROM salary_advances
+           WHERE sme_id = ? AND employee_id = ?
+             AND status IN ('DISBURSED','APPROVED','EMPLOYER_OVERDUE')
+             AND settlement_ref IS NULL`
+        )
+        .all(params.smeId, emp.id) as Array<{ id: string; advance_no: string; requested_amount_cents: number }>;
+
+      for (const adv of openAdvances) {
+        if (activePendingAdvanceIds.has(adv.id)) {
+          throw new Error(
+            `Salary Advance ${adv.advance_no} for ${emp.full_name} is already locked in a pending payroll batch.`
+          );
+        }
+      }
+
+      const saDeductionCents = openAdvances.reduce((s, a) => s + a.requested_amount_cents, 0);
+      const netPayoutCents = inputLine.netSalaryCents - saDeductionCents;
+      if (netPayoutCents < 0) {
+        throw new Error(
+          `Salary Advance deduction (${saDeductionCents / 100}) exceeds net salary for ${emp.full_name}.`
+        );
+      }
+
+      resolvedLines.push({
+        employeeId: emp.id,
+        employeeName: emp.full_name,
+        nationalId: emp.national_id,
+        payoutChannel: inputLine.payoutChannel || emp.payout_channel,
+        payoutAccount: inputLine.payoutAccount || emp.payout_account,
+        netSalaryCents: inputLine.netSalaryCents,
+        saDeductionCents,
+        linkedAdvanceIds: openAdvances.map((a) => a.id),
+        netPayoutCents,
+      });
+    }
+
+    const totalNetSalaryCents = resolvedLines.reduce((s, l) => s + l.netSalaryCents, 0);
+    const totalSaDeductionCents = resolvedLines.reduce((s, l) => s + l.saDeductionCents, 0);
+    const totalPayoutCents = resolvedLines.reduce((s, l) => s + l.netPayoutCents, 0);
+
+    const availableLimitCents = facility.approved_limit_cents - facility.outstanding_principal_cents;
+    if (totalPayoutCents > availableLimitCents) {
       throw new Error(
-        `Salary Advance deduction (${saDeductionCents / 100}) exceeds net salary for ${emp.full_name}.`
+        `Batch payout total (${totalPayoutCents / 100} KES) exceeds available Payroll Financing limit (${availableLimitCents / 100} KES).`
       );
     }
 
-    resolvedLines.push({
-      employeeId: emp.id,
-      employeeName: emp.full_name,
-      nationalId: emp.national_id,
-      payoutChannel: inputLine.payoutChannel || emp.payout_channel,
-      payoutAccount: inputLine.payoutAccount || emp.payout_account,
-      netSalaryCents: inputLine.netSalaryCents,
-      saDeductionCents,
-      linkedAdvanceIds: openAdvances.map((a) => a.id),
-      netPayoutCents,
-    });
-  }
-
-  const totalNetSalaryCents = resolvedLines.reduce((s, l) => s + l.netSalaryCents, 0);
-  const totalSaDeductionCents = resolvedLines.reduce((s, l) => s + l.saDeductionCents, 0);
-  const totalPayoutCents = resolvedLines.reduce((s, l) => s + l.netPayoutCents, 0);
-
-  const availableLimitCents = facility.approved_limit_cents - facility.outstanding_principal_cents;
-  if (totalPayoutCents > availableLimitCents) {
-    throw new Error(
-      `Batch payout total (${totalPayoutCents / 100} KES) exceeds available Payroll Financing limit (${availableLimitCents / 100} KES).`
-    );
-  }
-
-  const now = nowNairobiISO();
-  return runInTx(db, () => {
+    const now = nowNairobiISO();
     let bSeq = (db.prepare(`SELECT COUNT(*) AS cnt FROM payroll_batches`).get() as { cnt: number }).cnt + 1;
     let batchNo = `PB-${String(bSeq).padStart(5, '0')}`;
     while (db.prepare(`SELECT 1 FROM payroll_batches WHERE batch_no = ?`).get(batchNo)) {
@@ -463,20 +463,22 @@ export function releasePayrollBatch(
 
       // Apply Salary Advance netting once only (SA-06 & SA-07)
       const advIds: string[] = JSON.parse(line.linked_advance_ids || '[]');
+      let deductedCents = 0;
       for (const advId of advIds) {
         const adv = db
-          .prepare(`SELECT * FROM salary_advances WHERE id = ?`)
-          .get(advId) as { id: string; requested_amount_cents: number; settlement_ref: string | null } | undefined;
-        if (adv && !adv.settlement_ref) {
-          const settlementRef = `NET-${batch.batch_no}-${adv.id}`;
-          db.prepare(
-            `UPDATE salary_advances
-             SET status = 'SETTLED_BY_PAYROLL_NETTING', settlement_ref = ?, settled_via_batch_id = ?, settled_at = ?, employer_followup_flag = 0
-             WHERE id = ?`
-          ).run(settlementRef, batch.id, now, adv.id);
-          newlySettledSaCents += adv.requested_amount_cents;
-        }
+          .prepare(`SELECT * FROM salary_advances WHERE id = ? AND sme_id = ? AND employee_id = ?`)
+          .get(advId, batch.sme_id, line.employee_id) as { id: string; requested_amount_cents: number; settlement_ref: string | null } | undefined;
+        if (!adv || adv.settlement_ref) throw new Error('Payroll deduction source missing or already settled: ' + advId);
+        const settlementRef = `NET-${batch.batch_no}-${adv.id}`;
+        db.prepare(
+          `UPDATE salary_advances
+           SET status = 'SETTLED_BY_PAYROLL_NETTING', settlement_ref = ?, settled_via_batch_id = ?, settled_at = ?, employer_followup_flag = 0
+           WHERE id = ?`
+        ).run(settlementRef, batch.id, now, adv.id);
+        deductedCents += adv.requested_amount_cents;
       }
+      if (deductedCents !== line.sa_deduction_cents) throw new Error('Payroll deduction does not match its linked salary advances.');
+      newlySettledSaCents += deductedCents;
     }
 
     const finalStatus = failedCount > 0 ? 'PARTIALLY_DISBURSED' : 'DISBURSED';
@@ -653,6 +655,16 @@ export function releasePayrollBatch(
 /**
  * Checks whether a Salary Advance is already settled (SA-07 duplicate recovery prevention)
  */
+export function payrollReservation(db: DatabaseSync, smeId: string, advanceId: string) {
+  return db.prepare(
+    `SELECT pb.batch_no FROM payroll_lines pl
+     JOIN payroll_batches pb ON pb.id = pl.batch_id
+     JOIN json_each(pl.linked_advance_ids) linked ON linked.value = ?
+     WHERE pb.sme_id = ? AND pb.status IN ('PREPARED','SME_APPROVED','PARTIALLY_DISBURSED')
+     LIMIT 1`
+  ).get(advanceId, smeId);
+}
+
 export function processEmployerSalaryAdvanceRemittance(
   db: DatabaseSync,
   params: {
@@ -710,6 +722,11 @@ export function processEmployerSalaryAdvanceRemittance(
         continue;
       }
 
+      const reserved = payrollReservation(db, params.smeId, adv.id);
+      if (reserved) {
+        results.push({ advanceId: adv.id, status: 'DUPLICATE_REJECTED', reason: 'Already reserved for payroll batch ' + reserved.batch_no });
+        continue;
+      }
       const ref = `REM-${params.externalRef}-${adv.id}`;
       db.prepare(
         `UPDATE salary_advances

@@ -42,7 +42,11 @@ smeRouter.get('/overview', requirePortal('SME', 'ADMIN'), (req, res) => {
     .prepare(`SELECT * FROM employee_roster_periods WHERE sme_id = ? ORDER BY created_at DESC`)
     .all(smeId);
   const salaryAdvances = db
-    .prepare(`SELECT * FROM salary_advances WHERE sme_id = ? ORDER BY requested_at DESC`)
+    .prepare(`SELECT a.*, s.period_label AS snapshot_period, s.roster_period_id, b.batch_no AS settlement_batch_no
+      FROM salary_advances a
+      LEFT JOIN net_salary_snapshots s ON s.id=a.snapshot_id AND s.employee_id=a.employee_id AND s.sme_id=a.sme_id
+      LEFT JOIN payroll_batches b ON b.id=a.settled_via_batch_id AND b.sme_id=a.sme_id
+      WHERE a.sme_id=? ORDER BY a.requested_at DESC`)
     .all(smeId);
   const payrollBatches = db
     .prepare(`SELECT * FROM payroll_batches WHERE sme_id = ? ORDER BY created_at DESC`)

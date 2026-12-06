@@ -65,7 +65,7 @@ function defaultPeriodLabel(nextPayrollDate?: string): string {
   if (typeof nextPayrollDate === 'string' && /^\d{4}-\d{2}/.test(nextPayrollDate)) {
     return nextPayrollDate.slice(0, 7);
   }
-  return '2026-11';
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Nairobi', year: 'numeric', month: '2-digit' }).format(new Date());
 }
 
 function lifecycleStepIndex(status: string): number {
@@ -359,7 +359,7 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
         method: 'POST',
         body: JSON.stringify({
           facilityId: pfFacility.id,
-          periodLabel: periodLabel || '2026-11',
+          periodLabel: periodLabel || defaultPeriodLabel(sme?.next_payroll_date),
           lines,
         }),
       });

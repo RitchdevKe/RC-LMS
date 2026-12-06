@@ -96,11 +96,13 @@ export function checkSalaryAdvanceEligibility(
   // Fetch latest net salary snapshot for this employee
   const snapshot = db
     .prepare(
-      `SELECT * FROM net_salary_snapshots
-       WHERE employee_id = ?
-       ORDER BY created_at DESC LIMIT 1`
+      `SELECT s.* FROM net_salary_snapshots s
+       JOIN employee_roster_periods r ON r.id = s.roster_period_id AND r.sme_id = s.sme_id
+         AND r.period_label = s.period_label AND r.status = 'CONFIRMED'
+       WHERE s.employee_id = ? AND s.sme_id = ?
+       ORDER BY s.period_label DESC, s.created_at DESC, s.rowid DESC LIMIT 1`
     )
-    .get(employeeId) as
+    .get(employeeId, emp.sme_id) as
     | {
         id: string;
         period_label: string;
@@ -137,6 +139,7 @@ export function checkSalaryAdvanceEligibility(
   if (!snapshot) {
     reasons.push('No confirmed monthly net salary snapshot found for this employee.');
   }
+  if (snapshot && snapshot.employee_status !== 'ACTIVE') reasons.push('Employee is not active on the confirmed payroll roster.');
   if (!withinWindow) {
     reasons.push(
       `Salary Advance window is open from the ${windowStartDay}th to the ${windowEndDay}th of each month (current Nairobi day: ${nairobiDay}).`

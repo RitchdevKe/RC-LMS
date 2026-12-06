@@ -5529,3 +5529,36 @@ test('Credit submission sources retain the borrower, evidence and exact product 
   db.prepare("UPDATE documents SET status='EXPIRED' WHERE id=?").run(docs[0].id);
   assert.deepEqual(snapshot(), first);
 });
+
+test('Employee advance traces to a confirmed employer roster and settles exactly once through payroll', () => {
+  const db = setupFreshDb();
+  const elig = checkSalaryAdvanceEligibility(db, 'emp_1', 16);
+  const advance = requestSalaryAdvance(db, {
+    employeeId: 'emp_1', requestedAmountCents: kesToCents(1000), channel: 'EMPLOYEE_PORTAL',
+    actorUserId: 'usr_emp_1', overrideDayOfMonth: 16,
+  })!;
+  assert.equal(advance.snapshot_id, elig.snapshotId);
+  const source = db.prepare(`SELECT s.net_salary_cents, r.id, r.approved_by, r.status FROM net_salary_snapshots s
+    JOIN employee_roster_periods r ON r.id=s.roster_period_id AND r.sme_id=s.sme_id
+    WHERE s.id=? AND s.employee_id=? AND s.sme_id=?`).get(advance.snapshot_id, advance.employee_id, advance.sme_id)!;
+  assert.equal(source.status, 'CONFIRMED');
+  assert.equal(source.approved_by, 'usr_sme1_app');
+  assert.equal(source.net_salary_cents, kesToCents(60000));
+  assert.equal(advance.net_payout_cents, kesToCents(925));
+  const { batch, lines } = preparePayrollBatch(db, {smeId:'sme_1', facilityId:'fac_pf_1', periodLabel:'2026-11',
+    preparedBy:'usr_sme1_prep', lines:[{employeeId:'emp_1',netSalaryCents:kesToCents(60000)}]});
+  assert.deepEqual(JSON.parse(String(lines[0].linked_advance_ids)), [advance.id]);
+  assert.equal(lines[0].net_payout_cents, kesToCents(59000));
+  const remittance = processEmployerSalaryAdvanceRemittance(db, {smeId:'sme_1',advanceIds:[String(advance.id)],
+    channel:'BANK_TRANSFER',externalRef:'QA-RESERVED',actorUserId:'usr_sme1_app'});
+  assert.equal(remittance[0].status, 'DUPLICATE_REJECTED');
+  assert.match(remittance[0].reason, /reserved/);
+  const batchId = String(batch!.id);
+  approvePayrollBatchBySme(db,{smeId:'sme_1',batchId,approverUserId:'usr_sme1_app'});
+  releasePayrollBatch(db,{batchId,siscomApproverUserId:'usr_admin_1',disbursementDateISO:'2026-11-16'});
+  const settled = db.prepare('SELECT * FROM salary_advances WHERE id=?').get(advance.id)!;
+  assert.equal(settled.settled_via_batch_id,batchId);
+  assert.equal(settled.status,'SETTLED_BY_PAYROLL_NETTING');
+  db.prepare("UPDATE employee_roster_periods SET status='DRAFT' WHERE id=?").run(source.id);
+  assert.equal(checkSalaryAdvanceEligibility(db,'emp_1',16).eligible,false);
+});

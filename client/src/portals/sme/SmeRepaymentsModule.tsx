@@ -115,7 +115,7 @@ export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
   const [amountKes, setAmountKes] = useState<number>(250000);
   const [valueDate, setValueDate] = useState<string>(() => todayIsoDate());
   const [proofNotes, setProofNotes] = useState<string>('Manual settlement transfer by SME Finance');
-  const [mpesaPhone, setMpesaPhone] = useState<string>(() => sme?.primary_contact_phone || '+254722100200');
+  const [mpesaPhone, setMpesaPhone] = useState<string>(() => sme?.primary_contact_phone || '');
   const [stkSession, setStkSession] = useState<StkPushSession | null>(null);
   const [submittingPay, setSubmittingPay] = useState<boolean>(false);
   const [lastReceipt, setLastReceipt] = useState<any | null>(null);
@@ -123,7 +123,7 @@ export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
   useEffect(() => {
     if (sme?.primary_contact_phone) {
       setMpesaPhone((prev) =>
-        prev === '+254722100200' || !prev ? sme.primary_contact_phone : prev
+        prev || sme.primary_contact_phone
       );
     }
   }, [sme?.primary_contact_phone]);

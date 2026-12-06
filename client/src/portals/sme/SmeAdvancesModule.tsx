@@ -109,14 +109,14 @@ export const SmeAdvancesModule: React.FC<SmeAdvancesModuleProps> = ({
   const [selectedRemitIds, setSelectedRemitIds] = useState<Record<string, boolean>>({});
   const [remitChannel, setRemitChannel] = useState<'BANK_TRANSFER' | 'MPESA'>('BANK_TRANSFER');
   const [externalRef, setExternalRef] = useState<string>(() => makeExternalRef('BANK_TRANSFER'));
-  const [mpesaPhone, setMpesaPhone] = useState<string>(() => sme?.primary_contact_phone || '+254722100200');
+  const [mpesaPhone, setMpesaPhone] = useState<string>(() => sme?.primary_contact_phone || '');
   const [stkSession, setStkSession] = useState<StkPushSession | null>(null);
   const [submittingRemit, setSubmittingRemit] = useState<boolean>(false);
 
   useEffect(() => {
     if (sme?.primary_contact_phone) {
       setMpesaPhone((prev) =>
-        prev === '+254722100200' || !prev ? sme.primary_contact_phone : prev
+        prev || sme.primary_contact_phone
       );
     }
   }, [sme?.primary_contact_phone]);
@@ -934,6 +934,12 @@ export const SmeAdvancesModule: React.FC<SmeAdvancesModuleProps> = ({
                       </div>
                     </div>
 
+                    <details className="border-t border-[#E6E0F0] pt-3 text-xs">
+                      <summary className="cursor-pointer font-semibold">Employer payroll source</summary>
+                      <p>Roster: {selectedAdvance.roster_period_id || 'Unavailable'} · {selectedAdvance.snapshot_period || 'Period unavailable'}</p>
+                      <p>Salary snapshot: {selectedAdvance.snapshot_id}</p>
+                      {selectedAdvance.settlement_batch_no && <p>Settlement batch: {selectedAdvance.settlement_batch_no}</p>}
+                    </details>
                     {/* Metadata & Settlement Trail */}
                     <div className="space-y-2 border-t border-[#E6E0F0] pt-3 text-[11px]">
                       <div className="flex justify-between">
