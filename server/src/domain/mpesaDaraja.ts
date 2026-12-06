@@ -1,3 +1,4 @@
+import { applyFacilityPayment, applyInvoicePayment, invoicePaymentError, receiptAllocation } from './invoiceSettlement.js';
 import type { DatabaseSync } from 'node:sqlite';
 import { newId, runInTx } from '../db/index.js';
 import { postJournal } from './ledgerEngine.js';
@@ -760,7 +761,7 @@ function resolveFacilityMatchForC2b(
   for (const candidate of [ref, invRef].filter(Boolean)) {
     const inv = db
       .prepare(
-        `SELECT id, invoice_no, facility_id, total_amount_cents, paid_amount_cents
+        `SELECT *
          FROM invoices WHERE UPPER(invoice_no) = UPPER(?)`
       )
       .get(candidate) as
@@ -810,7 +811,7 @@ function resolveFacilityMatchForC2b(
 
   // 5. Fallback match by last 9 digits of payer MSISDN to an individual borrower's single active facility
   const tail9 = params.msisdn.replace(/\D/g, '').slice(-9);
-  if (tail9.length === 9) {
+  if ((!ref || ref === 'UNSPECIFIED') && !invRef && tail9.length === 9) {
     const ind = db
       .prepare(`SELECT id FROM individual_customers WHERE REPLACE(phone, '+', '') LIKE ?`)
       .get(`%${tail9}`) as { id: string } | undefined;
@@ -888,20 +889,24 @@ export function ingestC2bTransaction(
     const c2bId = newId('c2b');
     const recId = newId('rec');
 
-    if (facility) {
+    const allocation = facility ? receiptAllocation(facility, invoice, amountCents) : null;
+    if (facility && allocation && !['SETTLED', 'WRITTEN_OFF'].includes(facility.status)
+        && allocation.principalCents <= facility.outstanding_principal_cents
+        && (!invoice || !invoicePaymentError(invoice, facility.id, amountCents))) {
       const rcpId = newId('rcp');
       const rcpNo = nextUniqueReceiptNo(db, vDate);
 
       db.prepare(
         `INSERT INTO payment_receipts (
-          id, receipt_no, facility_id, drawdown_id, obligor_type, obligor_id, obligor_name,
+          id, receipt_no, facility_id, invoice_id, drawdown_id, obligor_type, obligor_id, obligor_name,
           channel, external_ref, amount_cents, value_date, clearing_status, allocated_cents,
           proof_notes, recorded_by, cleared_by, created_at
-        ) VALUES (?, ?, ?, NULL, ?, ?, ?, 'MPESA', ?, ?, ?, 'CLEARED', ?, ?, ?, ?, ?)`
+        ) VALUES (?, ?, ?, ?, NULL, ?, ?, ?, 'MPESA', ?, ?, ?, 'CLEARED', ?, ?, ?, ?, ?)`
       ).run(
         rcpId,
         rcpNo,
         facility.id,
+        invoice?.id || null,
         facility.obligor_type,
         facility.obligor_id,
         facility.obligor_name,
@@ -915,25 +920,9 @@ export function ingestC2bTransaction(
         now
       );
 
-      const nextOut = Math.max(0, Number(facility.outstanding_principal_cents || 0) - amountCents);
-      db.prepare(
-        `UPDATE facilities
-         SET outstanding_principal_cents = ?,
-             status = CASE WHEN ? = 0 THEN 'SETTLED' ELSE status END
-         WHERE id = ?`
-      ).run(nextOut, nextOut, facility.id);
+      applyFacilityPayment(db, facility, allocation);
+      if (invoice) applyInvoicePayment(db, invoice, amountCents);
 
-      if (invoice) {
-        const nextPaid = Number(invoice.paid_amount_cents || 0) + amountCents;
-        const nextInvStatus = nextPaid >= invoice.total_amount_cents ? 'PAID' : 'PARTIALLY_PAID';
-        db.prepare(`UPDATE invoices SET paid_amount_cents = ?, status = ? WHERE id = ?`).run(
-          nextPaid,
-          nextInvStatus,
-          invoice.id
-        );
-      }
-
-      const recAcct = getReceivableAccountForFacility(facility);
       postJournal(db, {
         sourceModule: 'PAYMENTS',
         sourceEventId: `C2B_${c2bId}`,
@@ -947,12 +936,7 @@ export function ingestC2bTransaction(
             subledgerRef: transId,
             memo: `M-Pesa C2B Paybill inflow (${billRef})`,
           },
-          {
-            accountCode: recAcct,
-            creditCents: amountCents,
-            subledgerRef: `FAC:${facility.id}`,
-            memo: `Cleared C2B receipt ${rcpNo}`,
-          },
+          ...allocation.credits,
         ],
       });
 
@@ -1116,8 +1100,8 @@ export function allocateSuspenseC2b(
       err.statusCode = 404;
       throw err;
     }
-    if (fac.status === 'WRITTEN_OFF') {
-      throw new Error(`Facility ${fac.facility_no} is WRITTEN_OFF and cannot receive allocations.`);
+    if (['WRITTEN_OFF', 'SETTLED'].includes(fac.status) || c2b.amount_cents > fac.outstanding_principal_cents) {
+      throw new Error('Select an open facility with sufficient outstanding principal for this payment.');
     }
 
     const now = nowNairobiISO();
@@ -1690,7 +1674,7 @@ export function runMpesaAutoReconciliation(
         const rcpExact = db
           .prepare(
             `SELECT id, receipt_no, amount_cents FROM payment_receipts
-             WHERE UPPER(external_ref) = ? AND amount_cents = ? AND clearing_status = 'CLEARED'`
+             WHERE channel = 'MPESA' AND UPPER(external_ref) = ? AND amount_cents = ? AND clearing_status = 'CLEARED'`
           )
           .get(refUpper, row.amount_cents) as { id: string; receipt_no: string; amount_cents: number } | undefined;
 
@@ -1699,36 +1683,23 @@ export function runMpesaAutoReconciliation(
           matchedId = rcpExact.id;
           matchedRef = rcpExact.receipt_no;
         } else {
-          // Try unambiguous unique M-Pesa receipt matching exact amount & value date
-          const cands = db
+          const c2bAlloc = db
             .prepare(
-              `SELECT id, receipt_no FROM payment_receipts
-               WHERE channel = 'MPESA' AND amount_cents = ? AND value_date = ? AND clearing_status = 'CLEARED'`
+              `SELECT id, receipt_id FROM mpesa_c2b_transactions
+               WHERE UPPER(trans_id) = ? AND allocation_status = 'ALLOCATED' AND amount_cents = ?`
             )
-            .all(row.amount_cents, row.value_date) as Array<{ id: string; receipt_no: string }>;
-          if (cands.length === 1) {
+            .get(refUpper, row.amount_cents) as { id: string; receipt_id: string | null } | undefined;
+          if (c2bAlloc?.receipt_id) {
             matchedType = 'PAYMENT_RECEIPT';
-            matchedId = cands[0].id;
-            matchedRef = cands[0].receipt_no;
-          } else {
-            const c2bAlloc = db
-              .prepare(
-                `SELECT id, receipt_id FROM mpesa_c2b_transactions
-                 WHERE UPPER(trans_id) = ? AND allocation_status = 'ALLOCATED' AND amount_cents = ?`
-              )
-              .get(refUpper, row.amount_cents) as { id: string; receipt_id: string | null } | undefined;
-            if (c2bAlloc?.receipt_id) {
-              matchedType = 'PAYMENT_RECEIPT';
-              matchedId = c2bAlloc.receipt_id;
-              matchedRef = refUpper;
-            }
+            matchedId = c2bAlloc.receipt_id;
+            matchedRef = refUpper;
           }
         }
       } else {
         const payExact = db
           .prepare(
             `SELECT id, provider_ref FROM payment_instructions
-             WHERE channel = 'MPESA_B2C' AND UPPER(COALESCE(provider_ref, '')) = ? AND amount_cents = ? AND status = 'SUCCESS'`
+             WHERE direction = 'OUTBOUND' AND channel = 'MPESA_B2C' AND UPPER(COALESCE(provider_ref, '')) = ? AND amount_cents = ? AND status = 'SUCCESS'`
           )
           .get(refUpper, row.amount_cents) as { id: string; provider_ref: string } | undefined;
         if (payExact) {

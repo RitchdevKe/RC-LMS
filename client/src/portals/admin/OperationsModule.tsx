@@ -104,6 +104,7 @@ interface OperationsModuleProps {
         canAdd?: boolean;
         canEdit?: boolean;
         canApprove?: boolean;
+        canPay?: boolean;
         canResolve?: boolean;
       };
     };
@@ -1709,20 +1710,22 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
                         {pi.counterparty_name} — <span className="font-mono-num">{formatKes(pi.amount_cents)}</span> ({pi.account_ref})
                       </div>
                     </div>
-                    {canApprove && (
+                    {caps?.canPay && pi.direction === 'OUTBOUND' && !pi.provider_managed && ['FAILED', 'UNKNOWN'].includes(pi.status) && !['PAYROLL_LINE', 'PAYROLL_BATCH', 'AFFILIATE_COMMISSION'].includes(pi.source_type) && (
                       <button
                         type="button"
                         disabled={busyId === pi.id}
                         onClick={() =>
                           runAction(pi.id, async () => {
-                            await apiFetch(`/finance/payments/outbound/${pi.id}/retry`, { method: 'POST', body: JSON.stringify({}) });
-                            onNotify(`Retried outbound instruction ${pi.id}.`);
+                            const providerRef = window.prompt('Enter the external provider reference for this completed payout.');
+                            if (!providerRef?.trim()) return;
+                            await apiFetch(`/finance/payments/outbound/${pi.id}/retry`, { method: 'POST', body: JSON.stringify({ providerRef }) });
+                            onNotify(`Confirmed external settlement for ${pi.id}.`);
                             onReload();
                           })
                         }
                         className="rounded-xl bg-[#9403AC] px-3.5 py-2 font-bold text-white hover:bg-[#7A028F] disabled:opacity-50"
                       >
-                        Retry Payout
+                        Confirm external settlement
                       </button>
                     )}
                   </div>

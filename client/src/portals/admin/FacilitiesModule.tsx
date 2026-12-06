@@ -938,7 +938,7 @@ export const FacilitiesModule: React.FC<FacilitiesModuleProps> = ({
         title={statementModal ? `Facility Statement — ${statementModal.facility.facility_no}` : ''}
       >
         {statementModal && (
-          <div className="facility-statement space-y-4 text-xs">
+          <div className="print-document space-y-4 text-xs">
             <h2 className="hidden print:block">Facility Statement — {statementModal.facility.facility_no} · {statementModal.facility.obligor_name}</h2>
             <div className="grid grid-cols-3 gap-2 rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-3.5">
               <div>Limit: <strong className="font-mono-num">{formatKes(statementModal.facility.approved_limit_cents)}</strong></div>

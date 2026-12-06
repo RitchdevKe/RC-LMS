@@ -430,7 +430,7 @@ mpesaRouter.post(
       }
 
       const uniqueIds = Array.from(new Set(advanceIds.map((id) => id.trim())));
-      const openStatuses = new Set(['REQUESTED', 'APPROVED', 'DISBURSED', 'EMPLOYER_OVERDUE']);
+      const openStatuses = new Set(['DISBURSED', 'EMPLOYER_OVERDUE']);
       let openTotalCents = 0;
       for (const advId of uniqueIds) {
         const adv = db
@@ -481,7 +481,11 @@ mpesaRouter.post(
       obligorId = smeId;
       obligorName = sme?.legal_name || sme?.trading_name || 'SME Employer';
       targetAdvanceIdsJson = JSON.stringify(uniqueIds);
-      amountCents = amountKes && Number(amountKes) > 0 ? kesToCents(Number(amountKes)) : openTotalCents;
+      if (amountKes != null && Number(amountKes) !== openTotalCents / 100) {
+        res.status(400).json({ error: 'Remittance must equal the total outstanding on the selected salary advances.' });
+        return;
+      }
+      amountCents = openTotalCents;
       accountReference = `SA-${(sme?.registration_number || 'REMIT').replace(/[^A-Za-z0-9]/g, '').slice(0, 8)}`;
       transactionDesc = `Salary Advance Remit (${uniqueIds.length})`;
     } else {

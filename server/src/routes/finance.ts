@@ -1,3 +1,4 @@
+import { receivableAccountFor, receiptAllocation, applyFacilityPayment, invoicePaymentError, applyInvoicePayment } from '../domain/invoiceSettlement.js';
 import { Router } from 'express';
 import crypto from 'node:crypto';
 import { getDb, newId, runInTx } from '../db/index.js';
@@ -56,13 +57,6 @@ function generateInvoiceShareToken(): string {
   return `rcinv_${crypto.randomBytes(9).toString('hex')}`;
 }
 
-function receivableAccountFor(fac: { product_family: string; obligor_type: string }): string {
-  if (fac.product_family === 'PAYROLL_FINANCING') return '1220';
-  if (fac.product_family === 'DIGITAL_INFRASTRUCTURE') return '1240';
-  if (fac.obligor_type === 'INDIVIDUAL') return '1250';
-  return '1230';
-}
-
 financeRouter.get(
   '/payments',
   requireSubmodule('payments:inbound', 'payments:outbound', 'payments:invoices', 'payments:reconciliations', 'payments:commissions'),
@@ -71,7 +65,8 @@ financeRouter.get(
   const today = todayNairobiISO();
 
   const instructions = db
-    .prepare(`SELECT * FROM payment_instructions ORDER BY created_at DESC LIMIT 120`)
+    .prepare(`SELECT pi.*, EXISTS(SELECT 1 FROM mpesa_b2c_transactions b WHERE b.instruction_id = pi.id) AS provider_managed
+              FROM payment_instructions pi ORDER BY pi.created_at DESC, pi.id DESC`)
     .all();
 
   const receipts = db
@@ -112,7 +107,7 @@ financeRouter.get(
     .all() as any[];
 
   const shareLogs = db
-    .prepare(`SELECT * FROM invoice_share_logs ORDER BY created_at DESC LIMIT 200`)
+    .prepare(`SELECT * FROM invoice_share_logs ORDER BY created_at DESC, id DESC`)
     .all() as any[];
 
   const invoices = rawInvoices.map((inv) => ({
@@ -196,7 +191,7 @@ financeRouter.get(
           ).v;
           const saVol = (
             db
-              .prepare(`SELECT COALESCE(SUM(requested_amount_cents), 0) AS v FROM salary_advances WHERE sme_id = ? AND status != 'FAILED'`)
+              .prepare(`SELECT COALESCE(SUM(requested_amount_cents), 0) AS v FROM salary_advances WHERE sme_id = ? AND status IN ('DISBURSED','EMPLOYER_OVERDUE','SETTLED_BY_EMPLOYER_REMITTANCE','SETTLED_BY_PAYROLL_NETTING')`)
               .get(r.sme_id) as { v: number }
           ).v;
           year1PayrollVolumeCents += Number(pfVol || 0);
@@ -280,8 +275,16 @@ financeRouter.post(
     }
 
     const amountCents = kesToCents(parsedAmt);
+    const invoice = invoiceId ? db.prepare('SELECT * FROM invoices WHERE id = ?').get(invoiceId) : null;
+    const error = invoiceId && invoicePaymentError(invoice, fac.id, amountCents);
+    if (error) return void res.status(400).json({ error });
+    const allocation = receiptAllocation(fac, invoice, amountCents);
+    if (!Number.isSafeInteger(amountCents) || amountCents < 1 || parsedAmt !== amountCents / 100) {
+      res.status(400).json({ error: 'Enter a positive amount in whole cents.' });
+      return;
+    }
     const outstandingCents = Number(fac.outstanding_principal_cents || 0);
-    if (outstandingCents <= 0 || amountCents > outstandingCents) {
+    if (allocation.principalCents > outstandingCents) {
       res.status(400).json({
         error: `Inbound amount (${parsedAmt} KES) exceeds facility outstanding principal (${outstandingCents / 100} KES).`,
       });
@@ -292,6 +295,11 @@ financeRouter.post(
     const isCheque = channel === 'CHEQUE';
 
     return runInTx(db, () => {
+      const existing = db.prepare('SELECT receipt_no FROM payment_receipts WHERE channel = ? AND external_ref = ? COLLATE NOCASE').get(channel, externalRef.trim());
+      if (existing) {
+        res.status(409).json({ error: 'This payment reference is already recorded on receipt ' + existing.receipt_no + '.' });
+        return;
+      }
       const cnt = (db.prepare(`SELECT COUNT(*) AS cnt FROM payment_receipts`).get() as { cnt: number }).cnt;
       const rcpId = newId('rcp');
       const rcpNo = `RCP-${vDate.slice(0, 4)}-${String(cnt + 1).padStart(4, '0')}`;
@@ -315,12 +323,13 @@ financeRouter.post(
         vDate,
         isCheque ? 'PENDING_CLEARING' : 'CLEARED',
         isCheque ? 0 : amountCents,
-        invoiceId ? `${proofNotes ? `${proofNotes} ` : ''}[INV:${invoiceId}]` : (proofNotes || `Inbound ${channel} recorded by Treasury`),
+        proofNotes || `Inbound ${channel} recorded by Treasury`,
         req.auth!.userId,
         isCheque ? null : req.auth!.userId,
         now
       );
 
+      if (invoiceId) db.prepare('UPDATE payment_receipts SET invoice_id = ? WHERE id = ?').run(invoiceId, rcpId);
       if (isCheque) {
         postJournal(db, {
           sourceModule: 'PAYMENTS',
@@ -334,13 +343,8 @@ financeRouter.post(
           ],
         });
       } else {
-        const nextOut = Math.max(0, outstandingCents - amountCents);
-        db.prepare(
-          `UPDATE facilities SET outstanding_principal_cents = ?, status = CASE WHEN ? = 0 THEN 'SETTLED' ELSE status END WHERE id = ?`
-        ).run(nextOut, nextOut, fac.id);
-
+        applyFacilityPayment(db, fac, allocation);
         const cashAcct = channel === 'MPESA' ? '1020' : '1010';
-        const recAcct = receivableAccountFor(fac);
         postJournal(db, {
           sourceModule: 'PAYMENTS',
           sourceEventId: rcpId,
@@ -349,22 +353,11 @@ financeRouter.post(
           postingDate: vDate,
           lines: [
             { accountCode: cashAcct, debitCents: amountCents, subledgerRef: externalRef.trim(), memo: `Inbound ${channel} settlement` },
-            { accountCode: recAcct, creditCents: amountCents, subledgerRef: `FAC:${fac.id}`, memo: 'Reduce facility receivable' },
+            ...allocation.credits,
           ],
         });
 
-        if (invoiceId) {
-          const inv = db.prepare(`SELECT * FROM invoices WHERE id = ?`).get(invoiceId) as any;
-          if (inv && inv.status !== 'VOID') {
-            const nextPaid = Number(inv.paid_amount_cents || 0) + amountCents;
-            const nextStatus = nextPaid >= Number(inv.total_amount_cents) ? 'PAID' : 'PARTIALLY_PAID';
-            db.prepare(`UPDATE invoices SET paid_amount_cents = ?, status = ? WHERE id = ?`).run(
-              Math.min(nextPaid, Number(inv.total_amount_cents)),
-              nextStatus,
-              inv.id
-            );
-          }
-        }
+        if (invoice) applyInvoicePayment(db, invoice, amountCents);
       }
 
       logFinanceAudit(db, req, {
@@ -405,32 +398,33 @@ financeRouter.post(
       return;
     }
     const now = nowNairobiISO();
-    const providerRef = pi.provider_ref || `RETRY-${pi.channel.slice(0, 4)}-${Date.now().toString(36).toUpperCase()}`;
-
+    if (pi.direction !== 'OUTBOUND' || ['PAYROLL_BATCH', 'PAYROLL_LINE', 'AFFILIATE_COMMISSION'].includes(pi.source_type)) {
+      res.status(409).json({ error: 'Confirm this instruction through its originating payment workflow.' });
+      return;
+    }
+    if (db.prepare('SELECT 1 FROM mpesa_b2c_transactions WHERE instruction_id = ?').get(payId)) {
+      res.status(409).json({ error: 'This payout requires a Daraja result or reconciliation.' });
+      return;
+    }
+    const providerRef = typeof req.body?.providerRef === 'string' ? req.body.providerRef.trim() : '';
+    if (!providerRef) {
+      res.status(400).json({ error: 'An external provider settlement reference is required.' });
+      return;
+    }
+    if (db.prepare('SELECT 1 FROM payment_instructions WHERE id != ? AND channel = ? AND provider_ref = ? COLLATE NOCASE AND status = ?').get(payId, pi.channel, providerRef, 'SUCCESS')) {
+      res.status(409).json({ error: 'That settlement reference is already recorded on another instruction.' });
+      return;
+    }
     runInTx(db, () => {
-      db.prepare(`UPDATE payment_instructions SET status = 'SUCCESS', provider_ref = ?, updated_at = ? WHERE id = ?`).run(
-        providerRef,
-        now,
-        payId
-      );
-      if (pi.source_type === 'PAYROLL_LINE' && pi.source_id) {
-        db.prepare(`UPDATE payroll_lines SET payout_status = 'PAID', paid_at = COALESCE(paid_at, ?) WHERE id = ? AND payout_status != 'PAID'`).run(
-          now,
-          pi.source_id
-        );
-      } else if (pi.source_type === 'PAYROLL_BATCH' && pi.source_id) {
-        db.prepare(`UPDATE payroll_batches SET status = 'DISBURSED' WHERE id = ? AND status = 'PARTIALLY_DISBURSED'`).run(
-          pi.source_id
-        );
-      }
+      db.prepare("UPDATE payment_instructions SET status = 'SUCCESS', provider_ref = ?, updated_at = ? WHERE id = ?").run(providerRef, now, payId);
       logFinanceAudit(db, req, {
         correlationId: providerRef,
-        action: 'OUTBOUND_PAYMENT_RETRIED',
+        action: 'OUTBOUND_SETTLEMENT_CONFIRMED',
         entityType: 'PAYMENT_INSTRUCTION',
         entityId: payId,
         before: { status: pi.status },
         after: { status: 'SUCCESS', providerRef },
-        reason: `Retried outbound ${pi.source_type} instruction ${payId}`,
+        reason: `Operator confirmed external settlement of ${pi.source_type} instruction ${payId} with reference ${providerRef}`,
       });
     });
     res.json({ instruction: db.prepare(`SELECT * FROM payment_instructions WHERE id = ?`).get(payId) });
@@ -508,7 +502,7 @@ financeRouter.post(
     resolvedFacilityId = fac.id;
     resolvedObligorType = fac.obligor_type;
     resolvedObligorId = fac.obligor_id;
-    resolvedObligorName = resolvedObligorName || fac.obligor_name;
+    resolvedObligorName = fac.obligor_name;
     resolvedProductFamily = fac.product_family;
     defaultDueDate = fac.next_due_date || null;
     defaultNotes = `Monthly billing statement (${(Number(fac.interest_rate_bps || 0) / 100).toFixed(2)}% p.m.)`;
@@ -521,8 +515,9 @@ financeRouter.post(
       .get(resolvedObligorId) as
       | { legal_name: string; trading_name: string; primary_contact_email: string; primary_contact_phone: string }
       | undefined;
-    if (sme) {
-      resolvedObligorName = resolvedObligorName || sme.trading_name || sme.legal_name;
+    if (!sme) return void res.status(400).json({ error: 'Registered SME not found.' });
+    {
+      resolvedObligorName = sme.trading_name || sme.legal_name;
       resolvedEmail = resolvedEmail || sme.primary_contact_email || null;
       resolvedPhone = resolvedPhone || sme.primary_contact_phone || null;
     }
@@ -530,14 +525,15 @@ financeRouter.post(
     const ind = db
       .prepare(`SELECT full_name, email, phone FROM individual_customers WHERE id = ?`)
       .get(resolvedObligorId) as { full_name: string; email: string; phone: string } | undefined;
-    if (ind) {
-      resolvedObligorName = resolvedObligorName || ind.full_name;
+    if (!ind) return void res.status(400).json({ error: 'Registered individual not found.' });
+    {
+      resolvedObligorName = ind.full_name;
       resolvedEmail = resolvedEmail || ind.email || null;
       resolvedPhone = resolvedPhone || ind.phone || null;
     }
   }
 
-  if (!resolvedObligorName) {
+  if (!['INDIVIDUAL', 'SME', 'CUSTOM'].includes(resolvedObligorType) || (resolvedObligorType !== 'CUSTOM' && resolvedObligorId === 'custom') || !resolvedObligorName) {
     res.status(400).json({ error: 'Select a facility, customer, or provide an obligor name.' });
     return;
   }
@@ -582,10 +578,14 @@ financeRouter.post(
         })
     : [];
 
+  if (lineItems !== undefined && (!Array.isArray(lineItems) || (lineItems.length > 0 && cleanLineItems.length === 0))) {
+    res.status(400).json({ error: 'Include at least one valid line item with a description, positive quantity and positive price.' });
+    return;
+  }
   const customItemsTotalCents = cleanLineItems.reduce((s, li) => s + li.amountCents, 0);
   const totalCents = pCents + iCents + fCents + aCents + mCents + customItemsTotalCents;
 
-  if (totalCents <= 0) {
+  if (!Number.isSafeInteger(totalCents) || totalCents <= 0) {
     res.status(400).json({ error: 'Invoice total amount must be greater than zero.' });
     return;
   }
@@ -703,8 +703,7 @@ financeRouter.post(
   const baseOrigin = (origin || `${req.protocol}://${req.get('host')}`).replace(/\/+$/, '');
   const shareUrl = `${baseOrigin}/invoice/${token}`;
   const balanceKes = Math.max(0, (Number(inv.total_amount_cents) - Number(inv.paid_amount_cents || 0)) / 100);
-  const totalKes = Number(inv.total_amount_cents || 0) / 100;
-  const displayAmt = (balanceKes > 0 ? balanceKes : totalKes).toLocaleString('en-KE', {
+  const displayAmt = balanceKes.toLocaleString('en-KE', {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   });
@@ -723,7 +722,7 @@ financeRouter.post(
   }
 
   const emailSubject = `MKASH Invoice ${inv.invoice_no} — KES ${displayAmt} (Due ${inv.due_date})`;
-  const defaultBody =
+  const defaultBody = inv.status === 'PAID' ? `MKASH Invoice ${inv.invoice_no} has been paid in full. View: ${shareUrl}` :
     channel === 'SMS'
       ? `MKASH Invoice ${inv.invoice_no}: KES ${displayAmt} due ${inv.due_date}. Paybill 4092811 Acct ${inv.invoice_no}. View: ${shareUrl}`
       : `Hello ${inv.obligor_name},\n\nYour MKASH invoice ${inv.invoice_no} for KES ${displayAmt} (Due: ${inv.due_date}) is ready.\n\nView & download invoice: ${shareUrl}\n\nPayment Details:\n• M-Pesa Paybill: 4092811 | Account: ${inv.invoice_no}\n• Bank EFT: KCB Bank A/C 1102998811 (MKASH Settlement)\n\nThank you,\nMKASH Treasury`;
@@ -820,12 +819,16 @@ financeRouter.post(
       res.status(404).json({ error: 'Invoice not found.' });
       return;
     }
-    if (inv.status === 'PAID' || inv.status === 'VOID') {
+    if (['DRAFT', 'PAID', 'VOID'].includes(inv.status)) {
       res.status(400).json({ error: `Invoice is already ${inv.status}.` });
       return;
     }
 
     const amountCents = kesToCents(parsedAmt);
+    if (!Number.isSafeInteger(amountCents) || amountCents <= 0 || amountCents / 100 !== parsedAmt) {
+      res.status(400).json({ error: 'Enter an amount in whole cents.' });
+      return;
+    }
     const balanceRemaining = Math.max(0, Number(inv.total_amount_cents || 0) - Number(inv.paid_amount_cents || 0));
     if (amountCents > balanceRemaining) {
       res.status(400).json({
@@ -846,9 +849,22 @@ financeRouter.post(
         return;
       }
 
+      const cashAccount = ch === 'MPESA' ? '1020' : '1010';
+      const duplicate = db.prepare(
+        `SELECT 1 FROM payment_receipts WHERE channel = ? AND UPPER(external_ref) = UPPER(?)
+         UNION ALL SELECT 1 FROM journal_lines l JOIN journals j ON j.id = l.journal_id
+         WHERE j.source_module = 'INVOICE_SETTLEMENT' AND l.account_code = ? AND UPPER(l.subledger_ref) = UPPER(?) LIMIT 1`
+      ).get(ch, externalRef.trim(), cashAccount, externalRef.trim());
+      if (duplicate) {
+        res.status(409).json({ error: 'This payment reference has already been posted.' });
+        return;
+      }
       let receiptRow: any = null;
+      let journalId: string;
       if (fac) {
-        if (amountCents > Number(fac.outstanding_principal_cents || 0)) {
+        const allocation = receiptAllocation(fac, inv, amountCents);
+        const { principalCents } = allocation;
+        if (principalCents > Number(fac.outstanding_principal_cents || 0)) {
           res.status(400).json({
             error: `Payment (${parsedAmt} KES) exceeds linked facility outstanding principal (${Number(fac.outstanding_principal_cents || 0) / 100} KES).`,
           });
@@ -882,12 +898,10 @@ financeRouter.post(
           now
         );
 
-        const nextOut = Math.max(0, Number(fac.outstanding_principal_cents || 0) - amountCents);
-        db.prepare(
-          `UPDATE facilities SET outstanding_principal_cents = ?, status = CASE WHEN ? = 0 THEN 'SETTLED' ELSE status END WHERE id = ?`
-        ).run(nextOut, nextOut, fac.id);
+        applyFacilityPayment(db, fac, allocation);
+        db.prepare('UPDATE payment_receipts SET invoice_id = ? WHERE id = ?').run(inv.id, rcpId);
 
-        postJournal(db, {
+        journalId = postJournal(db, {
           sourceModule: 'INVOICE_SETTLEMENT',
           sourceEventId: rcpId,
           description: `Payment ${externalRef.trim()} against ${inv.invoice_no} (${fac.facility_no})`,
@@ -895,15 +909,18 @@ financeRouter.post(
           postingDate: today,
           lines: [
             { accountCode: ch === 'MPESA' ? '1020' : '1010', debitCents: amountCents, subledgerRef: externalRef.trim(), memo: `Invoice ${inv.invoice_no} cash collection` },
-            { accountCode: receivableAccountFor(fac), creditCents: amountCents, subledgerRef: `INV:${inv.invoice_no}`, memo: 'Reduce facility receivable' },
+            ...allocation.credits,
           ],
         });
         receiptRow = db.prepare(`SELECT * FROM payment_receipts WHERE id = ?`).get(rcpId);
       } else {
-        const creditAcct = inv.product_family === 'SALARY_ADVANCE' ? '1210' : '4020';
-        postJournal(db, {
+        const recoveryInvoice = inv.product_family === 'SALARY_ADVANCE' && db.prepare(
+          `SELECT 1 FROM audit_events WHERE action = 'EMPLOYER_RECOVERY_INVOICE_ISSUED' AND entity_type = 'INVOICE' AND entity_id = ?`
+        ).get(inv.id);
+        const creditAcct = recoveryInvoice ? '1210' : '4020';
+        journalId = postJournal(db, {
           sourceModule: 'INVOICE_SETTLEMENT',
-          sourceEventId: `INV-${inv.id}-${Date.now()}`,
+          sourceEventId: newId('invpay'),
           description: `Direct invoice settlement ${externalRef.trim()} against ${inv.invoice_no}`,
           postedBy: req.auth!.userId,
           postingDate: today,
@@ -919,13 +936,7 @@ financeRouter.post(
         });
       }
 
-      const nextPaid = Number(inv.paid_amount_cents || 0) + amountCents;
-      const nextStatus = nextPaid >= Number(inv.total_amount_cents) ? 'PAID' : 'PARTIALLY_PAID';
-      db.prepare(`UPDATE invoices SET paid_amount_cents = ?, status = ? WHERE id = ?`).run(
-        Math.min(nextPaid, Number(inv.total_amount_cents)),
-        nextStatus,
-        inv.id
-      );
+      const nextStatus = applyInvoicePayment(db, inv, amountCents);
 
       logFinanceAudit(db, req, {
         correlationId: inv.invoice_no,
@@ -933,7 +944,7 @@ financeRouter.post(
         entityType: 'INVOICE',
         entityId: inv.id,
         smeId: inv.obligor_type === 'SME' ? inv.obligor_id : null,
-        after: { amountCents, channel: ch, externalRef: externalRef.trim(), nextStatus },
+        after: { amountCents, channel: ch, externalRef: externalRef.trim(), nextStatus, journalId, receiptId: receiptRow?.id || null },
         reason: `Allocated ${ch} payment ${externalRef.trim()} against ${inv.invoice_no}`,
       });
 
@@ -1045,23 +1056,42 @@ financeRouter.post(
 
     if (dir === 'INBOUND') {
       const rcp = db
-        .prepare(`SELECT id, receipt_no, amount_cents, clearing_status FROM payment_receipts WHERE UPPER(external_ref) = UPPER(?) LIMIT 1`)
-        .get(ref) as { id: string; receipt_no: string; amount_cents: number; clearing_status: string } | undefined;
+        .prepare(`SELECT id, receipt_no, amount_cents, clearing_status FROM payment_receipts WHERE UPPER(external_ref) = UPPER(?) AND channel = ? LIMIT 1`)
+        .get(ref, ch) as { id: string; receipt_no: string; amount_cents: number; clearing_status: string } | undefined;
       if (rcp) {
         matchedEntityType = 'PAYMENT_RECEIPT';
         matchedEntityId = rcp.id;
         matchedRef = rcp.receipt_no;
         varianceCents = amountCents - Number(rcp.amount_cents);
         matchStatus = varianceCents === 0 && rcp.clearing_status === 'CLEARED' ? 'MATCHED' : 'VARIANCE';
+      } else if (ch !== 'CHEQUE') {
+        const payments = db.prepare(
+          `SELECT j.id, j.journal_no, l.debit_cents, inv.invoice_no
+           FROM journals j JOIN journal_lines l ON l.journal_id = j.id
+           JOIN journal_lines credit ON credit.journal_id = j.id AND credit.credit_cents > 0
+           JOIN invoices inv ON credit.subledger_ref = 'INV:' || inv.invoice_no
+           WHERE j.source_module = 'INVOICE_SETTLEMENT' AND j.status = 'POSTED'
+             AND l.account_code = ? AND UPPER(l.subledger_ref) = UPPER(?) AND l.debit_cents > 0
+             AND (SELECT SUM(debit_cents - credit_cents) FROM journal_lines WHERE journal_id = j.id) = 0
+           LIMIT 2`
+        ).all(ch === 'MPESA' ? '1020' : '1010', ref) as Array<{ id: string; journal_no: string; debit_cents: number; invoice_no: string }>;
+        if (payments.length === 1) {
+          const payment = payments[0];
+          matchedEntityType = 'JOURNAL';
+          matchedEntityId = payment.id;
+          matchedRef = payment.journal_no + ' / ' + payment.invoice_no;
+          varianceCents = amountCents - payment.debit_cents;
+          matchStatus = varianceCents === 0 ? 'MATCHED' : 'VARIANCE';
+        }
       }
     } else {
       const pi = db
-        .prepare(`SELECT id, source_type, amount_cents, status FROM payment_instructions WHERE UPPER(provider_ref) = UPPER(?) LIMIT 1`)
-        .get(ref) as { id: string; source_type: string; amount_cents: number; status: string } | undefined;
+        .prepare(`SELECT id, source_type, amount_cents, status FROM payment_instructions WHERE UPPER(provider_ref) = UPPER(?) AND direction = 'OUTBOUND' AND channel = ? LIMIT 1`)
+        .get(ref, ch === 'MPESA' ? 'MPESA_B2C' : ch) as { id: string; source_type: string; amount_cents: number; status: string } | undefined;
       if (pi) {
         matchedEntityType = 'PAYMENT_INSTRUCTION';
         matchedEntityId = pi.id;
-        matchedRef = pi.source_type;
+        matchedRef = pi.id;
         varianceCents = amountCents - Number(pi.amount_cents);
         matchStatus = varianceCents === 0 && pi.status === 'SUCCESS' ? 'MATCHED' : 'VARIANCE';
       }
@@ -1123,6 +1153,10 @@ financeRouter.post(
       res.status(404).json({ error: 'Reconciliation entry not found.' });
       return;
     }
+    if (!notes?.trim()) {
+      res.status(400).json({ error: 'Enter the resolution reason and supporting reference.' });
+      return;
+    }
     if (!['UNMATCHED', 'VARIANCE'].includes(existing.match_status)) {
       res.status(400).json({ error: `Reconciliation entry is already ${existing.match_status}.` });
       return;
@@ -1180,6 +1214,7 @@ financeRouter.post(
       | {
           id: string;
           receipt_no: string;
+          invoice_id: string | null;
           facility_id: string | null;
           drawdown_id: string | null;
           channel: string;
@@ -1256,7 +1291,13 @@ financeRouter.post(
         res.status(400).json({ error: `Facility ${fac.facility_no} is WRITTEN_OFF and cannot clear a standard repayment.` });
         return;
       }
-      if (Number(receipt.amount_cents) > Number(fac.outstanding_principal_cents || 0)) {
+      if (receipt.invoice_id && invoiceId && receipt.invoice_id !== invoiceId) return void res.status(400).json({ error: 'Invoice differs from the recorded cheque.' });
+      const taggedInvId = receipt.invoice_id || invoiceId;
+      const invoice = taggedInvId ? db.prepare('SELECT * FROM invoices WHERE id = ?').get(taggedInvId) : null;
+      const error = taggedInvId && invoicePaymentError(invoice, fac.id, receipt.amount_cents);
+      if (error) return void res.status(400).json({ error });
+      const allocation = receiptAllocation(fac, invoice, receipt.amount_cents);
+      if (allocation.principalCents > Number(fac.outstanding_principal_cents || 0)) {
         res.status(400).json({
           error: `Cheque amount (${Number(receipt.amount_cents) / 100} KES) exceeds remaining facility principal (${Number(fac.outstanding_principal_cents || 0) / 100} KES).`,
         });
@@ -1268,35 +1309,23 @@ financeRouter.post(
       ).run(receipt.amount_cents, req.auth!.userId, receipt.id);
 
       db.prepare(
-        `UPDATE reconciliation_entries SET match_status = 'MATCHED', variance_cents = 0, notes = 'Cheque cleared & allocated', reconciled_by = ? WHERE matched_entity_id = ?`
-      ).run(req.auth!.userId, receipt.id);
+        `UPDATE reconciliation_entries SET match_status = CASE WHEN amount_cents = ? THEN 'MATCHED' ELSE 'VARIANCE' END,
+          variance_cents = amount_cents - ?, notes = 'Cheque cleared & allocated', reconciled_by = ?
+          WHERE matched_entity_type = 'PAYMENT_RECEIPT' AND matched_entity_id = ?`
+      ).run(receipt.amount_cents, receipt.amount_cents, req.auth!.userId, receipt.id);
 
-      const nextOut = Math.max(0, Number(fac.outstanding_principal_cents) - Number(receipt.amount_cents));
-      db.prepare(
-        `UPDATE facilities SET outstanding_principal_cents = ?, status = CASE WHEN ? = 0 THEN 'SETTLED' ELSE status END WHERE id = ?`
-      ).run(nextOut, nextOut, fac.id);
+      applyFacilityPayment(db, fac, allocation);
 
       if (receipt.drawdown_id) {
         db.prepare(
           `UPDATE facility_drawdowns SET outstanding_cents = MAX(0, outstanding_cents - ?), status = CASE WHEN outstanding_cents - ? <= 0 THEN 'SETTLED' ELSE 'PARTIALLY_PAID' END WHERE id = ?`
-        ).run(receipt.amount_cents, receipt.amount_cents, receipt.drawdown_id);
+        ).run(allocation.principalCents, allocation.principalCents, receipt.drawdown_id);
       }
 
-      const taggedInvId = invoiceId || receipt.proof_notes?.match(/\[INV:([^\]]+)\]/)?.[1];
-      if (taggedInvId) {
-        const inv = db.prepare(`SELECT * FROM invoices WHERE id = ?`).get(taggedInvId) as any;
-        if (inv && inv.status !== 'VOID') {
-          const nextPaid = Number(inv.paid_amount_cents || 0) + Number(receipt.amount_cents);
-          const nextStatus = nextPaid >= Number(inv.total_amount_cents) ? 'PAID' : 'PARTIALLY_PAID';
-          db.prepare(`UPDATE invoices SET paid_amount_cents = ?, status = ? WHERE id = ?`).run(
-            Math.min(nextPaid, Number(inv.total_amount_cents)),
-            nextStatus,
-            inv.id
-          );
-        }
+      if (invoice && taggedInvId) {
+        applyInvoicePayment(db, invoice, receipt.amount_cents);
+        db.prepare('UPDATE payment_receipts SET invoice_id = ? WHERE id = ?').run(taggedInvId, receipt.id);
       }
-
-      const recAcct = receivableAccountFor(fac);
 
       postJournal(db, {
         sourceModule: 'PAYMENTS',
@@ -1307,7 +1336,7 @@ financeRouter.post(
           { accountCode: '1010', debitCents: receipt.amount_cents, subledgerRef: receipt.external_ref, memo: 'Cheque cleared to Bank account' },
           { accountCode: '1030', creditCents: receipt.amount_cents, subledgerRef: receipt.receipt_no, memo: 'Clear pending cheque asset' },
           { accountCode: '2200', debitCents: receipt.amount_cents, subledgerRef: receipt.receipt_no, memo: 'Release cheque suspense' },
-          { accountCode: recAcct, creditCents: receipt.amount_cents, subledgerRef: `FAC:${fac.id}`, memo: 'Reduce facility principal receivable' },
+          ...allocation.credits,
         ],
       });
 
@@ -1317,7 +1346,7 @@ financeRouter.post(
         entityType: 'PAYMENT_RECEIPT',
         entityId: receipt.id,
         before: { clearingStatus: 'PENDING_CLEARING', outstandingCents: fac.outstanding_principal_cents },
-        after: { clearingStatus: 'CLEARED', outstandingCents: nextOut },
+        after: { clearingStatus: 'CLEARED', outstandingCents: fac.outstanding_principal_cents - allocation.principalCents, invoiceId: taggedInvId || null },
         reason: `Cleared cheque ${receipt.external_ref} against ${fac.facility_no}`,
       });
 

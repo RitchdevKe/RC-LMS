@@ -130,7 +130,9 @@ export const GenerateInvoiceModal: React.FC<GenerateInvoiceModalProps> = ({
       setProcessingFeeKes(0);
       setAccessFeeKes(0);
       setMaintenanceFeeKes(0);
-      setLineItems([{ description: 'Facility Advisory / Structuring Fee', quantity: 1, unitPriceKes: 50000 }]);
+      setLineItems([{ description: '', quantity: 1, unitPriceKes: 0 }]);
+      setDueDate('');
+      setProductFamily('WORKING_CAPITAL');
       setNotes('Itemised invoice from MKASH Limited');
     }
   }, [open, mode]);
@@ -145,6 +147,10 @@ export const GenerateInvoiceModal: React.FC<GenerateInvoiceModalProps> = ({
       : 0) + customItemsTotal;
 
   const submitInvoice = async (status: 'DRAFT' | 'ISSUED', openShareAfter: boolean) => {
+    if (lineItems.some((li) => !li.description.trim() || li.quantity <= 0 || li.unitPriceKes <= 0)) {
+      onError('Each line needs a description, positive quantity and positive price. Remove unused lines.');
+      return;
+    }
     if (grandTotalKes <= 0) {
       onError('Invoice total must be greater than KES 0.');
       return;
@@ -484,6 +490,7 @@ export const GenerateInvoiceModal: React.FC<GenerateInvoiceModalProps> = ({
               />
               <button
                 type="button"
+                aria-label={`Remove line item ${idx + 1}`}
                 onClick={() => setLineItems(lineItems.filter((_, i) => i !== idx))}
                 className="col-span-1 flex justify-center text-[#5B4D72] hover:text-[#A30653]"
               >
@@ -569,11 +576,12 @@ export const ShareInvoiceModal: React.FC<ShareInvoiceModalProps> = ({
     ? Math.max(0, (Number(invoice.total_amount_cents) - Number(invoice.paid_amount_cents || 0)) / 100)
     : 0;
   const displayAmt = (
-    balanceKes > 0 ? balanceKes : Number(invoice?.total_amount_cents || 0) / 100
+    balanceKes
   ).toLocaleString('en-KE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
   const buildDefaultMessage = (ch: 'EMAIL' | 'WHATSAPP' | 'SMS') => {
     if (!invoice) return '';
+    if (invoice.status === 'PAID') return `MKASH Invoice ${invoice.invoice_no} has been paid in full. View: ${shareUrl}`;
     if (ch === 'SMS') {
       return `MKASH Invoice ${invoice.invoice_no}: KES ${displayAmt} due ${invoice.due_date}. Paybill 4092811 Acct ${invoice.invoice_no}. View: ${shareUrl}`;
     }
@@ -628,9 +636,10 @@ export const ShareInvoiceModal: React.FC<ShareInvoiceModalProps> = ({
 
       if (targetChannel === 'LINK') {
         try {
-          await navigator.clipboard?.writeText(res.shareUrl);
+          await navigator.clipboard.writeText(res.shareUrl);
         } catch {
-          // Clipboard permission may be restricted in non-HTTPS or sandboxed frames
+          onShared('Share link generated. Select the link and copy it manually.');
+          return;
         }
         setCopiedLink(true);
         setTimeout(() => setCopiedLink(false), 2000);
@@ -643,7 +652,7 @@ export const ShareInvoiceModal: React.FC<ShareInvoiceModalProps> = ({
         onShared(`Logged Email dispatch for ${invoice.invoice_no} to ${recipient} and opened email draft.`);
       } else if (targetChannel === 'SMS') {
         try {
-          await navigator.clipboard?.writeText(res.messageText);
+          await navigator.clipboard.writeText(res.messageText);
           setCopiedSms(true);
           setTimeout(() => setCopiedSms(false), 2000);
         } catch {

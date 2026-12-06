@@ -71,8 +71,12 @@ function statusTone(status: string): 'teal' | 'orange' | 'magenta' | 'purple' {
 }
 
 function downloadCsv(filename: string, headers: string[], rows: Array<Array<string | number>>) {
-  const esc = (v: string | number) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-  const csv = [headers.map(esc).join(','), ...rows.map((r) => r.map(esc).join(','))].join('\n');
+  const esc = (value: string | number) => {
+    const text = String(value ?? '');
+    const cell = typeof value === 'string' && /^[=+@\-\t\r]/.test(text) ? "'" + text : text;
+    return '"' + cell.replace(/"/g, '""') + '"';
+  };
+  const csv = [headers.map(esc).join(','), ...rows.map((r) => r.map(esc).join(','))].join('\r\n');
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -109,6 +113,7 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
   const reconciliations = payData.reconciliations || [];
   const affiliates = payData.affiliates || [];
   const commissions = payData.commissions || [];
+  const payableFacilities = facilities.filter((f) => !['SETTLED', 'WRITTEN_OFF'].includes(f.status) && Number(f.outstanding_principal_cents) > 0);
   const gl = payData.glControls;
 
   // Shared search/filters
@@ -116,17 +121,17 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
   const [channelFilter, setChannelFilter] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [sourceFilter, setSourceFilter] = useState('ALL');
-  const [remitRef, setRemitRef] = useState(`EFT-REM-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}`);
+  const [remitRef, setRemitRef] = useState('');
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [submittingModal, setSubmittingModal] = useState(false);
 
   // Inbound Record Payment Modal
   const [inboundModalOpen, setInboundModalOpen] = useState(false);
   const [inboundForm, setInboundForm] = useState({
-    facilityId: facilities[0]?.id || '',
+    facilityId: '',
     channel: 'BANK_TRANSFER' as 'BANK_TRANSFER' | 'MPESA' | 'CHEQUE',
     externalRef: '',
-    amountKes: 250000,
+    amountKes: '',
     proofNotes: '',
     invoiceId: '',
   });
@@ -150,6 +155,7 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
     channel: 'BANK_TRANSFER' as 'BANK_TRANSFER' | 'MPESA' | 'CHEQUE',
     direction: 'INBOUND' as 'INBOUND' | 'OUTBOUND',
     counterparty: '',
+    valueDate: '',
     amountKes: 100000,
     notes: '',
   });
@@ -272,10 +278,12 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
   };
 
   const retryOutbound = async (id: string) => {
+    const providerRef = window.prompt('Enter the external provider reference for this completed payout.');
+    if (!providerRef?.trim()) return;
     setBusyKey(`out-${id}`);
     try {
-      await apiFetch(`/finance/payments/outbound/${id}/retry`, { method: 'POST' });
-      onNotify('Outbound payment instruction executed idempotently.');
+      await apiFetch(`/finance/payments/outbound/${id}/retry`, { method: 'POST', body: JSON.stringify({ providerRef }) });
+      onNotify('External settlement confirmed and provider reference recorded.');
       onReload();
     } catch (e: unknown) {
       onError(e instanceof Error ? e.message : 'Retry failed');
@@ -326,11 +334,15 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
   };
 
   const updateCommissionStatus = async (id: string, status: 'APPROVED' | 'PAID' | 'HELD' | 'REVERSED') => {
+    const statementRef = status === 'PAID'
+      ? window.prompt('Enter the imported outbound statement reference for this completed payout.')?.trim()
+      : undefined;
+    if (status === 'PAID' && !statementRef) return;
     setBusyKey(`com-${id}`);
     try {
       await apiFetch(`/affiliate/commissions/${id}/status`, {
         method: 'POST',
-        body: JSON.stringify({ status }),
+        body: JSON.stringify({ status, statementRef }),
       });
       onNotify(
         status === 'PAID'
@@ -367,6 +379,7 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
       const matchQ =
         !q ||
         pi.counterparty_name?.toLowerCase().includes(q) ||
+        pi.source_id?.toLowerCase().includes(q) ||
         pi.account_ref?.toLowerCase().includes(q) ||
         pi.provider_ref?.toLowerCase().includes(q);
       const matchSrc = sourceFilter === 'ALL' || pi.source_type === sourceFilter;
@@ -429,7 +442,7 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
                 <button
                   type="button"
                   onClick={() => {
-                    setInboundForm((prev) => ({ ...prev, facilityId: prev.facilityId || facilities[0]?.id || '' }));
+                    setInboundForm({ facilityId: '', channel: 'BANK_TRANSFER', amountKes: '', invoiceId: '', externalRef: '', proofNotes: '' });
                     setInboundModalOpen(true);
                   }}
                   className="rc-btn-primary inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold"
@@ -574,6 +587,8 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
               <div className="flex items-center gap-2 text-xs">
                 <span className="font-semibold text-[#5B4D72]">Remittance Ref:</span>
                 <input
+                  aria-label="Remittance reference"
+                  placeholder="Bank remittance reference"
                   value={remitRef}
                   onChange={(e) => setRemitRef(e.target.value)}
                   className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] px-3 py-1.5 font-mono-num text-xs text-[#310264]"
@@ -591,7 +606,7 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
                   <div className="flex items-center gap-2">
                     <span className="font-mono-num font-bold text-[#310264]">{formatKes(sa.requested_amount_cents)}</span>
                     <Badge tone={statusTone(sa.status)}>{sa.status}</Badge>
-                    {canPay && (
+                    {canPay && !sa.settlement_ref && ['DISBURSED', 'EMPLOYER_OVERDUE'].includes(sa.status) && (
                       <button
                         type="button"
                         disabled={busyKey === `rem-${sa.id}`}
@@ -635,9 +650,10 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
               onClick={() =>
                 downloadCsv(
                   'ritch_outbound_payouts.csv',
-                  ['Source', 'Channel', 'Counterparty', 'Account', 'Amount (KES)', 'Provider Ref', 'Status', 'Created'],
+                  ['Source', 'Source ID', 'Channel', 'Counterparty', 'Account', 'Amount (KES)', 'Provider Ref', 'Status', 'Created'],
                   filteredOutbound.map((pi) => [
                     pi.source_type,
+                    pi.source_id,
                     pi.channel,
                     pi.counterparty_name,
                     pi.account_ref,
@@ -694,6 +710,7 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
                 className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] px-2.5 py-1.5 font-medium text-[#310264]"
               >
                 <option value="ALL">All Payout Types</option>
+                <option value="DIRECT_DISBURSEMENT">Direct Disbursement</option>
                 <option value="FACILITY_DISBURSEMENT">Facility Disbursement</option>
                 <option value="PAYROLL_BATCH">Payroll Batch</option>
                 <option value="PAYROLL_LINE">Payroll Employee Line</option>
@@ -709,6 +726,11 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
                 <option value="SUCCESS">Success</option>
                 <option value="QUEUED">Queued</option>
                 <option value="FAILED">Failed</option>
+                <option value="SUBMITTED">Submitted</option>
+                <option value="UNKNOWN">Unknown</option>
+                <option value="RETURNED">Returned</option>
+                <option value="PENDING_CLEARING">Pending clearing</option>
+                <option value="CLEARED">Cleared</option>
               </select>
             </div>
           </div>
@@ -731,7 +753,7 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
                   <tr key={pi.id} className="hover:bg-[#FAF8FD]">
                     <td className="px-4 py-3">
                       <div className="font-bold text-[#310264]">{pi.source_type.replace(/_/g, ' ')}</div>
-                      <div className="text-[10px] font-semibold text-[#9403AC]">{pi.channel}</div>
+                      <div className="text-[10px] font-semibold text-[#9403AC]">{pi.channel} · {pi.source_id}</div>
                     </td>
                     <td className="px-4 py-3 font-semibold text-[#1A0D2E]">{pi.counterparty_name}</td>
                     <td className="px-4 py-3 font-mono-num text-[#5B4D72]">{pi.account_ref}</td>
@@ -743,7 +765,11 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
                       <Badge tone={statusTone(pi.status)}>{pi.status}</Badge>
                     </td>
                     <td className="px-4 py-3 text-right">
-                      {['FAILED', 'QUEUED', 'UNKNOWN'].includes(pi.status) ? (
+                      {pi.provider_managed && pi.status !== 'SUCCESS' ? (
+                        <span>M-Pesa B2C: {pi.status}</span>
+                      ) : ['PAYROLL_BATCH', 'PAYROLL_LINE', 'AFFILIATE_COMMISSION'].includes(pi.source_type) && ['FAILED', 'QUEUED', 'UNKNOWN'].includes(pi.status) ? (
+                        <span>{pi.source_type === 'AFFILIATE_COMMISSION' ? 'Review in Commissions' : 'Review payroll batch'}</span>
+                      ) : ['FAILED', 'QUEUED', 'UNKNOWN'].includes(pi.status) ? (
                         canPay ? (
                           <button
                             type="button"
@@ -751,13 +777,13 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
                             onClick={() => retryOutbound(pi.id)}
                             className="inline-flex items-center gap-1 rounded-lg bg-[#F86805] px-2.5 py-1 text-[10px] font-semibold text-white hover:bg-[#D95900] disabled:opacity-50"
                           >
-                            <RefreshCw className={`h-3 w-3 ${busyKey === `out-${pi.id}` ? 'animate-spin' : ''}`} /> Retry / Execute
+                            <RefreshCw className={`h-3 w-3 ${busyKey === `out-${pi.id}` ? 'animate-spin' : ''}`} /> Confirm external settlement
                           </button>
                         ) : (
                           <span className="text-[11px] font-semibold text-[#F86805]">Awaiting Pay Role</span>
                         )
                       ) : (
-                        <span className="text-[11px] font-semibold text-[#087F8C]">Settled</span>
+                        <span className="text-[11px] font-semibold text-[#087F8C]">{['SUCCESS', 'CLEARED'].includes(pi.status) ? 'Settled' : pi.status}</span>
                       )}
                     </td>
                   </tr>
@@ -943,15 +969,15 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
                               <Share2 className="h-3 w-3" /> Share
                             </button>
                           )}
-                          {canPay && balanceCents > 0 && inv.status !== 'VOID' && (
+                          {canPay && balanceCents > 0 && !['DRAFT', 'VOID'].includes(inv.status) && (
                             <button
                               type="button"
                               onClick={() => {
                                 setPayInvoiceModal(inv);
                                 setPayInvoiceForm({
                                   channel: 'BANK_TRANSFER',
-                                  externalRef: `EFT-${inv.invoice_no}`,
-                                  amountKes: Math.round(balanceCents / 100),
+                                  externalRef: '',
+                                  amountKes: balanceCents / 100,
                                 });
                               }}
                               className="rounded-lg bg-[#087F8C] px-2.5 py-1 text-[10px] font-semibold text-white hover:bg-[#06636D]"
@@ -1126,11 +1152,13 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
                             type="button"
                             disabled={busyKey === `rec-${rec.id}`}
                             onClick={async () => {
+                              const notes = window.prompt('Enter the resolution reason and supporting reference.')?.trim();
+                              if (!notes) return;
                               setBusyKey(`rec-${rec.id}`);
                               try {
                                 await apiFetch(`/finance/reconciliations/${rec.id}/resolve`, {
                                   method: 'POST',
-                                  body: JSON.stringify({ notes: 'Verified & reconciled by Treasury' }),
+                                  body: JSON.stringify({ notes }),
                                 });
                                 onNotify(`Marked ${rec.statement_ref} as RESOLVED.`);
                                 onReload();
@@ -1381,7 +1409,7 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
                             onClick={() => updateCommissionStatus(c.id, 'PAID')}
                             className="inline-flex items-center gap-1 rounded-lg bg-[#087F8C] px-2.5 py-1 text-[10px] font-semibold text-white hover:bg-[#06636D] disabled:opacity-50"
                           >
-                            <Send className="h-3 w-3" /> Pay Out
+                            <Send className="h-3 w-3" /> Record payout
                           </button>
                         )}
                         {['ACCRUED', 'APPROVED', 'HELD'].includes(c.status) && canApprove && (
@@ -1422,6 +1450,7 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
                 method: 'POST',
                 body: JSON.stringify({
                   ...inboundForm,
+                  amountKes: Number(inboundForm.amountKes),
                   invoiceId: inboundForm.invoiceId || undefined,
                 }),
               });
@@ -1446,13 +1475,23 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
             <select
               required
               value={inboundForm.facilityId}
-              onChange={(e) => setInboundForm({ ...inboundForm, facilityId: e.target.value })}
+              onChange={(e) => setInboundForm({ ...inboundForm, facilityId: e.target.value, invoiceId: '' })}
               className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
             >
-              {facilities.map((f) => (
+              <option value="">Select facility</option>
+              {payableFacilities.map((f) => (
                 <option key={f.id} value={f.id}>
                   {f.facility_no} — {f.obligor_name} (Out: {formatKes(f.outstanding_principal_cents)})
                 </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="mb-1 block font-bold text-[#310264]" htmlFor="inbound-invoice">Allocate to Invoice (Optional)</label>
+            <select id="inbound-invoice" value={inboundForm.invoiceId} onChange={(e) => setInboundForm({ ...inboundForm, invoiceId: e.target.value })} className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2">
+              <option value="">Facility principal only</option>
+              {invoices.filter((inv) => inv.facility_id === inboundForm.facilityId && ['ISSUED', 'PARTIALLY_PAID', 'OVERDUE'].includes(inv.status)).map((inv) => (
+                <option key={inv.id} value={inv.id}>{inv.invoice_no} — {formatKes(inv.total_amount_cents - inv.paid_amount_cents)} due</option>
               ))}
             </select>
           </div>
@@ -1474,9 +1513,10 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
               <input
                 type="number"
                 required
-                min={100}
+                min="0.01"
+                step="0.01"
                 value={inboundForm.amountKes}
-                onChange={(e) => setInboundForm({ ...inboundForm, amountKes: Number(e.target.value) })}
+                onChange={(e) => setInboundForm({ ...inboundForm, amountKes: e.target.value })}
                 className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num"
               />
             </div>
@@ -1512,7 +1552,7 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
       {/* 2. Printable Receipt Slip Modal */}
       <Modal open={!!viewReceipt} onClose={() => setViewReceipt(null)} title={viewReceipt ? `Official Receipt — ${viewReceipt.receipt_no}` : ''}>
         {viewReceipt && (
-          <div className="space-y-4 text-xs">
+          <div className="print-document space-y-4 text-xs">
             <div className="rounded-2xl border-2 border-[#310264]/20 bg-[#FAF8FD] p-4 space-y-2">
               <div className="flex justify-between border-b border-[#E6E0F0] pb-2">
                 <span className="font-display font-extrabold text-[#310264]">MKASH — PAYMENT RECEIPT</span>
@@ -1613,7 +1653,9 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
               <input
                 type="number"
                 required
-                min={100}
+                min={0.01}
+                step={0.01}
+                max={(payInvoiceModal.total_amount_cents - payInvoiceModal.paid_amount_cents) / 100}
                 value={payInvoiceForm.amountKes}
                 onChange={(e) => setPayInvoiceForm({ ...payInvoiceForm, amountKes: Number(e.target.value) })}
                 className="rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num"
@@ -1636,7 +1678,7 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
       {/* 5. Printable Branded Invoice Modal */}
       <Modal open={!!viewInvoice} onClose={() => setViewInvoice(null)} title={viewInvoice ? `Tax / Billing Statement — ${viewInvoice.invoice_no}` : ''}>
         {viewInvoice && (
-          <div className="space-y-4 text-xs">
+          <div className="print-document space-y-4 text-xs">
             <div className="rounded-2xl border-2 border-[#310264]/20 bg-[#FAF8FD] p-5 space-y-2.5">
               <div className="flex items-center justify-between border-b border-[#E6E0F0] pb-2">
                 <div>
@@ -1781,12 +1823,18 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
               type="number"
               required
               min={1}
+              step="0.01"
               placeholder="Amount (KES)"
               value={reconForm.amountKes}
               onChange={(e) => setReconForm({ ...reconForm, amountKes: Number(e.target.value) })}
               className="rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num"
             />
           </div>
+          <label className="block font-bold">Statement value date
+            <input type="date" required value={reconForm.valueDate}
+              onChange={(e) => setReconForm({ ...reconForm, valueDate: e.target.value })}
+              className="mt-1 w-full rounded-xl border border-[#E6E0F0] px-3 py-2" />
+          </label>
           <input
             placeholder="Notes (optional)"
             value={reconForm.notes}

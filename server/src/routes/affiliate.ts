@@ -101,7 +101,7 @@ affiliateRouter.get(
   const saVolRows = db
     .prepare(
       `SELECT sme_id, COALESCE(SUM(requested_amount_cents), 0) AS vol
-       FROM salary_advances WHERE status != 'FAILED' GROUP BY sme_id`
+       FROM salary_advances WHERE status IN ('DISBURSED','EMPLOYER_OVERDUE','SETTLED_BY_EMPLOYER_REMITTANCE','SETTLED_BY_PAYROLL_NETTING') GROUP BY sme_id`
     )
     .all() as Array<{ sme_id: string; vol: number }>;
 
@@ -463,7 +463,7 @@ affiliateRouter.post('/referrals/:id/approve', requirePortal('ADMIN'), requireSu
 /**
  * Configure Year-1 Affiliate Commission Rate (strictly 0.25% to 1.00% -> 25 to 100 bps)
  */
-affiliateRouter.patch('/:id/rate', requirePortal('ADMIN'), requireSubmodule('affiliates:partners'), requireCapability('canEdit'), (req, res) => {
+affiliateRouter.patch('/:id/rate', requirePortal('ADMIN'), requireSubmodule('affiliates:partners', 'payments:commissions'), requireCapability('canEdit'), (req, res) => {
   const affId = String(req.params.id);
   const { commissionRateBps } = req.body as { commissionRateBps: number };
   const numericRate = Number(commissionRateBps);
@@ -508,7 +508,7 @@ affiliateRouter.patch('/:id/rate', requirePortal('ADMIN'), requireSubmodule('aff
 /**
  * Run incremental Year-1 portfolio commission accrual (Payroll Overdraft + Salary Advances ONLY)
  */
-affiliateRouter.post('/commissions/run-portfolio', requirePortal('ADMIN'), requireSubmodule('affiliates:commissions'), requireCapability('canApprove'), (req, res) => {
+affiliateRouter.post('/commissions/run-portfolio', requirePortal('ADMIN'), requireSubmodule('affiliates:commissions', 'payments:commissions'), requireCapability('canApprove'), (req, res) => {
   const db = getDb();
   const created = runYear1PortfolioCommissionAccrual(db, {
     actorUserId: req.auth!.userId,
@@ -556,6 +556,7 @@ affiliateRouter.post('/commissions/:id/status', requirePortal('ADMIN'), requireS
     try {
       const result = payoutCommissionAccrual(db, {
         commissionId,
+        statementRef: String(req.body.statementRef || '').trim(),
         actorUserId: req.auth!.userId,
       });
       res.json(result);

@@ -304,7 +304,7 @@ operationsRouter.get(
 
   const failedInstructions = db
     .prepare(
-      `SELECT * FROM payment_instructions
+      `SELECT pi.*, EXISTS(SELECT 1 FROM mpesa_b2c_transactions b WHERE b.instruction_id = pi.id) AS provider_managed FROM payment_instructions pi
        WHERE status IN ('FAILED','RETURNED','UNKNOWN')
        ORDER BY updated_at DESC`
     )

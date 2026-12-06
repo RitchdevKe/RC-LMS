@@ -717,11 +717,19 @@ test('PAY-01: Monthly Credit Pricing (Access/Maintenance Fees), Invoices, Reconc
     });
     assert.equal(goodRate.status, 200);
 
-    const payoutResp = await fetch(`${baseUrl}/affiliate/commissions/com_2/status`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ status: 'PAID' }),
+    const headers = { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' };
+    const recordPayout = (statementRef?: string) => fetch(`${baseUrl}/affiliate/commissions/com_2/status`, {
+      method: 'POST', headers, body: JSON.stringify({ status: 'PAID', statementRef }),
     });
+    assert.equal((await recordPayout()).status, 400);
+    const statementRef = 'TEST-AFF-PAYMENT';
+    const statement = await fetch(`${baseUrl}/finance/reconciliations/import`, {
+      method: 'POST', headers, body: JSON.stringify({
+        statementRef, counterparty: 'Samuel Kariuki', direction: 'OUTBOUND', channel: 'MPESA', amountKes: 6500,
+      }),
+    });
+    assert.equal(statement.status, 201);
+    const payoutResp = await recordPayout(statementRef);
     assert.equal(payoutResp.status, 200);
     const payoutData = (await payoutResp.json()) as {
       commission: { status: string };
@@ -4663,7 +4671,7 @@ test('OPSSUP-01: Operations & Support RBAC, Notification Isolation, Validation, 
     };
     assert.ok(ccAfter.recentCheckerDecisions.some((d) => d.action === 'RECON_BREAK_RESOLVED'));
 
-    // 5. Outbound payment retry on FAILED PAYROLL_LINE instruction succeeds cleanly
+    // 5. Payroll-line settlement must go through batch release and its linked ledger postings
     const failedLine = db.prepare(`SELECT id, batch_id, employee_name, payout_account, net_payout_cents FROM payroll_lines LIMIT 1`).get() as any;
     if (failedLine) {
       db.prepare(`UPDATE payroll_lines SET payout_status = 'FAILED' WHERE id = ?`).run(failedLine.id);
@@ -4677,13 +4685,12 @@ test('OPSSUP-01: Operations & Support RBAC, Notification Isolation, Validation, 
         headers: adminHeaders,
         body: JSON.stringify({}),
       });
-      assert.equal(retryResp.status, 200);
+      assert.equal(retryResp.status, 409);
       const lineAfter = db.prepare(`SELECT payout_status, paid_at FROM payroll_lines WHERE id = ?`).get(failedLine.id) as {
         payout_status: string;
         paid_at: string | null;
       };
-      assert.equal(lineAfter.payout_status, 'PAID');
-      assert.ok(lineAfter.paid_at);
+      assert.equal(lineAfter.payout_status, 'FAILED');
     }
 
     // 6. Support validation, legacy /resolve 404/audit, task note audit
@@ -5570,4 +5577,89 @@ test('Employee advance traces to a confirmed employer roster and settles exactly
   assert.equal(settled.status,'SETTLED_BY_PAYROLL_NETTING');
   db.prepare("UPDATE employee_roster_periods SET status='DRAFT' WHERE id=?").run(source.id);
   assert.equal(checkSalaryAdvanceEligibility(db,'emp_1',16).eligible,false);
+});
+
+test('An invoice bank transfer reconciles to its receipt and balanced principal and charge journal', async () => {
+  const db = setupFreshDb();
+  const server = http.createServer(createApp({ skipSeed: true }));
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const port = (server.address() as { port: number }).port;
+  const token = createSessionForUser('usr_admin_1');
+  const post = (path: string, data: object) => fetch(`http://127.0.0.1:${port}/api/finance/${path}`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify(data),
+  });
+  try {
+    const payment = { channel: 'BANK_TRANSFER', amountKes: 1192000, externalRef: 'QA-EFT-DI-001' };
+    const settlement = await post('invoices/inv_seed_3/record-payment', payment);
+    assert.equal(settlement.status, 200);
+    const { receipt, invoice } = await settlement.json() as { receipt: { id: string }, invoice: { status: string } };
+    assert.equal(invoice.status, 'PAID');
+    const imported = await post('reconciliations/import', {
+      statementRef: payment.externalRef, channel: payment.channel, direction: 'INBOUND',
+      amountKes: payment.amountKes, counterparty: 'Kifaru Cloud Networks',
+    });
+    assert.equal(imported.status, 201);
+    const { entry } = await imported.json() as { entry: { matched_entity_id: string; match_status: string; variance_cents: number } };
+    assert.equal(entry.matched_entity_id, receipt.id);
+    assert.equal(entry.match_status, 'MATCHED');
+    assert.equal(entry.variance_cents, 0);
+    const lines = db.prepare(`SELECT account_code, debit_cents, credit_cents FROM journals j
+      JOIN journal_lines l ON l.journal_id = j.id WHERE j.source_event_id = ?`).all(receipt.id);
+    const total = (side: 'credit_cents' | 'debit_cents') => lines.reduce((sum, line) => sum + Number(line[side]), 0);
+    assert.equal(total('debit_cents'), kesToCents(payment.amountKes));
+    assert.equal(total('credit_cents'), total('debit_cents'));
+    assert.equal(lines.find(line => line.account_code === '1240')?.credit_cents, kesToCents(850000));
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
+test('Invoice payments separate principal and charges on direct settlement, inbound transfers and cleared cheques', async () => {
+  const db = setupFreshDb();
+  const server = http.createServer(createApp({ skipSeed: true }));
+  await new Promise<void>((resolve) => server.listen(0, resolve));
+  const port = (server.address() as { port: number }).port;
+  const token = createSessionForUser('usr_admin_1');
+  const post = (path: string, body: Record<string, unknown>) => fetch(`http://127.0.0.1:${port}/api/finance${path}`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  try {
+    const facilityId = 'fac_wc_1';
+    const getPrincipal = () => (db.prepare('SELECT outstanding_principal_cents AS principal FROM facilities WHERE id = ?')
+      .get(facilityId) as { principal: number }).principal;
+    const before = getPrincipal();
+    const invalid = await post('/invoices', { facilityId, lineItems: [{ description: '', quantity: 0, unitPriceKes: 10 }] });
+    assert.equal(invalid.status, 400);
+    for (const channel of ['DIRECT', 'BANK_TRANSFER', 'CHEQUE']) {
+      const issued = await post('/invoices', { facilityId, principalDueKes: 10, interestDueKes: 2.25, status: 'ISSUED' });
+      assert.equal(issued.status, 201);
+      const { invoice } = await issued.json() as { invoice: { id: string } };
+      const input = { amountKes: 12.25, externalRef: 'QA-MIXED-' + channel };
+      const posted = channel === 'DIRECT'
+        ? await post(`/invoices/${invoice.id}/record-payment`, { ...input, channel: 'MPESA' })
+        : await post('/payments/inbound', { ...input, facilityId, invoiceId: invoice.id, channel });
+      assert.equal(posted.status, channel === 'DIRECT' ? 200 : 201);
+      const { receipt } = await posted.json() as { receipt: { id: string; invoice_id: string } };
+      assert.equal(receipt.invoice_id, invoice.id);
+      if (channel === 'CHEQUE') {
+        assert.equal((db.prepare('SELECT paid_amount_cents AS paid FROM invoices WHERE id = ?').get(invoice.id) as { paid: number }).paid, 0);
+        const cleared = await post(`/receipts/${receipt.id}/clear-cheque`, { action: 'CLEAR' });
+        assert.equal(cleared.status, 200);
+      }
+      const event = channel === 'CHEQUE' ? 'CLR-' + receipt.id : receipt.id;
+      const lines = db.prepare(`SELECT l.* FROM journal_lines l JOIN journals j ON j.id = l.journal_id WHERE j.source_event_id = ?`)
+        .all(event) as Array<{ debit_cents: number; credit_cents: number; account_code: string }>;
+      assert.equal(lines.find(l => l.account_code === '1230')?.credit_cents, 1000);
+      assert.equal(lines.find(l => l.account_code === '4020')?.credit_cents, 225);
+      assert.equal(lines.reduce((balance, l) => balance + l.debit_cents - l.credit_cents, 0), 0);
+      assert.equal((db.prepare('SELECT status FROM invoices WHERE id = ?').get(invoice.id) as { status: string }).status, 'PAID');
+    }
+    assert.equal(before - getPrincipal(), 3000);
+  } finally {
+    server.close();
+  }
 });

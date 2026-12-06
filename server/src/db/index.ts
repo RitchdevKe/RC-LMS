@@ -44,6 +44,13 @@ function applyIdempotentMigrations(db: DatabaseSync): void {
   }
 
   // 2b. Shareable invoice metadata columns (Email, WhatsApp, SMS, Link sharing & custom line items)
+  if (!hasColumn(db, 'payment_receipts', 'invoice_id')) {
+    db.exec('ALTER TABLE payment_receipts ADD COLUMN invoice_id TEXT REFERENCES invoices(id)');
+    db.exec(`UPDATE payment_receipts AS r SET invoice_id = (
+      SELECT i.id FROM invoices i WHERE i.facility_id = r.facility_id
+        AND (r.proof_notes = 'Settlement against ' || i.invoice_no OR substr(r.proof_notes, -length('[INV:' || i.id || ']')) = '[INV:' || i.id || ']')
+    ) WHERE proof_notes IS NOT NULL`);
+  }
   if (!hasColumn(db, 'invoices', 'share_token')) {
     db.exec(`ALTER TABLE invoices ADD COLUMN share_token TEXT`);
   }
@@ -631,8 +638,8 @@ function applyIdempotentMigrations(db: DatabaseSync): void {
     ['CONST_CURRENCY_SYMBOL', 'KES', 'CONSTANTS', 'Primary reporting & settlement currency', 'Finance'],
     ['CONST_MPESA_SHORTCODE', '4092811', 'CONSTANTS', 'Safaricom M-Pesa C2B/B2C Paybill shortcode', 'Treasury'],
     ['CONST_USSD_SHORTCODE', '*384*74#', 'CONSTANTS', 'Employee Salary Advance USSD gateway code', 'Product'],
-    ['CONST_DARAJA_CONSUMER_KEY', 'daraja_ck_ritch_2026_091', 'CONSTANTS', 'Safaricom Daraja API Consumer Key (masked)', 'Engineering'],
-    ['CONST_DARAJA_SECRET_KEY', 'daraja_sk_ritch_2026_772', 'CONSTANTS', 'Safaricom Daraja API Secret Key (masked)', 'Engineering'],
+    ['CONST_DARAJA_CONSUMER_KEY', '', 'CONSTANTS', 'Safaricom Daraja API Consumer Key (masked)', 'Engineering'],
+    ['CONST_DARAJA_SECRET_KEY', '', 'CONSTANTS', 'Safaricom Daraja API Secret Key (masked)', 'Engineering'],
 
     ['AFF_YEAR1_DEFAULT_PCT', '0.50', 'AFFILIATE', 'Default Year-1 commission rate % (0.25%–1.00% on Payroll Overdraft & Salary Advances only)', 'Partnerships'],
     ['PF_MONTHLY_RATE_PCT', '4.0', 'PAYROLL_FINANCING', 'Baseline Payroll Financing monthly interest rate (%)', 'Credit Policy'],
@@ -648,6 +655,11 @@ function applyIdempotentMigrations(db: DatabaseSync): void {
   for (const [k, v, cat, desc, owner] of extraConfigs) {
     cfgIns.run(k, v, cat, desc, owner, govNow);
   }
+
+  // Remove the two historical demonstration values from existing installations.
+  const clearDemoCredential = db.prepare('UPDATE config_register SET value = ? WHERE key = ? AND value = ?');
+  clearDemoCredential.run('', 'CONST_DARAJA_CONSUMER_KEY', 'daraja_ck_ritch_2026_091');
+  clearDemoCredential.run('', 'CONST_DARAJA_SECRET_KEY', 'daraja_sk_ritch_2026_772');
 
   const roleCnt = (db.prepare(`SELECT COUNT(*) AS cnt FROM system_roles`).get() as { cnt: number }).cnt;
   if (roleCnt === 0) {

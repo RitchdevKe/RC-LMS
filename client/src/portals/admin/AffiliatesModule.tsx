@@ -357,10 +357,14 @@ export const AffiliatesModule: React.FC<AffiliatesModuleProps> = ({
   };
 
   const handleCommissionStatus = async (c: any, status: 'APPROVED' | 'PAID' | 'HELD') => {
+    const statementRef = status === 'PAID'
+      ? window.prompt('Enter the imported outbound statement reference for this completed payout.')?.trim()
+      : undefined;
+    if (status === 'PAID' && !statementRef) return;
     await runAction(c.id, async () => {
       await apiFetch(`/affiliate/commissions/${c.id}/status`, {
         method: 'POST',
-        body: JSON.stringify({ status }),
+        body: JSON.stringify({ status, statementRef }),
       });
       onNotify(
         status === 'PAID'
@@ -1146,7 +1150,7 @@ export const AffiliatesModule: React.FC<AffiliatesModuleProps> = ({
                               onClick={() => handleCommissionStatus(c, 'PAID')}
                               className="rounded-lg bg-[#087F8C] px-2.5 py-1 text-[10px] font-bold text-white hover:bg-[#06636D]"
                             >
-                              Pay Out (GL 2110)
+                              Record payout
                             </button>
                           )}
                         </td>

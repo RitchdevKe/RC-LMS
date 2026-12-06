@@ -87,7 +87,7 @@ h1, h2, h3, .font-display {
 }
 
 @media print {
-  body:has(.facility-statement) *:has(.facility-statement) { display: contents !important; }
-  body:has(.facility-statement) *:not(:has(.facility-statement)):not(.facility-statement):not(.facility-statement *),
-  .facility-statement button { display: none !important; }
+  body:has(.print-document) *:has(.print-document) { display: contents !important; }
+  body:has(.print-document) *:not(:has(.print-document)):not(.print-document):not(.print-document *),
+  .print-document button { display: none !important; }
 }

@@ -27,17 +27,7 @@ export const AdminModulesPart2: React.FC<{
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
-  const [payData, setPayData] = useState<PaymentsPayload>({
-    instructions: [],
-    receipts: [],
-    unsettledSalaryAdvances: [],
-    facilities: [],
-    invoices: [],
-    reconciliations: [],
-    affiliates: [],
-    referrals: [],
-    commissions: [],
-  });
+  const [payData, setPayData] = useState<PaymentsPayload | null>(null);
   const [colData, setColData] = useState<CollectionsPayload>({
     overdueFacilities: [],
     employerFollowups: [],
@@ -108,6 +98,7 @@ export const AdminModulesPart2: React.FC<{
 
   const hasLoadedActiveMod =
     mod === 'testing-hub' ||
+    (mod === 'payments' && Boolean(payData)) ||
     (mod === 'accounting' && Boolean(accData)) ||
     (mod === 'hr' && Boolean(hrData.summary)) ||
     (mod === 'operations' && Boolean(opsData)) ||
@@ -135,8 +126,9 @@ export const AdminModulesPart2: React.FC<{
       )}
 
       {/* 10. PAYMENTS MODULE (Inbound, Outbound, Invoices, Reconciliations, Commissions) */}
-      {mod === 'payments' && (
+      {mod === 'payments' && payData && (
         <PaymentsModule
+          key={activeNav}
           activeNav={activeNav}
           payData={payData}
           user={currentUser}

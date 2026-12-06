@@ -538,6 +538,7 @@ CREATE TABLE IF NOT EXISTS payment_instructions (
 CREATE TABLE IF NOT EXISTS payment_receipts (
   id TEXT PRIMARY KEY,
   receipt_no TEXT UNIQUE NOT NULL,
+  invoice_id TEXT REFERENCES invoices(id),
   facility_id TEXT NOT NULL REFERENCES facilities(id),
   drawdown_id TEXT,
   obligor_type TEXT NOT NULL,
@@ -1313,6 +1314,8 @@ CREATE TABLE IF NOT EXISTS mpesa_b2c_transactions (
   created_at TEXT NOT NULL,
   completed_at TEXT
 );
+
+CREATE INDEX IF NOT EXISTS idx_mpesa_b2c_instruction ON mpesa_b2c_transactions(instruction_id);
 
 -- 17. M-Pesa C2B Paybill Transactions & Pull/Verified Recoveries
 CREATE TABLE IF NOT EXISTS mpesa_c2b_transactions (

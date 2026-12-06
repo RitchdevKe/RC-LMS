@@ -47,7 +47,7 @@ type LedgerStatusFilter =
 
 type LedgerChannelFilter = 'ALL' | 'EMPLOYEE_PORTAL' | 'USSD';
 
-const OPEN_SA_STATUSES = ['REQUESTED', 'APPROVED', 'DISBURSED', 'EMPLOYER_OVERDUE'];
+const OPEN_SA_STATUSES = ['DISBURSED', 'EMPLOYER_OVERDUE'];
 
 function csvCell(value: unknown): string {
   const s = value === null || value === undefined ? '' : String(value);

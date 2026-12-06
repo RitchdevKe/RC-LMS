@@ -160,6 +160,7 @@ export function payoutCommissionAccrual(
   params: {
     commissionId: string;
     actorUserId: string;
+    statementRef: string;
   }
 ) {
   const com = db
@@ -195,10 +196,22 @@ export function payoutCommissionAccrual(
 
   const now = nowNairobiISO();
   const today = todayNairobiISO();
+  if (com.status !== 'APPROVED') throw new Error('Commission must be approved before recording payout.');
   const isMpesa = com.payout_channel.toUpperCase().includes('MPESA');
   const channel = isMpesa ? 'MPESA_B2C' : 'BANK_TRANSFER';
   const cashAccount = isMpesa ? '1020' : '1010';
-  const providerRef = `${isMpesa ? 'MPESA' : 'EFT'}-COM-${com.id.slice(-6).toUpperCase()}`;
+  const statement = db.prepare(
+    `SELECT id, statement_ref FROM reconciliation_entries
+     WHERE UPPER(statement_ref) = UPPER(?) AND direction = 'OUTBOUND' AND channel = ?
+       AND match_status = 'UNMATCHED' AND matched_entity_id IS NULL AND amount_cents = ?
+       AND LOWER(TRIM(counterparty)) IN (LOWER(TRIM(?)), LOWER(TRIM(?)))`
+  ).get(params.statementRef, isMpesa ? 'MPESA' : 'BANK_TRANSFER', com.commission_amount_cents, com.affiliate_name, com.payout_account) as
+    { id: string; statement_ref: string } | undefined;
+  if (!statement) throw new Error('Import an unmatched outbound statement with the affiliate name or payout account, matching amount and channel.');
+  const providerRef = statement.statement_ref;
+  if (db.prepare('SELECT id FROM payment_instructions WHERE direction = ? AND channel = ? AND UPPER(provider_ref) = UPPER(?)').get('OUTBOUND', channel, providerRef)) {
+    throw new Error('This payout reference already has an outbound instruction.');
+  }
 
   return runInTx(db, () => {
     db.prepare(`UPDATE commission_accruals SET status = 'PAID' WHERE id = ?`).run(com.id);
@@ -223,6 +236,10 @@ export function payoutCommissionAccrual(
       now
     );
 
+    db.prepare(
+      `UPDATE reconciliation_entries SET match_status='MATCHED', matched_entity_type='PAYMENT_INSTRUCTION',
+       matched_entity_id=?, matched_ref=?, variance_cents=0, reconciled_by=? WHERE id=?`
+    ).run(payId, payId, params.actorUserId, statement.id);
     postJournal(db, {
       sourceModule: 'AFFILIATE_PAYOUT',
       sourceEventId: com.id,
@@ -319,7 +336,7 @@ export function runYear1PortfolioCommissionAccrual(
         .prepare(
           `SELECT COALESCE(SUM(commission_base_cents), 0) AS base
            FROM commission_accruals
-           WHERE (referral_id = ? OR (sme_id = ? AND affiliate_id = ?)) AND product_family = 'PAYROLL_FINANCING' AND status != 'REVERSED'`
+           WHERE (referral_id = ? OR (sme_id = ? AND affiliate_id = ?)) AND product_family = 'PAYROLL_FINANCING'`
         )
         .get(ref.id, ref.sme_id, ref.affiliate_id) as { base: number }
     ).base;
@@ -342,7 +359,7 @@ export function runYear1PortfolioCommissionAccrual(
     const saRow = db
       .prepare(
         `SELECT COALESCE(SUM(requested_amount_cents), 0) AS vol
-         FROM salary_advances WHERE sme_id = ? AND status != 'FAILED'`
+         FROM salary_advances WHERE sme_id = ? AND status IN ('DISBURSED','EMPLOYER_OVERDUE','SETTLED_BY_EMPLOYER_REMITTANCE','SETTLED_BY_PAYROLL_NETTING')`
       )
       .get(ref.sme_id) as { vol: number };
 
@@ -351,7 +368,7 @@ export function runYear1PortfolioCommissionAccrual(
         .prepare(
           `SELECT COALESCE(SUM(commission_base_cents), 0) AS base
            FROM commission_accruals
-           WHERE (referral_id = ? OR (sme_id = ? AND affiliate_id = ?)) AND product_family = 'SALARY_ADVANCE' AND status != 'REVERSED'`
+           WHERE (referral_id = ? OR (sme_id = ? AND affiliate_id = ?)) AND product_family = 'SALARY_ADVANCE'`
         )
         .get(ref.id, ref.sme_id, ref.affiliate_id) as { base: number }
     ).base;

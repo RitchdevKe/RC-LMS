@@ -722,6 +722,10 @@ export function processEmployerSalaryAdvanceRemittance(
         continue;
       }
 
+      if (!['DISBURSED', 'EMPLOYER_OVERDUE'].includes(adv.status)) {
+        results.push({ advanceId: adv.id, status: 'DUPLICATE_REJECTED', reason: 'Only a disbursed outstanding advance can receive an employer remittance.' });
+        continue;
+      }
       const reserved = payrollReservation(db, params.smeId, adv.id);
       if (reserved) {
         results.push({ advanceId: adv.id, status: 'DUPLICATE_REJECTED', reason: 'Already reserved for payroll batch ' + reserved.batch_no });

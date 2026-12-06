@@ -61,8 +61,8 @@ export const MpesaOutboundB2cPanel: React.FC<{
       ]);
       setStatusInfo(st);
       setB2cRows(list.transactions || []);
-    } catch {
-      // ignore initial load errors if restricted
+    } catch (error) {
+      onError(error instanceof Error ? error.message : 'Unable to load M-Pesa payouts.');
     }
   };
 
@@ -350,8 +350,8 @@ export const MpesaInboundPanel: React.FC<{
       setStatusInfo(st);
       setStkRows(stkRes.requests || []);
       setC2bRows(c2bRes.transactions || []);
-    } catch {
-      // ignore if endpoint restricted
+    } catch (error) {
+      onError(error instanceof Error ? error.message : 'Unable to load M-Pesa receipts.');
     }
   };
 
@@ -615,7 +615,7 @@ export const MpesaInboundPanel: React.FC<{
                 Register C2B URLs
               </button>
             )}
-            {canPay && !statusInfo?.isC2bLiveConfigured && (
+            {canPay && statusInfo && !(statusInfo.isC2bLiveConfigured && statusInfo.env === 'production') && (
               <button
                 type="button"
                 onClick={() => setSimC2bOpen(true)}
@@ -683,7 +683,7 @@ export const MpesaInboundPanel: React.FC<{
                         </button>
                       ) : (
                         <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#087F8C]">
-                          <CheckCircle2 className="h-3.5 w-3.5" /> Allocated
+                          {c.allocation_status === 'ALLOCATED' ? <><CheckCircle2 className="h-3.5 w-3.5" /> Allocated</> : 'Awaiting allocation'}
                         </span>
                       )}
                     </td>
