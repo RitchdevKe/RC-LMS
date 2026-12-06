@@ -29,9 +29,13 @@ export const PublicInvoicePage: React.FC<{ token: string }> = ({ token }) => {
       .finally(() => setLoading(false));
   }, [token]);
 
-  const copyText = (key: string, val: string) => {
-    navigator.clipboard?.writeText(val);
-    setCopiedKey(key);
+  const copyText = async (key: string, val: string) => {
+    try {
+      await navigator.clipboard.writeText(val);
+      setCopiedKey(key);
+    } catch {
+      setCopiedKey(key + '-manual');
+    }
     setTimeout(() => setCopiedKey(null), 1800);
   };
 
@@ -202,7 +206,7 @@ export const PublicInvoicePage: React.FC<{ token: string }> = ({ token }) => {
                     className="inline-flex items-center gap-1 text-[10px] font-bold text-[#087F8C] hover:underline print:hidden"
                   >
                     {copiedKey === 'paybill' ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
-                    {copiedKey === 'paybill' ? 'Copied' : 'Copy'}
+                    {copiedKey === 'paybill' ? 'Copied' : copiedKey === 'paybill-manual' ? 'Select and copy manually' : 'Copy'}
                   </button>
                 </div>
                 <div className="flex items-center justify-between">
@@ -213,7 +217,7 @@ export const PublicInvoicePage: React.FC<{ token: string }> = ({ token }) => {
                     className="inline-flex items-center gap-1 text-[10px] font-bold text-[#087F8C] hover:underline print:hidden"
                   >
                     {copiedKey === 'acct' ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
-                    {copiedKey === 'acct' ? 'Copied' : 'Copy'}
+                    {copiedKey === 'acct' ? 'Copied' : copiedKey === 'acct-manual' ? 'Select and copy manually' : 'Copy'}
                   </button>
                 </div>
               </div>
@@ -232,7 +236,7 @@ export const PublicInvoicePage: React.FC<{ token: string }> = ({ token }) => {
                     className="inline-flex items-center gap-1 text-[10px] font-bold text-[#9403AC] hover:underline print:hidden"
                   >
                     {copiedKey === 'bank' ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
-                    {copiedKey === 'bank' ? 'Copied' : 'Copy'}
+                    {copiedKey === 'bank' ? 'Copied' : copiedKey === 'bank-manual' ? 'Select and copy manually' : 'Copy'}
                   </button>
                 </div>
               </div>

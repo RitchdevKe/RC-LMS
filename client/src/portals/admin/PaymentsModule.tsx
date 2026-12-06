@@ -193,6 +193,7 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
     return { outbound, totalDisbursedCents, mpesaCents, bankCents, actionRequired };
   }, [instructions]);
 
+  const inboundInvoice = invoices.find((invoice) => invoice.id === inboundForm.invoiceId);
   const invoiceMetrics = useMemo(() => {
     const active = invoices.filter((i) => i.status !== 'VOID');
     const billedCents = active.reduce((s, i) => s + Number(i.total_amount_cents || 0), 0);
@@ -1515,6 +1516,7 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
                 required
                 min="0.01"
                 step="0.01"
+                max={inboundInvoice ? (inboundInvoice.total_amount_cents - inboundInvoice.paid_amount_cents) / 100 : undefined}
                 value={inboundForm.amountKes}
                 onChange={(e) => setInboundForm({ ...inboundForm, amountKes: e.target.value })}
                 className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num"
@@ -1720,8 +1722,12 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
                 ))}
               </div>
               <div className="flex justify-between text-sm font-extrabold text-[#310264]">
-                <span>Total Amount Due:</span>
+                <span>Invoice total:</span>
                 <span>{formatKes(viewInvoice.total_amount_cents)}</span>
+              </div>
+              <div className="flex justify-between text-sm font-extrabold text-[#310264]">
+                <span>Balance due:</span>
+                <span>{formatKes(Math.max(0, viewInvoice.total_amount_cents - viewInvoice.paid_amount_cents))}</span>
               </div>
               <div className="rounded-xl bg-white p-2.5 text-[11px] text-[#5B4D72] border border-[#E6E0F0]">
                 <strong>Remittance Instructions:</strong> KCB Bank Kenya (A/C 1102998811 — MKASH Settlement) or M-Pesa Paybill <strong>4092811</strong> (Account: <strong>{viewInvoice.invoice_no}</strong>).

@@ -516,21 +516,17 @@ financeRouter.post(
       | { legal_name: string; trading_name: string; primary_contact_email: string; primary_contact_phone: string }
       | undefined;
     if (!sme) return void res.status(400).json({ error: 'Registered SME not found.' });
-    {
-      resolvedObligorName = sme.trading_name || sme.legal_name;
-      resolvedEmail = resolvedEmail || sme.primary_contact_email || null;
-      resolvedPhone = resolvedPhone || sme.primary_contact_phone || null;
-    }
+    resolvedObligorName = sme.trading_name || sme.legal_name;
+    resolvedEmail = resolvedEmail || sme.primary_contact_email || null;
+    resolvedPhone = resolvedPhone || sme.primary_contact_phone || null;
   } else if (resolvedObligorType === 'INDIVIDUAL' && resolvedObligorId && resolvedObligorId !== 'custom') {
     const ind = db
       .prepare(`SELECT full_name, email, phone FROM individual_customers WHERE id = ?`)
       .get(resolvedObligorId) as { full_name: string; email: string; phone: string } | undefined;
     if (!ind) return void res.status(400).json({ error: 'Registered individual not found.' });
-    {
-      resolvedObligorName = ind.full_name;
-      resolvedEmail = resolvedEmail || ind.email || null;
-      resolvedPhone = resolvedPhone || ind.phone || null;
-    }
+    resolvedObligorName = ind.full_name;
+    resolvedEmail = resolvedEmail || ind.email || null;
+    resolvedPhone = resolvedPhone || ind.phone || null;
   }
 
   if (!['INDIVIDUAL', 'SME', 'CUSTOM'].includes(resolvedObligorType) || (resolvedObligorType !== 'CUSTOM' && resolvedObligorId === 'custom') || !resolvedObligorName) {
@@ -562,6 +558,7 @@ financeRouter.post(
   const cleanLineItems = Array.isArray(lineItems)
     ? lineItems
         .filter((li) => {
+          if (!li || typeof li.description !== 'string') return false;
           const qty = li.quantity === undefined ? 1 : Number(li.quantity);
           const price = Number(li.unitPriceKes);
           return Boolean(li.description?.trim()) && Number.isFinite(qty) && qty > 0 && Number.isFinite(price) && price > 0;
