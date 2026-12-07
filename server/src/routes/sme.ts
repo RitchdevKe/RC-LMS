@@ -1,7 +1,8 @@
+import { applyDrawdownPayment, drawdownPaymentError } from '../domain/drawdownSettlement.js';
 import { Router } from 'express';
 import { getDb, newId, runInTx } from '../db/index.js';
 import { hashPassword } from '../db/seed.js';
-import { resolveRoleIdForCode } from '../domain/rbac.js';
+import { isSubmoduleAllowed, resolveRoleIdForCode } from '../domain/rbac.js';
 import { requireAuth, requireCapability, requirePortal, requireSubmodule, resolveScopedSmeId } from '../middleware/auth.js';
 import { kesToCents, nowNairobiISO, todayNairobiISO, validateKenyanPhone } from '../domain/money.js';
 import { getConfigNumber, updateEmployeeStatusWithObligorProtection } from '../domain/salaryAdvance.js';
@@ -808,8 +809,11 @@ smeRouter.get(
   if (req.auth!.portal === 'ADMIN' && !req.query.smeId) {
     const batches = db
       .prepare(
-        `SELECT pb.*, s.trading_name AS sme_name
+        `SELECT pb.*, s.trading_name AS sme_name, COALESCE(paid.payout,0) AS paid_payout_cents,
+                COALESCE(paid.netting,0) AS paid_sa_cents, COALESCE(paid.employees,0) AS paid_employee_count
          FROM payroll_batches pb
+         LEFT JOIN (SELECT batch_id, SUM(net_payout_cents) AS payout, SUM(sa_deduction_cents) AS netting, COUNT(*) AS employees
+                    FROM payroll_lines WHERE payout_status='PAID' GROUP BY batch_id) paid ON paid.batch_id=pb.id
          JOIN smes s ON s.id = pb.sme_id
          ORDER BY pb.created_at DESC`
       )
@@ -843,7 +847,7 @@ smeRouter.get(
         `SELECT erp.*, s.trading_name AS sme_name
          FROM employee_roster_periods erp
          JOIN smes s ON s.id = erp.sme_id
-         ORDER BY erp.created_at DESC LIMIT 30`
+         ORDER BY erp.created_at DESC, erp.id DESC`
       )
       .all();
     const statusHistory = db
@@ -852,10 +856,18 @@ smeRouter.get(
          FROM employee_status_history h
          JOIN smes s ON s.id = h.sme_id
          LEFT JOIN sme_employees e ON e.id = h.employee_id
-         ORDER BY h.created_at DESC LIMIT 30`
+         ORDER BY h.created_at DESC, h.id DESC`
       )
       .all();
-    res.json({ batches, drawdowns, employerProfiles, rosterPeriods, statusHistory });
+    const access = req.auth!.access;
+    const showRosters = isSubmoduleAllowed(access, 'payroll:rosters');
+    res.json({
+      batches: isSubmoduleAllowed(access, 'payroll:batches', 'operations:queues', 'operations:approvals') ? batches : [],
+      drawdowns: isSubmoduleAllowed(access, 'payroll:maturity') ? drawdowns : [],
+      employerProfiles: showRosters ? employerProfiles : [],
+      rosterPeriods: showRosters ? rosterPeriods : [],
+      statusHistory: showRosters ? statusHistory : [],
+    });
     return;
   }
   const smeId = resolveScopedSmeId(req, res, req.query.smeId as string | undefined);
@@ -915,6 +927,7 @@ smeRouter.post(
       facilityId,
       periodLabel: periodLabel || todayNairobiISO().slice(0, 7),
       preparedBy: req.auth!.userId,
+      requireRoster: true,
       lines: (lines || []).map((l) => ({
         employeeId: l.employeeId,
         netSalaryCents: kesToCents(l.netSalaryKes),
@@ -1057,27 +1070,33 @@ smeRouter.post(
 
     const amountCents = kesToCents(amountKes);
     const isCheque = channel === 'CHEQUE';
-    if (!isCheque && amountCents > fac.outstanding_principal_cents) {
+    if (amountCents > fac.outstanding_principal_cents) {
       res.status(400).json({
         error: `Repayment amount exceeds outstanding facility principal of KES ${Math.round(fac.outstanding_principal_cents / 100).toLocaleString()}.`,
       });
       return;
     }
     if (drawdownId) {
-      const drw = db
-        .prepare(`SELECT id FROM facility_drawdowns WHERE id = ? AND facility_id = ?`)
-        .get(drawdownId, fac.id);
-      if (!drw) {
-        res.status(400).json({ error: 'Referenced drawdown does not belong to the selected facility.' });
+      const error = drawdownPaymentError(db, fac.id, drawdownId, amountCents);
+      if (error) {
+        res.status(400).json({ error });
         return;
       }
     }
 
     const now = nowNairobiISO();
     const vDate = valueDate || todayNairobiISO();
+    const date = new Date(`${vDate}T00:00:00Z`);
+    if (!Number.isSafeInteger(amountCents) || amountCents <= 0 || Math.abs(amountKes * 100 - amountCents) > 0.000001
+        || !Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== vDate || vDate > todayNairobiISO()) {
+      return void res.status(400).json({ error: 'Use an amount accurate to cents and a valid value date on or before today.' });
+    }
     const clearingStatus = isCheque ? 'PENDING_CLEARING' : 'CLEARED';
 
     return runInTx(db, () => {
+      if (db.prepare('SELECT 1 FROM payment_receipts WHERE channel = ? AND UPPER(TRIM(external_ref)) = UPPER(?)').get(channel, externalRef.trim())) {
+        return void res.status(409).json({ error: 'This payment reference is already recorded for the selected channel.' });
+      }
       let rSeq = (db.prepare(`SELECT COUNT(*) AS cnt FROM payment_receipts`).get() as { cnt: number }).cnt + 1;
       const rcpYear = todayNairobiISO().slice(0, 4);
       let rcpNo = `RCP-${rcpYear}-${String(rSeq).padStart(4, '0')}`;
@@ -1129,13 +1148,11 @@ smeRouter.post(
       } else {
         const nextOut = Math.max(0, fac.outstanding_principal_cents - amountCents);
         db.prepare(
-          `UPDATE facilities SET outstanding_principal_cents = ?, status = CASE WHEN ? = 0 THEN 'SETTLED' ELSE status END WHERE id = ?`
+          `UPDATE facilities SET outstanding_principal_cents = ?, status = CASE WHEN ? = 0 AND accrued_interest_fees_cents = 0 THEN 'SETTLED' ELSE status END WHERE id = ?`
         ).run(nextOut, nextOut, fac.id);
 
         if (drawdownId) {
-          db.prepare(
-            `UPDATE facility_drawdowns SET outstanding_cents = MAX(0, outstanding_cents - ?), status = CASE WHEN outstanding_cents - ? <= 0 THEN 'SETTLED' ELSE 'PARTIALLY_PAID' END WHERE id = ? AND facility_id = ?`
-          ).run(amountCents, amountCents, drawdownId, fac.id);
+          applyDrawdownPayment(db, fac.id, drawdownId, amountCents);
         }
 
         const recAcct =

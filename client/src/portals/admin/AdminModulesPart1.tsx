@@ -73,13 +73,7 @@ export const AdminModulesPart1: React.FC<{ activeNav: string; user?: AuthUser; o
     employerProfiles: any[];
     rosterPeriods: any[];
     statusHistory: any[];
-  }>({
-    batches: [],
-    drawdowns: [],
-    employerProfiles: [],
-    rosterPeriods: [],
-    statusHistory: [],
-  });
+  } | null>(null);
   const [newSmeOpen, setNewSmeOpen] = useState(false);
   const [newIndOpen, setNewIndOpen] = useState(false);
   const [smeForm, setSmeForm] = useState({
@@ -169,7 +163,7 @@ export const AdminModulesPart1: React.FC<{ activeNav: string; user?: AuthUser; o
     loadData();
   }, [activeNav]);
 
-  if (loading) {
+  if (loading && (mod !== 'payroll' || !payrollData)) {
     return <div className="rounded-2xl border border-[#E6E0F0] bg-white p-10 text-center text-xs text-[#5B4D72]">Loading module...</div>;
   }
 
@@ -265,8 +259,9 @@ export const AdminModulesPart1: React.FC<{ activeNav: string; user?: AuthUser; o
       )}
 
       {/* 9. PAYROLL PROCESSING & EMPLOYER OPERATIONS */}
-      {mod === 'payroll' && (
+      {mod === 'payroll' && payrollData && (
         <PayrollOpsModule
+          key={activeNav}
           activeNav={activeNav}
           user={user}
           payrollData={payrollData}

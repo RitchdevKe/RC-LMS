@@ -29,6 +29,7 @@ export interface InternalPayrollPayload {
   payrollRuns: any[];
   remittances?: any[];
   summary?: {
+    nssfMonthlyMaxCents: number;
     activeStaffCount: number;
     totalStaffCount: number;
     monthlyGrossCents: number;
@@ -61,9 +62,13 @@ interface InternalPayrollModuleProps {
   onError: (err: string) => void;
 }
 
-function downloadCsv(filename: string, headers: string[], rows: (string | number)[][]) {
-  const esc = (v: string | number) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-  const csv = [headers.map(esc).join(','), ...rows.map((r) => r.map(esc).join(','))].join('\n');
+function downloadCsv(filename: string, headers: string[], rows: Array<Array<string | number>>) {
+  const esc = (value: string | number) => {
+    const text = String(value ?? '');
+    const cell = typeof value === 'string' && /^[=+@\-\t\r]/.test(text) ? "'" + text : text;
+    return '"' + cell.replace(/"/g, '""') + '"';
+  };
+  const csv = [headers.map(esc).join(','), ...rows.map((r) => r.map(esc).join(','))].join('\r\n');
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -73,7 +78,7 @@ function downloadCsv(filename: string, headers: string[], rows: (string | number
   URL.revokeObjectURL(url);
 }
 
-function calculateKenyaPayrollPreview(grossKes: number) {
+function calculateKenyaPayrollPreview(grossKes: number, nssfMonthlyMaxCents: number) {
   const gross = Math.max(0, Math.round(grossKes * 100));
   if (gross === 0) {
     return {
@@ -87,7 +92,7 @@ function calculateKenyaPayrollPreview(grossKes: number) {
       oneThirdCapCents: 0,
     };
   }
-  const nssfCents = Math.round(Math.min(gross, 72000 * 100) * 0.06);
+  const nssfCents = Math.min(nssfMonthlyMaxCents, Math.round(gross * 0.06));
   const shifCents = Math.max(300 * 100, Math.round(gross * 0.0275));
   const ahlCents = Math.round(gross * 0.015);
   const taxableKes = Math.max(0, gross - nssfCents - shifCents - ahlCents) / 100;
@@ -125,7 +130,7 @@ const AUTHORITY_META: Record<string, { label: string; shortLabel: string; channe
   KRA_PAYE: { label: 'KRA PAYE (Income Tax)', shortLabel: 'KRA PAYE', channel: 'KRA iTax / PRN', dueRule: '9th of following month' },
   NSSF: { label: 'NSSF (Tier I + II)', shortLabel: 'NSSF Tier I+II', channel: 'NSSF Employer Portal', dueRule: '9th of following month' },
   SHA_SHIF: { label: 'SHA SHIF (2.75%)', shortLabel: 'SHA SHIF (2.75%)', channel: 'SHA / eCitizen Portal', dueRule: '9th of following month' },
-  KRA_AHL: { label: 'Affordable Housing Levy (1.5%)', shortLabel: 'Housing Levy 1.5%', channel: 'KRA iTax / AHL PRN', dueRule: '9th of following month' },
+  KRA_AHL: { label: 'Affordable Housing Levy (1.5%)', shortLabel: 'Housing Levy 1.5%', channel: 'KRA iTax / AHL PRN', dueRule: '9th working day of following month' },
 };
 
 export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
@@ -192,10 +197,11 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
     status: 'ACTIVE' as 'ACTIVE' | 'ON_LEAVE' | 'SUSPENDED' | 'EXITED',
   });
 
+  const [advanceRef, setAdvanceRef] = useState('');
   const [advModalOpen, setAdvModalOpen] = useState(false);
   const [advForm, setAdvForm] = useState({
     staffId: '',
-    amountKes: 15000,
+    amountKes: 0,
     payoutChannel: 'BANK' as 'BANK' | 'MPESA',
     reason: 'Mid-month internal staff salary advance',
   });
@@ -203,11 +209,13 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
   const [payslipModal, setPayslipModal] = useState<{ run: any; line: any } | null>(null);
 
   const [remitModal, setRemitModal] = useState<any | null>(null);
+  const [bankRef, setBankRef] = useState('');
   const [remitRef, setRemitRef] = useState('');
 
   useEffect(() => {
-    if (!advForm.staffId && staff[0]?.id) {
-      setAdvForm((prev) => ({ ...prev, staffId: staff[0].id }));
+    const active = staff.find((s) => s.status === 'ACTIVE' && s.available_advance_cents > 0);
+    if (!advForm.staffId && active) {
+      setAdvForm((prev) => ({ ...prev, staffId: active.id, payoutChannel: active.payout_channel }));
     }
   }, [staff, advForm.staffId]);
 
@@ -244,7 +252,7 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
   );
 
   const selectedAdvStaff = useMemo(
-    () => staff.find((s) => s.id === advForm.staffId) || staff[0] || null,
+    () => staff.find((s) => s.id === advForm.staffId && s.status === 'ACTIVE') || null,
     [staff, advForm.staffId]
   );
 
@@ -260,28 +268,26 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
   }, [advances, advFilter, advSearch]);
 
   const activePreviewRows = useMemo(() => {
-    const openAdvByStaff = new Map<string, number>();
-    for (const a of advances) {
-      if (a.status === 'DISBURSED') {
-        openAdvByStaff.set(a.staff_id, (openAdvByStaff.get(a.staff_id) || 0) + Number(a.requested_amount_cents || 0));
+    const period = sub === 'payroll' ? runPeriod : new Date(Date.now() + 3*3600_000).toISOString().slice(0,7);
+    const cap = (period < '2025-02' ? 2160 : period < '2026-02' ? 4320 : 6480)*100;
+    const eligibleAdvances = advances.filter(a => a.status==='DISBURSED' && String(a.disbursement_date || a.requested_at).slice(0,7)<=period)
+      .sort((a,b) => String(a.requested_at).localeCompare(String(b.requested_at)) || String(a.id).localeCompare(String(b.id)));
+    return staff.filter(s => s.status==='ACTIVE' && (!s.registered_at || s.registered_at.slice(0,7)<=period)).map(s => {
+      const calc = calculateKenyaPayrollPreview(Number(s.gross_salary_cents)/100, cap);
+      let remaining = calc.netSalaryCents;
+      for (const advance of eligibleAdvances) {
+        if (advance.staff_id === s.id && advance.requested_amount_cents > 0 && advance.requested_amount_cents <= remaining) remaining -= advance.requested_amount_cents;
       }
-    }
-    return staff
-      .filter((s) => s.status === 'ACTIVE')
-      .map((s) => {
-        const advDed = Math.min(Number(s.net_salary_cents || 0), openAdvByStaff.get(s.id) || 0);
-        return {
-          ...s,
-          advance_deduction_cents: advDed,
-          final_net_payout_cents: Math.max(0, Number(s.net_salary_cents || 0) - advDed),
-        };
-      });
-  }, [staff, advances]);
+      return {...s, paye_cents:calc.payeCents, nssf_cents:calc.nssfCents, shif_cents:calc.shifCents,
+        ahl_cents:calc.ahlCents, statutory_deductions_cents:calc.totalStatutoryCents, net_salary_cents:calc.netSalaryCents,
+        advance_deduction_cents:calc.netSalaryCents-remaining, final_net_payout_cents:remaining};
+    });
+  }, [staff, advances, runPeriod, sub]);
 
   const totals = useMemo(() => {
-    const gross = summary?.monthlyGrossCents ?? activePreviewRows.reduce((s, r) => s + Number(r.gross_salary_cents || 0), 0);
-    const statutory = summary?.monthlyStatutoryCents ?? activePreviewRows.reduce((s, r) => s + Number(r.statutory_deductions_cents || 0), 0);
-    const netBeforeAdv = summary?.monthlyNetBeforeAdvCents ?? activePreviewRows.reduce((s, r) => s + Number(r.net_salary_cents || 0), 0);
+    const gross = activePreviewRows.reduce((s, r) => s + Number(r.gross_salary_cents || 0), 0);
+    const statutory = activePreviewRows.reduce((s, r) => s + Number(r.statutory_deductions_cents || 0), 0);
+    const netBeforeAdv = activePreviewRows.reduce((s, r) => s + Number(r.net_salary_cents || 0), 0);
     const openAdv = activePreviewRows.reduce((s, r) => s + Number(r.advance_deduction_cents || 0), 0);
     const finalNetPayout = Math.max(0, netBeforeAdv - openAdv);
     const totalHeadroom =
@@ -301,10 +307,10 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
     return {
       activeCount: activePreviewRows.length,
       gross,
-      paye: summary?.monthlyPayeCents ?? activePreviewRows.reduce((s, r) => s + Number(r.paye_cents || 0), 0),
-      nssf: summary?.monthlyNssfCents ?? activePreviewRows.reduce((s, r) => s + Number(r.nssf_cents || 0), 0),
-      shif: summary?.monthlyShifCents ?? activePreviewRows.reduce((s, r) => s + Number(r.shif_cents || 0), 0),
-      ahl: summary?.monthlyAhlCents ?? activePreviewRows.reduce((s, r) => s + Number(r.ahl_cents || 0), 0),
+      paye: activePreviewRows.reduce((s, r) => s + Number(r.paye_cents || 0), 0),
+      nssf: activePreviewRows.reduce((s, r) => s + Number(r.nssf_cents || 0), 0),
+      shif: activePreviewRows.reduce((s, r) => s + Number(r.shif_cents || 0), 0),
+      ahl: activePreviewRows.reduce((s, r) => s + Number(r.ahl_cents || 0), 0),
       statutory,
       netBeforeAdv,
       openAdvCount: summary?.openAdvancesCount ?? advances.filter((a) => a.status === 'DISBURSED').length,
@@ -343,7 +349,8 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
     });
   }, [remittances, statStatusFilter, statAuthorityFilter]);
 
-  const simPreview = useMemo(() => calculateKenyaPayrollPreview(simGrossKes), [simGrossKes]);
+  const nssfMonthlyMaxCents = summary?.nssfMonthlyMaxCents ?? 648000;
+  const simPreview = useMemo(() => calculateKenyaPayrollPreview(simGrossKes, nssfMonthlyMaxCents), [simGrossKes, nssfMonthlyMaxCents]);
   const existingPeriodRun = useMemo(() => payrollRuns.find((r) => r.period_label === runPeriod) || null, [payrollRuns, runPeriod]);
 
   const runAction = async (id: string, fn: () => Promise<void>) => {
@@ -362,7 +369,7 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
     setStaffForm({
       fullName: '',
       email: '',
-      phone: '+2547',
+      phone: '',
       nationalId: '',
       kraPin: '',
       department: 'Credit & Risk',
@@ -388,9 +395,9 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
       department: s.department || '',
       jobTitle: s.job_title || '',
       payoutChannel: (s.payout_channel || 'BANK') as 'BANK' | 'MPESA',
-      bankName: s.bank_name || 'KCB Bank Kenya',
+      bankName: s.bank_name || '',
       payoutAccount: s.payout_account || '',
-      grossSalaryKes: Math.round(Number(s.gross_salary_cents || 0) / 100),
+      grossSalaryKes: Number(s.gross_salary_cents || 0) / 100,
       leaveBalanceDays: Number(s.leave_balance_days ?? 21),
       status: (s.status || 'ACTIVE') as any,
     });
@@ -424,7 +431,7 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
     await runAction('disburse-adv', async () => {
       const res = await apiFetch<{ advance: any }>('/operations/internal-hr/advances', {
         method: 'POST',
-        body: JSON.stringify(advForm),
+        body: JSON.stringify({ ...advForm, providerRef: advanceRef.trim() }),
       });
       setAdvModalOpen(false);
       onNotify(
@@ -435,10 +442,12 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
   };
 
   const handleExecutePayrollRun = async () => {
+    const historical = runPeriod < new Date(Date.now() + 3*3600_000).toISOString().slice(0,7);
+    if (historical && !window.confirm('Confirm that the displayed current salaries and active roster are correct for '+runPeriod+'. Historical employment changes are unavailable.')) return;
     await runAction('run-payroll', async () => {
       const res = await apiFetch<{ payrollRun: any; nettedAdvancesCount: number }>('/operations/internal-hr/payroll-runs', {
         method: 'POST',
-        body: JSON.stringify({ periodLabel: runPeriod }),
+        body: JSON.stringify({ periodLabel: runPeriod, reviewedHistoricalRoster: historical }),
       });
       if (res.payrollRun?.id) setExpandedRunId(res.payrollRun.id);
       onNotify(
@@ -454,7 +463,7 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
     await runAction(remitModal.id, async () => {
       await apiFetch(`/operations/internal-hr/remittances/${remitModal.id}/pay`, {
         method: 'POST',
-        body: JSON.stringify({ referenceNo: remitRef }),
+        body: JSON.stringify({ referenceNo: remitRef, statementRef: bankRef }),
       });
       setRemitModal(null);
       setRemitRef('');
@@ -488,7 +497,7 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
   const exportAdvancesCsv = () => {
     downloadCsv(
       'ritch-capital-internal-staff-advances.csv',
-      ['Advance No', 'Staff No', 'Staff Name', 'Department', 'Channel', 'Net Snapshot (KES)', '1/3 Cap (KES)', 'Disbursed (KES)', 'Status', 'Run No'],
+      ['Advance No', 'Staff No', 'Staff Name', 'Department', 'Channel', 'Net Snapshot (KES)', '1/3 Cap (KES)', 'Disbursed (KES)', 'Status', 'Run No', 'Payment Reference'],
       filteredAdvances.map((a) => [
         a.advance_no,
         a.staff_no || '',
@@ -500,6 +509,7 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
         (Number(a.net_payout_cents || 0) / 100).toFixed(2),
         a.status,
         a.payroll_run_no || '',
+        a.provider_ref || '',
       ])
     );
   };
@@ -508,7 +518,7 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
     downloadCsv(
       `ritch-capital-internal-eft-${run.run_no}.csv`,
       ['Staff No', 'Full Name', 'KRA PIN', 'Channel', 'Bank', 'Account', 'Gross (KES)', 'Statutory (KES)', 'Advance Netted (KES)', 'Net Payout (KES)'],
-      (run.lines || []).map((l: any) => [
+      (run.lines || []).filter((l: any) => l.payout_channel === 'BANK' && l.net_payout_cents > 0 && !l.settlement_ref && ['ACCRUED','PARTIALLY_PAID'].includes(run.status)).map((l: any) => [
         l.staff_no,
         l.full_name,
         l.kra_pin || '',
@@ -526,7 +536,7 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
   const exportStatutoryCsv = () => {
     downloadCsv(
       `ritch-capital-kenya-statutory-remittances.csv`,
-      ['Run No', 'Period', 'Authority', 'Due Date', 'Amount (KES)', 'Status', 'Payment Ref', 'Paid By'],
+      ['Run No', 'Period', 'Authority', 'Payment target', 'Amount (KES)', 'Status', 'Payment Ref', 'Paid By'],
       filteredRemittances.map((r) => [
         r.run_no || '',
         r.period_label,
@@ -649,7 +659,7 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
                     Kenya Statutory Gross-to-Net Salary &amp; Offer Simulator
                   </div>
                   <p className="text-[11px] text-[#5B4D72]">
-                    Uses live KRA PAYE bands (after KES 2,400 relief), NSSF Tier I+II (max KES 4,320), SHA SHIF (2.75%), and AHL (1.5%).
+                    Uses live KRA PAYE bands (after KES 2,400 relief), NSSF Tier I+II (max {formatKes(nssfMonthlyMaxCents)}), SHA SHIF (2.75%), and AHL (1.5%).
                   </p>
                 </div>
                 {canAdd && (
@@ -667,8 +677,8 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
                   <label className="mb-1 block font-bold text-[#310264]">Proposed Gross Salary (KES)</label>
                   <input
                     type="number"
-                    min={15000}
-                    step={5000}
+                    min={1000}
+                    step={0.01}
                     value={simGrossKes}
                     onChange={(e) => setSimGrossKes(Number(e.target.value))}
                     className="w-full rounded-xl border border-[#E6E0F0] bg-white px-3 py-2 font-mono-num font-bold text-[#310264]"
@@ -839,13 +849,13 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
                       <h2 className="mt-1 text-base font-extrabold text-[#310264]">{selectedStaff.full_name}</h2>
                       <div className="text-[11px] text-[#5B4D72]">{selectedStaff.department} · {selectedStaff.job_title}</div>
                     </div>
-                    <button
+                    {canEdit && <button
                       type="button"
                       onClick={() => openEditStaff(selectedStaff)}
                       className="inline-flex items-center gap-1 rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] px-3 py-1.5 font-semibold text-[#310264] hover:border-[#9403AC]"
                     >
                       <Edit3 className="h-3.5 w-3.5" /> Edit
-                    </button>
+                    </button>}
                   </div>
 
                   <div className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-3.5 space-y-1.5">
@@ -905,11 +915,12 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
                     {canPay && (
                       <button
                         type="button"
-                        disabled={selectedStaff.status !== 'ACTIVE' || Number(selectedStaff.available_advance_cents || 0) < 100000}
+                        disabled={selectedStaff.status !== 'ACTIVE' || Number(selectedStaff.available_advance_cents || 0) < 1}
                         onClick={() => {
+                          setAdvanceRef('');
                           setAdvForm({
                             staffId: selectedStaff.id,
-                            amountKes: Math.min(25000, Math.max(1000, Math.floor((selectedStaff.available_advance_cents || 0) / 100))),
+                            amountKes: 0,
                             payoutChannel: (selectedStaff.payout_channel || 'BANK') as 'BANK' | 'MPESA',
                             reason: 'Mid-month internal staff salary advance',
                           });
@@ -964,7 +975,8 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
                 {canPay && (
                   <button
                     type="button"
-                    onClick={() => setAdvModalOpen(true)}
+                    onClick={() => { const first = staff.find((s) => s.status === 'ACTIVE' && s.available_advance_cents > 0); if (first) { setAdvanceRef(''); setAdvForm({ staffId: first.id, payoutChannel: first.payout_channel, amountKes: 0, reason: '' }); setAdvModalOpen(true); } }}
+                    disabled={!staff.some((s) => s.status === 'ACTIVE' && s.available_advance_cents > 0)}
                     className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3.5 py-2 text-xs font-extrabold text-[#310264] shadow-xs transition hover:bg-[#FAF5FF]"
                   >
                     <Plus className="h-3.5 w-3.5" /> Disburse 0% Staff Advance
@@ -1040,11 +1052,12 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
                       {canPay && (
                         <button
                           type="button"
-                          disabled={avail < 100000}
+                          disabled={avail < 1}
                           onClick={() => {
-                            setAdvForm({
+                            setAdvanceRef('');
+                          setAdvForm({
                               staffId: s.id,
-                              amountKes: Math.min(25000, Math.max(1000, Math.floor(avail / 100))),
+                              amountKes: 0,
                               payoutChannel: (s.payout_channel || 'BANK') as 'BANK' | 'MPESA',
                               reason: 'Mid-month internal staff salary advance',
                             });
@@ -1127,7 +1140,9 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
                           <div className="font-bold text-[#1A0D2E]">{a.staff_name}</div>
                           <div className="text-[10px] text-[#5B4D72]">{a.staff_no} · {a.department}</div>
                         </td>
-                        <td className="px-3 py-3"><Badge tone="purple">{a.payout_channel || 'BANK'}</Badge></td>
+                        <td className="px-3 py-3"><Badge tone="purple">{a.payout_channel || 'BANK'}</Badge>
+                          {a.provider_ref && <div className="mt-1 font-mono-num text-[10px]">{a.provider_ref}</div>}
+                        </td>
                         <td className="px-3 py-3 font-mono-num text-[11px]">
                           <div>Net: {formatKes(a.net_salary_snapshot_cents)}</div>
                           <div className="text-[10px] text-[#087F8C]">Cap: {formatKes(a.one_third_limit_cents)}</div>
@@ -1168,12 +1183,12 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
                   Pre-Run Netting Preview, GL Posting &amp; Employee Payslips
                 </h1>
                 <p className="mt-0.5 text-xs text-white/80">
-                  Executes DR 5020 Gross Salaries / CR 2130 Statutory + CR 1260 Advances + CR 1010 Net Payout with duplicate-month lock protection.
+                  Books gross salaries and employer contributions. Net salaries stay payable until matched to outbound statements.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <input
-                  type="month"
+                  type="month" min="2024-12" max="2027-01"
                   value={runPeriod}
                   onChange={(e) => setRunPeriod(e.target.value)}
                   className="rounded-xl border border-white/25 bg-white/10 px-3 py-2 text-xs font-bold text-white focus:outline-none"
@@ -1304,12 +1319,12 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
                           </div>
                           <div className="mt-1 text-[11px] text-[#5B4D72]">
                             {run.staff_count} staff · Gross <strong>{formatKes(run.total_gross_cents)}</strong> · Statutory{' '}
-                            <strong className="text-[#A30653]">{formatKes(run.total_statutory_cents)}</strong> · Net Disbursed{' '}
+                            <strong className="text-[#A30653]">{formatKes(run.total_statutory_cents)}</strong> · Net pay{' '}
                             <strong className="text-[#087F8C]">{formatKes(run.total_net_payout_cents)}</strong> · by {run.run_by}
                           </div>
                         </div>
                         <div className="flex flex-wrap items-center gap-2">
-                          {(run.lines || []).length > 0 && (
+                          {['ACCRUED','PARTIALLY_PAID'].includes(run.status) && (run.lines || []).some((l: any) => l.payout_channel === 'BANK' && l.net_payout_cents > 0 && !l.settlement_ref) && (
                             <button
                               type="button"
                               onClick={() => exportBankEftCsv(run)}
@@ -1359,6 +1374,20 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
                                     >
                                       <FileText className="h-3 w-3" /> Payslip
                                     </button>
+                                    {l.settlement_ref && <div>{l.settlement_ref}</div>}
+                                    {canPay && ['ACCRUED','PARTIALLY_PAID'].includes(run.status) && !l.settlement_ref && l.net_payout_cents > 0 && (
+                                      <button type="button" disabled={busyId === l.id} className="rounded-lg border px-2 py-1" onClick={async () => {
+                                        const statementRef = window.prompt('Imported outbound statement reference for '+l.full_name+' ('+formatKes(l.net_payout_cents)+')');
+                                        if (!statementRef?.trim()) return;
+                                        await runAction(l.id, async () => {
+                                          await apiFetch('/operations/internal-hr/payroll-runs/'+run.id+'/lines/'+l.id+'/settle', {
+                                            method:'POST', body:JSON.stringify({statementRef:statementRef.trim()})
+                                          });
+                                          onNotify('Salary settlement recorded for '+l.full_name);
+                                          onReload();
+                                        });
+                                      }}>Record payout</button>
+                                    )}
                                   </td>
                                 </tr>
                               ))}
@@ -1391,7 +1420,7 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
                   KRA PAYE, NSSF, SHA SHIF &amp; Housing Levy Filings
                 </h1>
                 <p className="mt-0.5 text-xs text-white/80">
-                  Statutory deadline: 9th of the following month. Settling a filing records the PRN receipt and posts DR 2130 / CR 1010 automatically.
+                  Internal payment target is the ninth calendar day of the following month. The housing levy deadline is the ninth working day. Match the authority receipt to an imported outbound bank statement.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -1515,7 +1544,7 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
                     <tr>
                       <th className="px-3 py-2.5">Authority &amp; Filing Channel</th>
                       <th className="px-3 py-2.5">Run / Period</th>
-                      <th className="px-3 py-2.5">Statutory Due Date</th>
+                      <th className="px-3 py-2.5">Payment target</th>
                       <th className="px-3 py-2.5 text-right">Amount Payable</th>
                       <th className="px-3 py-2.5">Status &amp; Reference</th>
                       <th className="px-3 py-2.5 text-right">Action</th>
@@ -1550,6 +1579,7 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
                                 <button
                                   type="button"
                                   onClick={() => {
+                                    setBankRef('');
                                     setRemitModal(r);
                                     setRemitRef('');
                                   }}
@@ -1585,7 +1615,7 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
               <h3 className="font-display text-base font-extrabold text-[#310264]">
                 {editingStaff ? `Edit Internal Staff — ${editingStaff.staff_no}` : 'Onboard MKASH Internal Staff'}
               </h3>
-              <button type="button" onClick={() => setStaffModalOpen(false)} className="text-[#5B4D72]"><X className="h-4 w-4" /></button>
+              <button type="button" aria-label="Close staff form" onClick={() => setStaffModalOpen(false)} className="text-[#5B4D72]"><X className="h-4 w-4" /></button>
             </div>
             <form onSubmit={handleSaveStaff} className="mt-4 space-y-3 text-xs">
               <div className="grid gap-3 sm:grid-cols-2">
@@ -1634,7 +1664,7 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
               <div className="grid gap-3 sm:grid-cols-3">
                 <div>
                   <label className="mb-1 block font-bold text-[#310264]">Monthly Gross Salary (KES)</label>
-                  <input type="number" required min={15000} value={staffForm.grossSalaryKes} onChange={(e) => setStaffForm({ ...staffForm, grossSalaryKes: Number(e.target.value) })} className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num" />
+                  <input type="number" required min={1000} step={0.01} value={staffForm.grossSalaryKes} onChange={(e) => setStaffForm({ ...staffForm, grossSalaryKes: Number(e.target.value) })} className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num" />
                 </div>
                 <div>
                   <label className="mb-1 block font-bold text-[#310264]">Payout Channel</label>
@@ -1645,7 +1675,7 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
                 </div>
                 <div>
                   <label className="mb-1 block font-bold text-[#310264]">Leave Balance (Days)</label>
-                  <input type="number" min={0} max={90} value={staffForm.leaveBalanceDays} onChange={(e) => setStaffForm({ ...staffForm, leaveBalanceDays: Number(e.target.value) })} className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num" />
+                  <input type="number" min={0} step="any" value={staffForm.leaveBalanceDays} onChange={(e) => setStaffForm({ ...staffForm, leaveBalanceDays: Number(e.target.value) })} className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num" />
                 </div>
               </div>
               <div className="grid gap-3 sm:grid-cols-2">
@@ -1675,12 +1705,16 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
           <div className="w-full max-w-md rounded-2xl border border-[#E6E0F0] bg-white p-6 shadow-2xl">
             <div className="flex items-center justify-between border-b border-[#E6E0F0] pb-3">
               <h3 className="font-display text-base font-extrabold text-[#310264]">Disburse Internal Staff Advance (0% Fee)</h3>
-              <button type="button" onClick={() => setAdvModalOpen(false)} className="text-[#5B4D72]"><X className="h-4 w-4" /></button>
+              <button type="button" aria-label="Close advance form" onClick={() => setAdvModalOpen(false)} className="text-[#5B4D72]"><X className="h-4 w-4" /></button>
             </div>
             <form onSubmit={handleDisburseAdvance} className="mt-4 space-y-3 text-xs">
               <div>
                 <label className="mb-1 block font-bold text-[#310264]">Staff Member</label>
-                <select required value={advForm.staffId} onChange={(e) => setAdvForm({ ...advForm, staffId: e.target.value })} className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2">
+                <select required value={advForm.staffId} onChange={(e) => {
+                  const member = staff.find((s) => s.id === e.target.value);
+                  setAdvanceRef('');
+                  setAdvForm({ ...advForm, staffId: e.target.value, amountKes: 0, payoutChannel: member?.payout_channel || 'BANK' });
+                }} className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2">
                   {staff.filter((s) => s.status === 'ACTIVE').map((s) => (
                     <option key={s.id} value={s.id}>{s.staff_no} — {s.full_name} (Avail: {formatKes(s.available_advance_cents || 0)})</option>
                   ))}
@@ -1696,7 +1730,7 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="mb-1 block font-bold text-[#310264]">Amount (KES)</label>
-                  <input type="number" required min={1000} value={advForm.amountKes} onChange={(e) => setAdvForm({ ...advForm, amountKes: Number(e.target.value) })} className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num" />
+                  <input type="number" required min={0.01} step={0.01} max={Number(selectedAdvStaff?.available_advance_cents || 0) / 100} value={advForm.amountKes || ''} onChange={(e) => setAdvForm({ ...advForm, amountKes: Number(e.target.value) })} className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num" />
                 </div>
                 <div>
                   <label className="mb-1 block font-bold text-[#310264]">Disbursement Channel</label>
@@ -1707,6 +1741,8 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
                 </div>
               </div>
               <div>
+                <label className="mb-1 block font-bold text-[#310264]">Imported outbound statement reference</label>
+                <input required aria-label="Imported outbound statement reference" value={advanceRef} onChange={(e) => setAdvanceRef(e.target.value)} className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2" />
                 <label className="mb-1 block font-bold text-[#310264]">Reason</label>
                 <input value={advForm.reason} onChange={(e) => setAdvForm({ ...advForm, reason: e.target.value })} className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2" />
               </div>
@@ -1724,7 +1760,7 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
       {/* MODAL 3: PRINTABLE BRANDED PAYSLIP */}
       {payslipModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1A0D2E]/50 p-4 backdrop-blur-xs">
-          <div className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-[#E6E0F0] bg-white p-6 shadow-2xl text-xs space-y-4">
+          <div className="print-document max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-[#E6E0F0] bg-white p-6 shadow-2xl text-xs space-y-4">
             <div className="flex items-start justify-between border-b border-[#E6E0F0] pb-3">
               <div>
                 <div className="text-[10px] font-bold uppercase tracking-widest text-[#9403AC]">MKASH Limited · Official Payslip</div>
@@ -1745,7 +1781,7 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
               <div>Payroll Run: <strong className="font-mono-num">{payslipModal.run.run_no}</strong></div>
               <div>Period: <strong className="font-mono-num">{payslipModal.line.period_label}</strong></div>
               <div>KRA PIN: <strong className="font-mono-num">{payslipModal.line.kra_pin || '—'}</strong></div>
-              <div>Bank / Acct: <strong>{payslipModal.line.bank_name || payslipModal.line.payout_channel} ({payslipModal.line.payout_account || '—'})</strong></div>
+              <div>Bank / Acct: <strong>{(payslipModal.line.payout_channel === 'MPESA' ? 'M-Pesa' : payslipModal.line.bank_name || 'Bank')} ({payslipModal.line.payout_account || '—'})</strong></div>
             </div>
 
             <div className="space-y-1.5">
@@ -1764,7 +1800,7 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
                 </div>
               )}
               <div className="flex justify-between rounded-xl bg-[#310264] px-4 py-3 text-sm font-extrabold text-white">
-                <span>Net Take-Home Pay Disbursed</span>
+                <span>Net take-home pay</span>
                 <span className="font-mono-num">{formatKes(payslipModal.line.net_payout_cents)}</span>
               </div>
             </div>
@@ -1778,7 +1814,7 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
           <div className="w-full max-w-md rounded-2xl border border-[#E6E0F0] bg-white p-6 shadow-2xl">
             <div className="flex items-center justify-between border-b border-[#E6E0F0] pb-3">
               <h3 className="font-display text-base font-extrabold text-[#310264]">Record Statutory Remittance</h3>
-              <button type="button" onClick={() => setRemitModal(null)} className="text-[#5B4D72]"><X className="h-4 w-4" /></button>
+              <button type="button" aria-label="Close remittance" onClick={() => setRemitModal(null)} className="text-[#5B4D72]"><X className="h-4 w-4" /></button>
             </div>
             <form onSubmit={handlePayRemittance} className="mt-4 space-y-3 text-xs">
               <div className="rounded-xl bg-[#FAF8FD] p-3">
@@ -1789,7 +1825,7 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
                 </div>
               </div>
               <div>
-                <label className="mb-1 block font-bold text-[#310264]">KRA iTax PRN / eCitizen Payment Reference</label>
+                <label className="mb-1 block font-bold text-[#310264]">Authority receipt or payment reference</label>
                 <input
                   required
                   value={remitRef}
@@ -1798,6 +1834,9 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
                   className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num"
                 />
               </div>
+              <label className="block font-bold">Imported bank statement reference
+                <input required value={bankRef} onChange={(e) => setBankRef(e.target.value)} placeholder="Bank statement reference" className="w-full rounded-xl border p-2" />
+              </label>
               <div className="flex justify-end gap-2">
                 <button type="button" onClick={() => setRemitModal(null)} className="rounded-xl border border-[#E6E0F0] px-4 py-2 font-semibold text-[#5B4D72]">Cancel</button>
                 <button type="submit" disabled={busyId === remitModal.id} className="rounded-xl bg-[#087F8C] px-4 py-2 font-bold text-white hover:bg-[#06636D] disabled:opacity-50">

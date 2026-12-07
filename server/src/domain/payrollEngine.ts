@@ -66,6 +66,7 @@ export function preparePayrollBatch(
     facilityId: string;
     periodLabel: string;
     preparedBy: string;
+    requireRoster?: boolean;
     lines: Array<{
       employeeId: string;
       netSalaryCents: number;
@@ -103,7 +104,7 @@ export function preparePayrollBatch(
         `SELECT pl.linked_advance_ids
          FROM payroll_lines pl
          JOIN payroll_batches pb ON pb.id = pl.batch_id
-         WHERE pb.sme_id = ? AND pb.status IN ('PREPARED','SME_APPROVED','PARTIALLY_DISBURSED')`
+         WHERE pb.sme_id = ? AND pb.status IN ('PREPARED','SME_APPROVED','RELEASE_PENDING','PARTIALLY_DISBURSED')`
       )
       .all(params.smeId) as Array<{ linked_advance_ids: string | null }>;
     for (const pr of pendingLineRows) {
@@ -120,6 +121,7 @@ export function preparePayrollBatch(
     const resolvedLines: Array<{
       employeeId: string;
       employeeName: string;
+      snapshotId: string | null;
       nationalId: string;
       payoutChannel: string;
       payoutAccount: string;
@@ -163,7 +165,7 @@ export function preparePayrollBatch(
         .prepare(
           `SELECT id, advance_no, requested_amount_cents FROM salary_advances
            WHERE sme_id = ? AND employee_id = ?
-             AND status IN ('DISBURSED','APPROVED','EMPLOYER_OVERDUE')
+             AND status IN ('DISBURSED','EMPLOYER_OVERDUE')
              AND settlement_ref IS NULL`
         )
         .all(params.smeId, emp.id) as Array<{ id: string; advance_no: string; requested_amount_cents: number }>;
@@ -184,7 +186,16 @@ export function preparePayrollBatch(
         );
       }
 
+      const snapshot = db.prepare(`SELECT ns.id, ns.employee_status FROM net_salary_snapshots ns
+        JOIN employee_roster_periods rp ON rp.id = ns.roster_period_id AND rp.sme_id = ns.sme_id
+        WHERE ns.sme_id = ? AND ns.employee_id = ? AND rp.status = 'CONFIRMED' AND ns.period_label <= ?
+        ORDER BY ns.period_label DESC, ns.created_at DESC, ns.rowid DESC LIMIT 1`)
+        .get(params.smeId, emp.id, params.periodLabel);
+      if (params.requireRoster && (!snapshot || snapshot.employee_status !== 'ACTIVE')) {
+        throw new Error(`Confirm an active salary roster for ${emp.full_name} before preparing payroll.`);
+      }
       resolvedLines.push({
+        snapshotId: snapshot ? String(snapshot.id) : null,
         employeeId: emp.id,
         employeeName: emp.full_name,
         nationalId: emp.national_id,
@@ -202,9 +213,9 @@ export function preparePayrollBatch(
     const totalPayoutCents = resolvedLines.reduce((s, l) => s + l.netPayoutCents, 0);
 
     const availableLimitCents = facility.approved_limit_cents - facility.outstanding_principal_cents;
-    if (totalPayoutCents > availableLimitCents) {
+    if (totalNetSalaryCents > availableLimitCents) {
       throw new Error(
-        `Batch payout total (${totalPayoutCents / 100} KES) exceeds available Payroll Financing limit (${availableLimitCents / 100} KES).`
+        `Batch funding total (${totalNetSalaryCents / 100} KES) exceeds available Payroll Financing limit (${availableLimitCents / 100} KES).`
       );
     }
 
@@ -240,8 +251,8 @@ export function preparePayrollBatch(
     const lineStmt = db.prepare(
       `INSERT INTO payroll_lines (
         id, batch_id, employee_id, employee_name, national_id, payout_channel, payout_account,
-        net_salary_cents, sa_deduction_cents, linked_advance_ids, net_payout_cents, payout_status
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING')`
+        net_salary_cents, sa_deduction_cents, linked_advance_ids, net_payout_cents, payout_status, salary_snapshot_id
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?)`
     );
 
     for (const l of resolvedLines) {
@@ -256,7 +267,8 @@ export function preparePayrollBatch(
         l.netSalaryCents,
         l.saDeductionCents,
         JSON.stringify(l.linkedAdvanceIds),
-        l.netPayoutCents
+        l.netPayoutCents,
+        l.snapshotId
       );
     }
 
@@ -345,7 +357,7 @@ export function releasePayrollBatch(
 ) {
   const batch = db
     .prepare(
-      `SELECT pb.*, s.next_payroll_date, s.trading_name AS sme_name
+      `SELECT pb.*, s.next_payroll_date, s.payroll_day_of_month, s.trading_name AS sme_name
        FROM payroll_batches pb
        JOIN smes s ON s.id = pb.sme_id
        WHERE pb.id = ?`
@@ -362,6 +374,7 @@ export function releasePayrollBatch(
         total_payout_cents: number;
         status: string;
         next_payroll_date: string;
+        payroll_day_of_month: number;
         created_at: string;
         approved_by_sme: string | null;
         prepared_by: string;
@@ -385,7 +398,16 @@ export function releasePayrollBatch(
   }
 
   const disbursementDate = params.disbursementDateISO || todayNairobiISO();
-  const maturity = calculatePayrollMaturity(disbursementDate, batch.next_payroll_date);
+  let nextPayrollDate = batch.next_payroll_date;
+  if (nextPayrollDate <= disbursementDate) {
+    const [year, month, day] = disbursementDate.split('-').map(Number);
+    const payrollDay = batch.payroll_day_of_month;
+    if (!Number.isInteger(payrollDay) || payrollDay < 1 || payrollDay > 31) throw new Error('Update the employer payroll calendar before release.');
+    const monthIndex = month - 1 + (Math.min(payrollDay, new Date(Date.UTC(year, month, 0)).getUTCDate()) <= day ? 1 : 0);
+    const lastDay = new Date(Date.UTC(year, monthIndex + 1, 0)).getUTCDate();
+    nextPayrollDate = new Date(Date.UTC(year, monthIndex, Math.min(lastDay, payrollDay))).toISOString().slice(0, 10);
+  }
+  const maturity = calculatePayrollMaturity(disbursementDate, nextPayrollDate);
   const now = nowNairobiISO();
   const failSet = new Set(params.simulateFailEmployeeIds || []);
 
@@ -556,7 +578,8 @@ export function releasePayrollBatch(
       if (existingDrawdown) {
         db.prepare(
           `UPDATE facility_drawdowns
-           SET principal_cents = principal_cents + ?, outstanding_cents = outstanding_cents + ?
+           SET principal_cents = principal_cents + ?, outstanding_cents = outstanding_cents + ?,
+               status = CASE WHEN status = 'SETTLED' THEN 'PARTIALLY_PAID' ELSE status END
            WHERE id = ?`
         ).run(totalDrawdownDelta, totalDrawdownDelta, existingDrawdown.id);
       } else {
@@ -699,7 +722,7 @@ export function payrollReservation(db: DatabaseSync, smeId: string, advanceId: s
     `SELECT pb.batch_no FROM payroll_lines pl
      JOIN payroll_batches pb ON pb.id = pl.batch_id
      JOIN json_each(pl.linked_advance_ids) linked ON linked.value = ?
-     WHERE pb.sme_id = ? AND pb.status IN ('PREPARED','SME_APPROVED','PARTIALLY_DISBURSED')
+     WHERE pb.sme_id = ? AND pb.status IN ('PREPARED','SME_APPROVED','RELEASE_PENDING','PARTIALLY_DISBURSED')
      LIMIT 1`
   ).get(advanceId, smeId);
 }
@@ -831,7 +854,7 @@ export function processEmployerSalaryAdvanceRemittance(
 export function getPayrollBatchDetails(db: DatabaseSync, batchId: string) {
   const batch = db.prepare(`SELECT * FROM payroll_batches WHERE id = ?`).get(batchId);
   const lines = db
-    .prepare(`SELECT * FROM payroll_lines WHERE batch_id = ? ORDER BY employee_name ASC`)
+    .prepare(`SELECT pl.*, ns.period_label AS roster_period, ns.net_salary_cents AS roster_salary_cents, ns.roster_period_id FROM payroll_lines pl LEFT JOIN net_salary_snapshots ns ON ns.id = pl.salary_snapshot_id WHERE pl.batch_id = ? ORDER BY pl.employee_name ASC`)
     .all(batchId);
   return { batch, lines };
 }

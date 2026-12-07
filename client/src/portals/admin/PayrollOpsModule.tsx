@@ -50,6 +50,7 @@ function nairobiTodayISO(): string {
 }
 
 function compute3ConstraintPreview(disbDateISO: string, nextPayrollISO: string) {
+  if (!disbDateISO || !nextPayrollISO || nextPayrollISO <= disbDateISO) return null;
   const m30 = addDaysISO(disbDateISO, 30);
   const d = new Date(`${disbDateISO}T00:00:00Z`);
   const nextMonth = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 24));
@@ -111,6 +112,7 @@ export const PayrollOpsModule: React.FC<PayrollOpsModuleProps> = ({
   const [simDisbDate, setSimDisbDate] = useState(() => nairobiTodayISO());
   const [simNextPayroll, setSimNextPayroll] = useState(() => addDaysISO(nairobiTodayISO(), 28));
   const [repayModal, setRepayModal] = useState<any | null>(null);
+  const [posting, setPosting] = useState(false);
   const [repayForm, setRepayForm] = useState({
     channel: 'BANK_TRANSFER' as 'BANK_TRANSFER' | 'MPESA' | 'CHEQUE',
     externalRef: '',
@@ -135,30 +137,25 @@ export const PayrollOpsModule: React.FC<PayrollOpsModuleProps> = ({
     }
   }, [filteredBatches, selectedBatchId]);
 
-  const loadBatchDetail = async (batchId: string) => {
-    setLoadingLines(true);
-    try {
-      const res = await apiFetch<{ batch: any; lines: any[] }>(`/sme/payroll-batches/${batchId}`);
-      setBatchDetail(res);
-    } catch (e: unknown) {
-      onError(e instanceof Error ? e.message : 'Failed to load batch lines');
-    } finally {
-      setLoadingLines(false);
-    }
-  };
-
+  const selectedStatus = batches.find((b) => b.id === selectedBatchId)?.status;
   useEffect(() => {
-    if (sub === 'batches' && selectedBatchId) {
-      loadBatchDetail(selectedBatchId);
-    }
-  }, [sub, selectedBatchId]);
+    let current = true;
+    setBatchDetail(null);
+    if (sub !== 'batches' || !selectedBatchId) return;
+    setLoadingLines(true);
+    apiFetch<{ batch: any; lines: any[] }>(`/sme/payroll-batches/${selectedBatchId}`)
+      .then((result) => { if (current) setBatchDetail(result); })
+      .catch((error) => { if (current) onError(error instanceof Error ? error.message : 'Failed to load batch lines'); })
+      .finally(() => { if (current) setLoadingLines(false); });
+    return () => { current = false; };
+  }, [sub, selectedBatchId, selectedStatus, payrollData]);
 
   // Metrics for Batches
   const batchMetrics = useMemo(() => {
-    const totalFunded = batches.reduce((s, b) => s + Number(b.total_payout_cents || 0), 0);
-    const totalSaNetting = batches.reduce((s, b) => s + Number(b.total_sa_deduction_cents || 0), 0);
-    const actionable = batches.filter((b) => ['SME_APPROVED', 'PARTIALLY_DISBURSED'].includes(b.status)).length;
-    const totalStaff = batches.reduce((s, b) => s + Number(b.total_employees || 0), 0);
+    const totalFunded = batches.reduce((s, b) => s + Number(b.paid_payout_cents || 0), 0);
+    const totalSaNetting = batches.reduce((s, b) => s + Number(b.paid_sa_cents || 0), 0);
+    const actionable = batches.filter((b) => ['SME_APPROVED', 'RELEASE_PENDING', 'PARTIALLY_DISBURSED'].includes(b.status)).length;
+    const totalStaff = batches.reduce((s, b) => s + Number(b.paid_employee_count || 0), 0);
     return { totalFunded, totalSaNetting, actionable, totalStaff };
   }, [batches]);
 
@@ -174,7 +171,7 @@ export const PayrollOpsModule: React.FC<PayrollOpsModuleProps> = ({
         method: 'POST',
         body: JSON.stringify({}),
       });
-      setBatchDetail(res);
+
       onNotify(`Batch ${res.batch.batch_no} processed — Status: ${res.batch.status}`);
       onReload();
     } catch (e: unknown) {
@@ -187,8 +184,8 @@ export const PayrollOpsModule: React.FC<PayrollOpsModuleProps> = ({
   const openRepay = (drw: any) => {
     setRepayForm({
       channel: 'BANK_TRANSFER',
-      externalRef: `EFT-${Date.now().toString(36).toUpperCase().slice(-6)}`,
-      amountKes: Math.round(Number(drw.outstanding_cents || 0) / 100),
+      externalRef: '',
+      amountKes: Number(drw.outstanding_cents || 0) / 100,
       valueDate: nairobiTodayISO(),
       proofNotes: `Manual settlement for ${drw.drawdown_no}`,
     });
@@ -210,7 +207,7 @@ export const PayrollOpsModule: React.FC<PayrollOpsModuleProps> = ({
               </p>
             </div>
             <div className="flex flex-wrap gap-1.5 text-xs">
-              {['ALL', 'PREPARED', 'SME_APPROVED', 'PARTIALLY_DISBURSED', 'DISBURSED', 'SETTLED'].map((st) => (
+              {['ALL', 'PREPARED', 'SME_APPROVED', 'RELEASE_PENDING', 'PARTIALLY_DISBURSED', 'DISBURSED', 'SETTLED', 'REJECTED'].map((st) => (
                 <button
                   key={st}
                   type="button"
@@ -294,7 +291,7 @@ export const PayrollOpsModule: React.FC<PayrollOpsModuleProps> = ({
                 <div className="rounded-2xl border border-[#E6E0F0] bg-white p-8 text-center text-xs text-[#5B4D72]">
                   Loading payroll batch lines...
                 </div>
-              ) : batchDetail?.batch ? (
+              ) : batchDetail?.batch && batchDetail.batch.id === selectedBatchId ? (
                 <div className="overflow-hidden rounded-2xl border border-[#E6E0F0] bg-white shadow-xs">
                   <div className="bg-gradient-to-r from-[#310264] to-[#4D078E] p-5 text-white">
                     <div className="flex flex-wrap items-center justify-between gap-3">
@@ -343,7 +340,7 @@ export const PayrollOpsModule: React.FC<PayrollOpsModuleProps> = ({
                   </div>
 
                   {/* Release / Idempotent Retry Controls */}
-                  {canApprove && ['SME_APPROVED', 'PARTIALLY_DISBURSED'].includes(batchDetail.batch.status) && (
+                  {canApprove && user?.userId !== batchDetail.batch.prepared_by && user?.userId !== batchDetail.batch.approved_by_sme && ['SME_APPROVED', 'RELEASE_PENDING', 'PARTIALLY_DISBURSED'].includes(batchDetail.batch.status) && (
                     <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E6E0F0] bg-[#FFFBEB] px-5 py-3 text-xs">
                       <span>Import an outbound statement per employee with the payout account as counterparty and the batch number as notes.</span>
                       <button
@@ -391,6 +388,7 @@ export const PayrollOpsModule: React.FC<PayrollOpsModuleProps> = ({
                               <td className="px-3 py-2.5">
                                 <div className="font-bold text-[#310264]">{l.employee_name}</div>
                                 <div className="font-mono-num text-[10px] text-[#5B4D72]">ID: {l.national_id}</div>
+                                <div className="text-[10px]">{l.roster_period ? `Confirmed roster ${l.roster_period} · ${formatKes(l.roster_salary_cents)}` : 'Historical roster source unavailable'}</div>
                               </td>
                               <td className="px-3 py-2.5 font-mono-num text-[11px] text-[#5B4D72]">
                                 <span className="font-bold text-[#310264]">{l.payout_channel}</span> • {l.payout_account}
@@ -450,7 +448,7 @@ export const PayrollOpsModule: React.FC<PayrollOpsModuleProps> = ({
                 <CalendarClock className="h-4 w-4 text-[#F86805]" /> Interactive 3-Constraint Maturity Simulator (PF-04)
               </h2>
               <span className="rounded-full bg-[#FAF5FD] px-3 py-1 text-[11px] font-bold text-[#9403AC]">
-                Controlling: {simPreview.controlling} → {simPreview.effectiveDate}
+                {simPreview ? `Controlling: ${simPreview.controlling} → ${simPreview.effectiveDate}` : 'Choose a next payroll date after disbursement.'}
               </span>
             </div>
             <div className="grid gap-3 md:grid-cols-5 text-xs">
@@ -458,7 +456,7 @@ export const PayrollOpsModule: React.FC<PayrollOpsModuleProps> = ({
                 <label className="mb-1 block font-bold text-[#310264]">Disbursement Date</label>
                 <input
                   type="date"
-                  value={simDisbDate}
+                  aria-label="Disbursement date" value={simDisbDate}
                   onChange={(e) => setSimDisbDate(e.target.value)}
                   className="w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] px-3 py-2 font-mono-num"
                 />
@@ -467,40 +465,40 @@ export const PayrollOpsModule: React.FC<PayrollOpsModuleProps> = ({
                 <label className="mb-1 block font-bold text-[#310264]">Next Employer Payroll</label>
                 <input
                   type="date"
-                  value={simNextPayroll}
+                  aria-label="Next employer payroll date" value={simNextPayroll}
                   onChange={(e) => setSimNextPayroll(e.target.value)}
                   className="w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] px-3 py-2 font-mono-num"
                 />
               </div>
               <div
                 className={`rounded-xl border p-3 ${
-                  simPreview.controllingKey === 'WITHIN_30_DAYS'
+                  simPreview?.controllingKey === 'WITHIN_30_DAYS'
                     ? 'border-[#F86805] bg-[#FFF7ED]'
                     : 'border-[#E6E0F0] bg-[#FAF8FD]'
                 }`}
               >
                 <div className="text-[10px] font-bold uppercase text-[#5B4D72]">1. +30 Calendar Days</div>
-                <div className="mt-1 font-mono-num text-sm font-extrabold text-[#310264]">{simPreview.m30}</div>
+                <div className="mt-1 font-mono-num text-sm font-extrabold text-[#310264]">{simPreview?.m30}</div>
               </div>
               <div
                 className={`rounded-xl border p-3 ${
-                  simPreview.controllingKey === 'BEFORE_25TH_NEXT_MONTH'
+                  simPreview?.controllingKey === 'BEFORE_25TH_NEXT_MONTH'
                     ? 'border-[#F86805] bg-[#FFF7ED]'
                     : 'border-[#E6E0F0] bg-[#FAF8FD]'
                 }`}
               >
                 <div className="text-[10px] font-bold uppercase text-[#5B4D72]">2. Before 25th Next Mo</div>
-                <div className="mt-1 font-mono-num text-sm font-extrabold text-[#310264]">{simPreview.m24}</div>
+                <div className="mt-1 font-mono-num text-sm font-extrabold text-[#310264]">{simPreview?.m24}</div>
               </div>
               <div
                 className={`rounded-xl border p-3 ${
-                  simPreview.controllingKey === 'BEFORE_NEXT_PAYROLL'
+                  simPreview?.controllingKey === 'BEFORE_NEXT_PAYROLL'
                     ? 'border-[#F86805] bg-[#FFF7ED]'
                     : 'border-[#E6E0F0] bg-[#FAF8FD]'
                 }`}
               >
                 <div className="text-[10px] font-bold uppercase text-[#5B4D72]">3. Day Before Payroll</div>
-                <div className="mt-1 font-mono-num text-sm font-extrabold text-[#310264]">{simPreview.mBeforeNext}</div>
+                <div className="mt-1 font-mono-num text-sm font-extrabold text-[#310264]">{simPreview?.mBeforeNext}</div>
               </div>
             </div>
           </div>
@@ -697,6 +695,8 @@ export const PayrollOpsModule: React.FC<PayrollOpsModuleProps> = ({
           <form
             onSubmit={async (e) => {
               e.preventDefault();
+              if (posting) return;
+              setPosting(true);
               try {
                 const res = await apiFetch<{ receipt: any }>('/sme/repayments/manual', {
                   method: 'POST',
@@ -713,6 +713,8 @@ export const PayrollOpsModule: React.FC<PayrollOpsModuleProps> = ({
                 onReload();
               } catch (err: unknown) {
                 onError(err instanceof Error ? err.message : 'Failed to record manual repayment');
+              } finally {
+                setPosting(false);
               }
             }}
             className="space-y-3 text-xs"
@@ -740,7 +742,7 @@ export const PayrollOpsModule: React.FC<PayrollOpsModuleProps> = ({
                 <input
                   type="number"
                   required
-                  min={100}
+                  aria-label="Amount (KES)" min={0.01} step={0.01} max={repayModal.outstanding_cents / 100}
                   value={repayForm.amountKes}
                   onChange={(e) => setRepayForm({ ...repayForm, amountKes: Number(e.target.value) })}
                   className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num"
@@ -778,7 +780,7 @@ export const PayrollOpsModule: React.FC<PayrollOpsModuleProps> = ({
               className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
             />
 
-            <button type="submit" className="rc-btn-primary w-full rounded-xl py-2.5 font-semibold">
+            <button disabled={posting} type="submit" className="rc-btn-primary w-full rounded-xl py-2.5 font-semibold">
               <CheckCircle2 className="mr-1.5 inline h-4 w-4" /> Post Manual Repayment Receipt
             </button>
           </form>

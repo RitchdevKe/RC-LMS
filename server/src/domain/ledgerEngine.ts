@@ -23,6 +23,7 @@ export const CHART_OF_ACCOUNTS = [
   { code: '1290', name: 'Allowance for Credit Losses (IFRS 9 / CBK)', accountType: 'ASSET', normalBalance: 'CREDIT' },
   { code: '2110', name: 'Affiliate Commissions Payable', accountType: 'LIABILITY', normalBalance: 'CREDIT' },
   { code: '2120', name: 'Affiliate Retainers Payable', accountType: 'LIABILITY', normalBalance: 'CREDIT' },
+  { code: '2140', name: 'Internal Net Salaries Payable', accountType: 'LIABILITY', normalBalance: 'CREDIT' },
   { code: '2130', name: 'Internal Payroll Statutory Deductions Payable (PAYE/NSSF/SHIF)', accountType: 'LIABILITY', normalBalance: 'CREDIT' },
   { code: '2200', name: 'Unallocated / Suspense Receipts', accountType: 'LIABILITY', normalBalance: 'CREDIT' },
   { code: '3010', name: 'Capital & Funding Pool', accountType: 'EQUITY', normalBalance: 'CREDIT' },

@@ -1525,7 +1525,7 @@ test('HR-01: Internal Payroll Hub — Itemized Kenya PAYE/NSSF/SHIF/AHL, 1/3 Sta
       staffMember: { id: string; net_salary_cents: number };
       breakdown: { nssfCents: number; shifCents: number; ahlCents: number; payeCents: number; totalStatutoryCents: number; netSalaryCents: number };
     };
-    assert.equal(breakdown.nssfCents, kesToCents(4320));
+    assert.equal(breakdown.nssfCents, kesToCents(6000));
     assert.equal(breakdown.shifCents, kesToCents(2750));
     assert.equal(breakdown.ahlCents, kesToCents(1500));
     assert.ok(breakdown.payeCents > 0);
@@ -1547,10 +1547,11 @@ test('HR-01: Internal Payroll Hub — Itemized Kenya PAYE/NSSF/SHIF/AHL, 1/3 Sta
     });
     assert.equal(overCap.status, 400);
 
+    db.prepare("INSERT INTO reconciliation_entries (id, statement_ref, channel, direction, value_date, counterparty, amount_cents, match_status, created_at) VALUES (?, ?, 'MPESA', 'OUTBOUND', ?, ?, 1500000, 'UNMATCHED', CURRENT_TIMESTAMP)").run('QA-ADV-staffMember', 'QA-ADV-staffMember', todayNairobiISO(), '+254722998877');
     const okAdv = await fetch(`${baseUrl}/operations/internal-hr/advances`, {
       method: 'POST',
       headers: authHeader,
-      body: JSON.stringify({ staffId: staffMember.id, amountKes: 15000, payoutChannel: 'MPESA', reason: 'School fees' }),
+      body: JSON.stringify({ staffId: staffMember.id, amountKes: 15000, payoutChannel: 'MPESA', providerRef: 'QA-ADV-staffMember', reason: 'School fees' }),
     });
     assert.equal(okAdv.status, 201);
 
@@ -1558,7 +1559,7 @@ test('HR-01: Internal Payroll Hub — Itemized Kenya PAYE/NSSF/SHIF/AHL, 1/3 Sta
     const runResp = await fetch(`${baseUrl}/operations/internal-hr/payroll-runs`, {
       method: 'POST',
       headers: authHeader,
-      body: JSON.stringify({ periodLabel: '2026-11' }),
+      body: JSON.stringify({ periodLabel: todayNairobiISO().slice(0,7) }),
     });
     assert.equal(runResp.status, 201);
     const runData = (await runResp.json()) as {
@@ -1576,16 +1577,20 @@ test('HR-01: Internal Payroll Hub — Itemized Kenya PAYE/NSSF/SHIF/AHL, 1/3 Sta
     const dupRun = await fetch(`${baseUrl}/operations/internal-hr/payroll-runs`, {
       method: 'POST',
       headers: authHeader,
-      body: JSON.stringify({ periodLabel: '2026-11' }),
+      body: JSON.stringify({ periodLabel: todayNairobiISO().slice(0,7) }),
     });
     assert.equal(dupRun.status, 409);
 
     // 6. Settle KRA_PAYE statutory remittance -> DR 2130 / CR 1010 & balanced Trial Balance
     const payeRem = runData.remittances.find((r) => r.authority === 'KRA_PAYE')!;
+    const missing = await fetch(baseUrl+'/operations/internal-hr/remittances/'+payeRem.id+'/pay', { method:'POST', headers:authHeader, body:JSON.stringify({referenceNo:'PRN202611008812'}) });
+    assert.equal(missing.status,400);
+    db.prepare(`INSERT INTO reconciliation_entries (id,statement_ref,channel,direction,value_date,counterparty,amount_cents,match_status,created_at)
+      SELECT 'paye_bank','BANK-PAYE','BANK_TRANSFER','OUTBOUND',?,'Kenya Revenue Authority',amount_cents,'UNMATCHED',CURRENT_TIMESTAMP FROM internal_statutory_remittances WHERE id=?`).run(todayNairobiISO(),payeRem.id);
     const payRemResp = await fetch(`${baseUrl}/operations/internal-hr/remittances/${payeRem.id}/pay`, {
       method: 'POST',
       headers: authHeader,
-      body: JSON.stringify({ referenceNo: 'PRN202611008812' }),
+      body: JSON.stringify({ referenceNo: 'PRN202611008812', statementRef:'BANK-PAYE' }),
     });
     assert.equal(payRemResp.status, 200);
     const paidRem = (await payRemResp.json()) as { remittance: { status: string; reference_no: string } };
@@ -4395,12 +4400,13 @@ test('ACCHR-01: Phase 6 Accounting & Internal Payroll RBAC, GL Validation, Rever
     assert.equal(mpesaStaffResp.status, 201);
     const { staffMember: faith } = (await mpesaStaffResp.json()) as { staffMember: { id: string } };
 
+    db.prepare("INSERT INTO reconciliation_entries (id, statement_ref, channel, direction, value_date, counterparty, amount_cents, match_status, created_at) VALUES (?, ?, 'MPESA', 'OUTBOUND', ?, ?, 1500000, 'UNMATCHED', CURRENT_TIMESTAMP)").run('QA-ADV-faith', 'QA-ADV-faith', todayNairobiISO(), '+254711445566');
     assert.equal(
       (
         await fetch(`${baseUrl}/operations/internal-hr/advances`, {
           method: 'POST',
           headers: adminHeaders,
-          body: JSON.stringify({ staffId: faith.id, amountKes: 15000, payoutChannel: 'MPESA', reason: 'Medical' }),
+          body: JSON.stringify({ staffId: faith.id, amountKes: 15000, payoutChannel: 'MPESA', providerRef: 'QA-ADV-faith', reason: 'Medical' }),
         })
       ).status,
       201
@@ -4441,14 +4447,25 @@ test('ACCHR-01: Phase 6 Accounting & Internal Payroll RBAC, GL Validation, Rever
       remittances: Array<{ id: string; authority: string }>;
     };
 
-    // Verify GL 1020 received the MPESA staff payout credit
-    const mpesaLine = db
-      .prepare(`SELECT jl.credit_cents FROM journal_lines jl WHERE jl.account_code = '1020' AND jl.subledger_ref = ?`)
-      .get(runData.payrollRun.run_no) as { credit_cents: number } | undefined;
-    assert.ok(mpesaLine && mpesaLine.credit_cents > 0);
+    const line = db.prepare(`SELECT l.*, r.status FROM internal_payroll_lines l JOIN internal_payroll_runs r ON r.id=l.run_id
+      WHERE r.run_no=? AND l.payout_channel='MPESA' AND l.net_payout_cents>0 LIMIT 1`).get(runData.payrollRun.run_no) as any;
+    assert.equal(line.status,'ACCRUED');
+    assert.ok(db.prepare("SELECT id FROM journal_lines WHERE account_code='2140' AND subledger_ref=? AND credit_cents>0").get(runData.payrollRun.run_no));
+    const settle = () => fetch(baseUrl+'/operations/internal-hr/payroll-runs/'+line.run_id+'/lines/'+line.id+'/settle',
+      {method:'POST',headers:adminHeaders,body:JSON.stringify({statementRef:'BANK-SALARY'})});
+    assert.equal((await settle()).status,400);
+    db.prepare(`INSERT INTO reconciliation_entries (id,statement_ref,channel,direction,value_date,counterparty,amount_cents,match_status,created_at)
+      VALUES ('mpesa_salary','BANK-SALARY','MPESA','OUTBOUND',?,?,?,'UNMATCHED',CURRENT_TIMESTAMP)`).run(todayNairobiISO(),line.full_name,line.net_payout_cents);
+    assert.equal((await settle()).status,200);
+    assert.equal((await settle()).status,400);
+    assert.ok(db.prepare("SELECT id FROM journal_lines WHERE account_code='1020' AND subledger_ref='BANK-SALARY' AND credit_cents=?").get(line.net_payout_cents));
 
     // Duplicate statutory receipt reference across KRA_PAYE / re-pay blocked
     const nssfRem = runData.remittances.find((r) => r.authority === 'NSSF')!;
+    const remit = db.prepare('SELECT amount_cents,run_id FROM internal_statutory_remittances WHERE id=?').get(nssfRem.id) as any;
+    assert.equal(remit.amount_cents,2*Number(db.prepare('SELECT total_nssf_cents FROM internal_payroll_runs WHERE id=?').get(remit.run_id)!.total_nssf_cents));
+    db.prepare(`INSERT INTO reconciliation_entries (id,statement_ref,channel,direction,value_date,counterparty,amount_cents,match_status,created_at)
+      VALUES ('nssf_bank','NSSF-202612-PRN','BANK_TRANSFER','OUTBOUND',?,'NSSF',?,'UNMATCHED',CURRENT_TIMESTAMP)`).run(todayNairobiISO(),remit.amount_cents);
     assert.equal(
       (
         await fetch(`${baseUrl}/operations/internal-hr/remittances/${nssfRem.id}/pay`, {
@@ -5912,6 +5929,45 @@ test('Facility coverage counts active perfected security belonging to its facili
     assert.equal(f.perfectedFsvCents, asset.fsv_cents || Math.round(Number(asset.valuation_cents) * (100 - Number(asset.haircut_pct)) / 100));
     assert.equal(f.pendingFsvCents, f.perfectedFsvCents);
     assert.equal(data.summary.netSecurityBufferCents, data.facilityCoverage.reduce((sum, facility) => sum + facility.perfectedFsvCents - facility.outstanding_principal_cents, 0));
+  } finally {
+    server.close();
+  }
+});
+
+test('Internal staff compensation and advance evidence remain traceable through payroll', async () => {
+  const db = setupFreshDb();
+  const server = http.createServer(createApp({ skipSeed: true }));
+  await new Promise<void>((resolve) => server.listen(0, resolve));
+  const base = 'http://127.0.0.1:' + (server.address() as { port: number }).port + '/api/operations/internal-hr';
+  const token = createSessionForUser('usr_admin_1');
+  const send = (path: string, body: object, method = 'POST') => fetch(base + path, {
+    method, headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  });
+  try {
+    const employee = { fullName: 'QA Compensation', email: 'qa-comp@example.invalid', nationalId: 'QA-STF-ID', department: 'QA', jobTitle: 'Analyst', payoutChannel: 'BANK', payoutAccount: 'QA-STF-ACCOUNT', grossSalaryKes: 80000.55, status: 'ON_LEAVE' };
+    const created = await send('/staff', employee);
+    assert.equal(created.status, 201);
+    const { staffMember } = await created.json() as { staffMember: { id: string; status: string; gross_salary_cents: number } };
+    assert.equal(staffMember.status, 'ON_LEAVE');
+    assert.equal(staffMember.gross_salary_cents, 8000055);
+    assert.equal((await send('/staff', { ...employee, email: employee.email.toUpperCase() })).status, 409);
+    const data = { staffId: staffMember.id, payoutChannel: 'BANK', amountKes: 37.55, providerRef: 'REF-QA-STAFF-ADV' };
+    assert.equal((await send('/advances', data)).status, 400);
+    assert.equal((await send('/staff/' + staffMember.id, { status: 'ACTIVE' }, 'PATCH')).status, 200);
+    assert.equal((await send('/advances', { ...data, amountKes: 0.001 })).status, 400);
+    assert.equal((await send('/advances', data)).status, 409);
+    const insert = db.prepare("INSERT INTO reconciliation_entries(id,statement_ref,channel,direction,value_date,counterparty,amount_cents,match_status,created_at) VALUES('qastf_evidence',?,'BANK_TRANSFER','OUTBOUND',?, ?,3755,'UNMATCHED',CURRENT_TIMESTAMP)");
+    insert.run(data.providerRef, todayNairobiISO(), employee.payoutAccount);
+    const recorded = await send('/advances', data);
+    assert.equal(recorded.status, 201);
+    const { advance } = await recorded.json() as { advance: { id: string; fee_cents: number } };
+    assert.equal(advance.fee_cents, 0);
+    assert.equal((await send('/advances', data)).status, 409);
+    const source = db.prepare("SELECT pi.source_id, pi.amount_cents, pi.provider_ref FROM reconciliation_entries r JOIN payment_instructions pi ON pi.id = r.matched_entity_id WHERE r.id = 'qastf_evidence' AND r.match_status = 'MATCHED'").get();
+    assert.deepEqual({ ...source }, { source_id: advance.id, amount_cents: 3755, provider_ref: data.providerRef });
+    assert.equal((await send('/payroll-runs', { periodLabel: todayNairobiISO().slice(0, 7) })).status, 201);
+    const line = db.prepare("SELECT l.staff_id, l.gross_salary_cents, l.advance_deduction_cents FROM internal_salary_advances a JOIN internal_payroll_lines l ON l.run_id = a.payroll_run_id AND l.staff_id = a.staff_id WHERE a.id = ? AND a.status = 'DEDUCTED_IN_PAYROLL'").get(advance.id);
+    assert.deepEqual({ ...line }, { staff_id: staffMember.id, gross_salary_cents: 8000055, advance_deduction_cents: 3755 });
   } finally {
     server.close();
   }

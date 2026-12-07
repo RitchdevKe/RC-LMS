@@ -1,3 +1,4 @@
+import { applyDrawdownPayment, drawdownPaymentError } from '../domain/drawdownSettlement.js';
 import { approvalAccess } from '../middleware/approvalAccess.js';
 import { facilityAgeing } from '../domain/facilityAgeing.js';
 import { recordFacilityWriteOff } from './recordFacilityWriteOff.js';
@@ -1306,6 +1307,10 @@ financeRouter.post(
       const error = taggedInvId && invoicePaymentError(invoice, fac.id, receipt.amount_cents);
       if (error) return void res.status(400).json({ error });
       const allocation = receiptAllocation(fac, invoice, receipt.amount_cents);
+      if (receipt.drawdown_id) {
+        const error = drawdownPaymentError(db, fac.id, receipt.drawdown_id, allocation.principalCents);
+        if (error) return void res.status(400).json({ error });
+      }
       if (allocation.principalCents > Number(fac.outstanding_principal_cents || 0)) {
         res.status(400).json({
           error: `Cheque amount (${Number(receipt.amount_cents) / 100} KES) exceeds remaining facility principal (${Number(fac.outstanding_principal_cents || 0) / 100} KES).`,
@@ -1326,9 +1331,7 @@ financeRouter.post(
       applyFacilityPayment(db, fac, allocation);
 
       if (receipt.drawdown_id) {
-        db.prepare(
-          `UPDATE facility_drawdowns SET outstanding_cents = MAX(0, outstanding_cents - ?), status = CASE WHEN outstanding_cents - ? <= 0 THEN 'SETTLED' ELSE 'PARTIALLY_PAID' END WHERE id = ?`
-        ).run(allocation.principalCents, allocation.principalCents, receipt.drawdown_id);
+        applyDrawdownPayment(db, fac.id, receipt.drawdown_id, allocation.principalCents);
       }
 
       if (invoice && taggedInvId) {

@@ -1,3 +1,4 @@
+import { todayNairobiISO } from './money.js';
 /**
  * Kenya Statutory Payroll Deduction Calculator (2025/2026 KRA PAYE, NSSF, SHIF & Housing Levy)
  * Used strictly for Internal MKASH Staff Payroll (isolated from External SME Payroll).
@@ -18,7 +19,7 @@ export interface KenyaPayrollBreakdown {
   employerAhlCents: number;
 }
 
-export function calculateKenyaPayroll(grossCents: number): KenyaPayrollBreakdown {
+export function calculateKenyaPayroll(grossCents: number, period = todayNairobiISO().slice(0, 7)): KenyaPayrollBreakdown {
   const gross = Math.max(0, Math.round(grossCents));
   if (gross === 0) {
     return {
@@ -37,8 +38,8 @@ export function calculateKenyaPayroll(grossCents: number): KenyaPayrollBreakdown
     };
   }
 
-  // 1. NSSF (Tier I + Tier II: 6% up to KES 72,000 pensionable cap -> max KES 4,320/month)
-  const nssfCapCents = 72000 * 100;
+  // NSSF Year 2, Year 3 and Year 4 contribution ceilings.
+  const nssfCapCents = (period < '2025-02' ? 36000 : period < '2026-02' ? 72000 : 108000) * 100;
   const nssfCents = Math.round(Math.min(gross, nssfCapCents) * 0.06);
 
   // 2. SHIF (2.75% of gross, minimum KES 300)

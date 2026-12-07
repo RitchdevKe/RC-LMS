@@ -1,3 +1,4 @@
+import { findOutboundEvidence, matchOutboundEvidence } from '../domain/outboundEvidence.js';
 import { facilityAgeing } from '../domain/facilityAgeing.js';
 import { Router } from 'express';
 import { getDb, newId, runInTx } from '../db/index.js';
@@ -1936,13 +1937,13 @@ operationsRouter.get(
   '/internal-hr',
   requirePortal('ADMIN'),
   requireSubmodule('hr:staff', 'hr:advances', 'hr:payroll', 'hr:statutory'),
-  (_req, res) => {
+  (req, res) => {
     const db = getDb();
     ensureChartOfAccounts(db);
     const staff = db
       .prepare(
         `SELECT st.*,
-           CAST(st.net_salary_cents / 3 AS INTEGER) AS one_third_limit_cents,
+           (SELECT MIN(created_at) FROM audit_events WHERE entity_id=st.id AND action='INTERNAL_STAFF_CREATED') AS registered_at,
            (SELECT COALESCE(SUM(a.requested_amount_cents), 0)
               FROM internal_salary_advances a
              WHERE a.staff_id = st.id AND a.status = 'DISBURSED') AS active_advance_cents
@@ -1951,25 +1952,26 @@ operationsRouter.get(
       )
       .all()
       .map((s: any) => {
-        const calc =
-          Number(s.paye_cents || 0) === 0 && Number(s.gross_salary_cents || 0) > 0
-            ? calculateKenyaPayroll(Number(s.gross_salary_cents))
-            : null;
+        const calc = calculateKenyaPayroll(Number(s.gross_salary_cents));
+        const advanceLimit = Math.floor(calc.netSalaryCents / 3);
         return {
           ...s,
-          paye_cents: calc ? calc.payeCents : Number(s.paye_cents || 0),
-          nssf_cents: calc ? calc.nssfCents : Number(s.nssf_cents || 0),
-          shif_cents: calc ? calc.shifCents : Number(s.shif_cents || 0),
-          ahl_cents: calc ? calc.ahlCents : Number(s.ahl_cents || 0),
-          statutory_deductions_cents: calc ? calc.totalStatutoryCents : Number(s.statutory_deductions_cents || 0),
-          net_salary_cents: calc ? calc.netSalaryCents : Number(s.net_salary_cents || 0),
-          available_advance_cents: Math.max(0, Number(s.one_third_limit_cents || 0) - Number(s.active_advance_cents || 0)),
+          paye_cents: calc.payeCents,
+          nssf_cents: calc.nssfCents,
+          shif_cents: calc.shifCents,
+          ahl_cents: calc.ahlCents,
+          statutory_deductions_cents: calc.totalStatutoryCents,
+          net_salary_cents: calc.netSalaryCents,
+          one_third_limit_cents: advanceLimit,
+          available_advance_cents: Math.max(0, advanceLimit - Number(s.active_advance_cents || 0)),
         };
       });
 
   const advances = db
     .prepare(
-      `SELECT a.*, st.staff_no, st.department, pr.run_no AS payroll_run_no
+      `SELECT a.*, st.staff_no, st.department, pr.run_no AS payroll_run_no,
+              (SELECT r.value_date FROM reconciliation_entries r JOIN payment_instructions p ON p.id=r.matched_entity_id WHERE p.source_type='STAFF_ADVANCE' AND p.source_id=a.id LIMIT 1) AS disbursement_date,
+              (SELECT pi.provider_ref FROM payment_instructions pi WHERE pi.source_type='STAFF_ADVANCE' AND pi.source_id=a.id AND pi.status='SUCCESS' ORDER BY pi.created_at DESC, pi.id DESC LIMIT 1) AS provider_ref
        FROM internal_salary_advances a
        LEFT JOIN internal_staff st ON st.id = a.staff_id
        LEFT JOIN internal_payroll_runs pr ON pr.id = a.payroll_run_id
@@ -1978,7 +1980,7 @@ operationsRouter.get(
     .all();
 
   const rawRuns = db.prepare(`SELECT * FROM internal_payroll_runs ORDER BY created_at DESC`).all() as any[];
-  const allLines = db.prepare(`SELECT * FROM internal_payroll_lines ORDER BY staff_no ASC`).all() as any[];
+  const allLines = db.prepare(`SELECT l.*, (SELECT pi.provider_ref FROM payment_instructions pi WHERE pi.source_type='INTERNAL_SALARY' AND pi.source_id=l.id AND pi.status='SUCCESS' ORDER BY pi.created_at DESC, pi.id DESC LIMIT 1) AS settlement_ref FROM internal_payroll_lines l ORDER BY l.staff_no ASC`).all() as any[];
   const linesByRun = new Map<string, any[]>();
   for (const l of allLines) {
     const arr = linesByRun.get(l.run_id) || [];
@@ -2007,6 +2009,7 @@ operationsRouter.get(
   const summary = {
     activeStaffCount: activeStaff.length,
     totalStaffCount: staff.length,
+    nssfMonthlyMaxCents: calculateKenyaPayroll(100_000_000).nssfCents,
     monthlyGrossCents: activeStaff.reduce((s, m) => s + Number(m.gross_salary_cents || 0), 0),
     monthlyPayeCents: activeStaff.reduce((s, m) => s + Number(m.paye_cents || 0), 0),
     monthlyNssfCents: activeStaff.reduce((s, m) => s + Number(m.nssf_cents || 0), 0),
@@ -2030,8 +2033,24 @@ operationsRouter.get(
     completedRunsCount: payrollRuns.length,
   };
 
-  res.json({ staff, advances, payrollRuns, remittances, summary });
+  const access = req.auth!.access;
+  const showPeople = isSubmoduleAllowed(access, 'hr:staff', 'hr:advances', 'hr:payroll');
+  res.json({
+    staff: showPeople ? staff : [],
+    advances: showPeople ? advances : [],
+    payrollRuns: isSubmoduleAllowed(access, 'hr:payroll') ? payrollRuns : [],
+    remittances: isSubmoduleAllowed(access, 'hr:statutory') ? remittances : [],
+    summary,
+  });
 });
+
+function duplicateStaffIdentity(db: ReturnType<typeof getDb>, id: string, email?: string, nationalId?: string, kraPin?: string) {
+  return db.prepare(`SELECT 1 FROM internal_staff WHERE id <> ? AND (
+    (email IS NOT NULL AND TRIM(email) <> '' AND UPPER(TRIM(email)) = UPPER(?)) OR
+    (national_id IS NOT NULL AND TRIM(national_id) <> '' AND national_id = ?) OR
+    (kra_pin IS NOT NULL AND TRIM(kra_pin) <> '' AND UPPER(TRIM(kra_pin)) = UPPER(?))) LIMIT 1`)
+    .get(id, email?.trim() || '', nationalId?.trim() || '', kraPin?.trim() || '');
+}
 
 operationsRouter.post(
   '/internal-hr/staff',
@@ -2074,9 +2093,10 @@ operationsRouter.post(
       !department?.trim() ||
       !jobTitle?.trim() ||
       !Number.isFinite(parsedGross) ||
-      parsedGross < 1000 ||
+      parsedGross < 1000 || !Number.isSafeInteger(kesToCents(parsedGross)) || kesToCents(parsedGross) / 100 !== parsedGross ||
       !Number.isFinite(parsedLeave) ||
       parsedLeave < 0 ||
+      !['ACTIVE','ON_LEAVE','SUSPENDED','EXITED'].includes(req.body.status || 'ACTIVE') ||
       !['BANK', 'MPESA'].includes(resolvedChannel)
     ) {
       res.status(400).json({
@@ -2086,7 +2106,8 @@ operationsRouter.post(
     }
 
     const db = getDb();
-    const cnt = (db.prepare(`SELECT COUNT(*) AS cnt FROM internal_staff`).get() as { cnt: number }).cnt;
+    if (duplicateStaffIdentity(db, '', email, nationalId, kraPin)) return void res.status(409).json({ error: 'An employee already uses this email, national ID or KRA PIN.' });
+    const cnt = (db.prepare("SELECT COALESCE(MAX(CAST(SUBSTR(staff_no, 8) AS INTEGER)), 0) AS cnt FROM internal_staff WHERE staff_no LIKE 'RC-INT-%'").get() as { cnt: number }).cnt;
     const id = newId('stf');
     const staffNo = `RC-INT-${String(cnt + 1).padStart(3, '0')}`;
     const calc = calculateKenyaPayroll(kesToCents(parsedGross));
@@ -2099,7 +2120,7 @@ operationsRouter.post(
           payout_channel, payout_account, bank_name, gross_salary_cents,
           paye_cents, nssf_cents, shif_cents, ahl_cents, statutory_deductions_cents, net_salary_cents,
           leave_balance_days, status
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE')`
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       ).run(
         id,
         staffNo,
@@ -2112,7 +2133,7 @@ operationsRouter.post(
         jobTitle.trim(),
         resolvedChannel,
         payoutAccount?.trim() || null,
-        bankName?.trim() || 'KCB Bank Kenya',
+        bankName?.trim() || null,
         calc.grossCents,
         calc.payeCents,
         calc.nssfCents,
@@ -2120,7 +2141,8 @@ operationsRouter.post(
         calc.ahlCents,
         calc.totalStatutoryCents,
         calc.netSalaryCents,
-        parsedLeave
+        parsedLeave,
+        req.body.status || 'ACTIVE'
       );
 
       db.prepare(
@@ -2170,6 +2192,8 @@ operationsRouter.patch(
       res.status(404).json({ error: 'Internal staff member not found' });
       return;
     }
+    if (duplicateStaffIdentity(db, staffId, b.email, b.nationalId, b.kraPin)) return void res.status(409).json({ error: 'An employee already uses this email, national ID or KRA PIN.' });
+    if ([b.fullName, b.department, b.jobTitle].some(value => value !== undefined && !value.trim())) return void res.status(400).json({ error: 'Name, department and job title cannot be blank.' });
     if (b.payoutChannel !== undefined && !['BANK', 'MPESA'].includes(b.payoutChannel)) {
       res.status(400).json({ error: 'payoutChannel must be BANK or MPESA.' });
       return;
@@ -2186,7 +2210,7 @@ operationsRouter.patch(
     let nextGrossCents = Number(existing.gross_salary_cents);
     if (b.grossSalaryKes !== undefined) {
       const g = Number(b.grossSalaryKes);
-      if (!Number.isFinite(g) || g < 1000) {
+      if (!Number.isFinite(g) || g < 1000 || !Number.isSafeInteger(kesToCents(g)) || kesToCents(g) / 100 !== g) {
         res.status(400).json({ error: 'grossSalaryKes must be a finite number >= 1,000 KES.' });
         return;
       }
@@ -2206,6 +2230,7 @@ operationsRouter.patch(
       return;
     }
 
+    runInTx(db, () => {
     db.prepare(
       `UPDATE internal_staff
        SET full_name = ?, email = ?, phone = ?, national_id = ?, kra_pin = ?,
@@ -2251,6 +2276,7 @@ operationsRouter.patch(
       nowNairobiISO()
     );
 
+    });
     res.json({ staffMember: db.prepare(`SELECT * FROM internal_staff WHERE id = ?`).get(staffId), breakdown: calc });
   }
 );
@@ -2272,7 +2298,7 @@ operationsRouter.post(
       payoutChannel?: 'BANK' | 'MPESA';
     };
     const parsedAmt = Number(amountKes);
-    if (!staffId || !Number.isFinite(parsedAmt) || parsedAmt <= 0) {
+    if (!staffId || !Number.isFinite(parsedAmt) || parsedAmt <= 0 || !Number.isSafeInteger(kesToCents(parsedAmt)) || kesToCents(parsedAmt) / 100 !== parsedAmt) {
       res.status(400).json({ error: 'staffId and positive finite amountKes are required' });
       return;
     }
@@ -2294,7 +2320,8 @@ operationsRouter.post(
       return;
     }
 
-    const oneThirdCap = Math.floor(Number(member.net_salary_cents) / 3);
+    const netSalaryCents = calculateKenyaPayroll(Number(member.gross_salary_cents)).netSalaryCents;
+    const oneThirdCap = Math.floor(netSalaryCents / 3);
     const activeSum = (
       db
         .prepare(`SELECT COALESCE(SUM(requested_amount_cents), 0) AS total FROM internal_salary_advances WHERE staff_id = ? AND status = 'DISBURSED'`)
@@ -2314,6 +2341,12 @@ operationsRouter.post(
     const today = todayNairobiISO();
 
     return runInTx(db, () => {
+      const reference = typeof req.body.providerRef === 'string' ? req.body.providerRef.trim() : '';
+      const rail = channel === 'MPESA' ? 'MPESA' : 'BANK_TRANSFER';
+      const account = channel === member.payout_channel ? member.payout_account : channel === 'MPESA' ? member.phone : null;
+      if (!reference || !account) return void res.status(400).json({ error: 'Record the payout account on the staff profile and enter the imported outbound statement reference.' });
+      const evidence = findOutboundEvidence(db, reference, rail, reqCents, member.full_name, account);
+      if (!evidence) return void res.status(409).json({ error: 'No unique unused outbound statement matches this reference, amount, channel and staff member.' });
       const cnt = (db.prepare(`SELECT COUNT(*) AS cnt FROM internal_salary_advances`).get() as { cnt: number }).cnt;
       const id = newId('isa');
       const advNo = `INT-SA-${today.slice(0, 4)}-${String(cnt + 1).padStart(4, '0')}`;
@@ -2328,7 +2361,7 @@ operationsRouter.post(
         advNo,
         member.id,
         member.full_name,
-        member.net_salary_cents,
+        netSalaryCents,
         oneThirdCap,
         reqCents,
         reqCents,
@@ -2338,12 +2371,19 @@ operationsRouter.post(
         now
       );
 
+      const instructionId = newId('pay');
+      db.prepare(
+        `INSERT INTO payment_instructions (id, idempotency_key, direction, channel, source_type, source_id, counterparty_name, account_ref, amount_cents, provider_ref, status, created_by, created_at, updated_at)
+         VALUES (?, ?, 'OUTBOUND', ?, 'STAFF_ADVANCE', ?, ?, ?, ?, ?, 'SUCCESS', ?, ?, ?)`
+      ).run(instructionId, 'staff_advance:' + id, channel === 'MPESA' ? 'MPESA_B2C' : rail, id, member.full_name, account, reqCents, evidence.statement_ref, req.auth!.userId, now, now);
+      matchOutboundEvidence(db, evidence.id, instructionId, req.auth!.userId);
+      const statement = db.prepare('SELECT value_date FROM reconciliation_entries WHERE id = ?').get(evidence.id) as { value_date: string };
       postJournal(db, {
         sourceModule: 'INTERNAL_PAYROLL',
         sourceEventId: id,
         description: `Internal Staff Salary Advance ${advNo} to ${member.full_name} (${channel})`,
         postedBy: req.auth!.userId,
-        postingDate: today,
+        postingDate: statement.value_date,
         lines: [
           { accountCode: '1260', debitCents: reqCents, subledgerRef: `STAFF:${member.staff_no}`, memo: 'Internal staff advance disbursed' },
           { accountCode: creditAcct, creditCents: reqCents, subledgerRef: advNo, memo: `${channel} disbursement to internal staff` },
@@ -2359,7 +2399,7 @@ operationsRouter.post(
         req.auth!.userId,
         req.auth!.role,
         id,
-        JSON.stringify({ staffId: member.id, staffNo: member.staff_no, amountCents: reqCents, channel, feeCents: 0 }),
+        JSON.stringify({ staffId: member.id, staffNo: member.staff_no, amountCents: reqCents, channel, feeCents: 0, statementId: evidence.id, providerRef: evidence.statement_ref, instructionId }),
         reason?.trim() || `Disbursed 0%-fee staff advance ${advNo} to ${member.full_name}`,
         now
       );
@@ -2403,7 +2443,11 @@ operationsRouter.post(
       return;
     }
 
-    if (!allowSupplemental) {
+    if (period < '2024-12' || period > '2027-01') {
+      res.status(400).json({ error: 'Payroll rates have been verified for December 2024 through January 2027.' });
+      return;
+    }
+    {
       const existingRun = db
         .prepare(`SELECT run_no FROM internal_payroll_runs WHERE period_label = ?`)
         .get(period) as { run_no: string } | undefined;
@@ -2415,15 +2459,22 @@ operationsRouter.post(
       }
     }
 
-    const activeStaff = db.prepare(`SELECT * FROM internal_staff WHERE status = 'ACTIVE' ORDER BY staff_no`).all() as any[];
+    if (period < todayNairobiISO().slice(0, 7) && req.body?.reviewedHistoricalRoster !== true) {
+      res.status(400).json({error:'Confirm the staff roster and pay for this historical period. Current pay and status are used because effective-dated employment records are unavailable.'});
+      return;
+    }
+    const activeStaff = db.prepare(`SELECT st.* FROM internal_staff st WHERE status='ACTIVE' AND NOT EXISTS
+      (SELECT 1 FROM audit_events e WHERE e.action='INTERNAL_STAFF_CREATED' AND e.entity_id=st.id AND substr(e.created_at,1,7)>?) ORDER BY staff_no`).all(period) as any[];
     if (activeStaff.length === 0) {
       res.status(400).json({ error: 'No active internal staff found to run payroll.' });
       return;
     }
 
     const openAdvances = db
-      .prepare(`SELECT * FROM internal_salary_advances WHERE status = 'DISBURSED' ORDER BY requested_at ASC`)
-      .all() as any[];
+      .prepare(`SELECT a.* FROM internal_salary_advances a WHERE a.status='DISBURSED' AND substr(COALESCE(
+        (SELECT r.value_date FROM reconciliation_entries r JOIN payment_instructions p ON p.id=r.matched_entity_id
+         WHERE p.source_type='STAFF_ADVANCE' AND p.source_id=a.id LIMIT 1), a.requested_at),1,7)<=? ORDER BY a.requested_at, a.id`)
+      .all(period) as any[];
     const advByStaff = new Map<string, any[]>();
     for (const a of openAdvances) {
       const list = advByStaff.get(a.staff_id) || [];
@@ -2439,12 +2490,10 @@ operationsRouter.post(
     let totalStat = 0;
     let totalAdvDed = 0;
     let totalNetPayout = 0;
-    let bankNetPayout = 0;
-    let mpesaNetPayout = 0;
     const settledAdvanceIds: string[] = [];
 
     const computedLines = activeStaff.map((m) => {
-      const calc = calculateKenyaPayroll(Number(m.gross_salary_cents || 0));
+      const calc = calculateKenyaPayroll(Number(m.gross_salary_cents || 0), period);
       let remainingNet = calc.netSalaryCents;
       let staffAdv = 0;
       for (const a of advByStaff.get(m.id) || []) {
@@ -2465,12 +2514,6 @@ operationsRouter.post(
       totalStat += calc.totalStatutoryCents;
       totalAdvDed += staffAdv;
       totalNetPayout += netPayout;
-      if ((m.payout_channel || 'BANK').toUpperCase() === 'MPESA') {
-        mpesaNetPayout += netPayout;
-      } else {
-        bankNetPayout += netPayout;
-      }
-
       return { member: m, calc, staffAdv, netPayout };
     });
 
@@ -2490,7 +2533,7 @@ operationsRouter.post(
             total_paye_cents, total_nssf_cents, total_shif_cents, total_ahl_cents,
             total_statutory_cents, total_advance_deduction_cents, total_net_payout_cents,
             status, run_by, created_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PAID', ?, ?)`
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         ).run(
           runId,
           runNo,
@@ -2504,6 +2547,7 @@ operationsRouter.post(
           totalStat,
           totalAdvDed,
           totalNetPayout,
+          totalNetPayout ? 'ACCRUED' : 'PAID',
           req.auth!.fullName,
           now
         );
@@ -2549,9 +2593,9 @@ operationsRouter.post(
         );
         const authorities: Array<['KRA_PAYE' | 'NSSF' | 'SHA_SHIF' | 'KRA_AHL', number]> = [
           ['KRA_PAYE', totalPaye],
-          ['NSSF', totalNssf],
+          ['NSSF', 2 * totalNssf],
           ['SHA_SHIF', totalShif],
-          ['KRA_AHL', totalAhl],
+          ['KRA_AHL', 2 * totalAhl],
         ];
         for (const [auth, amt] of authorities) {
           if (amt > 0) remStmt.run(newId('rem'), runId, period, auth, dueDate, amt, now);
@@ -2564,8 +2608,8 @@ operationsRouter.post(
         }
 
         const lines: Array<{ accountCode: string; debitCents?: number; creditCents?: number; subledgerRef?: string; memo?: string }> = [
-          { accountCode: '5020', debitCents: totalGross, subledgerRef: runNo, memo: `MKASH staff gross payroll ${period}` },
-          { accountCode: '2130', creditCents: totalStat, subledgerRef: runNo, memo: 'PAYE / NSSF / SHIF / AHL statutory deductions payable' },
+          { accountCode: '5020', debitCents: totalGross + totalNssf + totalAhl, subledgerRef: runNo, memo: `MKASH gross payroll and employer NSSF/AHL ${period}` },
+          { accountCode: '2130', creditCents: totalStat + totalNssf + totalAhl, subledgerRef: runNo, memo: 'PAYE / NSSF / SHIF / AHL statutory deductions payable' },
         ];
         if (totalAdvDed > 0) {
           lines.push({
@@ -2575,21 +2619,8 @@ operationsRouter.post(
             memo: 'Internal staff salary advances netted from payroll',
           });
         }
-        if (bankNetPayout > 0) {
-          lines.push({
-            accountCode: '1010',
-            creditCents: bankNetPayout,
-            subledgerRef: runNo,
-            memo: 'Net internal staff salaries disbursed via KCB Bank',
-          });
-        }
-        if (mpesaNetPayout > 0) {
-          lines.push({
-            accountCode: '1020',
-            creditCents: mpesaNetPayout,
-            subledgerRef: runNo,
-            memo: 'Net internal staff salaries disbursed via M-Pesa B2C Float',
-          });
+        if (totalNetPayout > 0) {
+          lines.push({ accountCode: '2140', creditCents: totalNetPayout, subledgerRef: runNo, memo: 'Net salaries payable to staff' });
         }
 
         postJournal(db, {
@@ -2597,7 +2628,7 @@ operationsRouter.post(
           sourceEventId: runId,
           description: `Internal MKASH Payroll Run ${runNo} (${period})`,
           postedBy: req.auth!.userId,
-          postingDate: today,
+          postingDate: new Date(Date.UTC(Number(period.slice(0, 4)), Number(period.slice(5)), 0)).toISOString().slice(0, 10),
           lines,
         });
 
@@ -2610,7 +2641,7 @@ operationsRouter.post(
           req.auth!.userId,
           req.auth!.role,
           runId,
-          JSON.stringify({ runNo, period, staffCount: activeStaff.length, totalGross, totalStat, totalAdvDed, totalNetPayout, allowSupplemental: Boolean(allowSupplemental) }),
+          JSON.stringify({ runNo, period, staffCount: activeStaff.length, totalGross, totalStat, totalAdvDed, totalNetPayout, allowSupplemental: Boolean(allowSupplemental), reviewedHistoricalRoster: req.body?.reviewedHistoricalRoster === true }),
           supplementalReason?.trim() || `Executed internal payroll run ${runNo} (${period})`,
           now
         );
@@ -2630,6 +2661,50 @@ operationsRouter.post(
     }
   }
 );
+
+function evidenceForInternalPayment(
+  db: ReturnType<typeof getDb>, sourceType: 'INTERNAL_SALARY' | 'INTERNAL_STATUTORY', sourceId: string,
+  statementRef: string, rail: 'MPESA' | 'BANK_TRANSFER', amount: number, payee: string, account: string, actor: string
+) {
+  const evidence = findOutboundEvidence(db, statementRef, rail, amount, payee, account);
+  if (!evidence) throw new Error('Import an unmatched outbound statement for the same reference, channel, amount and payee.');
+  const statement = db.prepare('SELECT value_date FROM reconciliation_entries WHERE id=?').get(evidence.id) as { value_date: string };
+  const instructionId = newId('pay');
+  const now = nowNairobiISO();
+  db.prepare(`INSERT INTO payment_instructions
+    (id,idempotency_key,direction,channel,source_type,source_id,counterparty_name,account_ref,amount_cents,provider_ref,status,created_by,created_at,updated_at)
+    VALUES (?,?,'OUTBOUND',?,?,?,?,?,?,?,'SUCCESS',?,?,?)`).run(instructionId, sourceType+':'+sourceId, rail === 'MPESA' ? 'MPESA_B2C' : rail,
+      sourceType, sourceId, payee, account, amount, evidence.statement_ref, actor, now, now);
+  matchOutboundEvidence(db, evidence.id, instructionId, actor);
+  return { statementId: evidence.id, providerRef: evidence.statement_ref, instructionId, valueDate: statement.value_date };
+}
+
+operationsRouter.post('/internal-hr/payroll-runs/:runId/lines/:lineId/settle', requirePortal('ADMIN'), requireSubmodule('hr:payroll'), requireCapability('canPay'), (req, res) => {
+  const db = getDb();
+  try {
+    const result = runInTx(db, () => {
+      const line = db.prepare(`SELECT l.*, r.status AS run_status, r.run_no FROM internal_payroll_lines l JOIN internal_payroll_runs r ON r.id=l.run_id
+        WHERE l.run_id=? AND l.id=?`).get(String(req.params.runId), String(req.params.lineId)) as any;
+      if (!line || !['ACCRUED','PARTIALLY_PAID'].includes(line.run_status) || line.net_payout_cents <= 0) throw new Error('No outstanding salary for this payroll line.');
+      const rail = line.payout_channel === 'MPESA' ? 'MPESA' : 'BANK_TRANSFER';
+      const evidence = evidenceForInternalPayment(db, 'INTERNAL_SALARY', line.id, String(req.body?.statementRef || ''), rail, line.net_payout_cents,
+        line.full_name, line.payout_account || line.full_name, req.auth!.userId);
+      postJournal(db, { sourceModule: 'INTERNAL_PAYROLL', sourceEventId: 'SAL-'+line.id, description: 'Salary settlement '+line.staff_no+' '+line.period_label,
+        postingDate: evidence.valueDate, postedBy: req.auth!.userId, lines: [
+          {accountCode:'2140', debitCents:line.net_payout_cents, subledgerRef:line.run_no},
+          {accountCode:rail === 'MPESA' ? '1020' : '1010', creditCents:line.net_payout_cents, subledgerRef:evidence.providerRef}
+        ] });
+      const open = db.prepare(`SELECT l.id FROM internal_payroll_lines l WHERE run_id=? AND net_payout_cents>0 AND NOT EXISTS
+        (SELECT 1 FROM payment_instructions p WHERE p.source_type='INTERNAL_SALARY' AND p.source_id=l.id AND p.status='SUCCESS') LIMIT 1`).get(line.run_id);
+      db.prepare('UPDATE internal_payroll_runs SET status=? WHERE id=?').run(open ? 'PARTIALLY_PAID' : 'PAID', line.run_id);
+      db.prepare(`INSERT INTO audit_events (id,correlation_id,actor_user_id,actor_role,portal,action,entity_type,entity_id,after_json,reason,created_at)
+        VALUES (?,?,?,?,'ADMIN','INTERNAL_SALARY_SETTLED','INTERNAL_PAYROLL_LINE',?,?,?,?)`).run(newId('aud'),line.run_no,req.auth!.userId,req.auth!.role,line.id,
+          JSON.stringify(evidence),'Matched salary payout to imported statement',nowNairobiISO());
+      return evidence;
+    });
+    res.json(result);
+  } catch (err) { res.status(400).json({error: err instanceof Error ? err.message : 'Salary payout could not be recorded.'}); }
+});
 
 /**
  * Settle Statutory Remittance (KRA PAYE, NSSF, SHA SHIF, Housing Levy)
@@ -2674,6 +2749,9 @@ operationsRouter.post(
     const today = todayNairobiISO();
     try {
       return runInTx(db, () => {
+        const payees: Record<string,string> = { KRA_PAYE:'Kenya Revenue Authority', KRA_AHL:'Kenya Revenue Authority', NSSF:'National Social Security Fund', SHA_SHIF:'Social Health Authority' };
+        const evidence = evidenceForInternalPayment(db, 'INTERNAL_STATUTORY', rem.id, String(req.body?.statementRef || cleanRef), 'BANK_TRANSFER',
+          rem.amount_cents, payees[rem.authority], rem.authority, req.auth!.userId);
         db.prepare(
           `UPDATE internal_statutory_remittances SET status = 'PAID', reference_no = ?, paid_by = ?, paid_at = ? WHERE id = ?`
         ).run(cleanRef, req.auth!.fullName, now, remId);
@@ -2683,7 +2761,7 @@ operationsRouter.post(
           sourceEventId: `REM-${remId}`,
           description: `Statutory Remittance ${rem.authority} (${rem.period_label}) — Ref ${cleanRef}`,
           postedBy: req.auth!.userId,
-          postingDate: today,
+          postingDate: evidence.valueDate,
           lines: [
             { accountCode: '2130', debitCents: rem.amount_cents, subledgerRef: `${rem.authority}:${rem.period_label}`, memo: `Clear ${rem.authority} statutory liability` },
             { accountCode: '1010', creditCents: rem.amount_cents, subledgerRef: cleanRef, memo: `Bank remittance to ${rem.authority}` },
@@ -2700,7 +2778,7 @@ operationsRouter.post(
           req.auth!.role,
           remId,
           JSON.stringify({ status: 'PENDING' }),
-          JSON.stringify({ status: 'PAID', authority: rem.authority, amountCents: rem.amount_cents, referenceNo: cleanRef }),
+          JSON.stringify({ status: 'PAID', authority: rem.authority, amountCents: rem.amount_cents, referenceNo: cleanRef, ...evidence }),
           `Settled ${rem.authority} remittance (${rem.period_label}) via ${cleanRef}`,
           now
         );

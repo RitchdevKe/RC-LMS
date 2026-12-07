@@ -925,6 +925,9 @@ function applyIdempotentMigrations(db: DatabaseSync): void {
   if (!hasColumn(db, 'sme_branches', 'phone')) {
     db.exec(`ALTER TABLE sme_branches ADD COLUMN phone TEXT`);
   }
+  if (!hasColumn(db, 'payroll_lines', 'salary_snapshot_id')) {
+    db.exec('ALTER TABLE payroll_lines ADD COLUMN salary_snapshot_id TEXT REFERENCES net_salary_snapshots(id)');
+  }
   if (!hasColumn(db, 'sme_branches', 'email')) {
     db.exec(`ALTER TABLE sme_branches ADD COLUMN email TEXT`);
   }
