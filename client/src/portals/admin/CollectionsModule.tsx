@@ -78,8 +78,12 @@ function colTone(status: string): 'teal' | 'orange' | 'magenta' | 'purple' {
 }
 
 function downloadCsv(filename: string, headers: string[], rows: Array<Array<string | number>>) {
-  const esc = (v: string | number) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-  const csv = [headers.map(esc).join(','), ...rows.map((r) => r.map(esc).join(','))].join('\n');
+  const esc = (value: string | number) => {
+    const text = String(value ?? '');
+    const cell = typeof value === 'string' && /^[=+@\-\t\r]/.test(text) ? "'" + text : text;
+    return '"' + cell.replace(/"/g, '""') + '"';
+  };
+  const csv = [headers.map(esc).join(','), ...rows.map((r) => r.map(esc).join(','))].join('\r\n');
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -133,13 +137,14 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
   const [reminderChannel, setReminderChannel] = useState<'WHATSAPP' | 'EMAIL' | 'SMS'>('WHATSAPP');
   const [reminderTemplate, setReminderTemplate] = useState<'FRIENDLY' | 'DEMAND' | 'CRB_30DAY'>('DEMAND');
   const [reminderRecipient, setReminderRecipient] = useState('');
+  const [reminderLaunchUrl, setReminderLaunchUrl] = useState('');
   const [reminderText, setReminderText] = useState('');
 
   const [newPtpModalOpen, setNewPtpModalOpen] = useState(false);
   const [ptpForm, setPtpForm] = useState({
     facilityId: '',
-    promisedAmountKes: 250000,
-    promisedDate: new Date(Date.now() + 5 * 86400_000).toISOString().slice(0, 10),
+    promisedAmountKes: '',
+    promisedDate: '',
     expectedChannel: 'BANK_TRANSFER' as 'BANK_TRANSFER' | 'MPESA' | 'CHEQUE',
     notes: '',
   });
@@ -156,7 +161,7 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
   const [recoveryPayForm, setRecoveryPayForm] = useState({
     channel: 'BANK_TRANSFER' as 'BANK_TRANSFER' | 'MPESA' | 'CHEQUE',
     externalRef: '',
-    amountKes: 0,
+    amountKes: '',
     proofNotes: 'Collections recovery remittance',
   });
 
@@ -170,6 +175,9 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
     notes: '',
   });
   const [noticeModal, setNoticeModal] = useState<any | null>(null);
+  const printableCrbNotice = noticeModal?.stage === 'CRB_30DAY_NOTICE' && noticeModal.notice_issued_date &&
+    noticeModal.crb_notice_expiry_date && noticeModal.crb_dispute_hold !== 1 &&
+    !['SETTLED', 'WRITTEN_OFF'].includes(noticeModal.facility_status);
   const [provisionModal, setProvisionModal] = useState<any | null>(null);
   const [provisionAmtKes, setProvisionAmtKes] = useState(0);
   const [provisionReason, setProvisionReason] = useState('CBK / IFRS-9 stage credit loss allowance');
@@ -177,7 +185,7 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
   const [writeOffRationale, setWriteOffRationale] = useState('');
 
   // Employer Followup Remittance ref & generated invoice link banner
-  const [empRemitRef, setEmpRemitRef] = useState(`EFT-EMP-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}`);
+  const [empRemitRef, setEmpRemitRef] = useState('');
   const [generatedEmpInvoice, setGeneratedEmpInvoice] = useState<any | null>(null);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [submittingModal, setSubmittingModal] = useState(false);
@@ -226,25 +234,28 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
     fac: any,
     tpl: 'FRIENDLY' | 'DEMAND' | 'CRB_30DAY'
   ): string => {
-    const bal = (Number(fac.outstanding_principal_cents || 0) / 100).toLocaleString('en-KE', {
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2,
-    });
-    const invLink = fac.latest_open_invoice?.share_token
-      ? `\nInvoice Link: ${window.location.origin}/invoice/${fac.latest_open_invoice.share_token}`
-      : '';
+    const invoice = fac.ageing_invoice;
+    const source = fac.ageing_source_ref ? ' Reference ' + fac.ageing_source_ref + ', due ' + fac.ageing_due_date + '.' : '';
+    const dueAmount = invoice ? ' Remaining invoice balance: ' + formatKes(invoice.total_amount_cents - invoice.paid_amount_cents) + '.' : '';
+    const invLink = invoice?.share_token ? '\nInvoice link: ' + window.location.origin + '/invoice/' + invoice.share_token : '';
     if (tpl === 'FRIENDLY') {
-      return `Hello ${fac.contact_name || fac.obligor_name}, gentle reminder that MKASH facility ${fac.facility_no} has an overdue balance of KES ${bal} (${fac.days_past_due} DPD). Please remit via M-Pesa Paybill 4092811 (Acct ${fac.facility_no}) or KCB A/C 1102998811.${invLink}`;
+      return `Hello ${fac.contact_name || fac.obligor_name}, gentle reminder that MKASH facility ${fac.facility_no} has a payment ${fac.days_past_due} days past due.${source}${dueAmount} Please use the payment instructions on your agreement and quote ${fac.facility_no}.${invLink}`;
     }
     if (tpl === 'CRB_30DAY') {
-      return `STATUTORY 30-DAY NOTICE (CBK CRB REGULATIONS): ${fac.obligor_name}, your MKASH facility ${fac.facility_no} (KES ${bal}, ${fac.days_past_due} DPD) remains in default. Unless regularized within 30 calendar days, MKASH may submit adverse status to licensed Kenyan Credit Reference Bureaus. Contact Credit Collections to arrange settlement or raise any dispute.${invLink}`;
+      return `STATUTORY 30-DAY NOTICE (CBK CRB REGULATIONS): ${fac.obligor_name}, your MKASH facility ${fac.facility_no} has a payment ${fac.days_past_due} days past due.${source}${dueAmount} Please refer to the notice issued on ${fac.escalation_case.notice_issued_date}. The existing notice expires on ${fac.escalation_case.crb_notice_expiry_date}. Contact Credit Collections to arrange settlement or raise any dispute.${invLink}`;
     }
-    return `FORMAL PAYMENT DEMAND: Dear ${fac.contact_name || fac.obligor_name}, MKASH facility ${fac.facility_no} is ${fac.days_past_due} days past due with KES ${bal} outstanding. Kindly settle immediately via M-Pesa Paybill 4092811 (Acct ${fac.facility_no}) or KCB EFT A/C 1102998811 to avoid statutory escalation.${invLink}`;
+    return `FORMAL PAYMENT DEMAND: Dear ${fac.contact_name || fac.obligor_name}, MKASH facility ${fac.facility_no} has a payment ${fac.days_past_due} days past due.${source}${dueAmount} Please use the payment instructions on your agreement and quote ${fac.facility_no}.${invLink}`;
   };
+
+  const canPrepareCrbReminder = (fac: any) => !['SETTLED', 'WRITTEN_OFF'].includes(fac.status)
+    && fac.escalation_case?.stage === 'CRB_30DAY_NOTICE'
+    && fac.escalation_case.notice_issued_date && fac.escalation_case.crb_notice_expiry_date
+    && !fac.escalation_case.crb_dispute_hold;
 
   const openReminder = (fac: any, ch: 'WHATSAPP' | 'EMAIL' | 'SMS' = 'WHATSAPP') => {
     const tpl: 'FRIENDLY' | 'DEMAND' | 'CRB_30DAY' =
-      Number(fac.days_past_due || 0) >= 60 ? 'CRB_30DAY' : Number(fac.days_past_due || 0) >= 16 ? 'DEMAND' : 'FRIENDLY';
+      Number(fac.days_past_due || 0) >= 60 && canPrepareCrbReminder(fac) ? 'CRB_30DAY' : Number(fac.days_past_due || 0) >= 16 ? 'DEMAND' : 'FRIENDLY';
+    setReminderLaunchUrl('');
     setReminderModal(fac);
     setReminderChannel(ch);
     setReminderTemplate(tpl);
@@ -272,26 +283,16 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
             actionType,
             channel: reminderChannel,
             recipient: reminderRecipient,
-            outcome: 'REMINDER_SENT',
-            notes: `[${reminderTemplate}] ${reminderText.slice(0, 220)}`,
+            outcome: 'REMINDER_PREPARED',
+            notes: `[${reminderTemplate}] ${reminderText}`,
             messageText: reminderText,
           }),
         }
       );
-      if (reminderChannel === 'WHATSAPP' && res.dispatch.whatsappUrl) {
-        window.open(res.dispatch.whatsappUrl, '_blank', 'noopener,noreferrer');
-      } else if (reminderChannel === 'EMAIL' && res.dispatch.mailtoUrl) {
-        window.location.href = res.dispatch.mailtoUrl;
-      } else if (reminderChannel === 'SMS' && res.dispatch.smsUrl) {
-        try {
-          await navigator.clipboard?.writeText(reminderText);
-        } catch {
-          // Continue launching sms: URI even if clipboard permission is unavailable
-        }
-        window.location.href = res.dispatch.smsUrl;
-      }
-      setReminderModal(null);
-      onNotify(`Logged ${reminderChannel} ${reminderTemplate} notice for ${reminderModal.facility_no}.`);
+      const url = reminderChannel === 'WHATSAPP' ? res.dispatch.whatsappUrl : reminderChannel === 'EMAIL' ? res.dispatch.mailtoUrl : res.dispatch.smsUrl;
+      if (!url) throw new Error('The recipient does not have a valid contact address.');
+      setReminderLaunchUrl(url);
+      onNotify(`Prepared ${reminderChannel} reminder for ${reminderModal.facility_no}.`);
       onReload();
     } catch (err: unknown) {
       onError(err instanceof Error ? err.message : 'Failed to log reminder');
@@ -319,7 +320,7 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
                   downloadCsv(
                     'ritch_capital_par_ageing.csv',
                     ['Facility No', 'Obligor', 'Product', 'DPD', 'PAR Bucket', 'Outstanding (KES)', 'CBK Provision %', 'Recommended Prov (KES)', 'Status'],
-                    overdueFacilities.map((f) => [
+                    filteredOverdue.map((f) => [
                       f.facility_no,
                       f.obligor_name,
                       f.product_family,
@@ -341,11 +342,7 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
                   type="button"
                   onClick={() => {
                     const target = selectedFac || activeFacilities[0];
-                    setPtpForm((p) => ({
-                      ...p,
-                      facilityId: target?.id || '',
-                      promisedAmountKes: target ? Math.min(500000, Math.round(Number(target.outstanding_principal_cents || 0) / 100)) : 250000,
-                    }));
+                    setPtpForm({facilityId: target?.id || '', promisedAmountKes: '', promisedDate: '', expectedChannel: 'BANK_TRANSFER', notes: ''});
                     setNewPtpModalOpen(true);
                   }}
                   className="rc-btn-primary inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold"
@@ -545,7 +542,7 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
                           {formatKes(selectedFac.outstanding_principal_cents)}
                         </div>
                         <div className="text-[10px] text-white/80">
-                          {selectedFac.days_past_due} DPD • Due {selectedFac.next_due_date || 'N/A'}
+                          {selectedFac.days_past_due} DPD • {selectedFac.ageing_due_date ? `Due ${selectedFac.ageing_due_date} · ${selectedFac.ageing_source_ref}` : 'Recorded facility ageing'}
                         </div>
                       </div>
                     </div>
@@ -578,8 +575,8 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
                             onClick={() => {
                               setPtpForm({
                                 facilityId: selectedFac.id,
-                                promisedAmountKes: Math.round(Number(selectedFac.outstanding_principal_cents || 0) / 100),
-                                promisedDate: new Date(Date.now() + 5 * 86400_000).toISOString().slice(0, 10),
+                                promisedAmountKes: '',
+                                promisedDate: '',
                                 expectedChannel: 'BANK_TRANSFER',
                                 notes: '',
                               });
@@ -598,8 +595,8 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
                             setRecoveryPayModal(selectedFac);
                             setRecoveryPayForm({
                               channel: 'BANK_TRANSFER',
-                              externalRef: `REC-${selectedFac.facility_no}`,
-                              amountKes: Math.round(Number(selectedFac.outstanding_principal_cents || 0) / 100),
+                              externalRef: '',
+                              amountKes: '',
                               proofNotes: 'Collections recovery payment',
                             });
                           }}
@@ -702,8 +699,8 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
                   const target = overdueFacilities[0] || activeFacilities[0];
                   setPtpForm({
                     facilityId: target?.id || '',
-                    promisedAmountKes: target ? Math.round(Number(target.outstanding_principal_cents || 0) / 100) : 250000,
-                    promisedDate: new Date(Date.now() + 5 * 86400_000).toISOString().slice(0, 10),
+                    promisedAmountKes: '',
+                    promisedDate: '',
                     expectedChannel: 'BANK_TRANSFER',
                     notes: '',
                   });
@@ -719,7 +716,7 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <MetricCard label="Open PTP Value" value={formatKes(summary?.openPtpValueCents || 0)} tone="teal" />
             <MetricCard label="Open Commitments" value={`${summary?.openPtpCount ?? 0} active`} tone="purple" />
-            <MetricCard label="PTP Kept Rate" value={`${summary?.ptpKeptRatePct ?? 100}%`} tone="orange" />
+            <MetricCard label="PTP Kept Rate" value={summary?.ptpKeptRatePct == null ? '—' : `${summary.ptpKeptRatePct}%` } tone="orange" />
             <MetricCard
               label="Broken PTPs"
               value={String(ptps.filter((p) => p.status === 'BROKEN').length)}
@@ -764,7 +761,7 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
                       <Badge tone={colTone(p.status)}>{p.status}</Badge>
                     </td>
                     <td className="px-4 py-3 text-right">
-                      {p.status === 'OPEN' ? (
+                      {['OPEN', 'PARTIALLY_KEPT'].includes(p.status) ? (
                         <div className="inline-flex flex-wrap justify-end gap-1.5">
                           {canPay && (
                             <button
@@ -772,10 +769,10 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
                               onClick={() => {
                                 setSettlePtpModal(p);
                                 setSettlePtpForm({
-                                  paidAmountKes: Math.round(Number(p.promised_amount_cents || 0) / 100),
+                                  paidAmountKes: (p.promised_amount_cents - p.paid_amount_cents) / 100,
                                   channel: p.expected_channel === 'MPESA' ? 'MPESA' : 'BANK_TRANSFER',
-                                  externalRef: `EFT-${p.ptp_no}`,
-                                  notes: 'Honoured Promise to Pay',
+                                  externalRef: '',
+                                  notes: '',
                                 });
                               }}
                               className="rounded-lg bg-[#087F8C] px-2.5 py-1 text-[10px] font-semibold text-white hover:bg-[#06636D]"
@@ -786,7 +783,7 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
                           {canEdit && (
                             <button
                               type="button"
-                              disabled={busyKey === `ptp-${p.id}`}
+                              disabled={busyKey === `ptp-${p.id}` || p.promised_date >= new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Nairobi' }).format(new Date())}
                               onClick={async () => {
                                 setBusyKey(`ptp-${p.id}`);
                                 try {
@@ -846,6 +843,8 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
             <div className="flex items-center gap-2">
               <span className="text-[11px] text-white/80">Remittance Ref:</span>
               <input
+                aria-label="Employer remittance reference"
+                placeholder="External payment reference"
                 value={empRemitRef}
                 onChange={(e) => setEmpRemitRef(e.target.value)}
                 className="rounded-lg bg-white/15 px-2.5 py-1 font-mono-num text-xs text-white placeholder-white/60 border border-white/25"
@@ -893,15 +892,17 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
                         <Badge tone="purple">Employer Obligor: {sa.sme_name}</Badge>
                       </div>
                       <div className="mt-1 text-[#310264]">
-                        Beneficiary: <strong>{sa.employee_name}</strong> ({sa.employee_code}) • Principal:{' '}
-                        <strong className="font-mono-num">{formatKes(sa.requested_amount_cents)}</strong>
+                        Beneficiary: <strong>{sa.employee_name}</strong> ({sa.employee_code}) • Remaining:{' '}
+                        <strong className="font-mono-num">{formatKes(sa.recovery_balance_cents)}</strong>
                       </div>
                       <div className="mt-0.5 text-[11px] text-[#5B4D72]">
                         Employer Contact: {sa.sme_contact_name} • {sa.sme_contact_phone} • {sa.sme_contact_email}
                       </div>
                     </div>
                     <div className="flex flex-wrap items-center gap-1.5">
-                      {canAdd && (
+                      {sa.recovery_token ? (
+                        <a className="rounded-lg border border-[#087F8C]/30 px-3 py-1.5 font-semibold text-[#06636D]" href={`/invoice/${sa.recovery_token}`} target="_blank" rel="noopener noreferrer">View {sa.recovery_invoice_no}</a>
+                      ) : canAdd && (
                         <button
                           type="button"
                           disabled={busyKey === `emp-inv-${sa.id}`}
@@ -951,7 +952,10 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
                               );
                               const r = res.results[0];
                               if (r.status === 'DUPLICATE_REJECTED') onError(`SA-07 Duplicate Blocked: ${r.reason}`);
-                              else onNotify(`Settled employer remittance for ${sa.advance_no}.`);
+                              else {
+                                setEmpRemitRef('');
+                                onNotify(`Settled employer remittance for ${sa.advance_no}.`);
+                              }
                               onReload();
                             } catch (err: unknown) {
                               onError(err instanceof Error ? err.message : 'Remittance failed');
@@ -983,7 +987,7 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
                   <th className="px-4 py-3">Advance No</th>
                   <th className="px-4 py-3">Employer Obligor &amp; HR Contact</th>
                   <th className="px-4 py-3">Employee Beneficiary</th>
-                  <th className="px-4 py-3 text-right">Amount</th>
+                  <th className="px-4 py-3 text-right">Remaining</th>
                   <th className="px-4 py-3">Status</th>
                   <th className="px-4 py-3 text-right">Action</th>
                 </tr>
@@ -1001,11 +1005,13 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
                       <Badge tone={sa.employee_status === 'ACTIVE' ? 'teal' : 'magenta'}>{sa.employee_status}</Badge>
                     </td>
                     <td className="px-4 py-3 text-right font-mono-num font-extrabold text-[#310264]">
-                      {formatKes(sa.requested_amount_cents)}
+                      {formatKes(sa.recovery_balance_cents)}
                     </td>
                     <td className="px-4 py-3"><Badge tone={colTone(sa.status)}>{sa.status}</Badge></td>
                     <td className="px-4 py-3 text-right">
-                      {canAdd && (
+                      {sa.recovery_token ? (
+                        <a className="rounded-lg border border-[#087F8C]/30 px-3 py-1.5 font-semibold text-[#06636D]" href={`/invoice/${sa.recovery_token}`} target="_blank" rel="noopener noreferrer">View {sa.recovery_invoice_no}</a>
+                      ) : canAdd && (
                         <button
                           type="button"
                           disabled={busyKey === `emp-inv-${sa.id}`}
@@ -1055,12 +1061,12 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  const target = overdueFacilities[0] || activeFacilities[0];
+                  const target = overdueFacilities.find((f) => !['SETTLED', 'WRITTEN_OFF'].includes(f.status)) || activeFacilities[0];
                   setEscalateForm({
                     facilityId: target?.id || '',
                     stage: 'CRB_30DAY_NOTICE',
-                    crbDisputeHold: false,
-                    externalCounsel: '',
+                    crbDisputeHold: target?.escalation_case?.crb_dispute_hold === 1,
+                    externalCounsel: target?.escalation_case?.external_counsel || '',
                     notes: '',
                   });
                   setEscalateModal(target || { id: '' });
@@ -1135,7 +1141,7 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
                     <td className="px-4 py-3">
                       <button
                         type="button"
-                        disabled={!canEdit || busyKey === `hold-${c.facility_id}`}
+                        disabled={!canEdit || ['SETTLED', 'WRITTEN_OFF'].includes(c.facility_status) || busyKey === `hold-${c.facility_id}`}
                         onClick={async () => {
                           setBusyKey(`hold-${c.facility_id}`);
                           try {
@@ -1143,7 +1149,7 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
                               method: 'POST',
                               body: JSON.stringify({
                                 facilityId: c.facility_id,
-                                stage: c.stage === 'WRITTEN_OFF' ? 'LEGAL_RECOVERY' : c.stage,
+                                stage: c.stage,
                                 crbDisputeHold: c.crb_dispute_hold !== 1,
                               }),
                             });
@@ -1177,13 +1183,13 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
                         >
                           <FileText className="h-3 w-3" /> Notice
                         </button>
-                        {c.stage !== 'WRITTEN_OFF' && canApprove && (
+                        {!['SETTLED', 'WRITTEN_OFF'].includes(c.facility_status) && canApprove && (
                           <>
                             <button
                               type="button"
                               onClick={() => {
-                                setProvisionModal(c);
-                                setProvisionAmtKes(Math.max(1, Math.round(Number(c.recommended_provision_cents || 0) / 100)));
+                                setProvisionModal({ ...c, requestId: crypto.randomUUID() });
+                                setProvisionAmtKes(Math.max(0, (Number(c.recommended_provision_cents || 0) - Number(c.provision_cents || 0)) / 100));
                               }}
                               className="rounded-lg bg-[#087F8C] px-2.5 py-1 text-[10px] font-semibold text-white hover:bg-[#06636D]"
                             >
@@ -1215,7 +1221,11 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
       {/* 1. Send Reminder (WhatsApp / Email / SMS) Modal */}
       <Modal open={!!reminderModal} onClose={() => setReminderModal(null)} title={reminderModal ? `Send Payment Reminder — ${reminderModal.facility_no}` : ''}>
         {reminderModal && (
-          <form onSubmit={handleSendReminder} className="space-y-3 text-xs">
+          reminderLaunchUrl ? (
+            <a href={reminderLaunchUrl} target="_blank" rel="noopener noreferrer" className="rc-btn-primary inline-flex rounded-xl px-4 py-2 text-xs font-semibold">
+              Open {reminderChannel} draft
+            </a>
+          ) : <form onSubmit={handleSendReminder} className="space-y-3 text-xs">
             <div className="grid grid-cols-3 gap-1.5 rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-1">
               {(['WHATSAPP', 'EMAIL', 'SMS'] as const).map((ch) => (
                 <button
@@ -1247,7 +1257,7 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
               >
                 <option value="FRIENDLY">Friendly Reminder (1–15 DPD)</option>
                 <option value="DEMAND">Formal Overdue Demand (16–60 DPD)</option>
-                <option value="CRB_30DAY">Statutory 30-Day CBK CRB Pre-Listing Notice (60+ DPD)</option>
+                <option value="CRB_30DAY" disabled={!canPrepareCrbReminder(reminderModal)}>Statutory 30-Day CBK CRB Pre-Listing Notice (60+ DPD)</option>
               </select>
             </div>
             <div>
@@ -1256,6 +1266,8 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
               </label>
               <input
                 required
+                type={reminderChannel === 'EMAIL' ? 'email' : 'tel'}
+                pattern={reminderChannel === 'EMAIL' ? undefined : '(?:\\+?254|0)[17][0-9]{8}'}
                 value={reminderRecipient}
                 onChange={(e) => setReminderRecipient(e.target.value)}
                 className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num"
@@ -1272,7 +1284,7 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
               />
             </div>
             <button type="submit" className="rc-btn-primary w-full inline-flex items-center justify-center gap-1.5 rounded-xl py-2.5 font-semibold">
-              <Send className="h-3.5 w-3.5" /> Log &amp; Launch {reminderChannel}
+              <Send className="h-3.5 w-3.5" /> Prepare {reminderChannel} draft
             </button>
           </form>
         )}
@@ -1291,7 +1303,7 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
                     facilityId: logActionModal.id,
                     smeId: logActionModal.obligor_type === 'SME' ? logActionModal.obligor_id : undefined,
                     ...actionForm,
-                    recipient: logActionModal.contact_phone || logActionModal.obligor_name,
+                    recipient: actionForm.actionType === 'CALL' ? logActionModal.contact_phone || logActionModal.obligor_name : logActionModal.obligor_name,
                   }),
                 });
                 setLogActionModal(null);
@@ -1306,7 +1318,7 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
             <div className="grid grid-cols-2 gap-2">
               <select
                 value={actionForm.actionType}
-                onChange={(e) => setActionForm({ ...actionForm, actionType: e.target.value })}
+                onChange={(e) => setActionForm({ ...actionForm, actionType: e.target.value, channel: e.target.value === 'SITE_VISIT' ? 'IN_PERSON' : e.target.value === 'DEMAND_NOTICE' ? 'WRITTEN' : 'PHONE' })}
                 className="rounded-xl border border-[#E6E0F0] px-3 py-2"
               >
                 <option value="CALL">Phone Call</option>
@@ -1389,9 +1401,9 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
               <input
                 type="number"
                 required
-                min={500}
+                min="0.01" step="0.01"
                 value={ptpForm.promisedAmountKes}
-                onChange={(e) => setPtpForm({ ...ptpForm, promisedAmountKes: Number(e.target.value) })}
+                onChange={(e) => setPtpForm({ ...ptpForm, promisedAmountKes: e.target.value })}
                 className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num"
               />
             </div>
@@ -1436,7 +1448,7 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
               e.preventDefault();
               setSubmittingModal(true);
               try {
-                const full = Math.round(settlePtpForm.paidAmountKes * 100) >= Number(settlePtpModal.promised_amount_cents);
+                const full = Math.round(settlePtpForm.paidAmountKes * 100) === Number(settlePtpModal.promised_amount_cents - settlePtpModal.paid_amount_cents);
                 await apiFetch(`/finance/collections/ptps/${settlePtpModal.id}/status`, {
                   method: 'PATCH',
                   body: JSON.stringify({
@@ -1460,7 +1472,8 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
               <input
                 type="number"
                 required
-                min={1}
+                min="0.01" step="0.01"
+                max={(settlePtpModal.promised_amount_cents - settlePtpModal.paid_amount_cents) / 100}
                 value={settlePtpForm.paidAmountKes}
                 onChange={(e) => setSettlePtpForm({ ...settlePtpForm, paidAmountKes: Number(e.target.value) })}
                 className="rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num"
@@ -1530,9 +1543,9 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
               <input
                 type="number"
                 required
-                min={100}
+                min="0.01" step="0.01"
                 value={recoveryPayForm.amountKes}
-                onChange={(e) => setRecoveryPayForm({ ...recoveryPayForm, amountKes: Number(e.target.value) })}
+                onChange={(e) => setRecoveryPayForm({ ...recoveryPayForm, amountKes: e.target.value })}
                 className="rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num"
               />
             </div>
@@ -1575,7 +1588,10 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
               <select
                 required
                 value={escalateForm.facilityId}
-                onChange={(e) => setEscalateForm({ ...escalateForm, facilityId: e.target.value })}
+                onChange={(e) => {
+                  const nextCase = cases.find((c) => c.facility_id === e.target.value);
+                  setEscalateForm({ ...escalateForm, facilityId: e.target.value, crbDisputeHold: nextCase?.crb_dispute_hold === 1, externalCounsel: nextCase?.external_counsel || '' });
+                }}
                 className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
               >
                 {activeFacilities.map((f) => (
@@ -1628,32 +1644,31 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
       </Modal>
 
       {/* 7. Printable 30-Day Statutory CBK CRB Notice & Formal Demand Letter Modal */}
-      <Modal open={!!noticeModal} onClose={() => setNoticeModal(null)} title={noticeModal ? `Statutory Demand & CRB Notice — ${noticeModal.facility_no}` : ''}>
+      <Modal open={!!noticeModal} onClose={() => setNoticeModal(null)} title={noticeModal ? `Case document — ${noticeModal.facility_no}` : ''}>
         {noticeModal && (
           <div className="space-y-4 text-xs">
-            <div className="rounded-2xl border-2 border-[#310264]/20 bg-[#FAF8FD] p-5 space-y-2.5">
+            <div className="print-document rounded-2xl border-2 border-[#310264]/20 bg-[#FAF8FD] p-5 space-y-2.5">
               <div className="flex items-center justify-between border-b border-[#E6E0F0] pb-2">
                 <span className="font-display font-extrabold text-[#310264]">
-                  MKASH Limited — STATUTORY PRE-LISTING NOTICE
+                  {printableCrbNotice ? 'MKASH Limited — CRB pre-listing notice' : 'MKASH Limited — Collection case summary'}
                 </span>
                 <Badge tone="magenta">{noticeModal.stage.replace(/_/g, ' ')}</Badge>
               </div>
               <div><strong>To:</strong> {noticeModal.obligor_name} (Attn: {noticeModal.contact_name})</div>
               <div><strong>Facility Ref:</strong> <span className="font-mono-num">{noticeModal.facility_no}</span> ({noticeModal.product_family})</div>
-              <div><strong>Overdue Amount:</strong> <strong className="font-mono-num text-[#A30653]">{formatKes(noticeModal.outstanding_principal_cents)}</strong> ({noticeModal.days_past_due} Days Past Due)</div>
+              <div><strong>Outstanding principal:</strong> <strong className="font-mono-num text-[#A30653]">{formatKes(noticeModal.outstanding_principal_cents)}</strong> ({noticeModal.days_past_due} Days Past Due)</div>
               {noticeModal.crb_notice_expiry_date && (
-                <div><strong>30-Day Statutory Cure Deadline:</strong> <strong className="font-mono-num text-[#F86805]">{noticeModal.crb_notice_expiry_date}</strong></div>
+                <div><strong>Recorded cure deadline:</strong> <strong className="font-mono-num text-[#F86805]">{noticeModal.crb_notice_expiry_date}</strong></div>
               )}
-              <p className="pt-1 leading-relaxed text-[#310264]">
+              {printableCrbNotice && <p className="pt-1 leading-relaxed text-[#310264]">
                 Pursuant to the <strong>Central Bank of Kenya (Credit Reference Bureau) Regulations</strong>, notice is hereby given that unless the arrears above are settled or an approved restructuring arrangement is executed within <strong>thirty (30) calendar days</strong> from the date of this notice, MKASH Limited shall submit adverse non-performing credit information to licensed Credit Reference Bureaus in Kenya. If you dispute any portion of this balance, notify Credit Compliance immediately so a Regulation 40 Dispute Hold can be recorded pending review.
-              </p>
-              <div className="rounded-xl bg-white p-2.5 text-[11px] text-[#5B4D72] border border-[#E6E0F0]">
-                <strong>Settlement Channels:</strong> M-Pesa Paybill <strong>4092811</strong> (Acct: <strong>{noticeModal.facility_no}</strong>) or KCB Bank Kenya A/C <strong>1102998811</strong>.
-              </div>
+              </p>}
+              {noticeModal.notice_issued_date && <div>Notice issued: {noticeModal.notice_issued_date}</div>}
+              {noticeModal.crb_dispute_hold === 1 && <div>Dispute hold active</div>}
             </div>
             <div className="flex justify-end">
               <button type="button" onClick={() => window.print()} className="rc-btn-primary inline-flex items-center gap-1.5 rounded-xl px-4 py-2 font-semibold">
-                <Printer className="h-3.5 w-3.5" /> Print Statutory Notice PDF
+                <Printer className="h-3.5 w-3.5" /> Print / Save PDF
               </button>
             </div>
           </div>
@@ -1669,7 +1684,7 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
               try {
                 await apiFetch(`/finance/collections/cases/${provisionModal.facility_id}/provision`, {
                   method: 'POST',
-                  body: JSON.stringify({ amountKes: provisionAmtKes, reason: provisionReason }),
+                  body: JSON.stringify({ amountKes: provisionAmtKes, reason: provisionReason, requestId: provisionModal.requestId }),
                 });
                 setProvisionModal(null);
                 onNotify(`Booked IFRS-9 provision (DR 5030 / CR 1290) for ${provisionModal.facility_no}.`);
@@ -1688,7 +1703,9 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
               <input
                 type="number"
                 required
-                min={1000}
+                min={0.01}
+                step={0.01}
+                max={(provisionModal.outstanding_principal_cents - provisionModal.provision_cents) / 100}
                 value={provisionAmtKes}
                 onChange={(e) => setProvisionAmtKes(Number(e.target.value))}
                 className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num"
@@ -1719,7 +1736,7 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
                   body: JSON.stringify({ rationale: writeOffRationale }),
                 });
                 setWriteOffModal(null);
-                onNotify(`Facility ${writeOffModal.facility_no} written off with balanced GL entry (DR 5030 / CR Receivable).`);
+                onNotify(`Facility ${writeOffModal.facility_no} written off and the allowance and receivable balances updated.`);
                 onReload();
               } catch (err: unknown) {
                 onError(err instanceof Error ? err.message : 'Write-off failed');
@@ -1730,7 +1747,7 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
             <div className="flex items-start gap-2 rounded-xl border border-[#A30653]/40 bg-[#FDF2F8] p-3 text-[#A30653]">
               <XCircle className="mt-0.5 h-4 w-4 shrink-0" />
               <span>
-                Writing off <strong>{formatKes(writeOffModal.outstanding_principal_cents)}</strong> derecognises the loan receivable (DR 5030 / CR 12xx) and records a <strong>DEFAULT_WITHIN_12M</strong> event for Risk Scoring model governance. Blocked automatically if CRB Dispute Hold is active.
+                Writing off <strong>{formatKes(writeOffModal.outstanding_principal_cents)}</strong> uses the booked impairment allowance first and charges any remainder to impairment expense. The facility audit records the write-off. Blocked automatically if CRB Dispute Hold is active.
               </span>
             </div>
             <textarea

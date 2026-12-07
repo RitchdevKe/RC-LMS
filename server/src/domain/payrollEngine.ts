@@ -175,7 +175,7 @@ export function preparePayrollBatch(
         }
       }
 
-      const saDeductionCents = openAdvances.reduce((s, a) => s + a.requested_amount_cents, 0);
+      const saDeductionCents = openAdvances.reduce((s, a) => s + recoveryBalance(db, a.id, a.requested_amount_cents), 0);
       const netPayoutCents = inputLine.netSalaryCents - saDeductionCents;
       if (netPayoutCents < 0) {
         throw new Error(
@@ -475,7 +475,8 @@ export function releasePayrollBatch(
            SET status = 'SETTLED_BY_PAYROLL_NETTING', settlement_ref = ?, settled_via_batch_id = ?, settled_at = ?, employer_followup_flag = 0
            WHERE id = ?`
         ).run(settlementRef, batch.id, now, adv.id);
-        deductedCents += adv.requested_amount_cents;
+        deductedCents += recoveryBalance(db, adv.id, adv.requested_amount_cents);
+        closeRecoveryInvoices(db, adv.id);
       }
       if (deductedCents !== line.sa_deduction_cents) throw new Error('Payroll deduction does not match its linked salary advances.');
       newlySettledSaCents += deductedCents;
@@ -655,6 +656,15 @@ export function releasePayrollBatch(
 /**
  * Checks whether a Salary Advance is already settled (SA-07 duplicate recovery prevention)
  */
+export function recoveryBalance(db: DatabaseSync, advanceId: string, principalCents: number): number {
+  const { paid } = db.prepare("SELECT COALESCE(SUM(paid_amount_cents), 0) AS paid FROM invoices WHERE salary_advance_id = ? AND status <> 'VOID'").get(advanceId) as { paid: number };
+  return Math.max(0, principalCents - paid);
+}
+
+function closeRecoveryInvoices(db: DatabaseSync, advanceId: string) {
+  db.prepare("UPDATE invoices SET paid_amount_cents = total_amount_cents, status = 'PAID' WHERE salary_advance_id = ? AND status NOT IN ('PAID','VOID')").run(advanceId);
+}
+
 export function payrollReservation(db: DatabaseSync, smeId: string, advanceId: string) {
   return db.prepare(
     `SELECT pb.batch_no FROM payroll_lines pl
@@ -731,6 +741,11 @@ export function processEmployerSalaryAdvanceRemittance(
         results.push({ advanceId: adv.id, status: 'DUPLICATE_REJECTED', reason: 'Already reserved for payroll batch ' + reserved.batch_no });
         continue;
       }
+      const amountCents = recoveryBalance(db, adv.id, adv.requested_amount_cents);
+      if (amountCents === 0) {
+        results.push({ advanceId: adv.id, status: 'DUPLICATE_REJECTED', reason: 'Recovery invoice already paid in full.' });
+        continue;
+      }
       const ref = `REM-${params.externalRef}-${adv.id}`;
       db.prepare(
         `UPDATE salary_advances
@@ -746,19 +761,20 @@ export function processEmployerSalaryAdvanceRemittance(
         lines: [
           {
             accountCode: params.channel === 'MPESA' ? '1020' : '1010',
-            debitCents: adv.requested_amount_cents,
+            debitCents: amountCents,
             subledgerRef: params.externalRef,
             memo: 'Employer remittance received',
           },
           {
             accountCode: '1210',
-            creditCents: adv.requested_amount_cents,
+            creditCents: amountCents,
             subledgerRef: `SME:${params.smeId}|${adv.advance_no}`,
             memo: 'Salary Advance receivable settled',
           },
         ],
       });
 
+      closeRecoveryInvoices(db, adv.id);
       results.push({ advanceId: adv.id, status: 'ALLOCATED', reason: 'Settled by employer remittance' });
     }
     const actor = db

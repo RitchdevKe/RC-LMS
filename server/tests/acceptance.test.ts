@@ -5,7 +5,7 @@ import { getDb, resetDbForTests } from '../src/db/index.js';
 import { seedDatabase } from '../src/db/seed.js';
 import { createApp } from '../src/app.js';
 import { createSessionForUser } from '../src/middleware/auth.js';
-import { kesToCents } from '../src/domain/money.js';
+import { addCalendarDaysISO, kesToCents, todayNairobiISO } from '../src/domain/money.js';
 import {
   checkSalaryAdvanceEligibility,
   requestSalaryAdvance,
@@ -954,6 +954,7 @@ test('COL-01: Collections PAR Ageing, PTP Settlement, WhatsApp Reminders, CBK 30
     const authHeader = { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' };
 
     // 1. GET /collections computes PAR ageing & CBK 20% provision for fac_wc_2 (35 DPD, KES 1,450,000)
+    db.prepare("UPDATE invoices SET due_date = ? WHERE id = 'inv_seed_4'").run(addCalendarDaysISO(todayNairobiISO(), -35));
     const colResp = await fetch(`${baseUrl}/finance/collections`, { headers: authHeader });
     assert.equal(colResp.status, 200);
     const col = (await colResp.json()) as {
@@ -5659,6 +5660,78 @@ test('Invoice payments separate principal and charges on direct settlement, inbo
       assert.equal((db.prepare('SELECT status FROM invoices WHERE id = ?').get(invoice.id) as { status: string }).status, 'PAID');
     }
     assert.equal(before - getPrincipal(), 3000);
+  } finally {
+    server.close();
+  }
+});
+
+test('Employer recovery invoice partial payment and payroll netting settle the same advance only once', async () => {
+  const db = setupFreshDb();
+  const server = http.createServer(createApp({ skipSeed: true }));
+  await new Promise<void>((resolve) => server.listen(0, resolve));
+  const token = createSessionForUser('usr_admin_1');
+  const url = 'http://127.0.0.1:' + (server.address() as { port: number }).port + '/api/finance';
+  const post = (route: string, data: Record<string, unknown>) => fetch(url + route, {
+    method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: JSON.stringify(data),
+  });
+  try {
+    const source = { salaryAdvanceId: 'sa_seed_1' };
+    const issue = await post('/collections/employer-followup/invoice', source);
+    assert.equal(issue.status, 201);
+    const { invoice } = await issue.json() as { invoice: { id: string; salary_advance_id: string } };
+    assert.equal(invoice.salary_advance_id, source.salaryAdvanceId);
+    assert.equal((await post('/collections/employer-followup/invoice', source)).status, 409);
+    const payRoute = '/invoices/' + invoice.id + '/record-payment';
+    assert.equal((await post(payRoute, { amountKes: 125.25, channel: 'BANK_TRANSFER', externalRef: 'QA-PARTIAL' })).status, 200);
+    const { batch, lines } = preparePayrollBatch(db, {
+      smeId: 'sme_1', facilityId: 'fac_pf_1', preparedBy: 'usr_sme1_prep', periodLabel: '2026-12',
+      lines: [{ employeeId: 'emp_2', netSalaryCents: 4800000 }],
+    });
+    assert.equal((lines[0] as { sa_deduction_cents: number }).sa_deduction_cents, 987475);
+    const batchId = (batch as { id: string }).id;
+    assert.equal((await post(payRoute, { amountKes: 1, channel: 'BANK_TRANSFER', externalRef: 'QA-RESERVED' })).status, 409);
+    approvePayrollBatchBySme(db, { smeId: 'sme_1', batchId, approverUserId: 'usr_sme1_app' });
+    releasePayrollBatch(db, { batchId, siscomApproverUserId: 'usr_admin_1', disbursementDateISO: '2026-12-02' });
+    assert.deepEqual({ ...db.prepare('SELECT status, paid_amount_cents FROM invoices WHERE id = ?').get(invoice.id) }, { status: 'PAID', paid_amount_cents: 1000000 });
+    assert.deepEqual({ ...db.prepare('SELECT status, settled_via_batch_id FROM salary_advances WHERE id = ?').get(source.salaryAdvanceId) }, { status: 'SETTLED_BY_PAYROLL_NETTING', settled_via_batch_id: batchId });
+    const duplicate = processEmployerSalaryAdvanceRemittance(db, { smeId: 'sme_1', advanceIds: [source.salaryAdvanceId], channel: 'BANK_TRANSFER', externalRef: 'QA-REPEAT', actorUserId: 'usr_admin_1' });
+    assert.equal(duplicate[0].status, 'DUPLICATE_REJECTED');
+    assert.equal((await post('/collections/employer-followup/invoice', source)).status, 400);
+  } finally {
+    server.close();
+  }
+});
+
+test('Legal provisions survive retries and both write-off entry points consume the facility allowance', async () => {
+  const db = setupFreshDb();
+  const server = http.createServer(createApp({ skipSeed: true }));
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const token = createSessionForUser('usr_admin_1');
+    const base = 'http://127.0.0.1:' + (server.address() as { port: number }).port + '/api';
+    const post = (route: string, body: object) => fetch(base + route, {
+      method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    for (const [id, viaRegister] of [['fac_wc_1', true], ['fac_ind_1', false]] as const) {
+      const cases = '/finance/collections/cases/' + id;
+      const principal = Number(db.prepare('SELECT outstanding_principal_cents FROM facilities WHERE id=?').get(id)?.outstanding_principal_cents);
+      const provision = { amountKes: 50.25, requestId: 'qa-retry' };
+      assert.equal((await post(cases + '/provision', provision)).status, 201);
+      assert.equal((await post(cases + '/provision', provision)).status, 200);
+      assert.equal((await post(cases + '/provision', { ...provision, amountKes: 100 })).status, 409);
+      const route = viaRegister ? '/credit/facilities/' + id + '/write-off' : cases + '/write-off';
+      const body = viaRegister ? { reason: 'Committee approval QA-1' } : { rationale: 'Committee approval QA-2' };
+      assert.equal((await post(route, body)).status, 200);
+      assert.equal((await post(route, body)).status, 400);
+      const colCase = db.prepare('SELECT stage, provision_cents FROM collection_cases WHERE facility_id=?').get(id);
+      assert.equal(colCase?.stage, 'WRITTEN_OFF');
+      assert.equal(colCase?.provision_cents, 0);
+      const lines = db.prepare("SELECT account_code, debit_cents FROM journal_lines JOIN journals ON journals.id=journal_id WHERE source_module='COLLECTIONS_WRITEOFF' AND source_event_id=?").all('WO-' + id);
+      assert.equal(lines.find((line) => line.account_code === '1290')?.debit_cents, 5025);
+      assert.equal(lines.find((line) => line.account_code === '5030')?.debit_cents, principal - 5025);
+    }
+    assert.equal(getTrialBalance(db).isBalanced, true);
   } finally {
     server.close();
   }

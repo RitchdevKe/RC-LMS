@@ -1,3 +1,4 @@
+import { recordFacilityWriteOff } from './recordFacilityWriteOff.js';
 import { Router } from 'express';
 import { getConfigNumber } from '../domain/salaryAdvance.js';
 import crypto from 'node:crypto';
@@ -2256,80 +2257,7 @@ creditRouter.post(
   requirePortal('ADMIN'),
   requireSubmodule('loans:register', 'loans:working-capital', 'loans:digital-infra', 'collections:legal'),
   requireCapability('canApprove'),
-  (req, res) => {
-    const facId = String(req.params.id);
-    const { reason } = req.body as { reason: string };
-    if (!reason || !reason.trim()) {
-      res.status(400).json({ error: 'Mandatory write-off approval rationale is required' });
-      return;
-    }
-    const db = getDb();
-    return runInTx(db, () => {
-      const fac = db.prepare(`SELECT * FROM facilities WHERE id = ?`).get(facId) as
-        | {
-            id: string;
-            facility_no: string;
-            obligor_type: string;
-            obligor_id: string;
-            obligor_name: string;
-            product_family: string;
-            outstanding_principal_cents: number;
-            status: string;
-          }
-        | undefined;
-      if (!fac) {
-        res.status(404).json({ error: 'Facility not found' });
-        return;
-      }
-      if (fac.status === 'WRITTEN_OFF' || fac.status === 'SETTLED') {
-        res.status(400).json({ error: `Cannot write off a facility in status ${fac.status}.` });
-        return;
-      }
-      const colCase = db.prepare(`SELECT crb_dispute_hold FROM collection_cases WHERE facility_id = ?`).get(facId) as
-        | { crb_dispute_hold: number }
-        | undefined;
-      if (colCase?.crb_dispute_hold === 1) {
-        res.status(400).json({ error: 'Active CRB Dispute Hold (CBK Reg 40) blocks write-off until resolved.' });
-        return;
-      }
-
-      const writeOffCents = Number(fac.outstanding_principal_cents || 0);
-      db.prepare(`UPDATE facilities SET status = 'WRITTEN_OFF', outstanding_principal_cents = 0 WHERE id = ?`).run(facId);
-
-      if (writeOffCents > 0) {
-        const recAcct =
-          fac.product_family === 'PAYROLL_FINANCING'
-            ? '1220'
-            : fac.product_family === 'DIGITAL_INFRASTRUCTURE'
-            ? '1240'
-            : fac.obligor_type === 'INDIVIDUAL'
-            ? '1250'
-            : '1230';
-        postJournal(db, {
-          sourceModule: 'COLLECTIONS',
-          sourceEventId: facId,
-          description: `Controlled Credit Write-Off of ${fac.facility_no} (${fac.obligor_name})`,
-          postedBy: req.auth!.userId,
-          lines: [
-            { accountCode: '5030', debitCents: writeOffCents, subledgerRef: `FAC:${facId}`, memo: reason.trim() },
-            { accountCode: recAcct, creditCents: writeOffCents, subledgerRef: `FAC:${facId}`, memo: 'Derecognise written-off loan receivable' },
-          ],
-        });
-      }
-
-      logCreditAudit(db, req, {
-        correlationId: fac.facility_no,
-        smeId: fac.obligor_type === 'SME' ? fac.obligor_id : null,
-        action: 'FACILITY_WRITTEN_OFF',
-        entityType: 'FACILITY',
-        entityId: facId,
-        before: { status: fac.status, outstandingPrincipalCents: writeOffCents },
-        after: { status: 'WRITTEN_OFF', outstandingPrincipalCents: 0 },
-        reason: reason.trim(),
-      });
-      res.json({ facility: db.prepare(`SELECT * FROM facilities WHERE id = ?`).get(facId) });
-    });
-  }
+  recordFacilityWriteOff
 );
 
 function defaultHaircutFor(category: string, legalStatus: string): number {

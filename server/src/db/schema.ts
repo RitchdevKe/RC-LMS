@@ -559,6 +559,7 @@ CREATE TABLE IF NOT EXISTS payment_receipts (
 CREATE TABLE IF NOT EXISTS invoices (
   id TEXT PRIMARY KEY,
   invoice_no TEXT UNIQUE NOT NULL,
+  salary_advance_id TEXT REFERENCES salary_advances(id),
   facility_id TEXT REFERENCES facilities(id),
   obligor_type TEXT NOT NULL,
   obligor_id TEXT NOT NULL,

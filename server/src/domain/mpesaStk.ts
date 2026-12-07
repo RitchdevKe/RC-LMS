@@ -2,7 +2,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { newId, runInTx } from '../db/index.js';
 import { postJournal } from './ledgerEngine.js';
 import { nowNairobiISO, todayNairobiISO, validateKenyanPhone } from './money.js';
-import { processEmployerSalaryAdvanceRemittance } from './payrollEngine.js';
+import { processEmployerSalaryAdvanceRemittance, recoveryBalance } from './payrollEngine.js';
 
 export interface DarajaConfig {
   isLiveConfigured: boolean;
@@ -407,7 +407,7 @@ export function applyStkPushCallback(
           .prepare(`SELECT id, requested_amount_cents FROM salary_advances WHERE id = ? AND sme_id = ?`)
           .get(advId, row.obligor_id) as { id: string; requested_amount_cents: number } | undefined;
         if (advRow) {
-          amountById.set(advRow.id, Number(advRow.requested_amount_cents || 0));
+          amountById.set(advRow.id, recoveryBalance(db, advRow.id, advRow.requested_amount_cents));
         }
       }
 

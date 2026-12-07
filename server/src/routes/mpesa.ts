@@ -1,3 +1,4 @@
+import { recoveryBalance } from '../domain/payrollEngine.js';
 import { payrollReservation } from '../domain/payrollEngine.js';
 import { Router } from 'express';
 import { getDb, newId } from '../db/index.js';
@@ -451,7 +452,7 @@ mpesaRouter.post(
           res.status(409).json({ error: 'Advance already reserved for payroll batch ' + reserved.batch_no });
           return;
         }
-        openTotalCents += Number(adv.requested_amount_cents || 0);
+        openTotalCents += recoveryBalance(db, adv.id, adv.requested_amount_cents);
       }
       if (amountKes !== undefined && amountKes !== null) {
         if (typeof amountKes !== 'number' || !Number.isFinite(amountKes) || amountKes <= 0) {

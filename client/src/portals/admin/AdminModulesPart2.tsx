@@ -28,10 +28,7 @@ export const AdminModulesPart2: React.FC<{
   const [err, setErr] = useState<string | null>(null);
 
   const [payData, setPayData] = useState<PaymentsPayload | null>(null);
-  const [colData, setColData] = useState<CollectionsPayload>({
-    overdueFacilities: [],
-    employerFollowups: [],
-  });
+  const [colData, setColData] = useState<CollectionsPayload | null>(null);
   const [opsData, setOpsData] = useState<OperationsCommandPayload | null>(null);
   const [collateralData, setCollateralData] = useState<CollateralPayload | null>(null);
   const [accData, setAccData] = useState<AccountingPayload | null>(null);
@@ -99,6 +96,7 @@ export const AdminModulesPart2: React.FC<{
   const hasLoadedActiveMod =
     mod === 'testing-hub' ||
     (mod === 'payments' && Boolean(payData)) ||
+    (mod === 'collections' && Boolean(colData)) ||
     (mod === 'accounting' && Boolean(accData)) ||
     (mod === 'hr' && Boolean(hrData.summary)) ||
     (mod === 'operations' && Boolean(opsData)) ||
@@ -139,8 +137,9 @@ export const AdminModulesPart2: React.FC<{
       )}
 
       {/* 11. COLLECTIONS & RECOVERY */}
-      {mod === 'collections' && (
+      {mod === 'collections' && colData && (
         <CollectionsModule
+          key={activeNav}
           activeNav={activeNav}
           colData={colData}
           user={currentUser}

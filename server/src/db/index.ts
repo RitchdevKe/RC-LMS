@@ -44,6 +44,10 @@ function applyIdempotentMigrations(db: DatabaseSync): void {
   }
 
   // 2b. Shareable invoice metadata columns (Email, WhatsApp, SMS, Link sharing & custom line items)
+  if (!hasColumn(db, 'payment_receipts', 'ptp_id')) {
+    db.exec('ALTER TABLE payment_receipts ADD COLUMN ptp_id TEXT REFERENCES collection_ptps(id)');
+    db.exec("UPDATE payment_receipts AS r SET ptp_id = (SELECT p.id FROM collection_ptps p WHERE p.facility_id = r.facility_id AND r.proof_notes = 'Settlement of ' || p.ptp_no) WHERE r.proof_notes LIKE 'Settlement of PTP-%'");
+  }
   if (!hasColumn(db, 'payment_receipts', 'invoice_id')) {
     db.exec('ALTER TABLE payment_receipts ADD COLUMN invoice_id TEXT REFERENCES invoices(id)');
     db.exec(`UPDATE payment_receipts AS r SET invoice_id = (
@@ -51,6 +55,14 @@ function applyIdempotentMigrations(db: DatabaseSync): void {
         AND (r.proof_notes = 'Settlement against ' || i.invoice_no OR substr(r.proof_notes, -length('[INV:' || i.id || ']')) = '[INV:' || i.id || ']')
     ) WHERE proof_notes IS NOT NULL`);
   }
+  if (!hasColumn(db, 'invoices', 'salary_advance_id')) {
+    db.exec('ALTER TABLE invoices ADD COLUMN salary_advance_id TEXT REFERENCES salary_advances(id)');
+    db.exec(`UPDATE invoices AS i SET salary_advance_id = (
+      SELECT sa.id FROM audit_events a JOIN salary_advances sa ON sa.id = json_extract(a.after_json, '$.salaryAdvanceId')
+      WHERE a.action = 'EMPLOYER_RECOVERY_INVOICE_ISSUED' AND a.entity_type = 'INVOICE' AND a.entity_id = i.id AND sa.sme_id = i.obligor_id LIMIT 1
+    ) WHERE product_family = 'SALARY_ADVANCE' AND facility_id IS NULL`);
+  }
+  db.exec('CREATE INDEX IF NOT EXISTS idx_invoices_salary_advance ON invoices(salary_advance_id)');
   if (!hasColumn(db, 'invoices', 'share_token')) {
     db.exec(`ALTER TABLE invoices ADD COLUMN share_token TEXT`);
   }
