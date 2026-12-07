@@ -2339,6 +2339,13 @@ function validateCollateralPerfection(
   return null;
 }
 
+function validCollateralDate(value: unknown): boolean {
+  if (value === undefined || value === null || value === '') return true;
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const time = Date.parse(value + 'T00:00:00Z');
+  return Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === value;
+}
+
 creditRouter.get(
   '/assets',
   requirePortal('ADMIN', 'SME'),
@@ -2360,7 +2367,7 @@ creditRouter.get(
     .prepare(
       `SELECT a.*, s.trading_name AS sme_name,
               f.facility_no, f.status AS facility_status, f.product_family AS facility_product_family,
-              f.outstanding_principal_cents AS facility_outstanding_cents
+              f.outstanding_principal_cents + f.accrued_interest_fees_cents AS facility_outstanding_cents
        FROM assets_collateral a
        JOIN smes s ON s.id = a.sme_id
        LEFT JOIN facilities f ON f.id = a.facility_id
@@ -2377,7 +2384,7 @@ creditRouter.get(
   }
 
   const allColDocs = db
-    .prepare(`SELECT * FROM documents WHERE subject_type = 'COLLATERAL' ORDER BY created_at DESC`)
+    .prepare(`SELECT d.*, file.sha256, length(file.content) AS file_bytes FROM documents d LEFT JOIN collateral_document_files file ON file.document_id=d.id WHERE d.subject_type = 'COLLATERAL' ORDER BY d.created_at DESC`)
     .all() as any[];
   const docsByAsset = new Map<string, any[]>();
   for (const d of allColDocs) {
@@ -2394,7 +2401,7 @@ creditRouter.get(
 
     let insuranceState: 'VALID' | 'EXPIRING_SOON' | 'EXPIRED' | 'MISSING' | 'N/A' = 'N/A';
     if (needsInsurance(a.asset_category) && a.status === 'ACTIVE') {
-      if (!a.insurance_policy) insuranceState = 'MISSING';
+      if (!String(a.insurance_policy || '').trim() || !a.insurance_expiry_date || !validCollateralDate(a.insurance_expiry_date)) insuranceState = 'MISSING';
       else if (a.insurance_expiry_date && a.insurance_expiry_date < today) insuranceState = 'EXPIRED';
       else if (a.insurance_expiry_date && a.insurance_expiry_date <= in60Days) insuranceState = 'EXPIRING_SOON';
       else insuranceState = 'VALID';
@@ -2435,7 +2442,7 @@ creditRouter.get(
     .all() as any[];
 
   const facilityCoverage = allFacilities.map((f) => {
-    const linked = assets.filter((a) => a.facility_id === f.id && a.status === 'ACTIVE');
+    const linked = assets.filter((a) => f.obligor_type === 'SME' && a.sme_id === f.obligor_id && a.facility_id === f.id && a.status === 'ACTIVE');
     const perfected = linked.filter((a) => a.pledgeable_legal_status === 'PLEDGEABLE_PERFECTED');
     const pending = linked.filter((a) => a.pledgeable_legal_status === 'LEGAL_REVIEW_PENDING');
     const nonAssignable = linked.filter((a) => a.pledgeable_legal_status === 'NON_ASSIGNABLE_CONTRACTUAL_RIGHT');
@@ -2459,6 +2466,7 @@ creditRouter.get(
 
     return {
       ...f,
+      linkedAssetIds: linked.map((asset) => asset.id),
       linkedAssetCount: linked.length,
       perfectedCount: perfected.length,
       pendingPerfectionCount: pending.length,
@@ -2480,6 +2488,7 @@ creditRouter.get(
   const perfectedFsvCents = perfectedActive.reduce((s, a) => s + Number(a.fsv_cents || 0), 0);
   const totalExposureCents = facilityCoverage.reduce((s, f) => s + Number(f.outstanding_principal_cents || 0), 0);
 
+  const linkedPerfectedFsvCents = facilityCoverage.reduce((sum, f) => sum + f.perfectedFsvCents, 0);
   const summary = {
     totalAssets: assets.length,
     activeAssets: activeAssets.length,
@@ -2489,7 +2498,7 @@ creditRouter.get(
     perfectedFsvCents,
     pendingPerfectionCount: activeAssets.filter((a) => a.pledgeable_legal_status === 'LEGAL_REVIEW_PENDING').length,
     nonAssignableCount: activeAssets.filter((a) => a.pledgeable_legal_status === 'NON_ASSIGNABLE_CONTRACTUAL_RIGHT').length,
-    mpsrPerfectedCount: activeAssets.filter((a) => Boolean(String(a.mpsr_reg_no || '').trim())).length,
+    mpsrPerfectedCount: activeAssets.filter((a) => a.pledgeable_legal_status === 'PLEDGEABLE_PERFECTED' && Boolean(String(a.mpsr_reg_no || '').trim())).length,
     missingMpsrCount: activeAssets.filter((a) => a.mpsr_missing).length,
     insuranceAlertCount: activeAssets.filter((a) => ['MISSING', 'EXPIRED', 'EXPIRING_SOON'].includes(a.insurance_state)).length,
     expiringSoonCount: activeAssets.filter((a) => ['EXPIRED', 'EXPIRING_SOON'].includes(a.expiry_state)).length,
@@ -2497,8 +2506,8 @@ creditRouter.get(
     verifiedInspectionCount: activeAssets.filter((a) => a.inspection_status === 'VERIFIED').length,
     deficientInspectionCount: activeAssets.filter((a) => a.inspection_status === 'DEFICIENT').length,
     totalExposureCents,
-    netSecurityBufferCents: perfectedFsvCents - totalExposureCents,
-    portfolioLtvPct: perfectedFsvCents > 0 ? Math.round((totalExposureCents / perfectedFsvCents) * 1000) / 10 : null,
+    netSecurityBufferCents: linkedPerfectedFsvCents - totalExposureCents,
+    portfolioLtvPct: linkedPerfectedFsvCents > 0 ? Math.round((totalExposureCents / linkedPerfectedFsvCents) * 1000) / 10 : null,
     underSecuredFacilitiesCount: facilityCoverage.filter((f) => f.coverageStatus === 'UNDER_SECURED' || f.coverageStatus === 'UNSECURED').length,
   };
 
@@ -2517,7 +2526,7 @@ creditRouter.get(
 creditRouter.post(
   '/assets',
   requirePortal('ADMIN'),
-  requireSubmodule('assets:registry'),
+  requireSubmodule('assets:registry', 'assets:coverage'),
   requireCapability('canAdd'),
   (req, res) => {
     const b = req.body as {
@@ -2541,8 +2550,8 @@ creditRouter.post(
       res.status(400).json({ error: 'smeId, title, and identifierOrSerial are required' });
       return;
     }
-    if (b.valuationKes !== undefined && (typeof b.valuationKes !== 'number' || !Number.isFinite(b.valuationKes) || b.valuationKes < 0)) {
-      res.status(400).json({ error: 'valuationKes must be a non-negative finite number' });
+    if (typeof b.valuationKes !== 'number' || !(b.valuationKes > 0) || !Number.isSafeInteger(kesToCents(b.valuationKes)) || b.valuationKes !== kesToCents(b.valuationKes) / 100) {
+      res.status(400).json({ error: 'Enter a positive appraised valuation in whole cents' });
       return;
     }
     if (b.haircutPct !== undefined && (typeof b.haircutPct !== 'number' || !Number.isFinite(b.haircutPct) || b.haircutPct < 0 || b.haircutPct > 100)) {
@@ -2569,6 +2578,18 @@ creditRouter.post(
       }
     }
     const category = b.assetCategory || 'NETWORK_EQUIPMENT';
+    if (!['DATA_CENTRE_RACK', 'CROSS_CONNECT', 'ASN_NUMBER', 'ISP_LICENCE', 'NETWORK_EQUIPMENT', 'CORPORATE_GUARANTEE', 'EMPLOYER_UNDERTAKING', 'REAL_PROPERTY'].includes(category)) {
+      return void res.status(400).json({ error: 'Select a valid collateral category.' });
+    }
+    for (const value of [b.expiryDate, b.insuranceExpiryDate]) {
+      if (!value) continue;
+      const parsed = new Date(value + 'T00:00:00Z');
+      if (!Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== value) {
+        return void res.status(400).json({ error: 'Enter a valid calendar date for collateral and insurance expiry.' });
+      }
+    }
+    const duplicate = db.prepare("SELECT id FROM assets_collateral WHERE asset_category = ? AND TRIM(identifier_or_serial) = ? COLLATE NOCASE AND status != 'RELEASED'").get(category, b.identifierOrSerial.trim());
+    if (duplicate) return void res.status(409).json({ error: 'This collateral identifier already belongs to an unreleased security.' });
     const legalStatus =
       b.pledgeableLegalStatus ||
       (['ISP_LICENCE', 'ASN_NUMBER'].includes(category) ? 'NON_ASSIGNABLE_CONTRACTUAL_RIGHT' : 'LEGAL_REVIEW_PENDING');
@@ -2583,61 +2604,63 @@ creditRouter.post(
     const valCents = kesToCents(b.valuationKes || 0);
     const fsvCents = computeFsvCents(valCents, haircut, legalStatus);
 
-  db.prepare(
-    `INSERT INTO assets_collateral (
-      id, sme_id, facility_id, asset_category, title, identifier_or_serial, counterparty_or_issuer,
-      valuation_cents, haircut_pct, fsv_cents, pledgeable_legal_status, mpsr_reg_no, expiry_date,
-      insurance_policy, insurance_expiry_date, inspection_status, location, notes, status, created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?, ?, 'ACTIVE', ?)`
-  ).run(
-    id,
-    b.smeId,
-    b.facilityId || null,
-    category,
-    b.title.trim(),
-    b.identifierOrSerial.trim(),
-    b.counterpartyOrIssuer?.trim() || null,
-    valCents,
-    haircut,
-    fsvCents,
-    legalStatus,
-    b.mpsrRegNo?.trim() || null,
-    b.expiryDate || null,
-    b.insurancePolicy?.trim() || null,
-    b.insuranceExpiryDate || null,
-    b.location?.trim() || null,
-    b.notes?.trim() || null,
-    now
-  );
+    runInTx(db, () => {
+      db.prepare(
+        `INSERT INTO assets_collateral (
+          id, sme_id, facility_id, asset_category, title, identifier_or_serial, counterparty_or_issuer,
+          valuation_cents, haircut_pct, fsv_cents, pledgeable_legal_status, mpsr_reg_no, expiry_date,
+          insurance_policy, insurance_expiry_date, inspection_status, location, notes, status, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?, ?, 'ACTIVE', ?)`
+      ).run(
+        id,
+        b.smeId,
+        b.facilityId || null,
+        category,
+        b.title.trim(),
+        b.identifierOrSerial.trim(),
+        b.counterpartyOrIssuer?.trim() || null,
+        valCents,
+        haircut,
+        fsvCents,
+        legalStatus,
+        b.mpsrRegNo?.trim() || null,
+        b.expiryDate || null,
+        b.insurancePolicy?.trim() || null,
+        b.insuranceExpiryDate || null,
+        b.location?.trim() || null,
+        b.notes?.trim() || null,
+        now
+      );
 
-  db.prepare(
-    `INSERT INTO collateral_events (id, asset_id, event_type, previous_value, new_value, notes, actor_name, created_at)
-     VALUES (?, ?, 'REGISTERED', NULL, ?, ?, ?, ?)`
-  ).run(
-    newId('cevt'),
-    id,
-    `OMV KES ${Number(b.valuationKes || 0).toLocaleString()} · FSV KES ${Math.round(fsvCents / 100).toLocaleString()} · ${legalStatus}`,
-    b.notes?.trim() || `Registered ${category} collateral (${b.identifierOrSerial}).`,
-    req.auth!.fullName,
-    now
-  );
+      db.prepare(
+        `INSERT INTO collateral_events (id, asset_id, event_type, previous_value, new_value, notes, actor_name, created_at)
+         VALUES (?, ?, 'REGISTERED', NULL, ?, ?, ?, ?)`
+      ).run(
+        newId('cevt'),
+        id,
+        `OMV KES ${Number(b.valuationKes || 0).toLocaleString()} · FSV KES ${Math.round(fsvCents / 100).toLocaleString()} · ${legalStatus}`,
+        b.notes?.trim() || `Registered ${category} collateral (${b.identifierOrSerial}).`,
+        req.auth!.fullName,
+        now
+      );
 
-  db.prepare(
-    `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, sme_id, action, entity_type, entity_id, after_json, reason, created_at)
-     VALUES (?, ?, ?, ?, 'ADMIN', ?, 'COLLATERAL_REGISTERED', 'ASSET_COLLATERAL', ?, ?, ?, ?)`
-  ).run(
-    newId('aud'),
-    id,
-    req.auth!.userId,
-    req.auth!.role,
-    b.smeId,
-    id,
-    JSON.stringify({ title: b.title, category, valCents, fsvCents, legalStatus, mpsrRegNo: b.mpsrRegNo }),
-    'Collateral asset registered',
-    now
-  );
+      db.prepare(
+        `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, sme_id, action, entity_type, entity_id, after_json, reason, created_at)
+         VALUES (?, ?, ?, ?, 'ADMIN', ?, 'COLLATERAL_REGISTERED', 'ASSET_COLLATERAL', ?, ?, ?, ?)`
+      ).run(
+        newId('aud'),
+        id,
+        req.auth!.userId,
+        req.auth!.role,
+        b.smeId,
+        id,
+        JSON.stringify({ smeId: b.smeId, facilityId: b.facilityId || null, title: b.title.trim(), identifierOrSerial: b.identifierOrSerial.trim(), category, valCents, fsvCents, haircutPct: haircut, legalStatus, mpsrRegNo: b.mpsrRegNo }),
+        'Collateral asset registered',
+        now
+      );
+    });
 
-  res.status(201).json({ asset: db.prepare(`SELECT * FROM assets_collateral WHERE id = ?`).get(id) });
+    res.status(201).json({ asset: db.prepare(`SELECT * FROM assets_collateral WHERE id = ?`).get(id) });
   }
 );
 
@@ -2681,7 +2704,18 @@ creditRouter.patch(
     }
 
     const now = nowNairobiISO();
+    if (!validCollateralDate(b.expiryDate) || !validCollateralDate(b.insuranceExpiryDate)) {
+      res.status(400).json({ error: 'Enter a valid calendar expiry date.' });
+      return;
+    }
     const nextFacilityId = b.facilityId !== undefined ? b.facilityId || null : existing.facility_id;
+    if (existing.facility_id && nextFacilityId !== existing.facility_id) {
+      const prior = db.prepare('SELECT outstanding_principal_cents, accrued_interest_fees_cents FROM facilities WHERE id=?').get(existing.facility_id);
+      if (Number(prior?.outstanding_principal_cents || 0) > 0 || Number(prior?.accrued_interest_fees_cents || 0) > 0) {
+        res.status(409).json({ error: 'Use the controlled release workflow before removing security from an outstanding facility.' });
+        return;
+      }
+    }
     if (nextFacilityId) {
       const fac = db.prepare(`SELECT id, obligor_type, obligor_id FROM facilities WHERE id = ?`).get(nextFacilityId) as
         | { id: string; obligor_type: string; obligor_id: string }
@@ -2696,6 +2730,10 @@ creditRouter.patch(
       }
     }
     const nextLegalStatus = b.pledgeableLegalStatus || existing.pledgeable_legal_status;
+    if (existing.pledgeable_legal_status === 'PLEDGEABLE_PERFECTED' && nextLegalStatus !== existing.pledgeable_legal_status && !b.notes?.trim()) {
+      res.status(400).json({ error: 'Document the reason for the change in perfected security.' });
+      return;
+    }
     const nextMpsr = b.mpsrRegNo !== undefined ? b.mpsrRegNo.trim() || null : existing.mpsr_reg_no;
     const legalErr = validateCollateralPerfection(existing.asset_category, nextLegalStatus, nextMpsr);
     if (legalErr) {
@@ -2715,91 +2753,99 @@ creditRouter.patch(
     const nextExpiry = b.expiryDate !== undefined ? b.expiryDate || null : existing.expiry_date;
     const nextInsPolicy = b.insurancePolicy !== undefined ? b.insurancePolicy.trim() || null : existing.insurance_policy;
     const nextInsExpiry = b.insuranceExpiryDate !== undefined ? b.insuranceExpiryDate || null : existing.insurance_expiry_date;
+    if ((b.insurancePolicy !== undefined || b.insuranceExpiryDate !== undefined) && Boolean(nextInsPolicy) !== Boolean(nextInsExpiry)) {
+      res.status(400).json({ error: 'Record both policy number and insurance expiry, or clear both to record missing cover.' });
+      return;
+    }
     const nextLocation = b.location !== undefined ? b.location.trim() || null : existing.location;
     const nextNotes = b.notes !== undefined ? b.notes.trim() || null : existing.notes;
     const nextStatus = b.status || existing.status;
 
-  db.prepare(
-    `UPDATE assets_collateral
-     SET facility_id = ?, pledgeable_legal_status = ?, haircut_pct = ?, fsv_cents = ?,
-         mpsr_reg_no = ?, counterparty_or_issuer = ?, expiry_date = ?,
-         insurance_policy = ?, insurance_expiry_date = ?, location = ?, notes = ?, status = ?
-     WHERE id = ?`
-  ).run(
-    nextFacilityId,
-    nextLegalStatus,
-    nextHaircut,
-    nextFsv,
-    nextMpsr,
-    nextIssuer,
-    nextExpiry,
-    nextInsPolicy,
-    nextInsExpiry,
-    nextLocation,
-    nextNotes,
-    nextStatus,
-    assetId
-  );
+    runInTx(db, () => {
+      db.prepare(
+        `UPDATE assets_collateral
+         SET facility_id = ?, pledgeable_legal_status = ?, haircut_pct = ?, fsv_cents = ?,
+             mpsr_reg_no = ?, counterparty_or_issuer = ?, expiry_date = ?,
+             insurance_policy = ?, insurance_expiry_date = ?, location = ?, notes = ?, status = ?
+         WHERE id = ?`
+      ).run(
+        nextFacilityId,
+        nextLegalStatus,
+        nextHaircut,
+        nextFsv,
+        nextMpsr,
+        nextIssuer,
+        nextExpiry,
+        nextInsPolicy,
+        nextInsExpiry,
+        nextLocation,
+        nextNotes,
+        nextStatus,
+        assetId
+      );
 
-  // Record granular collateral event
-  if (nextLegalStatus !== existing.pledgeable_legal_status || nextMpsr !== existing.mpsr_reg_no) {
-    db.prepare(
-      `INSERT INTO collateral_events (id, asset_id, event_type, previous_value, new_value, notes, actor_name, created_at)
-       VALUES (?, ?, 'LEGAL_PERFECTION', ?, ?, ?, ?, ?)`
-    ).run(
-      newId('cevt'),
-      assetId,
-      `${existing.pledgeable_legal_status}${existing.mpsr_reg_no ? ` (${existing.mpsr_reg_no})` : ''}`,
-      `${nextLegalStatus}${nextMpsr ? ` (${nextMpsr})` : ''}`,
-      nextNotes || 'Updated legal perfection / MPSR registration details.',
-      req.auth!.fullName,
-      now
-    );
-  } else if (nextInsPolicy !== existing.insurance_policy || nextInsExpiry !== existing.insurance_expiry_date || nextExpiry !== existing.expiry_date) {
-    db.prepare(
-      `INSERT INTO collateral_events (id, asset_id, event_type, previous_value, new_value, notes, actor_name, created_at)
-       VALUES (?, ?, 'INSURANCE_UPDATE', ?, ?, ?, ?, ?)`
-    ).run(
-      newId('cevt'),
-      assetId,
-      `${existing.insurance_policy || 'None'} (Exp: ${existing.insurance_expiry_date || 'N/A'})`,
-      `${nextInsPolicy || 'None'} (Exp: ${nextInsExpiry || 'N/A'})`,
-      nextNotes || 'Updated insurance cover / renewal expiry.',
-      req.auth!.fullName,
-      now
-    );
-  } else if (nextFacilityId !== existing.facility_id) {
-    db.prepare(
-      `INSERT INTO collateral_events (id, asset_id, event_type, previous_value, new_value, notes, actor_name, created_at)
-       VALUES (?, ?, 'FACILITY_LINK', ?, ?, ?, ?, ?)`
-    ).run(
-      newId('cevt'),
-      assetId,
-      existing.facility_id || 'Unlinked',
-      nextFacilityId || 'Unlinked',
-      nextNotes || 'Updated linked credit facility security assignment.',
-      req.auth!.fullName,
-      now
-    );
-  }
+      // Record granular collateral event
+      if (nextLegalStatus !== existing.pledgeable_legal_status || nextMpsr !== existing.mpsr_reg_no) {
+        db.prepare(
+          `INSERT INTO collateral_events (id, asset_id, event_type, previous_value, new_value, notes, actor_name, created_at)
+           VALUES (?, ?, 'LEGAL_PERFECTION', ?, ?, ?, ?, ?)`
+        ).run(
+          newId('cevt'),
+          assetId,
+          `${existing.pledgeable_legal_status}${existing.mpsr_reg_no ? ` (${existing.mpsr_reg_no})` : ''}`,
+          `${nextLegalStatus}${nextMpsr ? ` (${nextMpsr})` : ''}`,
+          nextNotes || 'Updated legal perfection / MPSR registration details.',
+          req.auth!.fullName,
+          now
+        );
+      }
+      if (nextInsPolicy !== existing.insurance_policy || nextInsExpiry !== existing.insurance_expiry_date || nextExpiry !== existing.expiry_date) {
+        db.prepare(
+          `INSERT INTO collateral_events (id, asset_id, event_type, previous_value, new_value, notes, actor_name, created_at)
+           VALUES (?, ?, 'INSURANCE_UPDATE', ?, ?, ?, ?, ?)`
+        ).run(
+          newId('cevt'),
+          assetId,
+          `${existing.insurance_policy || 'None'} (Exp: ${existing.insurance_expiry_date || 'N/A'})`,
+          `${nextInsPolicy || 'None'} (Exp: ${nextInsExpiry || 'N/A'})`,
+          nextNotes || 'Updated insurance cover / renewal expiry.',
+          req.auth!.fullName,
+          now
+        );
+      }
+      if (nextFacilityId !== existing.facility_id) {
+        db.prepare(
+          `INSERT INTO collateral_events (id, asset_id, event_type, previous_value, new_value, notes, actor_name, created_at)
+           VALUES (?, ?, 'FACILITY_LINK', ?, ?, ?, ?, ?)`
+        ).run(
+          newId('cevt'),
+          assetId,
+          existing.facility_id || 'Unlinked',
+          nextFacilityId || 'Unlinked',
+          nextNotes || 'Updated linked credit facility security assignment.',
+          req.auth!.fullName,
+          now
+        );
+      }
 
-  db.prepare(
-    `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, sme_id, action, entity_type, entity_id, before_json, after_json, reason, created_at)
-     VALUES (?, ?, ?, ?, 'ADMIN', ?, 'COLLATERAL_UPDATED', 'ASSET_COLLATERAL', ?, ?, ?, ?, ?)`
-  ).run(
-    newId('aud'),
-    assetId,
-    req.auth!.userId,
-    req.auth!.role,
-    existing.sme_id,
-    assetId,
-    JSON.stringify({ legalStatus: existing.pledgeable_legal_status, mpsr: existing.mpsr_reg_no, facilityId: existing.facility_id }),
-    JSON.stringify({ legalStatus: nextLegalStatus, mpsr: nextMpsr, facilityId: nextFacilityId, fsvCents: nextFsv }),
-    nextNotes || 'Collateral updated',
-    now
-  );
+      db.prepare(
+        `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, sme_id, action, entity_type, entity_id, before_json, after_json, reason, created_at)
+         VALUES (?, ?, ?, ?, 'ADMIN', ?, 'COLLATERAL_UPDATED', 'ASSET_COLLATERAL', ?, ?, ?, ?, ?)`
+      ).run(
+        newId('aud'),
+        assetId,
+        req.auth!.userId,
+        req.auth!.role,
+        existing.sme_id,
+        assetId,
+        JSON.stringify({ legalStatus: existing.pledgeable_legal_status, mpsr: existing.mpsr_reg_no, facilityId: existing.facility_id, insurancePolicy: existing.insurance_policy, insuranceExpiry: existing.insurance_expiry_date, expiry: existing.expiry_date }),
+        JSON.stringify({ legalStatus: nextLegalStatus, mpsr: nextMpsr, facilityId: nextFacilityId, fsvCents: nextFsv, insurancePolicy: nextInsPolicy, insuranceExpiry: nextInsExpiry, expiry: nextExpiry }),
+        nextNotes || 'Collateral updated',
+        now
+      );
+    });
 
-  res.json({ asset: db.prepare(`SELECT * FROM assets_collateral WHERE id = ?`).get(assetId) });
+    res.json({ asset: db.prepare(`SELECT * FROM assets_collateral WHERE id = ?`).get(assetId) });
   }
 );
 
@@ -2816,7 +2862,7 @@ creditRouter.post(
       valuerName?: string;
       notes?: string;
     };
-    if (typeof valuationKes !== 'number' || !Number.isFinite(valuationKes) || valuationKes <= 0) {
+    if (typeof valuationKes !== 'number' || !(valuationKes > 0) || !Number.isSafeInteger(kesToCents(valuationKes)) || valuationKes !== kesToCents(valuationKes) / 100) {
       res.status(400).json({ error: 'Positive finite valuationKes is required' });
       return;
     }
@@ -2836,40 +2882,43 @@ creditRouter.post(
     }
 
     const now = nowNairobiISO();
+    if (!valuerName?.trim()) return void res.status(400).json({ error: 'Enter the valuer who supplied this appraisal.' });
     const nextVal = kesToCents(valuationKes);
     const nextHaircut = haircutPct !== undefined ? Number(haircutPct) : Number(existing.haircut_pct ?? 25);
     const nextFsv = computeFsvCents(nextVal, nextHaircut, existing.pledgeable_legal_status);
 
-    db.prepare(`UPDATE assets_collateral SET valuation_cents = ?, haircut_pct = ?, fsv_cents = ? WHERE id = ?`).run(
-      nextVal,
-      nextHaircut,
-      nextFsv,
-      assetId
-    );
+    runInTx(db, () => {
+      db.prepare(`UPDATE assets_collateral SET valuation_cents = ?, haircut_pct = ?, fsv_cents = ? WHERE id = ?`).run(
+        nextVal,
+        nextHaircut,
+        nextFsv,
+        assetId
+      );
 
-    const detail = `${valuerName ? `Valuer: ${valuerName} · ` : ''}${notes?.trim() || 'Independent collateral revaluation logged.'}`;
-    db.prepare(
-      `INSERT INTO collateral_events (id, asset_id, event_type, previous_value, new_value, notes, actor_name, created_at)
-       VALUES (?, ?, 'REVALUATION', ?, ?, ?, ?, ?)`
-    ).run(
-      newId('cevt'),
-      assetId,
-      `OMV KES ${Math.round(Number(existing.valuation_cents) / 100).toLocaleString()} (FSV KES ${Math.round(Number(existing.fsv_cents || 0) / 100).toLocaleString()})`,
-      `OMV KES ${Math.round(nextVal / 100).toLocaleString()} (FSV KES ${Math.round(nextFsv / 100).toLocaleString()}, ${nextHaircut}% haircut)`,
-      detail,
-      req.auth!.fullName,
-      now
-    );
+      const detail = `${valuerName ? `Valuer: ${valuerName} · ` : ''}${notes?.trim() || 'Independent collateral revaluation logged.'}`;
+      db.prepare(
+        `INSERT INTO collateral_events (id, asset_id, event_type, previous_value, new_value, notes, actor_name, created_at)
+         VALUES (?, ?, 'REVALUATION', ?, ?, ?, ?, ?)`
+      ).run(
+        newId('cevt'),
+        assetId,
+        `OMV KES ${Math.round(Number(existing.valuation_cents) / 100).toLocaleString()} (FSV KES ${Math.round(Number(existing.fsv_cents || 0) / 100).toLocaleString()})`,
+        `OMV KES ${Math.round(nextVal / 100).toLocaleString()} (FSV KES ${Math.round(nextFsv / 100).toLocaleString()}, ${nextHaircut}% haircut)`,
+        detail,
+        req.auth!.fullName,
+        now
+      );
 
-    logCreditAudit(db, req, {
-      correlationId: assetId,
-      smeId: existing.sme_id,
-      action: 'COLLATERAL_REVALUED',
-      entityType: 'ASSET_COLLATERAL',
-      entityId: assetId,
-      before: { valuationCents: existing.valuation_cents, fsvCents: existing.fsv_cents, haircutPct: existing.haircut_pct },
-      after: { valuationCents: nextVal, fsvCents: nextFsv, haircutPct: nextHaircut },
-      reason: detail,
+      logCreditAudit(db, req, {
+        correlationId: assetId,
+        smeId: existing.sme_id,
+        action: 'COLLATERAL_REVALUED',
+        entityType: 'ASSET_COLLATERAL',
+        entityId: assetId,
+        before: { valuationCents: existing.valuation_cents, fsvCents: existing.fsv_cents, haircutPct: existing.haircut_pct },
+        after: { valuationCents: nextVal, fsvCents: nextFsv, haircutPct: nextHaircut },
+        reason: detail,
+      });
     });
 
     res.json({ asset: db.prepare(`SELECT * FROM assets_collateral WHERE id = ?`).get(assetId) });
@@ -2888,7 +2937,7 @@ creditRouter.post(
       location?: string;
       notes: string;
     };
-    if (inspectionStatus !== undefined && !['VERIFIED', 'DEFICIENT'].includes(inspectionStatus)) {
+    if (!['VERIFIED', 'DEFICIENT'].includes(inspectionStatus)) {
       res.status(400).json({ error: "inspectionStatus must be 'VERIFIED' or 'DEFICIENT'" });
       return;
     }
@@ -2910,24 +2959,26 @@ creditRouter.post(
     const today = todayNairobiISO();
     const nextStatus = inspectionStatus || 'VERIFIED';
 
-    db.prepare(
-      `UPDATE assets_collateral SET inspection_status = ?, last_inspected_at = ?, location = COALESCE(?, location) WHERE id = ?`
-    ).run(nextStatus, today, location?.trim() || null, assetId);
+    runInTx(db, () => {
+      db.prepare(
+        `UPDATE assets_collateral SET inspection_status = ?, last_inspected_at = ?, location = COALESCE(?, location) WHERE id = ?`
+      ).run(nextStatus, today, location?.trim() || null, assetId);
 
-    db.prepare(
-      `INSERT INTO collateral_events (id, asset_id, event_type, previous_value, new_value, notes, actor_name, created_at)
-       VALUES (?, ?, 'INSPECTION', ?, ?, ?, ?, ?)`
-    ).run(newId('cevt'), assetId, existing.inspection_status, nextStatus, notes.trim(), req.auth!.fullName, now);
+      db.prepare(
+        `INSERT INTO collateral_events (id, asset_id, event_type, previous_value, new_value, notes, actor_name, created_at)
+         VALUES (?, ?, 'INSPECTION', ?, ?, ?, ?, ?)`
+      ).run(newId('cevt'), assetId, existing.inspection_status, nextStatus, notes.trim(), req.auth!.fullName, now);
 
-    logCreditAudit(db, req, {
-      correlationId: assetId,
-      smeId: existing.sme_id,
-      action: 'COLLATERAL_INSPECTED',
-      entityType: 'ASSET_COLLATERAL',
-      entityId: assetId,
-      before: { inspectionStatus: existing.inspection_status },
-      after: { inspectionStatus: nextStatus },
-      reason: notes.trim(),
+      logCreditAudit(db, req, {
+        correlationId: assetId,
+        smeId: existing.sme_id,
+        action: 'COLLATERAL_INSPECTED',
+        entityType: 'ASSET_COLLATERAL',
+        entityId: assetId,
+        before: { inspectionStatus: existing.inspection_status, location: existing.location, inspectedAt: existing.last_inspected_at },
+        after: { inspectionStatus: nextStatus, location: location?.trim() || existing.location, inspectedAt: today },
+        reason: notes.trim(),
+      });
     });
 
     res.json({ asset: db.prepare(`SELECT * FROM assets_collateral WHERE id = ?`).get(assetId) });
@@ -2942,6 +2993,7 @@ creditRouter.post(
   (req, res) => {
     const assetId = String(req.params.id);
     const { reason, forceOverride } = (req.body || {}) as { reason?: string; forceOverride?: boolean };
+    if (!reason?.trim() || (forceOverride !== undefined && typeof forceOverride !== 'boolean')) return void res.status(400).json({ error: 'A discharge reason and valid override selection are required.' });
     if (forceOverride && !hasCapability(req.auth!.access, 'canApprove')) {
       res.status(403).json({ error: "Role capability denied: 'canApprove' permission is required for Committee Override release." });
       return;
@@ -2957,33 +3009,56 @@ creditRouter.post(
       return;
     }
 
-    if (existing.facility_id && !forceOverride) {
-      const fac = db.prepare(`SELECT facility_no, outstanding_principal_cents, status FROM facilities WHERE id = ?`).get(existing.facility_id) as
-        | { facility_no: string; outstanding_principal_cents: number; status: string }
+    let outstandingCents = 0;
+    if (existing.facility_id) {
+      const fac = db.prepare(`SELECT facility_no, outstanding_principal_cents, accrued_interest_fees_cents FROM facilities WHERE id = ?`).get(existing.facility_id) as
+        | { facility_no: string; outstanding_principal_cents: number; accrued_interest_fees_cents: number }
         | undefined;
-      if (fac && fac.outstanding_principal_cents > 0 && fac.status !== 'SETTLED') {
+      if (!fac) return void res.status(409).json({ error: 'The linked facility could not be verified.' });
+      outstandingCents = Number(fac.outstanding_principal_cents) + Number(fac.accrued_interest_fees_cents || 0);
+      if (outstandingCents > 0 && !forceOverride) {
         res.status(400).json({
-          error: `Cannot release collateral while linked facility ${fac.facility_no} still has KES ${Math.round(fac.outstanding_principal_cents / 100).toLocaleString()} outstanding. Enable Credit Committee Override to discharge early.`,
+          error: `Cannot release collateral while linked facility ${fac.facility_no} still has KES ${(outstandingCents / 100).toLocaleString()} outstanding. Enable Credit Committee Override to discharge early.`,
         });
         return;
       }
     }
 
     const now = nowNairobiISO();
-    const dischargeReason = reason?.trim() || 'Collateral discharged & MPSR lien released.';
-    db.prepare(`UPDATE assets_collateral SET status = 'RELEASED', released_at = ? WHERE id = ?`).run(now, assetId);
+    const dischargeReason = reason.trim();
+    runInTx(db, () => {
+      db.prepare(`UPDATE assets_collateral SET status = 'RELEASED', released_at = ? WHERE id = ?`).run(now, assetId);
 
-    db.prepare(
-      `INSERT INTO collateral_events (id, asset_id, event_type, previous_value, new_value, notes, actor_name, created_at)
-       VALUES (?, ?, 'RELEASED', ?, 'RELEASED', ?, ?, ?)`
-    ).run(newId('cevt'), assetId, existing.status, dischargeReason, req.auth!.fullName, now);
+      db.prepare(
+        `INSERT INTO collateral_events (id, asset_id, event_type, previous_value, new_value, notes, actor_name, created_at)
+         VALUES (?, ?, 'RELEASED', ?, 'RELEASED', ?, ?, ?)`
+      ).run(newId('cevt'), assetId, existing.status, dischargeReason, req.auth!.fullName, now);
 
-    db.prepare(
-      `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, sme_id, action, entity_type, entity_id, reason, created_at)
-       VALUES (?, ?, ?, ?, 'ADMIN', ?, 'COLLATERAL_RELEASED', 'ASSET_COLLATERAL', ?, ?, ?)`
-    ).run(newId('aud'), assetId, req.auth!.userId, req.auth!.role, existing.sme_id, assetId, dischargeReason, now);
+      logCreditAudit(db, req, {
+        correlationId: assetId, smeId: existing.sme_id, action: 'COLLATERAL_RELEASED', entityType: 'ASSET_COLLATERAL', entityId: assetId,
+        before: { status: existing.status, facilityId: existing.facility_id, outstandingCents },
+        after: { status: 'RELEASED', forceOverride: forceOverride === true, releasedAt: now }, reason: dischargeReason,
+      });
+    });
 
     res.json({ asset: db.prepare(`SELECT * FROM assets_collateral WHERE id = ?`).get(assetId) });
+  }
+);
+
+creditRouter.get(
+  '/assets/:id/documents/:docId/file',
+  requirePortal('ADMIN'),
+  requireSubmodule('assets:registry', 'assets:compliance', 'kyc:documents', 'operations:approvals'),
+  (req, res) => {
+    const doc = getDb().prepare(`SELECT f.content, f.sha256, d.file_name FROM collateral_document_files f
+      JOIN documents d ON d.id=f.document_id WHERE d.subject_type='COLLATERAL' AND d.subject_id=? AND d.id=?`)
+      .get(String(req.params.id), String(req.params.docId)) as { content: Uint8Array; sha256: string; file_name: string } | undefined;
+    if (!doc) {
+      res.status(404).json({ error: 'No stored evidence file for this document and asset.' });
+      return;
+    }
+    res.set('Cache-Control','no-store');
+    res.json({ fileName: doc.file_name, fileBase64: Buffer.from(doc.content).toString('base64'), sha256: doc.sha256 });
   }
 );
 
@@ -2994,42 +3069,67 @@ creditRouter.post(
   requireCapability('canEdit'),
   (req, res) => {
     const assetId = String(req.params.id);
-    const { docType, title, fileName, expiryDate } = req.body as {
+    const { docType, title, fileName, expiryDate, fileBase64 } = req.body as {
+      fileBase64?: string;
       docType: string;
       title: string;
       fileName: string;
       expiryDate?: string;
     };
+    if (!validCollateralDate(expiryDate)) {
+      res.status(400).json({ error: 'Enter a valid document expiry date.' });
+      return;
+    }
+    let bytes: Buffer | null = null;
+    if (fileBase64 !== undefined) {
+      if (typeof fileBase64 !== 'string' || !fileBase64.length || fileBase64.length > 4 * Math.ceil(MAX_RISK_DOC_BYTES / 3)) {
+        res.status(400).json({ error: 'Select a non-empty file up to 12 MB.' });
+        return;
+      }
+      bytes = Buffer.from(fileBase64, 'base64');
+      if (bytes.length === 0 || bytes.length > MAX_RISK_DOC_BYTES || bytes.toString('base64') !== fileBase64) {
+        res.status(400).json({ error: 'Invalid evidence file encoding.' });
+        return;
+      }
+    }
     if (!title?.trim() || !fileName?.trim()) {
       res.status(400).json({ error: 'title and fileName are required' });
       return;
     }
     const db = getDb();
-    const existing = db.prepare(`SELECT id, sme_id FROM assets_collateral WHERE id = ?`).get(assetId) as { id: string; sme_id: string } | undefined;
+    const existing = db.prepare(`SELECT id, sme_id, status FROM assets_collateral WHERE id = ?`).get(assetId) as { id: string; sme_id: string; status: string } | undefined;
     if (!existing) {
       res.status(404).json({ error: 'Collateral asset not found' });
       return;
     }
     const now = nowNairobiISO();
+    if (existing.status === 'RELEASED') {
+      res.status(409).json({ error: 'Released collateral records cannot be amended.' });
+      return;
+    }
     const docId = newId('doc');
-    db.prepare(
-      `INSERT INTO documents (id, subject_type, subject_id, doc_type, title, file_name, status, verified_by, expiry_date, version, uploaded_by, created_at)
-       VALUES (?, 'COLLATERAL', ?, ?, ?, ?, 'VERIFIED', ?, ?, 1, ?, ?)`
-    ).run(docId, assetId, docType || 'VALUATION_REPORT', title.trim(), fileName.trim(), req.auth!.userId, expiryDate || null, req.auth!.fullName, now);
+    const sha256 = bytes ? crypto.createHash('sha256').update(bytes).digest('hex') : null;
+    runInTx(db, () => {
+      db.prepare(
+        `INSERT INTO documents (id, subject_type, subject_id, doc_type, title, file_name, status, verified_by, expiry_date, version, uploaded_by, created_at)
+         VALUES (?, 'COLLATERAL', ?, ?, ?, ?, 'PENDING', NULL, ?, 1, ?, ?)`
+      ).run(docId, assetId, docType || 'VALUATION_REPORT', title.trim(), fileName.trim(), expiryDate || null, req.auth!.userId, now);
+      if (bytes) db.prepare('INSERT INTO collateral_document_files (document_id, sha256, content) VALUES (?, ?, ?)').run(docId, sha256, bytes);
 
-    db.prepare(
-      `INSERT INTO collateral_events (id, asset_id, event_type, previous_value, new_value, notes, actor_name, created_at)
-       VALUES (?, ?, 'DOCUMENT_ADDED', NULL, ?, ?, ?, ?)`
-    ).run(newId('cevt'), assetId, `${docType || 'VALUATION_REPORT'}: ${fileName.trim()}`, `Attached "${title.trim()}" to collateral dossier.`, req.auth!.fullName, now);
+      db.prepare(
+        `INSERT INTO collateral_events (id, asset_id, event_type, previous_value, new_value, notes, actor_name, created_at)
+         VALUES (?, ?, 'DOCUMENT_ADDED', NULL, ?, ?, ?, ?)`
+      ).run(newId('cevt'), assetId, `${docType || 'VALUATION_REPORT'}: ${fileName.trim()}`, `Attached "${title.trim()}" to collateral dossier.`, req.auth!.fullName, now);
 
-    logCreditAudit(db, req, {
-      correlationId: docId,
-      smeId: existing.sme_id,
-      action: 'COLLATERAL_DOCUMENT_ADDED',
-      entityType: 'ASSET_COLLATERAL',
-      entityId: assetId,
-      after: { docId, docType: docType || 'VALUATION_REPORT', fileName: fileName.trim() },
-      reason: `Attached "${title.trim()}" to collateral dossier.`,
+      logCreditAudit(db, req, {
+        correlationId: docId,
+        smeId: existing.sme_id,
+        action: 'COLLATERAL_DOCUMENT_ADDED',
+        entityType: 'ASSET_COLLATERAL',
+        entityId: assetId,
+        after: { docId, docType: docType || 'VALUATION_REPORT', fileName: fileName.trim(), sha256, byteLength: bytes?.length || 0 },
+        reason: `Attached "${title.trim()}" to collateral dossier.`,
+      });
     });
 
     res.status(201).json({ document: db.prepare(`SELECT * FROM documents WHERE id = ?`).get(docId) });

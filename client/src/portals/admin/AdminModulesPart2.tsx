@@ -100,6 +100,7 @@ export const AdminModulesPart2: React.FC<{
     (mod === 'accounting' && Boolean(accData)) ||
     (mod === 'hr' && Boolean(hrData.summary)) ||
     (mod === 'operations' && Boolean(opsData)) ||
+    (mod === 'assets' && Boolean(collateralData)) ||
     (mod === 'support' && Boolean(supportData)) ||
     (mod === 'reports' && Boolean(reportData)) ||
     (mod === 'settings' && Boolean(settingsData.roles));
@@ -164,6 +165,7 @@ export const AdminModulesPart2: React.FC<{
       {/* 13. ASSETS & COLLATERAL */}
       {mod === 'assets' && collateralData && (
         <CollateralModule
+          key={activeNav}
           activeNav={activeNav}
           user={currentUser}
           colData={collateralData}

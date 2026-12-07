@@ -1,3 +1,4 @@
+import { downloadCollateralEvidence } from '../../api/collateralEvidence';
 import React, { useMemo, useState } from 'react';
 import {
   AlertOctagon,
@@ -1490,6 +1491,9 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
                           <Badge tone="gold">{d.doc_category || d.doc_type}</Badge>
                         </div>
                         <div className="mt-1 font-bold text-[#1A0D2E]">{d.title} ({d.file_name})</div>
+                        {d.subject_type === 'COLLATERAL' && (d.has_evidence_file
+                          ? <button type="button" className="font-semibold text-[#087F8C]" onClick={() => runAction(d.id, () => downloadCollateralEvidence(d.subject_id, d.id))}>Download evidence</button>
+                          : <span className="text-xs">Filename record only</span>)}
                         <div className="text-[11px] text-[#5B4D72]">
                           {d.doc_source === 'RISK_DOC' ? `Application ${d.application_no} (${d.borrower_name})` : `${d.subject_type} · ${d.subject_id}`}
                         </div>

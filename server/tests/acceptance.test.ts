@@ -1268,6 +1268,30 @@ test('AST-01: Collateral Hub — FSV Haircut Math, Non-Assignable Exclusion, MPS
     });
     assert.equal(perfResp.status, 200);
 
+    // A revaluation and its evidence must either both persist or both roll back.
+    const collateralDb = getDb();
+    collateralDb.exec(`CREATE TEMP TRIGGER qa_interrupt_collateral_audit BEFORE INSERT ON audit_events
+      WHEN NEW.action = 'COLLATERAL_REVALUED' BEGIN SELECT RAISE(ABORT, 'Test interruption'); END`);
+    try {
+      const interrupted = await fetch(`${baseUrl}/credit/assets/${created.id}/revalue`, {
+        method: 'POST', headers: authHeader,
+        body: JSON.stringify({ valuationKes: 4800000, haircutPct: 20, valuerName: 'Regent Valuers Kenya' }),
+      });
+      assert.equal(interrupted.status, 500);
+      assert.equal(collateralDb.prepare('SELECT valuation_cents FROM assets_collateral WHERE id=?').get(created.id)?.valuation_cents, kesToCents(4000000));
+      assert.equal(collateralDb.prepare("SELECT id FROM collateral_events WHERE asset_id=? AND event_type='REVALUATION'").get(created.id), undefined);
+    } finally {
+      collateralDb.exec('DROP TRIGGER qa_interrupt_collateral_audit');
+    }
+
+    const duplicateAsset = await fetch(`${baseUrl}/credit/assets`, {
+      method: 'POST', headers: authHeader, body: JSON.stringify({ smeId: 'sme_1', assetCategory: 'NETWORK_EQUIPMENT', identifierOrSerial: 'jnpr-mx480-0092', title: 'Duplicate pledge', valuationKes: 4000000 }),
+    });
+    assert.equal(duplicateAsset.status, 409);
+    assert.equal((await fetch(`${baseUrl}/credit/assets/${created.id}/revalue`, {
+      method: 'POST', headers: authHeader, body: JSON.stringify({ valuationKes: 4800000 }),
+    })).status, 400);
+
     // 3. Revalue asset (KES 4,800,000 OMV, 20% haircut -> KES 3,840,000 FSV)
     const revResp = await fetch(`${baseUrl}/credit/assets/${created.id}/revalue`, {
       method: 'POST',
@@ -1292,6 +1316,26 @@ test('AST-01: Collateral Hub — FSV Haircut Math, Non-Assignable Exclusion, MPS
       body: JSON.stringify({ docType: 'MPSR_CERTIFICATE', title: 'MPSR Certificate', fileName: 'mpsr_99102.pdf' }),
     });
     assert.equal(docResp.status, 201);
+    const metadata = await docResp.json() as { document: { id: string; status: string } };
+    assert.equal(metadata.document.status, 'PENDING');
+    const verifyMetadata = await fetch(`${baseUrl}/crm/kyc/documents/${metadata.document.id}/verify`, {
+      method: 'POST', headers: authHeader, body: JSON.stringify({ status: 'VERIFIED' }),
+    });
+    assert.equal(verifyMetadata.status, 400);
+    const fileBase64 = Buffer.from('seeded MPSR evidence').toString('base64');
+    const stored = await fetch(`${baseUrl}/credit/assets/${created.id}/documents`, {
+      method: 'POST', headers: authHeader,
+      body: JSON.stringify({ docType: 'MPSR_CERTIFICATE', title: 'Registration evidence', fileName: 'certificate.txt', fileBase64 }),
+    });
+    assert.equal(stored.status, 201);
+    const { document } = await stored.json() as { document: { id: string; status: string; verified_by: string | null } };
+    assert.equal(document.status, 'PENDING');
+    assert.equal(document.verified_by, null);
+    const download = await fetch(`${baseUrl}/credit/assets/${created.id}/documents/${document.id}/file`, { headers: authHeader });
+    assert.equal(download.status, 200);
+    assert.equal(((await download.json()) as { fileBase64: string }).fileBase64, fileBase64);
+    const wrongAsset = await fetch(`${baseUrl}/credit/assets/ast_1/documents/${document.id}/file`, { headers: authHeader });
+    assert.equal(wrongAsset.status, 404);
 
     // 5. Verify GET /credit/assets excludes NON_ASSIGNABLE_CONTRACTUAL_RIGHT from FSV & computes LTV coverage
     const listResp = await fetch(`${baseUrl}/credit/assets`, { headers: authHeader });
@@ -1311,7 +1355,7 @@ test('AST-01: Collateral Hub — FSV Haircut Math, Non-Assignable Exclusion, MPS
 
     const enrichedCreated = data.assets.find((a) => a.id === created.id)!;
     assert.ok(enrichedCreated.events.length >= 4);
-    assert.equal(enrichedCreated.documents.length, 1);
+    assert.equal(enrichedCreated.documents.length, 2);
 
     assert.ok(data.summary.mpsrPerfectedCount >= 1);
     assert.ok(data.summary.verifiedInspectionCount >= 1);
@@ -5836,6 +5880,38 @@ test('Operations checker decisions require an independent maker and matched sett
     assert.equal(instruction?.provider_ref, 'QA-PAYROLL-SETTLED');
     assert.equal((await post(path + '/release', {})).status, 400);
     assert.equal(getTrialBalance(db).isBalanced, true);
+  } finally {
+    server.close();
+  }
+});
+
+test('Facility coverage counts active perfected security belonging to its facility and borrower', async () => {
+  const db = setupFreshDb();
+  const server = http.createServer(createApp({ skipSeed: true }));
+  await new Promise<void>((resolve) => server.listen(0, resolve));
+  try {
+    const facility = 'fac_di_1';
+    const asset = db.prepare("SELECT * FROM assets_collateral WHERE id = 'ast_1'").get()!;
+    const cols = Object.keys(asset);
+    const insert = db.prepare('INSERT INTO assets_collateral (' + cols.join(',') + ') VALUES (' + cols.map(() => '?').join(',') + ')');
+    for (const patch of [
+      { id: 'qa_unlinked', facility_id: null },
+      { id: 'qa_mismatched', sme_id: 'sme_1' },
+      { id: 'qa_pending', pledgeable_legal_status: 'LEGAL_REVIEW_PENDING' },
+      { id: 'qa_released', status: 'RELEASED' },
+    ]) {
+      const row = { ...asset, ...patch, identifier_or_serial: patch.id };
+      insert.run(...cols.map(k => (row as typeof asset)[k]));
+    }
+    const url = 'http://127.0.0.1:' + (server.address() as { port: number }).port + '/api/credit/assets';
+    const response = await fetch(url, { headers: { Authorization: 'Bearer ' + createSessionForUser('usr_admin_1') } });
+    assert.equal(response.status, 200);
+    const data = await response.json() as { summary: { netSecurityBufferCents: number }; facilityCoverage: Array<{ id: string; outstanding_principal_cents: number; linkedAssetIds: string[]; perfectedFsvCents: number; pendingFsvCents: number }> };
+    const f = data.facilityCoverage.find(row => row.id === facility)!;
+    assert.deepEqual(f.linkedAssetIds.sort(), ['ast_1', 'qa_pending']);
+    assert.equal(f.perfectedFsvCents, asset.fsv_cents || Math.round(Number(asset.valuation_cents) * (100 - Number(asset.haircut_pct)) / 100));
+    assert.equal(f.pendingFsvCents, f.perfectedFsvCents);
+    assert.equal(data.summary.netSecurityBufferCents, data.facilityCoverage.reduce((sum, facility) => sum + facility.perfectedFsvCents - facility.outstanding_principal_cents, 0));
   } finally {
     server.close();
   }

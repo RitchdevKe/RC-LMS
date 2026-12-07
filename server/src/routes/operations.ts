@@ -277,7 +277,7 @@ operationsRouter.get(
     .all() as any[];
 
   const pendingKycDocs = db
-    .prepare(`SELECT *, 'KYC_DOC' AS doc_source FROM documents WHERE status = 'PENDING' ORDER BY created_at DESC`)
+    .prepare(`SELECT d.*, 'KYC_DOC' AS doc_source, EXISTS(SELECT 1 FROM collateral_document_files f WHERE f.document_id=d.id) AS has_evidence_file FROM documents d WHERE d.status = 'PENDING' ORDER BY d.created_at DESC`)
     .all() as any[];
 
   const pendingRiskDocs = db

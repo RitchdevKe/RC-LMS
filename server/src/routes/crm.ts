@@ -1574,6 +1574,11 @@ crmRouter.post('/kyc/documents/:id/verify', requirePortal('ADMIN'), approvalAcce
     res.status(404).json({ error: 'Document not found' });
     return;
   }
+  if (existing.subject_type === 'COLLATERAL' && status === 'VERIFIED' &&
+      !db.prepare('SELECT 1 FROM collateral_document_files WHERE document_id=?').get(docId)) {
+    res.status(400).json({ error: 'This is a filename record. Attach the evidence file for verification.' });
+    return;
+  }
   if (status === 'REJECTED' && notes !== undefined && !notes.trim()) {
     res.status(400).json({ error: 'Rejection reason notes cannot be blank when rejecting a document' });
     return;

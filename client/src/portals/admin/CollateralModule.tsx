@@ -1,3 +1,4 @@
+import { downloadCollateralEvidence } from '../../api/collateralEvidence';
 import React, { useMemo, useState } from 'react';
 import {
   Activity,
@@ -53,6 +54,7 @@ export interface CollateralPayload {
   facilities: Array<{
     id: string;
     facility_no: string;
+    obligor_type: string;
     obligor_id: string;
     obligor_name: string;
     product_family: string;
@@ -88,9 +90,13 @@ const STRESS_PRESETS = [
   { label: 'Crisis (-30%)', shock: 30 },
 ];
 
-function downloadCsv(filename: string, headers: string[], rows: (string | number)[][]) {
-  const esc = (v: string | number) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-  const csv = [headers.map(esc).join(','), ...rows.map((r) => r.map(esc).join(','))].join('\n');
+function downloadCsv(filename: string, headers: string[], rows: Array<Array<string | number>>) {
+  const esc = (value: string | number) => {
+    const text = String(value ?? '');
+    const cell = typeof value === 'string' && /^[=+@\-\t\r]/.test(text) ? "'" + text : text;
+    return '"' + cell.replace(/"/g, '""') + '"';
+  };
+  const csv = [headers.map(esc).join(','), ...rows.map((r) => r.map(esc).join(','))].join('\r\n');
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -144,13 +150,13 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
   // Shared workflow modals state
   const [registerOpen, setRegisterOpen] = useState(false);
   const [regForm, setRegForm] = useState({
-    smeId: smes[0]?.id || '',
+    smeId: '',
     facilityId: '',
     assetCategory: 'NETWORK_EQUIPMENT',
     title: '',
     identifierOrSerial: '',
     counterpartyOrIssuer: '',
-    valuationKes: 2500000,
+    valuationKes: '',
     haircutPct: 25,
     pledgeableLegalStatus: 'LEGAL_REVIEW_PENDING',
     mpsrRegNo: '',
@@ -247,7 +253,7 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
     const q = coverageSearch.trim().toLowerCase();
 
     const rows = facilityCoverage.map((f) => {
-      const linkedAssets = assets.filter((a) => a.facility_id === f.id && a.status === 'ACTIVE');
+      const linkedAssets = assets.filter((a) => f.linkedAssetIds.includes(a.id));
       const exposure = Number(f.outstanding_principal_cents || 0);
       const baseFsv = Number(f.perfectedFsvCents || 0);
       const stressedFsv = Math.round(baseFsv * shockFactor);
@@ -263,7 +269,8 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
             : stressedFsv >= exposure
               ? 'ADEQUATE'
               : 'UNDER_SECURED';
-      const isCovenantBreach = exposure > 0 && (stressedLtvPct === null || stressedLtvPct > 80);
+      const covenantTopUpCents = Math.max(0, Math.ceil(exposure * 5 / 4) - stressedFsv);
+      const isCovenantBreach = exposure > 0 && exposure * 5 > stressedFsv * 4;
 
       return {
         ...f,
@@ -274,6 +281,7 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
         stressedBufferCents,
         stressedShortfallCents,
         stressedStatus,
+        covenantTopUpCents,
         isCovenantBreach,
       };
     });
@@ -307,6 +315,7 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
       netBufferCents,
       totalTopUpRequiredCents,
       underSecuredCount,
+      covenantTopUpCents: rows.reduce((sum, f) => sum + f.covenantTopUpCents, 0),
       covenantBreachCount,
     };
   }, [facilityCoverage, assets, stressShockPct, coverageFilter, coverageSearch]);
@@ -336,7 +345,7 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
   const regFsvPreview =
     regForm.pledgeableLegalStatus === 'NON_ASSIGNABLE_CONTRACTUAL_RIGHT'
       ? 0
-      : Math.round((Number(regForm.valuationKes || 0) * Math.max(0, 100 - Number(regForm.haircutPct || 0))) / 100);
+      : Math.round(Math.round(Number(regForm.valuationKes) * 100) * (100 - regForm.haircutPct) / 100) / 100;
 
   const smeFacilitiesForReg = facilities.filter((f) => f.obligor_id === regForm.smeId);
 
@@ -352,14 +361,15 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
   };
 
   const openRegisterForFacility = (smeId?: string, facilityId?: string) => {
+    const initialFacility = sub === 'coverage' ? facilities.find((f) => f.obligor_type === 'SME' && (!facilityId || f.id === facilityId)) : undefined;
     setRegForm({
-      smeId: smeId || smes[0]?.id || '',
-      facilityId: facilityId || '',
+      smeId: smeId || initialFacility?.obligor_id || '',
+      facilityId: facilityId || initialFacility?.id || '',
       assetCategory: 'NETWORK_EQUIPMENT',
       title: '',
       identifierOrSerial: '',
       counterpartyOrIssuer: '',
-      valuationKes: 2500000,
+      valuationKes: '',
       haircutPct: 25,
       pledgeableLegalStatus: 'LEGAL_REVIEW_PENDING',
       mpsrRegNo: '',
@@ -378,16 +388,22 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
       onError('Please select a valid SME obligor before registering collateral.');
       return;
     }
-    if (!Number.isFinite(regForm.valuationKes) || regForm.valuationKes < 0) {
+    if (!(Number(regForm.valuationKes) > 0)) {
       onError('Valuation amount must be a valid non-negative number.');
       return;
     }
     await runAction('register', async () => {
       const res = await apiFetch<{ asset: any }>('/credit/assets', {
         method: 'POST',
-        body: JSON.stringify(regForm),
+        body: JSON.stringify({ ...regForm, valuationKes: Number(regForm.valuationKes) }),
       });
       setRegisterOpen(false);
+      if (sub === 'registry') {
+        setCategoryFilter('ALL');
+        setLegalFilter('ALL');
+        setStatusFilter('ACTIVE');
+        setSearch('');
+      }
       if (res.asset?.id) setSelectedId(res.asset.id);
       onNotify(`Collateral "${regForm.title}" registered & audited.`);
       onReload();
@@ -450,13 +466,40 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
     });
   };
 
+  const openEvidence = (asset: any, docType: string) => {
+    setDocForm({ docType, title: '', fileName: '', expiryDate: '' });
+    setDocModal(asset);
+  };
+
+  const documentFiles = (asset: any) => (asset.documents || []).map((doc: any) => (
+    <div key={doc.id} className="rounded-lg border border-[#E6E0F0] bg-white px-3 py-2 text-[11px]">
+      <strong>{doc.title}</strong> · {doc.status}
+      <div>{doc.file_name} · {doc.sha256 ? doc.file_bytes + ' bytes' : 'Filename record only'}</div>
+      {doc.sha256 && <button type="button" className="font-semibold text-[#087F8C]"
+        onClick={() => runAction(doc.id, async () => {
+          await downloadCollateralEvidence(asset.id, doc.id);
+        })}>Download evidence</button>}
+    </div>
+  ));
+
   const handleDocSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!docModal) return;
+    const file = new FormData(e.currentTarget as HTMLFormElement).get('evidence');
+    if (!(file instanceof File) || file.size === 0 || file.size > 12 * 1024 * 1024) {
+      onError('Select a non-empty evidence file up to 12 MB.');
+      return;
+    }
     await runAction(docModal.id, async () => {
+      const fileBase64 = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result).split(',')[1]);
+        reader.onerror = () => reject(new Error('Unable to read the selected file.'));
+        reader.readAsDataURL(file);
+      });
       await apiFetch(`/credit/assets/${docModal.id}/documents`, {
         method: 'POST',
-        body: JSON.stringify(docForm),
+        body: JSON.stringify({ ...docForm, fileName: file.name, fileBase64 }),
       });
       setDocModal(null);
       setDocForm({ docType: 'MPSR_CERTIFICATE', title: '', fileName: '', expiryDate: '' });
@@ -491,9 +534,9 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
         a.sme_name || '',
         a.facility_no || 'Unlinked',
         a.identifier_or_serial,
-        Math.round(Number(a.valuation_cents || 0) / 100),
+        (Number(a.valuation_cents || 0) / 100).toFixed(2),
         a.haircut_pct ?? 25,
-        Math.round(Number(a.fsv_cents || 0) / 100),
+        (Number(a.fsv_cents || 0) / 100).toFixed(2),
         a.pledgeable_legal_status,
         a.mpsr_reg_no || '',
         a.inspection_status || 'PENDING',
@@ -510,26 +553,22 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
         f.facility_no,
         f.obligor_name,
         f.product_family,
-        Math.round(Number(f.outstanding_principal_cents || 0) / 100),
-        Math.round(Number(f.perfectedFsvCents || 0) / 100),
-        Math.round(Number(f.stressedFsvCents || 0) / 100),
-        f.stressedLtvPct !== null ? `${f.stressedLtvPct}%` : 'UNSECURED',
+        (Number(f.outstanding_principal_cents || 0) / 100).toFixed(2),
+        (Number(f.perfectedFsvCents || 0) / 100).toFixed(2),
+        (Number(f.stressedFsvCents || 0) / 100).toFixed(2),
+        f.stressedLtvPct !== null ? `${f.stressedLtvPct}%` : f.outstanding_principal_cents > 0 ? 'UNSECURED' : 'N/A',
         f.stressedStatus,
-        Math.round(Number(f.stressedShortfallCents || 0) / 100),
+        (Number(f.stressedShortfallCents || 0) / 100).toFixed(2),
       ])
     );
   };
 
   const exportComplianceCsv = () => {
-    const exceptionRows = assets
-      .filter(
-        (a) =>
-          a.status === 'ACTIVE' &&
-          (a.mpsr_missing ||
-            a.pledgeable_legal_status === 'LEGAL_REVIEW_PENDING' ||
-            ['MISSING', 'EXPIRED', 'EXPIRING_SOON'].includes(a.insurance_state) ||
-            a.inspection_status !== 'VERIFIED')
-      )
+    const groups = complianceQueue === 'MPSR' ? complianceItems.pendingPerfection
+      : complianceQueue === 'INSURANCE' ? complianceItems.insuranceAlerts
+      : complianceQueue === 'INSPECTIONS' ? complianceItems.inspectionsAndRights
+      : [...complianceItems.pendingPerfection, ...complianceItems.insuranceAlerts, ...complianceItems.inspectionsAndRights];
+    const exceptionRows = [...new Map(groups.map((a) => [a.id, a])).values()]
       .map((a) => [
         a.id,
         a.title,
@@ -742,10 +781,10 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
                   const isSel = selectedAsset?.id === a.id;
                   const isNonAssignable = a.pledgeable_legal_status === 'NON_ASSIGNABLE_CONTRACTUAL_RIGHT';
                   return (
-                    <div
+                    <button type="button" aria-pressed={isSel}
                       key={a.id}
                       onClick={() => setSelectedId(a.id)}
-                      className={`cursor-pointer rounded-2xl border p-4 text-xs transition ${
+                      className={`w-full text-left cursor-pointer rounded-2xl border p-4 text-xs transition ${
                         isSel
                           ? 'border-[#9403AC] bg-[#FAF5FF] shadow-xs ring-1 ring-[#9403AC]/30'
                           : 'border-[#E6E0F0] bg-white hover:border-[#9403AC]/50'
@@ -811,7 +850,7 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
                           </div>
                         </div>
                       </div>
-                    </div>
+                    </button>
                   );
                 })
               )}
@@ -894,6 +933,7 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
                   <div>
                     <label className="mb-1 block text-[10px] font-bold uppercase text-[#5B4D72]">Linked Secured Facility</label>
                     <select
+                      aria-label="Linked secured facility"
                       value={selectedAsset.facility_id || ''}
                       disabled={!canEdit || selectedAsset.status === 'RELEASED' || busyId === selectedAsset.id}
                       onChange={(e) =>
@@ -927,7 +967,7 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
                         onClick={() => {
                           setRevalueModal(selectedAsset);
                           setRevalueForm({
-                            valuationKes: Math.round(Number(selectedAsset.valuation_cents || 0) / 100),
+                            valuationKes: Number(selectedAsset.valuation_cents || 0) / 100,
                             haircutPct: Number(selectedAsset.haircut_pct ?? 25),
                             valuerName: '',
                             notes: '',
@@ -939,7 +979,7 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
                       </button>
                       <button
                         type="button"
-                        onClick={() => setDocModal(selectedAsset)}
+                        onClick={() => openEvidence(selectedAsset, 'VALUATION_REPORT')}
                         className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#310264] px-3 py-2 font-semibold text-white hover:bg-[#4A0580]"
                       >
                         <FilePlus2 className="h-3.5 w-3.5" /> Attach Document
@@ -981,18 +1021,7 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
                       <p className="text-[11px] text-[#5B4D72]">No valuation, MPSR, or insurance certificates attached yet.</p>
                     ) : (
                       <div className="space-y-1.5">
-                        {selectedAsset.documents.map((d: any) => (
-                          <div key={d.id} className="flex items-center justify-between rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] px-3 py-2 text-[11px]">
-                            <div className="flex items-center gap-2">
-                              <FileText className="h-3.5 w-3.5 text-[#9403AC]" />
-                              <div>
-                                <div className="font-bold text-[#1A0D2E]">{d.title}</div>
-                                <div className="font-mono-num text-[10px] text-[#5B4D72]">{d.file_name}</div>
-                              </div>
-                            </div>
-                            <Badge tone="teal">{d.doc_type.replace(/_/g, ' ')}</Badge>
-                          </div>
-                        ))}
+                        {documentFiles(selectedAsset)}
                       </div>
                     )}
                   </div>
@@ -1167,6 +1196,7 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
                 </div>
                 <input
                   type="range"
+                  aria-label="Custom FSV stress shock"
                   min={0}
                   max={50}
                   step={5}
@@ -1181,9 +1211,9 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
                   <div className="font-mono-num text-sm font-extrabold text-[#A30653]">{stressedCoverage.covenantBreachCount} facilities</div>
                 </div>
                 <div className="rounded-xl border border-[#E6E0F0] bg-white px-3 py-2">
-                  <div className="text-[#5B4D72]">Required Collateral Top-Up</div>
+                  <div className="text-[#5B4D72]">FSV top-up for 80% LTV</div>
                   <div className="font-mono-num text-sm font-extrabold text-[#F86805]">
-                    {formatKes(stressedCoverage.totalTopUpRequiredCents)}
+                    {formatKes(stressedCoverage.covenantTopUpCents)}
                   </div>
                 </div>
               </div>
@@ -1246,9 +1276,9 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
                     stressedCoverage.rows.map((f) => {
                       const gaugePct = Math.min(100, Math.round(f.stressedLtvPct ?? (f.outstanding_principal_cents > 0 ? 100 : 0)));
                       const barColor =
-                        f.stressedLtvPct === null || f.stressedLtvPct > 80
+                        f.isCovenantBreach
                           ? 'bg-[#A30653]'
-                          : f.stressedLtvPct > 60
+                          : Number(f.stressedLtvPct) > 60
                             ? 'bg-[#F86805]'
                             : 'bg-[#087F8C]';
                       return (
@@ -1269,7 +1299,7 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
                                   <span
                                     key={a.id}
                                     className="rounded-lg border border-[#E6E0F0] bg-[#FAF8FD] px-2 py-0.5 text-[10px] font-semibold text-[#310264]"
-                                    title={`${a.title} (${a.pledgeable_legal_status.replace(/_/g, ' ')})`}
+                                    title={`${a.title} · ${a.identifier_or_serial} (${a.pledgeable_legal_status.replace(/_/g, ' ')})`}
                                   >
                                     {a.asset_category.replace(/_/g, ' ')}
                                   </span>
@@ -1294,10 +1324,10 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
                           <td className="px-3 py-3 min-w-[160px]">
                             <div className="flex items-center justify-between font-mono-num text-[11px]">
                               <span className="font-bold text-[#310264]">
-                                {f.stressedLtvPct !== null ? `${f.stressedLtvPct}% LTV` : 'UNSECURED'}
+                                {f.stressedLtvPct !== null ? `${f.stressedLtvPct}% LTV` : f.outstanding_principal_cents > 0 ? 'UNSECURED' : 'N/A'}
                               </span>
                               <span className="text-[10px] text-[#5B4D72]">
-                                {f.stressedRatio !== null ? `${f.stressedRatio.toFixed(2)}×` : '0.00×'}
+                                {f.stressedRatio !== null ? `${f.stressedRatio.toFixed(2)}×` : 'N/A'}
                               </span>
                             </div>
                             <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-[#E6E0F0]">
@@ -1327,7 +1357,7 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
                             </Badge>
                           </td>
                           <td className="px-3 py-3 text-right">
-                            {f.obligor_type === 'SME' ? (
+                            {f.obligor_type === 'SME' ? canAdd && (
                               <button
                                 type="button"
                                 onClick={() => openRegisterForFacility(f.obligor_id, f.id)}
@@ -1367,7 +1397,7 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
                   Perfection Queue, Insurance Expiry Radar &amp; Site Inspections
                 </h1>
                 <p className="mt-0.5 text-xs text-white/80">
-                  File Kenya MPSR Act notices, close insurance endorsements before expiry, verify data-centre equipment serials &amp; track regulatory covenants.
+                  Record MPSR filing references, insurance renewals and site inspections against each collateral record.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -1498,12 +1528,13 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
                         <div className="text-[11px] text-[#5B4D72]">
                           Serial: <span className="font-mono-num">{a.identifier_or_serial}</span> · OMV {formatKes(a.valuation_cents)} · Potential FSV {formatKes(a.fsv_cents)}
                         </div>
+                        {a.documents?.length > 0 && <details className="mt-2"><summary className="cursor-pointer font-semibold">Security documents ({a.documents.length})</summary>{documentFiles(a)}</details>}
                       </div>
                       {canEdit && (
                         <div className="flex items-center gap-2">
                           <button
                             type="button"
-                            onClick={() => setDocModal(a)}
+                            onClick={() => openEvidence(a, 'MPSR_CERTIFICATE')}
                             className="rounded-xl border border-[#E6E0F0] bg-white px-3 py-2 font-semibold text-[#310264] hover:border-[#9403AC]"
                           >
                             Attach Cert
@@ -1562,8 +1593,10 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
                         <div className="text-[11px] text-[#5B4D72]">
                           Policy Expiry: {a.insurance_expiry_date || 'N/A'} · Insured Asset OMV: {formatKes(a.valuation_cents)}
                         </div>
+                        {a.documents?.length > 0 && <details className="mt-2"><summary className="cursor-pointer font-semibold">Security documents ({a.documents.length})</summary>{documentFiles(a)}</details>}
                       </div>
                       {canEdit && (
+                        <div className="flex gap-2"><button type="button" className="rounded-xl border px-3 py-2" onClick={() => openEvidence(a, 'INSURANCE_POLICY')}>Attach Policy</button>
                         <button
                           type="button"
                           onClick={() => {
@@ -1578,7 +1611,7 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
                           className="rounded-xl bg-[#9403AC] px-3.5 py-2 font-bold text-white hover:bg-[#7A028F]"
                         >
                           Update Insurance Cover
-                        </button>
+                        </button></div>
                       )}
                     </div>
                   ))}
@@ -1621,6 +1654,7 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
                         <div className="text-[11px] text-[#5B4D72]">
                           Expiry: {a.expiry_date || 'N/A'} · Location: {a.location || 'Not captured'}
                         </div>
+                        {a.documents?.length > 0 && <details className="mt-2"><summary className="cursor-pointer font-semibold">Security documents ({a.documents.length})</summary>{documentFiles(a)}</details>}
                       </div>
                       {canEdit && (
                         <button
@@ -1655,7 +1689,7 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
           <div className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-[#E6E0F0] bg-white p-6 shadow-2xl">
             <div className="flex items-center justify-between border-b border-[#E6E0F0] pb-3">
               <h3 className="font-display text-base font-extrabold text-[#310264]">Register Collateral / Infrastructure Right</h3>
-              <button type="button" onClick={() => setRegisterOpen(false)} className="text-[#5B4D72] hover:text-[#310264]">
+              <button type="button" aria-label="Close modal" onClick={() => setRegisterOpen(false)} className="text-[#5B4D72] hover:text-[#310264]">
                 <X className="h-4 w-4" />
               </button>
             </div>
@@ -1664,23 +1698,27 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
                 <div>
                   <label className="mb-1 block font-bold text-[#310264]">SME / Borrower</label>
                   <select
+                    required
+                    aria-label="SME borrower"
                     value={regForm.smeId}
                     onChange={(e) => setRegForm({ ...regForm, smeId: e.target.value, facilityId: '' })}
                     className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
                   >
+                    <option value="">Select borrower</option>
                     {smes.map((s) => (
                       <option key={s.id} value={s.id}>{s.trading_name}</option>
                     ))}
                   </select>
                 </div>
                 <div>
-                  <label className="mb-1 block font-bold text-[#310264]">Linked Facility (Optional)</label>
+                  <label className="mb-1 block font-bold text-[#310264]">{sub === 'coverage' ? 'Linked Facility' : 'Linked Facility (Optional)'}</label>
                   <select
+                    required={sub === 'coverage'}
                     value={regForm.facilityId}
                     onChange={(e) => setRegForm({ ...regForm, facilityId: e.target.value })}
                     className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
                   >
-                    <option value="">General SME Security Pool (Unlinked)</option>
+                    <option value="">{sub === 'coverage' ? 'Select a facility' : 'General SME Security Pool (Unlinked)'}</option>
                     {smeFacilitiesForReg.map((f) => (
                       <option key={f.id} value={f.id}>
                         {f.facility_no} — {f.product_family.replace(/_/g, ' ')}
@@ -1715,6 +1753,7 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
                 <div>
                   <label className="mb-1 block font-bold text-[#310264]">Legal Perfection Status</label>
                   <select
+                    disabled={regForm.assetCategory === 'ISP_LICENCE' || regForm.assetCategory === 'ASN_NUMBER'}
                     value={regForm.pledgeableLegalStatus}
                     onChange={(e) => setRegForm({ ...regForm, pledgeableLegalStatus: e.target.value })}
                     className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
@@ -1754,10 +1793,10 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
                   <label className="mb-1 block font-bold text-[#310264]">Appraised OMV (KES)</label>
                   <input
                     type="number"
-                    min={1}
+                    min="0.01" step="0.01"
                     required
                     value={regForm.valuationKes}
-                    onChange={(e) => setRegForm({ ...regForm, valuationKes: Number(e.target.value) })}
+                    onChange={(e) => setRegForm({ ...regForm, valuationKes: e.target.value })}
                     className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
                   />
                 </div>
@@ -1766,7 +1805,7 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
                   <input
                     type="number"
                     min={0}
-                    max={100}
+                    max={100} step="any" required
                     value={regForm.haircutPct}
                     onChange={(e) => setRegForm({ ...regForm, haircutPct: Number(e.target.value) })}
                     className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
@@ -1870,7 +1909,7 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
           <div className="w-full max-w-md rounded-2xl border border-[#E6E0F0] bg-white p-6 shadow-2xl">
             <div className="flex items-center justify-between border-b border-[#E6E0F0] pb-3">
               <h3 className="font-display text-base font-extrabold text-[#310264]">Legal Perfection &amp; MPSR Filing</h3>
-              <button type="button" onClick={() => setPerfectModal(null)} className="text-[#5B4D72]"><X className="h-4 w-4" /></button>
+              <button type="button" aria-label="Close perfect dialog" onClick={() => setPerfectModal(null)} className="text-[#5B4D72]"><X className="h-4 w-4" /></button>
             </div>
             <form onSubmit={handlePerfectSubmit} className="mt-4 space-y-3 text-xs">
               <div className="rounded-xl bg-[#FAF8FD] p-3 font-bold text-[#310264]">{perfectModal.title}</div>
@@ -1922,7 +1961,7 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
           <div className="w-full max-w-md rounded-2xl border border-[#E6E0F0] bg-white p-6 shadow-2xl">
             <div className="flex items-center justify-between border-b border-[#E6E0F0] pb-3">
               <h3 className="font-display text-base font-extrabold text-[#310264]">Log Collateral Revaluation</h3>
-              <button type="button" onClick={() => setRevalueModal(null)} className="text-[#5B4D72]"><X className="h-4 w-4" /></button>
+              <button type="button" aria-label="Close modal" onClick={() => setRevalueModal(null)} className="text-[#5B4D72]"><X className="h-4 w-4" /></button>
             </div>
             <form onSubmit={handleRevalueSubmit} className="mt-4 space-y-3 text-xs">
               <div className="rounded-xl bg-[#FAF8FD] p-3 font-bold text-[#310264]">{revalueModal.title}</div>
@@ -1931,7 +1970,7 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
                   <label className="mb-1 block font-bold text-[#310264]">New Appraised OMV (KES)</label>
                   <input
                     type="number"
-                    min={1}
+                    min="0.01" step="0.01"
                     required
                     value={revalueForm.valuationKes}
                     onChange={(e) => setRevalueForm({ ...revalueForm, valuationKes: Number(e.target.value) })}
@@ -1943,7 +1982,7 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
                   <input
                     type="number"
                     min={0}
-                    max={100}
+                    max={100} step="any" required
                     value={revalueForm.haircutPct}
                     onChange={(e) => setRevalueForm({ ...revalueForm, haircutPct: Number(e.target.value) })}
                     className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
@@ -1956,13 +1995,14 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
                   KES{' '}
                   {(revalueModal.pledgeable_legal_status === 'NON_ASSIGNABLE_CONTRACTUAL_RIGHT'
                     ? 0
-                    : Math.round((revalueForm.valuationKes * Math.max(0, 100 - revalueForm.haircutPct)) / 100)
+                    : Math.round(Math.round(revalueForm.valuationKes * 100) * (100 - revalueForm.haircutPct) / 100) / 100
                   ).toLocaleString()}
                 </strong>
               </div>
               <div>
                 <label className="mb-1 block font-bold text-[#310264]">Accredited Valuer Firm</label>
                 <input
+                  required
                   value={revalueForm.valuerName}
                   onChange={(e) => setRevalueForm({ ...revalueForm, valuerName: e.target.value })}
                   placeholder="e.g., Knight Frank Kenya / Regent Valuers"
@@ -1996,7 +2036,7 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
           <div className="w-full max-w-md rounded-2xl border border-[#E6E0F0] bg-white p-6 shadow-2xl">
             <div className="flex items-center justify-between border-b border-[#E6E0F0] pb-3">
               <h3 className="font-display text-base font-extrabold text-[#310264]">Log Physical Site Inspection</h3>
-              <button type="button" onClick={() => setInspectModal(null)} className="text-[#5B4D72]"><X className="h-4 w-4" /></button>
+              <button type="button" aria-label="Close inspect dialog" onClick={() => setInspectModal(null)} className="text-[#5B4D72]"><X className="h-4 w-4" /></button>
             </div>
             <form onSubmit={handleInspectSubmit} className="mt-4 space-y-3 text-xs">
               <div className="rounded-xl bg-[#FAF8FD] p-3 font-bold text-[#310264]">{inspectModal.title}</div>
@@ -2047,7 +2087,7 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
           <div className="w-full max-w-md rounded-2xl border border-[#E6E0F0] bg-white p-6 shadow-2xl">
             <div className="flex items-center justify-between border-b border-[#E6E0F0] pb-3">
               <h3 className="font-display text-base font-extrabold text-[#310264]">Update Insurance &amp; Expiry</h3>
-              <button type="button" onClick={() => setInsuranceModal(null)} className="text-[#5B4D72]"><X className="h-4 w-4" /></button>
+              <button type="button" aria-label="Close insurance dialog" onClick={() => setInsuranceModal(null)} className="text-[#5B4D72]"><X className="h-4 w-4" /></button>
             </div>
             <form onSubmit={handleInsuranceSubmit} className="mt-4 space-y-3 text-xs">
               <div className="rounded-xl bg-[#FAF8FD] p-3 font-bold text-[#310264]">{insuranceModal.title}</div>
@@ -2106,7 +2146,7 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
           <div className="w-full max-w-md rounded-2xl border border-[#E6E0F0] bg-white p-6 shadow-2xl">
             <div className="flex items-center justify-between border-b border-[#E6E0F0] pb-3">
               <h3 className="font-display text-base font-extrabold text-[#310264]">Attach Security Evidence Document</h3>
-              <button type="button" onClick={() => setDocModal(null)} className="text-[#5B4D72]"><X className="h-4 w-4" /></button>
+              <button type="button" aria-label="Close doc dialog" onClick={() => setDocModal(null)} className="text-[#5B4D72]"><X className="h-4 w-4" /></button>
             </div>
             <form onSubmit={handleDocSubmit} className="mt-4 space-y-3 text-xs">
               <div className="rounded-xl bg-[#FAF8FD] p-3 font-bold text-[#310264]">{docModal.title}</div>
@@ -2137,12 +2177,8 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="mb-1 block font-bold text-[#310264]">File Name</label>
-                  <input
-                    required
-                    value={docForm.fileName}
-                    onChange={(e) => setDocForm({ ...docForm, fileName: e.target.value })}
-                    placeholder="mpsr_cert_2026.pdf"
+                  <label className="mb-1 block font-bold text-[#310264]">Evidence file</label>
+                  <input required type="file" name="evidence" aria-label="Evidence file"
                     className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
                   />
                 </div>
@@ -2173,7 +2209,7 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
           <div className="w-full max-w-md rounded-2xl border border-[#E6E0F0] bg-white p-6 shadow-2xl">
             <div className="flex items-center justify-between border-b border-[#E6E0F0] pb-3">
               <h3 className="font-display text-base font-extrabold text-[#A30653]">Release &amp; Discharge Collateral</h3>
-              <button type="button" onClick={() => setReleaseModal(null)} className="text-[#5B4D72]"><X className="h-4 w-4" /></button>
+              <button type="button" aria-label="Close modal" onClick={() => setReleaseModal(null)} className="text-[#5B4D72]"><X className="h-4 w-4" /></button>
             </div>
             <form onSubmit={handleReleaseSubmit} className="mt-4 space-y-3 text-xs">
               <div className="rounded-xl bg-[#FAF8FD] p-3">
