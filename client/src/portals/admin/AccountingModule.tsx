@@ -129,39 +129,43 @@ const JOURNAL_TEMPLATES = [
     label: 'KCB -> M-Pesa Float',
     description: 'Treasury float rebalance from KCB Clearing to M-Pesa B2C/Paybill',
     lines: [
-      { accountCode: '1020', debitKes: 250000, creditKes: 0, subledgerRef: 'MPESA-TOPUP', memo: 'M-Pesa float credit' },
-      { accountCode: '1010', debitKes: 0, creditKes: 250000, subledgerRef: 'KCB-RTGS', memo: 'KCB bank transfer' },
+      { accountCode: '1020', debitKes: 0, creditKes: 0, subledgerRef: '', memo: 'M-Pesa float credit' },
+      { accountCode: '1010', debitKes: 0, creditKes: 0, subledgerRef: '', memo: 'KCB bank transfer' },
     ],
   },
   {
     label: 'IFRS-9 Provision',
     description: 'Monthly IFRS-9 expected credit loss allowance adjustment',
     lines: [
-      { accountCode: '5030', debitKes: 100000, creditKes: 0, subledgerRef: 'IFRS9-ECL', memo: 'Impairment charge' },
-      { accountCode: '1290', debitKes: 0, creditKes: 100000, subledgerRef: 'IFRS9-ALLOW', memo: 'Allowance for credit losses' },
+      { accountCode: '5030', debitKes: 0, creditKes: 0, subledgerRef: '', memo: 'Impairment charge' },
+      { accountCode: '1290', debitKes: 0, creditKes: 0, subledgerRef: '', memo: 'Allowance for credit losses' },
     ],
   },
   {
     label: 'Clear Suspense (2200)',
-    description: 'Allocate identified receipt from GL 2200 Suspense to KCB Bank / Portfolio',
+    description: 'Recognize fee income from a previously unidentified receipt',
     lines: [
-      { accountCode: '2200', debitKes: 50000, creditKes: 0, subledgerRef: 'SUSP-ALLOC', memo: 'Clear suspense balance' },
-      { accountCode: '4010', debitKes: 0, creditKes: 50000, subledgerRef: 'FEE-RECOG', memo: 'Matched interest/fee recognition' },
+      { accountCode: '2200', debitKes: 0, creditKes: 0, subledgerRef: '', memo: 'Clear suspense balance' },
+      { accountCode: '4010', debitKes: 0, creditKes: 0, subledgerRef: '', memo: 'Matched interest/fee recognition' },
     ],
   },
   {
     label: 'Staff Payroll Accrual',
-    description: 'Recognize direct internal payroll cost settled via KCB Clearing',
+    description: 'Accrue internal payroll cost to salaries payable',
     lines: [
-      { accountCode: '5020', debitKes: 75000, creditKes: 0, subledgerRef: 'PAYROLL-ACC', memo: 'Internal payroll cost recognition' },
-      { accountCode: '1010', debitKes: 0, creditKes: 75000, subledgerRef: 'KCB-EFT', memo: 'KCB settlement' },
+      { accountCode: '5020', debitKes: 0, creditKes: 0, subledgerRef: '', memo: 'Internal payroll cost recognition' },
+      { accountCode: '2140', debitKes: 0, creditKes: 0, subledgerRef: '', memo: 'Salaries payable' },
     ],
   },
 ];
 
 function downloadCsv(filename: string, headers: string[], rows: (string | number)[][]) {
-  const esc = (v: string | number) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-  const csv = [headers.map(esc).join(','), ...rows.map((r) => r.map(esc).join(','))].join('\n');
+  const esc = (value: string | number) => {
+    let text = String(value ?? '');
+    if (typeof value === 'string' && /^[\s]*[=+@-]/.test(text) && !/^-?\d+(\.\d+)?$/.test(text)) text = "'" + text;
+    return '"' + text.replace(/"/g, '""') + '"';
+  };
+  const csv = [headers.map(esc).join(','), ...rows.map(row => row.map(esc).join(','))].join('\r\n');
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -194,6 +198,7 @@ export const AccountingModule: React.FC<AccountingModuleProps> = ({
   const [selectedAcctCode, setSelectedAcctCode] = useState<string>('1010');
   const [drawerAcctCode, setDrawerAcctCode] = useState<string | null>(null);
   const [ledgerData, setLedgerData] = useState<any | null>(null);
+  const [ledgerError, setLedgerError] = useState('');
   const [loadingLedger, setLoadingLedger] = useState(false);
 
   // Journals filters & inspector
@@ -205,10 +210,11 @@ export const AccountingModule: React.FC<AccountingModuleProps> = ({
   // Modals
   const [newJrnOpen, setNewJrnOpen] = useState(false);
   const [jrnDesc, setJrnDesc] = useState('');
+  const [sourceReference, setSourceReference] = useState('');
   const [jrnPostingDate, setJrnPostingDate] = useState(new Date(Date.now() + 3 * 3600_000).toISOString().slice(0, 10));
   const [draftLines, setDraftLines] = useState<DraftLine[]>([
-    { accountCode: '1010', debitKes: 50000, creditKes: 0, subledgerRef: '', memo: '' },
-    { accountCode: '3010', debitKes: 0, creditKes: 50000, subledgerRef: '', memo: '' },
+    { accountCode: '1010', debitKes: 0, creditKes: 0, subledgerRef: '', memo: '' },
+    { accountCode: '3010', debitKes: 0, creditKes: 0, subledgerRef: '', memo: '' },
   ]);
 
   const [newAcctOpen, setNewAcctOpen] = useState(false);
@@ -232,15 +238,19 @@ export const AccountingModule: React.FC<AccountingModuleProps> = ({
   const summary = accData.summary;
 
   useEffect(() => {
-    if (!selectedAcctCode) return;
+    if (!selectedAcctCode || (sub !== 'trial-balance' && !drawerAcctCode)) return;
     let active = true;
     setLoadingLedger(true);
-    apiFetch(`/finance/accounting/accounts/${encodeURIComponent(selectedAcctCode)}/ledger`)
+    setLedgerError('');
+    setLedgerData(null);
+    const cutoff = accData.trialBalance?.asOfDate;
+    const query = cutoff ? `?asOf=${encodeURIComponent(cutoff)}` : '';
+    apiFetch(`/finance/accounting/accounts/${encodeURIComponent(selectedAcctCode)}/ledger${query}`)
       .then((res) => {
         if (active) setLedgerData(res);
       })
-      .catch(() => {
-        if (active) setLedgerData(null);
+      .catch((err) => {
+        if (active) setLedgerError(err instanceof Error ? err.message : 'Could not load account postings.');
       })
       .finally(() => {
         if (active) setLoadingLedger(false);
@@ -248,13 +258,14 @@ export const AccountingModule: React.FC<AccountingModuleProps> = ({
     return () => {
       active = false;
     };
-  }, [selectedAcctCode, accData]);
+  }, [selectedAcctCode, accData, sub, drawerAcctCode]);
 
   const classStats = useMemo(() => {
     const accounts = tb?.accounts || [];
     return ACCOUNT_CLASSES.map((c) => {
       const items = accounts.filter((a) => a.account_type === c.type);
-      const netCents = items.reduce((s, a) => s + Number(a.net_balance_cents || 0), 0);
+      const debitClass = c.type === 'ASSET' || c.type === 'EXPENSE';
+      const netCents = items.reduce((sum, a) => sum + (debitClass ? 1 : -1) * (a.total_debit_cents - a.total_credit_cents), 0);
       return { ...c, count: items.length, netCents };
     });
   }, [tb]);
@@ -280,7 +291,7 @@ export const AccountingModule: React.FC<AccountingModuleProps> = ({
     const q = jrnSearch.trim().toLowerCase();
     return journals.filter((j) => {
       if (jrnModuleFilter !== 'ALL' && j.source_module !== jrnModuleFilter) return false;
-      if (q && !`${j.journal_no} ${j.description} ${j.source_module} ${j.posting_date}`.toLowerCase().includes(q)) return false;
+      if (q && !`${j.journal_no} ${j.description} ${j.source_module} ${j.source_event_id} ${j.posting_date}`.toLowerCase().includes(q)) return false;
       return true;
     });
   }, [journals, jrnSearch, jrnModuleFilter]);
@@ -295,10 +306,10 @@ export const AccountingModule: React.FC<AccountingModuleProps> = ({
     const netPortfolio = summary?.netPortfolioCents || 0;
 
     return {
-      operatingMarginPct: income > 0 ? Math.round((netIncome / income) * 1000) / 10 : 0,
-      portfolioSharePct: totalAssets > 0 ? Math.round((netPortfolio / totalAssets) * 1000) / 10 : 0,
-      liquidRatioPct: totalAssets > 0 ? Math.round((liquid / totalAssets) * 1000) / 10 : 0,
-      ifrs9CoveragePct: grossBook > 0 ? Math.round((allowance / grossBook) * 1000) / 10 : 0,
+      operatingMarginPct: income > 0 ? Math.round((netIncome / income) * 1000) / 10 : null,
+      portfolioSharePct: totalAssets > 0 ? Math.round((netPortfolio / totalAssets) * 1000) / 10 : null,
+      liquidRatioPct: totalAssets > 0 ? Math.round((liquid / totalAssets) * 1000) / 10 : null,
+      ifrs9CoveragePct: grossBook > 0 ? Math.round((allowance / grossBook) * 1000) / 10 : null,
     };
   }, [fs, summary]);
 
@@ -354,12 +365,16 @@ export const AccountingModule: React.FC<AccountingModuleProps> = ({
         method: 'POST',
         body: JSON.stringify({
           description: jrnDesc,
+          sourceReference: sourceReference.trim(),
+          sourceModule: sub === 'periods' ? 'MANUAL_CLOSING' : 'MANUAL_ADJUSTMENT',
           postingDate: jrnPostingDate,
           lines: draftLines,
         }),
       });
       setNewJrnOpen(false);
       setJrnDesc('');
+      setSourceReference('');
+      setDraftLines([{ accountCode: '1010', debitKes: 0, creditKes: 0, subledgerRef: '', memo: '' }, { accountCode: '3010', debitKes: 0, creditKes: 0, subledgerRef: '', memo: '' }]);
       onNotify('Balanced multi-line journal posted to General Ledger.');
       onReload(asOfDate || undefined);
     });
@@ -373,7 +388,9 @@ export const AccountingModule: React.FC<AccountingModuleProps> = ({
         body: JSON.stringify(acctForm),
       });
       setNewAcctOpen(false);
-      setSelectedAcctCode(acctForm.code);
+      setSelectedAcctCode(acctForm.code.trim());
+      setTypeFilter('ALL');
+      setTbSearch('');
       setAcctForm({ code: '', name: '', accountType: 'EXPENSE', normalBalance: 'DEBIT' });
       onNotify(`GL Account ${acctForm.code} added to Chart of Accounts.`);
       onReload(asOfDate || undefined);
@@ -412,9 +429,9 @@ export const AccountingModule: React.FC<AccountingModuleProps> = ({
 
   const exportTrialBalanceCsv = () => {
     downloadCsv(
-      `ritch-capital-trial-balance-${asOfDate || 'live'}.csv`,
+      `ritch-capital-trial-balance-${tb.asOfDate || 'live'}.csv`,
       ['Code', 'Account Name', 'Type', 'Normal Balance', 'Total Debit (KES)', 'Total Credit (KES)', 'Net Balance (KES)'],
-      (tb?.accounts || []).map((a) => [
+      filteredAccounts.map((a) => [
         a.code,
         a.name,
         a.account_type,
@@ -427,13 +444,15 @@ export const AccountingModule: React.FC<AccountingModuleProps> = ({
   };
 
   const exportAccountLedgerCsv = () => {
-    if (!ledgerData?.entries) return;
+    if (!ledgerData?.entries || ledgerData.account?.code !== selectedAcctCode) return;
     downloadCsv(
-      `ritch-capital-gl-${selectedAcctCode}-ledger.csv`,
-      ['Journal No', 'Posting Date', 'Subledger Ref', 'Description', 'Debit (KES)', 'Credit (KES)', 'Running Balance (KES)'],
+      `ritch-capital-gl-${selectedAcctCode}-${ledgerData.asOfDate || 'live'}-ledger.csv`,
+      ['Journal No', 'Posting Date', 'Source Module', 'Source Event', 'Subledger Ref', 'Description', 'Debit (KES)', 'Credit (KES)', 'Running Balance (KES)'],
       ledgerData.entries.map((e: any) => [
         e.journal_no,
         e.posting_date,
+        e.source_module,
+        e.source_event_id,
         e.subledger_ref || '',
         e.memo || e.journal_description || '',
         (Number(e.debit_cents || 0) / 100).toFixed(2),
@@ -446,11 +465,12 @@ export const AccountingModule: React.FC<AccountingModuleProps> = ({
   const exportJournalsCsv = () => {
     downloadCsv(
       `ritch-capital-journals-${asOfDate || 'live'}.csv`,
-      ['Journal No', 'Posting Date', 'Source Module', 'Description', 'Lines', 'Total (KES)', 'Status'],
+      ['Journal No', 'Posting Date', 'Source Module', 'Source Reference', 'Description', 'Lines', 'Total (KES)', 'Status'],
       filteredJournals.map((j) => [
         j.journal_no,
         j.posting_date,
         j.source_module,
+        j.source_event_id,
         j.description,
         (j.lines || []).length,
         (Number(j.total_cents || 0) / 100).toFixed(2),
@@ -481,9 +501,9 @@ export const AccountingModule: React.FC<AccountingModuleProps> = ({
     (fs?.balanceSheet.equityAccounts || []).forEach((a) =>
       rows.push(['EQUITY', `${a.code} ${a.name}`, (a.carrying_balance_cents / 100).toFixed(2)])
     );
-    rows.push(['CURRENT EARNINGS', 'Net Income', ((fs?.balanceSheet.currentPeriodEarningsCents || 0) / 100).toFixed(2)]);
+    rows.push(['CUMULATIVE EARNINGS', 'Net Income', ((fs?.balanceSheet.currentPeriodEarningsCents || 0) / 100).toFixed(2)]);
     rows.push(['TOTAL LIAB + EQUITY', '', ((fs?.balanceSheet.totalLiabilitiesAndEquityCents || 0) / 100).toFixed(2)]);
-    downloadCsv(`ritch-capital-financial-statements-${asOfDate || 'live'}.csv`, ['Section', 'Account', 'Amount (KES)'], rows);
+    downloadCsv(`ritch-capital-financial-statements-${fs.asOfDate || 'live'}.csv`, ['Section', 'Account', 'Amount (KES)'], rows);
   };
 
   return (
@@ -512,6 +532,7 @@ export const AccountingModule: React.FC<AccountingModuleProps> = ({
                   <Calendar className="h-3.5 w-3.5 text-[#FE9A02]" />
                   <input
                     type="date"
+                    aria-label="Report as of"
                     value={asOfDate}
                     onChange={(e) => {
                       setAsOfDate(e.target.value);
@@ -687,6 +708,8 @@ export const AccountingModule: React.FC<AccountingModuleProps> = ({
                       return (
                         <tr
                           key={a.code}
+                          tabIndex={0}
+                          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSelectedAcctCode(a.code); } }}
                           onClick={() => setSelectedAcctCode(a.code)}
                           className={`cursor-pointer transition ${
                             isSel ? 'bg-[#FAF5FF] font-semibold' : 'hover:bg-[#FAF8FD]'
@@ -706,7 +729,7 @@ export const AccountingModule: React.FC<AccountingModuleProps> = ({
                       );
                     })}
                     <tr className="bg-[#310264] font-bold text-white">
-                      <td colSpan={3} className="px-2 py-2.5">CONTROL TOTALS</td>
+                      <td colSpan={3} className="px-2 py-2.5">CONTROL TOTALS · ALL ACCOUNTS</td>
                       <td className="px-2 py-2.5 text-right font-mono-num whitespace-nowrap">{formatKes(tb?.totalDebitsCents || 0)}</td>
                       <td className="px-2 py-2.5 text-right font-mono-num whitespace-nowrap">{formatKes(tb?.totalCreditsCents || 0)}</td>
                       <td className="px-2 py-2.5 text-right whitespace-nowrap">{tb?.isBalanced ? 'BALANCED ✓' : 'CHECK'}</td>
@@ -753,7 +776,7 @@ export const AccountingModule: React.FC<AccountingModuleProps> = ({
                   <div className="py-8 text-center text-[#5B4D72]">Loading account ledger...</div>
                 ) : !ledgerData || (ledgerData.entries || []).length === 0 ? (
                   <div className="rounded-xl bg-[#FAF8FD] p-6 text-center text-[#5B4D72]">
-                    No journal postings recorded for GL {selectedAcctCode} yet.
+                    {ledgerError || `No postings for GL ${selectedAcctCode} through this reporting date.`}
                   </div>
                 ) : (
                   <div className="max-h-[480px] space-y-2 overflow-y-auto pr-1">
@@ -764,6 +787,7 @@ export const AccountingModule: React.FC<AccountingModuleProps> = ({
                           <span className="font-mono-num text-[10px] text-[#5B4D72]">{e.posting_date}</span>
                         </div>
                         <div className="font-medium text-[#1A0D2E]">{e.memo || e.journal_description}</div>
+                        <div className="break-all text-[10px] text-[#5B4D72]">{e.source_module} · {e.source_event_id}</div>
                         {e.subledger_ref && (
                           <div className="font-mono-num text-[10px] text-[#9403AC]">Subledger: {e.subledger_ref}</div>
                         )}
@@ -871,10 +895,10 @@ export const AccountingModule: React.FC<AccountingModuleProps> = ({
           </div>
 
           {/* Quick Double-Entry Templates Launcher */}
-          <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4">
+          {canAdd && <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4">
             <div className="mb-2.5 flex items-center gap-2 text-xs font-extrabold text-[#310264]">
               <Sparkles className="h-3.5 w-3.5 text-[#F86805]" />
-              Quick Double-Entry Templates (Launch Pre-Balanced Voucher)
+              Double-Entry Templates
             </div>
             <div className="flex flex-wrap gap-2">
               {JOURNAL_TEMPLATES.map((tpl) => (
@@ -891,7 +915,7 @@ export const AccountingModule: React.FC<AccountingModuleProps> = ({
                 </button>
               ))}
             </div>
-          </div>
+          </div>}
 
           {/* Filterable Expandable Voucher Register */}
           <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5 space-y-4">
@@ -901,7 +925,7 @@ export const AccountingModule: React.FC<AccountingModuleProps> = ({
                 <input
                   value={jrnSearch}
                   onChange={(e) => setJrnSearch(e.target.value)}
-                  placeholder="Search journal no, description, posting date..."
+                  placeholder="Search journal no, source, description, posting date..."
                   className="w-full rounded-xl border border-[#E6E0F0] py-2 pl-8 pr-3 text-xs focus:border-[#9403AC] focus:outline-none"
                 />
               </div>
@@ -949,7 +973,7 @@ export const AccountingModule: React.FC<AccountingModuleProps> = ({
                           >
                             {expanded ? 'Hide Lines' : 'Inspect Lines'}
                           </button>
-                          {j.status === 'POSTED' && j.source_module !== 'REVERSAL' && canApprove && (
+                          {j.status === 'POSTED' && ['MANUAL_ADJUSTMENT', 'MANUAL_ACCRUAL', 'MANUAL_CLOSING'].includes(j.source_module) && canApprove && (
                             <button
                               type="button"
                               onClick={() => {
@@ -964,6 +988,7 @@ export const AccountingModule: React.FC<AccountingModuleProps> = ({
                         </div>
                       </div>
 
+                      {expanded && <p className="mt-3 break-all text-[#5B4D72]">Source reference <strong>{j.source_event_id}</strong> · Posted by {j.posted_by}</p>}
                       {expanded && (j.lines || []).length > 0 && (
                         <div className="mt-3 overflow-x-auto rounded-xl border border-[#E6E0F0] bg-white">
                           <table className="w-full text-left text-[11px]">
@@ -1013,7 +1038,7 @@ export const AccountingModule: React.FC<AccountingModuleProps> = ({
       {/* SUBMODULE 3: P&L & BALANCE SHEET (accounting:statements)              */}
       {/* ===================================================================== */}
       {sub === 'statements' && fs && (
-        <div className="space-y-5">
+        <div className="accounting-statements space-y-5">
           <div className="rounded-2xl bg-gradient-to-r from-[#087F8C] via-[#06636e] to-[#310264] p-5 text-white shadow-sm">
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div>
@@ -1025,7 +1050,7 @@ export const AccountingModule: React.FC<AccountingModuleProps> = ({
                   Statement of Profit &amp; Loss and Statement of Financial Position
                 </h1>
                 <p className="mt-0.5 text-xs text-white/80">
-                  Live audited IFRS statements {asOfDate ? `as of ${asOfDate}` : '(Cumulative Live)'} — click any line item to drill into its GL ledger.
+                  Cumulative posted balances {fs.asOfDate ? `through ${fs.asOfDate}` : 'through the latest journal'}. Select an account to inspect its postings.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -1033,6 +1058,7 @@ export const AccountingModule: React.FC<AccountingModuleProps> = ({
                   <Calendar className="h-3.5 w-3.5 text-[#FE9A02]" />
                   <input
                     type="date"
+                    aria-label="Report as of"
                     value={asOfDate}
                     onChange={(e) => {
                       setAsOfDate(e.target.value);
@@ -1120,19 +1146,19 @@ export const AccountingModule: React.FC<AccountingModuleProps> = ({
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <div className="flex items-center justify-between rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] px-4 py-3 text-xs">
               <span className="font-semibold text-[#5B4D72]">Net Operating Margin</span>
-              <span className="font-mono-num font-extrabold text-[#310264]">{statementRatios.operatingMarginPct}%</span>
+              <span className="font-mono-num font-extrabold text-[#310264]">{statementRatios.operatingMarginPct === null ? '—' : `${statementRatios.operatingMarginPct}%`}</span>
             </div>
             <div className="flex items-center justify-between rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] px-4 py-3 text-xs">
               <span className="font-semibold text-[#5B4D72]">Portfolio / Total Assets</span>
-              <span className="font-mono-num font-extrabold text-[#087F8C]">{statementRatios.portfolioSharePct}%</span>
+              <span className="font-mono-num font-extrabold text-[#087F8C]">{statementRatios.portfolioSharePct === null ? '—' : `${statementRatios.portfolioSharePct}%`}</span>
             </div>
             <div className="flex items-center justify-between rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] px-4 py-3 text-xs">
               <span className="font-semibold text-[#5B4D72]">Cash Float / Total Assets</span>
-              <span className="font-mono-num font-extrabold text-[#9403AC]">{statementRatios.liquidRatioPct}%</span>
+              <span className="font-mono-num font-extrabold text-[#9403AC]">{statementRatios.liquidRatioPct === null ? '—' : `${statementRatios.liquidRatioPct}%`}</span>
             </div>
             <div className="flex items-center justify-between rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] px-4 py-3 text-xs">
               <span className="font-semibold text-[#5B4D72]">IFRS-9 Allowance / Book</span>
-              <span className="font-mono-num font-extrabold text-[#F86805]">{statementRatios.ifrs9CoveragePct}%</span>
+              <span className="font-mono-num font-extrabold text-[#F86805]">{statementRatios.ifrs9CoveragePct === null ? '—' : `${statementRatios.ifrs9CoveragePct}%`}</span>
             </div>
           </div>
 
@@ -1179,13 +1205,13 @@ export const AccountingModule: React.FC<AccountingModuleProps> = ({
                       <span className="font-mono-num font-bold text-[#310264]">{a.code}</span> {a.name}
                     </span>
                     <span className="font-mono-num font-semibold text-[#A30653]">
-                      ({formatKes(a.total_debit_cents - a.total_credit_cents)})
+                      {formatKes(a.total_credit_cents - a.total_debit_cents)}
                     </span>
                   </button>
                 ))}
                 <div className="flex justify-between pt-1 font-bold text-[#A30653]">
                   <span>Total Operating Expenses</span>
-                  <span className="font-mono-num">({formatKes(fs.incomeStatement.totalExpenseCents)})</span>
+                  <span className="font-mono-num">{formatKes(-fs.incomeStatement.totalExpenseCents)}</span>
                 </div>
               </div>
 
@@ -1254,7 +1280,7 @@ export const AccountingModule: React.FC<AccountingModuleProps> = ({
                   </button>
                 ))}
                 <div className="flex justify-between border-b border-[#E6E0F0]/60 py-1.5 font-semibold text-[#087F8C]">
-                  <span>Current Period Net Earnings (from P&amp;L)</span>
+                  <span>Cumulative Net Earnings (from P&amp;L)</span>
                   <span className="font-mono-num">{formatKes(fs.balanceSheet.currentPeriodEarningsCents)}</span>
                 </div>
                 <div className="flex justify-between rounded-lg bg-[#310264] px-3 py-2 font-extrabold text-white">
@@ -1334,13 +1360,13 @@ export const AccountingModule: React.FC<AccountingModuleProps> = ({
             </div>
 
             <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-2xs">
-              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">Period Lock Readiness</div>
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">Trial Balance Status</div>
               <div className="mt-1.5">
                 <Badge tone={tb?.isBalanced ? 'teal' : 'red'}>
-                  {tb?.isBalanced ? 'READY TO CLOSE ✓' : 'OUT OF BALANCE — BLOCKED'}
+                  {tb?.isBalanced ? 'BALANCED' : 'OUT OF BALANCE — BLOCKED'}
                 </Badge>
               </div>
-              <div className="mt-1.5 text-[11px] text-[#5B4D72]">Requires balanced Trial Balance</div>
+              <div className="mt-1.5 text-[11px] text-[#5B4D72]">Each close checks the trial balance at that month-end.</div>
             </div>
           </div>
 
@@ -1353,7 +1379,7 @@ export const AccountingModule: React.FC<AccountingModuleProps> = ({
                   Pre-Close Treasury &amp; Control Account Check (Click Any Control Account to Audit T-Ledger)
                 </h2>
               </div>
-              <Badge tone="purple">Live Clearing Positions</Badge>
+              <Badge tone="purple">{tb?.asOfDate ? 'Clearing positions at '+tb.asOfDate : 'Current clearing positions'}</Badge>
             </div>
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
               {[
@@ -1463,7 +1489,7 @@ export const AccountingModule: React.FC<AccountingModuleProps> = ({
           <div className="max-h-[92vh] w-full max-w-3xl overflow-y-auto rounded-2xl border border-[#E6E0F0] bg-white p-6 shadow-2xl">
             <div className="flex items-center justify-between border-b border-[#E6E0F0] pb-3">
               <h3 className="font-display text-base font-extrabold text-[#310264]">Post Multi-Line Balanced Journal</h3>
-              <button type="button" onClick={() => setNewJrnOpen(false)} className="text-[#5B4D72]"><X className="h-4 w-4" /></button>
+              <button type="button" aria-label="Close journal composer" onClick={() => setNewJrnOpen(false)} className="text-[#5B4D72]"><X className="h-4 w-4" /></button>
             </div>
             <form onSubmit={handlePostMultiLine} className="mt-4 space-y-4 text-xs">
               <div className="flex flex-wrap items-center gap-1.5">
@@ -1503,6 +1529,9 @@ export const AccountingModule: React.FC<AccountingModuleProps> = ({
                 </div>
               </div>
 
+              <label className="block font-bold text-[#310264]">Source document reference
+                <input required value={sourceReference} onChange={e => setSourceReference(e.target.value)} className="mt-1 w-full rounded-xl border border-[#E6E0F0] px-3 py-2" />
+              </label>
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
                   <span className="font-bold text-[#310264]">Journal Lines</span>
@@ -1572,6 +1601,7 @@ export const AccountingModule: React.FC<AccountingModuleProps> = ({
                       {draftLines.length > 2 && (
                         <button
                           type="button"
+                          aria-label={`Remove line ${idx + 1}`}
                           onClick={() => setDraftLines(draftLines.filter((_, i) => i !== idx))}
                           className="text-rose-600 hover:text-rose-800"
                         >
@@ -1595,7 +1625,7 @@ export const AccountingModule: React.FC<AccountingModuleProps> = ({
 
               <div className="flex justify-end gap-2">
                 <button type="button" onClick={() => setNewJrnOpen(false)} className="rounded-xl border border-[#E6E0F0] px-4 py-2 font-semibold text-[#5B4D72]">Cancel</button>
-                <button type="submit" disabled={!isDraftBalanced || busyId === 'post-jrn'} className="rc-btn-primary rounded-xl px-4 py-2 font-bold disabled:opacity-50">
+                <button type="submit" disabled={!sourceReference.trim() || !jrnDesc.trim() || !isDraftBalanced || busyId === 'post-jrn'} className="rc-btn-primary rounded-xl px-4 py-2 font-bold disabled:opacity-50">
                   Post Balanced Journal
                 </button>
               </div>
@@ -1610,7 +1640,7 @@ export const AccountingModule: React.FC<AccountingModuleProps> = ({
           <div className="w-full max-w-md rounded-2xl border border-[#E6E0F0] bg-white p-6 shadow-2xl">
             <div className="flex items-center justify-between border-b border-[#E6E0F0] pb-3">
               <h3 className="font-display text-base font-extrabold text-[#310264]">Add GL Account to Chart of Accounts</h3>
-              <button type="button" onClick={() => setNewAcctOpen(false)} className="text-[#5B4D72]"><X className="h-4 w-4" /></button>
+              <button type="button" onClick={() => setNewAcctOpen(false)} aria-label="Close account form" className="text-[#5B4D72]"><X className="h-4 w-4" /></button>
             </div>
             <form onSubmit={handleCreateAccount} className="mt-4 space-y-3 text-xs">
               <div className="grid grid-cols-3 gap-3">
@@ -1618,7 +1648,7 @@ export const AccountingModule: React.FC<AccountingModuleProps> = ({
                   <label className="mb-1 block font-bold text-[#310264]">GL Code</label>
                   <input
                     required
-                    value={acctForm.code}
+                    aria-label="GL Code" maxLength={20} value={acctForm.code}
                     onChange={(e) => setAcctForm({ ...acctForm, code: e.target.value })}
                     placeholder="e.g., 5040"
                     className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num"
@@ -1628,7 +1658,7 @@ export const AccountingModule: React.FC<AccountingModuleProps> = ({
                   <label className="mb-1 block font-bold text-[#310264]">Account Name</label>
                   <input
                     required
-                    value={acctForm.name}
+                    aria-label="Account Name" value={acctForm.name}
                     onChange={(e) => setAcctForm({ ...acctForm, name: e.target.value })}
                     placeholder="e.g., Bank Charges & M-Pesa Tariffs"
                     className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
@@ -1639,7 +1669,7 @@ export const AccountingModule: React.FC<AccountingModuleProps> = ({
                 <div>
                   <label className="mb-1 block font-bold text-[#310264]">Account Type</label>
                   <select
-                    value={acctForm.accountType}
+                    aria-label="Account type" value={acctForm.accountType}
                     onChange={(e) => {
                       const t = e.target.value as any;
                       setAcctForm({
@@ -1660,7 +1690,7 @@ export const AccountingModule: React.FC<AccountingModuleProps> = ({
                 <div>
                   <label className="mb-1 block font-bold text-[#310264]">Normal Balance</label>
                   <select
-                    value={acctForm.normalBalance}
+                    aria-label="Normal balance" value={acctForm.normalBalance}
                     onChange={(e) => setAcctForm({ ...acctForm, normalBalance: e.target.value as any })}
                     className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
                   >
@@ -1686,7 +1716,7 @@ export const AccountingModule: React.FC<AccountingModuleProps> = ({
           <div className="w-full max-w-md rounded-2xl border border-[#E6E0F0] bg-white p-6 shadow-2xl">
             <div className="flex items-center justify-between border-b border-[#E6E0F0] pb-3">
               <h3 className="font-display text-base font-extrabold text-[#A30653]">Post Compensating Reversal</h3>
-              <button type="button" onClick={() => setReverseModal(null)} className="text-[#5B4D72]"><X className="h-4 w-4" /></button>
+              <button type="button" aria-label="Close reversal" onClick={() => setReverseModal(null)} className="text-[#5B4D72]"><X className="h-4 w-4" /></button>
             </div>
             <form onSubmit={handleReverseJournal} className="mt-4 space-y-3 text-xs">
               <div className="rounded-xl bg-[#FAF8FD] p-3">
@@ -1706,7 +1736,7 @@ export const AccountingModule: React.FC<AccountingModuleProps> = ({
               </div>
               <div className="flex justify-end gap-2">
                 <button type="button" onClick={() => setReverseModal(null)} className="rounded-xl border border-[#E6E0F0] px-4 py-2 font-semibold text-[#5B4D72]">Cancel</button>
-                <button type="submit" disabled={busyId === reverseModal.id} className="rounded-xl bg-[#A30653] px-4 py-2 font-bold text-white hover:bg-[#820442] disabled:opacity-50">
+                <button type="submit" disabled={!reverseReason.trim() || busyId === reverseModal.id} className="rounded-xl bg-[#A30653] px-4 py-2 font-bold text-white hover:bg-[#820442] disabled:opacity-50">
                   {busyId === reverseModal.id ? 'Reversing...' : 'Confirm Reversal'}
                 </button>
               </div>
@@ -1723,7 +1753,7 @@ export const AccountingModule: React.FC<AccountingModuleProps> = ({
               <h3 className="font-display text-base font-extrabold text-[#310264]">
                 {periodModal.action === 'CLOSE' ? `Close & Lock Period ${periodModal.periodKey}` : `Reopen Period ${periodModal.periodKey}`}
               </h3>
-              <button type="button" onClick={() => setPeriodModal(null)} className="text-[#5B4D72]"><X className="h-4 w-4" /></button>
+              <button type="button" aria-label="Close period decision" onClick={() => setPeriodModal(null)} className="text-[#5B4D72]"><X className="h-4 w-4" /></button>
             </div>
             <form onSubmit={handlePeriodAction} className="mt-4 space-y-3 text-xs">
               <p className="text-[#5B4D72]">
@@ -1744,7 +1774,7 @@ export const AccountingModule: React.FC<AccountingModuleProps> = ({
               </div>
               <div className="flex justify-end gap-2">
                 <button type="button" onClick={() => setPeriodModal(null)} className="rounded-xl border border-[#E6E0F0] px-4 py-2 font-semibold text-[#5B4D72]">Cancel</button>
-                <button type="submit" disabled={busyId === periodModal.periodKey} className="rc-btn-primary rounded-xl px-4 py-2 font-bold disabled:opacity-50">
+                <button type="submit" disabled={busyId === periodModal.periodKey || !periodNotes.trim()} className="rc-btn-primary rounded-xl px-4 py-2 font-bold disabled:opacity-50">
                   {busyId === periodModal.periodKey ? 'Saving...' : `Confirm ${periodModal.action === 'CLOSE' ? 'Lock' : 'Reopen'}`}
                 </button>
               </div>
@@ -1783,6 +1813,8 @@ export const AccountingModule: React.FC<AccountingModuleProps> = ({
 
             {loadingLedger ? (
               <div className="p-8 text-center text-[#5B4D72]">Loading running-balance T-account entries...</div>
+            ) : ledgerError ? (
+              <p role="alert">{ledgerError}</p>
             ) : (
               <>
                 <div className="grid grid-cols-3 gap-3 rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-3 font-mono-num">
@@ -1810,6 +1842,7 @@ export const AccountingModule: React.FC<AccountingModuleProps> = ({
                           <Badge tone="purple">{e.source_module}</Badge>
                         </div>
                         <div className="mt-1 font-medium text-[#1A0D2E]">{e.journal_description}</div>
+                        <div className="break-all text-[10px] text-[#5B4D72]">{e.source_module} · {e.source_event_id}{e.subledger_ref ? ` · ${e.subledger_ref}` : ''}</div>
                         <div className="mt-1.5 flex items-center justify-between font-mono-num text-[11px]">
                           <span>
                             {e.debit_cents > 0 ? <strong className="text-[#310264]">DR {formatKes(e.debit_cents)}</strong> : <strong className="text-[#087F8C]">CR {formatKes(e.credit_cents)}</strong>}

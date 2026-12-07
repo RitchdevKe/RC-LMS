@@ -6,7 +6,7 @@ import { receivableAccountFor, receiptAllocation, applyFacilityPayment, invoiceP
 import { Router } from 'express';
 import crypto from 'node:crypto';
 import { getDb, newId, runInTx } from '../db/index.js';
-import { hasCapability } from '../domain/rbac.js';
+import { hasCapability, isSubmoduleAllowed } from '../domain/rbac.js';
 import { requireAuth, requireCapability, requirePortal, requireSubmodule } from '../middleware/auth.js';
 import { ensureChartOfAccounts, getFinancialStatements, getTrialBalance, postJournal } from '../domain/ledgerEngine.js';
 import { payrollReservation, processEmployerSalaryAdvanceRemittance, recoveryBalance } from '../domain/payrollEngine.js';
@@ -21,6 +21,7 @@ function logFinanceAudit(
   db: ReturnType<typeof getDb>,
   req: { auth?: { userId: string; role: string } },
   opts: {
+    auditId?: string;
     correlationId: string;
     action: string;
     entityType: string;
@@ -35,7 +36,7 @@ function logFinanceAudit(
     `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, sme_id, action, entity_type, entity_id, before_json, after_json, reason, created_at)
      VALUES (?, ?, ?, ?, 'ADMIN', ?, ?, ?, ?, ?, ?, ?, ?)`
   ).run(
-    newId('aud'),
+    opts.auditId || newId('aud'),
     opts.correlationId,
     req.auth?.userId || 'SYSTEM',
     req.auth?.role || 'ADMIN',
@@ -860,6 +861,7 @@ financeRouter.post(
         res.status(409).json({ error: 'This payment reference has already been posted.' });
         return;
       }
+      const paymentAuditId = newId('aud');
       let receiptRow: any = null;
       let journalId: string;
       if (fac) {
@@ -931,7 +933,7 @@ financeRouter.post(
         const creditAcct = recoveryInvoice ? '1210' : '4020';
         journalId = postJournal(db, {
           sourceModule: 'INVOICE_SETTLEMENT',
-          sourceEventId: newId('invpay'),
+          sourceEventId: paymentAuditId,
           description: `Direct invoice settlement ${externalRef.trim()} against ${inv.invoice_no}`,
           postedBy: req.auth!.userId,
           postingDate: today,
@@ -950,6 +952,7 @@ financeRouter.post(
       const nextStatus = applyInvoicePayment(db, inv, amountCents);
 
       logFinanceAudit(db, req, {
+        auditId: paymentAuditId,
         correlationId: inv.invoice_no,
         action: 'INVOICE_PAYMENT_RECORDED',
         entityType: 'INVOICE',
@@ -2335,38 +2338,29 @@ financeRouter.get(
     const db = getDb();
     ensureChartOfAccounts(db);
     const rawAsOf = typeof req.query.asOf === 'string' && req.query.asOf.trim() ? req.query.asOf.trim() : undefined;
-    if (rawAsOf && !/^\d{4}-\d{2}-\d{2}$/.test(rawAsOf)) {
-      res.status(400).json({ error: 'asOf must be in YYYY-MM-DD format.' });
+    if (rawAsOf && (!/^\d{4}-\d{2}-\d{2}$/.test(rawAsOf) ||
+        !Number.isFinite(Date.parse(rawAsOf)) || new Date(rawAsOf).toISOString().slice(0, 10) !== rawAsOf)) {
+      res.status(400).json({ error: 'asOf must be a valid calendar date in YYYY-MM-DD format.' });
       return;
     }
     const asOf = rawAsOf;
-
     const trialBalance = getTrialBalance(db, asOf);
     const financialStatements = getFinancialStatements(db, asOf);
-
-    const rawJournals = db
-      .prepare(
-        asOf
-          ? `SELECT * FROM journals WHERE posting_date <= ? ORDER BY posting_date DESC, created_at DESC LIMIT 80`
-          : `SELECT * FROM journals ORDER BY posting_date DESC, created_at DESC LIMIT 80`
-      )
-      .all(...(asOf ? [asOf] : [])) as any[];
-
-    let journalLines: any[] = [];
-    if (rawJournals.length > 0) {
-      const ids = rawJournals.map((j) => j.id);
-      const ph = ids.map(() => '?').join(', ');
-      journalLines = db
-        .prepare(
-          `SELECT jl.*, la.name AS account_name, la.account_type, j.journal_no, j.posting_date, j.source_module
-           FROM journal_lines jl
-           JOIN ledger_accounts la ON la.code = jl.account_code
-           JOIN journals j ON j.id = jl.journal_id
-           WHERE jl.journal_id IN (${ph})
-           ORDER BY j.posting_date DESC, j.created_at DESC, jl.id ASC`
-        )
-        .all(...ids) as any[];
-    }
+    const showJournals = isSubmoduleAllowed(req.auth!.access, 'accounting:journals');
+    const showPeriods = isSubmoduleAllowed(req.auth!.access, 'accounting:periods');
+    const cutoff = asOf ?? null;
+    const rawJournals = showJournals ? db.prepare(
+      `SELECT * FROM journals WHERE (? IS NULL OR posting_date <= ?)
+       ORDER BY posting_date DESC, created_at DESC, journal_no DESC`
+    ).all(cutoff, cutoff) as any[] : [];
+    const journalLines = showJournals ? db.prepare(
+      `SELECT jl.*, la.name AS account_name, la.account_type, j.journal_no, j.posting_date, j.source_module
+       FROM journal_lines jl
+       JOIN ledger_accounts la ON la.code = jl.account_code
+       JOIN journals j ON j.id = jl.journal_id
+       WHERE (? IS NULL OR j.posting_date <= ?)
+       ORDER BY j.posting_date DESC, j.created_at DESC, j.journal_no DESC, jl.id ASC`
+    ).all(cutoff, cutoff) as any[] : [];
 
     const linesByJournal = new Map<string, any[]>();
     for (const l of journalLines) {
@@ -2438,7 +2432,7 @@ financeRouter.get(
       financialStatements,
       journals,
       journalLines,
-      periods,
+      periods: showPeriods ? periods : [],
       summary: {
         kcbBankCents,
         mpesaFloatCents,
@@ -2471,6 +2465,11 @@ financeRouter.get(
   requireSubmodule('accounting:trial-balance', 'accounting:journals', 'accounting:statements', 'accounting:periods'),
   (req, res) => {
   const code = String(req.params.code);
+  const cutoff = req.query.asOf;
+  if (cutoff !== undefined && (typeof cutoff !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(cutoff)
+      || !Number.isFinite(Date.parse(cutoff)) || new Date(cutoff).toISOString().slice(0, 10) !== cutoff)) {
+    return void res.status(400).json({ error: 'Enter a valid as-of date (YYYY-MM-DD).' });
+  }
   const db = getDb();
   const account = db.prepare(`SELECT * FROM ledger_accounts WHERE code = ?`).get(code) as
     | { code: string; name: string; account_type: string; normal_balance: string }
@@ -2482,14 +2481,14 @@ financeRouter.get(
 
   const rows = db
     .prepare(
-      `SELECT jl.*, j.journal_no, j.source_module, j.description AS journal_description,
+      `SELECT jl.*, j.journal_no, j.source_module, j.source_event_id, j.description AS journal_description,
               j.posting_date, j.posted_by, j.status AS journal_status, j.created_at
        FROM journal_lines jl
        JOIN journals j ON j.id = jl.journal_id
-       WHERE jl.account_code = ?
+       WHERE jl.account_code = ? AND (? IS NULL OR j.posting_date <= ?)
        ORDER BY j.posting_date ASC, j.created_at ASC, jl.id ASC`
     )
-    .all(code) as any[];
+    .all(code, cutoff ?? null, cutoff ?? null) as any[];
 
   let running = 0;
   const entries = rows.map((r) => {
@@ -2506,6 +2505,7 @@ financeRouter.get(
 
   res.json({
     account,
+    asOfDate: cutoff ?? null,
     closingBalanceCents: running,
     totalDebitsCents: entries.reduce((s, e) => s + Number(e.debit_cents || 0), 0),
     totalCreditsCents: entries.reduce((s, e) => s + Number(e.credit_cents || 0), 0),
@@ -2528,13 +2528,13 @@ financeRouter.post(
       normalBalance?: 'DEBIT' | 'CREDIT';
     };
     const allowedTypes = new Set(['ASSET', 'LIABILITY', 'EQUITY', 'INCOME', 'EXPENSE']);
-    if (!code?.trim() || !name?.trim() || !accountType || !allowedTypes.has(accountType)) {
+    if (typeof code !== 'string' || typeof name !== 'string' || !code.trim() || !name.trim() || !accountType || !allowedTypes.has(accountType)) {
       res.status(400).json({ error: 'Valid code, name, and accountType (ASSET|LIABILITY|EQUITY|INCOME|EXPENSE) are required' });
       return;
     }
     const cleanCode = code.trim();
     if (!/^[A-Za-z0-9_-]{2,20}$/.test(cleanCode)) {
-      res.status(400).json({ error: 'GL account code must be 2–20 alphanumeric characters.' });
+      res.status(400).json({ error: 'GL account code must be 2–20 letters, digits, underscores, or hyphens.' });
       return;
     }
     if (normalBalance !== undefined && !['DEBIT', 'CREDIT'].includes(normalBalance)) {
@@ -2549,23 +2549,25 @@ financeRouter.post(
     }
     const resolvedNormal =
       normalBalance || (accountType === 'ASSET' || accountType === 'EXPENSE' ? 'DEBIT' : 'CREDIT');
-    db.prepare(
-      `INSERT INTO ledger_accounts (code, name, account_type, normal_balance) VALUES (?, ?, ?, ?)`
-    ).run(cleanCode, name.trim(), accountType, resolvedNormal);
+    runInTx(db, () => {
+      db.prepare(
+        `INSERT INTO ledger_accounts (code, name, account_type, normal_balance) VALUES (?, ?, ?, ?)`
+      ).run(cleanCode, name.trim(), accountType, resolvedNormal);
 
-    db.prepare(
-      `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, action, entity_type, entity_id, after_json, reason, created_at)
-       VALUES (?, ?, ?, ?, 'ADMIN', 'GL_ACCOUNT_CREATED', 'LEDGER_ACCOUNT', ?, ?, ?, ?)`
-    ).run(
-      newId('aud'),
-      cleanCode,
-      req.auth!.userId,
-      req.auth!.role,
-      cleanCode,
-      JSON.stringify({ code: cleanCode, name: name.trim(), accountType, normalBalance: resolvedNormal }),
-      'Added custom GL account to Chart of Accounts',
-      nowNairobiISO()
-    );
+      db.prepare(
+        `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, action, entity_type, entity_id, after_json, reason, created_at)
+         VALUES (?, ?, ?, ?, 'ADMIN', 'GL_ACCOUNT_CREATED', 'LEDGER_ACCOUNT', ?, ?, ?, ?)`
+      ).run(
+        newId('aud'),
+        cleanCode,
+        req.auth!.userId,
+        req.auth!.role,
+        cleanCode,
+        JSON.stringify({ code: cleanCode, name: name.trim(), accountType, normalBalance: resolvedNormal }),
+        'Added custom GL account to Chart of Accounts',
+        nowNairobiISO()
+      );
+    });
 
     res.status(201).json({ account: db.prepare(`SELECT * FROM ledger_accounts WHERE code = ?`).get(cleanCode) });
   }
@@ -2583,6 +2585,7 @@ financeRouter.post(
       description: string;
       postingDate?: string;
       sourceModule?: string;
+      sourceReference?: string;
       debitAccountCode?: string;
       creditAccountCode?: string;
       amountKes?: number;
@@ -2594,12 +2597,18 @@ financeRouter.post(
         memo?: string;
       }>;
     };
+    const exactKes = (n: number) => Number.isFinite(n) && Number.isSafeInteger(kesToCents(n)) && n === kesToCents(n) / 100;
+    if (body.sourceReference !== undefined && (typeof body.sourceReference !== 'string' || !body.sourceReference.trim())) {
+      res.status(400).json({ error: 'Enter a source document reference.' });
+      return;
+    }
     if (!body.description?.trim()) {
       res.status(400).json({ error: 'description is required' });
       return;
     }
     const postingDate = body.postingDate?.trim() || todayNairobiISO();
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(postingDate)) {
+    const parsedDate = new Date(postingDate + 'T00:00:00Z');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(postingDate) || !Number.isFinite(parsedDate.getTime()) || parsedDate.toISOString().slice(0, 10) !== postingDate) {
       res.status(400).json({ error: 'postingDate must be in YYYY-MM-DD format.' });
       return;
     }
@@ -2620,15 +2629,19 @@ financeRouter.post(
       for (const l of body.lines) {
         const d = Number(l.debitKes ?? 0);
         const c = Number(l.creditKes ?? 0);
-        if (!Number.isFinite(d) || d < 0 || !Number.isFinite(c) || c < 0) {
-          res.status(400).json({ error: 'All debitKes and creditKes values must be finite non-negative numbers.' });
+        if (!exactKes(d) || d < 0 || !exactKes(c) || c < 0) {
+          res.status(400).json({ error: 'All debitKes and creditKes values must be non-negative amounts in whole cents.' });
           return;
         }
         if (d > 0 && c > 0) {
           res.status(400).json({ error: `Account ${l.accountCode} cannot have both debitKes and creditKes on the same line.` });
           return;
         }
-        if (!l.accountCode?.trim() || (d === 0 && c === 0)) continue;
+        if (d === 0 && c === 0) continue;
+        if (!l.accountCode?.trim()) {
+          res.status(400).json({ error: 'Choose a GL account for each non-zero journal line.' });
+          return;
+        }
         journalLines.push({
           accountCode: l.accountCode.trim(),
           debitCents: kesToCents(d),
@@ -2643,7 +2656,7 @@ financeRouter.post(
       }
     } else if (body.debitAccountCode?.trim() && body.creditAccountCode?.trim()) {
       const parsedAmt = Number(body.amountKes);
-      if (!Number.isFinite(parsedAmt) || parsedAmt <= 0) {
+      if (!exactKes(parsedAmt) || parsedAmt <= 0) {
         res.status(400).json({ error: 'Positive finite amountKes is required.' });
         return;
       }
@@ -2666,20 +2679,23 @@ financeRouter.post(
     const db = getDb();
     try {
       const result = runInTx(db, () => {
+        const auditId = newId('aud');
+        const sourceReference = body.sourceReference?.trim() || auditId;
         const journalId = postJournal(db, {
           sourceModule: resolvedModule,
-          sourceEventId: `ADJ-${Date.now()}`,
+          sourceEventId: sourceReference,
           description: body.description.trim(),
           postedBy: req.auth!.userId,
           postingDate,
           lines: journalLines,
         });
         logFinanceAudit(db, req, {
+          auditId,
           correlationId: journalId,
           action: 'MANUAL_JOURNAL_POSTED',
           entityType: 'JOURNAL',
           entityId: journalId,
-          after: { sourceModule: resolvedModule, postingDate, lineCount: journalLines.length },
+          after: { sourceModule: resolvedModule, sourceReference, postingDate, lineCount: journalLines.length },
           reason: body.description.trim(),
         });
         return {
@@ -2705,6 +2721,10 @@ financeRouter.post(
   (req, res) => {
     const journalId = String(req.params.id);
     const { reason } = (req.body || {}) as { reason?: string };
+    if (typeof reason !== 'string' || !reason.trim()) {
+      res.status(400).json({ error: 'An audit reason is required for reversal.' });
+      return;
+    }
     const db = getDb();
     const jrn = db.prepare(`SELECT * FROM journals WHERE id = ?`).get(journalId) as
       | { id: string; journal_no: string; description: string; status: string; source_module: string }
@@ -2715,6 +2735,10 @@ financeRouter.post(
     }
     if (jrn.status === 'REVERSED') {
       res.status(400).json({ error: 'Journal has already been reversed' });
+      return;
+    }
+    if (jrn.source_module !== 'REVERSAL' && !['MANUAL_ADJUSTMENT', 'MANUAL_ACCRUAL', 'MANUAL_CLOSING'].includes(jrn.source_module)) {
+      res.status(409).json({ error: 'This journal was posted by a source transaction. Correct it through its originating workflow.' });
       return;
     }
     if (jrn.source_module === 'REVERSAL') {
@@ -2778,73 +2802,44 @@ financeRouter.post(
       return;
     }
     const { action, notes } = (req.body || {}) as { action?: 'CLOSE' | 'REOPEN'; notes?: string };
-    const resolvedAction = action || 'CLOSE';
-    if (resolvedAction !== 'CLOSE' && resolvedAction !== 'REOPEN') {
-      res.status(400).json({ error: "action must be 'CLOSE' or 'REOPEN'." });
+    if (action !== 'CLOSE' && action !== 'REOPEN') {
+      res.status(400).json({ error: 'Choose CLOSE or REOPEN.' });
       return;
     }
-    const targetStatus = resolvedAction === 'REOPEN' ? 'OPEN' : 'CLOSED';
+    const reason = typeof notes === 'string' ? notes.trim() : '';
+    if (!reason) {
+      res.status(400).json({ error: 'Enter the audit remarks for this period decision.' });
+      return;
+    }
+
     const db = getDb();
-    const existingPeriod = db
-      .prepare(`SELECT status FROM accounting_periods WHERE period_key = ?`)
-      .get(periodKey) as { status: string } | undefined;
-    if (existingPeriod && existingPeriod.status === targetStatus) {
-      res.status(400).json({ error: `Accounting period ${periodKey} is already ${targetStatus}.` });
-      return;
+    const targetStatus = action === 'REOPEN' ? 'OPEN' : 'CLOSED';
+    try {
+      const period = runInTx(db, () => {
+        const before = db.prepare('SELECT * FROM accounting_periods WHERE period_key=?').get(periodKey);
+        if ((before?.status ?? 'OPEN') === targetStatus) throw new Error('Accounting period '+periodKey+' is already '+targetStatus+'.');
+        const [year, month] = periodKey.split('-').map(Number);
+        const cutoff = new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10);
+        const tb = getTrialBalance(db, cutoff);
+        if (action === 'CLOSE' && !tb.isBalanced) throw new Error('Cannot close accounting period while Trial Balance is out of balance.');
+        const netIncome = getFinancialStatements(db, cutoff).incomeStatement.netIncomeCents;
+        const now = nowNairobiISO();
+        db.prepare(`INSERT INTO accounting_periods (period_key,status,total_debits_cents,total_credits_cents,net_income_cents,closed_by,closed_at,notes,updated_at)
+          VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(period_key) DO UPDATE SET status=excluded.status,
+          total_debits_cents=excluded.total_debits_cents,total_credits_cents=excluded.total_credits_cents,
+          net_income_cents=excluded.net_income_cents,closed_by=excluded.closed_by,closed_at=excluded.closed_at,
+          notes=excluded.notes,updated_at=excluded.updated_at`).run(periodKey,targetStatus,tb.totalDebitsCents,tb.totalCreditsCents,netIncome,
+            action==='CLOSE' ? req.auth!.fullName : null,action==='CLOSE' ? now : null,reason,now);
+        const after = db.prepare('SELECT * FROM accounting_periods WHERE period_key=?').get(periodKey);
+        db.prepare(`INSERT INTO audit_events (id,correlation_id,actor_user_id,actor_role,portal,action,entity_type,entity_id,before_json,after_json,reason,created_at)
+          VALUES (?,?,?,?,'ADMIN',?,'ACCOUNTING_PERIOD',?,?,?,?,?)`).run(newId('aud'),periodKey,req.auth!.userId,req.auth!.role,
+            action==='CLOSE' ? 'ACCOUNTING_PERIOD_CLOSED' : 'ACCOUNTING_PERIOD_REOPENED',periodKey,
+            JSON.stringify(before ?? {period_key:periodKey,status:'OPEN'}),JSON.stringify({...after,cutoff}),reason,now);
+        return after;
+      });
+      res.json({period});
+    } catch (error) {
+      res.status(400).json({error:error instanceof Error ? error.message : 'Accounting period update failed.'});
     }
-
-    const [yy, mm] = periodKey.split('-').map(Number);
-    const lastDay = new Date(Date.UTC(yy, mm, 0)).toISOString().slice(0, 10);
-    const now = nowNairobiISO();
-    const tb = getTrialBalance(db, lastDay);
-    const fs = getFinancialStatements(db, lastDay);
-
-    if (targetStatus === 'CLOSED' && !tb.isBalanced) {
-      res.status(400).json({ error: 'Cannot close accounting period while Trial Balance is out of balance.' });
-      return;
-    }
-
-    db.prepare(
-      `INSERT INTO accounting_periods (
-        period_key, status, total_debits_cents, total_credits_cents, net_income_cents,
-        closed_by, closed_at, notes, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT(period_key) DO UPDATE SET
-        status = excluded.status,
-        total_debits_cents = excluded.total_debits_cents,
-        total_credits_cents = excluded.total_credits_cents,
-        net_income_cents = excluded.net_income_cents,
-        closed_by = excluded.closed_by,
-        closed_at = excluded.closed_at,
-        notes = excluded.notes,
-        updated_at = excluded.updated_at`
-    ).run(
-      periodKey,
-      targetStatus,
-      tb.totalDebitsCents,
-      tb.totalCreditsCents,
-      fs.incomeStatement.netIncomeCents,
-      targetStatus === 'CLOSED' ? req.auth!.fullName : null,
-      targetStatus === 'CLOSED' ? now : null,
-      notes?.trim() || (targetStatus === 'CLOSED' ? `Period ${periodKey} closed & locked.` : `Period ${periodKey} reopened for audit adjustment.`),
-      now
-    );
-
-    db.prepare(
-      `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, action, entity_type, entity_id, after_json, reason, created_at)
-       VALUES (?, ?, ?, ?, 'ADMIN', ?, 'ACCOUNTING_PERIOD', ?, ?, ?, ?)`
-    ).run(
-      newId('aud'),
-      periodKey,
-      req.auth!.userId,
-      req.auth!.role,
-      targetStatus === 'CLOSED' ? 'ACCOUNTING_PERIOD_CLOSED' : 'ACCOUNTING_PERIOD_REOPENED',
-      periodKey,
-      JSON.stringify({ periodKey, status: targetStatus, totalDebitsCents: tb.totalDebitsCents, netIncomeCents: fs.incomeStatement.netIncomeCents }),
-      notes?.trim() || `Period ${targetStatus}`,
-      now
-    );
-
-    res.json({ period: db.prepare(`SELECT * FROM accounting_periods WHERE period_key = ?`).get(periodKey) });
   }
 );

@@ -19,7 +19,7 @@ import {
   releasePayrollBatch,
 } from '../src/domain/payrollEngine.js';
 import { accrueCommissionForDisbursement, getCommissionRateForYear } from '../src/domain/affiliateEngine.js';
-import { getTrialBalance } from '../src/domain/ledgerEngine.js';
+import { getFinancialStatements, getTrialBalance, postJournal } from '../src/domain/ledgerEngine.js';
 import {
   evaluateCreditScorecardV1,
   SCORING_POLICY_VERSION,
@@ -1388,7 +1388,7 @@ test('AST-01: Collateral Hub — FSV Haircut Math, Non-Assignable Exclusion, MPS
 });
 
 test('ACC-02: Accounting Hub — Custom GL Account, Multi-Line Journal, Unbalanced Guard, Ledger Running Balance, Balanced Financial Statements & Period Close Lock', async () => {
-  setupFreshDb();
+  const db = setupFreshDb();
   const app = createApp({ skipSeed: true });
   const server = http.createServer(app);
   await new Promise<void>((resolve) => server.listen(0, resolve));
@@ -1488,6 +1488,25 @@ test('ACC-02: Accounting Hub — Custom GL Account, Multi-Line Journal, Unbalanc
       }),
     });
     assert.equal(blockedBackdate.status, 400);
+    const decide = (period: string, action: string, notes: string) => fetch(baseUrl+'/finance/accounting/periods/'+period+'/close', {
+      method: 'POST', headers: authHeader, body: JSON.stringify({action,notes})
+    });
+    assert.equal((await decide('2026-10','REOPEN','  ')).status,400);
+    assert.equal((await decide('2019-02','REOPEN','No prior close')).status,400);
+    assert.equal((await decide('2026-10','REOPEN','Source reconciliation verified')).status,200);
+    const audit = db.prepare("SELECT before_json,after_json,reason FROM audit_events WHERE entity_id='2026-10' AND action='ACCOUNTING_PERIOD_REOPENED'").get() as any;
+    assert.equal(JSON.parse(audit.before_json).status,'CLOSED');
+    assert.equal(JSON.parse(audit.after_json).status,'OPEN');
+    assert.equal(JSON.parse(audit.after_json).cutoff,'2026-10-31');
+    assert.equal(audit.reason,'Source reconciliation verified');
+    const postDate = (date: string) => fetch(baseUrl+'/finance/accounting/manual-journal', {method:'POST',headers:authHeader,
+      body:JSON.stringify({description:'Period close validation',postingDate:date,debitAccountCode:'5040',creditAccountCode:'1010',amountKes:2000})});
+    assert.equal((await postDate('2026-10-25')).status,201);
+    assert.equal((await postDate('2026-11-31')).status,400);
+    db.exec("CREATE TEMP TRIGGER reject_close_audit BEFORE INSERT ON audit_events WHEN NEW.action='ACCOUNTING_PERIOD_CLOSED' BEGIN SELECT RAISE(ABORT,'test rollback'); END;");
+    assert.equal((await decide('2026-10','CLOSE','Rollback seed')).status,400);
+    assert.equal(db.prepare("SELECT status FROM accounting_periods WHERE period_key='2026-10'").get()!.status,'OPEN');
+
   } finally {
     server.close();
   }
@@ -3947,6 +3966,9 @@ test('PAYCOL-01: Phase 5 Payments & Collections RBAC, State-Machine, Custom-Invo
       body: JSON.stringify({ channel: 'BANK_TRANSFER', externalRef: 'CUST-EFT-01', amountKes: 12000 }),
     });
     assert.equal(payCustomInvResp.status, 200);
+    const paymentSource = db.prepare(`SELECT a.entity_id FROM journals j JOIN audit_events a ON a.id = j.source_event_id
+      WHERE a.entity_id = ? AND a.action = 'INVOICE_PAYMENT_RECORDED' AND json_extract(a.after_json, '$.journalId') = j.id`).get(customInv.id);
+    assert.equal(paymentSource?.entity_id, customInv.id);
     const revertInvStatus = await fetch(`${baseUrl}/finance/invoices/${customInv.id}/status`, {
       method: 'PATCH',
       headers: adminHeaders,
@@ -4307,11 +4329,22 @@ test('ACCHR-01: Phase 6 Accounting & Internal Payroll RBAC, GL Validation, Rever
       400
     );
 
+    for (const invalid of [{ amountKes: 1.005 }, { postingDate: '2026-02-31' }, { sourceReference: '  ' }]) {
+      const response = await fetch(`${baseUrl}/finance/accounting/manual-journal`, {
+        method: 'POST',
+        headers: adminHeaders,
+        body: JSON.stringify({ description: 'Invalid manual voucher', debitAccountCode: '1020',
+          creditAccountCode: '1010', amountKes: 1, ...invalid }),
+      });
+      assert.equal(response.status, 400);
+    }
+
     const validJrnResp = await fetch(`${baseUrl}/finance/accounting/manual-journal`, {
       method: 'POST',
       headers: adminHeaders,
       body: JSON.stringify({
         description: 'Treasury float movement to M-Pesa',
+        sourceReference: 'TEST-KCB-FLOAT-TRANSFER',
         postingDate: '2026-11-20',
         debitAccountCode: '1020',
         creditAccountCode: '1010',
@@ -4319,7 +4352,13 @@ test('ACCHR-01: Phase 6 Accounting & Internal Payroll RBAC, GL Validation, Rever
       }),
     });
     assert.equal(validJrnResp.status, 201);
-    const { journalId: postedJrnId } = (await validJrnResp.json()) as { journalId: string };
+    const { journalId: postedJrnId, journal: postedJournal } = (await validJrnResp.json()) as {
+      journalId: string; journal: { source_event_id: string };
+    };
+    assert.equal(postedJournal.source_event_id, 'TEST-KCB-FLOAT-TRANSFER');
+    assert.equal((await fetch(`${baseUrl}/finance/accounting/journals/${postedJrnId}/reverse`, {
+      method: 'POST', headers: adminHeaders, body: JSON.stringify({ reason: '  ' }),
+    })).status, 400);
 
     const revResp = await fetch(`${baseUrl}/finance/accounting/journals/${postedJrnId}/reverse`, {
       method: 'POST',
@@ -5970,5 +6009,38 @@ test('Internal staff compensation and advance evidence remain traceable through 
     assert.deepEqual({ ...line }, { staff_id: staffMember.id, gross_salary_cents: 8000055, advance_deduction_cents: 3755 });
   } finally {
     server.close();
+  }
+});
+
+
+test('Accounting report and account ledger share an inclusive posting cutoff and contra-asset source', async () => {
+  const db = setupFreshDb();
+  db.prepare("INSERT INTO ledger_accounts (code, name, account_type, normal_balance) VALUES ('QA_CONTRA','QA loss allowance','ASSET','CREDIT')").run();
+  const cutoff = '2026-12-01';
+  const prior = getFinancialStatements(db, cutoff);
+  const postAllowance = (date: string, source: string, debit: string, credit: string, amount: number) =>
+    postJournal(db, { postingDate: date, sourceModule: 'MANUAL', sourceEventId: source, postedBy: 'usr_admin_1',
+      description: 'QA allowance adjustment', lines: [{accountCode: debit, debitCents: amount}, {accountCode: credit, creditCents: amount}] });
+  const first = postAllowance(cutoff, 'QA-ALLOW-1', '5020', 'QA_CONTRA', 12345);
+  postAllowance('2026-12-02', 'QA-ALLOW-2', 'QA_CONTRA', '5020', 2345);
+  const statements = getFinancialStatements(db, cutoff);
+  assert.equal(statements.balanceSheet.totalAssetsCents, prior.balanceSheet.totalAssetsCents - 12345);
+  assert.equal(statements.incomeStatement.netIncomeCents, prior.incomeStatement.netIncomeCents - 12345);
+  assert.equal(statements.balanceSheet.totalLiabilitiesAndEquityCents, statements.balanceSheet.totalAssetsCents);
+  const server = http.createServer(createApp());
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const address = server.address();
+    assert.ok(address && typeof address !== 'string');
+    const endpoint = `http://127.0.0.1:${address.port}/api/finance/accounting/accounts/QA_CONTRA/ledger`;
+    const headers = { Authorization: `Bearer ${createSessionForUser('usr_admin_1')}` };
+    const result = await fetch(endpoint + '?asOf=' + cutoff, { headers });
+    assert.equal(result.status, 200);
+    const ledger = await result.json() as { closingBalanceCents: number; entries: { journal_id: string; source_event_id: string }[] };
+    assert.equal(ledger.closingBalanceCents, 12345);
+    assert.deepEqual(ledger.entries.map((entry) => [entry.journal_id, entry.source_event_id]), [[first, 'QA-ALLOW-1']]);
+    assert.equal((await fetch(endpoint + '?asOf=2026-02-31', { headers })).status, 400);
+  } finally {
+    await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
   }
 });

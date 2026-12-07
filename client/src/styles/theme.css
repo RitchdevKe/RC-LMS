@@ -91,3 +91,11 @@ h1, h2, h3, .font-display {
   body:has(.print-document) *:not(:has(.print-document)):not(.print-document):not(.print-document *),
   .print-document button { display: none !important; }
 }
+
+@media print {
+  body:has(.accounting-statements) *:has(.accounting-statements) { display: contents !important; }
+  body:has(.accounting-statements) *:not(:has(.accounting-statements)):not(.accounting-statements):not(.accounting-statements *),
+  .accounting-statements input, .accounting-statements button:not(:has(.font-mono-num)), .accounting-statements svg { display: none !important; }
+  .accounting-statements { color: black; print-color-adjust: exact; }
+  .accounting-statements button { break-inside: avoid; }
+}

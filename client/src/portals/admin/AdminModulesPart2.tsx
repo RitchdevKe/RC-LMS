@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Smartphone } from 'lucide-react';
 import { apiFetch } from '../../api/client';
 import { AuthUser, PersonaItem } from '../../types';
@@ -50,7 +50,10 @@ export const AdminModulesPart2: React.FC<{
     auditEvents: [],
   });
 
+  const latestRequest = useRef(0);
+  const accountingCutoff = useRef<string | undefined>(undefined);
   const loadData = async (asOf?: string, productFamily?: string) => {
+    const requestId = ++latestRequest.current;
     setLoading(true);
     setErr(null);
     try {
@@ -59,8 +62,10 @@ export const AdminModulesPart2: React.FC<{
       else if (mod === 'operations') setOpsData(await apiFetch<OperationsCommandPayload>('/operations/command-center'));
       else if (mod === 'assets') setCollateralData(await apiFetch<CollateralPayload>('/credit/assets'));
       else if (mod === 'accounting') {
+        accountingCutoff.current = asOf;
         const qs = asOf ? `?asOf=${encodeURIComponent(asOf)}` : '';
-        setAccData(await apiFetch<AccountingPayload>(`/finance/accounting${qs}`));
+        const result = await apiFetch<AccountingPayload>(`/finance/accounting${qs}`);
+        if (requestId === latestRequest.current) setAccData(result);
       }
       else if (mod === 'hr') {
         const d = await apiFetch<InternalPayrollPayload>('/operations/internal-hr');
@@ -83,14 +88,14 @@ export const AdminModulesPart2: React.FC<{
       }
       else if (mod === 'settings') setSettingsData(await apiFetch('/operations/settings'));
     } catch (e: unknown) {
-      setErr(e instanceof Error ? e.message : 'Failed to load');
+      if (requestId === latestRequest.current) setErr(e instanceof Error ? e.message : 'Failed to load');
     } finally {
-      setLoading(false);
+      if (requestId === latestRequest.current) setLoading(false);
     }
   };
 
   useEffect(() => {
-    loadData();
+    loadData(mod === 'accounting' ? accountingCutoff.current : undefined);
   }, [activeNav]);
 
   const hasLoadedActiveMod =
