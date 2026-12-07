@@ -930,7 +930,7 @@ smeRouter.post(
 
 smeRouter.post(
   '/payroll-batches/:batchId/sme-approve',
-  requirePortal('SME', 'ADMIN'),
+  requirePortal('SME'),
   requireSubmodule('payroll:batches'),
   requireCapability('canApprove'),
   (req, res) => {
@@ -961,19 +961,27 @@ smeRouter.post(
 smeRouter.post(
   '/payroll-batches/:batchId/release',
   requirePortal('ADMIN'),
-  requireSubmodule('payroll:batches', 'operations:approvals', 'operations:queues'),
+  (req, res, next) => req.body?.exceptionRetry === true
+    ? requireSubmodule('operations:exceptions')(req, res, next)
+    : requireSubmodule('payroll:batches', 'operations:approvals', 'operations:queues')(req, res, next),
   requireCapability('canApprove'),
   (req, res) => {
-  const { disbursementDateISO, simulateFailEmployeeIds } = req.body as {
-    disbursementDateISO?: string;
-    simulateFailEmployeeIds?: string[];
-  };
+  if (req.body.exceptionRetry === true) {
+    const batch = getDb().prepare('SELECT status FROM payroll_batches WHERE id=?').get(String(req.params.batchId));
+    if (batch?.status !== 'PARTIALLY_DISBURSED') {
+      res.status(409).json({ error: 'Only a partially released batch may be retried from Exceptions.' });
+      return;
+    }
+  }
+  if (req.body.simulateFailEmployeeIds || req.body.disbursementDateISO) {
+    res.status(400).json({ error: 'Use the actual release date and imported settlement evidence.' });
+    return;
+  }
   try {
     const result = releasePayrollBatch(getDb(), {
       batchId: String(req.params.batchId),
       siscomApproverUserId: req.auth!.userId,
-      disbursementDateISO,
-      simulateFailEmployeeIds,
+      requireSettlementEvidence: true,
     });
     res.json(result);
   } catch (err: unknown) {

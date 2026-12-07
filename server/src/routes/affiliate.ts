@@ -1,3 +1,4 @@
+import { approvalAccess } from '../middleware/approvalAccess.js';
 import { Router } from 'express';
 import { getDb, newId, runInTx } from '../db/index.js';
 import { requireAuth, requireCapability, requirePortal, requireSubmodule } from '../middleware/auth.js';
@@ -394,7 +395,7 @@ affiliateRouter.post('/referrals', requireSubmodule('affiliates:referrals'), req
   res.status(201).json({ referral: db.prepare(`SELECT * FROM affiliate_referrals WHERE id = ?`).get(id) });
 });
 
-affiliateRouter.post('/referrals/:id/approve', requirePortal('ADMIN'), requireSubmodule('affiliates:referrals'), requireCapability('canApprove'), (req, res) => {
+affiliateRouter.post('/referrals/:id/approve', requirePortal('ADMIN'), approvalAccess('referral', 'canApprove', 'affiliates:referrals'), (req, res) => {
   const referralId = String(req.params.id);
   const { smeId, attributionStatus, activationDate } = req.body as {
     smeId?: string;
@@ -526,7 +527,7 @@ affiliateRouter.post('/commissions/run-portfolio', requirePortal('ADMIN'), requi
 /**
  * Update commission status; transitioning to PAID creates an Outbound payout instruction & balanced GL entry
  */
-affiliateRouter.post('/commissions/:id/status', requirePortal('ADMIN'), requireSubmodule('affiliates:commissions', 'payments:commissions'), (req, res) => {
+affiliateRouter.post('/commissions/:id/status', requirePortal('ADMIN'), approvalAccess('commission', null, 'affiliates:commissions', 'payments:commissions'), (req, res) => {
   const commissionId = String(req.params.id);
   const { status } = req.body as { status: 'APPROVED' | 'PAID' | 'HELD' | 'REVERSED' };
   if (!['APPROVED', 'PAID', 'HELD', 'REVERSED'].includes(status)) {

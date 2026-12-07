@@ -1,3 +1,4 @@
+import { approvalAccess } from '../middleware/approvalAccess.js';
 import path from 'node:path';
 import { Router } from 'express';
 import { getDb, newId, runInTx } from '../db/index.js';
@@ -1559,7 +1560,7 @@ crmRouter.post('/kyc/documents', requirePortal('ADMIN', 'CLIENT', 'SME'), requir
   res.status(201).json({ document: db.prepare(`SELECT * FROM documents WHERE id = ?`).get(id) });
 });
 
-crmRouter.post('/kyc/documents/:id/verify', requirePortal('ADMIN'), requireSubmodule('kyc:documents', 'kyc:verification', 'registration:customer360'), requireCapability('canApprove'), (req, res) => {
+crmRouter.post('/kyc/documents/:id/verify', requirePortal('ADMIN'), approvalAccess('kyc', 'canApprove', 'kyc:documents', 'kyc:verification', 'registration:customer360'), (req, res) => {
   const docId = String(req.params.id);
   const { status, notes } = req.body as { status?: string; notes?: string };
   const allowedStatuses = new Set(['VERIFIED', 'REJECTED', 'EXPIRED', 'PENDING']);

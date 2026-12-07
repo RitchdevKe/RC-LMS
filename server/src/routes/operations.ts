@@ -1,11 +1,12 @@
+import { facilityAgeing } from '../domain/facilityAgeing.js';
 import { Router } from 'express';
 import { getDb, newId, runInTx } from '../db/index.js';
 import { requireAuth, requireCapability, requirePortal, requireSubmodule } from '../middleware/auth.js';
-import { kesToCents, nowNairobiISO, todayNairobiISO } from '../domain/money.js';
+import { addCalendarDaysISO, formatKes, kesToCents, nowNairobiISO, todayNairobiISO } from '../domain/money.js';
 import { ensureChartOfAccounts, getTrialBalance, postJournal } from '../domain/ledgerEngine.js';
 import { calculateKenyaPayroll } from '../domain/kenyaPayroll.js';
 import { hashPassword } from '../db/seed.js';
-import { ALL_ADMIN_SUBMODULES, ALL_WIDGET_DEFS, resolveRoleIdForCode } from '../domain/rbac.js';
+import { ALL_ADMIN_SUBMODULES, ALL_WIDGET_DEFS, isSubmoduleAllowed, resolveRoleIdForCode } from '../domain/rbac.js';
 
 export const operationsRouter = Router();
 operationsRouter.use(requireAuth);
@@ -34,14 +35,18 @@ function computeSlaMeta(slaDueAt: string | null | undefined, status: string): {
   const diffMs = new Date(slaDueAt).getTime() - Date.now();
   if (Number.isNaN(diffMs)) return { sla_state: 'NONE', hours_remaining: null };
   const hours = Math.round((diffMs / 3600_000) * 10) / 10;
-  if (hours < 0) return { sla_state: 'BREACHED', hours_remaining: hours };
-  if (hours <= 24) return { sla_state: 'DUE_SOON', hours_remaining: hours };
+  if (diffMs < 0) return { sla_state: 'BREACHED', hours_remaining: hours };
+  if (diffMs <= 24 * 3600_000) return { sla_state: 'DUE_SOON', hours_remaining: hours };
   return { sla_state: 'ON_TRACK', hours_remaining: hours };
 }
 
-function formatKesShort(cents: number): string {
-  return `KES ${Math.round(cents / 100).toLocaleString('en-KE')}`;
-}
+export const EOD_CHECKLIST = [
+  "Verified KCB Bank & M-Pesa B2C settlement float balances against provider statements",
+  "Confirmed all External Payroll batches enforce the 30d / 24th / before-next-payroll maturity rule",
+  "Triaged pending clearing cheques (GL 1030 / 2200) and unmatched Paybill suspense lines",
+  "Reviewed Collections PAR 30+ escalations, active PTPs, and CBK Reg 40 dispute holds",
+  "Confirmed zero unreviewed critical SLA breaches or maker-checker exceptions"
+];
 
 function evaluateLiveControls(db: ReturnType<typeof getDb>) {
   ensureChartOfAccounts(db);
@@ -55,10 +60,10 @@ function evaluateLiveControls(db: ReturnType<typeof getDb>) {
     category: 'ACCOUNTING',
     label: 'General Ledger Trial Balance (DR = CR)',
     status: tb.isBalanced ? 'PASS' : 'ACTION_REQUIRED',
-    metric: tb.isBalanced ? `Balanced (${formatKesShort(tb.totalDebitsCents)})` : 'OUT OF BALANCE',
+    metric: tb.isBalanced ? `Balanced (${formatKes(tb.totalDebitsCents)})` : 'OUT OF BALANCE',
     detail: tb.isBalanced
       ? `Total Debits equal Total Credits across ${tb.accounts.length} GL control accounts.`
-      : `Debit/Credit mismatch detected (${formatKesShort(tb.totalDebitsCents)} vs ${formatKesShort(tb.totalCreditsCents)}).`,
+      : `Debit/Credit mismatch detected (${formatKes(tb.totalDebitsCents)} vs ${formatKes(tb.totalCreditsCents)}).`,
     navTarget: 'accounting:trial-balance',
   };
 
@@ -90,7 +95,7 @@ function evaluateLiveControls(db: ReturnType<typeof getDb>) {
     category: 'TREASURY',
     label: 'Uncleared Cheque Suspense Control (GL 1030 / 2200)',
     status: pendingCheques.cnt === 0 ? 'PASS' : 'WARN',
-    metric: `${pendingCheques.cnt} pending (${formatKesShort(pendingCheques.total)})`,
+    metric: `${pendingCheques.cnt} pending (${formatKes(pendingCheques.total)})`,
     detail:
       pendingCheques.cnt === 0
         ? 'No cheques awaiting clearing confirmation in suspense.'
@@ -100,12 +105,12 @@ function evaluateLiveControls(db: ReturnType<typeof getDb>) {
 
   // 4. Payroll Overdraft Maturity Cut-Offs (24th / Before-Next-Payroll Rule)
   const activeDrawdowns = db
-    .prepare(`SELECT * FROM facility_drawdowns WHERE status IN ('ACTIVE','PARTIALLY_PAID','OVERDUE')`)
+    .prepare(`SELECT d.* FROM facility_drawdowns d JOIN facilities f ON f.id = d.facility_id WHERE f.product_family = 'PAYROLL_FINANCING' AND d.outstanding_cents > 0 AND d.status IN ('ACTIVE','PARTIALLY_PAID','OVERDUE')`)
     .all() as any[];
   const todayMs = new Date(`${today}T00:00:00Z`).getTime();
   const dueSoonDrawdowns = activeDrawdowns.filter((d) => {
     const dueMs = new Date(`${d.effective_due_date}T00:00:00Z`).getTime();
-    return !Number.isNaN(dueMs) && (dueMs - todayMs) / 86400_000 <= 7;
+    return d.status !== 'OVERDUE' && dueMs >= todayMs && (dueMs - todayMs) / 86400_000 <= 7;
   });
   const overdueDrawdowns = activeDrawdowns.filter((d) => d.status === 'OVERDUE' || d.effective_due_date < today);
   const payrollMatCheck = {
@@ -123,14 +128,14 @@ function evaluateLiveControls(db: ReturnType<typeof getDb>) {
 
   // 5. Unreconciled Bank / M-Pesa Suspense
   const unmatchedRec = db
-    .prepare(`SELECT COUNT(*) AS cnt, COALESCE(SUM(amount_cents), 0) AS total FROM reconciliation_entries WHERE match_status IN ('UNMATCHED','VARIANCE')`)
+    .prepare(`SELECT COUNT(*) AS cnt, COALESCE(SUM(CASE WHEN match_status='VARIANCE' THEN ABS(variance_cents) ELSE amount_cents END), 0) AS total FROM reconciliation_entries WHERE match_status IN ('UNMATCHED','VARIANCE')`)
     .get() as { cnt: number; total: number };
   const reconCheck = {
     key: 'RECON_SUSPENSE',
     category: 'RECONCILIATIONS',
     label: 'Bank & M-Pesa Paybill Reconciliation Suspense',
     status: unmatchedRec.cnt === 0 ? 'PASS' : unmatchedRec.cnt > 2 ? 'ACTION_REQUIRED' : 'WARN',
-    metric: `${unmatchedRec.cnt} open (${formatKesShort(unmatchedRec.total)})`,
+    metric: `${unmatchedRec.cnt} open (${formatKes(unmatchedRec.total)})`,
     detail:
       unmatchedRec.cnt === 0
         ? 'All bank EFT, M-Pesa Paybill, and cheque statement lines are matched.'
@@ -139,13 +144,10 @@ function evaluateLiveControls(db: ReturnType<typeof getDb>) {
   };
 
   // 6. IFRS-9 / CBK Provision Coverage (GL 1290 vs Recommended)
-  const overdueFacs = db
-    .prepare(`SELECT outstanding_principal_cents, days_past_due FROM facilities WHERE status != 'WRITTEN_OFF' AND (days_past_due > 0 OR status = 'OVERDUE')`)
-    .all() as Array<{ outstanding_principal_cents: number; days_past_due: number }>;
-  const recommendedProv = overdueFacs.reduce((sum, f) => {
-    const rate = f.days_past_due >= 90 ? 100 : f.days_past_due >= 61 ? 50 : f.days_past_due >= 31 ? 20 : 1;
-    return sum + Math.round((Number(f.outstanding_principal_cents || 0) * rate) / 100);
-  }, 0);
+  const ageFacility = facilityAgeing(db);
+  const openFacilities = db.prepare(`SELECT id, status, facility_no, next_due_date, days_past_due, outstanding_principal_cents
+    FROM facilities WHERE status IN ('ACTIVE','OVERDUE','RESTRUCTURED')`).all() as Array<Parameters<typeof ageFacility>[0]>;
+  const recommendedProv = openFacilities.reduce((total, facility) => total + ageFacility(facility).recommendedProvisionCents, 0);
   const bookedProv = tb.accounts.find((a) => a.code === '1290')?.net_balance_cents ?? 0;
   const provGap = Math.max(0, recommendedProv - bookedProv);
   const provisionCheck = {
@@ -153,11 +155,11 @@ function evaluateLiveControls(db: ReturnType<typeof getDb>) {
     category: 'COLLECTIONS',
     label: 'IFRS-9 / CBK Credit Loss Provision Coverage (GL 1290)',
     status: provGap === 0 ? 'PASS' : 'WARN',
-    metric: `${formatKesShort(bookedProv)} / ${formatKesShort(recommendedProv)}`,
+    metric: `${formatKes(bookedProv)} / ${formatKes(recommendedProv)}`,
     detail:
       provGap === 0
         ? 'Booked GL 1290 credit loss allowance meets or exceeds CBK ageing guidelines.'
-        : `Provision shortfall of ${formatKesShort(provGap)} against CBK PAR ageing benchmark; review in Collections > Legal & CRB.`,
+        : `Provision shortfall of ${formatKes(provGap)} against CBK PAR ageing benchmark; review in Collections > Legal & CRB.`,
     navTarget: 'collections:legal',
   };
 
@@ -216,7 +218,7 @@ operationsRouter.get(
   requirePortal('ADMIN'),
   requireSubmodule('operations:queues', 'operations:approvals', 'operations:exceptions', 'operations:controls'),
   requireCapability('canView'),
-  (_req, res) => {
+  (req, res) => {
   const db = getDb();
   const today = todayNairobiISO();
   const workItems = enrichWorkItems(db);
@@ -293,7 +295,7 @@ operationsRouter.get(
   // 2. Live Operational Exceptions & Expiry Watchlist
   const failedPayrollLines = db
     .prepare(
-      `SELECT pl.*, pb.batch_no, pb.period_label, s.trading_name AS sme_name
+      `SELECT pl.*, pb.batch_no, pb.period_label, pb.status AS batch_status, s.trading_name AS sme_name
        FROM payroll_lines pl
        JOIN payroll_batches pb ON pb.id = pl.batch_id
        JOIN smes s ON s.id = pb.sme_id
@@ -305,7 +307,10 @@ operationsRouter.get(
   const failedInstructions = db
     .prepare(
       `SELECT pi.*, EXISTS(SELECT 1 FROM mpesa_b2c_transactions b WHERE b.instruction_id = pi.id) AS provider_managed FROM payment_instructions pi
-       WHERE status IN ('FAILED','RETURNED','UNKNOWN')
+       WHERE pi.direction = 'OUTBOUND' AND pi.status IN ('FAILED','RETURNED','UNKNOWN')
+         AND NOT (pi.source_type = 'PAYROLL_LINE' AND EXISTS (
+           SELECT 1 FROM payroll_lines pl WHERE pl.id = pi.source_id AND pl.payout_status IN ('FAILED','RETURNED','PAID')
+         ))
        ORDER BY updated_at DESC`
     )
     .all() as any[];
@@ -320,23 +325,25 @@ operationsRouter.get(
 
   const employerObligorAlerts = db
     .prepare(
-      `SELECT sa.*, s.trading_name AS sme_name, e.status AS employee_status
+      `SELECT sa.*, s.trading_name AS sme_name, e.status AS employee_status, ri.invoice_no AS recovery_invoice_no, ri.share_token AS recovery_token,
+              MAX(0, sa.requested_amount_cents - COALESCE(ri.paid_amount_cents,0)) AS recovery_balance_cents
        FROM salary_advances sa
+       LEFT JOIN invoices ri ON ri.id = (SELECT i.id FROM invoices i WHERE i.salary_advance_id = sa.id AND i.status <> 'VOID' ORDER BY i.created_at DESC, i.id DESC LIMIT 1)
        JOIN smes s ON s.id = sa.sme_id
        JOIN sme_employees e ON e.id = sa.employee_id
-       WHERE sa.employer_followup_flag = 1 OR sa.status = 'EMPLOYER_OVERDUE'
+       WHERE (sa.employer_followup_flag = 1 OR sa.status = 'EMPLOYER_OVERDUE') AND sa.status IN ('DISBURSED','EMPLOYER_OVERDUE')
        ORDER BY sa.requested_at DESC`
     )
     .all() as any[];
 
-  const in180Days = new Date(Date.now() + 180 * 86400_000).toISOString().slice(0, 10);
+  const in180Days = addCalendarDaysISO(today, 180);
   const collateralAlerts = db
     .prepare(
       `SELECT a.*, s.trading_name AS sme_name
        FROM assets_collateral a
        JOIN smes s ON s.id = a.sme_id
-       WHERE a.pledgeable_legal_status != 'PLEDGEABLE_PERFECTED'
-          OR (a.expiry_date IS NOT NULL AND a.expiry_date <= ?)
+       WHERE a.status <> 'RELEASED' AND (a.pledgeable_legal_status != 'PLEDGEABLE_PERFECTED'
+          OR (a.expiry_date IS NOT NULL AND a.expiry_date <= ?))
        ORDER BY a.expiry_date ASC`
     )
     .all(in180Days) as any[];
@@ -381,7 +388,7 @@ operationsRouter.get(
   // 3. Automated Live Controls & EOD Runbooks
   const controls = evaluateLiveControls(db);
   const runbookRuns = db
-    .prepare(`SELECT * FROM ops_runbook_runs ORDER BY created_at DESC LIMIT 20`)
+    .prepare(`SELECT * FROM ops_runbook_runs ORDER BY created_at DESC, id DESC`)
     .all()
     .map((r: any) => ({
       ...r,
@@ -445,7 +452,7 @@ operationsRouter.get(
     sumField(failedPayrollLines, 'net_payout_cents') +
     sumField(failedInstructions, 'amount_cents') +
     sumField(reconciliationBreaks, 'amount_cents') +
-    sumField(employerObligorAlerts, 'requested_amount_cents');
+    sumField(employerObligorAlerts, 'recovery_balance_cents');
 
   const recentCheckerDecisions = db
     .prepare(
@@ -480,33 +487,35 @@ operationsRouter.get(
     todayDate: today,
   };
 
+  const mayRead = (sub: string) => isSubmoduleAllowed(req.auth!.access, 'operations:' + sub);
   res.json({
     summary,
-    workItems,
-    officerWorkload,
+    workItems: mayRead('queues') ? workItems : [],
+    officerWorkload: mayRead('queues') ? officerWorkload : [],
     approvalsValueCents,
     exceptionsValueCents,
-    recentCheckerDecisions,
+    recentCheckerDecisions: mayRead('approvals') ? recentCheckerDecisions : [],
     approvals: {
-      payrollBatches,
-      pendingCheques,
-      creditApplications,
-      affiliateReferrals,
-      accruedCommissions,
-      pendingDocuments,
+      payrollBatches: mayRead('approvals') ? payrollBatches : [],
+      pendingCheques: mayRead('approvals') ? pendingCheques : [],
+      creditApplications: mayRead('approvals') ? creditApplications : [],
+      affiliateReferrals: mayRead('approvals') ? affiliateReferrals : [],
+      accruedCommissions: mayRead('approvals') ? accruedCommissions : [],
+      pendingDocuments: mayRead('approvals') ? pendingDocuments : [],
     },
     exceptions: {
-      failedPayrollLines,
-      failedInstructions,
-      reconciliationBreaks,
-      employerObligorAlerts,
-      expiryWatchlist,
+      failedPayrollLines: mayRead('exceptions') ? failedPayrollLines : [],
+      failedInstructions: mayRead('exceptions') ? failedInstructions : [],
+      reconciliationBreaks: mayRead('exceptions') ? reconciliationBreaks : [],
+      employerObligorAlerts: mayRead('exceptions') ? employerObligorAlerts : [],
+      expiryWatchlist: mayRead('exceptions') ? expiryWatchlist : [],
     },
-    controls,
-    runbookRuns,
-    staffDirectory,
-    smes,
-    facilities,
+    controls: mayRead('controls') ? controls : [],
+    runbookRuns: mayRead('controls') ? runbookRuns : [],
+    eodChecklist: EOD_CHECKLIST,
+    staffDirectory: mayRead('queues') ? staffDirectory : [],
+    smes: mayRead('queues') ? smes : [],
+    facilities: mayRead('queues') ? facilities : [],
   });
 });
 
@@ -594,13 +603,34 @@ operationsRouter.post(
     const db = getDb();
     const now = nowNairobiISO();
     const id = newId('wrk');
+    const sourceType = entityType || 'GENERAL';
+    const sourceId = sourceType === 'GENERAL' && (!entityId || entityId === 'N/A') ? id : entityId;
+    const sourceTables: Record<string, string> = {
+      SME: 'smes', FACILITY: 'facilities', RECONCILIATION: 'reconciliation_entries', SALARY_ADVANCE: 'salary_advances',
+      ASSET: 'assets_collateral', DOCUMENT: 'documents', CREDIT_APPLICATION: 'credit_applications', PAYMENT_RECEIPT: 'payment_receipts',
+      PAYROLL_BATCH: 'payroll_batches', REFERRAL: 'affiliate_referrals',
+    };
+    if (sourceType !== 'GENERAL') {
+      const table = Object.hasOwn(sourceTables, sourceType) ? sourceTables[sourceType] : null;
+      const exists = sourceType === 'CONTROL_CHECK'
+        ? evaluateLiveControls(db).some((check) => check.key === sourceId)
+        : table && sourceId && db.prepare('SELECT 1 FROM ' + table + ' WHERE id = ?').get(sourceId);
+      if (!exists) return void res.status(400).json({ error: 'Select an existing linked record for this task.' });
+    }
+    if (assignedTo && !db.prepare("SELECT 1 FROM users WHERE portal = 'ADMIN' AND status = 'ACTIVE' AND full_name = ?").get(assignedTo)) {
+      return void res.status(400).json({ error: 'Select an active officer.' });
+    }
     const computedSla =
       slaDueAt ||
       (slaHours && Number(slaHours) > 0
         ? new Date(Date.now() + Number(slaHours) * 3600_000).toISOString()
         : new Date(Date.now() + 24 * 3600_000).toISOString());
 
-    runInTx(db, () => {
+    const inserted = runInTx(db, () => {
+      if (req.body.singleOpenSourceTask === true && entityType && entityId && entityId !== 'N/A') {
+        const existing = db.prepare("SELECT id FROM work_items WHERE queue_type = ? AND entity_type = ? AND entity_id = ? AND status <> 'RESOLVED' LIMIT 1").get(cleanQueue, entityType, entityId);
+        if (existing) return false;
+      }
       db.prepare(
         `INSERT INTO work_items (
           id, queue_type, title, description, entity_type, entity_id, priority,
@@ -611,11 +641,11 @@ operationsRouter.post(
         cleanQueue,
         title.trim(),
         description?.trim() || null,
-        entityType || 'GENERAL',
-        entityId || 'N/A',
+        sourceType,
+        sourceId || id,
         cleanPriority,
         assignedRole || 'OPERATIONS',
-        assignedTo || req.auth!.fullName,
+        assignedTo || null,
         computedSla,
         now,
         now
@@ -642,11 +672,13 @@ operationsRouter.post(
         req.auth!.userId,
         req.auth!.role,
         id,
-        JSON.stringify({ queueType: cleanQueue, title: title.trim(), priority: cleanPriority, assignedTo }),
+        JSON.stringify({ queueType: cleanQueue, title: title.trim(), priority: cleanPriority, assignedTo: assignedTo || null, sourceType, sourceId, slaDueAt: computedSla }),
         description?.trim() || 'Manual operational task created',
         now
       );
+      return true;
     });
+    if (!inserted) return void res.status(409).json({ error: 'An open task already exists for this source.' });
 
     const created = enrichWorkItems(db).find((w) => w.id === id);
     res.status(201).json({ workItem: created });
@@ -702,7 +734,16 @@ operationsRouter.patch(
     const now = nowNairobiISO();
     const nextStatus = status || existing.status;
     const nextPriority = priority || existing.priority;
-    const nextAssignedTo = assignedTo !== undefined ? assignedTo : existing.assigned_to;
+    if (status === 'RESOLVED' || (existing.status === 'RESOLVED' && (!status || !['OPEN', 'IN_PROGRESS'].includes(status)))) {
+      return void res.status(400).json({ error: 'Use Resolve Task to close a task, or reopen a closed task before editing.' });
+    }
+    if (assignedTo && !db.prepare("SELECT 1 FROM users WHERE portal = 'ADMIN' AND status = 'ACTIVE' AND full_name = ?").get(assignedTo)) {
+      return void res.status(400).json({ error: 'Select an active officer.' });
+    }
+    if ((extendSlaHours || slaDueAt !== undefined) && !comment?.trim()) {
+      return void res.status(400).json({ error: 'Explain the reason for the SLA deadline change.' });
+    }
+    const nextAssignedTo = req.body.claim === true && status === 'IN_PROGRESS' ? req.auth!.fullName : assignedTo !== undefined ? assignedTo || null : existing.assigned_to;
     const nextAssignedRole = assignedRole !== undefined ? assignedRole : existing.assigned_role;
 
     let nextSla = slaDueAt !== undefined ? slaDueAt : existing.sla_due_at;
@@ -745,6 +786,8 @@ operationsRouter.patch(
       if (nextPriority !== existing.priority) changes.push(`Priority: ${existing.priority} → ${nextPriority}`);
       if (nextAssignedTo !== existing.assigned_to) changes.push(`Assigned to: ${nextAssignedTo || 'Unassigned'}`);
       if (extendSlaHours && Number(extendSlaHours) > 0) changes.push(`SLA extended by +${Number(extendSlaHours)}h`);
+      if (nextSla !== existing.sla_due_at) changes.push(`Deadline: ${existing.sla_due_at || 'none'} → ${nextSla || 'none'}`);
+      if (nextAssignedRole !== existing.assigned_role) changes.push(`Assigned role: ${nextAssignedRole}`);
       if (resolutionNotes) changes.push(`Resolution: ${resolutionNotes}`);
       if (comment) changes.push(comment);
 
@@ -772,8 +815,8 @@ operationsRouter.patch(
         req.auth!.userId,
         req.auth!.role,
         itemId,
-        JSON.stringify({ status: existing.status, priority: existing.priority, assignedTo: existing.assigned_to }),
-        JSON.stringify({ status: nextStatus, priority: nextPriority, assignedTo: nextAssignedTo }),
+        JSON.stringify({ status: existing.status, priority: existing.priority, assignedTo: existing.assigned_to, assignedRole: existing.assigned_role, slaDueAt: existing.sla_due_at }),
+        JSON.stringify({ status: nextStatus, priority: nextPriority, assignedTo: nextAssignedTo, assignedRole: nextAssignedRole, slaDueAt: nextSla }),
         resolutionNotes || comment || 'Work item updated',
         now
       );
@@ -846,7 +889,8 @@ operationsRouter.post(
       return;
     }
     const now = nowNairobiISO();
-    const noteText = resolutionNotes?.trim() || 'Marked resolved from Operations Control Tower.';
+    const noteText = resolutionNotes?.trim();
+    if (!noteText) return void res.status(400).json({ error: 'Enter evidence of the completed resolution.' });
     runInTx(db, () => {
       db.prepare(
         `UPDATE work_items SET status = 'RESOLVED', resolution_notes = ?, resolved_by = ?, resolved_at = ?, updated_at = ? WHERE id = ?`
@@ -884,12 +928,17 @@ operationsRouter.post(
     const hasWarn = checks.some((c) => c.status === 'WARN');
     const overallStatus = hasActionReq ? 'ACTION_REQUIRED' : hasWarn ? 'PASS_WITH_EXCEPTIONS' : 'PASS';
 
-    if (hasActionReq && !remarks?.trim()) {
+    if ((remarks !== undefined && typeof remarks !== 'string') || (hasActionReq && !remarks?.trim())) {
       res.status(400).json({ error: 'Operations Manager variance remarks are mandatory when controls show ACTION_REQUIRED.' });
       return;
     }
 
-    const checklist = Array.isArray(manualChecklist) ? manualChecklist : [];
+    if (!Array.isArray(manualChecklist) || manualChecklist.length !== EOD_CHECKLIST.length ||
+        !EOD_CHECKLIST.every(label => manualChecklist.some(item => item?.label === label && item.checked === true))) {
+      res.status(400).json({ error: 'Confirm each manual review before signing the EOD pack.' });
+      return;
+    }
+    const checklist = EOD_CHECKLIST.map(label => ({ label, checked: true }));
     const id = newId('rb');
     let runNo = '';
 

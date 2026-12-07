@@ -1,3 +1,5 @@
+import { findOutboundEvidence, matchOutboundEvidence } from '../domain/outboundEvidence.js';
+import { approvalAccess } from '../middleware/approvalAccess.js';
 import { recordFacilityWriteOff } from './recordFacilityWriteOff.js';
 import { Router } from 'express';
 import { getConfigNumber } from '../domain/salaryAdvance.js';
@@ -1364,8 +1366,7 @@ creditRouter.get(
 creditRouter.patch(
   '/applications/:id/documents/:docId/review',
   requirePortal('ADMIN'),
-  requireSubmodule('credit:affordability', 'credit:applications'),
-  requireCapability('canEdit'),
+  approvalAccess('risk', 'canEdit', 'credit:affordability', 'credit:applications'),
   (req, res) => {
   const appId = String(req.params.id);
   const docId = String(req.params.docId);
@@ -1469,8 +1470,7 @@ creditRouter.delete(
 creditRouter.post(
   '/applications/:id/decide',
   requirePortal('ADMIN'),
-  requireSubmodule('credit:decisions'),
-  requireCapability('canApprove'),
+  approvalAccess('credit', 'canApprove', 'credit:decisions'),
   (req, res) => {
     const { decision, rationale, disburseImmediately, conditions } = req.body as {
       decision: 'APPROVE' | 'CONDITIONALLY_APPROVE' | 'DECLINE' | 'RETURN_TO_UNDERWRITING';
@@ -1532,6 +1532,15 @@ creditRouter.post(
       }
     }
 
+    const immediateInboxPayment = req.body.approvalInbox === true && decision === 'APPROVE'
+      && disburseImmediately !== false && app.product_family !== 'PAYROLL_FINANCING';
+    const evidence = immediateInboxPayment
+      ? findOutboundEvidence(db, String(req.body.statementRef || ''), 'BANK_TRANSFER', app.requested_amount_cents, app.borrower_name)
+      : null;
+    if (immediateInboxPayment && !evidence) {
+      res.status(400).json({ error: 'An unmatched outbound bank statement with this reference, borrower and amount is required.' });
+      return;
+    }
     return runInTx(db, () => {
       if (decision === 'RETURN_TO_UNDERWRITING') {
         db.prepare(
@@ -1676,6 +1685,7 @@ creditRouter.post(
         ],
       });
 
+      const instructionId = newId('pay');
       // Record outbound disbursement instruction in Payments > Outbound
       db.prepare(
         `INSERT INTO payment_instructions (
@@ -1683,17 +1693,19 @@ creditRouter.post(
           counterparty_name, account_ref, amount_cents, provider_ref, status, created_by, created_at, updated_at
         ) VALUES (?, ?, 'OUTBOUND', 'BANK_TRANSFER', 'FACILITY_DISBURSEMENT', ?, ?, ?, ?, ?, 'SUCCESS', ?, ?, ?)`
       ).run(
-        newId('pay'),
+        instructionId,
         `fac_disb_${facId}`,
         facId,
         app.borrower_name,
         facNo,
         disbursed,
-        `RTGS-${facNo}`,
+        evidence?.statement_ref || `RTGS-${facNo}`,
         req.auth!.userId,
         now,
         now
       );
+
+      if (evidence) matchOutboundEvidence(db, evidence.id, instructionId, req.auth!.userId);
 
       // Policy: Affiliate commission engine automatically filters strictly to Year-1 Payroll Overdraft & Salary Advances
       if (app.borrower_type === 'SME') {

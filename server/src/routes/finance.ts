@@ -1,3 +1,5 @@
+import { approvalAccess } from '../middleware/approvalAccess.js';
+import { facilityAgeing } from '../domain/facilityAgeing.js';
 import { recordFacilityWriteOff } from './recordFacilityWriteOff.js';
 import { receivableAccountFor, receiptAllocation, applyFacilityPayment, invoicePaymentError, applyInvoicePayment } from '../domain/invoiceSettlement.js';
 import { Router } from 'express';
@@ -1209,8 +1211,7 @@ financeRouter.post(
  */
 financeRouter.post(
   '/receipts/:id/clear-cheque',
-  requireSubmodule('payments:reconciliations', 'payments:inbound'),
-  requireCapability('canApprove'),
+  approvalAccess('cheque', 'canApprove', 'payments:reconciliations', 'payments:inbound'),
   (req, res) => {
     const { action, invoiceId } = req.body as { action: 'CLEAR' | 'RETURN'; invoiceId?: string };
     if (action !== 'CLEAR' && action !== 'RETURN') {
@@ -1395,13 +1396,7 @@ financeRouter.post(
   }
 );
 
-function parBucketFor(dpd: number): { key: 'WATCH_1_30' | 'SUBSTANDARD_31_60' | 'DOUBTFUL_61_90' | 'LOSS_90_PLUS' | 'CURRENT'; label: string; provisionRatePct: number } {
-  if (dpd >= 90) return { key: 'LOSS_90_PLUS', label: '90+ DPD (Loss)', provisionRatePct: 100 };
-  if (dpd >= 61) return { key: 'DOUBTFUL_61_90', label: '61–89 DPD (Doubtful)', provisionRatePct: 50 };
-  if (dpd >= 31) return { key: 'SUBSTANDARD_31_60', label: '31–60 DPD (Substandard)', provisionRatePct: 20 };
-  if (dpd >= 1) return { key: 'WATCH_1_30', label: '1–30 DPD (Watch)', provisionRatePct: 1 };
-  return { key: 'CURRENT', label: 'Current (0 DPD)', provisionRatePct: 0 };
-}
+
 
 financeRouter.get(
   '/collections',
@@ -1435,28 +1430,11 @@ financeRouter.get(
   }
 
   const invoicesByNumber = new Map(rawOpenInvs.map(inv => [inv.invoice_no, inv]));
-  const asOf = todayNairobiISO();
-  const oldestDueByFacility = new Map<string, { due_date: string; source_ref: string }>();
-  const openDues = db.prepare(`SELECT facility_id, due_date, invoice_no AS source_ref FROM invoices
-    WHERE facility_id IS NOT NULL AND status IN ('ISSUED','PARTIALLY_PAID','OVERDUE') AND total_amount_cents > paid_amount_cents
-    UNION ALL SELECT facility_id, effective_due_date, drawdown_no FROM facility_drawdowns
-    WHERE outstanding_cents > 0 AND status NOT IN ('SETTLED','WRITTEN_OFF')
-    ORDER BY due_date, source_ref`).all() as Array<{ facility_id: string; due_date: string; source_ref: string }>;
-  for (const due of openDues) {
-    if (due.due_date && !oldestDueByFacility.has(due.facility_id)) oldestDueByFacility.set(due.facility_id, due);
-  }
-
+  const ageFacility = facilityAgeing(db);
   const enrichFacility = (f: any) => {
     const sme = f.obligor_type === 'SME' ? smesMap.get(f.obligor_id) : null;
     const ind = f.obligor_type === 'INDIVIDUAL' ? indMap.get(f.obligor_id) : null;
-    const due = f.status === 'RESTRUCTURED' && f.next_due_date
-      ? { due_date: f.next_due_date, source_ref: f.facility_no }
-      : oldestDueByFacility.get(f.id);
-    const daysPastDue = due ? Math.max(0, Math.floor((Date.parse(asOf) - Date.parse(due.due_date)) / 86400000)) : Number(f.days_past_due || 0);
-    const bucket = parBucketFor(daysPastDue);
-    const recommendedProvisionCents = Math.round(
-      (Number(f.outstanding_principal_cents || 0) * bucket.provisionRatePct) / 100
-    );
+    const { due, daysPastDue, bucket, recommendedProvisionCents } = ageFacility(f);
     const colCase = casesMap.get(f.id) || null;
     const openInv = openInvoicesByFac.get(f.id) || null;
     const collateralCount = (

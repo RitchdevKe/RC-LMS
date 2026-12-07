@@ -105,7 +105,6 @@ export const PayrollOpsModule: React.FC<PayrollOpsModuleProps> = ({
   const [selectedBatchId, setSelectedBatchId] = useState<string>('');
   const [batchDetail, setBatchDetail] = useState<{ batch: any; lines: any[] } | null>(null);
   const [loadingLines, setLoadingLines] = useState(false);
-  const [simFailFirst, setSimFailFirst] = useState(false);
   const [releasing, setReleasing] = useState(false);
 
   // 2. Maturity Simulator & Manual Repayment Modal
@@ -171,17 +170,11 @@ export const PayrollOpsModule: React.FC<PayrollOpsModuleProps> = ({
   const handleRelease = async (batchId: string) => {
     setReleasing(true);
     try {
-      const targetFailLine = batchDetail?.lines?.find((l) => l.payout_status !== 'PAID') || batchDetail?.lines?.[0];
-      const failIds =
-        simFailFirst && targetFailLine?.employee_id
-          ? [targetFailLine.employee_id]
-          : undefined;
       const res = await apiFetch<{ batch: any; lines: any[] }>(`/sme/payroll-batches/${batchId}/release`, {
         method: 'POST',
-        body: JSON.stringify({ simulateFailEmployeeIds: failIds }),
+        body: JSON.stringify({}),
       });
       setBatchDetail(res);
-      setSimFailFirst(false);
       onNotify(`Batch ${res.batch.batch_no} processed — Status: ${res.batch.status}`);
       onReload();
     } catch (e: unknown) {
@@ -352,14 +345,7 @@ export const PayrollOpsModule: React.FC<PayrollOpsModuleProps> = ({
                   {/* Release / Idempotent Retry Controls */}
                   {canApprove && ['SME_APPROVED', 'PARTIALLY_DISBURSED'].includes(batchDetail.batch.status) && (
                     <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E6E0F0] bg-[#FFFBEB] px-5 py-3 text-xs">
-                      <label className="flex items-center gap-2 font-semibold text-[#9C5C00]">
-                        <input
-                          type="checkbox"
-                          checked={simFailFirst}
-                          onChange={(e) => setSimFailFirst(e.target.checked)}
-                        />
-                        Simulate 1st-line rail failure (test idempotent partial retry)
-                      </label>
+                      <span>Import an outbound statement per employee with the payout account as counterparty and the batch number as notes.</span>
                       <button
                         type="button"
                         disabled={releasing}

@@ -1066,7 +1066,7 @@ test('COL-01: Collections PAR Ageing, PTP Settlement, WhatsApp Reminders, CBK 30
 });
 
 test('OPS-01: Operations Control Tower — SLA Work Queues, 4-Eyes Approvals, Live Exceptions & Daily EOD Runbook Sign-Off', async () => {
-  setupFreshDb();
+  const db = setupFreshDb();
   const app = createApp({ skipSeed: true });
   const server = http.createServer(app);
   await new Promise<void>((resolve) => server.listen(0, resolve));
@@ -1122,6 +1122,15 @@ test('OPS-01: Operations Control Tower — SLA Work Queues, 4-Eyes Approvals, Li
     assert.equal(created.sla_state, 'DUE_SOON');
     assert.equal(created.notes.length, 1);
 
+    const missingSource = await fetch(`${baseUrl}/operations/work-items`, {
+      method: 'POST', headers: authHeader,
+      body: JSON.stringify({ title: 'Invalid linked facility', entityType: 'FACILITY', entityId: 'missing-source' }),
+    });
+    assert.equal(missingSource.status, 400);
+    const undocumentedExtension = await fetch(`${baseUrl}/operations/work-items/${created.id}`, {
+      method: 'PATCH', headers: authHeader, body: JSON.stringify({ extendSlaHours: 12 }),
+    });
+    assert.equal(undocumentedExtension.status, 400);
     const patchResp = await fetch(`${baseUrl}/operations/work-items/${created.id}`, {
       method: 'PATCH',
       headers: authHeader,
@@ -1152,11 +1161,23 @@ test('OPS-01: Operations Control Tower — SLA Work Queues, 4-Eyes Approvals, Li
     assert.ok(resolved.workItem.resolution_notes.includes('cleared suspense'));
 
     // 3. Sign off Daily EOD Control Pack -> flips signedOffToday = true
+    const controlPayload = await (await fetch(baseUrl + '/operations/command-center', { headers: authHeader })).json() as {
+      eodChecklist: string[];
+    };
+    const reviewed = controlPayload.eodChecklist.map(label => ({ label, checked: true }));
+    const before = db.prepare('SELECT COUNT(*) AS n FROM ops_runbook_runs').get()?.n;
+    for (const invalid of [[], reviewed.slice(1), reviewed.map((item, i) => ({ ...item, checked: i !== 0 }))]) {
+      const rejected = await fetch(baseUrl + '/operations/runbooks/sign-off', {
+        method: 'POST', headers: authHeader, body: JSON.stringify({ manualChecklist: invalid, remarks: 'Review in progress' }),
+      });
+      assert.equal(rejected.status, 400);
+    }
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM ops_runbook_runs').get()?.n, before);
     const eodResp = await fetch(`${baseUrl}/operations/runbooks/sign-off`, {
       method: 'POST',
       headers: authHeader,
       body: JSON.stringify({
-        manualChecklist: [{ label: 'Treasury float verified', checked: true }],
+        manualChecklist: reviewed,
         remarks: 'All EOD controls verified cleanly.',
       }),
     });
@@ -1170,7 +1191,7 @@ test('OPS-01: Operations Control Tower — SLA Work Queues, 4-Eyes Approvals, Li
     const extResp = await fetch(`${baseUrl}/operations/work-items/${slaTarget.id}`, {
       method: 'PATCH',
       headers: authHeader,
-      body: JSON.stringify({ extendSlaHours: 24 }),
+      body: JSON.stringify({ extendSlaHours: 24, comment: 'Provider evidence due tomorrow' }),
     });
     assert.equal(extResp.status, 200);
     const extJson = (await extResp.json()) as { workItem: { sla_due_at: string; notes: Array<{ body: string }> } };
@@ -5731,6 +5752,89 @@ test('Legal provisions survive retries and both write-off entry points consume t
       assert.equal(lines.find((line) => line.account_code === '1290')?.debit_cents, 5025);
       assert.equal(lines.find((line) => line.account_code === '5030')?.debit_cents, principal - 5025);
     }
+    assert.equal(getTrialBalance(db).isBalanced, true);
+  } finally {
+    server.close();
+  }
+});
+
+test('Operations exceptions trace payroll failures to their lines and keep closed records off the watchlist', async () => {
+  const db = setupFreshDb();
+  const server = http.createServer(createApp({ skipSeed: true }));
+  await new Promise<void>((resolve) => server.listen(0, resolve));
+  const url = 'http://127.0.0.1:' + (server.address() as { port: number }).port + '/api/operations';
+  const headers = { Authorization: 'Bearer ' + createSessionForUser('usr_admin_1'), 'Content-Type': 'application/json' };
+  try {
+    const { batch } = preparePayrollBatch(db, {
+      smeId: 'sme_1', facilityId: 'fac_pf_1', preparedBy: 'usr_sme1_prep', periodLabel: '2026-12',
+      lines: [{ employeeId: 'emp_1', netSalaryCents: 6000000 }, { employeeId: 'emp_2', netSalaryCents: 4800000 }],
+    });
+    const batchId = (batch as { id: string }).id;
+    approvePayrollBatchBySme(db, { smeId: 'sme_1', batchId, approverUserId: 'usr_sme1_app' });
+    releasePayrollBatch(db, { batchId, siscomApproverUserId: 'usr_admin_1', simulateFailEmployeeIds: ['emp_1'] });
+    db.prepare("UPDATE assets_collateral SET status = 'RELEASED' WHERE id = 'ast_3'").run();
+    const getExceptions = async () => {
+      const response = await fetch(url + '/command-center', { headers });
+      assert.equal(response.status, 200);
+      const result = await response.json() as { exceptions: { failedPayrollLines: Array<{ id: string; batch_id: string }>; failedInstructions: Array<{ source_id: string }>; expiryWatchlist: Array<{ id: string }> } };
+      return result.exceptions;
+    };
+    const before = await getExceptions();
+    const failed = before.failedPayrollLines.filter(line => line.batch_id === batchId);
+    assert.equal(failed.length, 1);
+    assert(!before.failedInstructions.some(instruction => instruction.source_id === failed[0].id));
+    assert(!before.expiryWatchlist.some(item => item.id === 'ast_3'));
+    releasePayrollBatch(db, { batchId, siscomApproverUserId: 'usr_admin_1' });
+    const after = await getExceptions();
+    assert(!after.failedPayrollLines.some(line => line.batch_id === batchId));
+    assert(!after.failedInstructions.some(instruction => instruction.source_id === failed[0].id));
+    const payload = { singleOpenSourceTask: true, queueType: 'RECONCILIATION_EXCEPTION', title: 'Investigate identified statement break', entityType: 'RECONCILIATION', entityId: 'rec_seed_2' };
+    const create = () => fetch(url + '/work-items', { method: 'POST', headers, body: JSON.stringify(payload) });
+    assert.equal((await create()).status, 201);
+    assert.equal((await create()).status, 409);
+  } finally {
+    server.close();
+  }
+});
+test('Operations checker decisions require an independent maker and matched settlement evidence', async () => {
+  const db = setupFreshDb();
+  const server = http.createServer(createApp({ skipSeed: true }));
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const base = 'http://127.0.0.1:' + (server.address() as { port: number }).port + '/api';
+    const headers = { Authorization: 'Bearer ' + createSessionForUser('usr_admin_1'), 'Content-Type': 'application/json' };
+    const post = (path: string, data: object) => fetch(base + path, { method: 'POST', headers, body: JSON.stringify(data) });
+    const doc = db.prepare('SELECT id FROM documents LIMIT 1').get()!;
+    db.prepare("UPDATE documents SET status='PENDING', uploaded_by='usr_admin_1' WHERE id=?").run(doc.id);
+    const review = () => post('/crm/kyc/documents/' + doc.id + '/verify', { approvalInbox: true, status: 'VERIFIED' });
+    assert.equal((await review()).status, 403);
+    db.prepare("UPDATE documents SET uploaded_by='usr_credit_1' WHERE id=?").run(doc.id);
+    assert.equal((await review()).status, 200);
+    assert.equal((await review()).status, 409);
+
+    const { batch, lines } = preparePayrollBatch(db, {
+      smeId: 'sme_1', facilityId: 'fac_pf_1', periodLabel: '2026-12', preparedBy: 'usr_sme1_prep',
+      lines: [{ employeeId: 'emp_1', netSalaryCents: 6000000 }],
+    }) as { batch: { id: string; batch_no: string }; lines: { payout_account: string; net_payout_cents: number; payout_channel: string; id: string }[] };
+    const path = '/sme/payroll-batches/' + batch.id;
+    assert.equal((await post(path + '/sme-approve', { smeId: 'sme_1' })).status, 403);
+    approvePayrollBatchBySme(db, { smeId: 'sme_1', batchId: batch.id, approverUserId: 'usr_sme1_app' });
+    assert.equal((await post(path + '/release', { exceptionRetry: true })).status, 409);
+    assert.equal((await post(path + '/release', {})).status, 400);
+    const line = lines[0];
+    const imported = await post('/finance/reconciliations/import', {
+      statementRef: 'QA-PAYROLL-SETTLED', valueDate: todayNairobiISO(), direction: 'OUTBOUND',
+      channel: line.payout_channel === 'MPESA' ? 'MPESA' : 'BANK_TRANSFER', amountKes: line.net_payout_cents / 100,
+      counterparty: line.payout_account, notes: batch.batch_no,
+    });
+    assert.equal(imported.status, 201);
+    assert.equal((await post(path + '/release', {})).status, 200);
+    const matched = db.prepare("SELECT matched_entity_id FROM reconciliation_entries WHERE statement_ref='QA-PAYROLL-SETTLED' AND match_status='MATCHED'").get();
+    assert.ok(matched);
+    const instruction = db.prepare('SELECT source_id, provider_ref FROM payment_instructions WHERE id=?').get(matched.matched_entity_id);
+    assert.equal(instruction?.source_id, line.id);
+    assert.equal(instruction?.provider_ref, 'QA-PAYROLL-SETTLED');
+    assert.equal((await post(path + '/release', {})).status, 400);
     assert.equal(getTrialBalance(db).isBalanced, true);
   } finally {
     server.close();

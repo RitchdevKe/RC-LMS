@@ -1,3 +1,4 @@
+import { findOutboundEvidence, matchOutboundEvidence } from './outboundEvidence.js';
 import type { DatabaseSync } from 'node:sqlite';
 import { newId, runInTx } from '../db/index.js';
 import {
@@ -339,6 +340,7 @@ export function releasePayrollBatch(
     siscomApproverUserId: string;
     disbursementDateISO?: string;
     simulateFailEmployeeIds?: string[];
+    requireSettlementEvidence?: boolean;
   }
 ) {
   const batch = db
@@ -360,6 +362,9 @@ export function releasePayrollBatch(
         total_payout_cents: number;
         status: string;
         next_payroll_date: string;
+        created_at: string;
+        approved_by_sme: string | null;
+        prepared_by: string;
         sme_name: string;
       }
     | undefined;
@@ -367,7 +372,11 @@ export function releasePayrollBatch(
   if (!batch) {
     throw new Error('Payroll batch not found.');
   }
-  if (batch.status !== 'SME_APPROVED' && batch.status !== 'PARTIALLY_DISBURSED') {
+  if (batch.prepared_by === params.siscomApproverUserId || batch.approved_by_sme === params.siscomApproverUserId) {
+    const err = Object.assign(new Error('An independent checker must release this payroll batch.'), { statusCode: 403 });
+    throw err;
+  }
+  if (!batch.approved_by_sme || !['SME_APPROVED','RELEASE_PENDING','PARTIALLY_DISBURSED'].includes(batch.status)) {
     const err = new Error(
       `Cannot release batch in status ${batch.status}. Employer approval (SME_APPROVED) is mandatory.`
     );
@@ -398,6 +407,7 @@ export function releasePayrollBatch(
 
     let newlyPaidTotalCents = 0;
     let newlySettledSaCents = 0;
+    let mpesaPaidCents = 0;
     let paidCount = 0;
     let failedCount = 0;
 
@@ -436,7 +446,23 @@ export function releasePayrollBatch(
 
       paidCount++;
       newlyPaidTotalCents += line.net_payout_cents;
-      const providerRef = `PAY-${batch.batch_no}-${line.employee_id.slice(-4).toUpperCase()}`;
+      const rail = line.payout_channel === 'MPESA' ? 'MPESA' : 'BANK_TRANSFER';
+      let evidence = null;
+      if (params.requireSettlementEvidence && line.net_payout_cents > 0) {
+        const candidates = db.prepare(
+          `SELECT statement_ref FROM reconciliation_entries WHERE direction='OUTBOUND' AND channel=?
+             AND amount_cents=? AND LOWER(TRIM(counterparty))=LOWER(TRIM(?))
+             AND TRIM(notes)=? AND value_date BETWEEN ? AND ? AND match_status='UNMATCHED'
+             AND matched_entity_id IS NULL LIMIT 2`
+        ).all(rail, line.net_payout_cents, line.payout_account, batch.batch_no, batch.created_at.slice(0,10), disbursementDate);
+        if (candidates.length === 1) {
+          evidence = findOutboundEvidence(db, String(candidates[0].statement_ref), rail, line.net_payout_cents, line.employee_name, line.payout_account);
+        }
+        if (!evidence) throw new Error(`Import one unmatched outbound statement line for ${line.employee_name}, using the payout account as counterparty and ${batch.batch_no} as notes.`);
+      }
+      const providerRef = evidence?.statement_ref || `PAY-${batch.batch_no}-${line.employee_id.slice(-4).toUpperCase()}`;
+      if (rail === 'MPESA') mpesaPaidCents += line.net_payout_cents;
+      const instructionId = newId('pay');
 
       db.prepare(
         `UPDATE payroll_lines SET payout_status = 'PAID', provider_ref = ?, failure_reason = NULL, paid_at = ? WHERE id = ?`
@@ -448,7 +474,7 @@ export function releasePayrollBatch(
           counterparty_name, account_ref, amount_cents, provider_ref, status, created_by, created_at, updated_at
         ) VALUES (?, ?, 'OUTBOUND', ?, 'PAYROLL_LINE', ?, ?, ?, ?, ?, 'SUCCESS', ?, ?, ?)`
       ).run(
-        newId('pay'),
+        instructionId,
         `pl_${batch.id}_${line.id}`,
         line.payout_channel === 'MPESA' ? 'MPESA_B2C' : 'BANK_TRANSFER',
         line.id,
@@ -460,6 +486,8 @@ export function releasePayrollBatch(
         now,
         now
       );
+
+      if (evidence) matchOutboundEvidence(db, evidence.id, instructionId, params.siscomApproverUserId);
 
       // Apply Salary Advance netting once only (SA-06 & SA-07)
       const advIds: string[] = JSON.parse(line.linked_advance_ids || '[]');
@@ -597,10 +625,11 @@ export function releasePayrollBatch(
           memo: 'Payroll Financing batch drawdown',
         },
       ];
-      if (newlyPaidTotalCents > 0) {
+      if (mpesaPaidCents > 0) journalLines.push({ accountCode: '1020', creditCents: mpesaPaidCents, subledgerRef: batch.batch_no, memo: 'M-Pesa payroll payouts' });
+      if (newlyPaidTotalCents > mpesaPaidCents) {
         journalLines.push({
           accountCode: '1010',
-          creditCents: newlyPaidTotalCents,
+          creditCents: newlyPaidTotalCents - mpesaPaidCents,
           subledgerRef: batch.batch_no,
           memo: 'Direct net payroll disbursement to employee beneficiaries',
         });

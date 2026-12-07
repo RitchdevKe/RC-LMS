@@ -90,6 +90,7 @@ export interface OperationsCommandPayload {
     navTarget: string;
   }>;
   runbookRuns: any[];
+  eodChecklist?: string[];
   staffDirectory: Array<{ id: string; full_name: string; role: string; email: string }>;
   smes: Array<{ id: string; trading_name: string }>;
   facilities: Array<{ id: string; facility_no: string; obligor_name: string; product_family: string }>;
@@ -100,6 +101,7 @@ interface OperationsModuleProps {
   opsData: OperationsCommandPayload;
   user?: {
     access?: {
+      allowedSubmodules?: string[];
       capabilities?: {
         canAdd?: boolean;
         canEdit?: boolean;
@@ -133,9 +135,13 @@ const ROLES = [
   'SUPER_ADMIN',
 ];
 
-function downloadCsv(filename: string, headers: string[], rows: (string | number)[][]) {
-  const esc = (v: string | number) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-  const csv = [headers.map(esc).join(','), ...rows.map((r) => r.map(esc).join(','))].join('\n');
+function downloadCsv(filename: string, headers: string[], rows: Array<Array<string | number>>) {
+  const esc = (value: string | number) => {
+    const text = String(value ?? '');
+    const cell = typeof value === 'string' && /^[=+@\-\t\r]/.test(text) ? "'" + text : text;
+    return '"' + cell.replace(/"/g, '""') + '"';
+  };
+  const csv = [headers.map(esc).join(','), ...rows.map((r) => r.map(esc).join(','))].join('\r\n');
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -183,6 +189,7 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
   const canEdit = caps ? Boolean(caps.canEdit) : true;
   const canApprove = caps ? Boolean(caps.canApprove) : true;
   const canResolve = caps ? Boolean(caps.canResolve) : true;
+  const hasSourceAccess = (...sources: string[]) => !user?.access?.allowedSubmodules || sources.some((source) => user.access?.allowedSubmodules?.includes(source));
   const navSub = activeNav.split(':')[1] || 'queues';
   const sub: 'queues' | 'approvals' | 'exceptions' | 'controls' =
     navSub === 'approvals' || navSub === 'exceptions' || navSub === 'controls' ? navSub : 'queues';
@@ -230,6 +237,7 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
     decision: 'APPROVE' as 'APPROVE' | 'CONDITIONALLY_APPROVE' | 'DECLINE',
     rationale: '',
     disburseImmediately: false,
+    statementRef: '',
   });
 
   const [newTaskOpen, setNewTaskOpen] = useState(false);
@@ -241,7 +249,7 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
     entityId: 'N/A',
     priority: 'HIGH' as 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL',
     assignedRole: 'OPERATIONS',
-    assignedTo: staffDirectory[0]?.full_name || 'Wanjiku Mwangi',
+    assignedTo: '',
     slaHours: 24,
   });
 
@@ -254,13 +262,8 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
 
   const [printRunbook, setPrintRunbook] = useState<any | null>(null);
 
-  const [eodChecks, setEodChecks] = useState([
-    { label: 'Verified KCB Bank & M-Pesa B2C settlement float balances against provider statements', checked: true },
-    { label: 'Confirmed all External Payroll batches enforce the 30d / 24th / before-next-payroll maturity rule', checked: true },
-    { label: 'Triaged pending clearing cheques (GL 1030 / 2200) and unmatched Paybill suspense lines', checked: true },
-    { label: 'Reviewed Collections PAR 30+ escalations, active PTPs, and CBK Reg 40 dispute holds', checked: false },
-    { label: 'Confirmed zero unreviewed critical SLA breaches or maker-checker exceptions', checked: false },
-  ]);
+  const [reviewed, setReviewed] = useState<string[]>([]);
+  const eodChecks = (opsData.eodChecklist || []).map(label => ({ label, checked: reviewed.includes(label) }));
   const [eodRemarks, setEodRemarks] = useState('');
 
   const filteredWorkItems = useMemo(() => {
@@ -270,7 +273,7 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
       if (queueFilter !== 'ALL' && w.queue_type !== queueFilter) return false;
       if (statusFilter !== 'ALL' && w.status !== statusFilter) return false;
       if (priorityFilter !== 'ALL' && w.priority !== priorityFilter) return false;
-      if (officerFilter !== 'ALL' && (w.assigned_to || 'Unassigned') !== officerFilter) return false;
+      if (officerFilter !== 'ALL' && (w.status === 'RESOLVED' || (w.assigned_to || 'Unassigned') !== officerFilter)) return false;
       if (q) {
         const hay = `${w.title} ${w.description || ''} ${w.queue_type} ${w.assigned_role} ${w.assigned_to || ''} ${w.entity_id}`.toLowerCase();
         if (!hay.includes(q)) return false;
@@ -282,6 +285,8 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
   const selectedItem = useMemo(() => {
     return filteredWorkItems.find((w) => w.id === selectedId) || filteredWorkItems[0] || null;
   }, [filteredWorkItems, selectedId]);
+
+  React.useEffect(() => { setNewComment(''); }, [selectedItem?.id]);
 
   const queueCounts = useMemo(() => {
     const map: Record<string, number> = {};
@@ -345,6 +350,11 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
       onNotify(successMsg);
       onReload();
     });
+  };
+
+  const extendDeadline = (id: string, hours: number) => {
+    const reason = window.prompt('Why does this task need a longer deadline?')?.trim();
+    if (reason) void handlePatchTask(id, { extendSlaHours: hours, comment: reason }, 'SLA deadline updated.');
   };
 
   const handleResolveSubmit = async (e: React.FormEvent) => {
@@ -421,7 +431,7 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
     await runAction(`raise-${params.entityId}`, async () => {
       await apiFetch('/operations/work-items', {
         method: 'POST',
-        body: JSON.stringify({ ...params, slaHours: params.priority === 'CRITICAL' ? 8 : 24 }),
+        body: JSON.stringify({ ...params, singleOpenSourceTask: true, slaHours: params.priority === 'CRITICAL' ? 8 : 24 }),
       });
       onNotify(`SLA work item created and queued for ${params.assignedRole}.`);
       onReload();
@@ -436,6 +446,7 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
         body: JSON.stringify({ manualChecklist: eodChecks, remarks: eodRemarks }),
       });
       setEodRemarks('');
+      setReviewed([]);
       onNotify(`Daily EOD Control Pack ${res.runbook.run_no} signed off & audited.`);
       onReload();
     });
@@ -447,11 +458,11 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
     await runAction(`decide-${creditDecisionModal.id}`, async () => {
       await apiFetch(`/credit/applications/${creditDecisionModal.id}/decide`, {
         method: 'POST',
-        body: JSON.stringify(creditDecisionForm),
+        body: JSON.stringify({ ...creditDecisionForm, approvalInbox: true }),
       });
       onNotify(`Credit decision (${creditDecisionForm.decision}) recorded for ${creditDecisionModal.application_no}.`);
       setCreditDecisionModal(null);
-      setCreditDecisionForm({ decision: 'APPROVE', rationale: '', disburseImmediately: false });
+      setCreditDecisionForm({ decision: 'APPROVE', rationale: '', disburseImmediately: false, statementRef: '' });
       onReload();
     });
   };
@@ -480,9 +491,9 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
       ...approvals.payrollBatches.map((b) => ['PAYROLL_BATCH', b.batch_no, b.sme_name, b.total_payout_cents / 100, b.status]),
       ...approvals.pendingCheques.map((r) => ['PENDING_CHEQUE', r.receipt_no, r.obligor_name, r.amount_cents / 100, r.clearing_status]),
       ...approvals.creditApplications.map((a) => ['CREDIT_APP', a.application_no, a.borrower_name, a.requested_amount_cents / 100, a.status]),
-      ...approvals.affiliateReferrals.map((r) => ['AFFILIATE_REFERRAL', r.affiliate_code, r.business_name, 0, r.attribution_status]),
-      ...approvals.accruedCommissions.map((c) => ['COMMISSION', c.affiliate_code, c.affiliate_name, c.commission_amount_cents / 100, c.status]),
-      ...approvals.pendingDocuments.map((d) => ['DOCUMENT', d.doc_category || d.doc_type, d.title, 0, d.review_status || d.status]),
+      ...approvals.affiliateReferrals.map((r) => ['AFFILIATE_REFERRAL', r.id, r.business_name, 0, r.attribution_status]),
+      ...approvals.accruedCommissions.map((c) => ['COMMISSION', c.id, c.affiliate_name, c.commission_amount_cents / 100, c.status]),
+      ...approvals.pendingDocuments.map((d) => ['DOCUMENT', d.id, d.title, 0, d.review_status || d.status]),
     ];
     downloadCsv(`ritch-capital-approvals-${summary?.todayDate || 'export'}.csv`, ['Category', 'Ref', 'Counterparty', 'Amount (KES)', 'Status'], rows);
   };
@@ -492,7 +503,7 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
       ...exceptions.failedPayrollLines.map((pl) => ['FAILED_PAYROLL_LINE', pl.batch_no, pl.employee_name, pl.net_payout_cents / 100, pl.payout_status]),
       ...exceptions.failedInstructions.map((pi) => ['FAILED_INSTRUCTION', pi.id, pi.counterparty_name, pi.amount_cents / 100, pi.status]),
       ...exceptions.reconciliationBreaks.map((r) => ['RECON_BREAK', r.statement_ref, r.counterparty, r.amount_cents / 100, r.match_status]),
-      ...exceptions.employerObligorAlerts.map((sa) => ['DEPARTED_SA_OBLIGOR', sa.advance_no, sa.sme_name, sa.requested_amount_cents / 100, sa.employee_status]),
+      ...exceptions.employerObligorAlerts.map((sa) => ['DEPARTED_SA_OBLIGOR', sa.advance_no, sa.sme_name, sa.recovery_balance_cents / 100, sa.employee_status]),
       ...exceptions.expiryWatchlist.map((w) => ['EXPIRY_WATCHLIST', w.identifier, w.counterparty, w.valuation_cents / 100, w.status]),
     ];
     downloadCsv(`ritch-capital-exceptions-${summary?.todayDate || 'export'}.csv`, ['Type', 'Reference', 'Counterparty', 'Exposure (KES)', 'Status'], rows);
@@ -608,10 +619,10 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
                 slaAtRiskOnly ? 'border-[#A30653] bg-rose-50/70 shadow-xs' : 'border-[#E6E0F0] bg-white hover:border-[#A30653]/60'
               }`}
             >
-              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">Escalated &amp; SLA Breached</div>
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">Escalated or At Risk</div>
               <div className="mt-1 flex items-baseline justify-between">
                 <span className="font-mono-num text-2xl font-extrabold text-[#A30653]">
-                  {(summary?.escalatedTasks || 0) + (summary?.slaBreached || 0)}
+                  {workItems.filter((w) => w.status === 'ESCALATED' || w.sla_state === 'BREACHED' || w.sla_state === 'DUE_SOON').length}
                 </span>
                 <Badge tone={(summary?.slaBreached || 0) > 0 ? 'red' : 'teal'}>
                   {summary?.slaDueSoon || 0} due &lt;24h
@@ -765,10 +776,10 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
                     const sla = formatSlaLabel(w);
                     const isSel = selectedItem?.id === w.id;
                     return (
-                      <div
+                      <button type="button" aria-pressed={isSel}
                         key={w.id}
                         onClick={() => setSelectedId(w.id)}
-                        className={`cursor-pointer rounded-2xl border p-4 text-xs transition ${
+                        className={`w-full cursor-pointer text-left rounded-2xl border p-4 text-xs transition ${
                           isSel
                             ? 'border-[#9403AC] bg-[#FAF5FF] shadow-xs ring-1 ring-[#9403AC]/30'
                             : 'border-[#E6E0F0] bg-white hover:border-[#9403AC]/50'
@@ -798,7 +809,7 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
                             {w.entity_type}: {w.entity_id} &middot; {(w.notes || []).length} note(s)
                           </span>
                         </div>
-                      </div>
+                      </button>
                     );
                   })
                 )}
@@ -829,10 +840,10 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
                     {/* Owner & Priority Controls */}
                     <div className="grid grid-cols-2 gap-2.5">
                       <div>
-                        <label className="mb-1 block text-[10px] font-bold uppercase text-[#5B4D72]">Assigned Owner</label>
-                        <select
+                        <label htmlFor="queue-owner" className="mb-1 block text-[10px] font-bold uppercase text-[#5B4D72]">Assigned Owner</label>
+                        <select id="queue-owner"
                           value={selectedItem.assigned_to || ''}
-                          disabled={!canEdit || busyId === selectedItem.id}
+                          disabled={!canEdit || selectedItem.status === 'RESOLVED' || busyId === selectedItem.id}
                           onChange={(e) =>
                             handlePatchTask(selectedItem.id, { assignedTo: e.target.value }, `Reassigned task to ${e.target.value || 'Unassigned'}.`)
                           }
@@ -851,10 +862,10 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
                         </select>
                       </div>
                       <div>
-                        <label className="mb-1 block text-[10px] font-bold uppercase text-[#5B4D72]">Priority</label>
-                        <select
+                        <label htmlFor="queue-priority" className="mb-1 block text-[10px] font-bold uppercase text-[#5B4D72]">Priority</label>
+                        <select id="queue-priority"
                           value={selectedItem.priority}
-                          disabled={!canEdit || busyId === selectedItem.id}
+                          disabled={!canEdit || selectedItem.status === 'RESOLVED' || busyId === selectedItem.id}
                           onChange={(e) =>
                             handlePatchTask(selectedItem.id, { priority: e.target.value }, `Priority changed to ${e.target.value}.`)
                           }
@@ -874,7 +885,7 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
                         <button
                           type="button"
                           disabled={busyId === selectedItem.id}
-                          onClick={() => handlePatchTask(selectedItem.id, { status: 'IN_PROGRESS' }, 'Task moved to IN PROGRESS.')}
+                          onClick={() => handlePatchTask(selectedItem.id, { status: 'IN_PROGRESS', claim: true }, 'Task moved to IN PROGRESS.')}
                           className="rounded-xl bg-[#310264] px-3 py-1.5 font-semibold text-white hover:bg-[#4A0580] disabled:opacity-50"
                         >
                           Claim &amp; Start
@@ -903,7 +914,7 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
                               <button
                                 type="button"
                                 disabled={busyId === selectedItem.id}
-                                onClick={() => handlePatchTask(selectedItem.id, { extendSlaHours: 12 }, 'Extended SLA deadline by +12h.')}
+                                onClick={() => extendDeadline(selectedItem.id, 12)}
                                 className="inline-flex items-center gap-1 rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] px-2.5 py-1.5 font-bold text-[#310264] hover:border-[#9403AC] disabled:opacity-50"
                               >
                                 <Clock className="h-3 w-3 text-[#9403AC]" /> +12h SLA
@@ -911,7 +922,7 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
                               <button
                                 type="button"
                                 disabled={busyId === selectedItem.id}
-                                onClick={() => handlePatchTask(selectedItem.id, { extendSlaHours: 24 }, 'Extended SLA deadline by +24h.')}
+                                onClick={() => extendDeadline(selectedItem.id, 24)}
                                 className="inline-flex items-center gap-1 rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] px-2.5 py-1.5 font-bold text-[#310264] hover:border-[#9403AC] disabled:opacity-50"
                               >
                                 <Clock className="h-3 w-3 text-[#F86805]" /> +24h SLA
@@ -1207,23 +1218,7 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
                               Approve &amp; Release
                             </button>
                           ) : (
-                            <button
-                              type="button"
-                              disabled={busyId === b.id}
-                              onClick={() =>
-                                runAction(b.id, async () => {
-                                  await apiFetch(`/sme/payroll-batches/${b.id}/sme-approve`, {
-                                    method: 'POST',
-                                    body: JSON.stringify({ smeId: b.sme_id }),
-                                  });
-                                  onNotify(`Payroll batch ${b.batch_no} SME-approved; now ready for 4-eyes release.`);
-                                  onReload();
-                                })
-                              }
-                              className="rounded-xl bg-[#9403AC] px-3.5 py-2 font-bold text-white hover:bg-[#7A028F] disabled:opacity-50"
-                            >
-                              Confirm SME Approval
-                            </button>
+                            <span>Awaiting employer approval</span>
                           )}
                         </div>
                       )}
@@ -1268,7 +1263,7 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
                               runAction(r.id, async () => {
                                 await apiFetch(`/finance/receipts/${r.id}/clear-cheque`, {
                                   method: 'POST',
-                                  body: JSON.stringify({ action: 'CLEAR' }),
+                                  body: JSON.stringify({ approvalInbox: true, action: 'CLEAR' }),
                                 });
                                 onNotify(`Cheque ${r.external_ref} cleared & allocated to ${r.facility_no} (GL 2200 released).`);
                                 onReload();
@@ -1285,7 +1280,7 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
                               runAction(r.id, async () => {
                                 await apiFetch(`/finance/receipts/${r.id}/clear-cheque`, {
                                   method: 'POST',
-                                  body: JSON.stringify({
+                                  body: JSON.stringify({ approvalInbox: true,
                                     action: 'RETURN',
                                     remarks: 'Cheque returned unpaid during Operations 4-eyes clearing check.',
                                   }),
@@ -1340,7 +1335,7 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
                             type="button"
                             onClick={() => {
                               setCreditDecisionModal(a);
-                              setCreditDecisionForm({ decision: 'APPROVE', rationale: '', disburseImmediately: false });
+                              setCreditDecisionForm({ decision: 'APPROVE', rationale: '', disburseImmediately: false, statementRef: '' });
                             }}
                             className="rounded-xl bg-[#087F8C] px-3 py-1.5 font-bold text-white hover:bg-[#06636D]"
                           >
@@ -1386,7 +1381,7 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
                               runAction(r.id, async () => {
                                 await apiFetch(`/affiliate/referrals/${r.id}/approve`, {
                                   method: 'POST',
-                                  body: JSON.stringify({ attributionStatus: 'APPROVED' }),
+                                  body: JSON.stringify({ approvalInbox: true, attributionStatus: 'APPROVED' }),
                                 });
                                 onNotify(`Approved affiliate referral attribution for ${r.business_name}.`);
                                 onReload();
@@ -1403,7 +1398,7 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
                               runAction(r.id, async () => {
                                 await apiFetch(`/affiliate/referrals/${r.id}/approve`, {
                                   method: 'POST',
-                                  body: JSON.stringify({ attributionStatus: 'REJECTED' }),
+                                  body: JSON.stringify({ approvalInbox: true, attributionStatus: 'REJECTED' }),
                                 });
                                 onNotify(`Rejected referral attribution for ${r.business_name}.`);
                                 onReload();
@@ -1441,7 +1436,7 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
                               runAction(c.id, async () => {
                                 await apiFetch(`/affiliate/commissions/${c.id}/status`, {
                                   method: 'POST',
-                                  body: JSON.stringify({ status: 'APPROVED' }),
+                                  body: JSON.stringify({ approvalInbox: true, status: 'APPROVED' }),
                                 });
                                 onNotify(`Commission approved for ${c.affiliate_name} (ready for treasury payout).`);
                                 onReload();
@@ -1458,7 +1453,7 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
                               runAction(c.id, async () => {
                                 await apiFetch(`/affiliate/commissions/${c.id}/status`, {
                                   method: 'POST',
-                                  body: JSON.stringify({ status: 'HELD' }),
+                                  body: JSON.stringify({ approvalInbox: true, status: 'HELD' }),
                                 });
                                 onNotify(`Commission placed on HOLD for audit review.`);
                                 onReload();
@@ -1509,12 +1504,12 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
                                 if (d.doc_source === 'RISK_DOC') {
                                   await apiFetch(`/credit/applications/${d.application_id}/documents/${d.id}/review`, {
                                     method: 'PATCH',
-                                    body: JSON.stringify({ reviewStatus: 'VERIFIED', reviewNotes: 'Verified via Operations 4-Eyes Inbox.' }),
+                                    body: JSON.stringify({ approvalInbox: true, reviewStatus: 'VERIFIED', reviewNotes: 'Verified via Operations 4-Eyes Inbox.' }),
                                   });
                                 } else {
                                   await apiFetch(`/crm/kyc/documents/${d.id}/verify`, {
                                     method: 'POST',
-                                    body: JSON.stringify({ status: 'VERIFIED' }),
+                                    body: JSON.stringify({ approvalInbox: true, status: 'VERIFIED' }),
                                   });
                                 }
                                 onNotify(`Document "${d.title}" verified.`);
@@ -1533,12 +1528,12 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
                                 if (d.doc_source === 'RISK_DOC') {
                                   await apiFetch(`/credit/applications/${d.application_id}/documents/${d.id}/review`, {
                                     method: 'PATCH',
-                                    body: JSON.stringify({ reviewStatus: 'FLAGGED_INTEGRITY', reviewNotes: 'Flagged for integrity re-check in Operations.' }),
+                                    body: JSON.stringify({ approvalInbox: true, reviewStatus: 'FLAGGED_INTEGRITY', reviewNotes: 'Flagged for integrity re-check in Operations.' }),
                                   });
                                 } else {
                                   await apiFetch(`/crm/kyc/documents/${d.id}/verify`, {
                                     method: 'POST',
-                                    body: JSON.stringify({ status: 'REJECTED' }),
+                                    body: JSON.stringify({ approvalInbox: true, status: 'REJECTED' }),
                                   });
                                 }
                                 onNotify(`Document "${d.title}" flagged/rejected.`);
@@ -1680,13 +1675,13 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
                       </div>
                       <div className="text-[11px] text-rose-700">Reason: {pl.failure_reason || 'Provider returned payout failure'}</div>
                     </div>
-                    {canApprove && (
+                    {canApprove && pl.batch_status === 'PARTIALLY_DISBURSED' && (
                       <button
                         type="button"
                         disabled={busyId === pl.id}
                         onClick={() =>
                           runAction(pl.id, async () => {
-                            await apiFetch(`/sme/payroll-batches/${pl.batch_id}/release`, { method: 'POST', body: JSON.stringify({}) });
+                            await apiFetch(`/sme/payroll-batches/${pl.batch_id}/release`, { method: 'POST', body: JSON.stringify({ exceptionRetry: true }) });
                             onNotify(`Idempotent retry executed for failed line(s) in ${pl.batch_no}.`);
                             onReload();
                           })
@@ -1710,7 +1705,7 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
                         {pi.counterparty_name} — <span className="font-mono-num">{formatKes(pi.amount_cents)}</span> ({pi.account_ref})
                       </div>
                     </div>
-                    {caps?.canPay && pi.direction === 'OUTBOUND' && !pi.provider_managed && ['FAILED', 'UNKNOWN'].includes(pi.status) && !['PAYROLL_LINE', 'PAYROLL_BATCH', 'AFFILIATE_COMMISSION'].includes(pi.source_type) && (
+                    {caps?.canPay && hasSourceAccess('payments:outbound') && pi.direction === 'OUTBOUND' && !pi.provider_managed && ['FAILED', 'UNKNOWN'].includes(pi.status) && !['PAYROLL_LINE', 'PAYROLL_BATCH', 'AFFILIATE_COMMISSION'].includes(pi.source_type) && (
                       <button
                         type="button"
                         disabled={busyId === pi.id}
@@ -1816,12 +1811,14 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
                 <div key={sa.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#F86805]/30 bg-white p-3.5 text-xs">
                   <div>
                     <span className="font-mono-num font-bold text-[#310264]">{sa.advance_no}</span> &middot;{' '}
-                    <strong>{sa.sme_name}</strong> (Employer Obligor) &middot; Departed Employee: {sa.employee_name} ({sa.employee_status}) &middot;{' '}
-                    <strong className="font-mono-num">{formatKes(sa.requested_amount_cents)}</strong>
+                    <strong>{sa.sme_name}</strong> (Employer Obligor) &middot; Employee: {sa.employee_name} ({sa.employee_status}) &middot;{' '}
+                    <strong className="font-mono-num">{formatKes(sa.recovery_balance_cents)}</strong>
                   </div>
                   {canAdd && (
                     <div className="flex flex-wrap items-center gap-2">
-                      <button
+                      {sa.recovery_token ? (
+                        <a href={`/invoice/${sa.recovery_token}`} target="_blank" rel="noopener noreferrer" className="rounded-lg border border-[#310264]/25 px-3 py-1.5 font-semibold text-[#310264]">View {sa.recovery_invoice_no}</a>
+                      ) : hasSourceAccess('collections:employer-followups','payments:invoices') && <button
                         type="button"
                         disabled={busyId === `inv-${sa.id}`}
                         onClick={() =>
@@ -1837,7 +1834,7 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
                         className="inline-flex items-center gap-1 rounded-lg bg-[#310264] px-3 py-1.5 font-semibold text-white hover:bg-[#4A0580] disabled:opacity-50"
                       >
                         <Receipt className="h-3 w-3" /> Generate Recovery Invoice
-                      </button>
+                      </button>}
                       <button
                         type="button"
                         disabled={busyId === `raise-${sa.id}`}
@@ -1845,7 +1842,7 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
                           raiseWorkItemFromSource({
                             queueType: 'EMPLOYER_COLLECTIONS',
                             title: `Employer Indemnity Recovery: ${sa.sme_name} (${sa.advance_no})`,
-                            description: `Employee ${sa.employee_name} (${sa.employee_status}) departed with open advance of ${formatKes(sa.requested_amount_cents)}. Employer remains sole obligor (SA-04/SA-05).`,
+                            description: `Employee ${sa.employee_name} (${sa.employee_status}) departed with open advance of ${formatKes(sa.recovery_balance_cents)}. Employer remains sole obligor (SA-04/SA-05).`,
                             entityType: 'SALARY_ADVANCE',
                             entityId: sa.id,
                             priority: 'CRITICAL',
@@ -2104,9 +2101,7 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
                       type="checkbox"
                       checked={item.checked}
                       onChange={(e) => {
-                        const next = [...eodChecks];
-                        next[idx] = { ...item, checked: e.target.checked };
-                        setEodChecks(next);
+                        setReviewed(e.target.checked ? [...reviewed, item.label] : reviewed.filter(label => label !== item.label));
                       }}
                       className="mt-0.5 h-4 w-4 accent-[#310264]"
                     />
@@ -2128,7 +2123,7 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
 
               <button
                 type="submit"
-                disabled={!canApprove || busyId === 'eod-signoff'}
+                disabled={!canApprove || !eodChecks.length || !eodChecks.every(item => item.checked) || busyId === 'eod-signoff'}
                 className="rc-btn-primary inline-flex w-full items-center justify-center gap-2 rounded-xl py-2.5 text-xs font-bold disabled:opacity-50"
               >
                 <UserCheck className="h-4 w-4" />
@@ -2307,6 +2302,7 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
                     onChange={(e) => setTaskForm({ ...taskForm, assignedTo: e.target.value })}
                     className="w-full rounded-xl border border-[#E6E0F0] px-2.5 py-2"
                   >
+                    <option value="">Unassigned</option>
                     {staffDirectory.map((s) => (
                       <option key={s.id} value={s.full_name}>{s.full_name}</option>
                     ))}
@@ -2435,7 +2431,7 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
       {/* ================================================================= */}
       {printRunbook && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1A0D2E]/50 p-4 backdrop-blur-xs">
-          <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-[#E6E0F0] bg-white p-6 shadow-2xl text-xs space-y-4">
+          <div className="print-document max-h-[90vh] print:max-h-none w-full max-w-2xl overflow-y-auto print:overflow-visible rounded-2xl border border-[#E6E0F0] bg-white p-6 shadow-2xl text-xs space-y-4">
             <div className="flex items-start justify-between border-b-2 border-[#310264] pb-3">
               <div>
                 <div className="text-[10px] font-bold uppercase tracking-widest text-[#9403AC]">MKASH Limited &middot; Operations Control Pack</div>
@@ -2530,7 +2526,7 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
                 </select>
               </div>
 
-              {creditDecisionForm.decision === 'APPROVE' && (
+              {creditDecisionForm.decision === 'APPROVE' && creditDecisionModal.product_family !== 'PAYROLL_FINANCING' && (
                 <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-2.5">
                   <input
                     type="checkbox"
@@ -2542,6 +2538,12 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
                 </label>
               )}
 
+              {creditDecisionForm.decision === 'APPROVE' && creditDecisionForm.disburseImmediately && (
+                <label className="block">Outbound bank statement reference
+                  <input required value={creditDecisionForm.statementRef} onChange={(e) => setCreditDecisionForm({ ...creditDecisionForm, statementRef: e.target.value })}
+                    className="mt-1 w-full rounded-xl border border-[#E6E0F0] px-3 py-2" />
+                </label>
+              )}
               <div>
                 <label className="mb-1 block font-bold text-[#310264]">Mandatory Decision Rationale (Audited)</label>
                 <textarea
