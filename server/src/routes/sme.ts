@@ -40,7 +40,7 @@ smeRouter.get('/overview', requirePortal('SME', 'ADMIN'), (req, res) => {
     .prepare(`SELECT * FROM sme_employees WHERE sme_id = ? ORDER BY full_name ASC`)
     .all(smeId);
   const rosterPeriods = db
-    .prepare(`SELECT * FROM employee_roster_periods WHERE sme_id = ? ORDER BY created_at DESC`)
+    .prepare(`SELECT * FROM employee_roster_periods WHERE sme_id = ? ORDER BY created_at DESC,rowid DESC`)
     .all(smeId);
   const salaryAdvances = db
     .prepare(`SELECT a.*, s.period_label AS snapshot_period, s.roster_period_id, b.batch_no AS settlement_batch_no
@@ -401,7 +401,7 @@ smeRouter.get(
   if (!smeId) return;
   const db = getDb();
   const employees = db.prepare(`SELECT * FROM sme_employees WHERE sme_id = ? ORDER BY full_name ASC`).all(smeId);
-  const periods = db.prepare(`SELECT * FROM employee_roster_periods WHERE sme_id = ? ORDER BY created_at DESC`).all(smeId);
+  const periods = db.prepare(`SELECT * FROM employee_roster_periods WHERE sme_id = ? ORDER BY created_at DESC,rowid DESC`).all(smeId);
   const history = db
     .prepare(
       `SELECT h.*, e.full_name AS employee_name, e.employee_code
@@ -454,6 +454,12 @@ smeRouter.post(
       return;
     }
 
+  if ((b.payoutChannel !== undefined && !['MPESA','BANK'].includes(b.payoutChannel)) ||
+      (b.payoutAccount !== undefined && (typeof b.payoutAccount !== 'string' || !b.payoutAccount.trim())) ||
+      (b.payoutChannel === 'BANK' && !b.payoutAccount?.trim()) ||
+      (b.periodLabel !== undefined && !/^\d{4}-(0[1-9]|1[0-2])$/.test(b.periodLabel))) {
+    return void res.status(400).json({error:'Choose a valid payout channel, account and monthly roster period.'});
+  }
   const normalizedPhone = validateKenyanPhone(b.phone);
   if (!normalizedPhone) {
     res.status(400).json({ error: 'Invalid Kenyan phone number format (use +2547XXXXXXXX or 07XXXXXXXX).' });
@@ -463,7 +469,7 @@ smeRouter.post(
   const db = getDb();
   const duplicate = db
     .prepare(`SELECT id FROM sme_employees WHERE sme_id = ? AND national_id = ?`)
-    .get(smeId, b.nationalId);
+    .get(smeId, b.nationalId.trim());
   if (duplicate) {
     res.status(409).json({ error: `Duplicate National ID ${b.nationalId} already exists in this SME roster.` });
     return;
@@ -493,31 +499,32 @@ smeRouter.post(
       b.nationalId.trim(),
       normalizedPhone,
       b.payoutChannel || 'MPESA',
-      b.payoutAccount || normalizedPhone,
+      b.payoutAccount?.trim() || normalizedPhone,
       b.bankName || null,
       salaryCents,
       periodLabel,
       now
     );
 
-    // Ensure confirmed roster period & snapshot exist so employee is eligible immediately after confirmation
-    let period = db
-      .prepare(`SELECT * FROM employee_roster_periods WHERE sme_id = ? AND period_label = ? LIMIT 1`)
-      .get(smeId, periodLabel) as { id: string } | undefined;
-
-    if (!period) {
-      const pId = newId('rst');
-      db.prepare(
-        `INSERT INTO employee_roster_periods (id, sme_id, period_label, uploaded_by, approved_by, status, total_employees, new_count, total_net_salary_cents, created_at, confirmed_at)
-         VALUES (?, ?, ?, ?, ?, 'CONFIRMED', 1, 1, ?, ?, ?)`
-      ).run(pId, smeId, periodLabel, req.auth!.userId, req.auth!.userId, salaryCents, now, now);
-      period = { id: pId };
+    // A single addition confirms this employee. Carry the previous monthly version
+    // forward without changing its snapshots or implicitly approving other salary edits.
+    const previous = db.prepare(`SELECT id FROM employee_roster_periods WHERE sme_id=? AND period_label=?
+      AND status='CONFIRMED' ORDER BY created_at DESC,rowid DESC LIMIT 1`).get(smeId,periodLabel);
+    const prior = previous ? db.prepare(`SELECT employee_id,net_salary_cents,employee_status FROM net_salary_snapshots
+      WHERE roster_period_id=? AND sme_id=? ORDER BY rowid`).all(previous.id,smeId) : [];
+    const members = [...prior,{employee_id:empId,net_salary_cents:salaryCents,employee_status:'ACTIVE'}];
+    const active = members.filter(member => member.employee_status === 'ACTIVE');
+    const periodId = newId('rst');
+    db.prepare(`INSERT INTO employee_roster_periods(id,sme_id,period_label,uploaded_by,approved_by,status,total_employees,
+      new_count,inactive_count,total_net_salary_cents,created_at,confirmed_at) VALUES(?,?,?,?,?,'CONFIRMED',?,1,?,?,?,?)`)
+      .run(periodId,smeId,periodLabel,req.auth!.userId,req.auth!.userId,members.length,
+        members.length-active.length,active.reduce((total,member)=>total+Number(member.net_salary_cents),0),now,now);
+    const insertSnapshot = db.prepare(`INSERT INTO net_salary_snapshots(id,sme_id,employee_id,roster_period_id,
+      period_label,net_salary_cents,employee_status,effective_date,created_by,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)`);
+    for (const member of members) {
+      insertSnapshot.run(newId('snp'),smeId,member.employee_id,periodId,periodLabel,member.net_salary_cents,
+        member.employee_status,today,req.auth!.userId,now);
     }
-
-    db.prepare(
-      `INSERT INTO net_salary_snapshots (id, sme_id, employee_id, roster_period_id, period_label, net_salary_cents, employee_status, effective_date, created_by, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, 'ACTIVE', ?, ?, ?)`
-    ).run(newId('snp'), smeId, empId, period.id, periodLabel, salaryCents, today, req.auth!.userId, now);
 
     db.prepare(
       `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, sme_id, action, entity_type, entity_id, after_json, reason, created_at)
@@ -530,7 +537,7 @@ smeRouter.post(
       req.auth!.portal,
       smeId,
       empId,
-      JSON.stringify({ fullName: b.fullName.trim(), netSalaryCents: salaryCents, periodLabel }),
+      JSON.stringify({ fullName: b.fullName.trim(), netSalaryCents: salaryCents, periodLabel, periodId }),
       now
     );
 
@@ -576,7 +583,13 @@ smeRouter.patch(
       return;
     }
   const db = getDb();
+  if ((payoutChannel !== undefined && !['MPESA','BANK'].includes(payoutChannel)) ||
+      (payoutAccount !== undefined && (typeof payoutAccount !== 'string' || !payoutAccount.trim())) ||
+      (bankName !== undefined && typeof bankName !== 'string')) {
+    return void res.status(400).json({error:'Enter a valid payout channel and account.'});
+  }
   try {
+    const updated = runInTx(db, () => {
     const empId = String(req.params.employeeId);
     const result = updateEmployeeStatusWithObligorProtection(db, {
       smeId,
@@ -591,12 +604,13 @@ smeRouter.patch(
         `UPDATE sme_employees
          SET payout_channel = COALESCE(?, payout_channel),
              payout_account = COALESCE(?, payout_account),
-             bank_name = COALESCE(?, bank_name),
+             bank_name = CASE WHEN ?='MPESA' THEN NULL ELSE COALESCE(?, bank_name) END,
              updated_at = ?
          WHERE id = ? AND sme_id = ?`
       ).run(
         payoutChannel ?? null,
         payoutAccount !== undefined ? payoutAccount.trim() : null,
+        payoutChannel ?? null,
         bankName !== undefined ? (bankName.trim() || null) : null,
         nowNairobiISO(),
         empId,
@@ -604,7 +618,9 @@ smeRouter.patch(
       );
     }
     const employee = db.prepare(`SELECT * FROM sme_employees WHERE id = ? AND sme_id = ?`).get(empId, smeId);
-    res.json({ ...result, employee });
+    return { ...result, employee };
+    });
+    res.json(updated);
   } catch (err: unknown) {
     res.status(400).json({ error: err instanceof Error ? err.message : 'Update failed' });
   }
@@ -649,6 +665,10 @@ smeRouter.post(
     const period = periodLabel || today.slice(0, 7);
     const validRowStatuses = ['ACTIVE', 'SUSPENDED', 'DEACTIVATED', 'FIRED', 'LEFT'];
 
+    if ((periodLabel !== undefined && (typeof periodLabel !== 'string' || !/^\d{4}-(0[1-9]|1[0-2])$/.test(periodLabel))) ||
+        (csvRows !== undefined && !Array.isArray(csvRows))) {
+      return void res.status(400).json({error:'Provide a monthly period (YYYY-MM) and an array of CSV rows.'});
+    }
     // Validate CSV rows if supplied
     if (csvRows && csvRows.length > 0) {
       const seenIds = new Set<string>();
@@ -664,15 +684,19 @@ smeRouter.post(
           res.status(400).json({ error: `Invalid row for ${row.fullName || row.nationalId}: missing required fields or non-positive net salary.` });
           return;
         }
+        if ((row.payoutChannel !== undefined && !['MPESA','BANK'].includes(row.payoutChannel)) ||
+            (row.payoutChannel === 'BANK' && !row.payoutAccount?.trim())) {
+          return void res.status(400).json({error:'Enter a valid payout channel and a bank account for bank payouts.'});
+        }
         if (row.status !== undefined && !validRowStatuses.includes(row.status)) {
           res.status(400).json({ error: `Invalid status "${row.status}" for ${row.fullName}.` });
           return;
         }
-        if (seenIds.has(row.nationalId)) {
+        if (seenIds.has(row.nationalId.trim())) {
           res.status(400).json({ error: `Duplicate National ID in upload: ${row.nationalId}` });
           return;
         }
-        seenIds.add(row.nationalId);
+        seenIds.add(row.nationalId.trim());
         if (!validateKenyanPhone(row.phone)) {
           res.status(400).json({ error: `Invalid Kenyan phone for ${row.fullName}: ${row.phone}` });
           return;
@@ -691,21 +715,29 @@ smeRouter.post(
         const salCents = kesToCents(row.netSalaryKes);
         const existing = db
           .prepare(`SELECT * FROM sme_employees WHERE sme_id = ? AND national_id = ?`)
-          .get(smeId, row.nationalId) as { id: string; net_salary_cents: number; status: string } | undefined;
+          .get(smeId, row.nationalId.trim());
+        const channel = row.payoutChannel || (existing?.payout_channel as string | undefined) || 'MPESA';
+        const account = row.payoutAccount?.trim() || (existing?.payout_account as string | undefined) || phone;
+        const status = row.status || (existing?.status as typeof row.status) || 'ACTIVE';
 
         if (existing) {
-          if (existing.net_salary_cents !== salCents || existing.status !== (row.status || 'ACTIVE')) {
+          const changed = existing.net_salary_cents !== salCents || existing.status !== status ||
+            existing.full_name !== row.fullName.trim() || existing.phone !== phone ||
+            existing.payout_channel !== channel || existing.payout_account !== account;
+          if (changed) {
             amendedCount++;
+            updateEmployeeStatusWithObligorProtection(db,{smeId,employeeId:String(existing.id),newStatus:status,
+              newNetSalaryCents:salCents,reason:'Confirmed roster '+period,actorUserId:req.auth!.userId});
           }
           db.prepare(
             `UPDATE sme_employees SET full_name = ?, phone = ?, net_salary_cents = ?, payout_channel = ?, payout_account = ?, status = ?, effective_period = ?, updated_at = ? WHERE id = ?`
           ).run(
-            row.fullName,
+            row.fullName.trim(),
             phone,
             salCents,
-            row.payoutChannel || 'MPESA',
-            row.payoutAccount || phone,
-            row.status || 'ACTIVE',
+            channel,
+            account,
+            status,
             period,
             now,
             existing.id
@@ -719,13 +751,13 @@ smeRouter.post(
             newId('emp'),
             smeId,
             `EMP-${row.nationalId.slice(-4)}`,
-            row.fullName,
-            row.nationalId,
+            row.fullName.trim(),
+            row.nationalId.trim(),
             phone,
-            row.payoutChannel || 'MPESA',
-            row.payoutAccount || phone,
+            channel,
+            account,
             salCents,
-            row.status || 'ACTIVE',
+            status,
             period,
             now
           );
@@ -836,8 +868,8 @@ smeRouter.get(
            (SELECT COALESCE(SUM(e.net_salary_cents), 0) FROM sme_employees e WHERE e.sme_id = s.id AND e.status = 'ACTIVE') AS monthly_net_payroll_cents,
            (SELECT COALESCE(SUM(f.approved_limit_cents), 0) FROM facilities f WHERE f.obligor_id = s.id AND f.product_family = 'PAYROLL_FINANCING' AND f.status = 'ACTIVE') AS pf_limit_cents,
            (SELECT COALESCE(SUM(f.outstanding_principal_cents), 0) FROM facilities f WHERE f.obligor_id = s.id AND f.product_family = 'PAYROLL_FINANCING' AND f.status = 'ACTIVE') AS pf_outstanding_cents,
-           (SELECT erp.status FROM employee_roster_periods erp WHERE erp.sme_id = s.id ORDER BY erp.created_at DESC LIMIT 1) AS latest_roster_status,
-           (SELECT erp.period_label FROM employee_roster_periods erp WHERE erp.sme_id = s.id ORDER BY erp.created_at DESC LIMIT 1) AS latest_roster_period
+           (SELECT erp.status FROM employee_roster_periods erp WHERE erp.sme_id = s.id ORDER BY erp.created_at DESC,erp.rowid DESC LIMIT 1) AS latest_roster_status,
+           (SELECT erp.period_label FROM employee_roster_periods erp WHERE erp.sme_id = s.id ORDER BY erp.created_at DESC,erp.rowid DESC LIMIT 1) AS latest_roster_period
          FROM smes s
          ORDER BY s.next_payroll_date ASC`
       )
@@ -847,7 +879,7 @@ smeRouter.get(
         `SELECT erp.*, s.trading_name AS sme_name
          FROM employee_roster_periods erp
          JOIN smes s ON s.id = erp.sme_id
-         ORDER BY erp.created_at DESC, erp.id DESC`
+         ORDER BY erp.created_at DESC, erp.rowid DESC`
       )
       .all();
     const statusHistory = db

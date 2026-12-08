@@ -12,6 +12,7 @@ import { apiFetch } from '../../api/client';
 import { AuthUser, formatKes } from '../../types';
 import { Badge } from '../../components/common/Badge';
 import { MetricCard } from '../../components/common/MetricCard';
+import { EmployerWorkforce } from './EmployerWorkforce';
 import { Modal } from '../../components/common/Modal';
 
 interface PayrollOpsModuleProps {
@@ -91,6 +92,7 @@ export const PayrollOpsModule: React.FC<PayrollOpsModuleProps> = ({
   onNotify,
   onError,
 }) => {
+  const [employerId,setEmployerId] = useState('');
   const caps = user?.access?.capabilities;
   const canApprove = caps ? caps.canApprove : true;
   const canPay = caps ? caps.canPay : true;
@@ -192,6 +194,9 @@ export const PayrollOpsModule: React.FC<PayrollOpsModuleProps> = ({
     setRepayModal(drw);
   };
 
+  const employer = employerProfiles.find(item => item.id === employerId);
+  if (sub === 'rosters' && employer && user) return <EmployerWorkforce key={employer.id} employer={employer} user={user}
+    close={() => setEmployerId('')} reload={onReload} notify={onNotify} error={onError}/>;
   return (
     <div className="space-y-5">
       {/* ==================== 1. BATCHES — DISBURSEMENT & NETTING COMMAND CENTER ==================== */}
@@ -598,6 +603,7 @@ export const PayrollOpsModule: React.FC<PayrollOpsModuleProps> = ({
                   <div className="flex items-start justify-between gap-2">
                     <div>
                       <h3 className="text-sm font-extrabold text-[#310264]">{emp.trading_name}</h3>
+                      {user && <button type="button" className="font-semibold text-[#740788]" onClick={() => setEmployerId(emp.id)}>Open workforce</button>}
                       <div className="text-[11px] text-[#5B4D72] whitespace-nowrap">
                         Payroll Day: <strong>Day {emp.payroll_day_of_month}</strong> • Next:{' '}
                         <strong className="font-mono-num text-[#F86805]">{emp.next_payroll_date}</strong>

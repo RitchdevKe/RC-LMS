@@ -6268,3 +6268,40 @@ test('The audit viewer can open archived training receipts and reads the current
     assert.equal(db.prepare('SELECT disposition FROM ownership_review WHERE record_id=?').get('cmp_training_test')?.disposition,'OPEN');
   } finally { await new Promise<void>(ok => server.close(() => ok())); }
 });
+
+test('Workforce writes cross portals, preserve confirmed snapshots and retain inactive employees on CSV edits', async () => {
+  const db = setupFreshDb();
+  const server = http.createServer(createApp({skipSeed:true}));
+  await new Promise<void>(resolve => server.listen(0,'127.0.0.1',resolve));
+  const base = 'http://127.0.0.1:'+(server.address() as {port:number}).port+'/api/sme/roster';
+  const employer = createSessionForUser('usr_sme2_owner');
+  const admin = createSessionForUser('usr_admin_1');
+  const call = (token:string,route:string,method='GET',body?:object) => fetch(base+route,{
+    method,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:body && JSON.stringify(body)});
+  try {
+    const fixture = {fullName:'Workforce Training',nationalId:'TRAIN-WF',phone:'+254700000009',
+      payoutChannel:'BANK',payoutAccount:'TRAIN-009',periodLabel:'2026-12',netSalaryKes:1234.56};
+    const add = await call(employer,'/employees','POST',fixture);
+    assert.equal(add.status,201);
+    const {employee} = await add.json();
+    const read = async () => (await call(admin,'?smeId=sme_2')).json();
+    const first = (await read()).periods.find((p:{period_label:string})=>p.period_label===fixture.periodLabel);
+    assert.equal(first.total_net_salary_cents,123456);
+    assert.equal((await call(admin,'/employees/'+employee.id,'PATCH',{smeId:'sme_2',status:'DEACTIVATED',reason:'Training departure'})).status,200);
+    const amend = await call(employer,'/confirm-period','POST',{periodLabel:fixture.periodLabel,
+      csvRows:[{...fixture,payoutAccount:'TRAIN-010',netSalaryKes:2345.67}]});
+    assert.equal(amend.status,200);
+    const {summary,rosterPeriod}=await amend.json();
+    assert.equal(summary.amendedCount,1);
+    const row=(await read()).employees.find((e:{id:string})=>e.id===employee.id);
+    assert.deepEqual([row.status,row.net_salary_cents,row.payout_account],['DEACTIVATED',234567,'TRAIN-010']);
+    const snapshot = (id:string) => db.prepare('SELECT net_salary_cents,employee_status FROM net_salary_snapshots WHERE roster_period_id=? AND employee_id=?').get(id,employee.id);
+    assert.deepEqual({...snapshot(first.id)},{net_salary_cents:123456,employee_status:'ACTIVE'});
+    assert.deepEqual({...snapshot(rosterPeriod.id)},{net_salary_cents:234567,employee_status:'DEACTIVATED'});
+    const another = await call(employer,'/employees','POST',{...fixture,nationalId:'TRAIN-WF-2'});
+    assert.equal(another.status,201);
+    const latest=(await read()).periods.find((p:{period_label:string})=>p.period_label===fixture.periodLabel);
+    assert.equal(snapshot(latest.id)?.employee_status,'DEACTIVATED');
+    assert.equal((await call(employer,'?smeId=sme_1')).status,403);
+  } finally { await new Promise<void>(ok=>server.close(()=>ok())); }
+});

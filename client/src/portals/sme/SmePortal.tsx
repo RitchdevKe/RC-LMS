@@ -74,6 +74,7 @@ export const SmePortal: React.FC<{
         activeNav === 'sme:roster-upload' ||
         activeNav === 'sme:roster-history') && (
         <SmeWorkforceModule
+          user={user}
           activeNav={activeNav}
           data={data}
           onReload={loadOverview}
