@@ -232,6 +232,7 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
   const [newComment, setNewComment] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
 
+  const [referralSmes, setReferralSmes] = useState<Record<string, string>>({});
   const [approvalCat, setApprovalCat] = useState<'ALL' | 'PAYROLL' | 'CHEQUES' | 'CREDIT' | 'AFFILIATES' | 'DOCS'>('ALL');
   const [creditDecisionModal, setCreditDecisionModal] = useState<any | null>(null);
   const [creditDecisionForm, setCreditDecisionForm] = useState({
@@ -1375,14 +1376,18 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
                       </div>
                       {canApprove && (
                         <div className="flex items-center gap-2">
+                          <select aria-label={`Registered SME for ${r.business_name}`} value={referralSmes[r.id] || r.sme_id || ''} onChange={e => setReferralSmes({ ...referralSmes, [r.id]: e.target.value })}>
+                            <option value="">Select registered SME</option>
+                            {smesList.map(s => <option key={s.id} value={s.id}>{s.trading_name}</option>)}
+                          </select>
                           <button
                             type="button"
-                            disabled={busyId === r.id}
+                            disabled={busyId === r.id || !(referralSmes[r.id] || r.sme_id)}
                             onClick={() =>
                               runAction(r.id, async () => {
                                 await apiFetch(`/affiliate/referrals/${r.id}/approve`, {
                                   method: 'POST',
-                                  body: JSON.stringify({ approvalInbox: true, attributionStatus: 'APPROVED' }),
+                                  body: JSON.stringify({ approvalInbox: true, attributionStatus: 'APPROVED', smeId: referralSmes[r.id] || r.sme_id }),
                                 });
                                 onNotify(`Approved affiliate referral attribution for ${r.business_name}.`);
                                 onReload();

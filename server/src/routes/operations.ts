@@ -7,7 +7,7 @@ import { addCalendarDaysISO, formatKes, kesToCents, nowNairobiISO, todayNairobiI
 import { ensureChartOfAccounts, getTrialBalance, postJournal } from '../domain/ledgerEngine.js';
 import { calculateKenyaPayroll } from '../domain/kenyaPayroll.js';
 import { hashPassword } from '../db/seed.js';
-import { ALL_ADMIN_SUBMODULES, ALL_WIDGET_DEFS, isSubmoduleAllowed, resolveRoleIdForCode } from '../domain/rbac.js';
+import { ALL_ADMIN_SUBMODULES, ALL_WIDGET_DEFS, hasCapability, isSubmoduleAllowed, resolveRoleIdForCode } from '../domain/rbac.js';
 
 export const operationsRouter = Router();
 operationsRouter.use(requireAuth);
@@ -515,7 +515,7 @@ operationsRouter.get(
     runbookRuns: mayRead('controls') ? runbookRuns : [],
     eodChecklist: EOD_CHECKLIST,
     staffDirectory: mayRead('queues') ? staffDirectory : [],
-    smes: mayRead('queues') ? smes : [],
+    smes: mayRead('queues') || (mayRead('approvals') && hasCapability(req.auth!.access, 'canApprove')) ? smes : [],
     facilities: mayRead('queues') ? facilities : [],
   });
 });

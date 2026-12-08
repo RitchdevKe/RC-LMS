@@ -1,3 +1,4 @@
+import { findOutboundEvidence, matchOutboundEvidence } from './outboundEvidence.js';
 import type { DatabaseSync } from 'node:sqlite';
 import { newId, runInTx } from '../db/index.js';
 import { daysBetweenISO, nowNairobiISO, percentOfCents, todayNairobiISO } from './money.js';
@@ -35,6 +36,41 @@ export function determineActivationYear(activationDateISO: string, disbursementD
   return Math.floor(days / 365) + 1;
 }
 
+export interface CommissionSource {
+  source_type: string; source_id: string; source_ref: string; facility_id: string; sme_id: string;
+  referral_id: string; affiliate_id: string; product_family: string; disbursement_date: string; principal_cents: number;
+}
+
+export function getEligibleCommissionSources(db: DatabaseSync, asOfDateISO: string): CommissionSource[] {
+  // A partial payroll release has a separate journal for each tranche. Older batches with
+  // no tranche journals can be identified by their original dated drawdown.
+  return db.prepare(`WITH sources(source_type,source_id,source_ref,facility_id,sme_id,product_family,disbursement_date,principal_cents) AS (
+    SELECT 'PAYROLL_JOURNAL',j.id,j.journal_no,b.facility_id,b.sme_id,'PAYROLL_FINANCING',j.posting_date,SUM(l.debit_cents)
+    FROM journals j JOIN payroll_batches b ON j.source_event_id=b.id JOIN journal_lines l ON l.journal_id=j.id AND l.account_code='1220'
+    JOIN facilities f ON f.id=b.facility_id AND f.obligor_id=b.sme_id AND f.product_family='PAYROLL_FINANCING'
+    WHERE j.source_module='PAYROLL_FINANCING' AND j.status='POSTED' GROUP BY j.id
+    UNION ALL
+    SELECT 'DRAWDOWN',d.id,d.drawdown_no,f.id,f.obligor_id,'PAYROLL_FINANCING',d.disbursement_date,d.principal_cents
+    FROM facility_drawdowns d JOIN facilities f ON f.id=d.facility_id AND f.product_family='PAYROLL_FINANCING'
+    WHERE NOT EXISTS(SELECT 1 FROM journals j WHERE j.source_module='PAYROLL_FINANCING' AND j.source_event_id=d.payroll_batch_id)
+    UNION ALL
+    SELECT 'FACILITY_JOURNAL',j.id,j.journal_no,f.id,f.obligor_id,'PAYROLL_FINANCING',j.posting_date,SUM(l.debit_cents)
+    FROM journals j JOIN facilities f ON f.id=j.source_event_id AND f.product_family='PAYROLL_FINANCING'
+    JOIN journal_lines l ON l.journal_id=j.id AND l.account_code='1220' WHERE j.source_module='CREDIT_DISBURSEMENT' AND j.status='POSTED' GROUP BY j.id
+    UNION ALL
+    SELECT 'SALARY_ADVANCE',s.id,s.advance_no,s.advance_no,s.sme_id,'SALARY_ADVANCE',substr(s.requested_at,1,10),s.requested_amount_cents
+    FROM salary_advances s WHERE s.status IN ('DISBURSED','EMPLOYER_OVERDUE','SETTLED_BY_EMPLOYER_REMITTANCE','SETTLED_BY_PAYROLL_NETTING')
+  )
+  SELECT x.*,r.id referral_id,r.affiliate_id FROM sources x JOIN smes s ON s.id=x.sme_id
+    JOIN affiliate_referrals r ON r.sme_id=x.sme_id AND r.attribution_status='APPROVED'
+    JOIN affiliates a ON a.id=r.affiliate_id AND a.status='ACTIVE'
+  WHERE (s.referred_by_affiliate_id IS NULL OR s.referred_by_affiliate_id=r.affiliate_id)
+    AND NOT EXISTS(SELECT 1 FROM affiliate_referrals other WHERE other.sme_id=r.sme_id AND other.id<>r.id AND other.attribution_status='APPROVED')
+    AND x.principal_cents>0 AND x.disbursement_date<=?
+    AND julianday(x.disbursement_date)-julianday(COALESCE(s.activation_date,r.activation_date)) BETWEEN 0 AND 364
+  ORDER BY x.disbursement_date,x.source_type,x.source_id`).all(asOfDateISO) as unknown as CommissionSource[];
+}
+
 export function accrueCommissionForDisbursement(
   db: DatabaseSync,
   params: {
@@ -44,6 +80,7 @@ export function accrueCommissionForDisbursement(
     disbursedPrincipalCents: number;
     disbursementDateISO?: string;
     customRateBps?: number;
+    source?: Pick<CommissionSource,'source_type'|'source_id'|'source_ref'>;
     actorUserId: string;
   }
 ) {
@@ -58,7 +95,7 @@ export function accrueCommissionForDisbursement(
               COALESCE(a.commission_rate_bps, 100) AS commission_rate_bps
        FROM affiliate_referrals ar
        JOIN affiliates a ON a.id = ar.affiliate_id
-       WHERE ar.sme_id = ? AND ar.attribution_status = 'APPROVED'
+       WHERE ar.sme_id = ? AND ar.attribution_status = 'APPROVED' AND NOT EXISTS(SELECT 1 FROM affiliate_referrals other WHERE other.sme_id=ar.sme_id AND other.id<>ar.id AND other.attribution_status='APPROVED')
        ORDER BY ar.created_at DESC LIMIT 1`
     )
     .get(params.smeId) as
@@ -78,7 +115,10 @@ export function accrueCommissionForDisbursement(
   }
 
   const disbursementDate = params.disbursementDateISO || todayNairobiISO();
-  const activationDate = referral.activation_date || disbursementDate;
+  const sme = db.prepare('SELECT activation_date, referred_by_affiliate_id FROM smes WHERE id=?').get(params.smeId);
+  if (!sme || (sme.referred_by_affiliate_id && sme.referred_by_affiliate_id !== referral.affiliate_id)) return null;
+  const activationDate = String(sme.activation_date || referral.activation_date || '');
+  if (!activationDate) return null;
   const year = determineActivationYear(activationDate, disbursementDate);
   // Policy: First year ONLY (year === 1)
   if (year !== 1) {
@@ -96,19 +136,20 @@ export function accrueCommissionForDisbursement(
         activationDate,
         referral.id
       );
-      db.prepare(`UPDATE smes SET activation_date = ? WHERE id = ?`).run(
+      db.prepare(`UPDATE smes SET activation_date = ? WHERE id = ? AND activation_date IS NULL`).run(
         activationDate,
         params.smeId
       );
     }
 
+    if (params.source && db.prepare('SELECT 1 FROM commission_accruals WHERE source_type=? AND source_id=?').get(params.source.source_type,params.source.source_id)) return null;
     const accrualId = newId('com');
     db.prepare(
       `INSERT INTO commission_accruals (
         id, affiliate_id, referral_id, sme_id, facility_id, product_family,
         disbursement_date, activation_year, rate_bps, commission_base_cents,
-        commission_amount_cents, status, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, 'ACCRUED', ?)`
+        commission_amount_cents, status, created_at, source_type, source_id, source_ref
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, 'ACCRUED', ?, ?, ?, ?)`
     ).run(
       accrualId,
       referral.affiliate_id,
@@ -120,7 +161,7 @@ export function accrueCommissionForDisbursement(
       rateBps,
       params.disbursedPrincipalCents,
       commissionAmountCents,
-      now
+      now, params.source?.source_type ?? null, params.source?.source_id ?? null, params.source?.source_ref ?? null
     );
 
     postJournal(db, {
@@ -200,22 +241,20 @@ export function payoutCommissionAccrual(
   const isMpesa = com.payout_channel.toUpperCase().includes('MPESA');
   const channel = isMpesa ? 'MPESA_B2C' : 'BANK_TRANSFER';
   const cashAccount = isMpesa ? '1020' : '1010';
-  const statement = db.prepare(
-    `SELECT id, statement_ref FROM reconciliation_entries
-     WHERE UPPER(statement_ref) = UPPER(?) AND direction = 'OUTBOUND' AND channel = ?
-       AND match_status = 'UNMATCHED' AND matched_entity_id IS NULL AND amount_cents = ?
-       AND LOWER(TRIM(counterparty)) IN (LOWER(TRIM(?)), LOWER(TRIM(?)))`
-  ).get(params.statementRef, isMpesa ? 'MPESA' : 'BANK_TRANSFER', com.commission_amount_cents, com.affiliate_name, com.payout_account) as
-    { id: string; statement_ref: string } | undefined;
-  if (!statement) throw new Error('Import an unmatched outbound statement with the affiliate name or payout account, matching amount and channel.');
-  const providerRef = statement.statement_ref;
-  if (db.prepare('SELECT id FROM payment_instructions WHERE direction = ? AND channel = ? AND UPPER(provider_ref) = UPPER(?)').get('OUTBOUND', channel, providerRef)) {
-    throw new Error('This payout reference already has an outbound instruction.');
-  }
-
   return runInTx(db, () => {
-    db.prepare(`UPDATE commission_accruals SET status = 'PAID' WHERE id = ?`).run(com.id);
-
+    if (!db.prepare('SELECT 1 FROM commission_accruals WHERE id=? AND source_id IS NOT NULL').get(com.id)) {
+      linkLegacyCommissionSources(db,getEligibleCommissionSources(db,today));
+      if (!db.prepare('SELECT 1 FROM commission_accruals WHERE id=? AND source_id IS NOT NULL').get(com.id)) {
+        throw new Error('The legacy commission needs a verified disbursement source before payout.');
+      }
+    }
+    const statement = findOutboundEvidence(db,params.statementRef,isMpesa ? 'MPESA' : 'BANK_TRANSFER',
+      com.commission_amount_cents,com.affiliate_name,com.payout_account);
+    if (!statement) throw new Error('Import a unique unmatched outbound statement with the affiliate name or payout account, matching amount and channel.');
+    const providerRef = statement.statement_ref;
+    const valueDate = String(db.prepare('SELECT value_date FROM reconciliation_entries WHERE id=?').get(statement.id)!.value_date);
+    const changed = db.prepare("UPDATE commission_accruals SET status='PAID' WHERE id=? AND status='APPROVED'").run(com.id);
+    if (changed.changes !== 1) throw new Error('Commission must be approved before recording payout.');
     const payId = newId('pay');
     db.prepare(
       `INSERT INTO payment_instructions (
@@ -236,16 +275,13 @@ export function payoutCommissionAccrual(
       now
     );
 
-    db.prepare(
-      `UPDATE reconciliation_entries SET match_status='MATCHED', matched_entity_type='PAYMENT_INSTRUCTION',
-       matched_entity_id=?, matched_ref=?, variance_cents=0, reconciled_by=? WHERE id=?`
-    ).run(payId, payId, params.actorUserId, statement.id);
+    matchOutboundEvidence(db,statement.id,payId,params.actorUserId);
     postJournal(db, {
       sourceModule: 'AFFILIATE_PAYOUT',
       sourceEventId: com.id,
       description: `Affiliate commission payout to ${com.affiliate_name} (${providerRef})`,
       postedBy: params.actorUserId,
-      postingDate: today,
+      postingDate: valueDate,
       lines: [
         {
           accountCode: '2110',
@@ -276,7 +312,7 @@ export function payoutCommissionAccrual(
       actor?.role || 'ADMIN',
       actor?.portal || 'ADMIN',
       com.id,
-      JSON.stringify({ amountCents: com.commission_amount_cents, channel, providerRef }),
+      JSON.stringify({ amountCents: com.commission_amount_cents, channel, providerRef, statementId:statement.id, paymentInstructionId:payId, valueDate }),
       `Executed affiliate payout to ${com.affiliate_name}`,
       now
     );
@@ -292,101 +328,70 @@ export function payoutCommissionAccrual(
  * Computes incremental Year-1 portfolio commissions across all active affiliates'
  * Payroll Overdraft (PAYROLL_FINANCING) + Salary Advance (SALARY_ADVANCE) portfolio volume.
  */
+function linkLegacyCommissionSources(db: DatabaseSync, sources: CommissionSource[]) {
+  const legacy = db.prepare('SELECT * FROM commission_accruals WHERE source_id IS NULL').all() as any[];
+  // Only attach a legacy commission when the disbursement matches in both directions.
+  const matches = legacy.map(commission => sources.filter(source =>
+    source.referral_id === commission.referral_id &&
+    source.product_family === commission.product_family &&
+    source.facility_id === commission.facility_id &&
+    source.disbursement_date === commission.disbursement_date &&
+    source.principal_cents === commission.commission_base_cents
+  ));
+  const alreadyLinked = db.prepare('SELECT 1 FROM commission_accruals WHERE source_type=? AND source_id=?');
+  const link = db.prepare('UPDATE commission_accruals SET source_type=?, source_id=?, source_ref=? WHERE id=?');
+  const unresolved = [];
+  for (const [index, commission] of legacy.entries()) {
+    const candidates = matches[index];
+    const source = candidates[0];
+    if (candidates.length !== 1 || matches.filter(list => list.includes(source)).length !== 1 ||
+        alreadyLinked.get(source.source_type, source.source_id)) {
+      unresolved.push(commission);
+      continue;
+    }
+    link.run(source.source_type, source.source_id, source.source_ref, commission.id);
+  }
+  return unresolved;
+}
+
 export function runYear1PortfolioCommissionAccrual(
   db: DatabaseSync,
   params: { actorUserId: string; asOfDateISO?: string }
 ) {
-  const asOf = params.asOfDateISO || todayNairobiISO();
-  const referrals = db
-    .prepare(
-      `SELECT ar.*, a.full_name AS affiliate_name, a.status AS affiliate_status,
-              COALESCE(a.commission_rate_bps, 100) AS commission_rate_bps,
-              s.trading_name AS sme_name, s.activation_date AS sme_activation_date
-       FROM affiliate_referrals ar
-       JOIN affiliates a ON a.id = ar.affiliate_id
-       JOIN smes s ON s.id = ar.sme_id
-       WHERE ar.attribution_status = 'APPROVED' AND a.status = 'ACTIVE' AND ar.sme_id IS NOT NULL`
-    )
-    .all() as Array<{
-    id: string;
-    affiliate_id: string;
-    sme_id: string;
-    sme_name: string;
-    activation_date: string | null;
-    sme_activation_date: string | null;
-    commission_rate_bps: number;
-  }>;
-
-  const created: any[] = [];
-
-  for (const ref of referrals) {
-    const actDate = ref.activation_date || ref.sme_activation_date || asOf;
-    if (determineActivationYear(actDate, asOf) !== 1) continue;
-
-    // 1. Payroll Overdraft portfolio volume for this SME
-    const pfRow = db
-      .prepare(
-        `SELECT COALESCE(SUM(disbursed_principal_cents), 0) AS vol, MIN(id) AS fac_id
-         FROM facilities WHERE obligor_id = ? AND product_family = 'PAYROLL_FINANCING'`
-      )
-      .get(ref.sme_id) as { vol: number; fac_id: string | null };
-
-    const pfAlreadyAccrued = (
-      db
-        .prepare(
-          `SELECT COALESCE(SUM(commission_base_cents), 0) AS base
-           FROM commission_accruals
-           WHERE (referral_id = ? OR (sme_id = ? AND affiliate_id = ?)) AND product_family = 'PAYROLL_FINANCING'`
-        )
-        .get(ref.id, ref.sme_id, ref.affiliate_id) as { base: number }
-    ).base;
-
-    const pfIncremental = Math.max(0, Number(pfRow.vol || 0) - Number(pfAlreadyAccrued || 0));
-    if (pfIncremental > 0 && pfRow.fac_id) {
-      const c = accrueCommissionForDisbursement(db, {
-        smeId: ref.sme_id,
-        facilityId: pfRow.fac_id,
-        productFamily: 'PAYROLL_FINANCING',
-        disbursedPrincipalCents: pfIncremental,
-        disbursementDateISO: asOf,
-        customRateBps: ref.commission_rate_bps,
+  const cutoff = params.asOfDateISO || todayNairobiISO();
+  return runInTx(db, () => {
+    const sources = getEligibleCommissionSources(db, cutoff);
+    const unresolved = linkLegacyCommissionSources(db, sources);
+    const created = [];
+    for (const source of sources) {
+      // A historic aggregate can include any disbursement already present at booking.
+      const mayAlreadyBeAccrued = unresolved.some(commission =>
+        commission.sme_id === source.sme_id && commission.product_family === source.product_family &&
+        source.disbursement_date <= String(commission.created_at || commission.disbursement_date).slice(0, 10)
+      );
+      if (mayAlreadyBeAccrued) continue;
+      const commission = accrueCommissionForDisbursement(db, {
+        smeId: source.sme_id,
+        facilityId: source.facility_id,
+        productFamily: source.product_family,
+        disbursedPrincipalCents: source.principal_cents,
+        disbursementDateISO: source.disbursement_date,
         actorUserId: params.actorUserId,
+        source,
       });
-      if (c) created.push(c);
+      if (commission) created.push(commission);
     }
+    return created;
+  });
+}
 
-    // 2. Salary Advance portfolio volume for this SME
-    const saRow = db
-      .prepare(
-        `SELECT COALESCE(SUM(requested_amount_cents), 0) AS vol
-         FROM salary_advances WHERE sme_id = ? AND status IN ('DISBURSED','EMPLOYER_OVERDUE','SETTLED_BY_EMPLOYER_REMITTANCE','SETTLED_BY_PAYROLL_NETTING')`
-      )
-      .get(ref.sme_id) as { vol: number };
-
-    const saAlreadyAccrued = (
-      db
-        .prepare(
-          `SELECT COALESCE(SUM(commission_base_cents), 0) AS base
-           FROM commission_accruals
-           WHERE (referral_id = ? OR (sme_id = ? AND affiliate_id = ?)) AND product_family = 'SALARY_ADVANCE'`
-        )
-        .get(ref.id, ref.sme_id, ref.affiliate_id) as { base: number }
-    ).base;
-
-    const saIncremental = Math.max(0, Number(saRow.vol || 0) - Number(saAlreadyAccrued || 0));
-    if (saIncremental > 0) {
-      const c = accrueCommissionForDisbursement(db, {
-        smeId: ref.sme_id,
-        facilityId: `SA-PORTFOLIO-${asOf.slice(0, 7)}`,
-        productFamily: 'SALARY_ADVANCE',
-        disbursedPrincipalCents: saIncremental,
-        disbursementDateISO: asOf,
-        customRateBps: ref.commission_rate_bps,
-        actorUserId: params.actorUserId,
-      });
-      if (c) created.push(c);
-    }
+export function commissionVolumeByReferral(db: DatabaseSync, asOf: string) {
+  const totals = new Map<string, { payroll: number; advances: number }>();
+  for (const source of getEligibleCommissionSources(db, asOf)) {
+    const volume = totals.get(source.referral_id) ?? { payroll: 0, advances: 0 };
+    if (source.product_family === 'PAYROLL_FINANCING') volume.payroll += source.principal_cents;
+    if (source.product_family === 'SALARY_ADVANCE') volume.advances += source.principal_cents;
+    totals.set(source.referral_id, volume);
   }
-
-  return created;
+  return totals;
 }

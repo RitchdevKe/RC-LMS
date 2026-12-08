@@ -666,7 +666,7 @@ export function releasePayrollBatch(
         });
       }
 
-      postJournal(db, {
+      const commissionJournal = postJournal(db, {
         sourceModule: 'PAYROLL_FINANCING',
         sourceEventId: batch.id,
         description: `Payroll Batch ${batch.batch_no} release for ${batch.sme_name}`,
@@ -677,6 +677,7 @@ export function releasePayrollBatch(
 
       // Year-1 Affiliate Commission Accrual (Payroll Overdraft eligible, 0.25%–1.00%)
       accrueCommissionForDisbursement(db, {
+        source: { source_type: 'PAYROLL_JOURNAL', source_id: commissionJournal, source_ref: String(db.prepare('SELECT journal_no FROM journals WHERE id=?').get(commissionJournal)!.journal_no) },
         smeId: batch.sme_id,
         facilityId: batch.facility_id,
         productFamily: 'PAYROLL_FINANCING',

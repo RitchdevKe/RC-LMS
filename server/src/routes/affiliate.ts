@@ -2,9 +2,10 @@ import { approvalAccess } from '../middleware/approvalAccess.js';
 import { Router } from 'express';
 import { getDb, newId, runInTx } from '../db/index.js';
 import { requireAuth, requireCapability, requirePortal, requireSubmodule } from '../middleware/auth.js';
-import { daysBetweenISO, kesToCents, nowNairobiISO, todayNairobiISO } from '../domain/money.js';
-import { hasCapability } from '../domain/rbac.js';
+import { daysBetweenISO, kesToCents, nowNairobiISO, todayNairobiISO, validateKenyanPhone } from '../domain/money.js';
+import { hasCapability, isSubmoduleAllowed } from '../domain/rbac.js';
 import {
+  commissionVolumeByReferral,
   AFFILIATE_MAX_RATE_BPS,
   AFFILIATE_MIN_RATE_BPS,
   payoutCommissionAccrual,
@@ -72,8 +73,8 @@ affiliateRouter.get(
   const rawAffiliates = db.prepare(`SELECT * FROM affiliates ORDER BY created_at DESC`).all() as any[];
   const rawReferrals = db
     .prepare(
-      `SELECT ar.*, a.full_name AS affiliate_name, a.affiliate_code,
-              s.trading_name AS sme_name, s.status AS sme_status, s.activation_date AS sme_activation_date
+      `SELECT ar.*, a.full_name AS affiliate_name, a.affiliate_code, a.status AS affiliate_status,
+              s.trading_name AS sme_name, s.status AS sme_status, s.activation_date AS sme_activation_date, s.referred_by_affiliate_id AS registered_partner_id
        FROM affiliate_referrals ar
        JOIN affiliates a ON a.id = ar.affiliate_id
        LEFT JOIN smes s ON s.id = ar.sme_id
@@ -83,7 +84,7 @@ affiliateRouter.get(
 
   const commissions = db
     .prepare(
-      `SELECT ca.*, a.full_name AS affiliate_name, a.affiliate_code, a.payout_channel, a.payout_account,
+      `SELECT ca.*, (SELECT pi.provider_ref FROM payment_instructions pi WHERE pi.source_type = 'AFFILIATE_COMMISSION' AND pi.source_id = ca.id AND pi.status = 'SUCCESS' ORDER BY pi.created_at DESC LIMIT 1) AS payout_ref, a.full_name AS affiliate_name, a.affiliate_code, a.payout_channel, a.payout_account,
               s.trading_name AS business_name
        FROM commission_accruals ca
        JOIN affiliates a ON a.id = ca.affiliate_id
@@ -92,30 +93,22 @@ affiliateRouter.get(
     )
     .all() as any[];
 
-  // Eligible Payroll Overdraft + Salary Advance portfolio volume per SME
-  const pfVolRows = db
-    .prepare(
-      `SELECT obligor_id AS sme_id, COALESCE(SUM(disbursed_principal_cents), 0) AS vol
-       FROM facilities WHERE product_family = 'PAYROLL_FINANCING' GROUP BY obligor_id`
-    )
-    .all() as Array<{ sme_id: string; vol: number }>;
-  const saVolRows = db
-    .prepare(
-      `SELECT sme_id, COALESCE(SUM(requested_amount_cents), 0) AS vol
-       FROM salary_advances WHERE status IN ('DISBURSED','EMPLOYER_OVERDUE','SETTLED_BY_EMPLOYER_REMITTANCE','SETTLED_BY_PAYROLL_NETTING') GROUP BY sme_id`
-    )
-    .all() as Array<{ sme_id: string; vol: number }>;
+  const volumeByReferral = commissionVolumeByReferral(db, today);
 
-  const smeEligibleVol = new Map<string, number>();
-  for (const r of pfVolRows) smeEligibleVol.set(r.sme_id, (smeEligibleVol.get(r.sme_id) || 0) + Number(r.vol || 0));
-  for (const r of saVolRows) smeEligibleVol.set(r.sme_id, (smeEligibleVol.get(r.sme_id) || 0) + Number(r.vol || 0));
-
+  const approvedCounts = new Map<string, number>();
+  for (const row of rawReferrals) {
+    if (row.sme_id && row.attribution_status === 'APPROVED') {
+      approvedCounts.set(row.sme_id, (approvedCounts.get(row.sme_id) ?? 0) + 1);
+    }
+  }
   const referrals = rawReferrals.map((r) => {
-    const actDate = r.activation_date || r.sme_activation_date || null;
-    const elapsed = actDate ? Math.max(0, daysBetweenISO(actDate, today)) : null;
-    const daysRemaining = elapsed !== null ? Math.max(0, 365 - elapsed) : null;
-    const year1Eligible = r.attribution_status === 'APPROVED' && (daysRemaining === null || daysRemaining > 0);
-    const eligibleVolumeCents = r.sme_id ? smeEligibleVol.get(r.sme_id) || 0 : 0;
+    const actDate = r.sme_activation_date || r.activation_date || null;
+    const elapsed = actDate ? daysBetweenISO(actDate, today) : null;
+    const daysRemaining = elapsed !== null && elapsed >= 0 ? Math.max(0, 365 - elapsed) : null;
+    const year1Eligible = approvedCounts.get(r.sme_id) === 1 && (!r.registered_partner_id || r.registered_partner_id === r.affiliate_id)
+      && r.attribution_status === 'APPROVED' && r.affiliate_status === 'ACTIVE' && daysRemaining !== null && daysRemaining > 0;
+    const volume = volumeByReferral.get(r.id);
+    const eligibleVolumeCents = year1Eligible && volume ? volume.payroll + volume.advances : 0;
     return {
       ...r,
       activation_date: actDate,
@@ -133,7 +126,7 @@ affiliateRouter.get(
     const myComms = commissions.filter((c) => c.affiliate_id === a.id && c.status !== 'REVERSED');
     const eligiblePortfolioCents = approvedRefs.reduce((s, r) => s + Number(r.eligible_volume_cents || 0), 0);
     const accruedPayableCents = myComms
-      .filter((c) => c.status === 'ACCRUED' || c.status === 'APPROVED')
+      .filter((c) => c.status === 'ACCRUED' || c.status === 'APPROVED' || c.status === 'HELD')
       .reduce((s, c) => s + Number(c.commission_amount_cents || 0), 0);
     const paidOutCents = myComms
       .filter((c) => c.status === 'PAID')
@@ -182,12 +175,45 @@ affiliateRouter.get(
       .reduce((s, a) => s + Number(a.retainer_monthly_cents || 0), 0),
   };
 
-  res.json({ affiliates, referrals, commissions, smes, summary });
+  const access = req.auth!.access;
+  const partnersAccess = isSubmoduleAllowed(access, 'affiliates:partners');
+  const referralsAccess = isSubmoduleAllowed(access, 'affiliates:referrals');
+  const commissionsAccess = isSubmoduleAllowed(access, 'affiliates:commissions', 'payments:commissions');
+  res.json({
+    affiliates: partnersAccess ? affiliates : referralsAccess ? affiliates.map(({ id, affiliate_code, full_name, status }) => ({ id, affiliate_code, full_name, status })) : [],
+    referrals: referralsAccess ? referrals : [],
+    commissions: commissionsAccess ? commissions : [],
+    smes: referralsAccess ? smes : [],
+    summary,
+  });
 });
 
 /**
  * Onboard a new Affiliate Partner (Independent Affiliate or BD Staff)
  */
+function partnerInputError(input: Record<string, unknown>, existing?: Record<string, unknown>) {
+  const changed = (key: string, column: string) => input[key] !== undefined && input[key] !== existing?.[column];
+  for (const [key, column] of [['fullName','full_name'], ['phone','phone'], ['email','email'], ['payoutAccount','payout_account']]) {
+    if (changed(key, column) && (typeof input[key] !== 'string' || !String(input[key]).trim())) return `${key} must contain text.`;
+  }
+  if (changed('email','email') && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(input.email).trim())) return 'Enter a valid contact email.';
+  if (changed('phone','phone') && !validateKenyanPhone(String(input.phone))) return 'Enter a valid Kenyan mobile contact.';
+  if (changed('category','category') && !['INDEPENDENT_AFFILIATE','BD_STAFF'].includes(String(input.category))) return 'Select a valid partner category.';
+  if (changed('status','status') && !['ACTIVE','PAUSED','TERMINATED'].includes(String(input.status))) return 'Select a valid partner status.';
+  if (changed('payoutChannel','payout_channel') && !['MPESA','BANK','BANK_TRANSFER'].includes(String(input.payoutChannel))) return 'Select a valid payout channel.';
+  const channel = input.payoutChannel ?? existing?.payout_channel ?? 'MPESA';
+  const account = input.payoutAccount ?? existing?.payout_account ?? (channel === 'MPESA' ? input.phone : '');
+  if (!existing || changed('payoutAccount','payout_account') || changed('payoutChannel','payout_channel')) {
+    if (typeof account !== 'string' || !account.trim() || (channel === 'MPESA' && !validateKenyanPhone(account))) return 'Enter a valid payout account for the selected channel.';
+  }
+  if (input.retainerMonthlyKes !== undefined) {
+    const amount = input.retainerMonthlyKes;
+    if (typeof amount !== 'number' || amount < 0 || !Number.isSafeInteger(Math.round(amount * 100)) || Math.abs(amount * 100 - Math.round(amount * 100)) > 0.000001) return 'Enter a nonnegative retainer in whole cents.';
+  }
+  if (input.commissionRateBps !== undefined && (!Number.isInteger(input.commissionRateBps) || Number(input.commissionRateBps) < AFFILIATE_MIN_RATE_BPS || Number(input.commissionRateBps) > AFFILIATE_MAX_RATE_BPS)) return 'Enter a commission rate from 25 to 100 whole basis points.';
+  return null;
+}
+
 affiliateRouter.post('/partners', requirePortal('ADMIN'), requireSubmodule('affiliates:partners'), requireCapability('canAdd'), (req, res) => {
   const {
     fullName,
@@ -208,6 +234,8 @@ affiliateRouter.post('/partners', requirePortal('ADMIN'), requireSubmodule('affi
     payoutChannel?: string;
     payoutAccount?: string;
   };
+  const inputError = partnerInputError(req.body);
+  if (inputError) return void res.status(400).json({ error: inputError });
   if (!fullName?.trim() || !phone?.trim() || !email?.trim()) {
     res.status(400).json({ error: 'fullName, phone, and email are required.' });
     return;
@@ -231,48 +259,52 @@ affiliateRouter.post('/partners', requirePortal('ADMIN'), requireSubmodule('affi
   }
 
   const db = getDb();
-  const id = newId('aff');
-  const maxNumRow = db
-    .prepare(`SELECT COALESCE(MAX(CAST(SUBSTR(affiliate_code, 5) AS INTEGER)), 0) AS max_num FROM affiliates WHERE affiliate_code LIKE 'AFF-%'`)
-    .get() as { max_num: number };
-  const code = `AFF-${String(Number(maxNumRow?.max_num || 0) + 1).padStart(3, '0')}`;
-  const now = nowNairobiISO();
-  const today = todayNairobiISO();
+  return runInTx(db, () => {
+    if (db.prepare('SELECT 1 FROM affiliates WHERE lower(trim(email)) = ?').get(email.trim().toLowerCase())) return void res.status(409).json({ error: 'This partner email is already registered.' });
+    const id = newId('aff');
+    const maxNumRow = db
+      .prepare(`SELECT COALESCE(MAX(CAST(SUBSTR(affiliate_code, 5) AS INTEGER)), 0) AS max_num FROM affiliates WHERE affiliate_code LIKE 'AFF-%'`)
+      .get() as { max_num: number };
+    const code = `AFF-${String(Number(maxNumRow?.max_num || 0) + 1).padStart(3, '0')}`;
+    const now = nowNairobiISO();
+    const today = todayNairobiISO();
 
-  db.prepare(
-    `INSERT INTO affiliates (
-      id, affiliate_code, full_name, category, phone, email, retainer_monthly_cents,
-      commission_rate_bps, payout_channel, payout_account, agreement_start, status, created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', ?)`
-  ).run(
-    id,
-    code,
-    fullName.trim(),
-    resolvedCategory,
-    phone.trim(),
-    email.trim().toLowerCase(),
-    kesToCents(retainerKes),
-    rateBps,
-    payoutChannel || 'MPESA',
-    payoutAccount?.trim() || phone.trim(),
-    today,
-    now
-  );
+    db.prepare(
+      `INSERT INTO affiliates (
+        id, affiliate_code, full_name, category, phone, email, retainer_monthly_cents,
+        commission_rate_bps, payout_channel, payout_account, agreement_start, status, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(
+      id,
+      code,
+      fullName.trim(),
+      resolvedCategory,
+      phone.trim(),
+      email.trim().toLowerCase(),
+      kesToCents(retainerKes),
+      rateBps,
+      payoutChannel || 'MPESA',
+      payoutAccount?.trim() || phone.trim(),
+      today,
+      req.body.status || 'ACTIVE',
+      now
+    );
 
-  db.prepare(
-    `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, action, entity_type, entity_id, after_json, reason, created_at)
-     VALUES (?, ?, ?, ?, 'ADMIN', 'AFFILIATE_ONBOARDED', 'AFFILIATE', ?, ?, 'New affiliate partner onboarded', ?)`
-  ).run(
-    newId('aud'),
-    code,
-    req.auth!.userId,
-    req.auth!.role,
-    id,
-    JSON.stringify({ code, fullName: fullName.trim(), category: resolvedCategory, rateBps }),
-    now
-  );
+    db.prepare(
+      `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, action, entity_type, entity_id, after_json, reason, created_at)
+       VALUES (?, ?, ?, ?, 'ADMIN', 'AFFILIATE_ONBOARDED', 'AFFILIATE', ?, ?, 'New affiliate partner onboarded', ?)`
+    ).run(
+      newId('aud'),
+      code,
+      req.auth!.userId,
+      req.auth!.role,
+      id,
+      JSON.stringify(db.prepare('SELECT * FROM affiliates WHERE id = ?').get(id)),
+      now
+    );
 
-  res.status(201).json({ affiliate: db.prepare(`SELECT * FROM affiliates WHERE id = ?`).get(id) });
+    res.status(201).json({ affiliate: db.prepare(`SELECT * FROM affiliates WHERE id = ?`).get(id) });
+  });
 });
 
 /**
@@ -302,50 +334,56 @@ affiliateRouter.patch('/partners/:id', requirePortal('ADMIN'), requireSubmodule(
     return;
   }
 
-  const nextRate = b.commissionRateBps !== undefined ? Math.round(Number(b.commissionRateBps)) : existing.commission_rate_bps;
-  if (!Number.isFinite(nextRate) || nextRate < AFFILIATE_MIN_RATE_BPS || nextRate > AFFILIATE_MAX_RATE_BPS) {
-    res.status(400).json({
-      error: `Affiliate commission rate must be between 0.25% (${AFFILIATE_MIN_RATE_BPS} bps) and 1.00% (${AFFILIATE_MAX_RATE_BPS} bps).`,
-    });
-    return;
-  }
+  const inputError = partnerInputError(req.body, existing);
+  if (inputError) return void res.status(400).json({ error: inputError });
+  return runInTx(db, () => {
+    if (b.email && b.email.trim().toLowerCase() !== existing.email.trim().toLowerCase() &&
+        db.prepare('SELECT 1 FROM affiliates WHERE id != ? AND lower(trim(email)) = ?').get(affId, b.email.trim().toLowerCase())) return void res.status(409).json({ error: 'This partner email is already registered.' });
+    const nextRate = b.commissionRateBps !== undefined ? Math.round(Number(b.commissionRateBps)) : existing.commission_rate_bps;
+    if (!Number.isFinite(nextRate) || nextRate < AFFILIATE_MIN_RATE_BPS || nextRate > AFFILIATE_MAX_RATE_BPS) {
+      res.status(400).json({
+        error: `Affiliate commission rate must be between 0.25% (${AFFILIATE_MIN_RATE_BPS} bps) and 1.00% (${AFFILIATE_MAX_RATE_BPS} bps).`,
+      });
+      return;
+    }
 
-  const now = nowNairobiISO();
-  const nextName = b.fullName?.trim() || existing.full_name;
-  db.prepare(
-    `UPDATE affiliates
-     SET full_name = ?, category = ?, phone = ?, email = ?, retainer_monthly_cents = ?,
-         commission_rate_bps = ?, payout_channel = ?, payout_account = ?, status = ?
-     WHERE id = ?`
-  ).run(
-    nextName,
-    b.category || existing.category,
-    b.phone?.trim() || existing.phone,
-    b.email?.trim().toLowerCase() || existing.email,
-    b.retainerMonthlyKes !== undefined ? kesToCents(Number(b.retainerMonthlyKes)) : existing.retainer_monthly_cents,
-    nextRate,
-    b.payoutChannel || existing.payout_channel,
-    b.payoutAccount?.trim() || existing.payout_account,
-    b.status || existing.status,
-    affId
-  );
-  syncAffiliateRateOverride(db, affId, nextName, nextRate, req.auth!.fullName, now);
+    const now = nowNairobiISO();
+    const nextName = b.fullName?.trim() || existing.full_name;
+    db.prepare(
+      `UPDATE affiliates
+       SET full_name = ?, category = ?, phone = ?, email = ?, retainer_monthly_cents = ?,
+           commission_rate_bps = ?, payout_channel = ?, payout_account = ?, status = ?
+       WHERE id = ?`
+    ).run(
+      nextName,
+      b.category || existing.category,
+      b.phone?.trim() || existing.phone,
+      b.email?.trim().toLowerCase() || existing.email,
+      b.retainerMonthlyKes !== undefined ? kesToCents(Number(b.retainerMonthlyKes)) : existing.retainer_monthly_cents,
+      nextRate,
+      b.payoutChannel || existing.payout_channel,
+      b.payoutAccount?.trim() || existing.payout_account,
+      b.status || existing.status,
+      affId
+    );
+    syncAffiliateRateOverride(db, affId, nextName, nextRate, req.auth!.fullName, now);
 
-  db.prepare(
-    `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, action, entity_type, entity_id, before_json, after_json, reason, created_at)
-     VALUES (?, ?, ?, ?, 'ADMIN', 'AFFILIATE_UPDATED', 'AFFILIATE', ?, ?, ?, 'Affiliate partner profile/terms updated', ?)`
-  ).run(
-    newId('aud'),
-    existing.affiliate_code,
-    req.auth!.userId,
-    req.auth!.role,
-    affId,
-    JSON.stringify({ status: existing.status, rateBps: existing.commission_rate_bps }),
-    JSON.stringify({ status: b.status || existing.status, rateBps: nextRate }),
-    now
-  );
+    db.prepare(
+      `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, action, entity_type, entity_id, before_json, after_json, reason, created_at)
+       VALUES (?, ?, ?, ?, 'ADMIN', 'AFFILIATE_UPDATED', 'AFFILIATE', ?, ?, ?, 'Affiliate partner profile/terms updated', ?)`
+    ).run(
+      newId('aud'),
+      existing.affiliate_code,
+      req.auth!.userId,
+      req.auth!.role,
+      affId,
+      JSON.stringify(existing),
+      JSON.stringify(db.prepare('SELECT * FROM affiliates WHERE id = ?').get(affId)),
+      now
+    );
 
-  res.json({ affiliate: db.prepare(`SELECT * FROM affiliates WHERE id = ?`).get(affId) });
+    res.json({ affiliate: db.prepare(`SELECT * FROM affiliates WHERE id = ?`).get(affId) });
+  });
 });
 
 affiliateRouter.post('/referrals', requireSubmodule('affiliates:referrals'), requireCapability('canAdd'), (req, res) => {
@@ -355,42 +393,50 @@ affiliateRouter.post('/referrals', requireSubmodule('affiliates:referrals'), req
     contactPhone: string;
     affiliateId?: string;
   };
-  if (!businessName?.trim() || !contactPerson?.trim() || !contactPhone?.trim()) {
-    res.status(400).json({ error: 'businessName, contactPerson, and contactPhone are required.' });
+  const phone = typeof contactPhone === 'string' ? validateKenyanPhone(contactPhone) : null;
+  if (typeof businessName !== 'string' || !businessName.trim() || typeof contactPerson !== 'string' || !contactPerson.trim() || !phone) {
+    res.status(400).json({ error: 'Enter the business name, contact person and a valid Kenyan contact phone.' });
     return;
   }
 
   const targetAffId =
-    req.auth!.portal === 'AFFILIATE' ? req.auth!.affiliateId! : affiliateId?.trim();
+    req.auth!.portal === 'AFFILIATE' ? req.auth!.affiliateId! : typeof affiliateId === 'string' ? affiliateId.trim() : '';
   if (!targetAffId) {
     res.status(400).json({ error: 'affiliateId is required.' });
     return;
   }
   const db = getDb();
-  if (!db.prepare(`SELECT id FROM affiliates WHERE id = ?`).get(targetAffId)) {
+  const partner = db.prepare(`SELECT status FROM affiliates WHERE id = ?`).get(targetAffId);
+  if (!partner) {
     res.status(404).json({ error: 'Affiliate partner not found.' });
+    return;
+  }
+  if (partner.status !== 'ACTIVE') {
+    res.status(409).json({ error: 'Select an active referring partner.' });
     return;
   }
   const id = newId('ref');
   const now = nowNairobiISO();
-  db.prepare(
-    `INSERT INTO affiliate_referrals (id, affiliate_id, business_name, contact_person, contact_phone, attribution_status, created_at)
-     VALUES (?, ?, ?, ?, ?, 'PENDING', ?)`
-  ).run(id, targetAffId, businessName.trim(), contactPerson.trim(), contactPhone.trim(), now);
+  runInTx(db, () => {
+    db.prepare(
+      `INSERT INTO affiliate_referrals (id, affiliate_id, business_name, contact_person, contact_phone, attribution_status, created_at)
+       VALUES (?, ?, ?, ?, ?, 'PENDING', ?)`
+    ).run(id, targetAffId, businessName.trim(), contactPerson.trim(), phone, now);
 
-  db.prepare(
-    `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, action, entity_type, entity_id, after_json, reason, created_at)
-     VALUES (?, ?, ?, ?, ?, 'AFFILIATE_REFERRAL_LOGGED', 'REFERRAL', ?, ?, 'Logged affiliate business referral', ?)`
-  ).run(
-    newId('aud'),
-    targetAffId,
-    req.auth!.userId,
-    req.auth!.role,
-    req.auth!.portal,
-    id,
-    JSON.stringify({ affiliateId: targetAffId, businessName: businessName.trim() }),
-    now
-  );
+    db.prepare(
+      `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, action, entity_type, entity_id, after_json, reason, created_at)
+       VALUES (?, ?, ?, ?, ?, 'AFFILIATE_REFERRAL_LOGGED', 'REFERRAL', ?, ?, 'Logged affiliate business referral', ?)`
+    ).run(
+      newId('aud'),
+      targetAffId,
+      req.auth!.userId,
+      req.auth!.role,
+      req.auth!.portal,
+      id,
+      JSON.stringify({ affiliateId: targetAffId, businessName: businessName.trim() }),
+      now
+    );
+  });
 
   res.status(201).json({ referral: db.prepare(`SELECT * FROM affiliate_referrals WHERE id = ?`).get(id) });
 });
@@ -407,57 +453,70 @@ affiliateRouter.post('/referrals/:id/approve', requirePortal('ADMIN'), approvalA
     return;
   }
   const db = getDb();
-  const existingRef = db.prepare(`SELECT * FROM affiliate_referrals WHERE id = ?`).get(referralId) as any;
-  if (!existingRef) {
-    res.status(404).json({ error: 'Referral not found.' });
-    return;
-  }
-  const now = nowNairobiISO();
-  const today = todayNairobiISO();
-
-  let smeRow: { id: string; activation_date: string | null } | undefined;
-  if (smeId) {
-    smeRow = db.prepare(`SELECT id, activation_date FROM smes WHERE id = ?`).get(smeId) as
-      | { id: string; activation_date: string | null }
-      | undefined;
-    if (!smeRow) {
-      res.status(404).json({ error: 'Linked SME not found.' });
+  runInTx(db, () => {
+    const existingRef = db.prepare(`SELECT * FROM affiliate_referrals WHERE id = ?`).get(referralId) as any;
+    if (!existingRef) {
+      res.status(404).json({ error: 'Referral not found.' });
       return;
     }
-  }
+    const now = nowNairobiISO();
+    const today = todayNairobiISO();
 
-  let resolvedActDate: string | null = activationDate?.trim() || null;
-  if (attributionStatus === 'APPROVED' && !resolvedActDate && smeId) {
-    resolvedActDate = smeRow?.activation_date || existingRef.activation_date || null;
-  }
-
-  runInTx(db, () => {
-    db.prepare(
-      `UPDATE affiliate_referrals
-       SET attribution_status = ?,
-           sme_id = COALESCE(?, sme_id),
-           activation_date = COALESCE(?, activation_date),
-           approved_by = ?
-       WHERE id = ?`
-    ).run(attributionStatus, smeId || null, resolvedActDate, req.auth!.userId, referralId);
-
-    const linkedSmeId = smeId || existingRef.sme_id;
-    if (attributionStatus === 'APPROVED' && linkedSmeId) {
-      db.prepare(
-        `UPDATE smes SET referred_by_affiliate_id = ?, activation_date = COALESCE(activation_date, ?) WHERE id = ?`
-      ).run(existingRef.affiliate_id, resolvedActDate, linkedSmeId);
-    } else if ((attributionStatus === 'REJECTED' || attributionStatus === 'DISPUTED') && linkedSmeId) {
-      db.prepare(
-        `UPDATE smes SET referred_by_affiliate_id = NULL WHERE id = ? AND referred_by_affiliate_id = ?`
-      ).run(linkedSmeId, existingRef.affiliate_id);
+    const approved = attributionStatus === 'APPROVED';
+    if ((smeId !== undefined && typeof smeId !== 'string') || (activationDate !== undefined && typeof activationDate !== 'string')) {
+      return void res.status(400).json({ error: 'Invalid SME or activation date.' });
     }
-
-    db.prepare(
-      `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, sme_id, action, entity_type, entity_id, reason, created_at)
-       VALUES (?, ?, ?, ?, 'ADMIN', ?, 'AFFILIATE_ATTRIBUTION_DECISION', 'REFERRAL', ?, ?, ?)`
-    ).run(newId('aud'), referralId, req.auth!.userId, req.auth!.role, linkedSmeId || null, referralId, attributionStatus, now);
+    const linkedSmeId: string | null = smeId?.trim() || existingRef.sme_id || null;
+    if (approved && !linkedSmeId) {
+      return void res.status(400).json({ error: 'Select the registered SME before approving attribution.' });
+    }
+    const sme = linkedSmeId ? db.prepare(
+      'SELECT id, activation_date, referred_by_affiliate_id FROM smes WHERE id = ?'
+    ).get(linkedSmeId) : undefined;
+    if (linkedSmeId && !sme) return void res.status(404).json({ error: 'Linked SME not found.' });
+    if (!approved && (activationDate || (smeId && smeId !== existingRef.sme_id))) {
+      return void res.status(400).json({ error: 'SME and activation changes require an approved attribution.' });
+    }
+    const newLink = linkedSmeId !== existingRef.sme_id;
+    if (approved && newLink && existingRef.sme_id && db.prepare(
+      'SELECT 1 FROM commission_accruals WHERE referral_id = ? LIMIT 1'
+    ).get(referralId)) {
+      return void res.status(409).json({ error: 'This referral already has commissions for its linked SME.' });
+    }
+    if (approved && ((sme?.referred_by_affiliate_id && sme.referred_by_affiliate_id !== existingRef.affiliate_id) ||
+        db.prepare("SELECT 1 FROM affiliate_referrals WHERE sme_id = ? AND attribution_status = 'APPROVED' AND id <> ? LIMIT 1")
+          .get(linkedSmeId, referralId))) {
+      return void res.status(409).json({ error: 'The SME already has another referral attribution.' });
+    }
+    const startDate = String(sme?.activation_date || (!newLink && existingRef.activation_date) || '') || null;
+    const supplied = activationDate?.trim();
+    if (supplied && (!/^\d{4}-\d{2}-\d{2}$/.test(supplied) || !Number.isFinite(Date.parse(supplied)) ||
+        new Date(supplied).toISOString().slice(0, 10) !== supplied || supplied > today)) {
+      return void res.status(400).json({ error: 'Enter a valid activation date through today.' });
+    }
+    if (approved && startDate && supplied && supplied !== startDate) {
+      return void res.status(409).json({ error: 'Use the recorded SME activation date. Its commission window has already been established.' });
+    }
+    const resolvedDate = approved ? startDate || supplied || null : existingRef.activation_date;
+    db.prepare(`UPDATE affiliate_referrals SET attribution_status = ?, sme_id = ?, activation_date = ?, approved_by = ? WHERE id = ?`)
+      .run(attributionStatus, linkedSmeId, resolvedDate, req.auth!.userId, referralId);
+    if (existingRef.sme_id && (!approved || newLink)) {
+      db.prepare(`UPDATE smes SET referred_by_affiliate_id = NULL WHERE id = ? AND referred_by_affiliate_id = ?
+        AND NOT EXISTS (SELECT 1 FROM affiliate_referrals WHERE sme_id = smes.id AND attribution_status = 'APPROVED' AND affiliate_id = ?)`)
+        .run(existingRef.sme_id, existingRef.affiliate_id, existingRef.affiliate_id);
+    }
+    if (approved) {
+      db.prepare('UPDATE smes SET referred_by_affiliate_id = ?, activation_date = COALESCE(activation_date, ?) WHERE id = ?')
+        .run(existingRef.affiliate_id, resolvedDate, linkedSmeId);
+    }
+    db.prepare(`INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, sme_id, action, entity_type, entity_id, before_json, after_json, reason, created_at)
+       VALUES (?, ?, ?, ?, 'ADMIN', ?, 'AFFILIATE_ATTRIBUTION_DECISION', 'REFERRAL', ?, ?, ?, ?, ?)`)
+      .run(newId('aud'), referralId, req.auth!.userId, req.auth!.role, linkedSmeId, referralId,
+        JSON.stringify({ affiliateId: existingRef.affiliate_id, smeId: existingRef.sme_id, status: existingRef.attribution_status, activationDate: existingRef.activation_date }),
+        JSON.stringify({ affiliateId: existingRef.affiliate_id, smeId: linkedSmeId, status: attributionStatus, activationDate: resolvedDate }), attributionStatus, now);
   });
 
+  if (res.headersSent) return;
   res.json({ referral: db.prepare(`SELECT * FROM affiliate_referrals WHERE id = ?`).get(referralId) });
 });
 
@@ -471,7 +530,7 @@ affiliateRouter.patch('/:id/rate', requirePortal('ADMIN'), requireSubmodule('aff
   if (
     commissionRateBps === undefined ||
     commissionRateBps === null ||
-    !Number.isFinite(numericRate) ||
+    !Number.isInteger(numericRate) ||
     numericRate < AFFILIATE_MIN_RATE_BPS ||
     numericRate > AFFILIATE_MAX_RATE_BPS
   ) {
@@ -488,22 +547,24 @@ affiliateRouter.patch('/:id/rate', requirePortal('ADMIN'), requireSubmodule('aff
   }
   const rounded = Math.round(numericRate);
   const now = nowNairobiISO();
-  db.prepare(`UPDATE affiliates SET commission_rate_bps = ? WHERE id = ?`).run(rounded, affId);
-  syncAffiliateRateOverride(db, affId, existing.full_name, rounded, req.auth!.fullName, now);
-  db.prepare(
-    `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, action, entity_type, entity_id, before_json, after_json, reason, created_at)
-     VALUES (?, ?, ?, ?, 'ADMIN', 'AFFILIATE_RATE_UPDATED', 'AFFILIATE', ?, ?, ?, 'Year-1 Payroll Overdraft & Salary Advance commission rate calibrated', ?)`
-  ).run(
-    newId('aud'),
-    existing.affiliate_code,
-    req.auth!.userId,
-    req.auth!.role,
-    affId,
-    JSON.stringify({ commissionRateBps: existing.commission_rate_bps }),
-    JSON.stringify({ commissionRateBps: rounded }),
-    now
-  );
-  res.json({ affiliate: db.prepare(`SELECT * FROM affiliates WHERE id = ?`).get(affId) });
+  return runInTx(db, () => {
+    db.prepare(`UPDATE affiliates SET commission_rate_bps = ? WHERE id = ?`).run(rounded, affId);
+    syncAffiliateRateOverride(db, affId, existing.full_name, rounded, req.auth!.fullName, now);
+    db.prepare(
+      `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, action, entity_type, entity_id, before_json, after_json, reason, created_at)
+       VALUES (?, ?, ?, ?, 'ADMIN', 'AFFILIATE_RATE_UPDATED', 'AFFILIATE', ?, ?, ?, 'Year-1 Payroll Overdraft & Salary Advance commission rate calibrated', ?)`
+    ).run(
+      newId('aud'),
+      existing.affiliate_code,
+      req.auth!.userId,
+      req.auth!.role,
+      affId,
+      JSON.stringify({ commissionRateBps: existing.commission_rate_bps }),
+      JSON.stringify({ commissionRateBps: rounded }),
+      now
+    );
+    res.json({ affiliate: db.prepare(`SELECT * FROM affiliates WHERE id = ?`).get(affId) });
+  });
 });
 
 /**
@@ -511,17 +572,26 @@ affiliateRouter.patch('/:id/rate', requirePortal('ADMIN'), requireSubmodule('aff
  */
 affiliateRouter.post('/commissions/run-portfolio', requirePortal('ADMIN'), requireSubmodule('affiliates:commissions', 'payments:commissions'), requireCapability('canApprove'), (req, res) => {
   const db = getDb();
-  const created = runYear1PortfolioCommissionAccrual(db, {
-    actorUserId: req.auth!.userId,
-  });
-  db.prepare(
-    `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, action, entity_type, entity_id, after_json, reason, created_at)
-     VALUES (?, 'COM_PORTFOLIO_RUN', ?, ?, 'ADMIN', 'AFFILIATE_PORTFOLIO_ACCRUAL_RUN', 'COMMISSION_ACCRUAL', 'BATCH', ?, 'Ran incremental Year-1 affiliate portfolio accrual', ?)`
-  ).run(newId('aud'), req.auth!.userId, req.auth!.role, JSON.stringify({ createdCount: created.length }), nowNairobiISO());
-  res.status(201).json({
-    createdCount: created.length,
-    commissions: created,
-  });
+  const asOf = req.body?.asOfDate;
+  if (asOf !== undefined && (typeof asOf !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(asOf) ||
+      !Number.isFinite(Date.parse(asOf)) || new Date(asOf).toISOString().slice(0,10)!==asOf || asOf>todayNairobiISO())) {
+    res.status(400).json({error:'Choose a valid accrual cutoff on or before today.'}); return;
+  }
+  try {
+    const created = runInTx(db, () => {
+      const created = runYear1PortfolioCommissionAccrual(db, {
+        actorUserId: req.auth!.userId, asOfDateISO:asOf,
+      });
+      db.prepare(
+        `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, action, entity_type, entity_id, after_json, reason, created_at)
+         VALUES (?, 'COM_PORTFOLIO_RUN', ?, ?, 'ADMIN', 'AFFILIATE_PORTFOLIO_ACCRUAL_RUN', 'COMMISSION_ACCRUAL', 'BATCH', ?, 'Ran incremental Year-1 affiliate portfolio accrual', ?)`
+      ).run(newId('aud'), req.auth!.userId, req.auth!.role, JSON.stringify({ createdCount: created.length, asOf:asOf || todayNairobiISO(), commissionIds:created.map((c:any)=>c.id) }), nowNairobiISO());
+      return created;
+    });
+    res.status(201).json({createdCount:created.length, commissions:created});
+  } catch(error) {
+    res.status(400).json({error:error instanceof Error ? error.message : 'Commission accrual failed.'});
+  }
 });
 
 /**
@@ -567,7 +637,7 @@ affiliateRouter.post('/commissions/:id/status', requirePortal('ADMIN'), approval
     return;
   }
 
-  if (existing.status === 'PAID' || existing.status === 'REVERSED') {
+  if (existing.status === status || existing.status === 'PAID' || existing.status === 'REVERSED') {
     res.status(400).json({ error: `Cannot change status of a ${existing.status} commission.` });
     return;
   }

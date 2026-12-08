@@ -6,8 +6,11 @@ import { MetricCard } from '../../components/common/MetricCard';
 
 export const AffiliatePortal: React.FC<{ user: AuthUser }> = ({ user }) => {
   const [data, setData] = useState<{ affiliate: any; referrals: any[]; commissions: any[] } | null>(null);
-  const [form, setForm] = useState({ businessName: '', contactPerson: '', contactPhone: '+254722000999' });
+  const [form, setForm] = useState({ businessName: '', contactPerson: '', contactPhone: '' });
   const [msg, setMsg] = useState<string | null>(null);
+
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
 
   const loadData = async () => {
     const res = await apiFetch<any>('/affiliate/overview');
@@ -15,22 +18,34 @@ export const AffiliatePortal: React.FC<{ user: AuthUser }> = ({ user }) => {
   };
 
   useEffect(() => {
-    loadData();
+    setData(null);
+    setError(null);
+    loadData().catch(e => setError(e instanceof Error ? e.message : 'Unable to load affiliate records.'));
   }, [user.userId]);
 
   const submitReferral = async (e: React.FormEvent) => {
     e.preventDefault();
-    await apiFetch('/affiliate/referrals', { method: 'POST', body: JSON.stringify(form) });
-    setForm({ businessName: '', contactPerson: '', contactPhone: '+254722000999' });
-    setMsg('Business referral submitted for attribution review.');
-    loadData();
+    if (saving) return;
+    setSaving(true);
+    setError(null);
+    setMsg(null);
+    try {
+      await apiFetch('/affiliate/referrals', { method: 'POST', body: JSON.stringify(form) });
+      setForm({ businessName: '', contactPerson: '', contactPhone: '' });
+      setMsg('Business referral submitted for attribution review.');
+      await loadData();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Unable to update referrals.');
+    } finally {
+      setSaving(false);
+    }
   };
 
   if (!data?.affiliate) {
-    return <div className="rounded-2xl border border-[#E6E0F0] bg-white p-10 text-center text-xs text-[#5B4D72]">Loading Affiliate Portal...</div>;
+    return <div className="rounded-2xl border border-[#E6E0F0] bg-white p-10 text-center text-xs text-[#5B4D72]">{error || 'Loading Affiliate Portal...'}</div>;
   }
 
-  const totalEarned = data.commissions.reduce((s, c) => s + c.commission_amount_cents, 0);
+  const totalEarned = data.commissions.filter(c => c.status !== 'REVERSED').reduce((s, c) => s + c.commission_amount_cents, 0);
   const paidEarned = data.commissions
     .filter((c) => c.status === 'PAID')
     .reduce((s, c) => s + c.commission_amount_cents, 0);
@@ -49,6 +64,7 @@ export const AffiliatePortal: React.FC<{ user: AuthUser }> = ({ user }) => {
         <Badge tone="purple">{data.affiliate.category}</Badge>
       </div>
 
+      {error && <div role="alert" className="rounded-xl bg-rose-50 p-3 text-xs text-rose-800">{error}</div>}
       {msg && <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-800">{msg}</div>}
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -65,7 +81,7 @@ export const AffiliatePortal: React.FC<{ user: AuthUser }> = ({ user }) => {
             <input required placeholder="Business / SME Name" value={form.businessName} onChange={(e) => setForm({ ...form, businessName: e.target.value })} className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2" />
             <input required placeholder="Director / Contact Person" value={form.contactPerson} onChange={(e) => setForm({ ...form, contactPerson: e.target.value })} className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2" />
             <input required placeholder="Contact Phone (+254...)" value={form.contactPhone} onChange={(e) => setForm({ ...form, contactPhone: e.target.value })} className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2" />
-            <button type="submit" className="rc-btn-primary w-full rounded-xl py-2.5 font-semibold">
+            <button type="submit" disabled={saving || data.affiliate.status !== 'ACTIVE'} className="rc-btn-primary w-full rounded-xl py-2.5 font-semibold">
               Register Business Referral
             </button>
           </form>

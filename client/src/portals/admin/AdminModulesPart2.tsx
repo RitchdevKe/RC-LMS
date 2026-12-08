@@ -77,7 +77,10 @@ export const AdminModulesPart2: React.FC<{
           summary: d.summary,
         });
       }
-      else if (mod === 'affiliates') setAffData(await apiFetch('/affiliate/overview'));
+      else if (mod === 'affiliates') {
+        const result = await apiFetch<AffiliatesPayload>('/affiliate/overview');
+        if (requestId === latestRequest.current) setAffData(result);
+      }
       else if (mod === 'support') setSupportData(await apiFetch<SupportHubPayload>('/operations/support-hub'));
       else if (mod === 'reports') {
         const params = new URLSearchParams();
@@ -103,6 +106,7 @@ export const AdminModulesPart2: React.FC<{
     (mod === 'payments' && Boolean(payData)) ||
     (mod === 'collections' && Boolean(colData)) ||
     (mod === 'accounting' && Boolean(accData)) ||
+    (mod === 'affiliates' && Boolean(affData.summary)) ||
     (mod === 'hr' && Boolean(hrData.summary)) ||
     (mod === 'operations' && Boolean(opsData)) ||
     (mod === 'assets' && Boolean(collateralData)) ||

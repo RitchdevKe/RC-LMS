@@ -18,7 +18,7 @@ import {
   processEmployerSalaryAdvanceRemittance,
   releasePayrollBatch,
 } from '../src/domain/payrollEngine.js';
-import { accrueCommissionForDisbursement, getCommissionRateForYear } from '../src/domain/affiliateEngine.js';
+import { accrueCommissionForDisbursement, getCommissionRateForYear, getEligibleCommissionSources, runYear1PortfolioCommissionAccrual } from '../src/domain/affiliateEngine.js';
 import { getFinancialStatements, getTrialBalance, postJournal } from '../src/domain/ledgerEngine.js';
 import {
   evaluateCreditScorecardV1,
@@ -1637,6 +1637,34 @@ test('HR-01: Internal Payroll Hub — Itemized Kenya PAYE/NSSF/SHIF/AHL, 1/3 Sta
   }
 });
 
+test('Affiliate catch-up accrues once per dated source and keeps resolved legacy entries attached', () => {
+  const db = setupFreshDb();
+  const template = db.prepare("SELECT * FROM salary_advances WHERE id='sa_seed_1'").get()!;
+  for (const [id, date, cents] of [['qa_adv_oct','2026-10-14',100000],['qa_adv_nov','2026-11-23',130000]] as const) {
+    const record = {...template,id,advance_no:id,requested_at:date,requested_amount_cents:cents,provider_ref:id};
+    db.prepare('INSERT INTO salary_advances ('+Object.keys(record).join(',')+') VALUES ('+Object.keys(record).map(()=>'?').join(',')+')').run(...Object.values(record));
+  }
+  const priorSources = getEligibleCommissionSources(db,'2026-10-31');
+  assert.ok(priorSources.some(s=>s.source_id==='qa_adv_oct'));
+  assert.equal(priorSources.some(s=>s.source_id==='qa_adv_nov'),false);
+  const run = (date:string)=>runYear1PortfolioCommissionAccrual(db,{actorUserId:'usr_admin_1',asOfDateISO:date});
+  run('2026-10-31');
+  assert.equal(db.prepare("SELECT source_id FROM commission_accruals WHERE id='com_2'").get()!.source_id,'drw_seed_1');
+  assert.equal(db.prepare("SELECT id FROM commission_accruals WHERE source_id='qa_adv_nov'").get(),undefined);
+  run('2026-11-30');
+  assert.equal(run('2026-11-30').length,0);
+  for(const [id, cents] of [['qa_adv_oct',1000],['qa_adv_nov',1300]] as const) {
+    const accrual=db.prepare('SELECT id,referral_id,commission_amount_cents FROM commission_accruals WHERE source_id=?').get(id)!;
+    assert.equal(accrual.referral_id,'ref_1'); assert.equal(accrual.commission_amount_cents,cents);
+    assert.ok(db.prepare("SELECT id FROM journals WHERE source_module='AFFILIATE' AND source_event_id=?").get(accrual.id));
+  }
+  db.prepare("UPDATE smes SET referred_by_affiliate_id='different-owner' WHERE id='sme_1'").run();
+  assert.equal(getEligibleCommissionSources(db,'2026-11-30').some(source=>source.sme_id==='sme_1'),false);
+  assert.equal(accrueCommissionForDisbursement(db,{smeId:'sme_1',facilityId:'qa_adv_nov',productFamily:'SALARY_ADVANCE',
+    disbursedPrincipalCents:130000,disbursementDateISO:'2026-11-23',actorUserId:'usr_admin_1'}),null);
+
+});
+
 test('AFF-03: Affiliates Hub — Partner Onboarding, 0.25%–1.00% Rate Bounds, SME-Linked Attribution, Year-1 Countdown & Rollups', async () => {
   const db = setupFreshDb();
   const app = createApp({ skipSeed: true });
@@ -1690,13 +1718,16 @@ test('AFF-03: Affiliates Hub — Partner Onboarding, 0.25%–1.00% Rate Bounds, 
     });
     assert.equal(patchResp.status, 200);
 
-    // 4. Log referral & approve linking to sme_2 -> sets activation_date & Year-1 days remaining
+    // 4. The previously attributed SME is protected. Seed an unclaimed business with its actual activation date.
+    const activation = addCalendarDaysISO(todayNairobiISO(), -10);
+    db.prepare(`INSERT INTO smes (id,legal_name,trading_name,registration_number,kra_pin,sector,county,address,primary_contact_name,primary_contact_phone,primary_contact_email,next_payroll_date,activation_date,created_at)
+      VALUES ('sme_aff_test','Seed Logistics Ltd','Seed Logistics','TEST-AFF-REG','TEST-AFF-PIN','Transport','Nairobi','Seed Road','Peter Mwangi','+254733112233','seed@example.invalid',?,?,?)`).run(activation, activation, activation);
     const refResp = await fetch(`${baseUrl}/affiliate/referrals`, {
       method: 'POST',
       headers: authHeader,
       body: JSON.stringify({
         affiliateId: affiliate.id,
-        businessName: 'Kifaru Cloud Networks',
+        businessName: 'Seed Logistics',
         contactPerson: 'Peter Mwangi',
         contactPhone: '+254733112233',
       }),
@@ -1704,10 +1735,14 @@ test('AFF-03: Affiliates Hub — Partner Onboarding, 0.25%–1.00% Rate Bounds, 
     assert.equal(refResp.status, 201);
     const { referral } = (await refResp.json()) as { referral: { id: string } };
 
+    const conflicting = await fetch(`${baseUrl}/affiliate/referrals/${referral.id}/approve`, {
+      method: 'POST', headers: authHeader, body: JSON.stringify({ smeId: 'sme_2', attributionStatus: 'APPROVED' }),
+    });
+    assert.equal(conflicting.status, 409);
     const appResp = await fetch(`${baseUrl}/affiliate/referrals/${referral.id}/approve`, {
       method: 'POST',
       headers: authHeader,
-      body: JSON.stringify({ smeId: 'sme_2', attributionStatus: 'APPROVED', activationDate: '2026-11-01' }),
+      body: JSON.stringify({ smeId: 'sme_aff_test', attributionStatus: 'APPROVED', activationDate: activation }),
     });
     assert.equal(appResp.status, 200);
 
@@ -1729,9 +1764,9 @@ test('AFF-03: Affiliates Hub — Partner Onboarding, 0.25%–1.00% Rate Bounds, 
     assert.equal(grace.referralsCount, 1);
     assert.equal(grace.approvedReferralsCount, 1);
     const linkedRef = ov.referrals.find((r) => r.id === referral.id)!;
-    assert.equal(linkedRef.sme_id, 'sme_2');
+    assert.equal(linkedRef.sme_id, 'sme_aff_test');
     assert.equal(linkedRef.year1_eligible, true);
-    assert.ok(linkedRef.year1_days_remaining > 300);
+    assert.equal(linkedRef.year1_days_remaining, 355);
     assert.ok(ov.summary.activePartnersCount >= 2);
     assert.ok(ov.summary.independentPartnersCount >= 1);
     assert.ok(ov.summary.activeYear1ReferralsCount >= 1);

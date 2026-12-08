@@ -63,8 +63,12 @@ interface AffiliatesModuleProps {
 }
 
 function downloadCsv(filename: string, headers: string[], rows: (string | number)[][]) {
-  const esc = (v: string | number) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-  const csv = [headers.map(esc).join(','), ...rows.map((r) => r.map(esc).join(','))].join('\n');
+  const esc = (value: string | number) => {
+    let text = String(value ?? '');
+    if (typeof value === 'string' && /^[\s]*[=+@-]/.test(text) && !/^-?\d+(\.\d+)?$/.test(text)) text = "'" + text;
+    return '"' + text.replace(/"/g, '""') + '"';
+  };
+  const csv = [headers.map(esc).join(','), ...rows.map(row => row.map(esc).join(','))].join('\r\n');
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -112,7 +116,7 @@ export const AffiliatesModule: React.FC<AffiliatesModuleProps> = ({
   const [busyId, setBusyId] = useState<string | null>(null);
 
   // Inline rate editor per selected partner
-  const [rateDraftBps, setRateDraftBps] = useState<number | null>(null);
+  const [rateDraft, setRateDraft] = useState<{ partnerId: string; bps: number } | null>(null);
 
   // Modals
   const [partnerModalOpen, setPartnerModalOpen] = useState(false);
@@ -166,8 +170,9 @@ export const AffiliatesModule: React.FC<AffiliatesModuleProps> = ({
     return filteredPartners.find((a) => a.id === selectedAffId) || filteredPartners[0] || null;
   }, [filteredPartners, selectedAffId]);
 
-  const activeRateBps = rateDraftBps !== null ? rateDraftBps : Number(selectedPartner?.commission_rate_bps ?? 100);
-  const simEstimatedMonthlyKes = Math.round((simVolumeKes * activeRateBps) / 10000);
+  const setRateDraftBps = (bps: number | null) => setRateDraft(bps !== null && selectedPartner ? { partnerId: selectedPartner.id, bps } : null);
+  const activeRateBps = rateDraft && rateDraft.partnerId === selectedPartner?.id ? rateDraft.bps : Number(selectedPartner?.commission_rate_bps ?? 100);
+  const simEstimateCents = Math.round((simVolumeKes * activeRateBps) / 100);
 
   const filteredReferrals = useMemo(() => {
     const q = refSearch.trim().toLowerCase();
@@ -175,7 +180,7 @@ export const AffiliatesModule: React.FC<AffiliatesModuleProps> = ({
       if (refStatusFilter !== 'ALL' && r.attribution_status !== refStatusFilter) return false;
       if (
         q &&
-        !`${r.business_name} ${r.affiliate_name || ''} ${r.affiliate_code || ''} ${r.contact_person || ''} ${r.sme_name || ''}`
+        !`${r.id} ${r.sme_id || ''} ${r.business_name} ${r.affiliate_name || ''} ${r.affiliate_code || ''} ${r.contact_person || ''} ${r.sme_name || ''}`
           .toLowerCase()
           .includes(q)
       ) {
@@ -192,7 +197,7 @@ export const AffiliatesModule: React.FC<AffiliatesModuleProps> = ({
       if (comStatusFilter !== 'ALL' && c.status !== comStatusFilter) return false;
       if (
         q &&
-        !`${c.affiliate_name || ''} ${c.affiliate_code || ''} ${c.business_name || ''} ${c.disbursement_date || ''}`
+        !`${c.affiliate_name || ''} ${c.affiliate_code || ''} ${c.business_name || ''} ${c.disbursement_date || ''} ${c.source_ref || ''} ${c.referral_id || ''} ${c.payout_ref || ''}`
           .toLowerCase()
           .includes(q)
       ) {
@@ -259,7 +264,7 @@ export const AffiliatesModule: React.FC<AffiliatesModuleProps> = ({
       phone: p.phone || '',
       email: p.email || '',
       commissionRateBps: Number(p.commission_rate_bps ?? 100),
-      retainerMonthlyKes: Math.round(Number(p.retainer_monthly_cents || 0) / 100),
+      retainerMonthlyKes: Number(p.retainer_monthly_cents || 0) / 100,
       payoutChannel: p.payout_channel || 'MPESA',
       payoutAccount: p.payout_account || '',
       status: p.status || 'ACTIVE',
@@ -282,6 +287,9 @@ export const AffiliatesModule: React.FC<AffiliatesModuleProps> = ({
           body: JSON.stringify(partnerForm),
         });
         if (res.affiliate?.id) setSelectedAffId(res.affiliate.id);
+        setSearch('');
+        setCatFilter('ALL');
+        setStatusFilter('ALL');
         onNotify(`Onboarded affiliate partner ${res.affiliate.full_name} (${res.affiliate.affiliate_code}).`);
       }
       setPartnerModalOpen(false);
@@ -310,7 +318,7 @@ export const AffiliatesModule: React.FC<AffiliatesModuleProps> = ({
         method: 'POST',
         body: JSON.stringify({
           ...refForm,
-          affiliateId: refForm.affiliateId || affiliates[0]?.id || 'aff_1',
+          affiliateId: refForm.affiliateId,
         }),
       });
       setNewRefOpen(false);
@@ -327,7 +335,7 @@ export const AffiliatesModule: React.FC<AffiliatesModuleProps> = ({
       await apiFetch(`/affiliate/referrals/${reviewRefModal.id}/approve`, {
         method: 'POST',
         body: JSON.stringify({
-          smeId: reviewRefForm.smeId || undefined,
+          smeId: reviewRefForm.attributionStatus === 'APPROVED' ? reviewRefForm.smeId : undefined,
           attributionStatus: reviewRefForm.attributionStatus,
           activationDate:
             reviewRefForm.attributionStatus === 'APPROVED' && reviewRefForm.activationDate?.trim()
@@ -375,16 +383,25 @@ export const AffiliatesModule: React.FC<AffiliatesModuleProps> = ({
     });
   };
 
-  const copyReferralKit = (p: any) => {
-    const link = `${window.location.origin}/?ref=${p.affiliate_code}`;
-    navigator.clipboard?.writeText(link);
-    onNotify(`Copied referral link for ${p.affiliate_code}: ${link}`);
+  const referralContactLink = (partner: any) => {
+    if (!partner.email?.trim()) return '';
+    const subject = encodeURIComponent(`Business referral enquiry · ${partner.affiliate_code}`);
+    const body = encodeURIComponent('Business name:\nContact person:\nContact phone:\nPlease contact me about a business referral.');
+    return `mailto:${encodeURIComponent(partner.email.trim()).replace('%40', '@')}?subject=${subject}&body=${body}`;
   };
 
-  const openWhatsAppKit = (p: any) => {
-    const link = `${window.location.origin}/?ref=${p.affiliate_code}`;
-    const msg = `Hello ${p.full_name}, here is your MKASH Affiliate Partner Referral Kit.\n\nPartner Code: ${p.affiliate_code}\nYear-1 Rate: ${(Number(p.commission_rate_bps ?? 100) / 100).toFixed(2)}% on Payroll Overdraft & Salary Advances (First 365 days)\nReferral Link: ${link}`;
-    window.open(`https://wa.me/${normalizeWaPhone(p.phone)}?text=${encodeURIComponent(msg)}`, '_blank', 'noopener,noreferrer');
+  const copyReferralKit = async (partner: any) => {
+    try {
+      await navigator.clipboard.writeText(referralContactLink(partner));
+      onNotify(`Copied the referral contact link for ${partner.affiliate_code}.`);
+    } catch {
+      onError('Clipboard unavailable. Select and copy the referral contact link below.');
+    }
+  };
+
+  const openWhatsAppKit = (partner: any) => {
+    const msg = `Hello ${partner.full_name}, your MKASH partner code is ${partner.affiliate_code}. Your Year-1 rate is ${(Number(partner.commission_rate_bps ?? 100) / 100).toFixed(2)}% on eligible Payroll Overdraft and Salary Advances. Share your referral contact link with prospects, then submit the business in your affiliate dashboard for attribution review.\n${referralContactLink(partner)}`;
+    window.open(`https://wa.me/${normalizeWaPhone(partner.phone)}?text=${encodeURIComponent(msg)}`, '_blank', 'noopener,noreferrer');
   };
 
   const exportPartnersCsv = () => {
@@ -399,10 +416,10 @@ export const AffiliatesModule: React.FC<AffiliatesModuleProps> = ({
         (Number(a.commission_rate_bps ?? 100) / 100).toFixed(2),
         a.referralsCount || 0,
         a.approvedReferralsCount || 0,
-        Math.round(Number(a.eligiblePortfolioCents || 0) / 100),
-        Math.round(Number(a.accruedPayableCents || 0) / 100),
-        Math.round(Number(a.paidOutCents || 0) / 100),
-        Math.round(Number(a.retainer_monthly_cents || 0) / 100),
+        (Number(a.eligiblePortfolioCents || 0) / 100).toFixed(2),
+        (Number(a.accruedPayableCents || 0) / 100).toFixed(2),
+        (Number(a.paidOutCents || 0) / 100).toFixed(2),
+        (Number(a.retainer_monthly_cents || 0) / 100).toFixed(2),
       ])
     );
   };
@@ -410,9 +427,9 @@ export const AffiliatesModule: React.FC<AffiliatesModuleProps> = ({
   const exportReferralsCsv = () => {
     downloadCsv(
       'ritch-capital-affiliate-referrals.csv',
-      ['Business Name', 'Partner Code', 'Partner Name', 'Contact Person', 'Phone', 'Attribution Status', 'Linked SME', 'Activation Date', 'Yr-1 Days Remaining', 'Eligible Volume (KES)'],
+      ['Referral ID', 'SME ID', 'Business Name', 'Partner Code', 'Partner Name', 'Contact Person', 'Phone', 'Attribution Status', 'Linked SME', 'Activation Date', 'Yr-1 Days Remaining', 'Eligible Volume (KES)'],
       filteredReferrals.map((r) => [
-        r.business_name,
+        r.id, r.sme_id || '', r.business_name,
         r.affiliate_code || '',
         r.affiliate_name || '',
         r.contact_person || '',
@@ -421,7 +438,7 @@ export const AffiliatesModule: React.FC<AffiliatesModuleProps> = ({
         r.sme_name || 'Unlinked',
         r.activation_date || '',
         r.year1_days_remaining ?? 'Pending',
-        Math.round(Number(r.eligible_volume_cents || 0) / 100),
+        (Number(r.eligible_volume_cents || 0) / 100).toFixed(2),
       ])
     );
   };
@@ -429,7 +446,7 @@ export const AffiliatesModule: React.FC<AffiliatesModuleProps> = ({
   const exportCommissionsCsv = () => {
     downloadCsv(
       'ritch-capital-affiliate-commissions.csv',
-      ['Affiliate Code', 'Affiliate Name', 'Referred SME', 'Product', 'Disbursement Date', 'Rate %', 'Eligible Base (KES)', 'Commission (KES)', 'Status'],
+      ['Affiliate Code', 'Affiliate Name', 'Referred SME', 'Product', 'Disbursement Date', 'Rate %', 'Eligible Base (KES)', 'Commission (KES)', 'Status', 'Referral ID', 'Disbursement source', 'Payout reference'],
       filteredCommissions.map((c) => [
         c.affiliate_code || '',
         c.affiliate_name || '',
@@ -439,7 +456,7 @@ export const AffiliatesModule: React.FC<AffiliatesModuleProps> = ({
         (Number(c.rate_bps || 0) / 100).toFixed(2),
         (Number(c.commission_base_cents || 0) / 100).toFixed(2),
         (Number(c.commission_amount_cents || 0) / 100).toFixed(2),
-        c.status,
+        c.status, c.referral_id, c.source_ref || c.facility_id, c.payout_ref || '',
       ])
     );
   };
@@ -558,7 +575,7 @@ export const AffiliatesModule: React.FC<AffiliatesModuleProps> = ({
                 </button>
               ))}
             </div>
-            <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="rounded-xl border border-[#E6E0F0] px-3 py-2 text-xs">
+            <select aria-label="Partner status" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="rounded-xl border border-[#E6E0F0] px-3 py-2 text-xs">
               <option value="ALL">All Statuses</option>
               <option value="ACTIVE">Active</option>
               <option value="PAUSED">Paused</option>
@@ -574,6 +591,8 @@ export const AffiliatesModule: React.FC<AffiliatesModuleProps> = ({
                 return (
                   <div
                     key={p.id}
+                    role="button" tabIndex={0} aria-label={`Select ${p.affiliate_code} ${p.full_name}`}
+                    onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSelectedAffId(p.id); setRateDraftBps(null); } }}
                     onClick={() => {
                       setSelectedAffId(p.id);
                       setRateDraftBps(null);
@@ -661,10 +680,10 @@ export const AffiliatesModule: React.FC<AffiliatesModuleProps> = ({
                       </span>
                     </div>
                     <input
-                      type="range"
+                      type="range" aria-label="Year-one commission basis points"
                       min={25}
                       max={100}
-                      step={5}
+                      step={1}
                       disabled={!canEdit}
                       value={activeRateBps}
                       onChange={(e) => setRateDraftBps(Number(e.target.value))}
@@ -706,17 +725,17 @@ export const AffiliatesModule: React.FC<AffiliatesModuleProps> = ({
                         <Calculator className="h-3.5 w-3.5" /> Yr-1 Earnings Estimator
                       </span>
                       <span className="font-mono-num text-sm font-extrabold text-[#087F8C]">
-                        KES {simEstimatedMonthlyKes.toLocaleString()} / mo
+                        {formatKes(simEstimateCents)} / mo
                       </span>
                     </div>
                     <div className="flex items-center justify-between gap-2 text-[11px]">
                       <span className="text-[#5B4D72]">Referred Monthly Payroll/SA Volume:</span>
                       <input
                         type="number"
-                        min={100000}
-                        step={500000}
+                        aria-label="Eligible monthly volume (KES)" min={0}
+                        step="0.01"
                         value={simVolumeKes}
-                        onChange={(e) => setSimVolumeKes(Number(e.target.value))}
+                        onChange={(e) => setSimVolumeKes(Math.max(0, Number(e.target.value)))}
                         className="w-32 rounded-lg border border-[#E6E0F0] bg-white px-2 py-1 text-right font-mono-num font-bold text-[#310264]"
                       />
                     </div>
@@ -747,20 +766,20 @@ export const AffiliatesModule: React.FC<AffiliatesModuleProps> = ({
                     <div className="flex items-center gap-1.5 font-bold text-[#310264]">
                       <Share2 className="h-3.5 w-3.5 text-[#087F8C]" /> Partner Referral Kit
                     </div>
-                    <div className="truncate rounded-lg border border-[#E6E0F0] bg-white px-2.5 py-1.5 font-mono-num text-[11px] text-[#5B4D72]">
-                      {`${window.location.origin}/?ref=${selectedPartner.affiliate_code}`}
+                    <div className="select-all break-all rounded-lg border border-[#E6E0F0] bg-white px-2.5 py-1.5 font-mono-num text-[11px] text-[#5B4D72]">
+                      {referralContactLink(selectedPartner) || 'Add a partner email to share the referral contact link.'}
                     </div>
                     <div className="grid grid-cols-2 gap-2">
                       <button
                         type="button"
-                        onClick={() => copyReferralKit(selectedPartner)}
+                        disabled={!referralContactLink(selectedPartner)} onClick={() => copyReferralKit(selectedPartner)}
                         className="inline-flex items-center justify-center gap-1 rounded-xl border border-[#E6E0F0] bg-white px-3 py-1.5 font-semibold text-[#310264] hover:border-[#9403AC]"
                       >
-                        <Copy className="h-3.5 w-3.5" /> Copy Link
+                        <Copy className="h-3.5 w-3.5" /> Copy Contact Link
                       </button>
                       <button
                         type="button"
-                        onClick={() => openWhatsAppKit(selectedPartner)}
+                        disabled={!referralContactLink(selectedPartner) || !selectedPartner.phone?.trim()} onClick={() => openWhatsAppKit(selectedPartner)}
                         className="inline-flex items-center justify-center gap-1 rounded-xl bg-[#087F8C] px-3 py-1.5 font-semibold text-white hover:bg-[#06636D]"
                       >
                         <MessageCircle className="h-3.5 w-3.5" /> WhatsApp Kit
@@ -802,7 +821,7 @@ export const AffiliatesModule: React.FC<AffiliatesModuleProps> = ({
                   <button
                     type="button"
                     onClick={() => {
-                      setRefForm({ ...refForm, affiliateId: selectedPartner?.id || affiliates[0]?.id || '' });
+                      setRefForm({ ...refForm, affiliateId: selectedPartner?.status === 'ACTIVE' ? selectedPartner.id : affiliates.find(a => a.status === 'ACTIVE')?.id || '' });
                       setNewRefOpen(true);
                     }}
                     className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3.5 py-2 text-xs font-extrabold text-[#310264] shadow-xs transition hover:bg-[#FAF5FF]"
@@ -899,7 +918,7 @@ export const AffiliatesModule: React.FC<AffiliatesModuleProps> = ({
                   const daysRem = r.year1_days_remaining;
                   const pctElapsed =
                     r.year1_days_elapsed !== null && r.year1_days_elapsed !== undefined
-                      ? Math.min(100, Math.round((Number(r.year1_days_elapsed) / 365) * 100))
+                      ? Math.max(0, Math.min(100, Math.floor((Number(r.year1_days_elapsed) / 365) * 100)))
                       : 0;
                   return (
                     <div key={r.id} className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-4 text-xs space-y-2.5">
@@ -913,7 +932,7 @@ export const AffiliatesModule: React.FC<AffiliatesModuleProps> = ({
                             {r.sme_name && <Badge tone="purple">Linked SME: {r.sme_name}</Badge>}
                           </div>
                           <div className="mt-0.5 text-[11px] text-[#5B4D72]">
-                            Affiliate: <strong>{r.affiliate_name}</strong> ({r.affiliate_code}) · Contact: {r.contact_person} ({r.contact_phone})
+                            Referral {r.id} · {r.sme_id && <>SME {r.sme_id} · </>}Affiliate: <strong>{r.affiliate_name}</strong> ({r.affiliate_code}) · Contact: {r.contact_person} ({r.contact_phone})
                           </div>
                         </div>
                         <div className="flex flex-wrap items-center gap-2">
@@ -946,12 +965,12 @@ export const AffiliatesModule: React.FC<AffiliatesModuleProps> = ({
                             <span className="inline-flex items-center gap-1 font-semibold text-[#310264]">
                               <Clock className="h-3 w-3 text-[#9403AC]" /> Year-1 Window (Activated {r.activation_date || 'Pending'})
                             </span>
-                            {daysRem !== null && daysRem > 0 ? (
-                              <span className="font-mono-num font-bold text-[#087F8C]">{daysRem} days remaining in Year 1</span>
+                            {r.year1_eligible && daysRem > 0 ? (
+                              <span className="font-mono-num font-bold text-[#087F8C]">{daysRem} {daysRem === 1 ? 'day' : 'days'} remaining in Year 1</span>
                             ) : daysRem === 0 ? (
                               <span className="font-bold text-[#A30653]">Year-1 Commission Window Expired (0% in Year 2+)</span>
                             ) : (
-                              <span className="text-[#5B4D72]">Starts on first disbursement</span>
+                              <span className="text-[#5B4D72]">{!r.activation_date ? 'Awaiting first eligible disbursement' : r.year1_days_elapsed < 0 ? 'Activation has not started' : 'Commission eligibility inactive'}</span>
                             )}
                           </div>
                           <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#E6E0F0]">
@@ -1019,7 +1038,7 @@ export const AffiliatesModule: React.FC<AffiliatesModuleProps> = ({
               <div className="mt-1 font-mono-num text-xl font-extrabold text-[#9403AC]">
                 {formatKes(summary?.accruedPayableCents || 0)}
               </div>
-              <div className="mt-1 text-[11px] text-[#5B4D72]">Accrued + approved awaiting payout</div>
+              <div className="mt-1 text-[11px] text-[#5B4D72]">Accrued, approved and held commissions</div>
             </div>
 
             <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-2xs">
@@ -1062,6 +1081,7 @@ export const AffiliatesModule: React.FC<AffiliatesModuleProps> = ({
                 </select>
                 <select value={comStatusFilter} onChange={(e) => setComStatusFilter(e.target.value)} className="rounded-xl border border-[#E6E0F0] px-3 py-1.5 text-xs">
                   <option value="ALL">All Statuses</option>
+                  <option value="REVERSED">Reversed</option>
                   <option value="ACCRUED">Accrued</option>
                   <option value="APPROVED">Approved</option>
                   <option value="PAID">Paid</option>
@@ -1073,7 +1093,7 @@ export const AffiliatesModule: React.FC<AffiliatesModuleProps> = ({
                 <input
                   value={comSearch}
                   onChange={(e) => setComSearch(e.target.value)}
-                  placeholder="Search partner, code, SME..."
+                  placeholder="Search partner, SME or transaction reference..."
                   className="w-full rounded-xl border border-[#E6E0F0] py-1.5 pl-8 pr-3 text-xs focus:border-[#087F8C] focus:outline-none"
                 />
               </div>
@@ -1109,6 +1129,8 @@ export const AffiliatesModule: React.FC<AffiliatesModuleProps> = ({
                         </td>
                         <td className="px-3 py-2.5">
                           <div className="font-semibold">{c.business_name}</div>
+                          <div className="text-[10px]">{c.source_ref ? c.source_ref : 'Legacy record · '+c.facility_id} · {c.referral_id}</div>
+                          {c.payout_ref && <div className="text-[10px]">{c.payout_ref}</div>}
                           <div className="font-mono-num text-[10px] text-[#5B4D72]">{c.disbursement_date}</div>
                         </td>
                         <td className="px-3 py-2.5">
@@ -1143,7 +1165,7 @@ export const AffiliatesModule: React.FC<AffiliatesModuleProps> = ({
                               Hold
                             </button>
                           )}
-                          {canPay && (c.status === 'APPROVED' || c.status === 'ACCRUED') && (
+                          {canPay && c.status === 'APPROVED' && (
                             <button
                               type="button"
                               disabled={busyId === c.id}
@@ -1172,17 +1194,17 @@ export const AffiliatesModule: React.FC<AffiliatesModuleProps> = ({
               <h3 className="font-display text-base font-extrabold text-[#310264]">
                 {editingPartner ? `Edit Partner — ${editingPartner.affiliate_code}` : 'Onboard Affiliate Partner'}
               </h3>
-              <button type="button" onClick={() => setPartnerModalOpen(false)} className="text-[#5B4D72]"><X className="h-4 w-4" /></button>
+              <button type="button" onClick={() => setPartnerModalOpen(false)} aria-label="Close partner form" className="text-[#5B4D72]"><X className="h-4 w-4" /></button>
             </div>
             <form onSubmit={handleSavePartner} className="mt-4 space-y-3 text-xs">
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="mb-1 block font-bold text-[#310264]">Full Name</label>
-                  <input required value={partnerForm.fullName} onChange={(e) => setPartnerForm({ ...partnerForm, fullName: e.target.value })} className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2" />
+                  <input required aria-label="fullName" value={partnerForm.fullName} onChange={(e) => setPartnerForm({ ...partnerForm, fullName: e.target.value })} className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2" />
                 </div>
                 <div>
                   <label className="mb-1 block font-bold text-[#310264]">Category</label>
-                  <select value={partnerForm.category} onChange={(e) => setPartnerForm({ ...partnerForm, category: e.target.value as any })} className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2">
+                  <select aria-label="category" value={partnerForm.category} onChange={(e) => setPartnerForm({ ...partnerForm, category: e.target.value as any })} className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2">
                     <option value="INDEPENDENT_AFFILIATE">Independent Affiliate</option>
                     <option value="BD_STAFF">BD Staff</option>
                   </select>
@@ -1191,11 +1213,11 @@ export const AffiliatesModule: React.FC<AffiliatesModuleProps> = ({
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="mb-1 block font-bold text-[#310264]">Phone</label>
-                  <input required value={partnerForm.phone} onChange={(e) => setPartnerForm({ ...partnerForm, phone: e.target.value })} className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2" />
+                  <input required aria-label="phone" value={partnerForm.phone} onChange={(e) => setPartnerForm({ ...partnerForm, phone: e.target.value })} className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2" />
                 </div>
                 <div>
                   <label className="mb-1 block font-bold text-[#310264]">Email</label>
-                  <input required type="email" value={partnerForm.email} onChange={(e) => setPartnerForm({ ...partnerForm, email: e.target.value })} className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2" />
+                  <input required type="email" aria-label="email" value={partnerForm.email} onChange={(e) => setPartnerForm({ ...partnerForm, email: e.target.value })} className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2" />
                 </div>
               </div>
               <div className="grid grid-cols-3 gap-3">
@@ -1206,7 +1228,7 @@ export const AffiliatesModule: React.FC<AffiliatesModuleProps> = ({
                     min={25}
                     max={100}
                     required
-                    value={partnerForm.commissionRateBps}
+                    aria-label="commissionRateBps" value={partnerForm.commissionRateBps}
                     onChange={(e) => setPartnerForm({ ...partnerForm, commissionRateBps: Number(e.target.value) })}
                     className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num"
                   />
@@ -1217,14 +1239,14 @@ export const AffiliatesModule: React.FC<AffiliatesModuleProps> = ({
                   <input
                     type="number"
                     min={0}
-                    value={partnerForm.retainerMonthlyKes}
+                    step="0.01" aria-label="retainerMonthlyKes" value={partnerForm.retainerMonthlyKes}
                     onChange={(e) => setPartnerForm({ ...partnerForm, retainerMonthlyKes: Number(e.target.value) })}
                     className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num"
                   />
                 </div>
                 <div>
                   <label className="mb-1 block font-bold text-[#310264]">Status</label>
-                  <select value={partnerForm.status} onChange={(e) => setPartnerForm({ ...partnerForm, status: e.target.value as any })} className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2">
+                  <select aria-label="status" value={partnerForm.status} onChange={(e) => setPartnerForm({ ...partnerForm, status: e.target.value as any })} className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2">
                     <option value="ACTIVE">ACTIVE</option>
                     <option value="PAUSED">PAUSED</option>
                     <option value="TERMINATED">TERMINATED</option>
@@ -1234,14 +1256,15 @@ export const AffiliatesModule: React.FC<AffiliatesModuleProps> = ({
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="mb-1 block font-bold text-[#310264]">Payout Channel</label>
-                  <select value={partnerForm.payoutChannel} onChange={(e) => setPartnerForm({ ...partnerForm, payoutChannel: e.target.value })} className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2">
+                  <select aria-label="payoutChannel" value={partnerForm.payoutChannel} onChange={(e) => setPartnerForm({ ...partnerForm, payoutChannel: e.target.value })} className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2">
                     <option value="MPESA">MPESA</option>
                     <option value="BANK">BANK</option>
+                    {editingPartner && !['MPESA', 'BANK'].includes(editingPartner.payout_channel) && <option value={editingPartner.payout_channel}>{editingPartner.payout_channel}</option>}
                   </select>
                 </div>
                 <div>
                   <label className="mb-1 block font-bold text-[#310264]">Payout Account / Phone</label>
-                  <input required value={partnerForm.payoutAccount} onChange={(e) => setPartnerForm({ ...partnerForm, payoutAccount: e.target.value })} className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num" />
+                  <input required aria-label="payoutAccount" value={partnerForm.payoutAccount} onChange={(e) => setPartnerForm({ ...partnerForm, payoutAccount: e.target.value })} className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num" />
                 </div>
               </div>
               <div className="flex justify-end gap-2 pt-2">
@@ -1261,13 +1284,14 @@ export const AffiliatesModule: React.FC<AffiliatesModuleProps> = ({
           <div className="w-full max-w-md rounded-2xl border border-[#E6E0F0] bg-white p-6 shadow-2xl">
             <div className="flex items-center justify-between border-b border-[#E6E0F0] pb-3">
               <h3 className="font-display text-base font-extrabold text-[#310264]">Log Affiliate Business Referral</h3>
-              <button type="button" onClick={() => setNewRefOpen(false)} className="text-[#5B4D72]"><X className="h-4 w-4" /></button>
+              <button type="button" aria-label="Close referral form" onClick={() => setNewRefOpen(false)} className="text-[#5B4D72]"><X className="h-4 w-4" /></button>
             </div>
             <form onSubmit={handleCreateReferral} className="mt-4 space-y-3 text-xs">
               <div>
                 <label className="mb-1 block font-bold text-[#310264]">Referring Partner</label>
-                <select value={refForm.affiliateId} onChange={(e) => setRefForm({ ...refForm, affiliateId: e.target.value })} className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2">
-                  {affiliates.map((a) => (
+                <select required aria-label="Referring partner" value={refForm.affiliateId} onChange={(e) => setRefForm({ ...refForm, affiliateId: e.target.value })} className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2">
+                  <option value="">Select an active partner</option>
+                  {affiliates.filter(a => a.status === 'ACTIVE').map((a) => (
                     <option key={a.id} value={a.id}>{a.affiliate_code} — {a.full_name}</option>
                   ))}
                 </select>
@@ -1301,7 +1325,7 @@ export const AffiliatesModule: React.FC<AffiliatesModuleProps> = ({
           <div className="w-full max-w-md rounded-2xl border border-[#E6E0F0] bg-white p-6 shadow-2xl">
             <div className="flex items-center justify-between border-b border-[#E6E0F0] pb-3">
               <h3 className="font-display text-base font-extrabold text-[#310264]">Review Attribution &amp; Link SME</h3>
-              <button type="button" onClick={() => setReviewRefModal(null)} className="text-[#5B4D72]"><X className="h-4 w-4" /></button>
+              <button type="button" aria-label="Close attribution review" onClick={() => setReviewRefModal(null)} className="text-[#5B4D72]"><X className="h-4 w-4" /></button>
             </div>
             <form onSubmit={handleReviewReferral} className="mt-4 space-y-3 text-xs">
               <div className="rounded-xl bg-[#FAF8FD] p-3">
@@ -1325,11 +1349,11 @@ export const AffiliatesModule: React.FC<AffiliatesModuleProps> = ({
                   <div>
                     <label className="mb-1 block font-bold text-[#310264]">Link Registered SME Account</label>
                     <select
-                      value={reviewRefForm.smeId}
-                      onChange={(e) => setReviewRefForm({ ...reviewRefForm, smeId: e.target.value })}
+                      required aria-label="Registered SME" value={reviewRefForm.smeId}
+                      onChange={(e) => setReviewRefForm({ ...reviewRefForm, smeId: e.target.value, activationDate: smes.find(s => s.id === e.target.value)?.activation_date || (reviewRefModal.sme_id === e.target.value ? reviewRefModal.activation_date : '') || '' })}
                       className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
                     >
-                      <option value="">Not yet registered as SME</option>
+                      <option value="">Select a registered SME</option>
                       {smes.map((s) => (
                         <option key={s.id} value={s.id}>{s.trading_name} ({s.id})</option>
                       ))}
@@ -1339,6 +1363,7 @@ export const AffiliatesModule: React.FC<AffiliatesModuleProps> = ({
                     <label className="mb-1 block font-bold text-[#310264]">Year-1 Activation Start Date</label>
                     <input
                       type="date"
+                      aria-label="Activation date" readOnly={Boolean(smes.find(s => s.id === reviewRefForm.smeId)?.activation_date || (reviewRefForm.smeId === reviewRefModal.sme_id && reviewRefModal.activation_date))}
                       value={reviewRefForm.activationDate}
                       onChange={(e) => setReviewRefForm({ ...reviewRefForm, activationDate: e.target.value })}
                       className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"

@@ -323,6 +323,7 @@ export function requestSalaryAdvance(
 
     // Year-1 Affiliate Commission Accrual (Salary Advance eligible, 0.25%–1.00%)
     accrueCommissionForDisbursement(db, {
+        source: { source_type: 'SALARY_ADVANCE', source_id: advanceId, source_ref: advanceNo },
       smeId: emp.sme_id,
       facilityId: advanceNo,
       productFamily: 'SALARY_ADVANCE',

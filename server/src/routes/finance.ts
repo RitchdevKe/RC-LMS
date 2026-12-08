@@ -12,7 +12,7 @@ import { ensureChartOfAccounts, getFinancialStatements, getTrialBalance, postJou
 import { payrollReservation, processEmployerSalaryAdvanceRemittance, recoveryBalance } from '../domain/payrollEngine.js';
 import { getConfigNumber } from '../domain/salaryAdvance.js';
 import { addCalendarDaysISO, kesToCents, nowNairobiISO, todayNairobiISO } from '../domain/money.js';
-import { determineActivationYear } from '../domain/affiliateEngine.js';
+import { commissionVolumeByReferral, determineActivationYear } from '../domain/affiliateEngine.js';
 
 export const financeRouter = Router();
 financeRouter.use(requireAuth, requirePortal('ADMIN'));
@@ -156,7 +156,7 @@ financeRouter.get(
   const referrals = db
     .prepare(
       `SELECT ar.*, a.full_name AS affiliate_name, a.affiliate_code, s.trading_name AS sme_name,
-              s.activation_date AS sme_activation_date
+              s.activation_date AS sme_activation_date, s.referred_by_affiliate_id AS registered_partner_id
        FROM affiliate_referrals ar
        JOIN affiliates a ON a.id = ar.affiliate_id
        LEFT JOIN smes s ON s.id = ar.sme_id
@@ -166,7 +166,7 @@ financeRouter.get(
 
   const commissions = db
     .prepare(
-      `SELECT ca.*, a.full_name AS affiliate_name, a.affiliate_code, a.payout_channel, a.payout_account,
+      `SELECT ca.*, (SELECT pi.provider_ref FROM payment_instructions pi WHERE pi.source_type = 'AFFILIATE_COMMISSION' AND pi.source_id = ca.id AND pi.status = 'SUCCESS' ORDER BY pi.created_at DESC LIMIT 1) AS payout_ref, a.full_name AS affiliate_name, a.affiliate_code, a.payout_channel, a.payout_account,
               s.trading_name AS business_name
        FROM commission_accruals ca
        JOIN affiliates a ON a.id = ca.affiliate_id
@@ -175,6 +175,13 @@ financeRouter.get(
     )
     .all() as any[];
 
+  const approvedCounts = new Map<string, number>();
+  for (const row of referrals) {
+    if (row.sme_id && row.attribution_status === 'APPROVED') {
+      approvedCounts.set(row.sme_id, (approvedCounts.get(row.sme_id) ?? 0) + 1);
+    }
+  }
+  const volumeByReferral = commissionVolumeByReferral(db, today);
   const affiliates = rawAffiliates.map((aff) => {
     const isAffActive = aff.status === 'ACTIVE';
     const affRefs = referrals.filter((r) => r.affiliate_id === aff.id && r.attribution_status === 'APPROVED' && r.sme_id);
@@ -184,25 +191,15 @@ financeRouter.get(
     let expiredSmes = 0;
 
     for (const r of affRefs) {
-      const actDate = r.activation_date || r.sme_activation_date || today;
-      const yr = determineActivationYear(actDate, today);
-      if (yr === 1) {
+      if (approvedCounts.get(r.sme_id) !== 1 || (r.registered_partner_id && r.registered_partner_id !== aff.id)) continue;
+      const actDate = r.sme_activation_date || r.activation_date;
+      const yr = actDate ? determineActivationYear(actDate, today) : 0;
+      if (yr === 1 && isAffActive) {
         year1ActiveSmes++;
-        if (isAffActive) {
-          const pfVol = (
-            db
-              .prepare(`SELECT COALESCE(SUM(disbursed_principal_cents), 0) AS v FROM facilities WHERE obligor_id = ? AND product_family = 'PAYROLL_FINANCING'`)
-              .get(r.sme_id) as { v: number }
-          ).v;
-          const saVol = (
-            db
-              .prepare(`SELECT COALESCE(SUM(requested_amount_cents), 0) AS v FROM salary_advances WHERE sme_id = ? AND status IN ('DISBURSED','EMPLOYER_OVERDUE','SETTLED_BY_EMPLOYER_REMITTANCE','SETTLED_BY_PAYROLL_NETTING')`)
-              .get(r.sme_id) as { v: number }
-          ).v;
-          year1PayrollVolumeCents += Number(pfVol || 0);
-          year1SalaryAdvanceVolumeCents += Number(saVol || 0);
-        }
-      } else {
+        const volume = volumeByReferral.get(r.id);
+        year1PayrollVolumeCents += volume?.payroll ?? 0;
+        year1SalaryAdvanceVolumeCents += volume?.advances ?? 0;
+      } else if (yr > 1) {
         expiredSmes++;
       }
     }

@@ -14,6 +14,10 @@ function hasColumn(db: DatabaseSync, table: string, column: string): boolean {
 }
 
 function applyIdempotentMigrations(db: DatabaseSync): void {
+  for (const column of ['source_type', 'source_id', 'source_ref']) {
+    if (!hasColumn(db, 'commission_accruals', column)) db.exec('ALTER TABLE commission_accruals ADD COLUMN '+column+' TEXT');
+  }
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS commission_disbursement_source ON commission_accruals(source_type,source_id) WHERE source_id IS NOT NULL');
   // 1. Monthly pricing + Access & Maintenance Fee columns on products & facilities
   if (!hasColumn(db, 'products', 'access_fee_bps')) {
     db.exec(`ALTER TABLE products ADD COLUMN access_fee_bps INTEGER NOT NULL DEFAULT 0`);

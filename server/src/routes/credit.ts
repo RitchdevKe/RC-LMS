@@ -1674,7 +1674,7 @@ creditRouter.post(
           : app.product_family === 'DIGITAL_INFRASTRUCTURE'
           ? '1240'
           : '1230';
-      postJournal(db, {
+      const commissionJournal = postJournal(db, {
         sourceModule: 'CREDIT_DISBURSEMENT',
         sourceEventId: facId,
         description: `Disbursement of ${facNo} to ${app.borrower_name}`,
@@ -1710,6 +1710,7 @@ creditRouter.post(
       // Policy: Affiliate commission engine automatically filters strictly to Year-1 Payroll Overdraft & Salary Advances
       if (app.borrower_type === 'SME') {
         accrueCommissionForDisbursement(db, {
+        source: { source_type: 'FACILITY_JOURNAL', source_id: commissionJournal, source_ref: String(db.prepare('SELECT journal_no FROM journals WHERE id=?').get(commissionJournal)!.journal_no) },
           smeId: app.borrower_id,
           facilityId: facId,
           productFamily: app.product_family,
