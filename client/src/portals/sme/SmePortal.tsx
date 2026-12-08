@@ -102,6 +102,7 @@ export const SmePortal: React.FC<{
 
       {/* 3. PAYROLL > NEW BATCH & BATCH APPROVALS */}
       {(activeNav === 'sme:payroll-prepare' || activeNav === 'sme:payroll') && (
+        <fieldset disabled={refreshing} aria-busy={refreshing} className="min-w-0 border-0 p-0">
         <SmePayrollModule
           user={user}
           activeNav={activeNav}
@@ -117,6 +118,7 @@ export const SmePortal: React.FC<{
             setErr(e);
           }}
         />
+        </fieldset>
       )}
 
       {/* 4. ADVANCES > SA LEDGER & MONTH-END REMITTANCES */}

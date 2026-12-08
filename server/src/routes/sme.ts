@@ -15,6 +15,13 @@ import {
 } from '../domain/payrollEngine.js';
 import { postJournal } from '../domain/ledgerEngine.js';
 
+const BATCH_SUMMARY_SQL = `SELECT pb.*, s.trading_name AS sme_name, COALESCE(paid.payout,0) AS paid_payout_cents,
+                COALESCE(paid.netting,0) AS paid_sa_cents, COALESCE(paid.employees,0) AS paid_employee_count
+         FROM payroll_batches pb
+         LEFT JOIN (SELECT batch_id, SUM(net_payout_cents) AS payout, SUM(sa_deduction_cents) AS netting, COUNT(*) AS employees
+                    FROM payroll_lines WHERE payout_status='PAID' GROUP BY batch_id) paid ON paid.batch_id=pb.id
+         JOIN smes s ON s.id = pb.sme_id`;
+
 export const smeRouter = Router();
 smeRouter.use(requireAuth);
 
@@ -42,15 +49,24 @@ smeRouter.get('/overview', requirePortal('SME', 'ADMIN'), (req, res) => {
   const rosterPeriods = db
     .prepare(`SELECT * FROM employee_roster_periods WHERE sme_id = ? ORDER BY created_at DESC,rowid DESC`)
     .all(smeId);
+  const payrollSalarySources = db.prepare(`SELECT id,employee_id,period_label,net_salary_cents,employee_status
+    FROM (SELECT ns.*,ROW_NUMBER() OVER (PARTITION BY ns.employee_id,ns.period_label ORDER BY ns.created_at DESC,ns.rowid DESC) AS position
+      FROM net_salary_snapshots ns JOIN employee_roster_periods rp ON rp.id=ns.roster_period_id AND rp.sme_id=ns.sme_id
+      WHERE ns.sme_id=? AND rp.status='CONFIRMED')
+    WHERE position=1 ORDER BY period_label DESC,employee_id`).all(smeId);
   const salaryAdvances = db
-    .prepare(`SELECT a.*, s.period_label AS snapshot_period, s.roster_period_id, b.batch_no AS settlement_batch_no
+    .prepare(`SELECT a.*, s.period_label AS snapshot_period, s.roster_period_id, b.batch_no AS settlement_batch_no,
+        MAX(0,a.requested_amount_cents - COALESCE((SELECT SUM(i.paid_amount_cents) FROM invoices i WHERE i.salary_advance_id=a.id AND i.status<>'VOID'),0)) AS remaining_recovery_cents,
+        (SELECT pb.batch_no FROM payroll_batches pb JOIN payroll_lines pl ON pl.batch_id=pb.id
+           JOIN json_each(pl.linked_advance_ids) linked ON linked.value=a.id WHERE pb.sme_id=a.sme_id
+           AND pb.status IN ('PREPARED','SME_APPROVED','RELEASE_PENDING','PARTIALLY_DISBURSED') LIMIT 1) AS reserved_batch_no
       FROM salary_advances a
       LEFT JOIN net_salary_snapshots s ON s.id=a.snapshot_id AND s.employee_id=a.employee_id AND s.sme_id=a.sme_id
       LEFT JOIN payroll_batches b ON b.id=a.settled_via_batch_id AND b.sme_id=a.sme_id
       WHERE a.sme_id=? ORDER BY a.requested_at DESC`)
     .all(smeId);
   const payrollBatches = db
-    .prepare(`SELECT * FROM payroll_batches WHERE sme_id = ? ORDER BY created_at DESC`)
+    .prepare(`${BATCH_SUMMARY_SQL} WHERE pb.sme_id = ? ORDER BY pb.created_at DESC, pb.rowid DESC`)
     .all(smeId);
   const receipts = db
     .prepare(`SELECT * FROM payment_receipts WHERE obligor_type = 'SME' AND obligor_id = ? ORDER BY created_at DESC`)
@@ -188,6 +204,7 @@ smeRouter.get('/overview', requirePortal('SME', 'ADMIN'), (req, res) => {
     rosterPeriods,
     salaryAdvances,
     payrollBatches,
+    payrollSalarySources,
     receipts,
     teamUsers,
     applications,
@@ -841,13 +858,7 @@ smeRouter.get(
   if (req.auth!.portal === 'ADMIN' && !req.query.smeId) {
     const batches = db
       .prepare(
-        `SELECT pb.*, s.trading_name AS sme_name, COALESCE(paid.payout,0) AS paid_payout_cents,
-                COALESCE(paid.netting,0) AS paid_sa_cents, COALESCE(paid.employees,0) AS paid_employee_count
-         FROM payroll_batches pb
-         LEFT JOIN (SELECT batch_id, SUM(net_payout_cents) AS payout, SUM(sa_deduction_cents) AS netting, COUNT(*) AS employees
-                    FROM payroll_lines WHERE payout_status='PAID' GROUP BY batch_id) paid ON paid.batch_id=pb.id
-         JOIN smes s ON s.id = pb.sme_id
-         ORDER BY pb.created_at DESC`
+        `${BATCH_SUMMARY_SQL} ORDER BY pb.created_at DESC`
       )
       .all();
     const drawdowns = db
@@ -904,8 +915,11 @@ smeRouter.get(
   }
   const smeId = resolveScopedSmeId(req, res, req.query.smeId as string | undefined);
   if (!smeId) return;
+  if (req.auth!.portal === 'ADMIN' && !isSubmoduleAllowed(req.auth!.access, 'payroll:batches','operations:queues','operations:approvals')) {
+    return void res.status(403).json({error:'Batch access is required to inspect employer payroll batches.'});
+  }
   const batches = db
-    .prepare(`SELECT * FROM payroll_batches WHERE sme_id = ? ORDER BY created_at DESC`)
+    .prepare(`${BATCH_SUMMARY_SQL} WHERE pb.sme_id = ? ORDER BY pb.created_at DESC, pb.rowid DESC`)
     .all(smeId);
   res.json({ batches });
 });
@@ -938,8 +952,8 @@ smeRouter.post(
     const smeId = resolveScopedSmeId(req, res, req.body.smeId);
     if (!smeId) return;
 
-    if (req.auth!.portal === 'SME' && req.auth!.role === 'ACCOUNTS_OFFICER') {
-      res.status(403).json({ error: 'Accounts Officer role cannot prepare payroll batches.' });
+    if (req.auth!.portal === 'SME' && (!ALLOWED_SME_ROLES.has(req.auth!.role) || req.auth!.role === 'ACCOUNTS_OFFICER' || !req.auth!.access.capabilities.canAdd)) {
+      res.status(403).json({ error: 'Your role cannot prepare payroll batches.' });
       return;
     }
 
@@ -948,7 +962,10 @@ smeRouter.post(
       periodLabel?: string;
       lines: Array<{ employeeId: string; netSalaryKes: number; payoutChannel?: 'MPESA' | 'BANK'; payoutAccount?: string }>;
     };
-    if (!Array.isArray(lines) || lines.some((l) => typeof l.netSalaryKes !== 'number' || !Number.isFinite(l.netSalaryKes) || l.netSalaryKes <= 0)) {
+    if (typeof facilityId !== 'string' || !facilityId.trim() || (periodLabel !== undefined && (typeof periodLabel !== 'string' || !/^\d{4}-(0[1-9]|1[0-2])$/.test(periodLabel)))) {
+      return void res.status(400).json({error:'Select a payroll facility and a valid monthly period (YYYY-MM).'});
+    }
+    if (!Array.isArray(lines) || !lines.length || lines.some((l) => !l || typeof l.employeeId !== 'string' || !l.employeeId || typeof l.netSalaryKes !== 'number' || !Number.isFinite(l.netSalaryKes) || !Number.isSafeInteger(kesToCents(l.netSalaryKes)) || kesToCents(l.netSalaryKes) < 1)) {
       res.status(400).json({ error: 'All payroll batch lines must specify a positive finite netSalaryKes.' });
       return;
     }
@@ -984,7 +1001,7 @@ smeRouter.post(
 
   if (
     req.auth!.portal === 'SME' &&
-    !['PRIMARY_OWNER', 'PAYROLL_APPROVER', 'DIRECTOR'].includes(req.auth!.role)
+    (!['PRIMARY_OWNER', 'PAYROLL_APPROVER', 'DIRECTOR'].includes(req.auth!.role) || !req.auth!.access.capabilities.canApprove)
   ) {
     res.status(403).json({ error: `Role ${req.auth!.role} lacks authority to approve payroll batches (SME-01).` });
     return;

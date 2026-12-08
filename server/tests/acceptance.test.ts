@@ -6305,3 +6305,70 @@ test('Workforce writes cross portals, preserve confirmed snapshots and retain in
     assert.equal((await call(employer,'?smeId=sme_1')).status,403);
   } finally { await new Promise<void>(ok=>server.close(()=>ok())); }
 });
+
+test('Employer batch lifecycle shares paid amounts and traceable owners across payroll and main', async () => {
+  const db = setupFreshDb();
+  const server = http.createServer(createApp({skipSeed:true}));
+  await new Promise<void>(ok => server.listen(0,'127.0.0.1',ok));
+  const base = 'http://127.0.0.1:'+(server.address() as {port:number}).port+'/api';
+  const employer = createSessionForUser('usr_sme1_app');
+  const admin = createSessionForUser('usr_admin_1');
+  const maker = createSessionForUser('usr_sme1_prep');
+  const other = createSessionForUser('usr_sme2_owner');
+  const call = (token:string, route:string, body?:unknown) => fetch(base+route,{
+    method:body === undefined?'GET':'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
+    body:body === undefined?undefined:JSON.stringify(body)
+  });
+  try {
+    const path='/sme/payroll-batches';
+    const row={employeeId:'emp_2',netSalaryKes:48000.25};
+    const draft={facilityId:'fac_pf_1',periodLabel:'2026-12',lines:[row]};
+    for(const input of [{...draft,periodLabel:'12/2026'}, {...draft,lines:[null]},
+      {...draft,lines:[{...row,netSalaryKes:0.001}]}, {...draft,lines:[{...row,payoutAccount:'OLD-TRAINING-ACCOUNT'}]}]) {
+      assert.equal((await call(maker,path,input)).status,400);
+    }
+    const created=await call(employer,path,draft);
+    assert.equal(created.status,201);
+    const {batch,lines}=await created.json();
+    const line=lines[0];
+    const payPath=path+'/'+batch.id;
+    assert.equal(line.net_salary_cents,4800025);
+    assert.ok(line.salary_snapshot_id);
+    assert.equal((await call(other,payPath)).status,403);
+    assert.equal((await call(employer,payPath+'/sme-approve',{})).status,403);
+    assert.equal((await call(admin,payPath+'/release',{})).status,400);
+
+    // Main prepares a separate batch that the independent employer checker can approve.
+    const prepared=await call(admin,path,{...draft,smeId:'sme_1',lines:[{employeeId:'emp_1',netSalaryKes:1000.25}]});
+    assert.equal(prepared.status,201);
+    const parallel=(await prepared.json()).batch;
+    const secondPath=path+'/'+parallel.id;
+    const approved=await call(employer,secondPath+'/sme-approve',{});
+    assert.equal(approved.status,200);
+    assert.equal((await call(admin,secondPath+'/release',{})).status,403);
+    assert.equal((await (await call(admin,secondPath)).json()).batch.status,'SME_APPROVED');
+    const overview=(await (await call(employer,'/sme/overview')).json());
+    const reserved=overview.salaryAdvances.find((a:{id:string})=>a.id==='sa_seed_1');
+    const salarySource=overview.payrollSalarySources.find((snapshot:{id:string})=>snapshot.id===line.salary_snapshot_id);
+    assert.deepEqual([salarySource.employee_id,salarySource.net_salary_cents,salarySource.employee_status],['emp_2',4800000,'ACTIVE']);
+    assert.equal(reserved.reserved_batch_no,batch.batch_no);
+    assert.equal(reserved.remaining_recovery_cents,line.sa_deduction_cents);
+    const finance=createSessionForUser('usr_finance_1');
+    assert.equal((await call(finance,secondPath+'/release',{})).status,400);
+    const instruction=(await (await call(employer,secondPath)).json()).lines[0];
+    assert.equal((await call(admin,'/finance/reconciliations/import',{
+      statementRef:'TRAINING-CROSS-BATCH-1',channel:'MPESA',direction:'OUTBOUND',valueDate:todayNairobiISO(),
+      counterparty:instruction.payout_account,notes:parallel.batch_no,amountKes:1000.25
+    })).status,201);
+    assert.equal((await call(finance,secondPath+'/release',{})).status,200);
+    assert.equal((await call(finance,secondPath+'/release',{})).status,400);
+    const adminList=(await (await call(admin,path)).json()).batches;
+    const employerList=(await (await call(employer,'/sme/overview')).json()).payrollBatches;
+    for(const list of [adminList,employerList]){
+      const result=list.find((b:{id:string})=>b.id===parallel.id);
+      assert.deepEqual([result.status,result.paid_employee_count,result.paid_payout_cents,result.paid_sa_cents],
+        ['DISBURSED',1,100025,0]);
+    }
+    assert.equal(getTrialBalance(db).isBalanced,true);
+  } finally { await new Promise<void>(ok=>server.close(()=>ok())); }
+});

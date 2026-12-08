@@ -109,6 +109,7 @@ export const PayrollOpsModule: React.FC<PayrollOpsModuleProps> = ({
   const [batchDetail, setBatchDetail] = useState<{ batch: any; lines: any[] } | null>(null);
   const [loadingLines, setLoadingLines] = useState(false);
   const [releasing, setReleasing] = useState(false);
+  const [refreshingBatches, setRefreshingBatches] = useState(false);
 
   // 2. Maturity Simulator & Manual Repayment Modal
   const [simDisbDate, setSimDisbDate] = useState(() => nairobiTodayISO());
@@ -143,7 +144,10 @@ export const PayrollOpsModule: React.FC<PayrollOpsModuleProps> = ({
   useEffect(() => {
     let current = true;
     setBatchDetail(null);
-    if (sub !== 'batches' || !selectedBatchId) return;
+    if (sub !== 'batches' || !selectedBatchId) {
+      setLoadingLines(false);
+      return;
+    }
     setLoadingLines(true);
     apiFetch<{ batch: any; lines: any[] }>(`/sme/payroll-batches/${selectedBatchId}`)
       .then((result) => { if (current) setBatchDetail(result); })
@@ -174,8 +178,9 @@ export const PayrollOpsModule: React.FC<PayrollOpsModuleProps> = ({
         body: JSON.stringify({}),
       });
 
+      setBatchDetail(res);
       onNotify(`Batch ${res.batch.batch_no} processed — Status: ${res.batch.status}`);
-      onReload();
+      await onReload();
     } catch (e: unknown) {
       onError(e instanceof Error ? e.message : 'Batch release failed');
     } finally {
@@ -212,6 +217,12 @@ export const PayrollOpsModule: React.FC<PayrollOpsModuleProps> = ({
               </p>
             </div>
             <div className="flex flex-wrap gap-1.5 text-xs">
+              <button type="button" disabled={refreshingBatches || releasing} onClick={async () => {
+                setRefreshingBatches(true);
+                try { await onReload(); } finally { setRefreshingBatches(false); }
+              }} className="inline-flex items-center gap-1 rounded-xl border px-3 py-1.5 font-semibold">
+                <RefreshCw className="h-3.5 w-3.5" /> Refresh batches
+              </button>
               {['ALL', 'PREPARED', 'SME_APPROVED', 'RELEASE_PENDING', 'PARTIALLY_DISBURSED', 'DISBURSED', 'SETTLED', 'REJECTED'].map((st) => (
                 <button
                   key={st}
@@ -350,7 +361,7 @@ export const PayrollOpsModule: React.FC<PayrollOpsModuleProps> = ({
                       <span>Import an outbound statement per employee with the payout account as counterparty and the batch number as notes.</span>
                       <button
                         type="button"
-                        disabled={releasing}
+                        disabled={releasing || refreshingBatches || user?.isPreview}
                         onClick={() => handleRelease(batchDetail.batch.id)}
                         className="rc-btn-orange inline-flex items-center gap-1.5 rounded-xl px-4 py-2 font-bold disabled:opacity-50"
                       >

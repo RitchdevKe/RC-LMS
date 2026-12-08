@@ -38,7 +38,7 @@ interface SmePayrollModuleProps {
 type ChannelFilter = 'ALL' | 'MPESA' | 'BANK' | 'WITH_SA';
 type BatchFilter = 'ALL' | 'PREPARED' | 'SME_APPROVED' | 'DISBURSED';
 
-const SA_OPEN_STATUSES = ['DISBURSED', 'APPROVED', 'EMPLOYER_OVERDUE'];
+const SA_OPEN_STATUSES = ['DISBURSED', 'EMPLOYER_OVERDUE'];
 const APPROVER_ROLES = ['PRIMARY_OWNER', 'PAYROLL_APPROVER', 'DIRECTOR'];
 
 function csvCell(value: unknown): string {
@@ -70,8 +70,8 @@ function defaultPeriodLabel(nextPayrollDate?: string): string {
 
 function lifecycleStepIndex(status: string): number {
   const s = (status || '').toUpperCase();
-  if (s === 'DISBURSED' || s === 'PARTIALLY_DISBURSED') return 3;
-  if (s === 'SME_APPROVED') return 2;
+  if (['DISBURSED','PARTIALLY_DISBURSED','SETTLED'].includes(s)) return 3;
+  if (s === 'SME_APPROVED' || s === 'RELEASE_PENDING') return 2;
   return 1;
 }
 
@@ -95,10 +95,9 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
     [employees]
   );
 
-  const pfFacility = useMemo(
-    () => facilities.find((f) => f.product_family === 'PAYROLL_FINANCING') || null,
-    [facilities]
-  );
+  const activeFacilities = facilities.filter(f => f.product_family === 'PAYROLL_FINANCING' && f.status === 'ACTIVE');
+  const [facilityId, setFacilityId] = useState('');
+  const pfFacility = activeFacilities.find(f => f.id === facilityId) || activeFacilities[0];
 
   // Composer state (sme:payroll-prepare)
   const [periodLabel, setPeriodLabel] = useState<string>(() =>
@@ -131,40 +130,58 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
 
   // Open salary advances indexed by employee
   const openSaByEmployee = useMemo(() => {
-    const map: Record<string, { totalCents: number; count: number }> = {};
+    const map: Record<string, { totalCents: number; count: number; reservedBy: string }> = {};
     for (const sa of salaryAdvances) {
-      if (!SA_OPEN_STATUSES.includes(sa.status)) continue;
+      if (!SA_OPEN_STATUSES.includes(sa.status) || sa.settlement_ref) continue;
       if (!map[sa.employee_id]) {
-        map[sa.employee_id] = { totalCents: 0, count: 0 };
+        map[sa.employee_id] = { totalCents: 0, count: 0, reservedBy: '' };
       }
-      map[sa.employee_id].totalCents += Number(sa.requested_amount_cents || 0);
+      map[sa.employee_id].totalCents += Number(sa.remaining_recovery_cents ?? sa.requested_amount_cents);
+      if (sa.reserved_batch_no) map[sa.employee_id].reservedBy = sa.reserved_batch_no;
       map[sa.employee_id].count += 1;
     }
     return map;
   }, [salaryAdvances]);
 
+  const payrollSalarySources = data?.payrollSalarySources;
+  const sourceByEmployee = useMemo(() => {
+    const sources = new Map<string,{id:string;period_label:string;employee_status:string;net_salary_cents:number}>();
+    for (const source of payrollSalarySources || []) {
+      if (source.period_label <= periodLabel && !sources.has(source.employee_id)) sources.set(source.employee_id, source);
+    }
+    return sources;
+  }, [payrollSalarySources, periodLabel]);
+
   // Computed line rows with live salary overrides and SA auto-netting
   const computedRows = useMemo(() => {
     return activeEmployees.map((emp) => {
-      const defaultKes = Math.round(Number(emp.net_salary_cents || 0) / 100);
+      const source = sourceByEmployee.get(emp.id);
+      const defaultCents = Number(source?.net_salary_cents ?? emp.net_salary_cents);
+      const defaultKes = defaultCents / 100;
       const overrideRaw = salaryOverridesKes[emp.id];
       const parsedKes =
-        overrideRaw !== undefined && overrideRaw.trim() !== ''
-          ? Math.max(0, Number(overrideRaw) || 0)
+        overrideRaw !== undefined
+          ? Number(overrideRaw)
           : defaultKes;
       const salaryCents = Math.round(parsedKes * 100);
-      const saInfo = openSaByEmployee[emp.id] || { totalCents: 0, count: 0 };
-      const saDeductionCents = Math.min(salaryCents, saInfo.totalCents);
+      const saInfo = openSaByEmployee[emp.id] || { totalCents: 0, count: 0, reservedBy: '' };
+      const invalidSalary = !Number.isSafeInteger(salaryCents) || salaryCents <= 0 ||
+        (overrideRaw !== undefined && !/^\d+(?:\.\d{1,2})?$/.test(overrideRaw));
+      const lineIssue = !source || source.employee_status !== 'ACTIVE' ? 'Confirm an active roster for this period.' :
+        invalidSalary ? 'Enter a positive salary with up to two decimal places.' :
+        saInfo.reservedBy ? 'Advance reserved by '+saInfo.reservedBy :
+        saInfo.totalCents > salaryCents ? 'Advance recovery exceeds salary.' : '';
+      const saDeductionCents = saInfo.totalCents;
       const netPayoutCents = Math.max(0, salaryCents - saDeductionCents);
       const isOverridden =
         overrideRaw !== undefined &&
-        overrideRaw.trim() !== '' &&
-        Math.round(parsedKes) !== defaultKes;
+        (invalidSalary || salaryCents !== defaultCents);
 
       return {
         emp,
         selected: !!selectedEmpIds[emp.id],
         defaultKes,
+        source,
         effectiveKes: parsedKes,
         salaryCents,
         openSaCents: saInfo.totalCents,
@@ -172,9 +189,10 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
         saDeductionCents,
         netPayoutCents,
         isOverridden,
+        lineIssue,
       };
     });
-  }, [activeEmployees, salaryOverridesKes, openSaByEmployee, selectedEmpIds]);
+  }, [activeEmployees, salaryOverridesKes, openSaByEmployee, selectedEmpIds, sourceByEmployee]);
 
   const filteredComposerRows = useMemo(() => {
     const q = composerSearch.trim().toLowerCase();
@@ -208,10 +226,10 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
             Math.max(0, approvedLimitCents - Number(pfFacility.outstanding_principal_cents || 0))
         )
       : 0;
-    const exceedsHeadroom = pfFacility ? netPayoutTotalCents > availableLimitCents : true;
+    const exceedsHeadroom = pfFacility ? grossSalaryCents > availableLimitCents : true;
     const headroomUtilPct =
       availableLimitCents > 0
-        ? Math.min(100, Math.round((netPayoutTotalCents / availableLimitCents) * 100))
+        ? Math.min(100, Math.round((grossSalaryCents / availableLimitCents) * 100))
         : 0;
 
     return {
@@ -244,10 +262,10 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
     const prepared = sortedBatches.filter((b) => b.status === 'PREPARED');
     const smeApproved = sortedBatches.filter((b) => b.status === 'SME_APPROVED');
     const disbursed = sortedBatches.filter(
-      (b) => b.status === 'DISBURSED' || b.status === 'PARTIALLY_DISBURSED'
+      (b) => ['DISBURSED','PARTIALLY_DISBURSED','SETTLED'].includes(b.status)
     );
     const totalSaRecoveredCents = sortedBatches.reduce(
-      (sum, b) => sum + Number(b.total_sa_deduction_cents || 0),
+      (sum, b) => sum + Number(b.paid_sa_cents || 0),
       0
     );
     return {
@@ -259,7 +277,7 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
         0
       ),
       disbursedCount: disbursed.length,
-      disbursedPayoutCents: disbursed.reduce((s, b) => s + Number(b.total_payout_cents || 0), 0),
+      disbursedPayoutCents: sortedBatches.reduce((s, b) => s + Number(b.paid_payout_cents || 0), 0),
       totalSaRecoveredCents,
     };
   }, [sortedBatches]);
@@ -272,7 +290,7 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
       if (
         batchFilter === 'DISBURSED' &&
         b.status !== 'DISBURSED' &&
-        b.status !== 'PARTIALLY_DISBURSED'
+        b.status !== 'PARTIALLY_DISBURSED' && b.status !== 'SETTLED'
       ) {
         return false;
       }
@@ -285,24 +303,15 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
     });
   }, [sortedBatches, batchFilter, batchSearch]);
 
-  // Keep a valid batch selected in sme:payroll
-  useEffect(() => {
-    if (sortedBatches.length === 0) {
-      setSelectedBatchId(null);
-      setBatchDetail(null);
-      return;
-    }
-    if (!selectedBatchId || !sortedBatches.some((b) => b.id === selectedBatchId)) {
-      setSelectedBatchId(sortedBatches[0].id);
-    }
-  }, [sortedBatches, selectedBatchId]);
+  const visibleBatchId = filteredBatches.find(b => b.id === selectedBatchId)?.id || filteredBatches[0]?.id || null;
 
   // Load split-pane dossier whenever selectedBatchId changes or batches reload
   useEffect(() => {
-    if (activeNav !== 'sme:payroll' || !selectedBatchId) return;
+    setBatchDetail(null);
+    if (activeNav !== 'sme:payroll' || !visibleBatchId) { setLoadingDetail(false); return; }
     let cancelled = false;
     setLoadingDetail(true);
-    apiFetch<{ batch: any; lines: any[] }>(`/sme/payroll-batches/${selectedBatchId}`)
+    apiFetch<{ batch: any; lines: any[] }>(`/sme/payroll-batches/${visibleBatchId}`)
       .then((res) => {
         if (!cancelled) setBatchDetail(res);
       })
@@ -317,7 +326,7 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [activeNav, selectedBatchId, payrollBatches]);
+  }, [activeNav, visibleBatchId, payrollBatches]);
 
   // Handlers
   const selectAllFiltered = (checked: boolean) => {
@@ -370,9 +379,12 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
           res.batch.total_payout_cents
         )}. Awaiting separate Authorised Approver.`
       );
+      setBatchFilter('ALL');
+      setBatchSearch('');
       setSelectedBatchId(res.batch.id);
       setSalaryOverridesKes({});
       onReload();
+      onNavigate?.('sme:payroll');
     } catch (e: unknown) {
       onError(e instanceof Error ? e.message : 'Batch preparation failed');
     } finally {
@@ -387,6 +399,7 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
         method: 'POST',
         body: JSON.stringify({}),
       });
+      setBatchDetail(current => current?.batch.id === batchId ? {...current,batch:res.batch} : current);
       onNotify(
         `Batch ${res.batch.batch_no} approved and locked by ${user.fullName}. Ready for MKASH release.`
       );
@@ -434,6 +447,8 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
         'Batch No',
         'Employee Name',
         'Employee ID',
+        'Roster Snapshot ID',
+        'Roster Period',
         'Channel',
         'Account',
         'Net Salary (KES)',
@@ -447,6 +462,8 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
         batchDetail.batch.batch_no,
         l.employee_name,
         l.employee_id,
+        l.salary_snapshot_id || '',
+        l.roster_period || '',
         l.payout_channel,
         l.payout_account,
         (Number(l.net_salary_cents || 0) / 100).toFixed(2),
@@ -460,9 +477,9 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
   };
 
   const isPrepareView = activeNav === 'sme:payroll-prepare';
-  const activeBatch = batchDetail?.batch;
+  const activeBatch = batchDetail?.batch?.id === visibleBatchId ? batchDetail?.batch : null;
   const activeLines = batchDetail?.lines || [];
-  const canApproveRole = APPROVER_ROLES.includes(user.role);
+  const canApproveRole = APPROVER_ROLES.includes(user.role) && !!user.access?.capabilities.canApprove;
   const isMakerSameAsChecker = activeBatch ? activeBatch.prepared_by === user.userId : false;
   const isBlockedAccountOfficer = user.role === 'ACCOUNTS_OFFICER';
 
@@ -497,7 +514,7 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
                   <input
                     type="month"
                     value={periodLabel}
-                    onChange={(e) => setPeriodLabel(e.target.value)}
+                    onChange={(e) => { setPeriodLabel(e.target.value); setSalaryOverridesKes({}); }}
                     className="rounded-md bg-white px-2 py-0.5 text-xs font-bold text-[#310264] focus:outline-none"
                   />
                 </label>
@@ -505,7 +522,11 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
                 <div className="rounded-xl border border-white/20 bg-white/10 px-3 py-2 text-xs">
                   <span className="text-[10px] uppercase tracking-wider text-purple-200">PF Facility</span>
                   <div className="font-bold text-white">
-                    {pfFacility ? pfFacility.facility_no : 'Not Provisioned'}
+                    {activeFacilities.length > 1 ? (
+                      <select aria-label="Payroll financing facility" value={pfFacility.id} className="rounded bg-white px-2 py-1 text-[#310264]" onChange={event => setFacilityId(event.target.value)}>
+                        {activeFacilities.map(f => <option key={f.id} value={f.id}>{f.facility_no}</option>)}
+                      </select>
+                    ) : pfFacility?.facility_no || 'Not Provisioned'}
                   </div>
                 </div>
 
@@ -580,7 +601,7 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
                 {formatKes(composerSummary.saDeductionTotalCents)}
               </div>
               <div className="mt-1 text-[11px] text-amber-800/90">
-                Recovered across {composerSummary.withSaCount} staff with open SA
+                Scheduled across {composerSummary.withSaCount} staff with open SA
               </div>
             </div>
 
@@ -703,6 +724,7 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
                             <input
                               type="checkbox"
                               checked={row.selected}
+                              aria-label={`Include ${row.emp.full_name}`}
                               onChange={(ev) =>
                                 setSelectedEmpIds((prev) => ({
                                   ...prev,
@@ -716,6 +738,7 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
                             <div className="font-semibold text-[#310264]">{row.emp.full_name}</div>
                             <div className="text-[11px] text-[#5B4D72]">
                               {row.emp.employee_code}
+                              {row.source && <div>Roster {row.source.period_label}</div>}
                               {row.emp.department ? ` • ${row.emp.department}` : ''}
                             </div>
                           </td>
@@ -736,8 +759,9 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
                             <div className="inline-flex items-center justify-end gap-1.5">
                               <input
                                 type="number"
-                                min={0}
-                                step={100}
+                                aria-label={`Salary for ${row.emp.full_name}`}
+                                min={0.01}
+                                step={0.01}
                                 value={
                                   salaryOverridesKes[row.emp.id] !== undefined
                                     ? salaryOverridesKes[row.emp.id]
@@ -768,6 +792,7 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
                             </div>
                           </td>
                           <td className="py-2.5 pr-3 text-right tabular-nums">
+                            {row.selected && row.lineIssue && <p className="text-rose-700">{row.lineIssue}</p>}
                             {row.saDeductionCents > 0 ? (
                               <div>
                                 <div className="font-semibold text-amber-700">
@@ -861,7 +886,7 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
                       <div className="mt-2 flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 p-2.5 text-[11px] text-rose-800">
                         <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                         <span>
-                          Net drawdown exceeds available PF limit. Reduce selected lines or submit a
+                          Batch salary funding exceeds available PF limit. Reduce selected lines or submit a
                           manual repayment first.
                         </span>
                       </div>
@@ -880,20 +905,10 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
                     </p>
                     <ul className="mt-2 space-y-1 text-[11px] text-[#310264]">
                       <li className="flex items-center justify-between">
-                        <span className="text-[#5B4D72]">1. Product Tenor Window</span>
-                        <span className="font-semibold">
-                          {pfFacility?.tenor_days ? `${pfFacility.tenor_days} days` : '30 days'}
-                        </span>
+                        <span>30 days after disbursement</span>
                       </li>
-                      <li className="flex items-center justify-between">
-                        <span className="text-[#5B4D72]">2. Next Payroll Cycle</span>
-                        <span className="font-semibold">{sme?.next_payroll_date || 'Scheduled'}</span>
-                      </li>
-                      <li className="flex items-center justify-between">
-                        <span className="text-[#5B4D72]">3. Facility Expiry Cap</span>
-                        <span className="font-semibold">
-                          {pfFacility?.expiry_date || 'Active term'}
-                        </span>
+                      <li>24th of the month following disbursement</li>
+                      <li>The day before the employer’s next payroll date ({sme?.next_payroll_date || 'date required'})
                       </li>
                     </ul>
                   </div>
@@ -915,7 +930,9 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
                   <button
                     type="button"
                     disabled={
-                      submittingBatch ||
+                      submittingBatch || user.isPreview || !user.access?.capabilities.canAdd ||
+                      !/^\d{4}-(0[1-9]|1[0-2])$/.test(periodLabel) ||
+                      composerSummary.exceedsHeadroom || composerSummary.selectedRows.some(row => row.lineIssue) ||
                       !pfFacility ||
                       composerSummary.selectedCount === 0 ||
                       isBlockedAccountOfficer
@@ -1038,7 +1055,7 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
                 {formatKes(batchMetrics.totalSaRecoveredCents)}
               </div>
               <div className="mt-1 text-[11px] text-teal-800/90">
-                Cumulative SA netting across {sortedBatches.length} batches
+                Recovery from paid employee lines
               </div>
             </div>
           </div>
@@ -1090,7 +1107,7 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
               ) : (
                 <div className="space-y-3">
                   {filteredBatches.map((b) => {
-                    const isSelected = b.id === selectedBatchId;
+                    const isSelected = b.id === visibleBatchId;
                     const stepIdx = lifecycleStepIndex(b.status);
                     return (
                       <button
@@ -1183,7 +1200,7 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
                     employee payout outcomes.
                   </div>
                 ) : (
-                  <div className="space-y-4">
+                  <div className="print-document space-y-4">
                     {/* Dossier Header */}
                     <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#E6E0F0] pb-4">
                       <div>
@@ -1287,7 +1304,7 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
                           <button
                             type="button"
                             disabled={
-                              !canApproveRole ||
+                              user.isPreview || loadingDetail || !canApproveRole ||
                               isMakerSameAsChecker ||
                               approvingBatchId === activeBatch.id
                             }
@@ -1306,7 +1323,7 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
                         <div className="flex items-center gap-2">
                           <Lock className="h-3.5 w-3.5 text-emerald-700" />
                           <span>
-                            SME Approved{activeBatch.locked_at ? ` on ${activeBatch.locked_at}` : ''}
+                            {activeBatch.approved_by_sme ? 'SME Approved' : activeBatch.status}{activeBatch.locked_at ? ` on ${activeBatch.locked_at}` : ''}
                             {activeBatch.approved_by_sme
                               ? ` (Approver: ${activeBatch.approved_by_sme})`
                               : ''}
@@ -1339,6 +1356,7 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
                               <td className="py-2.5 pr-3">
                                 <div className="font-semibold text-[#310264]">{l.employee_name}</div>
                                 <div className="text-[10px] text-[#5B4D72]">{l.employee_id}</div>
+                                <div className="text-[10px] text-[#5B4D72]">{l.roster_period ? 'Roster '+l.roster_period+' · '+formatKes(l.roster_salary_cents) : 'Historical roster source unavailable'}</div>
                               </td>
                               <td className="py-2.5 pr-3">
                                 <div className="font-medium text-[#310264]">{l.payout_channel}</div>

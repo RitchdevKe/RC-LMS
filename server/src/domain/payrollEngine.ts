@@ -79,7 +79,7 @@ export function preparePayrollBatch(
   return runInTx(db, () => {
     const facility = db
       .prepare(
-        `SELECT * FROM facilities WHERE id = ? AND obligor_id = ? AND product_family = 'PAYROLL_FINANCING'`
+        `SELECT * FROM facilities WHERE id = ? AND obligor_type='SME' AND obligor_id = ? AND product_family = 'PAYROLL_FINANCING'`
       )
       .get(params.facilityId, params.smeId) as
       | {
@@ -157,7 +157,11 @@ export function preparePayrollBatch(
       if (emp.status !== 'ACTIVE') {
         throw new Error(`Employee ${emp.full_name} is ${emp.status} and cannot be included in payroll payout.`);
       }
-      if (inputLine.netSalaryCents <= 0) {
+      if ((inputLine.payoutChannel !== undefined && inputLine.payoutChannel !== emp.payout_channel) ||
+          (inputLine.payoutAccount !== undefined && inputLine.payoutAccount !== emp.payout_account)) {
+        throw new Error('Payout details changed. Refresh the roster before preparing payroll.');
+      }
+      if (!Number.isSafeInteger(inputLine.netSalaryCents) || inputLine.netSalaryCents <= 0) {
         throw new Error(`Net salary for ${emp.full_name} must be positive.`);
       }
 
@@ -200,8 +204,8 @@ export function preparePayrollBatch(
         employeeId: emp.id,
         employeeName: emp.full_name,
         nationalId: emp.national_id,
-        payoutChannel: inputLine.payoutChannel || emp.payout_channel,
-        payoutAccount: inputLine.payoutAccount || emp.payout_account,
+        payoutChannel: emp.payout_channel,
+        payoutAccount: emp.payout_account,
         netSalaryCents: inputLine.netSalaryCents,
         saDeductionCents,
         linkedAdvanceIds: openAdvances.map((a) => a.id),
