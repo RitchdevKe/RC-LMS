@@ -2808,6 +2808,23 @@ function sanitizeConfigRow(row: any) {
   return row;
 }
 
+operationsRouter.get('/settings/training-traces', requirePortal('ADMIN'), requireSubmodule('settings:audit-trail'),
+  requireCapability('canView'), (_req, res) => {
+    const traces = getDb().prepare(`SELECT a.id, a.after_json, r.disposition,
+      substr(a.id, length(a.correlation_id)+2) AS historical
+      FROM audit_events a LEFT JOIN ownership_review r ON a.id=a.correlation_id||':'||r.record_id
+      WHERE a.correlation_id='ownership-training-v1' AND a.action='TRAINING_WORKFLOW_VERIFIED'
+        AND a.entity_type='TRAINING_WORKFLOW' ORDER BY historical`).all().map(row => {
+      let payload;
+      try { payload = JSON.parse(String(row.after_json)); } catch { payload = null; }
+      const trace = payload?.trace?.historical === row.historical ? payload.trace : null;
+      return { id: row.id, historical: row.historical, disposition: row.disposition,
+        workflow: trace?.workflow || 'Unavailable workflow', evidence: trace?.evidence || {},
+        reportSha256: payload?.reportSha256 || 'Unavailable' };
+    });
+    res.json({ traces });
+  });
+
 operationsRouter.get(
   '/settings',
   requirePortal('ADMIN'),

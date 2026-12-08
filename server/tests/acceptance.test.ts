@@ -6244,3 +6244,27 @@ test('Portfolio reports trace funded principal, paid payroll deductions and faci
     await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
   }
 });
+
+test('The audit viewer can open archived training receipts and reads the current historical status', async () => {
+  const db = setupFreshDb();
+  const id = 'ownership-training-v1:cmp_training_test';
+  db.prepare(`INSERT INTO ownership_review(record_table,record_id,disposition,source_ref,reviewed_by)
+    VALUES ('campaigns','cmp_training_test','OPEN','Missing creation record','SYSTEM:test')`).run();
+  const evidence = { creation:'aud_training', owner:'usr_admin_1' };
+  const payload = { trace:{ historical:'cmp_training_test',workflow:'Campaign creation',evidence },reportSha256:'test-digest' };
+  db.prepare(`INSERT INTO audit_events(id,correlation_id,actor_user_id,actor_role,portal,action,entity_type,entity_id,after_json,created_at)
+    VALUES (?,'ownership-training-v1','SYSTEM:training','SYSTEM','ADMIN','TRAINING_WORKFLOW_VERIFIED','TRAINING_WORKFLOW',?,?,'2000-01-01')`)
+    .run(id,id,JSON.stringify(payload));
+  const server = http.createServer(createApp({skipSeed:true}));
+  await new Promise<void>(ok => server.listen(0,'127.0.0.1',ok));
+  try {
+    const url = 'http://127.0.0.1:'+(server.address() as {port:number}).port+'/api/operations/settings/training-traces';
+    const get = (user:string) => fetch(url,{headers:{Authorization:'Bearer '+createSessionForUser(user)}});
+    assert.equal((await get('usr_emp_1')).status,403);
+    const response = await get('usr_admin_1');
+    assert.equal(response.status,200);
+    assert.deepEqual((await response.json()).traces,[{id,historical:'cmp_training_test',disposition:'OPEN',
+      workflow:'Campaign creation',evidence,reportSha256:'test-digest'}]);
+    assert.equal(db.prepare('SELECT disposition FROM ownership_review WHERE record_id=?').get('cmp_training_test')?.disposition,'OPEN');
+  } finally { await new Promise<void>(ok => server.close(() => ok())); }
+});

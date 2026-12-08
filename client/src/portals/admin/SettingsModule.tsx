@@ -25,6 +25,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { TrainingTraces } from './TrainingTraces';
 import { apiFetch } from '../../api/client';
 import { AuthUser } from '../../types';
 import { Badge } from '../../components/common/Badge';
@@ -464,7 +465,9 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
   }, [settingsData.constants]);
 
   // ==================== 7. AUDIT TRAIL STATE ====================
-  const [auditTab, setAuditTab] = useState<'LOGINS' | 'ALL' | 'SECURITY'>('LOGINS');
+  const [auditTab, setAuditTab] = useState<'LOGINS' | 'ALL' | 'SECURITY' | 'TRAINING'>('LOGINS');
+  const [selectedTrace, setSelectedTrace] = useState<string | null>(null);
+  const [traceRefresh, setTraceRefresh] = useState(0);
   const [auditRoleFilter, setAuditRoleFilter] = useState('ALL');
   const [auditStatusFilter, setAuditStatusFilter] = useState('ALL');
   const [auditSearch, setAuditSearch] = useState('');
@@ -2694,7 +2697,7 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 text-xs">
-          <button
+          {auditTab !== 'TRAINING' && <button
             type="button"
             onClick={() =>
               downloadCsv(
@@ -2706,10 +2709,10 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
             className="inline-flex items-center gap-1.5 rounded-xl border border-[#E6E0F0] bg-white px-3 py-2 font-semibold text-[#310264] hover:border-[#9403AC]"
           >
             <Download className="h-3.5 w-3.5" /> Export CSV
-          </button>
+          </button>}
           <button
             type="button"
-            onClick={onReload}
+            onClick={() => { onReload(); setTraceRefresh(n => n + 1); }}
             className="inline-flex items-center gap-1.5 rounded-xl border border-[#E6E0F0] bg-white px-3 py-2 font-semibold text-[#310264] hover:border-[#9403AC]"
           >
             <RefreshCw className="h-3.5 w-3.5" /> Refresh
@@ -2856,9 +2859,12 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
                 </button>
               );
             })}
+            <button type="button" aria-pressed={auditTab === 'TRAINING'} onClick={() => { setSelectedTrace(null); setAuditTab('TRAINING'); }}
+              className={`px-4 py-2.5 font-bold border-b-2 ${auditTab === 'TRAINING' ? 'border-[#A30653] text-[#A30653]' : 'border-transparent text-[#5B4D72]'}`}>Training traces</button>
           </div>
         </div>
 
+        {auditTab === 'TRAINING' ? <TrainingTraces key={traceRefresh} selected={selectedTrace} onSelect={setSelectedTrace} /> : <>
         {/* Role Filter Pills + Search */}
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E6E0F0] bg-[#FAF8FD] px-5 py-3">
           <div className="flex flex-wrap items-center gap-1.5">
@@ -2953,6 +2959,8 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
                   </td>
                   <td className="px-3 py-3 align-top max-w-xs">
                     <div className="text-[#1A0D2E]">{row.details}</div>
+                    {row.action === 'TRAINING_WORKFLOW_VERIFIED' && <button type="button" className="mt-1 font-semibold text-[#740788]"
+                      onClick={() => { setSelectedTrace(row.id); setAuditTab('TRAINING'); }}>Open trace</button>}
                     {row.device && (
                       <span className="mt-1 inline-block rounded-md bg-[#FAF8FD] px-2 py-0.5 font-mono-num text-[10px] text-[#5B4D72] border border-[#E6E0F0]">
                         {row.device}
@@ -2977,6 +2985,7 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
             </tbody>
           </table>
         </div>
+        </>}
       </div>
     </div>
   );
