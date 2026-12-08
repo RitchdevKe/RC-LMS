@@ -1764,9 +1764,9 @@ operationsRouter.patch(
     runInTx(db, () => {
       db.prepare(
         `UPDATE support_tasks
-         SET status = ?, priority = ?, assigned_to = ?, assigned_user_id = ?, department = ?, due_date = ?, status_reason = ?, updated_at = ?, completed_at = ?
+         SET status = ?, priority = ?, assigned_to = ?, assigned_user_id = ?, assigned_staff_id = ?, department = ?, due_date = ?, status_reason = ?, updated_at = ?, completed_at = ?
          WHERE id = ?`
-      ).run(nextStatus, nextPriority, nextAssigned, assignee?.id || null, nextDept, nextDue, nextReason, now, nextCompleted, taskId);
+      ).run(nextStatus, nextPriority, nextAssigned, assignee?.id || null, assignedTo === undefined ? existing.assigned_staff_id : null, nextDept, nextDue, nextReason, now, nextCompleted, taskId);
 
       const eventType =
         nextStatus === existing.status ? 'ASSIGNMENT' : nextStatus === 'ESCALATED'

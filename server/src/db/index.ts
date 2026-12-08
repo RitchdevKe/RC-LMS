@@ -3,6 +3,7 @@ import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { followUpOwnershipReview } from './followupOwnership.js';
 import { SCHEMA_SQL, APPLICATION_SOURCE_TRIGGER } from './schema.js';
 import { calculateKenyaPayroll } from '../domain/kenyaPayroll.js';
 
@@ -1078,6 +1079,7 @@ export function getDb(dbPath?: string): DatabaseSync {
   const db = new DatabaseSync(resolved);
   db.exec(SCHEMA_SQL);
   applyIdempotentMigrations(db);
+  followUpOwnershipReview(db);
   db.exec(APPLICATION_SOURCE_TRIGGER);
   installRecordProvenance(db);
   dbInstance = db;
