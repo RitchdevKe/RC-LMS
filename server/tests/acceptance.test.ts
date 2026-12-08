@@ -1829,12 +1829,34 @@ test('SUP-01: Support, Omnichannel Communications (SMS/WhatsApp/Email/In-App Bul
       body: JSON.stringify({
         mode: 'INDIVIDUAL',
         channel: 'WHATSAPP',
-        recipients: [{ name: 'Savanna Fiber Ltd', phone: '+254722889900' }],
+        linkedCaseId: caseItem.id,
+        recipients: [{ id: 'sme_1', name: 'Savanna Fiber Ltd', phone: '+254722889900' }],
         messageBody: 'Hello {{name}}, your statement breakdown has been uploaded.',
       }),
     });
     assert.equal(waResp.status, 201);
-    const waData = (await waResp.json()) as { dispatchLinks: { whatsappUrl: string } };
+    const waData = (await waResp.json()) as {
+      communication: { id: string; status: string; recipients: Array<{ sourceType: string }> };
+      dispatchLinks: { whatsappUrl: string };
+    };
+    assert.equal(waData.communication.status, 'QUEUED');
+    assert.equal(waData.communication.recipients[0].sourceType, 'SME');
+    assert.ok(db.prepare("SELECT id FROM audit_events WHERE entity_id=? AND action='SUPPORT_COMMUNICATION_PREPARED'").get(waData.communication.id));
+    const alert = (recipients: unknown[], linkedCaseId?: string) => fetch(`${baseUrl}/operations/communications/send`, {
+      method: 'POST', headers: authHeader, body: JSON.stringify({
+        mode: 'INDIVIDUAL', channel: 'IN_APP', recipients, linkedCaseId, messageBody: 'Case update for {{name}}',
+      }),
+    });
+    assert.equal((await alert([{ name: 'Unlinked customer' }])).status, 400);
+    assert.equal((await alert([{ id: 'sme_2' }], 'cas_1')).status, 400);
+    const employeeAlert = await alert([{ id: 'emp_1', portal: 'SME', smeId: 'sme_2' }]);
+    assert.equal(employeeAlert.status, 201);
+    const posted = await employeeAlert.json() as { communication: { recipients: Array<{ notificationId: string }> } };
+    const mailbox = db.prepare('SELECT target_portal,target_sme_id,target_user_id FROM notifications WHERE id=?')
+      .get(posted.communication.recipients[0].notificationId);
+    assert.equal(mailbox?.target_portal, 'EMPLOYEE');
+    assert.equal(mailbox?.target_sme_id, 'sme_1');
+    assert.equal(mailbox?.target_user_id, 'usr_emp_1');
     assert.ok(waData.dispatchLinks.whatsappUrl.startsWith('https://wa.me/254722889900?text='));
 
     const ntfBefore = (db.prepare(`SELECT COUNT(*) AS cnt FROM notifications`).get() as { cnt: number }).cnt;
@@ -1869,6 +1891,20 @@ test('SUP-01: Support, Omnichannel Communications (SMS/WhatsApp/Email/In-App Bul
     assert.equal(t1Resp.status, 201);
     const { task: t1 } = (await t1Resp.json()) as { task: { id: string; status: string } };
     assert.equal(t1.status, 'RECEIVED');
+    const patchTask = (body: object) => fetch(baseUrl+'/operations/support-tasks/'+t1.id, {
+      method:'PATCH', headers:authHeader, body:JSON.stringify(body)
+    });
+    assert.equal((await patchTask({dueDate:'2026-02-30'})).status,400);
+    assert.equal((await patchTask({assignedTo:'Unknown QA assignee'})).status,400);
+    assert.equal((await patchTask({priority:'LOW',department:'Collections',assignedTo:'usr_admin_1',dueDate:'2026-12-10'})).status,200);
+    const change = db.prepare("SELECT after_json FROM audit_events WHERE entity_id=? AND action='SUPPORT_TASK_UPDATED' ORDER BY rowid DESC LIMIT 1").get(t1.id)!;
+    const auditTask = JSON.parse(String(change.after_json));
+    assert.equal(auditTask.priority,'LOW');
+    assert.equal(auditTask.linked_case_id,caseItem.id);
+    assert.equal(auditTask.assigned_user_id,'usr_admin_1');
+    assert.equal(auditTask.due_date,'2026-12-10');
+    assert.match(String(db.prepare("SELECT body FROM support_task_updates WHERE task_id=? ORDER BY rowid DESC LIMIT 1").get(t1.id)!.body),/Priority.*Due date.*Department/);
+
 
     assert.equal(
       (
@@ -1940,6 +1976,10 @@ test('SUP-01: Support, Omnichannel Communications (SMS/WhatsApp/Email/In-App Bul
       segments: any[];
       summary: { totalComms: number; tasksCompleted: number; tasksRejected: number };
     };
+    const linkedDispatch = hub.communications.find(c => c.id === waData.communication.id);
+    assert.equal(linkedDispatch?.linked_case_no, caseItem.case_no);
+    assert.equal(linkedDispatch?.status, 'QUEUED');
+    assert.equal(hub.tasks.find(task => task.id === t1.id)?.linked_case_no, caseItem.case_no);
     assert.ok(hub.directory.length >= 5);
     assert.equal(hub.segments.length, 6);
     assert.ok(hub.summary.totalComms >= 2);

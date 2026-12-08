@@ -102,14 +102,14 @@ smeRouter.get('/overview', requirePortal('SME', 'ADMIN'), (req, res) => {
     )
     .all(smeId);
   const supportCases = db
-    .prepare(`SELECT * FROM support_cases WHERE requester_id = ? ORDER BY created_at DESC`)
+    .prepare(`SELECT * FROM support_cases WHERE portal = 'SME' AND requester_id = ? ORDER BY created_at DESC`)
     .all(smeId);
   const supportCaseMessages = db
     .prepare(
       `SELECT m.*
        FROM support_case_messages m
        INNER JOIN support_cases c ON c.id = m.case_id
-       WHERE c.requester_id = ? AND m.is_internal = 0
+       WHERE c.portal = 'SME' AND c.requester_id = ? AND m.is_internal = 0
        ORDER BY m.created_at ASC`
     )
     .all(smeId);
@@ -1544,7 +1544,7 @@ smeRouter.post('/support-cases/:caseId/reply', requirePortal('SME', 'ADMIN'), (r
 
   const db = getDb();
   const caseRow = db
-    .prepare(`SELECT * FROM support_cases WHERE id = ? AND requester_id = ?`)
+    .prepare(`SELECT * FROM support_cases WHERE portal = 'SME' AND id = ? AND requester_id = ?`)
     .get(caseId, smeId) as any;
 
   if (!caseRow) {
@@ -1567,6 +1567,14 @@ smeRouter.post('/support-cases/:caseId/reply', requirePortal('SME', 'ADMIN'), (r
       nextStatus,
       now,
       caseId
+    );
+
+    db.prepare(`INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, sme_id,
+      action, entity_type, entity_id, before_json, after_json, reason, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, 'SUPPORT_CASE_MESSAGE_POSTED', 'SUPPORT_CASE', ?, ?, ?, ?, ?)`).run(
+      newId('aud'), caseRow.case_no, req.auth!.userId, req.auth!.role, req.auth!.portal, smeId, caseId,
+      JSON.stringify({ status: caseRow.status }), JSON.stringify({ status: nextStatus, messageId: msgId, isInternal: false, channel: 'PORTAL' }),
+      'Requester replied via SME portal', now
     );
 
     return {

@@ -62,7 +62,7 @@ employeeRouter.get('/me', (req, res) => {
 
     const supportCases = db
       .prepare(
-        `SELECT * FROM support_cases WHERE requester_id = ? OR requester_id = ? ORDER BY created_at DESC`
+        `SELECT * FROM support_cases WHERE portal = 'EMPLOYEE' AND (requester_id = ? OR requester_id = ?) ORDER BY created_at DESC`
       )
       .all(employeeId, req.auth!.userId);
 

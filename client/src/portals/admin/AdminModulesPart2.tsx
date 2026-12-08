@@ -81,7 +81,10 @@ export const AdminModulesPart2: React.FC<{
         const result = await apiFetch<AffiliatesPayload>('/affiliate/overview');
         if (requestId === latestRequest.current) setAffData(result);
       }
-      else if (mod === 'support') setSupportData(await apiFetch<SupportHubPayload>('/operations/support-hub'));
+      else if (mod === 'support') {
+        const result = await apiFetch<SupportHubPayload>('/operations/support-hub');
+        if (requestId === latestRequest.current) setSupportData(result);
+      }
       else if (mod === 'reports') {
         const params = new URLSearchParams();
         if (asOf) params.set('asOf', asOf);

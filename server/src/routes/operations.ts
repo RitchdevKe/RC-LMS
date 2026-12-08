@@ -3,7 +3,7 @@ import { facilityAgeing } from '../domain/facilityAgeing.js';
 import { Router } from 'express';
 import { getDb, newId, runInTx } from '../db/index.js';
 import { requireAuth, requireCapability, requirePortal, requireSubmodule } from '../middleware/auth.js';
-import { addCalendarDaysISO, formatKes, kesToCents, nowNairobiISO, todayNairobiISO } from '../domain/money.js';
+import { addCalendarDaysISO, formatKes, kesToCents, nowNairobiISO, todayNairobiISO, validateKenyanPhone } from '../domain/money.js';
 import { ensureChartOfAccounts, getTrialBalance, postJournal } from '../domain/ledgerEngine.js';
 import { calculateKenyaPayroll } from '../domain/kenyaPayroll.js';
 import { hashPassword } from '../db/seed.js';
@@ -1052,13 +1052,6 @@ operationsRouter.post(
   }
 );
 
-function normalizeKenyaPhone(phone: string): string {
-  const digits = (phone || '').replace(/\D/g, '');
-  if (digits.startsWith('0') && digits.length === 10) return `254${digits.slice(1)}`;
-  if ((digits.startsWith('7') || digits.startsWith('1')) && digits.length === 9) return `254${digits}`;
-  return digits;
-}
-
 function buildSupportDirectory(db: ReturnType<typeof getDb>) {
   const smes = db
     .prepare(`SELECT id, trading_name AS name, primary_contact_name, primary_contact_phone AS phone, primary_contact_email AS email, status FROM smes ORDER BY trading_name`)
@@ -1128,28 +1121,16 @@ function lookupTargetUserId(
   requesterType: string,
   requesterId: string
 ): string | null {
-  const p = (portal || '').toUpperCase();
-  if (p === 'SME' || requesterType === 'SME') return null;
-  if (p === 'CLIENT' || requesterType === 'INDIVIDUAL') {
-    const row = db
-      .prepare(`SELECT id FROM users WHERE individual_id = ? OR id = ? LIMIT 1`)
-      .get(requesterId, requesterId) as { id?: string } | undefined;
-    return row?.id || requesterId;
-  }
-  if (p === 'EMPLOYEE' || requesterType === 'EMPLOYEE') {
-    const row = db
-      .prepare(`SELECT id FROM users WHERE employee_id = ? OR id = ? LIMIT 1`)
-      .get(requesterId, requesterId) as { id?: string } | undefined;
-    return row?.id || requesterId;
-  }
-  if (p === 'AFFILIATE' || requesterType === 'AFFILIATE') {
-    const row = db
-      .prepare(`SELECT id FROM users WHERE affiliate_id = ? OR id = ? LIMIT 1`)
-      .get(requesterId, requesterId) as { id?: string } | undefined;
-    return row?.id || requesterId;
-  }
-  const row = db.prepare(`SELECT id FROM users WHERE id = ? LIMIT 1`).get(requesterId) as { id?: string } | undefined;
-  return row?.id || requesterId;
+  if (portal === 'SME' || !requesterId) return null;
+  const sourceColumn = { CLIENT: 'individual_id', EMPLOYEE: 'employee_id', AFFILIATE: 'affiliate_id' }[portal];
+  const match = sourceColumn ? `(u.${sourceColumn} = ? OR u.id = ?)`
+    : portal === 'ADMIN' && requesterType === 'INTERNAL_STAFF'
+      ? 'lower(u.email) = (SELECT lower(email) FROM internal_staff WHERE id = ?)'
+      : 'u.id = ?';
+  const refs = sourceColumn ? [requesterId, requesterId] : [requesterId];
+  const users = db.prepare(`SELECT u.id FROM users u WHERE u.portal = ? AND u.status = 'ACTIVE' AND ${match} LIMIT 2`)
+    .all(portal, ...refs) as Array<{ id: string }>;
+  return users.length === 1 ? users[0].id : null;
 }
 
 operationsRouter.get(
@@ -1157,11 +1138,18 @@ operationsRouter.get(
   requirePortal('ADMIN'),
   requireSubmodule('support:cases', 'support:communications', 'support:tasks'),
   requireCapability('canView'),
-  (_req, res) => {
+  (req, res) => {
   const db = getDb();
 
-  const rawCases = db.prepare(`SELECT * FROM support_cases ORDER BY created_at DESC`).all() as any[];
-  const allMsgs = db.prepare(`SELECT * FROM support_case_messages ORDER BY created_at ASC`).all() as any[];
+  const access = req.auth!.access;
+  const viewCases = isSubmoduleAllowed(access, 'support:cases');
+  const viewComms = isSubmoduleAllowed(access, 'support:communications');
+  const viewTasks = isSubmoduleAllowed(access, 'support:tasks');
+  const caseOptions = viewTasks || viewComms ? db.prepare(
+    `SELECT id, case_no${viewCases ? ', subject' : ''}${viewComms ? ', requester_id' : ''} FROM support_cases ORDER BY created_at DESC, rowid DESC`
+  ).all() : [];
+  const rawCases = viewCases ? db.prepare(`SELECT * FROM support_cases ORDER BY created_at DESC, rowid DESC`).all() as any[] : [];
+  const allMsgs = viewCases ? db.prepare(`SELECT * FROM support_case_messages ORDER BY created_at ASC, rowid ASC`).all() as any[] : [];
   const msgsByCase = new Map<string, any[]>();
   for (const m of allMsgs) {
     const arr = msgsByCase.get(m.case_id) || [];
@@ -1170,8 +1158,8 @@ operationsRouter.get(
   }
   const cases = rawCases.map((c) => ({ ...c, messages: msgsByCase.get(c.id) || [] }));
 
-  const communications = db
-    .prepare(`SELECT * FROM support_communications ORDER BY created_at DESC LIMIT 100`)
+  const communications = viewComms ? db
+    .prepare(`SELECT sc.*, c.case_no AS linked_case_no FROM support_communications sc LEFT JOIN support_cases c ON c.id = sc.linked_case_id ORDER BY sc.created_at DESC, sc.rowid DESC`)
     .all()
     .map((c: any) => ({
       ...c,
@@ -1182,9 +1170,9 @@ operationsRouter.get(
           return [];
         }
       })(),
-    }));
+    })) : [];
 
-  const rawTasks = db
+  const rawTasks = viewTasks ? db
     .prepare(
       `SELECT t.*, c.case_no AS linked_case_no
        FROM support_tasks t
@@ -1197,8 +1185,8 @@ operationsRouter.get(
          ELSE 4
        END, t.updated_at DESC`
     )
-    .all() as any[];
-  const allUpdates = db.prepare(`SELECT * FROM support_task_updates ORDER BY created_at DESC`).all() as any[];
+    .all() as any[] : [];
+  const allUpdates = viewTasks ? db.prepare(`SELECT * FROM support_task_updates ORDER BY created_at DESC, rowid DESC`).all() as any[] : [];
   const updatesByTask = new Map<string, any[]>();
   for (const u of allUpdates) {
     const arr = updatesByTask.get(u.task_id) || [];
@@ -1207,10 +1195,10 @@ operationsRouter.get(
   }
   const tasks = rawTasks.map((t) => ({ ...t, updates: updatesByTask.get(t.id) || [] }));
 
-  const { directory, segments } = buildSupportDirectory(db);
-  const staffDirectory = db
+  const { directory, segments } = viewCases || viewComms ? buildSupportDirectory(db) : { directory: [], segments: [] };
+  const staffDirectory = viewCases || viewTasks ? db
     .prepare(`SELECT id, full_name, role, email FROM users WHERE portal = 'ADMIN' AND status = 'ACTIVE' ORDER BY full_name`)
-    .all();
+    .all() : [];
 
   const summary = {
     openCases: cases.filter((c) => c.status === 'OPEN').length,
@@ -1227,11 +1215,12 @@ operationsRouter.get(
   };
 
   res.json({
+    caseOptions,
     cases,
     communications,
     tasks,
     directory,
-    segments: segments.map(({ key, label, count }) => ({ key, label, count })),
+    segments: (viewComms ? segments : []).map(({ key, label, count }) => ({ key, label, count })),
     staffDirectory,
     summary,
   });
@@ -1247,7 +1236,8 @@ operationsRouter.get('/support-cases', requireSubmodule('support:cases'), requir
     .prepare(`SELECT * FROM support_cases WHERE portal = ? AND (requester_id = ? OR requester_id = ?) ORDER BY created_at DESC`)
     .all(
       req.auth!.portal,
-      req.auth!.smeId || req.auth!.individualId || req.auth!.employeeId || req.auth!.affiliateId || req.auth!.userId,
+      req.auth!.portal === 'EMPLOYEE' ? req.auth!.employeeId : req.auth!.portal === 'CLIENT' ? req.auth!.individualId
+        : req.auth!.portal === 'SME' ? req.auth!.smeId : req.auth!.portal === 'AFFILIATE' ? req.auth!.affiliateId : req.auth!.userId,
       req.auth!.userId
     );
   res.json({ cases });
@@ -1264,7 +1254,7 @@ operationsRouter.post('/support-cases', requireSubmodule('support:cases'), requi
     requesterId?: string;
     requesterType?: string;
   };
-  if (!subject?.trim() || !description?.trim()) {
+  if (typeof subject !== 'string' || typeof description !== 'string' || !subject.trim() || !description.trim()) {
     res.status(400).json({ error: 'subject and description are required' });
     return;
   }
@@ -1273,32 +1263,26 @@ operationsRouter.post('/support-cases', requireSubmodule('support:cases'), requi
     res.status(400).json({ error: `Invalid priority: ${cleanPriority}` });
     return;
   }
-  const isAdminOnBehalf = req.auth!.portal === 'ADMIN' && Boolean(requesterName?.trim());
-  const targetPortal = isAdminOnBehalf ? String(portal || 'SME').trim() : req.auth!.portal;
-  if (!SUPPORT_PORTALS.has(targetPortal)) {
-    res.status(400).json({ error: `Invalid portal: ${targetPortal}` });
-    return;
-  }
-
   const db = getDb();
+  const onBehalf = req.auth!.portal === 'ADMIN' && [requesterId, requesterName, requesterType, portal].some(value => value !== undefined);
+  const contact = onBehalf ? buildSupportDirectory(db).directory.find(item =>
+    item.id === requesterId && (!portal || item.portal === portal) && (!requesterType || item.type === requesterType)) : null;
+  if (onBehalf && !contact) return void res.status(400).json({ error: 'Choose a registered requester matching the selected portal.' });
+  const targetPortal = contact?.portal ?? req.auth!.portal;
+  const reqId = contact?.id ?? (req.auth!.portal === 'EMPLOYEE' ? req.auth!.employeeId : req.auth!.portal === 'CLIENT' ? req.auth!.individualId
+        : req.auth!.portal === 'SME' ? req.auth!.smeId : req.auth!.portal === 'AFFILIATE' ? req.auth!.affiliateId : req.auth!.userId) ?? req.auth!.userId;
+  const reqName = contact?.name ?? req.auth!.fullName;
+  const reqType = contact?.type ?? req.auth!.portal;
   const id = newId('cas');
-  const reqId =
-    (isAdminOnBehalf && requesterId) ||
-    req.auth!.smeId ||
-    req.auth!.individualId ||
-    req.auth!.employeeId ||
-    req.auth!.affiliateId ||
-    req.auth!.userId;
-  const reqName = isAdminOnBehalf ? requesterName!.trim() : req.auth!.fullName;
-  const reqType = isAdminOnBehalf ? requesterType || targetPortal : req.auth!.portal;
+  const messageId = newId('cmsg');
   const now = nowNairobiISO();
 
   runInTx(db, () => {
     let seq = (db.prepare(`SELECT COUNT(*) AS cnt FROM support_cases`).get() as { cnt: number }).cnt + 43;
-    while (db.prepare(`SELECT 1 FROM support_cases WHERE case_no = ?`).get(`CASE-2026-${String(seq).padStart(3, '0')}`)) {
+    while (db.prepare(`SELECT 1 FROM support_cases WHERE case_no = ?`).get(`CASE-${now.slice(0, 4)}-${String(seq).padStart(3, '0')}`)) {
       seq += 1;
     }
-    const caseNo = `CASE-2026-${String(seq).padStart(3, '0')}`;
+    const caseNo = `CASE-${now.slice(0, 4)}-${String(seq).padStart(3, '0')}`;
 
     db.prepare(
       `INSERT INTO support_cases (id, case_no, portal, requester_type, requester_id, requester_name, category, subject, description, priority, status, assigned_to, updated_at, created_at)
@@ -1321,7 +1305,7 @@ operationsRouter.post('/support-cases', requireSubmodule('support:cases'), requi
     db.prepare(
       `INSERT INTO support_case_messages (id, case_id, sender_name, sender_role, is_internal, channel, body, created_at)
        VALUES (?, ?, ?, ?, 0, 'PORTAL', ?, ?)`
-    ).run(newId('cmsg'), id, reqName, reqType, description.trim(), now);
+    ).run(messageId, id, req.auth!.fullName, req.auth!.role, description.trim(), now);
 
     db.prepare(
       `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, action, entity_type, entity_id, after_json, reason, created_at)
@@ -1333,7 +1317,7 @@ operationsRouter.post('/support-cases', requireSubmodule('support:cases'), requi
       req.auth!.role,
       req.auth!.portal,
       id,
-      JSON.stringify({ caseNo, portal: targetPortal, priority: cleanPriority, requesterName: reqName }),
+      JSON.stringify({ caseNo, portal: targetPortal, priority: cleanPriority, requesterName: reqName, requesterId: reqId, requesterType: reqType, messageId, status: 'OPEN' }),
       subject.trim(),
       now
     );
@@ -1380,6 +1364,9 @@ operationsRouter.patch(
 
     const now = nowNairobiISO();
     const nextStatus = status || existing.status;
+    if (nextStatus !== existing.status && ['RESOLVED', 'CLOSED'].includes(nextStatus) && !hasCapability(req.auth!.access, 'canResolve')) {
+      return void res.status(403).json({ error: 'Resolving or closing a case requires resolution permission.' });
+    }
     const nextPriority = priority || existing.priority;
     const nextAssigned = assignedTo !== undefined ? assignedTo : existing.assigned_to;
     const nextSla = slaDueAt !== undefined ? slaDueAt : existing.sla_due_at;
@@ -1410,8 +1397,8 @@ operationsRouter.patch(
         req.auth!.userId,
         req.auth!.role,
         caseId,
-        JSON.stringify({ status: existing.status, priority: existing.priority, assignedTo: existing.assigned_to }),
-        JSON.stringify({ status: nextStatus, priority: nextPriority, assignedTo: nextAssigned }),
+        JSON.stringify({ status: existing.status, priority: existing.priority, assignedTo: existing.assigned_to, slaDueAt: existing.sla_due_at, resolutionNotes: existing.resolution_notes }),
+        JSON.stringify({ status: nextStatus, priority: nextPriority, assignedTo: nextAssigned, slaDueAt: nextSla, resolutionNotes: nextRes }),
         resolutionNotes || 'Support case updated',
         now
       );
@@ -1434,13 +1421,13 @@ operationsRouter.post(
       channel?: string;
       notifyPortal?: boolean;
     };
-    if (!body?.trim()) {
+    if (typeof body !== 'string' || !body.trim()) {
       res.status(400).json({ error: 'Message body is required' });
       return;
     }
     const internalFlag = isInternal ? 1 : 0;
     const cleanChannel = channel || (internalFlag ? 'INTERNAL' : 'PORTAL');
-    if (!SUPPORT_MSG_CHANNELS.has(cleanChannel)) {
+    if (!SUPPORT_MSG_CHANNELS.has(cleanChannel) || (internalFlag === 1) !== (cleanChannel === 'INTERNAL')) {
       res.status(400).json({ error: `Invalid channel: ${cleanChannel}` });
       return;
     }
@@ -1454,9 +1441,10 @@ operationsRouter.post(
     const now = nowNairobiISO();
     const id = newId('cmsg');
     const targetPortal = c.portal || 'SME';
-    const targetSmeId = c.requester_type === 'SME' || targetPortal === 'SME' ? c.requester_id : null;
+    const targetSmeId = targetPortal === 'SME' && db.prepare('SELECT 1 FROM smes WHERE id = ?').get(c.requester_id) ? c.requester_id : null;
     const targetUserId = lookupTargetUserId(db, targetPortal, c.requester_type, c.requester_id);
 
+    const notificationId = !internalFlag && notifyPortal !== false && (targetUserId || targetSmeId) ? newId('ntf') : null;
     runInTx(db, () => {
       db.prepare(
         `INSERT INTO support_case_messages (id, case_id, sender_name, sender_role, is_internal, channel, body, created_at)
@@ -1469,12 +1457,12 @@ operationsRouter.post(
         db.prepare(`UPDATE support_cases SET updated_at = ? WHERE id = ?`).run(now, caseId);
       }
 
-      if (!internalFlag && notifyPortal !== false) {
+      if (notificationId) {
         db.prepare(
           `INSERT INTO notifications (id, target_portal, target_user_id, target_sme_id, title, message, severity, is_read, created_at)
            VALUES (?, ?, ?, ?, ?, ?, 'INFO', 0, ?)`
         ).run(
-          newId('ntf'),
+          notificationId,
           targetPortal,
           targetUserId,
           targetSmeId,
@@ -1493,13 +1481,13 @@ operationsRouter.post(
         req.auth!.userId,
         req.auth!.role,
         caseId,
-        JSON.stringify({ isInternal: Boolean(internalFlag), channel: cleanChannel }),
+        JSON.stringify({ messageId: id, notificationId, requesterId: c.requester_id, isInternal: Boolean(internalFlag), channel: cleanChannel, previousStatus: c.status, status: c.status === 'OPEN' && !internalFlag ? 'IN_PROGRESS' : c.status }),
         body.trim(),
         now
       );
     });
 
-    res.status(201).json({ message: db.prepare(`SELECT * FROM support_case_messages WHERE id = ?`).get(id) });
+    res.status(201).json({ message: db.prepare(`SELECT * FROM support_case_messages WHERE id = ?`).get(id), notificationId });
   }
 );
 
@@ -1512,191 +1500,119 @@ operationsRouter.post(
   requireSubmodule('support:communications'),
   requireCapability('canAdd'),
   (req, res) => {
-    const {
-      mode,
-      channel,
-      audienceSegment,
-      recipients,
-      subject,
-      messageBody,
-      templateKey,
-    } = req.body as {
-      mode: 'INDIVIDUAL' | 'BULK';
-      channel: 'SMS' | 'WHATSAPP' | 'EMAIL' | 'IN_APP';
-      audienceSegment?: string;
-      recipients?: Array<{ id?: string; name: string; phone?: string; email?: string; portal?: string; smeId?: string }>;
-      subject?: string;
-      messageBody: string;
-      templateKey?: string;
-    };
-    const cleanMode = mode || 'INDIVIDUAL';
-    if (!SUPPORT_COMM_MODES.has(cleanMode)) {
-      res.status(400).json({ error: `Invalid mode: ${cleanMode}` });
-      return;
+    const { mode = 'INDIVIDUAL', channel, audienceSegment, recipients, subject, messageBody, templateKey, linkedCaseId } = req.body || {};
+    if (!SUPPORT_COMM_MODES.has(mode) || !SUPPORT_COMM_CHANNELS.has(channel) || typeof messageBody !== 'string' || !messageBody.trim()) {
+      return void res.status(400).json({ error: 'Select a valid mode and channel, and enter a message.' });
     }
-    if (!channel || !SUPPORT_COMM_CHANNELS.has(channel) || !messageBody?.trim()) {
-      res.status(400).json({ error: 'Valid channel and messageBody are required' });
-      return;
-    }
-
     const db = getDb();
-    let resolvedRecipients = Array.isArray(recipients) ? [...recipients] : [];
-    if (cleanMode === 'BULK') {
-      if (!audienceSegment) {
-        res.status(400).json({ error: 'audienceSegment is required for BULK mode' });
-        return;
+    const { directory, segments } = buildSupportDirectory(db);
+    const byId = new Map(directory.map(r => [r.id, r]));
+    type Recipient = { id?: string; type?: string; name: string; phone?: string; email?: string; portal?: string; smeId?: string };
+    let targets: Recipient[];
+    if (mode === 'BULK') {
+      const segment = segments.find(s => s.key === audienceSegment);
+      if (!segment?.contacts.length) return void res.status(400).json({ error: 'Select a non-empty audience segment.' });
+      targets = segment.contacts.map(r => byId.get(r.id)!);
+    } else {
+      if (!Array.isArray(recipients) || recipients.length !== 1 || !recipients[0]) {
+        return void res.status(400).json({ error: 'Select one individual recipient.' });
       }
-      const { segments } = buildSupportDirectory(db);
-      const seg = segments.find((s) => s.key === audienceSegment);
-      if (!seg) {
-        res.status(400).json({ error: `Unknown audience segment: ${audienceSegment}` });
-        return;
-      }
-      resolvedRecipients = seg.contacts;
-    }
-    if (resolvedRecipients.length === 0) {
-      res.status(400).json({ error: 'At least one recipient (or valid bulk segment) is required' });
-      return;
-    }
-
-    if (cleanMode === 'INDIVIDUAL') {
-      for (const r of resolvedRecipients) {
-        if (!r?.name?.trim()) {
-          res.status(400).json({ error: 'Recipient name is required' });
-          return;
+      const r = recipients[0];
+      if (r.id) {
+        const contact = byId.get(r.id);
+        if (!contact) return void res.status(400).json({ error: 'Directory contact no longer exists.' });
+        targets = [contact];
+      } else {
+        if (channel === 'IN_APP' || typeof r.name !== 'string' || !r.name.trim()) {
+          return void res.status(400).json({ error: 'Select a directory contact for a portal alert, or enter a named external recipient.' });
         }
-        if ((channel === 'SMS' || channel === 'WHATSAPP') && !normalizeKenyaPhone(r.phone || '')) {
-          res.status(400).json({ error: `Valid phone number is required for ${channel} dispatch to ${r.name}` });
-          return;
-        }
-        if (channel === 'EMAIL' && (!r.email || !r.email.includes('@'))) {
-          res.status(400).json({ error: `Valid email address is required for EMAIL dispatch to ${r.name}` });
-          return;
-        }
+        targets = [{ name: r.name.trim(), phone: r.phone, email: r.email }];
       }
     }
-
-    const now = nowNairobiISO();
-    const id = newId('comm');
-    const cleanSubject = subject?.trim() || `MKASH ${channel} Notice`;
+    if (linkedCaseId) {
+      const linked = typeof linkedCaseId === 'string' && db.prepare('SELECT requester_id, portal FROM support_cases WHERE id = ?').get(linkedCaseId);
+      if (mode !== 'INDIVIDUAL' || !linked || !targets[0].id || linked.requester_id !== targets[0].id || linked.portal !== targets[0].portal) {
+        return void res.status(400).json({ error: 'Select a case belonging to the individual directory recipient.' });
+      }
+    }
     const rawBody = messageBody.trim();
-
-    const storedRecipients = resolvedRecipients.map((r) => ({
-      name: r.name,
-      destination:
-        channel === 'EMAIL'
-          ? r.email || 'No email'
-          : channel === 'IN_APP'
-            ? `${r.portal || 'PORTAL'}${r.smeId ? `:${r.smeId}` : ''}`
-            : r.phone || 'No phone',
-    }));
-
-    runInTx(db, () => {
-      let seq = (db.prepare(`SELECT COUNT(*) AS cnt FROM support_communications`).get() as { cnt: number }).cnt + 1;
-      while (db.prepare(`SELECT 1 FROM support_communications WHERE comm_no = ?`).get(`MSG-2026-${String(seq).padStart(4, '0')}`)) {
-        seq += 1;
-      }
-      const commNo = `MSG-2026-${String(seq).padStart(4, '0')}`;
-
-      // Deliver live In-App portal notifications when channel is IN_APP
-      if (channel === 'IN_APP') {
-        const ntfStmt = db.prepare(
-          `INSERT INTO notifications (id, target_portal, target_user_id, target_sme_id, title, message, severity, is_read, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, 'INFO', 0, ?)`
-        );
-        const seenKeys = new Set<string>();
-        for (const r of resolvedRecipients) {
-          const personalized = rawBody.replace(/\{\{name\}\}/g, r.name || 'Customer');
-          const portal = (r.portal || 'SME').toUpperCase();
-          const targetUserId =
-            portal === 'SME'
-              ? null
-              : cleanMode === 'BULK'
-                ? r.id
-                  ? lookupTargetUserId(db, portal, portal, r.id)
-                  : null
-                : r.id
-                  ? lookupTargetUserId(db, portal, portal, r.id)
-                  : null;
-          const dedupeKey = `${portal}:${r.smeId || ''}:${targetUserId || ''}`;
-          if (cleanMode === 'BULK') {
-            if (seenKeys.has(dedupeKey)) continue;
-            seenKeys.add(dedupeKey);
-          }
-          ntfStmt.run(newId('ntf'), portal, targetUserId, r.smeId || null, cleanSubject, personalized, now);
-        }
-      }
-
-      db.prepare(
-        `INSERT INTO support_communications (
-          id, comm_no, mode, channel, audience_segment, recipient_count, recipients_json,
-          subject, message_body, template_key, status, sent_by, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'SENT', ?, ?)`
-      ).run(
-        id,
-        commNo,
-        cleanMode,
-        channel,
-        audienceSegment || null,
-        storedRecipients.length,
-        JSON.stringify(storedRecipients),
-        cleanSubject,
-        rawBody,
-        templateKey || null,
-        req.auth!.fullName,
-        now
-      );
-
-      db.prepare(
-        `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, action, entity_type, entity_id, after_json, reason, created_at)
-         VALUES (?, ?, ?, ?, 'ADMIN', 'SUPPORT_COMMUNICATION_SENT', 'SUPPORT_COMM', ?, ?, ?, ?)`
-      ).run(
-        newId('aud'),
-        commNo,
-        req.auth!.userId,
-        req.auth!.role,
-        id,
-        JSON.stringify({ mode: cleanMode, channel, audienceSegment, recipientCount: storedRecipients.length }),
-        `Dispatched ${cleanMode} ${channel} message to ${storedRecipients.length} recipient(s)`,
-        now
-      );
+    const title = typeof subject === 'string' && subject.trim() || `MKASH ${channel} Notice`;
+    const id = newId('comm');
+    const now = nowNairobiISO();
+    const seen = new Set<string>();
+    const contacts = targets.map(r => {
+      const userId = channel === 'IN_APP' && r.portal !== 'SME' && r.portal && r.id
+        ? lookupTargetUserId(db, r.portal, r.type || '', r.id) : null;
+      const smeId = r.smeId || null;
+      const phone = typeof r.phone === 'string' ? validateKenyanPhone(r.phone) : null;
+      const email = typeof r.email === 'string' && /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(r.email.trim()) ? r.email.trim() : null;
+      const destination = channel === 'IN_APP' ? (r.portal === 'SME' ? smeId : userId) : channel === 'EMAIL' ? email : phone;
+      const duplicate = !!destination && seen.has(destination.toLowerCase());
+      if (destination) seen.add(destination.toLowerCase());
+      const issue = !destination ? (channel === 'IN_APP' ? 'No linked mailbox' : 'No valid channel address') : duplicate ? 'Duplicate destination' : null;
+      const text = encodeURIComponent(rawBody.replace(/\{\{name\}\}/g, () => r.name));
+      const dispatchUrl = issue || channel === 'IN_APP' ? null : channel === 'SMS' ? `sms:${phone}?body=${text}`
+        : channel === 'WHATSAPP' ? `https://wa.me/${phone!.slice(1)}?text=${text}`
+        : `mailto:${encodeURIComponent(email!)}?subject=${encodeURIComponent(title)}&body=${text}`;
+      return { sourceId: r.id || null, sourceType: r.type || 'CUSTOM', name: r.name, destination, portal: r.portal || null,
+        smeId, userId, issue, dispatchUrl, notificationId: !issue && channel === 'IN_APP' ? newId('ntf') : null };
     });
-
-    // Build ready-to-launch dispatch links for individual external channels
-    const first = resolvedRecipients[0];
-    const sampleMsg = rawBody.replace(/\{\{name\}\}/g, first?.name || 'Customer');
-    const waPhone = normalizeKenyaPhone(first?.phone || '');
+    const actionable = contacts.filter(r => !r.issue);
+    if (!actionable.length) return void res.status(400).json({ error: contacts[0].issue || 'No eligible recipients.' });
+    const status = channel !== 'IN_APP' ? 'QUEUED' : actionable.length === contacts.length ? 'SENT' : 'PARTIAL';
+    const saved = runInTx(db, () => {
+      let seq = Number(db.prepare('SELECT COUNT(*) AS n FROM support_communications').get()!.n) + 1;
+      const nextNo = () => `MSG-${now.slice(0, 4)}-${String(seq).padStart(4, '0')}`;
+      while (db.prepare('SELECT 1 FROM support_communications WHERE comm_no = ?').get(nextNo())) seq++;
+      const commNo = nextNo();
+      const notify = db.prepare(`INSERT INTO notifications (id,target_portal,target_user_id,target_sme_id,title,message,severity,is_read,created_at)
+        VALUES (?,?,?,?,?,?,'INFO',0,?)`);
+      for (const r of actionable) {
+        if (r.notificationId) notify.run(r.notificationId, r.portal, r.userId, r.smeId, title, rawBody.replace(/\{\{name\}\}/g, () => r.name), now);
+      }
+      db.prepare(`INSERT INTO support_communications(id,comm_no,mode,channel,audience_segment,recipient_count,recipients_json,
+        subject,message_body,template_key,status,sent_by,created_at,linked_case_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+        .run(id, commNo, mode, channel, mode === 'BULK' ? audienceSegment : null, actionable.length, JSON.stringify(contacts), title, rawBody,
+          typeof templateKey === 'string' ? templateKey : null, status, req.auth!.fullName, now, linkedCaseId || null);
+      db.prepare(`INSERT INTO audit_events (id,correlation_id,actor_user_id,actor_role,portal,action,entity_type,entity_id,after_json,reason,created_at)
+        VALUES (?,?,?,?,'ADMIN',?,'SUPPORT_COMM',?,?,?,?)`).run(newId('aud'), commNo, req.auth!.userId, req.auth!.role,
+        channel === 'IN_APP' ? 'SUPPORT_COMMUNICATION_SENT' : 'SUPPORT_COMMUNICATION_PREPARED', id,
+        JSON.stringify({ mode, channel, status, recipientCount: actionable.length, skipped: contacts.length - actionable.length, linkedCaseId: linkedCaseId || null }),
+        channel === 'IN_APP' ? 'Posted to portal inboxes' : 'Prepared external messages for operator dispatch', now);
+      return db.prepare('SELECT * FROM support_communications WHERE id = ?').get(id);
+    });
     const dispatchLinks: Record<string, string> = {};
-    if (channel === 'WHATSAPP' && waPhone) {
-      dispatchLinks.whatsappUrl = `https://wa.me/${waPhone}?text=${encodeURIComponent(sampleMsg)}`;
+    if (mode === 'INDIVIDUAL' && actionable[0].dispatchUrl) {
+      dispatchLinks[channel === 'WHATSAPP' ? 'whatsappUrl' : channel === 'SMS' ? 'smsUrl' : 'mailtoUrl'] = actionable[0].dispatchUrl;
     }
-    if (channel === 'EMAIL' && first?.email) {
-      dispatchLinks.mailtoUrl = `mailto:${encodeURIComponent(first.email)}?subject=${encodeURIComponent(cleanSubject)}&body=${encodeURIComponent(sampleMsg)}`;
-    }
-    if (channel === 'SMS' && first?.phone) {
-      dispatchLinks.smsUrl = `sms:${encodeURIComponent(first.phone)}?body=${encodeURIComponent(sampleMsg)}`;
-    }
-
-    const saved = db.prepare(`SELECT * FROM support_communications WHERE id = ?`).get(id) as any;
-    res.status(201).json({
-      communication: { ...saved, recipients: storedRecipients },
-      dispatchLinks,
-    });
+    res.status(201).json({ communication: { ...saved, recipients: contacts }, dispatchLinks });
   }
 );
 
 /**
  * Support Tasks Lifecycle: RECEIVED -> IN_PROGRESS -> ESCALATED / REJECTED / COMPLETED
  */
+function validTaskDate(value: string) {
+  return /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0,10) === value;
+}
+
+function resolveTaskAssignee(db: ReturnType<typeof getDb>, identifier: string | null) {
+  if (!identifier) return null;
+  const rows = db.prepare("SELECT id, full_name FROM users WHERE portal='ADMIN' AND status='ACTIVE' AND (id=? OR full_name=?)")
+    .all(identifier,identifier) as Array<{id:string; full_name:string}>;
+  return rows.length === 1 ? rows[0] : undefined;
+}
+
 operationsRouter.post(
   '/support-tasks',
   requirePortal('ADMIN'),
   requireSubmodule('support:tasks'),
   requireCapability('canAdd'),
   (req, res) => {
-    const { title, description, category, priority, status, assignedTo, department, linkedCaseId, linkedEntityLabel, dueDate } =
+    const { title, description, category, priority, status, statusReason, assignedTo, department, linkedCaseId, linkedEntityLabel, dueDate } =
       req.body as {
         title: string;
+        statusReason?: string;
         description?: string;
         category?: string;
         priority?: 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
@@ -1707,7 +1623,7 @@ operationsRouter.post(
         linkedEntityLabel?: string;
         dueDate?: string;
       };
-    if (!title?.trim()) {
+    if (typeof title !== 'string' || !title.trim()) {
       res.status(400).json({ error: 'Task title is required' });
       return;
     }
@@ -1721,12 +1637,17 @@ operationsRouter.post(
       res.status(400).json({ error: `Invalid status: ${initialStatus}` });
       return;
     }
-    if (dueDate !== undefined && dueDate !== null && dueDate !== '' && !/^\d{4}-\d{2}-\d{2}$/.test(dueDate)) {
+    if (dueDate !== undefined && dueDate !== null && dueDate !== '' && !validTaskDate(dueDate)) {
       res.status(400).json({ error: 'dueDate must be YYYY-MM-DD' });
       return;
     }
 
+    if (['ESCALATED','REJECTED'].includes(initialStatus) && (typeof statusReason !== 'string' || !statusReason.trim())) {
+      return void res.status(400).json({error:'Enter a reason for an escalated or rejected task.'});
+    }
     const db = getDb();
+    const assignee = resolveTaskAssignee(db, assignedTo === undefined ? req.auth!.userId : assignedTo);
+    if (assignee === undefined) return void res.status(400).json({error:'Choose an active support assignee from the directory.'});
     if (linkedCaseId) {
       const linkedCase = db.prepare(`SELECT id FROM support_cases WHERE id = ?`).get(linkedCaseId);
       if (!linkedCase) {
@@ -1740,25 +1661,26 @@ operationsRouter.post(
 
     runInTx(db, () => {
       let seq = (db.prepare(`SELECT COUNT(*) AS cnt FROM support_tasks`).get() as { cnt: number }).cnt + 1;
-      while (db.prepare(`SELECT 1 FROM support_tasks WHERE task_no = ?`).get(`TSK-2026-${String(seq).padStart(4, '0')}`)) {
+      while (db.prepare(`SELECT 1 FROM support_tasks WHERE task_no = ?`).get(`TSK-${now.slice(0,4)}-${String(seq).padStart(4, '0')}`)) {
         seq += 1;
       }
-      const taskNo = `TSK-2026-${String(seq).padStart(4, '0')}`;
+      const taskNo = `TSK-${now.slice(0,4)}-${String(seq).padStart(4, '0')}`;
 
       db.prepare(
         `INSERT INTO support_tasks (
-          id, task_no, title, description, category, priority, status, assigned_to, department,
-          linked_case_id, linked_entity_label, due_date, created_by, created_at, updated_at, completed_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          id, task_no, title, description, category, priority, status, assigned_to, assigned_user_id, department,
+          linked_case_id, linked_entity_label, due_date, created_by, created_at, updated_at, completed_at, status_reason
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       ).run(
         id,
         taskNo,
         title.trim(),
         description?.trim() || null,
         category || 'CUSTOMER_SUPPORT',
-        cleanPriority,
+        initialStatus === 'ESCALATED' ? 'CRITICAL' : cleanPriority,
         initialStatus,
-        assignedTo || req.auth!.fullName,
+        assignee?.full_name || null,
+        assignee?.id || null,
         department || 'Support Desk',
         linkedCaseId || null,
         linkedEntityLabel?.trim() || null,
@@ -1766,22 +1688,23 @@ operationsRouter.post(
         req.auth!.fullName,
         now,
         now,
-        initialStatus === 'COMPLETED' ? now : null
+        initialStatus === 'COMPLETED' ? now : null,
+        statusReason?.trim() || null
       );
 
       db.prepare(
         `INSERT INTO support_task_updates (id, task_id, author_name, event_type, body, created_at)
          VALUES (?, ?, ?, 'CREATED', ?, ?)`
-      ).run(newId('stup'), id, req.auth!.fullName, `Task logged in status ${initialStatus} (${department || 'Support Desk'}).`, now);
+      ).run(newId('stup'), id, req.auth!.fullName, `Task logged in status ${initialStatus} (${department || 'Support Desk'}).${statusReason?.trim() ? ' '+statusReason.trim() : ''}`, now);
 
       db.prepare(
         `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, action, entity_type, entity_id, after_json, reason, created_at)
          VALUES (?, ?, ?, ?, 'ADMIN', 'SUPPORT_TASK_CREATED', 'SUPPORT_TASK', ?, ?, 'Support task logged', ?)`
-      ).run(newId('aud'), taskNo, req.auth!.userId, req.auth!.role, id, JSON.stringify({ taskNo, title: title.trim(), status: initialStatus }), now);
+      ).run(newId('aud'), taskNo, req.auth!.userId, req.auth!.role, id, JSON.stringify(db.prepare('SELECT * FROM support_tasks WHERE id=?').get(id)), now);
     });
 
     const saved = db.prepare(`SELECT * FROM support_tasks WHERE id = ?`).get(id) as any;
-    const updates = db.prepare(`SELECT * FROM support_task_updates WHERE task_id = ? ORDER BY created_at DESC`).all(id);
+    const updates = db.prepare(`SELECT * FROM support_task_updates WHERE task_id = ? ORDER BY created_at DESC, rowid DESC`).all(id);
     res.status(201).json({ task: { ...saved, updates } });
   }
 );
@@ -1809,7 +1732,7 @@ operationsRouter.patch(
       res.status(400).json({ error: `Invalid priority: ${priority}` });
       return;
     }
-    if (dueDate !== undefined && dueDate !== null && dueDate !== '' && !/^\d{4}-\d{2}-\d{2}$/.test(dueDate)) {
+    if (dueDate !== undefined && dueDate !== null && dueDate !== '' && !validTaskDate(dueDate)) {
       res.status(400).json({ error: 'dueDate must be YYYY-MM-DD' });
       return;
     }
@@ -1828,22 +1751,24 @@ operationsRouter.patch(
     }
 
     const now = nowNairobiISO();
-    const nextPriority = priority || (nextStatus === 'ESCALATED' ? 'CRITICAL' : existing.priority);
-    const nextAssigned = assignedTo !== undefined ? assignedTo : existing.assigned_to;
+    const nextPriority = priority || (nextStatus === 'ESCALATED' && existing.status !== nextStatus ? 'CRITICAL' : existing.priority);
+    const assignee = assignedTo === undefined ? {id:existing.assigned_user_id,full_name:existing.assigned_to} : resolveTaskAssignee(db,assignedTo);
+    if (assignee === undefined) return void res.status(400).json({error:'Choose an active support assignee from the directory.'});
+    const nextAssigned = assignee?.full_name || null;
     const nextDept = department !== undefined ? department : existing.department;
-    const nextDue = dueDate !== undefined ? dueDate : existing.due_date;
-    const nextReason = statusReason !== undefined ? statusReason.trim() || null : existing.status_reason;
+    const nextDue = dueDate !== undefined ? dueDate || null : existing.due_date;
+    const nextReason = statusReason !== undefined ? statusReason.trim() || null : nextStatus === existing.status ? existing.status_reason : null;
     const nextCompleted = nextStatus === 'COMPLETED' ? existing.completed_at || now : null;
 
     runInTx(db, () => {
       db.prepare(
         `UPDATE support_tasks
-         SET status = ?, priority = ?, assigned_to = ?, department = ?, due_date = ?, status_reason = ?, updated_at = ?, completed_at = ?
+         SET status = ?, priority = ?, assigned_to = ?, assigned_user_id = ?, department = ?, due_date = ?, status_reason = ?, updated_at = ?, completed_at = ?
          WHERE id = ?`
-      ).run(nextStatus, nextPriority, nextAssigned, nextDept, nextDue, nextReason, now, nextCompleted, taskId);
+      ).run(nextStatus, nextPriority, nextAssigned, assignee?.id || null, nextDept, nextDue, nextReason, now, nextCompleted, taskId);
 
       const eventType =
-        nextStatus === 'ESCALATED'
+        nextStatus === existing.status ? 'ASSIGNMENT' : nextStatus === 'ESCALATED'
           ? 'ESCALATION'
           : nextStatus === 'REJECTED'
             ? 'REJECTION'
@@ -1855,7 +1780,10 @@ operationsRouter.patch(
 
       const parts: string[] = [];
       if (nextStatus !== existing.status) parts.push(`Status: ${existing.status} → ${nextStatus}`);
-      if (nextAssigned !== existing.assigned_to) parts.push(`Assignee: ${nextAssigned || 'Unassigned'}`);
+      if (nextPriority !== existing.priority) parts.push('Priority: '+existing.priority+' → '+nextPriority);
+      if (nextDue !== existing.due_date) parts.push('Due date: '+(existing.due_date || 'None')+' → '+(nextDue || 'None'));
+      if (nextDept !== existing.department) parts.push('Department: '+nextDept);
+      if (nextAssigned !== existing.assigned_to || (assignee?.id || null)!==existing.assigned_user_id) parts.push(`Assignee: ${nextAssigned || 'Unassigned'}`);
       if (statusReason?.trim()) parts.push(statusReason.trim());
       if (parts.length > 0) {
         db.prepare(
@@ -1873,15 +1801,15 @@ operationsRouter.patch(
         req.auth!.userId,
         req.auth!.role,
         taskId,
-        JSON.stringify({ status: existing.status, assignedTo: existing.assigned_to }),
-        JSON.stringify({ status: nextStatus, assignedTo: nextAssigned }),
+        JSON.stringify(existing),
+        JSON.stringify(db.prepare('SELECT * FROM support_tasks WHERE id=?').get(taskId)),
         statusReason?.trim() || 'Task updated',
         now
       );
     });
 
     const updated = db.prepare(`SELECT * FROM support_tasks WHERE id = ?`).get(taskId) as any;
-    const updates = db.prepare(`SELECT * FROM support_task_updates WHERE task_id = ? ORDER BY created_at DESC`).all(taskId);
+    const updates = db.prepare(`SELECT * FROM support_task_updates WHERE task_id = ? ORDER BY created_at DESC, rowid DESC`).all(taskId);
     res.json({ task: { ...updated, updates } });
   }
 );
@@ -2804,6 +2732,7 @@ operationsRouter.post(
       res.status(404).json({ error: 'Support case not found' });
       return;
     }
+    if (['RESOLVED', 'CLOSED'].includes(existing.status)) return void res.status(409).json({ error: 'This case is already resolved or closed.' });
     const now = nowNairobiISO();
     const note = (req.body as { resolutionNotes?: string } | undefined)?.resolutionNotes?.trim() || 'Resolved via Support Help Desk';
     runInTx(db, () => {

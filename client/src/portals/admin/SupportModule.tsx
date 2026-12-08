@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertOctagon,
   BellRing,
@@ -26,6 +26,7 @@ import { apiFetch } from '../../api/client';
 import { Badge } from '../../components/common/Badge';
 
 export interface SupportHubPayload {
+  caseOptions: Array<{ id: string; case_no: string; subject?: string; requester_id?: string }>;
   cases: any[];
   communications: any[];
   tasks: any[];
@@ -74,18 +75,26 @@ interface SupportModuleProps {
   onError: (err: string) => void;
 }
 
+function communicationStatus(c: { channel: string; status: string }) {
+  if (c.channel !== 'IN_APP' && c.status === 'SENT') return 'Delivery unconfirmed';
+  if (c.channel !== 'IN_APP' && c.status === 'QUEUED') return 'Ready for external dispatch';
+  if (c.channel === 'IN_APP' && c.status === 'SENT') return 'Posted to inbox';
+  if (c.channel === 'IN_APP' && c.status === 'PARTIAL') return 'Partially posted';
+  return c.status;
+}
+
 const TEMPLATES = [
   {
     key: 'SA_WINDOW_OPEN',
-    label: 'Salary Advance Window Open (15th–20th)',
-    subject: 'MKASH Salary Advance Window Open (15th–20th)',
-    body: 'Dear {{name}}, the monthly MKASH Salary Advance window is now open from the 15th to 20th. Dial *384*74# or log in to your Employee Portal to request up to 1/3 of your confirmed net salary (7.5% fee).',
+    label: 'Salary Advance Window Reminder',
+    subject: 'MKASH Salary Advance Window Reminder',
+    body: 'Dear {{name}}, please check your Employee Portal for your salary advance request window, available amount and current fees.',
   },
   {
     key: 'PAYROLL_MATURITY',
     label: 'Payroll Overdraft Maturity Reminder',
     subject: 'Upcoming Payroll Overdraft Maturity Reminder',
-    body: 'Hello {{name}}, friendly reminder that your MKASH Payroll Financing drawdown matures on the 24th / before your next payroll date. Kindly remit manually via KCB EFT or M-Pesa Paybill 4092811 (no auto-debit).',
+    body: 'Hello {{name}}, please review your payroll financing drawdown in the SME Portal for its maturity date, balance and payment instructions.',
   },
   {
     key: 'PAYMENT_CONFIRMED',
@@ -118,8 +127,12 @@ const TASK_STATUSES: Array<{
 ];
 
 function downloadCsv(filename: string, headers: string[], rows: (string | number)[][]) {
-  const esc = (v: string | number) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-  const csv = [headers.map(esc).join(','), ...rows.map((r) => r.map(esc).join(','))].join('\n');
+  const esc = (value: string | number) => {
+    let text = String(value ?? '');
+    if (typeof value === 'string' && /^[\s]*[=+@-]/.test(text) && !/^-?\d+(\.\d+)?$/.test(text)) text = "'" + text;
+    return '"' + text.replace(/"/g, '""') + '"';
+  };
+  const csv = [headers.map(esc).join(','), ...rows.map(row => row.map(esc).join(','))].join('\r\n');
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -209,7 +222,7 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
 
   const [newCaseOpen, setNewCaseOpen] = useState(false);
   const [newCaseForm, setNewCaseForm] = useState({
-    contactId: directory[0]?.id || '',
+    contactId: '',
     category: 'GENERAL',
     priority: 'MEDIUM',
     subject: '',
@@ -227,7 +240,8 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
   const [commTemplateKey, setCommTemplateKey] = useState('');
   const [commSubject, setCommSubject] = useState('');
   const [commBody, setCommBody] = useState('');
-  const [lastDispatchLinks, setLastDispatchLinks] = useState<Record<string, string> | null>(null);
+  const [commCaseId, setCommCaseId] = useState('');
+  const [inspectedComm, setInspectedComm] = useState('');
   const [commSearch, setCommSearch] = useState('');
   const [commFilterChannel, setCommFilterChannel] = useState('ALL');
   const [commFilterMode, setCommFilterMode] = useState('ALL');
@@ -247,7 +261,9 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
     category: 'CUSTOMER_SUPPORT',
     priority: 'HIGH' as 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL',
     status: 'RECEIVED' as TaskStage,
-    assignedTo: staffDirectory[0]?.full_name || 'Mercy Chebet',
+    assignedTo: '',
+    linkedCaseId: '',
+    statusReason: '',
     department: 'Support Desk',
     linkedEntityLabel: '',
     dueDate: todayNairobiPlusDaysISO(3),
@@ -291,6 +307,11 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
     [filteredCases, selectedCaseId]
   );
 
+  useEffect(() => {
+    setCaseReplyText('');
+    setCaseReplyInternal(false);
+  }, [selectedCase?.id]);
+
   const filteredDirectory = useMemo(() => {
     const q = commContactSearch.trim().toLowerCase();
     return directory.filter((d) => {
@@ -300,9 +321,13 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
   }, [directory, commContactSearch]);
 
   const selectedContact = useMemo(
-    () => directory.find((d) => d.id === selectedContactId) || filteredDirectory[0] || null,
-    [directory, filteredDirectory, selectedContactId]
+    () => filteredDirectory.find((d) => d.id === selectedContactId) || filteredDirectory[0] || null,
+    [filteredDirectory, selectedContactId]
   );
+
+  const matchingCases = commMode === 'INDIVIDUAL' && !useCustomRecipient && selectedContact
+    ? (supportData.caseOptions || []).filter(c => c.requester_id === selectedContact.id) : [];
+  const linkedCaseId = matchingCases.find(c => c.id === commCaseId)?.id;
 
   const commsStats = useMemo(() => {
     const inApp = communications.filter((c) => c.channel === 'IN_APP').length;
@@ -329,7 +354,7 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
       if (commFilterMode !== 'ALL' && c.mode !== commFilterMode) return false;
       if (
         q &&
-        !`${c.comm_no} ${c.subject || ''} ${c.message_body || ''} ${c.audience_segment || ''} ${c.sent_by || ''} ${c.recipients?.[0]?.name || ''}`
+        !`${c.comm_no} ${c.subject || ''} ${c.message_body || ''} ${c.audience_segment || ''} ${c.sent_by || ''} ${c.linked_case_no || ''} ${(c.recipients || []).map((r: any) => [r.name, r.sourceId, r.destination].join(' ')).join(' ')}`
           .toLowerCase()
           .includes(q)
       ) {
@@ -352,8 +377,12 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
     return (commBody || '').replace(/\{\{name\}\}/g, previewRecipientName);
   }, [commBody, previewRecipientName]);
 
-  const smsLength = previewBody.length;
-  const smsSegments = Math.max(1, Math.ceil(smsLength / 160));
+  const smsLength = Array.from(previewBody).length;
+  const basicSms = "@£$¥èéùìòÇ\nØø\rÅåΔ_ΦΓΛΩΠΨΣΘΞÆæßÉ !\"#¤%&'()*+,-./0123456789:;<=>?¡ABCDEFGHIJKLMNOPQRSTUVWXYZÄÖÑÜ§¿abcdefghijklmnopqrstuvwxyzäöñüà";
+  const extendedSms = "^{}\\[~]|€\f";
+  const unicodeSms = Array.from(previewBody).some(char => !basicSms.includes(char) && !extendedSms.includes(char));
+  const smsUnits = unicodeSms ? previewBody.length : Array.from(previewBody).reduce((n, char) => n + (extendedSms.includes(char) ? 2 : 1), 0);
+  const smsSegments = smsUnits <= (unicodeSms ? 70 : 160) ? 1 : Math.ceil(smsUnits / (unicodeSms ? 67 : 153));
 
   const taskStageCounts = useMemo(() => {
     return {
@@ -372,7 +401,7 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
       if (taskPriorityFilter !== 'ALL' && t.priority !== taskPriorityFilter) return false;
       if (
         q &&
-        !`${t.task_no} ${t.title} ${t.assigned_to || ''} ${t.department || ''} ${t.linked_entity_label || ''} ${t.status_reason || ''}`
+        !`${t.task_no} ${t.title} ${t.assigned_to || ''} ${t.department || ''} ${t.linked_entity_label || ''} ${t.linked_case_no || ''} ${t.status_reason || ''}`
           .toLowerCase()
           .includes(q)
       ) {
@@ -391,6 +420,7 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
   const handleCreateCase = async (e: React.FormEvent) => {
     e.preventDefault();
     const contact = directory.find((d) => d.id === newCaseForm.contactId);
+    if (!contact) return onError('Select a registered requester.');
     await runAction('new-case', async () => {
       const res = await apiFetch<{ caseItem: any }>('/operations/support-cases', {
         method: 'POST',
@@ -406,6 +436,10 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
         }),
       });
       setNewCaseOpen(false);
+      setCaseSearch('');
+      setCasePortalFilter('ALL');
+      setCaseStatusFilter('ALL');
+      setCasePriorityFilter('ALL');
       setNewCaseForm({ ...newCaseForm, subject: '', description: '' });
       if (res.caseItem?.id) setSelectedCaseId(res.caseItem.id);
       onNotify(`Logged support case ${res.caseItem.case_no}.`);
@@ -415,8 +449,9 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
 
   const handlePatchCase = async (caseId: string, patch: Record<string, unknown>, msg: string) => {
     await runAction(caseId, async () => {
-      await apiFetch(`/operations/support-cases/${caseId}`, {
-        method: 'PATCH',
+      const resolve = patch.status === 'RESOLVED';
+      await apiFetch(`/operations/support-cases/${caseId}${resolve ? '/resolve' : ''}`, {
+        method: resolve ? 'POST' : 'PATCH',
         body: JSON.stringify(patch),
       });
       onNotify(msg);
@@ -428,7 +463,7 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
     e.preventDefault();
     if (!selectedCase || !caseReplyText.trim()) return;
     await runAction(`msg-${selectedCase.id}`, async () => {
-      await apiFetch(`/operations/support-cases/${selectedCase.id}/messages`, {
+      const reply = await apiFetch<{ notificationId?: string }>(`/operations/support-cases/${selectedCase.id}/messages`, {
         method: 'POST',
         body: JSON.stringify({
           body: caseReplyText.trim(),
@@ -437,7 +472,7 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
         }),
       });
       setCaseReplyText('');
-      onNotify(caseReplyInternal ? 'Logged internal agent note.' : `Sent portal reply to ${selectedCase.requester_name}.`);
+      onNotify(caseReplyInternal ? 'Logged internal agent note.' : reply.notificationId ? `Posted reply and notified ${selectedCase.requester_name}.` : `Recorded reply for ${selectedCase.requester_name}. No linked portal mailbox is available.`);
       onReload();
     });
   };
@@ -445,10 +480,12 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
   const exportCasesCsv = () => {
     downloadCsv(
       'ritch-capital-support-cases.csv',
-      ['Case No', 'Portal', 'Requester', 'Category', 'Priority', 'Status', 'Assignee', 'Subject', 'Created At'],
+      ['Case No', 'Case ID', 'Portal', 'Requester ID', 'Requester', 'Category', 'Priority', 'Status', 'Assignee', 'Subject', 'Created At'],
       filteredCases.map((c) => [
         c.case_no,
+        c.id,
         c.portal,
+        c.requester_id,
         c.requester_name,
         c.category,
         c.priority,
@@ -479,7 +516,7 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
         : [];
 
     await runAction('send-comm', async () => {
-      const res = await apiFetch<{ communication: any; dispatchLinks: Record<string, string> }>('/operations/communications/send', {
+      const res = await apiFetch<{ communication: any }>('/operations/communications/send', {
         method: 'POST',
         body: JSON.stringify({
           mode: commMode,
@@ -489,12 +526,18 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
           subject: commSubject,
           messageBody: commBody,
           templateKey: commTemplateKey || undefined,
+          linkedCaseId,
         }),
       });
-      setLastDispatchLinks(Object.keys(res.dispatchLinks || {}).length > 0 ? res.dispatchLinks : null);
+      setInspectedComm(res.communication.id);
+      setCommTemplateKey('');
+      setCommSubject('');
+      setCommFilterMode('ALL');
+      setCommFilterChannel('ALL');
+      setCommSearch('');
       setCommBody('');
       onNotify(
-        `Dispatched ${res.communication.comm_no} via ${commChannel} to ${res.communication.recipient_count} recipient(s).`
+        `${res.communication.comm_no}: ${communicationStatus(res.communication)} for ${res.communication.recipient_count} recipient(s).`
       );
       onReload();
     });
@@ -503,15 +546,17 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
   const exportCommsCsv = () => {
     downloadCsv(
       'ritch-capital-communications-log.csv',
-      ['Ref', 'Mode', 'Channel', 'Audience/Segment', 'Recipients', 'Subject', 'Status', 'Sent By', 'Timestamp'],
+      ['Ref', 'Case', 'Mode', 'Channel', 'Audience/Segment', 'Recipients', 'Recipient sources', 'Subject', 'Status', 'Recorded By', 'Timestamp'],
       filteredComms.map((c) => [
         c.comm_no,
+        c.linked_case_no || '',
         c.mode,
         c.channel,
         c.audience_segment || c.recipients?.[0]?.name || '',
         c.recipient_count,
+        (c.recipients || []).map((r: any) => [r.name, r.sourceId, r.notificationId, r.issue].filter(Boolean).join(' / ')).join(' | '),
         c.subject || '',
-        c.status,
+        communicationStatus(c),
         c.sent_by,
         formatStamp(c.created_at),
       ])
@@ -532,8 +577,11 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
         title: '',
         description: '',
         linkedEntityLabel: '',
+        linkedCaseId: '',
+        statusReason: '',
+        status: 'RECEIVED',
       });
-      if (res.task?.id) setInspectedTaskId(res.task.id);
+      if (res.task?.id) { setTaskNoteBody(''); setInspectedTaskId(res.task.id); }
       onNotify(`Support task ${res.task.task_no} logged in status ${res.task.status}.`);
       onReload();
     });
@@ -590,7 +638,7 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
   const exportTasksCsv = () => {
     downloadCsv(
       'ritch-capital-support-tasks.csv',
-      ['Task No', 'Title', 'Category', 'Priority', 'Status', 'Assignee', 'Department', 'Entity', 'Due Date', 'Status Reason'],
+      ['Task No', 'Title', 'Category', 'Priority', 'Status', 'Assignee', 'Department', 'Entity', 'Case No', 'Due Date', 'Status Reason'],
       filteredTasks.map((t) => [
         t.task_no,
         t.title,
@@ -600,6 +648,7 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
         t.assigned_to || '',
         t.department,
         t.linked_entity_label || '',
+        t.linked_case_no || '',
         t.due_date || '',
         t.status_reason || '',
       ])
@@ -631,7 +680,7 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
               {canAdd && (
                 <button
                   type="button"
-                  onClick={() => setNewCaseOpen(true)}
+                  onClick={() => { setNewCaseForm({ contactId: '', category: 'GENERAL', priority: 'MEDIUM', subject: '', description: '' }); setNewCaseOpen(true); }}
                   className="inline-flex items-center gap-1.5 rounded-xl bg-[#F86805] px-3.5 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-[#E05C00]"
                 >
                   <Plus className="h-3.5 w-3.5" /> Log Support Case
@@ -721,7 +770,7 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
             />
           </div>
           <select
-            value={casePortalFilter}
+            aria-label="Filter case portal" value={casePortalFilter}
             onChange={(e) => setCasePortalFilter(e.target.value)}
             className="rounded-xl border border-[#E6E0F0] px-3 py-2 text-xs"
           >
@@ -733,7 +782,7 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
             <option value="ADMIN">Admin Portal</option>
           </select>
           <select
-            value={caseStatusFilter}
+            aria-label="Filter case status" value={caseStatusFilter}
             onChange={(e) => setCaseStatusFilter(e.target.value)}
             className="rounded-xl border border-[#E6E0F0] px-3 py-2 text-xs"
           >
@@ -746,7 +795,7 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
             <option value="RESOLVED_OR_CLOSED">Resolved &amp; Closed</option>
           </select>
           <select
-            value={casePriorityFilter}
+            aria-label="Filter case priority" value={casePriorityFilter}
             onChange={(e) => setCasePriorityFilter(e.target.value)}
             className="rounded-xl border border-[#E6E0F0] px-3 py-2 text-xs"
           >
@@ -797,6 +846,7 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
                       return (
                         <tr
                           key={c.id}
+                          tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSelectedCaseId(c.id); } }}
                           onClick={() => setSelectedCaseId(c.id)}
                           className={`cursor-pointer transition ${
                             isSel ? 'bg-[#FAF5FF]' : 'hover:bg-[#FAF8FD]'
@@ -868,12 +918,19 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
                   )}
                 </div>
 
+                {communications.filter((c) => c.linked_case_id === selectedCase.id).map((c) => (
+                  <div key={c.id} className="text-xs">Communication {c.comm_no} · {c.channel} · {c.status}</div>
+                ))}
+                {tasks.filter((t) => t.linked_case_id === selectedCase.id).map((t) => (
+                  <div key={t.id} className="text-xs">Task {t.task_no} · {t.title} · {t.status}</div>
+                ))}
+
                 {/* Ticket Status & Assignee Controls */}
                 <div className="grid grid-cols-2 gap-2.5">
                   <div>
                     <label className="mb-1 block text-[10px] font-bold uppercase text-[#5B4D72]">Ticket Status</label>
                     <select
-                      value={selectedCase.status}
+                      aria-label="Ticket status" value={selectedCase.status}
                       disabled={!canEdit || busyId === selectedCase.id}
                       onChange={(e) =>
                         handlePatchCase(
@@ -887,14 +944,14 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
                       <option value="OPEN">OPEN</option>
                       <option value="IN_PROGRESS">IN PROGRESS</option>
                       <option value="ESCALATED">ESCALATED</option>
-                      <option value="RESOLVED">RESOLVED</option>
-                      <option value="CLOSED">CLOSED</option>
+                      <option disabled={!canResolve} value="RESOLVED">RESOLVED</option>
+                      <option disabled={!canResolve} value="CLOSED">CLOSED</option>
                     </select>
                   </div>
                   <div>
                     <label className="mb-1 block text-[10px] font-bold uppercase text-[#5B4D72]">Assigned Agent</label>
                     <select
-                      value={selectedCase.assigned_to || ''}
+                      aria-label="Assigned agent" value={selectedCase.assigned_to || ''}
                       disabled={!canEdit || busyId === selectedCase.id}
                       onChange={(e) =>
                         handlePatchCase(
@@ -923,13 +980,14 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
 
                 {/* Conversation Thread */}
                 <div className="max-h-64 space-y-2 overflow-y-auto rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-3">
+                  {!(selectedCase.messages || []).some((m: any) => !m.is_internal && m.body === selectedCase.description && m.created_at === selectedCase.created_at) && (
                   <div className="rounded-lg border border-[#E6E0F0] bg-white p-2.5">
                     <div className="flex justify-between text-[10px] font-bold text-[#310264]">
                       <span>{selectedCase.requester_name} (Initial Ticket)</span>
                       <span className="font-mono-num text-[#5B4D72]">{formatStamp(selectedCase.created_at)}</span>
                     </div>
                     <p className="mt-1 text-[#1A0D2E]">{selectedCase.description}</p>
-                  </div>
+                  </div>)}
                   {(selectedCase.messages || []).map((m: any) => (
                     <div
                       key={m.id}
@@ -1006,10 +1064,11 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
                     Requester (SME / Client / Employee / Affiliate)
                   </label>
                   <select
-                    value={newCaseForm.contactId}
+                    required aria-label="Case requester" value={newCaseForm.contactId}
                     onChange={(e) => setNewCaseForm({ ...newCaseForm, contactId: e.target.value })}
                     className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
                   >
+                    <option value="">Select a registered requester</option>
                     {directory.map((d) => (
                       <option key={d.id} value={d.id}>
                         {d.name} ({d.extra})
@@ -1021,7 +1080,7 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
                   <div>
                     <label className="mb-1 block font-bold text-[#310264]">Category</label>
                     <select
-                      value={newCaseForm.category}
+                      aria-label="Case category" value={newCaseForm.category}
                       onChange={(e) => setNewCaseForm({ ...newCaseForm, category: e.target.value })}
                       className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
                     >
@@ -1036,7 +1095,7 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
                   <div>
                     <label className="mb-1 block font-bold text-[#310264]">Priority</label>
                     <select
-                      value={newCaseForm.priority}
+                      aria-label="Case priority" value={newCaseForm.priority}
                       onChange={(e) => setNewCaseForm({ ...newCaseForm, priority: e.target.value })}
                       className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
                     >
@@ -1051,7 +1110,7 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
                   <label className="mb-1 block font-bold text-[#310264]">Subject</label>
                   <input
                     required
-                    value={newCaseForm.subject}
+                    aria-label="Case subject" value={newCaseForm.subject}
                     onChange={(e) => setNewCaseForm({ ...newCaseForm, subject: e.target.value })}
                     placeholder="Concise summary of the customer query"
                     className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
@@ -1062,7 +1121,7 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
                   <textarea
                     required
                     rows={3}
-                    value={newCaseForm.description}
+                    aria-label="Case description" value={newCaseForm.description}
                     onChange={(e) => setNewCaseForm({ ...newCaseForm, description: e.target.value })}
                     placeholder="Capture full customer details, error reference, or requested adjustment..."
                     className="w-full rounded-xl border border-[#E6E0F0] p-2.5"
@@ -1143,15 +1202,15 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
                 : 'border-[#E6E0F0] bg-white hover:border-[#9403AC]/60'
             }`}
           >
-            <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">Total Dispatches</div>
+            <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">Communications recorded</div>
             <div className="mt-1 font-mono-num text-2xl font-extrabold text-[#310264]">{commsStats.total}</div>
             <div className="mt-1 text-[11px] text-[#5B4D72]">Individual &amp; bulk campaigns</div>
           </button>
 
           <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4">
-            <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">Recipients Reached</div>
+            <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">Recipients targeted</div>
             <div className="mt-1 font-mono-num text-2xl font-extrabold text-[#9403AC]">{commsStats.recipients}</div>
-            <div className="mt-1 text-[11px] text-[#5B4D72]">Cumulative contacts notified</div>
+            <div className="mt-1 text-[11px] text-[#5B4D72]">Recipient count across recorded messages</div>
           </div>
 
           <button
@@ -1165,7 +1224,7 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
           >
             <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">In-App Portal Alerts</div>
             <div className="mt-1 font-mono-num text-2xl font-extrabold text-[#087F8C]">{commsStats.inApp}</div>
-            <div className="mt-1 text-[11px] text-[#5B4D72]">Delivered inside SME / Client / Staff hubs</div>
+            <div className="mt-1 text-[11px] text-[#5B4D72]">Messages recorded for portal inboxes</div>
           </button>
 
           <button
@@ -1177,7 +1236,7 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
                 : 'border-[#E6E0F0] bg-white hover:border-[#F86805]/60'
             }`}
           >
-            <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">External Dispatches</div>
+            <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">External messages</div>
             <div className="mt-1 font-mono-num text-2xl font-extrabold text-[#F86805]">{commsStats.external}</div>
             <div className="mt-1 text-[11px] text-[#5B4D72]">SMS &middot; WhatsApp &middot; Email outbound</div>
           </button>
@@ -1221,7 +1280,7 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
                       <button
                         key={ch.key}
                         type="button"
-                        onClick={() => setCommChannel(ch.key)}
+                        onClick={() => { setCommChannel(ch.key); if (ch.key === 'IN_APP') setUseCustomRecipient(false); }}
                         className={`flex flex-col items-center gap-1 rounded-xl border py-2 font-semibold transition ${
                           active
                             ? 'border-[#9403AC] bg-[#FAF5FF] text-[#310264]'
@@ -1241,7 +1300,7 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
                 <div>
                   <label className="mb-1 block font-bold text-[#310264]">Target Audience Segment</label>
                   <select
-                    value={commSegment}
+                    aria-label="Target audience segment" value={commSegment}
                     onChange={(e) => setCommSegment(e.target.value)}
                     className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
                   >
@@ -1258,7 +1317,7 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
                     <label className="font-bold text-[#310264]">Recipient</label>
                     <button
                       type="button"
-                      onClick={() => setUseCustomRecipient((v) => !v)}
+                      hidden={commChannel === 'IN_APP'} onClick={() => setUseCustomRecipient((v) => !v)}
                       className="text-[11px] font-semibold text-[#9403AC] hover:underline"
                     >
                       {useCustomRecipient ? 'Select from Directory' : '+ Enter Custom Recipient'}
@@ -1295,7 +1354,7 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
                         className="w-full rounded-xl border border-[#E6E0F0] px-3 py-1.5 text-[11px]"
                       />
                       <select
-                        value={selectedContact?.id || ''}
+                        required aria-label="Directory recipient" value={selectedContact?.id || ''}
                         onChange={(e) => setSelectedContactId(e.target.value)}
                         className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
                       >
@@ -1310,11 +1369,19 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
                 </div>
               )}
 
+              {matchingCases.length > 0 && (
+                <label className="block font-bold text-[#310264]">Linked support case
+                  <select value={linkedCaseId || ''} onChange={e => setCommCaseId(e.target.value)} className="mt-1 w-full rounded-xl border border-[#E6E0F0] px-3 py-2">
+                    <option value="">No case</option>
+                    {matchingCases.map(c => <option key={c.id} value={c.id}>{c.case_no}{c.subject ? ' · ' + c.subject : ''}</option>)}
+                  </select>
+                </label>
+              )}
               {/* Preset Template */}
               <div>
                 <label className="mb-1 block font-bold text-[#310264]">MKASH Template (Optional)</label>
                 <select
-                  value={commTemplateKey}
+                  aria-label="Message template" value={commTemplateKey}
                   onChange={(e) => {
                     const key = e.target.value;
                     setCommTemplateKey(key);
@@ -1353,7 +1420,7 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
                   <label className="font-bold text-[#310264]">Message Body (supports {'{{name}}'})</label>
                   {commChannel === 'SMS' && (
                     <span className="font-mono-num text-[10px] text-[#5B4D72]">
-                      {smsLength} chars &middot; {smsSegments} SMS segment(s)
+                      {smsLength} chars &middot; {smsSegments} estimated SMS segment(s)
                     </span>
                   )}
                 </div>
@@ -1381,47 +1448,15 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
 
               <button
                 type="submit"
-                disabled={!canAdd || busyId === 'send-comm'}
+                disabled={!canAdd || busyId === 'send-comm' || !commBody.trim() || (commMode === 'INDIVIDUAL' && !useCustomRecipient && !selectedContact)}
                 className="rc-btn-primary inline-flex w-full items-center justify-center gap-2 rounded-xl py-2.5 font-bold disabled:opacity-50"
               >
                 <Send className="h-4 w-4" />
-                {commMode === 'BULK' ? `Dispatch Bulk ${commChannel}` : `Send Individual ${commChannel}`}
+                {commChannel === 'IN_APP' ? (commMode === 'BULK' ? 'Post bulk portal alerts' : 'Post portal alert') : `Prepare ${commMode === 'BULK' ? 'bulk' : 'individual'} ${commChannel}`}
               </button>
             </form>
 
-            {lastDispatchLinks && (
-              <div className="rounded-xl border border-[#087F8C]/30 bg-[#F0FDFA] p-3 space-y-2">
-                <div className="font-bold text-[#06636D]">Ready-to-Launch External Dispatch Link:</div>
-                <div className="flex flex-wrap gap-2">
-                  {lastDispatchLinks.whatsappUrl && (
-                    <a
-                      href={lastDispatchLinks.whatsappUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 rounded-lg bg-[#087F8C] px-3 py-1.5 font-bold text-white hover:bg-[#06636D]"
-                    >
-                      Open WhatsApp <ExternalLink className="h-3 w-3" />
-                    </a>
-                  )}
-                  {lastDispatchLinks.mailtoUrl && (
-                    <a
-                      href={lastDispatchLinks.mailtoUrl}
-                      className="inline-flex items-center gap-1 rounded-lg bg-[#310264] px-3 py-1.5 font-bold text-white"
-                    >
-                      Open Email Client <ExternalLink className="h-3 w-3" />
-                    </a>
-                  )}
-                  {lastDispatchLinks.smsUrl && (
-                    <a
-                      href={lastDispatchLinks.smsUrl}
-                      className="inline-flex items-center gap-1 rounded-lg bg-[#9403AC] px-3 py-1.5 font-bold text-white"
-                    >
-                      Open SMS App <ExternalLink className="h-3 w-3" />
-                    </a>
-                  )}
-                </div>
-              </div>
-            )}
+
           </div>
 
           {/* Right 7 Cols: Campaign & Message Dispatch Register Table */}
@@ -1474,7 +1509,7 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
                       <th className="px-3 py-2.5">Channel</th>
                       <th className="px-3 py-2.5">Target / Audience</th>
                       <th className="px-3 py-2.5">Message &amp; Sender</th>
-                      <th className="px-4 py-2.5 text-right">Reach / Status</th>
+                      <th className="px-4 py-2.5 text-right">Targets / Status</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#E6E0F0]">
@@ -1503,6 +1538,21 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
                         </td>
                         <td className="px-3 py-3 align-top text-[11px] font-semibold text-[#1A0D2E]">
                           {c.audience_segment || c.recipients?.[0]?.name || 'Recipient'}
+                          {c.linked_case_no && <div>Case {c.linked_case_no}</div>}
+                          <button type="button" className="mt-1 block text-[#9403AC] underline" onClick={() => setInspectedComm(inspectedComm === c.id ? '' : c.id)}>
+                            {inspectedComm === c.id ? 'Hide recipients' : 'View recipients'}
+                          </button>
+                          {inspectedComm === c.id && <ul className="mt-2 space-y-2">
+                            {(c.recipients || []).map((r: any, index: number) => <li key={index}>
+                              <div>{r.name} · {r.destination || 'No destination'}</div>
+                              {r.sourceId && <div>{r.sourceType} {r.sourceId}</div>}
+                              {r.notificationId && <div>Notification {r.notificationId}</div>}
+                              {r.issue && <div>Skipped · {r.issue}</div>}
+                              {r.dispatchUrl && canAdd && <a href={r.dispatchUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-[#087F8C] underline">
+                                {c.channel === 'WHATSAPP' ? 'Open WhatsApp' : c.channel === 'EMAIL' ? 'Open Email Client' : 'Open SMS App'} <ExternalLink className="h-3 w-3" />
+                              </a>}
+                            </li>)}
+                          </ul>}
                         </td>
                         <td className="px-3 py-3 align-top max-w-xs">
                           {c.subject && <div className="font-bold text-[#310264]">{c.subject}</div>}
@@ -1516,7 +1566,7 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
                             <Users className="h-3 w-3 text-[#087F8C]" /> {c.recipient_count}
                           </div>
                           <div className="mt-1">
-                            <Badge tone="green">{c.status}</Badge>
+                            <Badge tone={c.channel === 'IN_APP' && c.status === 'SENT' ? 'green' : 'slate'}>{communicationStatus(c)}</Badge>
                           </div>
                         </td>
                       </tr>
@@ -1764,7 +1814,7 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
                             )}
                             <button
                               type="button"
-                              onClick={() => setInspectedTaskId(t.id)}
+                              onClick={() => { setTaskNoteBody(''); setInspectedTaskId(t.id); }}
                               className="ml-auto rounded-md border border-[#E6E0F0] px-2 py-1 text-[10px] font-semibold text-[#5B4D72] hover:border-[#9403AC] hover:text-[#310264]"
                             >
                               Inspect
@@ -1844,7 +1894,7 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
                             )}
                             <button
                               type="button"
-                              onClick={() => setInspectedTaskId(t.id)}
+                              onClick={() => { setTaskNoteBody(''); setInspectedTaskId(t.id); }}
                               className="rounded-lg border border-[#E6E0F0] px-2.5 py-1 text-[11px] font-semibold text-[#310264] hover:border-[#9403AC]"
                             >
                               Inspect
@@ -1896,7 +1946,7 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
                   <label className="mb-1 block font-bold text-[#310264]">Initial Stage</label>
                   <select
                     value={taskForm.status}
-                    onChange={(e) => setTaskForm({ ...taskForm, status: e.target.value as TaskStage })}
+                    onChange={(e) => setTaskForm({ ...taskForm, status: e.target.value as TaskStage, statusReason:'' })}
                     className="w-full rounded-xl border border-[#E6E0F0] px-2.5 py-2"
                   >
                     {TASK_STATUSES.map((s) => (
@@ -1937,8 +1987,9 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
                     onChange={(e) => setTaskForm({ ...taskForm, assignedTo: e.target.value })}
                     className="w-full rounded-xl border border-[#E6E0F0] px-2.5 py-2"
                   >
+                    <option value="">Unassigned</option>
                     {staffDirectory.map((s) => (
-                      <option key={s.id} value={s.full_name}>
+                      <option key={s.id} value={s.id}>
                         {s.full_name}
                       </option>
                     ))}
@@ -1968,6 +2019,15 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
                   />
                 </div>
               </div>
+              <label className="block font-bold">Linked support case
+                <select value={taskForm.linkedCaseId} onChange={e => setTaskForm({...taskForm, linkedCaseId:e.target.value})} className="mt-1 w-full rounded-xl border p-2">
+                  <option value="">No linked case</option>
+                  {(supportData.caseOptions || []).map(c => <option key={c.id} value={c.id}>{c.case_no}{c.subject ? ' · '+c.subject : ''}</option>)}
+                </select>
+              </label>
+              {['ESCALATED','REJECTED'].includes(taskForm.status) && <label className="block font-bold">Stage reason
+                <textarea required value={taskForm.statusReason} onChange={e => setTaskForm({...taskForm,statusReason:e.target.value})} className="mt-1 w-full rounded-xl border p-2" />
+              </label>}
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
@@ -2019,6 +2079,7 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
               </button>
             </div>
 
+            {inspectedTask.linked_case_no && <p>Linked support case <strong>{inspectedTask.linked_case_no}</strong></p>}
             {inspectedTask.description && (
               <div className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-3 text-[#310264]">
                 {inspectedTask.description}
@@ -2036,7 +2097,7 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
               <div>
                 <label className="mb-1 block text-[10px] font-bold uppercase text-[#5B4D72]">Assignee</label>
                 <select
-                  value={inspectedTask.assigned_to || ''}
+                  value={inspectedTask.assigned_user_id || inspectedTask.assigned_to || ''}
                   disabled={!canEdit || busyId === inspectedTask.id}
                   onChange={(e) =>
                     runAction(inspectedTask.id, async () => {
@@ -2044,7 +2105,7 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
                         method: 'PATCH',
                         body: JSON.stringify({ assignedTo: e.target.value }),
                       });
-                      onNotify(`Reassigned ${inspectedTask.task_no} to ${e.target.value || 'Unassigned'}.`);
+                      onNotify(`Reassigned ${inspectedTask.task_no} assignment.`);
                       onReload();
                     })
                   }
@@ -2052,11 +2113,11 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
                 >
                   <option value="">Unassigned</option>
                   {inspectedTask.assigned_to &&
-                    !staffDirectory.some((s) => s.full_name === inspectedTask.assigned_to) && (
-                      <option value={inspectedTask.assigned_to}>{inspectedTask.assigned_to}</option>
+                    !staffDirectory.some((s) => s.id === inspectedTask.assigned_user_id) && (
+                      <option value={inspectedTask.assigned_user_id || inspectedTask.assigned_to}>{inspectedTask.assigned_to}</option>
                     )}
                   {staffDirectory.map((s) => (
-                    <option key={s.id} value={s.full_name}>
+                    <option key={s.id} value={s.id}>
                       {s.full_name}
                     </option>
                   ))}

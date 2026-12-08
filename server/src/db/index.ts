@@ -14,6 +14,15 @@ function hasColumn(db: DatabaseSync, table: string, column: string): boolean {
 }
 
 function applyIdempotentMigrations(db: DatabaseSync): void {
+  if (!hasColumn(db, 'support_tasks', 'assigned_user_id')) {
+    db.exec('ALTER TABLE support_tasks ADD COLUMN assigned_user_id TEXT REFERENCES users(id)');
+    db.exec(`UPDATE support_tasks SET assigned_user_id = (
+      SELECT MIN(id) FROM users WHERE portal='ADMIN' AND full_name=support_tasks.assigned_to HAVING COUNT(*)=1
+    ) WHERE assigned_to IS NOT NULL`);
+  }
+  if (!hasColumn(db, 'support_communications', 'linked_case_id')) {
+    db.exec('ALTER TABLE support_communications ADD COLUMN linked_case_id TEXT REFERENCES support_cases(id)');
+  }
   for (const column of ['source_type', 'source_id', 'source_ref']) {
     if (!hasColumn(db, 'commission_accruals', column)) db.exec('ALTER TABLE commission_accruals ADD COLUMN '+column+' TEXT');
   }
