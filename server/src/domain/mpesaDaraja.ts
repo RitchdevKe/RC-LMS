@@ -277,12 +277,11 @@ export async function queryDarajaStkStatus(
     };
   }
 
-  const receiptFallback = resultCode === 0 ? `STK${row.checkout_request_id.slice(-7).toUpperCase()}` : undefined;
+  if (resultCode === 0) return { stkRequest:row, queriedLive:true, settledNow:false, queryMessage:'Payment accepted. Awaiting the provider callback with receipt and confirmed amount.' };
   const { alreadyProcessed, stkRequest } = applyStkPushCallback(db, {
     checkoutRequestId: row.checkout_request_id,
     resultCode,
     resultDesc,
-    mpesaReceiptNo: receiptFallback,
     actorUserId,
   });
 

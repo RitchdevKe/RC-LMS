@@ -1,3 +1,4 @@
+import { DrawdownAllocation, type OpenDrawdown } from './DrawdownAllocation';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
@@ -32,6 +33,7 @@ export interface CollectionsPayload {
   activeFacilities?: any[];
   employerFollowups: any[];
   allOpenEmployerAdvances?: any[];
+  openDrawdowns?: OpenDrawdown[];
   ptps?: any[];
   actions?: any[];
   cases?: any[];
@@ -157,6 +159,7 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
     notes: '',
   });
 
+  const [recoveryDrawdownId, setRecoveryDrawdownId] = useState('');
   const [recoveryPayModal, setRecoveryPayModal] = useState<any | null>(null);
   const [recoveryPayForm, setRecoveryPayForm] = useState({
     channel: 'BANK_TRANSFER' as 'BANK_TRANSFER' | 'MPESA' | 'CHEQUE',
@@ -592,6 +595,7 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
                         <button
                           type="button"
                           onClick={() => {
+                            setRecoveryDrawdownId('');
                             setRecoveryPayModal(selectedFac);
                             setRecoveryPayForm({
                               channel: 'BANK_TRANSFER',
@@ -1518,6 +1522,7 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
                   method: 'POST',
                   body: JSON.stringify({
                     facilityId: recoveryPayModal.id,
+                    drawdownId: recoveryDrawdownId,
                     ...recoveryPayForm,
                   }),
                 });
@@ -1530,6 +1535,7 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
             }}
             className="space-y-3 text-xs"
           >
+            <DrawdownAllocation rows={colData.openDrawdowns} facilityId={recoveryPayModal.id} value={recoveryDrawdownId} onChange={setRecoveryDrawdownId} />
             <div className="grid grid-cols-2 gap-2">
               <select
                 value={recoveryPayForm.channel}

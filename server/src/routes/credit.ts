@@ -1,3 +1,4 @@
+import { facilityStatement, matchFacilityStatement } from '../domain/drawdownSettlement.js';
 import { ADVANCE_REMAINING_CENTS_SQL, ADVANCE_REMITTANCE_EVIDENCE_SQL } from '../domain/payrollEngine.js';
 import { findOutboundEvidence, matchOutboundEvidence } from '../domain/outboundEvidence.js';
 import { approvalAccess } from '../middleware/approvalAccess.js';
@@ -1830,7 +1831,7 @@ creditRouter.post(
   requireCapability('canPay'),
   (req, res) => {
     const facId = String(req.params.id);
-    const { amountKes, requestId } = req.body as { amountKes: number; requestId?: string };
+    const { amountKes, requestId, statementRef } = req.body as { amountKes: number; requestId?: string; statementRef?: string };
     if (typeof amountKes !== 'number' || !Number.isFinite(amountKes) || amountKes <= 0) {
       res.status(400).json({ error: 'Positive finite amountKes is required' });
       return;
@@ -1867,9 +1868,9 @@ creditRouter.post(
         return;
       }
       if (paymentKey) {
-        const prior = db.prepare('SELECT source_id, amount_cents FROM payment_instructions WHERE idempotency_key = ?').get(paymentKey) as { source_id: string; amount_cents: number } | undefined;
+        const prior = db.prepare('SELECT source_id, amount_cents, provider_ref FROM payment_instructions WHERE idempotency_key = ?').get(paymentKey) as { source_id: string; amount_cents: number; provider_ref: string } | undefined;
         if (prior) {
-          if (prior.amount_cents !== amtCents) {
+          if (prior.amount_cents !== amtCents || prior.provider_ref.toUpperCase() !== statementRef?.trim().toUpperCase()) {
             res.status(409).json({ error: 'This request already posted a different amount. Reopen the drawdown form.' });
           } else {
             res.json({ facility: fac, drawdownId: prior.source_id });
@@ -1894,6 +1895,10 @@ creditRouter.post(
         return;
       }
 
+      const today = todayNairobiISO();
+      const statement = typeof statementRef === 'string' && facilityStatement(db,fac.id,'OUTBOUND','BANK_TRANSFER',statementRef,amtCents,today);
+      if (!statement) return void res.status(409).json({error:'Import one unmatched outbound bank statement for today with this reference, borrower and amount in Main Payments.'});
+      const instructionId = newId('pay');
       db.prepare(
         `UPDATE facilities SET disbursed_principal_cents = disbursed_principal_cents + ?, outstanding_principal_cents = outstanding_principal_cents + ? WHERE id = ?`
       ).run(amtCents, amtCents, fac.id);
@@ -1906,7 +1911,7 @@ creditRouter.post(
       }
       const drwId = newId('drw');
       const now = nowNairobiISO();
-      const today = todayNairobiISO();
+
       const due = addCalendarDaysISO(today, 30);
       db.prepare(
         `INSERT INTO facility_drawdowns (id, drawdown_no, facility_id, sme_id, principal_cents, outstanding_cents, disbursement_date, effective_due_date, status)
@@ -1919,18 +1924,19 @@ creditRouter.post(
           counterparty_name, account_ref, amount_cents, provider_ref, status, created_by, created_at, updated_at
         ) VALUES (?, ?, 'OUTBOUND', 'BANK_TRANSFER', 'FACILITY_DRAWDOWN', ?, ?, ?, ?, ?, 'SUCCESS', ?, ?, ?)`
       ).run(
-        newId('pay'),
+        instructionId,
         paymentKey || `fac_drw_${drwId}`,
         drwId,
         fac.obligor_name,
         fac.facility_no,
         amtCents,
-        `RTGS-${drwNo}`,
+        String(statement.statement_ref),
         req.auth!.userId,
         now,
         now
       );
 
+      matchFacilityStatement(db,String(statement.id),'PAYMENT_INSTRUCTION',instructionId,drwNo,req.auth!.userId);
       const recAcct =
         fac.product_family === 'DIGITAL_INFRASTRUCTURE'
           ? '1240'
@@ -2043,8 +2049,21 @@ creditRouter.get(
       res.status(403).json({ error: 'Access denied' });
       return;
     }
-    const drawdowns = db.prepare(`SELECT * FROM facility_drawdowns WHERE facility_id = ?`).all(facId);
-    const receipts = db.prepare(`SELECT * FROM payment_receipts WHERE facility_id = ? ORDER BY created_at DESC`).all(facId);
+    const drawdowns = db.prepare(`SELECT d.*, j.journal_no,
+      (SELECT group_concat(e.statement_ref, ', ') FROM payment_instructions pi JOIN reconciliation_entries e
+       ON e.matched_entity_type='PAYMENT_INSTRUCTION' AND e.matched_entity_id=pi.id AND e.direction='OUTBOUND' AND e.match_status='MATCHED'
+       WHERE pi.source_type='FACILITY_DRAWDOWN' AND pi.source_id=d.id) AS outbound_statement_refs
+      FROM facility_drawdowns d
+      LEFT JOIN journals j ON j.source_module='FACILITY_DRAWDOWN' AND j.source_event_id=d.id
+      WHERE d.facility_id=? ORDER BY d.disbursement_date, d.drawdown_no`).all(facId);
+    const receipts = db.prepare(`SELECT r.*, d.drawdown_no, j.journal_no,
+      (SELECT group_concat(e.statement_ref, ', ') FROM reconciliation_entries e
+       WHERE e.matched_entity_type='PAYMENT_RECEIPT' AND e.matched_entity_id=r.id
+         AND e.direction='INBOUND' AND e.match_status='MATCHED') AS inbound_statement_refs
+      FROM payment_receipts r
+      LEFT JOIN facility_drawdowns d ON d.id=r.drawdown_id AND d.facility_id=r.facility_id
+      LEFT JOIN journals j ON j.source_module='PAYMENTS' AND j.source_event_id=r.id
+      WHERE r.facility_id=? ORDER BY r.created_at DESC, r.receipt_no DESC`).all(facId);
     res.json({ facility, drawdowns, receipts });
   }
 );

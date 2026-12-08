@@ -1,4 +1,4 @@
-import { applyDrawdownPayment, drawdownPaymentError } from '../domain/drawdownSettlement.js';
+import { applyDrawdownPayment, drawdownPaymentError, facilityStatement, matchFacilityStatement } from '../domain/drawdownSettlement.js';
 import { Router } from 'express';
 import { getDb, newId, runInTx } from '../db/index.js';
 import { hashPassword } from '../db/seed.js';
@@ -1127,7 +1127,7 @@ smeRouter.post(
       });
       return;
     }
-    if (drawdownId) {
+    {
       const error = drawdownPaymentError(db, fac.id, drawdownId, amountCents);
       if (error) {
         res.status(400).json({ error });
@@ -1148,6 +1148,8 @@ smeRouter.post(
       if (db.prepare('SELECT 1 FROM payment_receipts WHERE channel = ? AND UPPER(TRIM(external_ref)) = UPPER(?)').get(channel, externalRef.trim())) {
         return void res.status(409).json({ error: 'This payment reference is already recorded for the selected channel.' });
       }
+      const statement = isCheque ? undefined : facilityStatement(db,fac.id,'INBOUND',channel,externalRef.trim(),amountCents,vDate);
+      if (!isCheque && !statement) return void res.status(409).json({error:'Import one unmatched inbound statement with this reference, borrower, channel, value date and amount in Main Payments.'});
       let rSeq = (db.prepare(`SELECT COUNT(*) AS cnt FROM payment_receipts`).get() as { cnt: number }).cnt + 1;
       const rcpYear = todayNairobiISO().slice(0, 4);
       let rcpNo = `RCP-${rcpYear}-${String(rSeq).padStart(4, '0')}`;
@@ -1183,6 +1185,7 @@ smeRouter.post(
         now
       );
 
+      if (statement) matchFacilityStatement(db,String(statement.id),'PAYMENT_RECEIPT',rcpId,rcpNo,req.auth!.userId);
       if (isCheque) {
         // PF-06: Cheque stays PENDING_CLEARING; facility balance is NOT settled yet!
         postJournal(db, {

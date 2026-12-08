@@ -24,6 +24,11 @@ export const SmePortal: React.FC<{
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
+  const [paymentFacilityId, setPaymentFacilityId] = useState<string>();
+  useEffect(() => {
+    if (activeNav !== 'sme:repayments' && activeNav !== 'sme:receipts') setPaymentFacilityId(undefined);
+  }, [activeNav]);
+
   const latestRequest = useRef(0);
   const [refreshing, setRefreshing] = useState(false);
 
@@ -149,7 +154,10 @@ export const SmePortal: React.FC<{
           activeNav={activeNav}
           data={data}
           onReload={loadOverview}
-          onNavigate={onNavigate}
+          onNavigate={onNavigate && ((nav, facilityId) => {
+            setPaymentFacilityId(facilityId);
+            onNavigate(nav);
+          })}
           onNotify={(m) => {
             setErr(null);
             setMsg(m);
@@ -164,6 +172,7 @@ export const SmePortal: React.FC<{
       {/* 6. REPAYMENTS > PAY NOW & RECEIPTS */}
       {(activeNav === 'sme:repayments' || activeNav === 'sme:receipts') && (
         <SmeRepaymentsModule
+          initialFacilityId={paymentFacilityId}
           user={user}
           activeNav={activeNav}
           data={data}

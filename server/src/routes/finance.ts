@@ -1,5 +1,5 @@
 import { settleSalaryAdvance } from '../domain/salaryAdvance.js';
-import { applyDrawdownPayment, drawdownPaymentError } from '../domain/drawdownSettlement.js';
+import { applyDrawdownPayment, drawdownPaymentError, facilityStatement, matchFacilityStatement } from '../domain/drawdownSettlement.js';
 import { approvalAccess } from '../middleware/approvalAccess.js';
 import { facilityAgeing } from '../domain/facilityAgeing.js';
 import { recordFacilityWriteOff } from './recordFacilityWriteOff.js';
@@ -14,6 +14,10 @@ import { ADVANCE_REMAINING_CENTS_SQL, ADVANCE_REMITTANCE_EVIDENCE_SQL, payrollRe
 import { getConfigNumber } from '../domain/salaryAdvance.js';
 import { addCalendarDaysISO, kesToCents, nowNairobiISO, todayNairobiISO } from '../domain/money.js';
 import { commissionVolumeByReferral, determineActivationYear } from '../domain/affiliateEngine.js';
+
+function openDrawdowns(db: ReturnType<typeof getDb>) {
+  return db.prepare('SELECT id, facility_id, drawdown_no, outstanding_cents FROM facility_drawdowns WHERE outstanding_cents > 0 ORDER BY effective_due_date, drawdown_no').all();
+}
 
 export const financeRouter = Router();
 financeRouter.use(requireAuth, requirePortal('ADMIN'));
@@ -227,6 +231,7 @@ financeRouter.get(
   res.json({
     instructions,
     receipts,
+    openDrawdowns: openDrawdowns(db),
     unsettledSalaryAdvances,
     facilities,
     invoices,
@@ -251,7 +256,7 @@ financeRouter.post(
   requireSubmodule('payments:inbound', 'collections:arrears'),
   requireCapability('canPay'),
   (req, res) => {
-    const { facilityId, channel, externalRef, amountKes, valueDate, proofNotes, invoiceId } = req.body as {
+    const { facilityId, channel, externalRef, amountKes, valueDate, proofNotes, invoiceId, drawdownId } = req.body as {
       facilityId: string;
       channel: 'BANK_TRANSFER' | 'MPESA' | 'CHEQUE';
       externalRef: string;
@@ -259,6 +264,7 @@ financeRouter.post(
       valueDate?: string;
       proofNotes?: string;
       invoiceId?: string;
+      drawdownId?: string;
     };
     const parsedAmt = Number(amountKes);
     if (!facilityId || !['BANK_TRANSFER', 'MPESA', 'CHEQUE'].includes(channel) || !externalRef?.trim() || !Number.isFinite(parsedAmt) || parsedAmt <= 0) {
@@ -286,6 +292,8 @@ financeRouter.post(
       res.status(400).json({ error: 'Enter a positive amount in whole cents.' });
       return;
     }
+    const drawdownError = drawdownPaymentError(db,fac.id,drawdownId,allocation.principalCents);
+    if (drawdownError) return void res.status(400).json({error:drawdownError});
     const outstandingCents = Number(fac.outstanding_principal_cents || 0);
     if (allocation.principalCents > outstandingCents) {
       res.status(400).json({
@@ -303,6 +311,8 @@ financeRouter.post(
         res.status(409).json({ error: 'This payment reference is already recorded on receipt ' + existing.receipt_no + '.' });
         return;
       }
+      const statement = isCheque ? undefined : facilityStatement(db,fac.id,'INBOUND',channel,externalRef.trim(),amountCents,vDate);
+      if (!isCheque && !statement) return void res.status(409).json({error:'Import one unmatched inbound statement with this reference, borrower, channel, value date and amount in Main Payments.'});
       const cnt = (db.prepare(`SELECT COUNT(*) AS cnt FROM payment_receipts`).get() as { cnt: number }).cnt;
       const rcpId = newId('rcp');
       const rcpNo = `RCP-${vDate.slice(0, 4)}-${String(cnt + 1).padStart(4, '0')}`;
@@ -312,11 +322,12 @@ financeRouter.post(
           id, receipt_no, facility_id, drawdown_id, obligor_type, obligor_id, obligor_name,
           channel, external_ref, amount_cents, value_date, clearing_status, allocated_cents,
           proof_notes, recorded_by, cleared_by, created_at
-        ) VALUES (?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       ).run(
         rcpId,
         rcpNo,
         fac.id,
+        drawdownId || null,
         fac.obligor_type,
         fac.obligor_id,
         fac.obligor_name,
@@ -333,6 +344,7 @@ financeRouter.post(
       );
 
       if (invoiceId) db.prepare('UPDATE payment_receipts SET invoice_id = ? WHERE id = ?').run(invoiceId, rcpId);
+      if (statement) matchFacilityStatement(db,String(statement.id),'PAYMENT_RECEIPT',rcpId,rcpNo,req.auth!.userId);
       if (isCheque) {
         postJournal(db, {
           sourceModule: 'PAYMENTS',
@@ -347,6 +359,7 @@ financeRouter.post(
         });
       } else {
         applyFacilityPayment(db, fac, allocation);
+        if (drawdownId && allocation.principalCents) applyDrawdownPayment(db,fac.id,drawdownId,allocation.principalCents);
         const cashAcct = channel === 'MPESA' ? '1020' : '1010';
         postJournal(db, {
           sourceModule: 'PAYMENTS',
@@ -1315,7 +1328,7 @@ financeRouter.post(
       const error = taggedInvId && invoicePaymentError(invoice, fac.id, receipt.amount_cents);
       if (error) return void res.status(400).json({ error });
       const allocation = receiptAllocation(fac, invoice, receipt.amount_cents);
-      if (receipt.drawdown_id) {
+      {
         const error = drawdownPaymentError(db, fac.id, receipt.drawdown_id, allocation.principalCents);
         if (error) return void res.status(400).json({ error });
       }
@@ -1595,6 +1608,7 @@ financeRouter.get(
   const allowanceCents = tb.accounts.find((a) => a.code === '1290')?.net_balance_cents ?? 0;
 
   res.json({
+    openDrawdowns: openDrawdowns(db),
     overdueFacilities,
     activeFacilities,
     employerFollowups,

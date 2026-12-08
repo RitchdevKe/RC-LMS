@@ -1,3 +1,4 @@
+import { drawdownPaymentError } from '../domain/drawdownSettlement.js';
 import { recoveryBalance } from '../domain/payrollEngine.js';
 import { payrollReservation } from '../domain/payrollEngine.js';
 import { Router } from 'express';
@@ -12,7 +13,7 @@ import {
 import { kesToCents, nowNairobiISO } from '../domain/money.js';
 import {
   applyStkPushCallback,
-  canSettleSalaryAdvanceStk,
+  canSettleStk,
   dispatchDarajaStkPush,
   normalizeKenyanMsisdn,
   resolveDarajaConfig,
@@ -420,7 +421,7 @@ mpesaRouter.post(
         res.status(403).json({ error: 'Only Employer (SME) or Admin can initiate SA remittance STK Push.' });
         return;
       }
-      if (!canSettleSalaryAdvanceStk(cfg)) {
+      if (!canSettleStk(cfg,paymentPurpose)) {
         res.status(503).json({ error: 'Salary advance STK requires a configured production M-Pesa gateway. Use a statement-backed remittance.' });
         return;
       }
@@ -541,7 +542,10 @@ mpesaRouter.post(
         return;
       }
 
+      if (paymentPurpose!=='FACILITY_REPAYMENT') return void res.status(400).json({error:'Unknown payment purpose.'});
+      if (!canSettleStk(cfg,paymentPurpose)) return void res.status(503).json({error:'Facility repayments require a configured production M-Pesa gateway. Use a statement-backed repayment.'});
       const reqCents = kesToCents(parsedAmountKes);
+      if (!Number.isSafeInteger(reqCents) || reqCents<=0 || reqCents/100!==parsedAmountKes) return void res.status(400).json({error:'Enter a positive amount in whole cents.'});
       const outCents = Number(fac.outstanding_principal_cents || 0);
       if (outCents <= 0 || reqCents > outCents) {
         res.status(400).json({
@@ -550,14 +554,9 @@ mpesaRouter.post(
         return;
       }
 
-      if (drawdownId) {
-        const dd = db
-          .prepare(`SELECT id FROM facility_drawdowns WHERE id = ? AND facility_id = ?`)
-          .get(drawdownId, fac.id) as { id: string } | undefined;
-        if (!dd) {
-          res.status(400).json({ error: `Drawdown ${drawdownId} does not belong to facility ${fac.facility_no}.` });
-          return;
-        }
+      {
+        const error = drawdownPaymentError(db,fac.id,drawdownId,reqCents);
+        if (error) return void res.status(400).json({error});
       }
 
       obligorType = fac.obligor_type;

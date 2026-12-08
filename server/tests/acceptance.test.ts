@@ -28,9 +28,15 @@ import {
 } from '../src/domain/creditScoringEngine.js';
 
 function setupFreshDb() {
+  process.env.RITCH_ALLOW_SIMULATED_FACILITY_STK = '1';
   const db = resetDbForTests(':memory:');
   seedDatabase(db);
   return db;
+}
+
+function seedFacilityStatement(db:ReturnType<typeof getDb>, facilityId:string, ref:string, direction:string, cents:number) {
+  db.prepare(`INSERT INTO reconciliation_entries (id,statement_ref,channel,direction,value_date,counterparty,amount_cents,match_status,created_at)
+    SELECT ?,?,'BANK_TRANSFER',?,?,obligor_name,?,'UNMATCHED',CURRENT_TIMESTAMP FROM facilities WHERE id=?`).run(ref,ref,direction,todayNairobiISO(),cents,facilityId);
 }
 
 function seedAdvanceSettlement(db:ReturnType<typeof getDb>, advanceId:string) {
@@ -375,6 +381,7 @@ test('TEN-01 & PF-06 & Employee isolation: HTTP API enforces tenant boundaries a
       },
       body: JSON.stringify({
         facilityId: 'fac_pf_1',
+        drawdownId: 'drw_seed_1',
         channel: 'CHEQUE',
         externalRef: 'CHQ-TEST-777',
         amountKes: 100000,
@@ -2728,6 +2735,13 @@ test('STK-01: M-Pesa STK Push (Client Portal + Employer Portal Facilities & Sala
     const clientHeaders = { Authorization: `Bearer ${clientToken}`, 'Content-Type': 'application/json' };
     const smeHeaders = { Authorization: `Bearer ${smeToken}`, 'Content-Type': 'application/json' };
 
+    delete process.env.RITCH_ALLOW_SIMULATED_FACILITY_STK;
+    const simulationOff = await fetch(`${baseUrl}/mpesa/stk/initiate`, {
+      method:'POST', headers:smeHeaders, body:JSON.stringify({paymentPurpose:'FACILITY_REPAYMENT',facilityId:'fac_wc_1',amountKes:100,phone:'0712345678'})
+    });
+    assert.equal(simulationOff.status,503);
+    process.env.RITCH_ALLOW_SIMULATED_FACILITY_STK='1';
+
     // 1. Client Portal pushes M-Pesa STK for KES 50,000 on fac_ind_1 (initial balance KES 780,000)
     const initClientResp = await fetch(`${baseUrl}/mpesa/stk/initiate`, {
       method: 'POST',
@@ -3858,9 +3872,11 @@ test('FAC-01: Phase 4 Loans & Payroll Ops RBAC, Cross-Portal Isolation, 100%-Net
     const drawWorkingCapital = (amountKes: number) => fetch(`${baseUrl}/credit/facilities/fac_wc_1/drawdown`, {
       method: 'POST',
       headers: adminHeaders,
-      body: JSON.stringify({ amountKes, requestId: 'working-capital-retry' }),
+      body: JSON.stringify({ amountKes, requestId: 'working-capital-retry', statementRef: 'QA-WC-OUT' }),
     });
     assert.equal((await drawWorkingCapital(0.001)).status, 400);
+    assert.equal((await drawWorkingCapital(100000.01)).status,409);
+    seedFacilityStatement(db,'fac_wc_1','QA-WC-OUT','OUTBOUND',10000001);
     const wcDrw = await drawWorkingCapital(100000.01);
     assert.equal(wcDrw.status, 201);
     const { drawdownId } = await wcDrw.json() as { drawdownId: string };
@@ -3874,6 +3890,20 @@ test('FAC-01: Phase 4 Loans & Payroll Ops RBAC, Cross-Portal Isolation, 100%-Net
       .prepare(`SELECT action FROM audit_events WHERE entity_id = 'fac_wc_1' AND action = 'FACILITY_DRAWDOWN_POSTED'`)
       .get() as { action: string } | undefined;
     assert.equal(audDrw?.action, 'FACILITY_DRAWDOWN_POSTED');
+
+    const repayDraw = (ref:string, amountKes:number) => fetch(`${baseUrl}/sme/repayments/manual`, {
+      method:'POST', headers:adminHeaders, body:JSON.stringify({ facilityId:'fac_wc_1', drawdownId, channel:'BANK_TRANSFER', externalRef:ref, amountKes }),
+    });
+    const inboundRef = 'QA-DRAW-REPAYMENT';
+    assert.equal((await repayDraw(inboundRef, 501.23)).status,409);
+    seedFacilityStatement(db,'fac_wc_1',inboundRef,'INBOUND',50123);
+    assert.equal((await repayDraw(inboundRef, 500)).status,409);
+    const recovered = await repayDraw(inboundRef,501.23);
+    assert.equal(recovered.status,201);
+    const { receipt: facilityReceipt } = await recovered.json() as {receipt:{id:string}};
+    assert.equal(db.prepare('SELECT matched_entity_id FROM reconciliation_entries WHERE id=?').get(inboundRef)?.matched_entity_id,facilityReceipt.id);
+    assert.equal(db.prepare('SELECT outstanding_cents FROM facility_drawdowns WHERE id=?').get(drawdownId)?.outstanding_cents,10000001-50123);
+    assert.equal((await repayDraw(inboundRef,501.23)).status,409);
 
     // 4. Undrawn facility schedule must not report fabricated 100% repaid instalments
     db.prepare(
@@ -5930,6 +5960,7 @@ test('Invoice payments separate principal and charges on direct settlement, inbo
       assert.equal(issued.status, 201);
       const { invoice } = await issued.json() as { invoice: { id: string } };
       const input = { amountKes: 12.25, externalRef: 'QA-MIXED-' + channel };
+      if (channel==='BANK_TRANSFER') seedFacilityStatement(db,facilityId,input.externalRef,'INBOUND',1225);
       const posted = channel === 'DIRECT'
         ? await post(`/invoices/${invoice.id}/record-payment`, { ...input, channel: 'MPESA' })
         : await post('/payments/inbound', { ...input, facilityId, invoiceId: invoice.id, channel });

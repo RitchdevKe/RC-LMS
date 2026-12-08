@@ -1,3 +1,4 @@
+import { DrawdownAllocation, type OpenDrawdown } from './DrawdownAllocation';
 import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
@@ -30,6 +31,7 @@ export interface PaymentsPayload {
   instructions: any[];
   receipts: any[];
   unsettledSalaryAdvances: any[];
+  openDrawdowns?: OpenDrawdown[];
   facilities: any[];
   invoices: any[];
   smes?: any[];
@@ -128,6 +130,7 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
   // Inbound Record Payment Modal
   const [inboundModalOpen, setInboundModalOpen] = useState(false);
   const [inboundForm, setInboundForm] = useState({
+    drawdownId: '',
     facilityId: '',
     channel: 'BANK_TRANSFER' as 'BANK_TRANSFER' | 'MPESA' | 'CHEQUE',
     externalRef: '',
@@ -443,7 +446,7 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
                 <button
                   type="button"
                   onClick={() => {
-                    setInboundForm({ facilityId: '', channel: 'BANK_TRANSFER', amountKes: '', invoiceId: '', externalRef: '', proofNotes: '' });
+                    setInboundForm({ drawdownId: '', facilityId: '', channel: 'BANK_TRANSFER', amountKes: '', invoiceId: '', externalRef: '', proofNotes: '' });
                     setInboundModalOpen(true);
                   }}
                   className="rc-btn-primary inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold"
@@ -1477,7 +1480,7 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
             <select
               required
               value={inboundForm.facilityId}
-              onChange={(e) => setInboundForm({ ...inboundForm, facilityId: e.target.value, invoiceId: '' })}
+              onChange={(e) => setInboundForm({ ...inboundForm, facilityId: e.target.value, invoiceId: '', drawdownId: '' })}
               className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
             >
               <option value="">Select facility</option>
@@ -1488,6 +1491,7 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
               ))}
             </select>
           </div>
+          <DrawdownAllocation rows={payData.openDrawdowns} facilityId={inboundForm.facilityId} value={inboundForm.drawdownId} onChange={drawdownId => setInboundForm({ ...inboundForm, drawdownId })} />
           <div>
             <label className="mb-1 block font-bold text-[#310264]" htmlFor="inbound-invoice">Allocate to Invoice (Optional)</label>
             <select id="inbound-invoice" value={inboundForm.invoiceId} onChange={(e) => setInboundForm({ ...inboundForm, invoiceId: e.target.value })} className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2">

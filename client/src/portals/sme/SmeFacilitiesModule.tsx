@@ -30,7 +30,7 @@ interface SmeFacilitiesModuleProps {
   activeNav: string;
   data: any;
   onReload: () => void;
-  onNavigate?: (navId: string) => void;
+  onNavigate?: (navId: string, facilityId?: string) => void;
   onNotify: (msg: string) => void;
   onError: (err: string) => void;
 }
@@ -48,7 +48,6 @@ const PRODUCT_META: Record<
     defaultSubtype: string;
     defaultStructure: 'TERM' | 'REVOLVING';
     defaultTenor: number;
-    defaultPurpose: string;
     subtypes: Array<{ value: string; label: string }>;
   }
 > = {
@@ -59,7 +58,6 @@ const PRODUCT_META: Record<
     defaultSubtype: 'DATA_CENTRE_RACK',
     defaultStructure: 'TERM',
     defaultTenor: 360,
-    defaultPurpose: 'Data-centre rack expansion and optical cross-connect',
     subtypes: [
       { value: 'DATA_CENTRE_RACK', label: 'Data Centre Rack & Colocation' },
       { value: 'FIBER_BACKBONE', label: 'Metro & Last-Mile Fiber Backbone' },
@@ -74,7 +72,6 @@ const PRODUCT_META: Record<
     defaultSubtype: 'ISP_WORKING_CAPITAL',
     defaultStructure: 'REVOLVING',
     defaultTenor: 180,
-    defaultPurpose: 'Subscriber CPE procurement and upstream bandwidth liquidity bridge',
     subtypes: [
       { value: 'ISP_WORKING_CAPITAL', label: 'ISP Revolving Working Capital' },
       { value: 'INVOICE_BRIDGE', label: 'Enterprise Invoice Receivables Bridge' },
@@ -88,13 +85,17 @@ const PRODUCT_META: Record<
     defaultSubtype: 'PAYROLL_OVERDRAFT',
     defaultStructure: 'REVOLVING',
     defaultTenor: 30,
-    defaultPurpose: 'Monthly payroll financing facility with automatic Salary Advance netting',
     subtypes: [
       { value: 'PAYROLL_OVERDRAFT', label: 'Monthly Financed Payroll Overdraft' },
       { value: 'SEASONAL_PAYROLL_LINE', label: 'Seasonal Staff Expansion Line' },
     ],
   },
 };
+
+function drawdownHeadroom(facility: any): number {
+  if (facility.status !== 'ACTIVE' || facility.structure !== 'REVOLVING') return 0;
+  return Math.max(0, Number(facility.approved_limit_cents || 0) - Number(facility.outstanding_principal_cents || 0));
+}
 
 function productLabel(family: string): string {
   if (family === 'DIGITAL_INFRASTRUCTURE') return 'Digital Infrastructure';
@@ -150,6 +151,7 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
   onNotify,
   onError,
 }) => {
+  const canApply = !user.isPreview && Boolean(user.access?.capabilities.canAdd);
   const sme = data?.sme || {};
   const facilities: any[] = data?.facilities || [];
   const drawdowns: any[] = data?.drawdowns || [];
@@ -169,12 +171,12 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
     productFamily: 'DIGITAL_INFRASTRUCTURE' as ProductFamilyKey,
     productSubtype: 'DATA_CENTRE_RACK',
     structure: 'TERM' as 'TERM' | 'REVOLVING',
-    requestedAmountKes: 3500000,
+    requestedAmountKes: '',
     tenorDays: 360,
-    purpose: 'Data-centre rack expansion and optical cross-connect',
-    mrrKes: 3300000,
-    monthlyRevenueKes: 3300000,
-    monthlyExpenseKes: 1950000,
+    purpose: '',
+    mrrKes: '',
+    monthlyRevenueKes: '',
+    monthlyExpenseKes: '',
     collateralSummary: '',
     technicalNotes: '',
   });
@@ -197,7 +199,7 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
     const totalHeadroomCents = activeLines.reduce(
       (sum, f) =>
         sum +
-        Math.max(0, Number(f.approved_limit_cents || 0) - Number(f.outstanding_principal_cents || 0)),
+        drawdownHeadroom(f),
       0
     );
     const utilizationPct =
@@ -214,7 +216,7 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
       .filter((f) => f.status === 'ACTIVE' && (f.next_due_date || f.maturity_date))
       .map((f) => String(f.next_due_date || f.maturity_date))
       .sort();
-    const nextMaturityDate = openDrawdownDates[0] || facilityDueDates[0] || null;
+    const nextMaturityDate = [...openDrawdownDates, ...facilityDueDates].sort()[0] || null;
 
     return {
       activeCount: activeLines.length,
@@ -336,7 +338,7 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
     }
 
     const capRatioPct =
-      arrCap70 > 0 ? Math.min(100, Math.round((reqKes / arrCap70) * 100)) : 0;
+      arrCap70 > 0 ? Math.round((reqKes / arrCap70) * 100) : 0;
 
     return {
       arrKes,
@@ -357,7 +359,6 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
       productSubtype: meta.defaultSubtype,
       structure: meta.defaultStructure,
       tenorDays: meta.defaultTenor,
-      purpose: meta.defaultPurpose,
     }));
   };
 
@@ -379,7 +380,8 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
 
   const handleSubmitApplication = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!appForm.requestedAmountKes || appForm.requestedAmountKes <= 0) {
+    if (!canApply || submittingApp) return;
+    if (!(Number(appForm.requestedAmountKes) > 0)) {
       onError('Requested amount must be greater than KES 0.');
       return;
     }
@@ -395,14 +397,14 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
           productFamily: appForm.productFamily,
           productSubtype: appForm.productSubtype,
           structure: appForm.structure,
-          requestedAmountKes: appForm.requestedAmountKes,
+          requestedAmountKes: appForm.requestedAmountKes === '' ? undefined : Number(appForm.requestedAmountKes),
           tenorDays: appForm.tenorDays,
           purpose: appForm.purpose.trim(),
           drrKes: policyPreview.drrKes,
-          mrrKes: appForm.mrrKes,
+          mrrKes: appForm.mrrKes === '' ? undefined : Number(appForm.mrrKes),
           arrKes: policyPreview.arrKes,
-          monthlyRevenueKes: appForm.monthlyRevenueKes,
-          monthlyExpenseKes: appForm.monthlyExpenseKes,
+          monthlyRevenueKes: appForm.monthlyRevenueKes === '' ? undefined : Number(appForm.monthlyRevenueKes),
+          monthlyExpenseKes: appForm.monthlyExpenseKes === '' ? undefined : Number(appForm.monthlyExpenseKes),
           collateralSummary: appForm.collateralSummary.trim() || undefined,
           technicalNotes: appForm.technicalNotes.trim() || undefined,
         }),
@@ -448,7 +450,7 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
         (Number(f.outstanding_principal_cents || 0) / 100).toFixed(2),
         (Number(f.accrued_interest_fees_cents || 0) / 100).toFixed(2),
         (
-          Math.max(0, Number(f.approved_limit_cents || 0) - Number(f.outstanding_principal_cents || 0)) /
+          drawdownHeadroom(f) /
           100
         ).toFixed(2),
         f.days_past_due || 0,
@@ -540,7 +542,7 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
                     </button>
                     <button
                       type="button"
-                      onClick={() => onNavigate('sme:repayments')}
+                      onClick={() => onNavigate('sme:repayments', selectedFacility?.id)}
                       className="inline-flex items-center gap-1.5 rounded-xl border border-white/25 bg-white/10 px-3 py-2 text-xs font-semibold text-white transition hover:bg-white/20"
                     >
                       <Wallet className="h-3.5 w-3.5" /> Make a Repayment
@@ -697,7 +699,7 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
                     const isSelected = f.id === selectedFacilityId;
                     const approved = Number(f.approved_limit_cents || 0);
                     const outstanding = Number(f.outstanding_principal_cents || 0);
-                    const headroom = Math.max(0, approved - outstanding);
+                    const headroom = drawdownHeadroom(f);
                     const utilPct =
                       approved > 0 ? Math.min(100, Math.round((outstanding / approved) * 100)) : 0;
 
@@ -808,6 +810,7 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
                           {selectedFacility.product_subtype
                             ? ` (${selectedFacility.product_subtype.replace(/_/g, ' ')})`
                             : ''}{' '}
+                          {selectedFacility.application_id && <span> · Application: {applications.find(a => a.id === selectedFacility.application_id)?.application_no || selectedFacility.application_id} </span>}
                           &bull; Agreement: <code>{selectedFacility.agreement_ref || '—'}</code>
                         </p>
                       </div>
@@ -823,7 +826,7 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
                           </button>
                           <button
                             type="button"
-                            onClick={() => onNavigate('sme:repayments')}
+                            onClick={() => onNavigate('sme:repayments', selectedFacility?.id)}
                             className="inline-flex items-center gap-1 rounded-lg bg-[#310264] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#45078A]"
                           >
                             Make Payment <ArrowRight className="h-3 w-3" />
@@ -1019,7 +1022,7 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
                         {onNavigate && (
                           <button
                             type="button"
-                            onClick={() => onNavigate('sme:receipts')}
+                            onClick={() => onNavigate('sme:receipts', selectedFacility.id)}
                             className="text-[11px] font-semibold text-[#5B06B8] hover:underline"
                           >
                             View All Receipts &rarr;
@@ -1239,6 +1242,7 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
                     Product Subtype
                   </label>
                   <select
+                    aria-label="Product Subtype"
                     value={appForm.productSubtype}
                     onChange={(e) =>
                       setAppForm((prev) => ({ ...prev, productSubtype: e.target.value }))
@@ -1280,8 +1284,9 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
                   <div className="flex items-center gap-1.5">
                     <input
                       type="number"
-                      min={15}
-                      max={1800}
+                      min={1}
+                      max={3650}
+                      aria-label="Tenor (Days)"
                       value={appForm.tenorDays}
                       onChange={(e) =>
                         setAppForm((prev) => ({ ...prev, tenorDays: Number(e.target.value) || 30 }))
@@ -1316,14 +1321,15 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
                   </label>
                   <input
                     type="number"
-                    min={50000}
-                    step={50000}
+                    min={0.01}
+                    step={0.01}
                     required
+                    aria-label="Requested Limit / Principal (KES)"
                     value={appForm.requestedAmountKes}
                     onChange={(e) =>
                       setAppForm((prev) => ({
                         ...prev,
-                        requestedAmountKes: Number(e.target.value),
+                        requestedAmountKes: e.target.value,
                       }))
                     }
                     className="w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FC] px-3 py-2 text-xs font-bold tabular-nums text-[#310264] focus:border-[#0B5C5F] focus:bg-white focus:outline-none"
@@ -1336,10 +1342,11 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
                   <input
                     type="number"
                     min={0}
-                    step={50000}
+                    step={0.01}
+                    aria-label="Monthly Recurring Revenue (KES)"
                     value={appForm.mrrKes}
                     onChange={(e) =>
-                      setAppForm((prev) => ({ ...prev, mrrKes: Number(e.target.value) }))
+                      setAppForm((prev) => ({ ...prev, mrrKes: e.target.value }))
                     }
                     className="w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FC] px-3 py-2 text-xs font-bold tabular-nums text-[#310264] focus:border-[#0B5C5F] focus:bg-white focus:outline-none"
                   />
@@ -1351,12 +1358,13 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
                   <input
                     type="number"
                     min={0}
-                    step={50000}
+                    step={0.01}
+                    aria-label="Monthly Revenue (KES)"
                     value={appForm.monthlyRevenueKes}
                     onChange={(e) =>
                       setAppForm((prev) => ({
                         ...prev,
-                        monthlyRevenueKes: Number(e.target.value),
+                        monthlyRevenueKes: e.target.value,
                       }))
                     }
                     className="w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FC] px-3 py-2 text-xs font-bold tabular-nums text-[#310264] focus:border-[#0B5C5F] focus:bg-white focus:outline-none"
@@ -1369,12 +1377,13 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
                   <input
                     type="number"
                     min={0}
-                    step={50000}
+                    step={0.01}
+                    aria-label="Monthly Operating Expenses (KES)"
                     value={appForm.monthlyExpenseKes}
                     onChange={(e) =>
                       setAppForm((prev) => ({
                         ...prev,
-                        monthlyExpenseKes: Number(e.target.value),
+                        monthlyExpenseKes: e.target.value,
                       }))
                     }
                     className="w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FC] px-3 py-2 text-xs font-bold tabular-nums text-[#310264] focus:border-[#0B5C5F] focus:bg-white focus:outline-none"
@@ -1398,7 +1407,7 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
                         : 'green'
                     }
                   >
-                    {policyPreview.affordabilityStatus}
+                    {appForm.requestedAmountKes ? policyPreview.affordabilityStatus : 'Awaiting requested amount'}
                   </Badge>
                 </div>
 
@@ -1448,7 +1457,7 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
                             ? 'bg-amber-500'
                             : 'bg-[#0B5C5F]'
                         }`}
-                        style={{ width: `${policyPreview.capRatioPct}%` }}
+                        style={{ width: `${Math.min(100, policyPreview.capRatioPct)}%` }}
                       />
                     </div>
                   </div>
@@ -1483,6 +1492,7 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
                   <textarea
                     rows={2}
                     required
+                    aria-label="Financing Purpose"
                     value={appForm.purpose}
                     onChange={(e) => setAppForm((prev) => ({ ...prev, purpose: e.target.value }))}
                     className="w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FC] p-3 text-xs text-[#310264] focus:border-[#0B5C5F] focus:bg-white focus:outline-none"
@@ -1506,6 +1516,7 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
                   </div>
                   <input
                     type="text"
+                    aria-label="Collateral Summary"
                     value={appForm.collateralSummary}
                     onChange={(e) =>
                       setAppForm((prev) => ({ ...prev, collateralSummary: e.target.value }))
@@ -1521,6 +1532,7 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
                   </label>
                   <input
                     type="text"
+                    aria-label="Technical Notes"
                     value={appForm.technicalNotes}
                     onChange={(e) =>
                       setAppForm((prev) => ({ ...prev, technicalNotes: e.target.value }))
@@ -1533,7 +1545,8 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
 
               <button
                 type="submit"
-                disabled={submittingApp}
+                disabled={submittingApp || !canApply}
+                title={canApply ? undefined : 'Submitting requires application access outside preview.'}
                 className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#0B5C5F] px-4 py-3 text-xs font-bold text-white shadow-sm transition hover:bg-[#0F766E] disabled:opacity-50"
               >
                 <Send className="h-3.5 w-3.5" />

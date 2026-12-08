@@ -1,3 +1,4 @@
+import { applyDrawdownPayment, drawdownPaymentError } from './drawdownSettlement.js';
 import type { DatabaseSync } from 'node:sqlite';
 import { newId, runInTx } from '../db/index.js';
 import { postJournal } from './ledgerEngine.js';
@@ -117,10 +118,10 @@ export function resolveDarajaConfig(db: DatabaseSync): DarajaConfig {
   };
 }
 
-export function canSettleSalaryAdvanceStk(cfg: DarajaConfig): boolean {
+export function canSettleStk(cfg: DarajaConfig, purpose: StkPushRecord['payment_purpose']): boolean {
   if (cfg.isLiveConfigured && cfg.baseUrl === 'https://api.safaricom.co.ke' && cfg.webhookSecret) return true;
   const sandbox = !cfg.isLiveConfigured || cfg.baseUrl === 'https://sandbox.safaricom.co.ke';
-  return sandbox && process.env.NODE_ENV !== 'production' && process.env.RITCH_ALLOW_SIMULATED_SA_STK === '1';
+  return sandbox && process.env.NODE_ENV !== 'production' && (purpose === 'SA_REMITTANCE' ? process.env.RITCH_ALLOW_SIMULATED_SA_STK : process.env.RITCH_ALLOW_SIMULATED_FACILITY_STK) === '1';
 }
 
 function formatDarajaTimestamp(d = new Date()): string {
@@ -269,11 +270,11 @@ export function applyStkPushCallback(
       return { alreadyProcessed: false, stkRequest: updated };
     }
 
-    if (row.payment_purpose === 'SA_REMITTANCE') {
+    {
       const cfg = resolveDarajaConfig(db);
-      if (!canSettleSalaryAdvanceStk(cfg) ||
-          (row.daraja_mode === 'SANDBOX_SIMULATED' && (process.env.NODE_ENV === 'production' || process.env.RITCH_ALLOW_SIMULATED_SA_STK !== '1'))) {
-        throw new Error('A configured production M-Pesa gateway is required to settle a salary advance.');
+      if (!canSettleStk(cfg,row.payment_purpose) ||
+          (row.daraja_mode === 'SANDBOX_SIMULATED' && (process.env.NODE_ENV === 'production' || (row.payment_purpose === 'SA_REMITTANCE' ? process.env.RITCH_ALLOW_SIMULATED_SA_STK : process.env.RITCH_ALLOW_SIMULATED_FACILITY_STK) !== '1'))) {
+        throw new Error('A configured production M-Pesa gateway is required to post this payment.');
       }
       if (row.daraja_mode === 'LIVE_DARAJA' && (!params.mpesaReceiptNo?.trim() || !Number.isFinite(params.confirmedAmountKes) ||
           Math.round(Number(params.confirmedAmountKes) * 100) !== row.amount_cents)) {
@@ -307,11 +308,19 @@ export function applyStkPushCallback(
         throw new Error(`Facility ${fac.facility_no} is WRITTEN_OFF and cannot accept STK repayment.`);
       }
 
+      if (fac.status === 'SETTLED' || row.amount_cents > fac.outstanding_principal_cents) throw new Error('Payment exceeds the current facility balance.');
+      {
+        const error = drawdownPaymentError(db,fac.id,row.drawdown_id,row.amount_cents);
+        if (error) throw new Error(error);
+      }
+      if (db.prepare("SELECT 1 FROM payment_receipts WHERE channel='MPESA' AND upper(trim(external_ref))=?").get(receiptCode)) throw new Error('M-Pesa receipt already posted.');
       const cnt = (
         db.prepare(`SELECT COUNT(*) AS cnt FROM payment_receipts`).get() as { cnt: number }
       ).cnt;
       const rcpId = newId('rcp');
-      const rcpNo = `RCP-2026-${String(cnt + 1).padStart(3, '0')}`;
+      let seq = cnt + 1;
+      let rcpNo: string;
+      do { rcpNo = `RCP-${vDate.slice(0,4)}-${String(seq++).padStart(4,'0')}`; } while (db.prepare('SELECT 1 FROM payment_receipts WHERE receipt_no=?').get(rcpNo));
 
       db.prepare(
         `INSERT INTO payment_receipts (
@@ -341,17 +350,12 @@ export function applyStkPushCallback(
       db.prepare(
         `UPDATE facilities
          SET outstanding_principal_cents = ?,
-             status = CASE WHEN ? = 0 THEN 'SETTLED' ELSE status END
+             status = CASE WHEN ? = 0 AND accrued_interest_fees_cents=0 THEN 'SETTLED' ELSE status END
          WHERE id = ?`
       ).run(nextOut, nextOut, fac.id);
 
       if (row.drawdown_id) {
-        db.prepare(
-          `UPDATE facility_drawdowns
-           SET outstanding_cents = MAX(0, outstanding_cents - ?),
-               status = CASE WHEN outstanding_cents - ? <= 0 THEN 'SETTLED' ELSE 'PARTIALLY_PAID' END
-           WHERE id = ?`
-        ).run(row.amount_cents, row.amount_cents, row.drawdown_id);
+        applyDrawdownPayment(db,fac.id,row.drawdown_id,row.amount_cents);
       }
 
       const recAcct =

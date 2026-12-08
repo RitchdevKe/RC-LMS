@@ -79,6 +79,7 @@ export const FacilitiesModule: React.FC<FacilitiesModuleProps> = ({
 
   // Servicing Modals
   const [drawdownModal, setDrawdownModal] = useState<any | null>(null);
+  const [drawdownStatementRef, setDrawdownStatementRef] = useState('');
   const [drawdownAmtKes, setDrawdownAmtKes] = useState(250000);
   const [statementModal, setStatementModal] = useState<any | null>(null);
   const [restructureModal, setRestructureModal] = useState<any | null>(null);
@@ -103,6 +104,7 @@ export const FacilitiesModule: React.FC<FacilitiesModuleProps> = ({
       (Number(fac.approved_limit_cents || 0) - Number(fac.outstanding_principal_cents || 0)) / 100
     );
     setDrawdownAmtKes(headroomKes > 0 ? Math.min(250000, headroomKes) : 0);
+    setDrawdownStatementRef('');
     setDrawdownModal({ ...fac, requestId: crypto.randomUUID() });
   };
 
@@ -895,7 +897,7 @@ export const FacilitiesModule: React.FC<FacilitiesModuleProps> = ({
                 try {
                   await apiFetch(`/credit/facilities/${drawdownModal.id}/drawdown`, {
                     method: 'POST',
-                    body: JSON.stringify({ amountKes: drawdownAmtKes, requestId: drawdownModal.requestId }),
+                    body: JSON.stringify({ amountKes: drawdownAmtKes, statementRef: drawdownStatementRef.trim(), requestId: drawdownModal.requestId }),
                   });
                   setDrawdownModal(null);
                   onNotify(`Posted KES ${drawdownAmtKes.toLocaleString()} drawdown on ${drawdownModal.facility_no} with balanced GL journal.`);
@@ -923,9 +925,14 @@ export const FacilitiesModule: React.FC<FacilitiesModuleProps> = ({
                   className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num"
                 />
               </div>
+              <label className="block font-bold text-[#310264]">
+                Outbound bank statement reference
+                <input required value={drawdownStatementRef} onChange={e => setDrawdownStatementRef(e.target.value)}
+                  className="mt-1 w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num" />
+              </label>
               <button
                 type="submit"
-                disabled={headroomCents <= 0}
+                disabled={headroomCents <= 0 || !drawdownStatementRef.trim()}
                 className="rc-btn-primary w-full rounded-xl py-2.5 font-semibold disabled:opacity-50"
               >
                 <Landmark className="mr-1.5 inline h-4 w-4" /> Disburse Revolving Drawdown
@@ -954,7 +961,7 @@ export const FacilitiesModule: React.FC<FacilitiesModuleProps> = ({
               {statementModal.drawdowns.length === 0 && <p className="text-[#5B4D72]">No drawdowns recorded.</p>}
               {statementModal.drawdowns.map((d: any) => (
                 <div key={d.id} className="mb-1.5 flex justify-between rounded-lg border border-[#E6E0F0] p-2.5">
-                  <span>{d.drawdown_no} • Due {d.effective_due_date}</span>
+                  <span>{d.drawdown_no} • Due {d.effective_due_date}{d.outbound_statement_refs && <small className="block">Outbound statement {d.outbound_statement_refs}</small>}{d.journal_no && <small className="block">Journal {d.journal_no}</small>}</span>
                   <span className="font-mono-num font-bold">{formatKes(d.outstanding_cents)} / {formatKes(d.principal_cents)}</span>
                 </div>
               ))}
@@ -964,7 +971,11 @@ export const FacilitiesModule: React.FC<FacilitiesModuleProps> = ({
               {statementModal.receipts.length === 0 && <p className="text-[#5B4D72]">No receipts posted yet.</p>}
               {statementModal.receipts.map((r: any) => (
                 <div key={r.id} className="mb-1.5 flex justify-between rounded-lg border border-[#E6E0F0] p-2.5">
-                  <span>{r.receipt_no} • {r.channel} ({r.external_ref})</span>
+                  <span>{r.receipt_no} • {r.channel} ({r.external_ref})
+                    {r.drawdown_no && <small className="block">Drawdown {r.drawdown_no}</small>}
+                    {r.journal_no && <small className="block">Journal {r.journal_no}</small>}
+                    {r.inbound_statement_refs && <small className="block">Inbound statement {r.inbound_statement_refs}</small>}
+                  </span>
                   <span>
                     <strong className="font-mono-num">{formatKes(r.amount_cents)}</strong>{' '}
                     <Badge tone={facTone(r.clearing_status)} className="ml-1">{r.clearing_status}</Badge>

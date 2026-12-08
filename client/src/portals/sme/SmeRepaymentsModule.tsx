@@ -27,6 +27,7 @@ import { Badge } from '../../components/common/Badge';
 import { MpesaStkPushModal, StkPushSession } from '../../components/common/MpesaStkPushModal';
 
 interface SmeRepaymentsModuleProps {
+  initialFacilityId?: string;
   user: AuthUser;
   activeNav: string;
   data: any;
@@ -41,12 +42,7 @@ type ClearingFilter = 'ALL' | 'CLEARED' | 'PENDING_CLEARING' | 'RETURNED';
 type ChannelFilter = 'ALL' | PayChannel;
 
 function todayIsoDate(): string {
-  return new Date().toISOString().slice(0, 10);
-}
-
-function makePaymentRef(channel: PayChannel): string {
-  const prefix = channel === 'MPESA' ? 'MPESA' : channel === 'CHEQUE' ? 'CHQ' : 'EFT';
-  return `${prefix}-${Date.now().toString().slice(-6)}`;
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Nairobi', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 }
 
 function productLabel(family?: string): string {
@@ -90,6 +86,7 @@ function downloadCsv(filename: string, headers: string[], rows: unknown[][]): vo
 
 export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
   user,
+  initialFacilityId,
   activeNav,
   data,
   onReload,
@@ -97,6 +94,7 @@ export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
   onNotify,
   onError,
 }) => {
+  const canPay = !user.isPreview && Boolean(user.access?.capabilities.canPay);
   const sme = data?.sme || {};
   const facilities: any[] = data?.facilities || [];
   const drawdowns: any[] = data?.drawdowns || [];
@@ -108,13 +106,13 @@ export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
   }, [facilities]);
 
   // Pay Now state (sme:repayments)
-  const [facilityId, setFacilityId] = useState<string>(() => defaultFacilityId);
+  const [facilityId, setFacilityId] = useState<string>(() => initialFacilityId || defaultFacilityId);
   const [drawdownId, setDrawdownId] = useState<string>('');
   const [channel, setChannel] = useState<PayChannel>('BANK_TRANSFER');
-  const [externalRef, setExternalRef] = useState<string>(() => makePaymentRef('BANK_TRANSFER'));
-  const [amountKes, setAmountKes] = useState<number>(250000);
+  const [externalRef, setExternalRef] = useState<string>('');
+  const [amountKes, setAmountKes] = useState<number>(0);
   const [valueDate, setValueDate] = useState<string>(() => todayIsoDate());
-  const [proofNotes, setProofNotes] = useState<string>('Manual settlement transfer by SME Finance');
+  const [proofNotes, setProofNotes] = useState<string>('');
   const [mpesaPhone, setMpesaPhone] = useState<string>(() => sme?.primary_contact_phone || '');
   const [stkSession, setStkSession] = useState<StkPushSession | null>(null);
   const [submittingPay, setSubmittingPay] = useState<boolean>(false);
@@ -129,7 +127,9 @@ export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
   }, [sme?.primary_contact_phone]);
 
   // Receipts view state (sme:receipts)
-  const [receiptSearch, setReceiptSearch] = useState<string>('');
+  const [receiptSearch, setReceiptSearch] = useState<string>(() =>
+    activeNav === 'sme:receipts' ? facilities.find(f => f.id === initialFacilityId)?.facility_no || '' : ''
+  );
   const [clearingFilter, setClearingFilter] = useState<ClearingFilter>('ALL');
   const [channelFilter, setChannelFilter] = useState<ChannelFilter>('ALL');
   const [selectedReceiptId, setSelectedReceiptId] = useState<string | null>(null);
@@ -214,6 +214,10 @@ export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
     [drawdownId, drawdownMap]
   );
 
+  const unallocatedPrincipalCents = Math.max(0, Number(selectedFacility?.outstanding_principal_cents || 0) -
+    selectedFacilityOpenDrawdowns.reduce((sum, draw) => sum + Number(draw.outstanding_cents), 0));
+  const targetBalanceCents = selectedDrawdown ? Number(selectedDrawdown.outstanding_cents) : unallocatedPrincipalCents;
+
   // Post-payment live simulation
   const impactPreview = useMemo(() => {
     const payCents = Math.max(0, Math.round((Number(amountKes) || 0) * 100));
@@ -269,24 +273,24 @@ export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
   const handlePickFacility = (fac: any) => {
     setFacilityId(fac.id);
     setDrawdownId('');
-    const outKes = Math.round(Number(fac.outstanding_principal_cents || 0) / 100);
-    setAmountKes(outKes > 0 ? outKes : 250000);
+    setAmountKes(0);
   };
 
   const handlePickDrawdown = (fac: any, drw: any) => {
     setFacilityId(fac.id);
     setDrawdownId(drw.id);
-    const outKes = Math.round(Number(drw.outstanding_cents || 0) / 100);
+    const outKes = Number(drw.outstanding_cents || 0) / 100;
     if (outKes > 0) setAmountKes(outKes);
   };
 
   const handleChannelSelect = (ch: PayChannel) => {
     setChannel(ch);
-    setExternalRef(makePaymentRef(ch));
+    if (channel !== ch) setExternalRef('');
   };
 
   const handleSubmitRepayment = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!canPay || submittingPay) return;
     if (!facilityId) {
       onError('Select a target credit facility.');
       return;
@@ -348,7 +352,7 @@ export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
             : 'Facility balance updated.'
         }`
       );
-      setExternalRef(makePaymentRef(channel));
+      setExternalRef('');
       setDrawdownId('');
       onReload();
     } catch (err: unknown) {
@@ -644,19 +648,11 @@ export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
               <div className="rounded-2xl border border-teal-200 bg-teal-50/50 p-4 text-xs">
                 <div className="flex items-center gap-1.5 font-display text-sm font-extrabold text-[#0B5C5F]">
                   <Building2 className="h-4 w-4" />
-                  Official MKASH Settlement Coordinates
+                  Payment references
                 </div>
                 <div className="mt-2.5 space-y-1.5 text-[11px] text-[#0B5C5F]">
-                  <div className="flex justify-between gap-2">
-                    <span>KCB Bank EFT Escrow:</span>
-                    <strong>Acct 1289-4402-11 (Nairobi Corporate)</strong>
-                  </div>
-                  <div className="flex justify-between gap-2">
-                    <span>M-Pesa PayBill:</span>
-                    <strong>
-                      4092811 &bull; Ref: {sme?.registration_number || 'SME-REPAY'}
-                    </strong>
-                  </div>
+                  <p>For bank transfers, enter the reference, amount and value date from the employer’s inbound statement recorded in Main Payments.</p>
+                  <p>For M-Pesa, use the phone number receiving the payment prompt.</p>
                   <div className="flex justify-between gap-2">
                     <span>Cheque Clearing (PF-06):</span>
                     <strong>Suspense 2200 (PENDING_CLEARING) until Finance clears</strong>
@@ -710,7 +706,7 @@ export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
 
                     <div>
                       <label className="mb-1 block text-xs font-bold text-[#310264]">
-                        Target Drawdown (Optional)
+                        Target Drawdown
                       </label>
                       <select
                         value={drawdownId}
@@ -718,13 +714,11 @@ export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
                           const id = e.target.value;
                           setDrawdownId(id);
                           const drw = drawdownMap.get(id);
-                          if (drw) {
-                            setAmountKes(Math.round(Number(drw.outstanding_cents || 0) / 100));
-                          }
+                          setAmountKes(drw ? Number(drw.outstanding_cents) / 100 : unallocatedPrincipalCents / 100);
                         }}
                         className="w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FC] px-3 py-2 text-xs font-semibold text-[#310264] focus:border-[#5B06B8] focus:bg-white focus:outline-none"
                       >
-                        <option value="">Apply to General Facility Balance</option>
+                        <option value="">{unallocatedPrincipalCents > 0 ? 'General Facility Balance — ' + formatKes(unallocatedPrincipalCents) : 'Select an outstanding drawdown'}</option>
                         {selectedFacilityOpenDrawdowns.map((d) => (
                           <option key={d.id} value={d.id}>
                             {d.drawdown_no} — {formatKes(d.outstanding_cents)} (Due{' '}
@@ -782,7 +776,7 @@ export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
                             type="button"
                             onClick={() =>
                               setAmountKes(
-                                Math.round(Number(selectedDrawdown.outstanding_cents || 0) / 100)
+                                Number(selectedDrawdown.outstanding_cents || 0) / 100
                               )
                             }
                             className="rounded bg-[#310264] px-2 py-0.5 text-[10px] font-bold text-white"
@@ -790,34 +784,24 @@ export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
                             Full Drawdown
                           </button>
                         )}
-                        {selectedFacility &&
-                          Number(selectedFacility.outstanding_principal_cents || 0) > 0 && (
+                        {!selectedDrawdown && unallocatedPrincipalCents > 0 && (
                             <>
                               <button
                                 type="button"
                                 onClick={() =>
                                   setAmountKes(
-                                    Math.round(
-                                      Number(selectedFacility.outstanding_principal_cents || 0) /
-                                        100
-                                    )
+                                    unallocatedPrincipalCents / 100
                                   )
                                 }
                                 className="rounded bg-[#F6F2FB] px-2 py-0.5 text-[10px] font-bold text-[#310264] hover:bg-[#EDE4F8]"
                               >
-                                Full Facility
+                                Full General Balance
                               </button>
                               <button
                                 type="button"
                                 onClick={() =>
                                   setAmountKes(
-                                    Math.max(
-                                      100,
-                                      Math.round(
-                                        Number(selectedFacility.outstanding_principal_cents || 0) /
-                                          200
-                                      )
-                                    )
+                                    Math.round(unallocatedPrincipalCents / 2) / 100
                                   )
                                 }
                                 className="rounded bg-[#F6F2FB] px-2 py-0.5 text-[10px] font-bold text-[#310264] hover:bg-[#EDE4F8]"
@@ -828,6 +812,7 @@ export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
                           )}
                         <button
                           type="button"
+                          disabled={targetBalanceCents < 25000000}
                           onClick={() => setAmountKes(250000)}
                           className="rounded bg-[#FAF8FC] border border-[#E6E0F0] px-2 py-0.5 text-[10px] font-semibold text-[#5B4D72]"
                         >
@@ -837,10 +822,11 @@ export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
                     </div>
                     <input
                       type="number"
-                      min={100}
-                      step={100}
+                      min={0.01}
+                      max={targetBalanceCents / 100}
+                      step={0.01}
                       required
-                      value={amountKes}
+                      value={amountKes || ''}
                       onChange={(e) => setAmountKes(Number(e.target.value))}
                       className="w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FC] px-3 py-2 text-xs font-bold tabular-nums text-[#310264] focus:border-[#5B06B8] focus:bg-white focus:outline-none"
                     />
@@ -947,7 +933,8 @@ export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
 
                   <button
                     type="submit"
-                    disabled={submittingPay || !facilityId}
+                    disabled={submittingPay || !facilityId || !canPay || targetBalanceCents <= 0}
+                    title={canPay ? undefined : 'Payment requires payment access outside preview.'}
                     className={`inline-flex w-full items-center justify-center gap-2 rounded-xl px-4 py-3 text-xs font-bold text-white shadow-sm transition disabled:opacity-50 ${
                       channel === 'MPESA'
                         ? 'bg-[#047857] hover:bg-[#065f46]'
