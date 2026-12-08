@@ -1,3 +1,4 @@
+import { financialAuditActor } from './financialAuditActor.js';
 import { findOutboundEvidence, matchOutboundEvidence } from './outboundEvidence.js';
 import type { DatabaseSync } from 'node:sqlite';
 import { newId, runInTx } from '../db/index.js';
@@ -272,13 +273,14 @@ export function preparePayrollBatch(
       );
     }
 
+    const preparer = financialAuditActor(db,params.preparedBy);
     db.prepare(
       `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, sme_id, action, entity_type, entity_id, after_json, created_at)
-       VALUES (?, ?, ?, 'PAYROLL_PREPARER', 'SME', ?, 'PAYROLL_BATCH_PREPARED', 'PAYROLL_BATCH', ?, ?, ?)`
+       VALUES (?, ?, ?, ?, ?, ?, 'PAYROLL_BATCH_PREPARED', 'PAYROLL_BATCH', ?, ?, ?)`
     ).run(
       newId('aud'),
       batchNo,
-      params.preparedBy,
+      params.preparedBy, preparer.role, preparer.portal,
       params.smeId,
       batchId,
       JSON.stringify({ batchNo, totalEmployees: resolvedLines.length, totalNetSalaryCents, totalSaDeductionCents, totalPayoutCents }),
@@ -323,18 +325,22 @@ export function approvePayrollBatchBySme(
   }
 
   const now = nowNairobiISO();
-  db.prepare(
-    `UPDATE payroll_batches
-     SET status = 'SME_APPROVED', approved_by_sme = ?, locked_at = ?
-     WHERE id = ?`
-  ).run(params.approverUserId, now, params.batchId);
+  return runInTx(db, () => {
+    const changed = db.prepare(
+      `UPDATE payroll_batches
+       SET status = 'SME_APPROVED', approved_by_sme = ?, locked_at = ?
+       WHERE id = ? AND status='PREPARED'`
+    ).run(params.approverUserId, now, params.batchId);
 
-  db.prepare(
-    `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, sme_id, action, entity_type, entity_id, created_at)
-     VALUES (?, ?, ?, 'PAYROLL_APPROVER', 'SME', ?, 'PAYROLL_BATCH_SME_APPROVED', 'PAYROLL_BATCH', ?, ?)`
-  ).run(newId('aud'), batch.batch_no, params.approverUserId, params.smeId, params.batchId, now);
+    if (changed.changes !== 1) throw new Error('Payroll batch is no longer awaiting approval.');
+    const approver = financialAuditActor(db,params.approverUserId);
+    db.prepare(
+      `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, sme_id, action, entity_type, entity_id, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, 'PAYROLL_BATCH_SME_APPROVED', 'PAYROLL_BATCH', ?, ?)`
+    ).run(newId('aud'), batch.batch_no, params.approverUserId, approver.role, approver.portal, params.smeId, params.batchId, now);
 
-  return getPayrollBatchDetails(db, params.batchId);
+    return getPayrollBatchDetails(db, params.batchId);
+  });
 }
 
 /**
@@ -687,13 +693,14 @@ export function releasePayrollBatch(
       });
     }
 
+    const releaser = financialAuditActor(db,params.siscomApproverUserId);
     db.prepare(
       `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, sme_id, action, entity_type, entity_id, after_json, reason, created_at)
-       VALUES (?, ?, ?, 'ADMIN', 'ADMIN', ?, ?, 'PAYROLL_BATCH', ?, ?, ?, ?)`
+       VALUES (?, ?, ?, ?, ?, ?, ?, 'PAYROLL_BATCH', ?, ?, ?, ?)`
     ).run(
       newId('aud'),
       batch.batch_no,
-      params.siscomApproverUserId,
+      params.siscomApproverUserId, releaser.role, releaser.portal,
       batch.sme_id,
       finalStatus === 'PARTIALLY_DISBURSED' ? 'PAYROLL_BATCH_PARTIAL_RELEASE' : 'PAYROLL_BATCH_DISBURSED',
       batch.id,
@@ -830,9 +837,7 @@ export function processEmployerSalaryAdvanceRemittance(
       closeRecoveryInvoices(db, adv.id);
       results.push({ advanceId: adv.id, status: 'ALLOCATED', reason: 'Settled by employer remittance' });
     }
-    const actor = db
-      .prepare(`SELECT role, portal FROM users WHERE id = ?`)
-      .get(params.actorUserId) as { role?: string; portal?: string } | undefined;
+    const actor = financialAuditActor(db, params.actorUserId);
     db.prepare(
       `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, sme_id, action, entity_type, entity_id, after_json, reason, created_at)
        VALUES (?, ?, ?, ?, ?, ?, 'SALARY_ADVANCE_REMITTANCE_ALLOCATED', 'SALARY_ADVANCE', ?, ?, ?, ?)`
@@ -840,8 +845,8 @@ export function processEmployerSalaryAdvanceRemittance(
       newId('aud'),
       params.externalRef,
       params.actorUserId,
-      actor?.role || 'SME',
-      actor?.portal || 'SME',
+      actor.role,
+      actor.portal,
       params.smeId,
       params.advanceIds[0] || params.smeId,
       JSON.stringify({ externalRef: params.externalRef, channel: params.channel, results }),

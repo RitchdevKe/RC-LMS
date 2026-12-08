@@ -23,7 +23,7 @@ function parseOverrideDay(raw: unknown): number | undefined {
 employeeRouter.get('/me', (req, res) => {
   const employeeId =
     req.auth!.portal === 'ADMIN'
-      ? String(req.query.employeeId || 'emp_1')
+      ? String(req.query.employeeId || '')
       : req.auth!.employeeId;
 
   if (!employeeId) {
@@ -78,7 +78,7 @@ employeeRouter.get('/me', (req, res) => {
 employeeRouter.post('/salary-advance/request', (req, res) => {
   const employeeId =
     req.auth!.portal === 'ADMIN'
-      ? String(req.body.employeeId || 'emp_1')
+      ? String(req.body.employeeId || '')
       : req.auth!.employeeId;
 
   if (!employeeId) {
@@ -125,7 +125,7 @@ employeeRouter.post('/salary-advance/request', (req, res) => {
 employeeRouter.post('/ussd', (req, res) => {
   const employeeId =
     req.auth!.portal === 'ADMIN'
-      ? String(req.body.employeeId || 'emp_1')
+      ? String(req.body.employeeId || '')
       : req.auth!.employeeId;
 
   if (!employeeId) {
@@ -229,7 +229,7 @@ employeeRouter.post('/ussd', (req, res) => {
         }) as { advance_no: string; net_payout_cents: number; provider_ref: string };
         res.json({
           type: 'END',
-          screen: `APPROVED & PAID!\nRef: ${adv.advance_no}\nNet Sent: ${formatKes(adv.net_payout_cents)}\nM-Pesa Ref: ${adv.provider_ref}`,
+          screen: `REQUEST RECEIVED\nRef: ${adv.advance_no}\nNet payout pending: ${formatKes(adv.net_payout_cents)}`,
         });
       } catch (err: unknown) {
         res.json({

@@ -18,11 +18,13 @@ export const AdminModulesPart2: React.FC<{
   activeNav: string;
   currentUser?: AuthUser;
   personas: PersonaItem[];
-  onSwitchPersona: (userId: string) => void;
+  personaStatus: string;
+  onSwitchPersona: (userId: string) => Promise<void>;
   onRefreshAccess?: () => Promise<void> | void;
   onNavigate?: (navId: string) => void;
-}> = ({ activeNav, currentUser, personas, onSwitchPersona, onRefreshAccess, onNavigate }) => {
+}> = ({ activeNav, currentUser, personas, personaStatus, onSwitchPersona, onRefreshAccess, onNavigate }) => {
   const mod = activeNav.split(':')[0];
+  const [launching, setLaunching] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -109,7 +111,7 @@ export const AdminModulesPart2: React.FC<{
   }, [activeNav]);
 
   const hasLoadedActiveMod =
-    mod === 'testing-hub' ||
+    mod === 'testing-dashboard' ||
     (mod === 'payments' && Boolean(payData)) ||
     (mod === 'collections' && Boolean(colData)) ||
     (mod === 'accounting' && Boolean(accData)) ||
@@ -267,8 +269,8 @@ export const AdminModulesPart2: React.FC<{
         />
       )}
 
-      {/* 20. USER APP PORTAL (TESTING HUB - TEMPORARY) */}
-      {mod === 'testing-hub' && (
+      {/* Portal preview */}
+      {activeNav === 'testing-dashboard:preview' && !currentUser?.isPreview && (
         <div className="space-y-5">
           <div className="rounded-2xl border border-[#9403AC]/30 bg-white p-6 shadow-xs">
             <div className="flex items-center gap-3">
@@ -277,10 +279,10 @@ export const AdminModulesPart2: React.FC<{
               </div>
               <div>
                 <h1 className="font-display text-xl font-extrabold text-[#310264]">
-                  User App Portal (Testing Hub — Temporary QA Utility)
+                  Portal Preview
                 </h1>
                 <p className="text-xs text-[#5B4D72]">
-                  Instantly preview all five stakeholder portals and test RBAC, tenant isolation, maker-checker & USSD *384*74# journeys.
+                  Choose an account to open its dashboard in read-only mode. You can return to your admin session from any preview page.
                 </p>
               </div>
             </div>
@@ -288,7 +290,7 @@ export const AdminModulesPart2: React.FC<{
             <div className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {personas.length === 0 ? (
                 <div className="sm:col-span-2 lg:col-span-3 rounded-xl border border-dashed border-[#E6E0F0] bg-[#FAF8FD] p-6 text-center text-xs text-[#5B4D72]">
-                  No preview personas available for the current role.
+                  {personaStatus || 'No active accounts are available to preview for this role.'}
                 </div>
               ) : (
                 personas.map((p) => {
@@ -308,11 +310,17 @@ export const AdminModulesPart2: React.FC<{
                       </div>
                       <button
                         type="button"
-                        disabled={isActivePersona}
-                        onClick={() => onSwitchPersona(p.id)}
+                        disabled={isActivePersona || Boolean(launching)}
+                        onClick={async () => {
+                          setLaunching(p.id);
+                          setErr(null);
+                          try { await onSwitchPersona(p.id); }
+                          catch (error) { setErr(error instanceof Error ? error.message : 'Could not open this preview.'); }
+                          finally { setLaunching(null); }
+                        }}
                         className="mt-4 rc-btn-primary w-full rounded-xl py-2 text-xs font-semibold disabled:cursor-default disabled:opacity-55"
                       >
-                        {isActivePersona ? `Active Session (${p.full_name})` : `Launch ${p.portal} (${p.full_name})`}
+                        {launching === p.id ? 'Opening…' : isActivePersona ? `Active Session (${p.full_name})` : `Launch ${p.portal} (${p.full_name})`}
                       </button>
                     </div>
                   );

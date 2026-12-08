@@ -1,3 +1,4 @@
+import { withProvenanceActor } from '../db/provenance.js';
 import type { Request, Response, NextFunction } from 'express';
 import { getDb, newId } from '../db/index.js';
 import { nowNairobiISO } from '../domain/money.js';
@@ -20,6 +21,7 @@ export interface AuthContext {
   individualId: string | null;
   employeeId: string | null;
   affiliateId: string | null;
+  isPreview?: boolean;
   access: UserAccessContext;
 }
 
@@ -42,7 +44,7 @@ export function requireAuth(req: Request, res: Response, next: NextFunction): vo
   const db = getDb();
   const row = db
     .prepare(
-      `SELECT s.token, s.expires_at, u.id AS user_id, u.email, u.full_name, u.portal, u.role, u.role_id,
+      `SELECT s.token, s.expires_at, s.preview_owner_id, u.id AS user_id, u.email, u.full_name, u.portal, u.role, u.role_id,
               u.sme_id, u.individual_id, u.employee_id, u.affiliate_id, u.status
        FROM sessions s
        JOIN users u ON u.id = s.user_id
@@ -51,6 +53,7 @@ export function requireAuth(req: Request, res: Response, next: NextFunction): vo
     .get(token) as
     | {
         token: string;
+        preview_owner_id: string | null;
         expires_at: string | null;
         user_id: string;
         email: string;
@@ -80,7 +83,24 @@ export function requireAuth(req: Request, res: Response, next: NextFunction): vo
     return;
   }
 
+  if (row.preview_owner_id) {
+    const owner = db.prepare("SELECT id,role,role_id,portal FROM users WHERE id=? AND status='ACTIVE' AND portal='ADMIN'").get(row.preview_owner_id) as
+      {id:string;role:string;role_id:string|null;portal:string} | undefined;
+    const ownerAccess = owner && resolveUserAccess(db, owner);
+    const targetAccess = resolveUserAccess(db, { id: row.user_id, role: row.role, role_id: row.role_id, portal: row.portal });
+    if (!ownerAccess || !isSubmoduleAllowed(ownerAccess, 'testing-dashboard:preview') ||
+        (targetAccess.roleCode === 'SUPER_ADMIN' && ownerAccess.roleCode !== 'SUPER_ADMIN')) {
+      db.prepare('DELETE FROM sessions WHERE token=?').run(token);
+      res.status(401).json({ error: 'Preview authorization has ended. Please sign in.' });
+      return;
+    }
+    if (!['GET','HEAD','OPTIONS'].includes(req.method) && !(req.method === 'POST' && req.baseUrl === '/api/auth' && req.path === '/logout')) {
+      res.status(403).json({ error: 'Persona preview is read-only.' });
+      return;
+    }
+  }
   req.auth = {
+    isPreview: Boolean(row.preview_owner_id),
     userId: row.user_id,
     email: row.email,
     fullName: row.full_name,
@@ -98,7 +118,7 @@ export function requireAuth(req: Request, res: Response, next: NextFunction): vo
       role_id: row.role_id,
     }),
   };
-  next();
+  withProvenanceActor(row.preview_owner_id || row.user_id, next);
 }
 
 export function requireSubmodule(...submoduleIds: string[]) {
@@ -227,7 +247,7 @@ export function logSecurityDenial(req: Request, reason: string): void {
   }
 }
 
-export function createSessionForUser(userId: string): string {
+export function createSessionForUser(userId: string, options?: { expiresAt: string; ownerId?: string; returnHash?: string }): string {
   const db = getDb();
   const user = db.prepare(`SELECT * FROM users WHERE id = ?`).get(userId) as
     | { id: string; portal: string; role: string; sme_id: string | null }
@@ -236,10 +256,10 @@ export function createSessionForUser(userId: string): string {
 
   const token = `rc_tok_${newId('ses')}_${Date.now().toString(36)}`;
   const now = nowNairobiISO();
-  const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+  const expiresAt = options?.expiresAt || new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
   db.prepare(
-    `INSERT INTO sessions (token, user_id, portal, role, sme_id, created_at, expires_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`
-  ).run(token, user.id, user.portal, user.role, user.sme_id, now, expiresAt);
+    `INSERT INTO sessions (token, user_id, portal, role, sme_id, created_at, expires_at, preview_owner_id, preview_return_hash)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+  ).run(token, user.id, user.portal, user.role, user.sme_id, now, expiresAt, options?.ownerId || null, options?.returnHash || null);
   return token;
 }

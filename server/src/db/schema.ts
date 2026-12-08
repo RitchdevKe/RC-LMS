@@ -33,7 +33,9 @@ CREATE TABLE IF NOT EXISTS sessions (
   role TEXT NOT NULL,
   sme_id TEXT,
   created_at TEXT NOT NULL,
-  expires_at TEXT NOT NULL
+  expires_at TEXT NOT NULL,
+  preview_owner_id TEXT REFERENCES users(id),
+  preview_return_hash TEXT
 );
 
 -- 2. Marketing & CRM

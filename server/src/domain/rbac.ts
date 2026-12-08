@@ -94,7 +94,7 @@ export const ALL_ADMIN_SUBMODULES: Array<{ moduleKey: string; submoduleId: strin
   { moduleKey: 'settings', submoduleId: 'settings:rates-rules' },
   { moduleKey: 'settings', submoduleId: 'settings:constants' },
   { moduleKey: 'settings', submoduleId: 'settings:audit-trail' },
-  { moduleKey: 'testing-hub', submoduleId: 'testing-hub:overview' },
+  { moduleKey: 'testing-dashboard', submoduleId: 'testing-dashboard:preview' },
 ];
 
 export const ALL_WIDGET_DEFS: Array<{ widgetKey: string; category: string }> = [

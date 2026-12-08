@@ -1,5 +1,6 @@
-import { Router } from 'express';
-import { getDb, newId } from '../db/index.js';
+import { createHash, randomBytes } from 'node:crypto';
+import { Router, type Request } from 'express';
+import { getDb, newId, runInTx } from '../db/index.js';
 import { hashPassword } from '../db/seed.js';
 import { resolveUserAccess } from '../domain/rbac.js';
 import { createSessionForUser, requireAuth, requirePortal, requireSubmodule } from '../middleware/auth.js';
@@ -11,9 +12,10 @@ authRouter.get(
   '/personas',
   requireAuth,
   requirePortal('ADMIN'),
-  requireSubmodule('testing-hub:overview'),
+  requireSubmodule('testing-dashboard:preview'),
   (req, res) => {
     const db = getDb();
+    if (req.auth!.isPreview) return void res.status(403).json({ error: 'Return to your workspace to select a persona.' });
     const isSuperAdmin = req.auth!.access.roleCode === 'SUPER_ADMIN';
     const users = db
       .prepare(
@@ -21,8 +23,9 @@ authRouter.get(
                 s.trading_name AS sme_name
          FROM users u
          LEFT JOIN smes s ON s.id = u.sme_id
+         LEFT JOIN system_roles sr ON sr.id=u.role_id
          WHERE u.status = 'ACTIVE'
-           ${isSuperAdmin ? '' : `AND UPPER(u.role) != 'SUPER_ADMIN'`}
+           ${isSuperAdmin ? '' : `AND UPPER(COALESCE(sr.code,u.role)) != 'SUPER_ADMIN'`}
          ORDER BY CASE u.portal WHEN 'ADMIN' THEN 1 WHEN 'SME' THEN 2 WHEN 'EMPLOYEE' THEN 3 WHEN 'CLIENT' THEN 4 ELSE 5 END, u.full_name`
       )
       .all();
@@ -136,7 +139,7 @@ authRouter.post(
   '/switch-persona',
   requireAuth,
   requirePortal('ADMIN'),
-  requireSubmodule('testing-hub:overview'),
+  requireSubmodule('testing-dashboard:preview'),
   (req, res) => {
     const { userId } = req.body as { userId?: string };
     if (!userId) {
@@ -164,30 +167,42 @@ authRouter.post(
       res.status(404).json({ error: 'Persona not found' });
       return;
     }
-    if (user.role.toUpperCase() === 'SUPER_ADMIN' && req.auth!.access.roleCode !== 'SUPER_ADMIN') {
+    const access = resolveUserAccess(db, user);
+    if (access.roleCode === 'SUPER_ADMIN' && req.auth!.access.roleCode !== 'SUPER_ADMIN') {
       res.status(403).json({ error: 'Only SUPER_ADMIN may switch into a SUPER_ADMIN persona.' });
       return;
     }
-    const token = createSessionForUser(user.id);
-    const access = resolveUserAccess(db, user);
-    const now = nowNairobiISO();
-    db.prepare(
-      `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, sme_id, action, entity_type, entity_id, after_json, reason, created_at)
-       VALUES (?, ?, ?, ?, 'ADMIN', ?, 'PERSONA_SWITCHED', 'USER', ?, ?, ?, ?)`
-    ).run(
-      newId('aud'),
-      token.slice(-8),
-      req.auth!.userId,
-      req.auth!.role,
-      user.sme_id,
-      user.id,
-      JSON.stringify({ targetUserId: user.id, targetEmail: user.email, targetPortal: user.portal, targetRole: user.role }),
-      `Testing Hub persona switch by ${req.auth!.email}`,
-      now
-    );
+    const sourceToken = req.headers.authorization!.slice(7).trim();
+    const proof = randomBytes(32).toString('hex');
+    const session = db.prepare('SELECT expires_at FROM sessions WHERE token=? AND preview_owner_id IS NULL').get(sourceToken);
+    if (!session) return void res.status(401).json({ error: 'Administrative session has ended.' });
+    const token = runInTx(db, () => {
+      const consumed = db.prepare('DELETE FROM sessions WHERE token=? AND preview_owner_id IS NULL').run(sourceToken);
+      if (consumed.changes !== 1) return null;
+      const preview = createSessionForUser(user.id, { expiresAt: String(session.expires_at), ownerId: req.auth!.userId, returnHash: hashProof(proof) });
+      const now = nowNairobiISO();
+      db.prepare(
+        `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, sme_id, action, entity_type, entity_id, after_json, reason, created_at)
+         VALUES (?, ?, ?, ?, 'ADMIN', ?, 'PERSONA_SWITCHED', 'USER', ?, ?, ?, ?)`
+      ).run(
+        newId('aud'),
+        preview.slice(-8),
+        req.auth!.userId,
+        req.auth!.role,
+        user.sme_id,
+        user.id,
+        JSON.stringify({ targetUserId: user.id, targetEmail: user.email, targetPortal: user.portal, targetRole: user.role }),
+        `Read-only persona preview by ${req.auth!.email}`,
+        now
+      );
+      return preview;
+    });
+    if (!token) return void res.status(401).json({ error: 'Administrative session has ended.' });
+    res.cookie('mkash_preview_return', proof, { ...returnCookie(req), maxAge: Math.max(0, Date.parse(String(session.expires_at)) - Date.now()) });
     res.json({
       token,
       user: {
+        isPreview: true,
         userId: user.id,
         email: user.email,
         fullName: user.full_name,
@@ -204,6 +219,39 @@ authRouter.post(
   }
 );
 
+function hashProof(proof: string): string {
+  return createHash('sha256').update(proof).digest('hex');
+}
+
+function returnCookie(req: Request) {
+  return { httpOnly: true, sameSite: 'strict' as const, path: '/api/auth', secure: req.secure || req.headers['x-forwarded-proto'] === 'https' };
+}
+
+authRouter.post('/return-persona', (req, res) => {
+  const token = req.headers.authorization?.match(/^Bearer (.+)$/)?.[1];
+  const proof = req.headers.cookie?.split(';').map(part => part.trim()).find(part => part.startsWith('mkash_preview_return='))?.split('=')[1];
+  if (!token || !proof) return void res.status(401).json({ error: 'Return from the browser that opened this preview.' });
+  const db = getDb();
+  const result = runInTx(db, () => {
+    const session = db.prepare('SELECT user_id,preview_owner_id,expires_at FROM sessions WHERE token=? AND preview_return_hash=?').get(token, hashProof(proof));
+    if (!session || Date.parse(String(session.expires_at)) <= Date.now()) return null;
+    const owner = db.prepare("SELECT id,email,full_name,portal,role,role_id,sme_id,individual_id,employee_id,affiliate_id FROM users WHERE id=? AND portal='ADMIN' AND status='ACTIVE'")
+      .get(session.preview_owner_id) as { id:string;email:string;full_name:string;portal:string;role:string;role_id:string|null;sme_id:string|null;individual_id:string|null;employee_id:string|null;affiliate_id:string|null } | undefined;
+    db.prepare('DELETE FROM sessions WHERE token=?').run(token);
+    if (!owner) return null;
+    const access = resolveUserAccess(db, owner);
+    const restored = createSessionForUser(owner.id, { expiresAt: String(session.expires_at) });
+    db.prepare(`INSERT INTO audit_events(id,correlation_id,actor_user_id,actor_role,portal,action,entity_type,entity_id,reason,created_at)
+      VALUES(?,?,?,?,'ADMIN','PERSONA_RETURNED','USER',?,'Returned to authenticated administrative workspace',?)`)
+      .run(newId('aud'),token.slice(-8),owner.id,owner.role,session.user_id,nowNairobiISO());
+    return { token: restored, user: { userId: owner.id,email: owner.email,fullName: owner.full_name,portal: owner.portal,role: owner.role,
+      roleId:access.roleId,smeId:owner.sme_id,individualId:owner.individual_id,employeeId:owner.employee_id,affiliateId:owner.affiliate_id,isPreview:false,access } };
+  });
+  if (!result) return void res.status(401).json({ error: 'Preview has ended. Sign in again.' });
+  res.clearCookie('mkash_preview_return', returnCookie(req));
+  res.json(result);
+});
+
 authRouter.get('/me', requireAuth, (req, res) => {
   res.json({ user: req.auth });
 });
@@ -214,6 +262,7 @@ authRouter.post('/logout', requireAuth, (req, res) => {
   if (token) {
     getDb().prepare(`DELETE FROM sessions WHERE token = ?`).run(token);
   }
+  if (req.auth?.isPreview) res.clearCookie('mkash_preview_return', returnCookie(req));
   res.json({ ok: true });
 });
 

@@ -1,3 +1,4 @@
+import { financialAuditActor } from './financialAuditActor.js';
 import { findOutboundEvidence, matchOutboundEvidence } from './outboundEvidence.js';
 import type { DatabaseSync } from 'node:sqlite';
 import { newId, runInTx } from '../db/index.js';
@@ -58,7 +59,7 @@ export function getEligibleCommissionSources(db: DatabaseSync, asOfDateISO: stri
     FROM journals j JOIN facilities f ON f.id=j.source_event_id AND f.product_family='PAYROLL_FINANCING'
     JOIN journal_lines l ON l.journal_id=j.id AND l.account_code='1220' WHERE j.source_module='CREDIT_DISBURSEMENT' AND j.status='POSTED' GROUP BY j.id
     UNION ALL
-    SELECT 'SALARY_ADVANCE',s.id,s.advance_no,s.advance_no,s.sme_id,'SALARY_ADVANCE',substr(s.requested_at,1,10),s.requested_amount_cents
+    SELECT 'SALARY_ADVANCE',s.id,s.advance_no,s.advance_no,s.sme_id,'SALARY_ADVANCE',COALESCE((SELECT j.posting_date FROM journals j WHERE j.source_module='SALARY_ADVANCE' AND j.source_event_id=s.id ORDER BY j.created_at LIMIT 1),substr(s.requested_at,1,10)),s.requested_amount_cents
     FROM salary_advances s WHERE s.status IN ('DISBURSED','EMPLOYER_OVERDUE','SETTLED_BY_EMPLOYER_REMITTANCE','SETTLED_BY_PAYROLL_NETTING')
   )
   SELECT x.*,r.id referral_id,r.affiliate_id FROM sources x JOIN smes s ON s.id=x.sme_id
@@ -164,7 +165,7 @@ export function accrueCommissionForDisbursement(
       now, params.source?.source_type ?? null, params.source?.source_id ?? null, params.source?.source_ref ?? null
     );
 
-    postJournal(db, {
+    const journalId = postJournal(db, {
       sourceModule: 'AFFILIATE',
       sourceEventId: accrualId,
       description: `Year 1 (${(rateBps / 100).toFixed(2)}%) ${params.productFamily} commission accrued for ${referral.affiliate_name}`,
@@ -186,6 +187,13 @@ export function accrueCommissionForDisbursement(
       ],
     });
 
+    const actor = financialAuditActor(db,params.actorUserId);
+    db.prepare(`INSERT INTO audit_events
+      (id,correlation_id,actor_user_id,actor_role,portal,sme_id,action,entity_type,entity_id,after_json,created_at)
+      VALUES (?,?,?,?,?,?,'COMMISSION_ACCRUED','COMMISSION_ACCRUAL',?,?,?)`).run(
+      newId('aud'),accrualId,params.actorUserId,actor.role,actor.portal,params.smeId,accrualId,
+      JSON.stringify({referralId:referral.id,affiliateId:referral.affiliate_id,source:params.source,
+        facilityId:params.facilityId,rateBps,baseCents:params.disbursedPrincipalCents,commissionAmountCents,journalId}),now);
     return db.prepare(`SELECT * FROM commission_accruals WHERE id = ?`).get(accrualId);
   });
 }
@@ -298,9 +306,7 @@ export function payoutCommissionAccrual(
       ],
     });
 
-    const actor = db
-      .prepare(`SELECT role, portal FROM users WHERE id = ?`)
-      .get(params.actorUserId) as { role?: string; portal?: string } | undefined;
+    const actor = financialAuditActor(db, params.actorUserId);
 
     db.prepare(
       `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, action, entity_type, entity_id, after_json, reason, created_at)
@@ -309,8 +315,8 @@ export function payoutCommissionAccrual(
       newId('aud'),
       providerRef,
       params.actorUserId,
-      actor?.role || 'ADMIN',
-      actor?.portal || 'ADMIN',
+      actor.role,
+      actor.portal,
       com.id,
       JSON.stringify({ amountCents: com.commission_amount_cents, channel, providerRef, statementId:statement.id, paymentInstructionId:payId, valueDate }),
       `Executed affiliate payout to ${com.affiliate_name}`,

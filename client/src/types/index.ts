@@ -25,6 +25,7 @@ export interface UserAccessContext {
 }
 
 export interface AuthUser {
+  isPreview?: boolean;
   userId: string;
   email: string;
   fullName: string;

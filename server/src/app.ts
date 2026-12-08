@@ -1,3 +1,4 @@
+import { withProvenanceActor } from './db/provenance.js';
 import express from 'express';
 import cors from 'cors';
 import fs from 'node:fs';
@@ -9,14 +10,14 @@ import { seedDatabase } from './db/seed.js';
 export function createApp(options?: { skipSeed?: boolean }) {
   const db = getDb();
   if (!options?.skipSeed) {
-    seedDatabase(db);
+    withProvenanceActor('SYSTEM:seed', () => seedDatabase(db));
   }
 
   const app = express();
   app.use(cors());
   app.use(express.json({ limit: '20mb' }));
 
-  app.use('/api', apiRouter);
+  app.use('/api', (_req, _res, next) => withProvenanceActor('SERVICE:unauthenticated-request', next), apiRouter);
 
   // Serve built frontend in production if available
   const clientDist = path.resolve(process.cwd(), '../client/dist');

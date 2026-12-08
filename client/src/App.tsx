@@ -61,6 +61,7 @@ export function App() {
 
   const portalMode = getPortalMode();
   const [user, setUser] = useState<AuthUser | null>(null);
+  const [personaStatus, setPersonaStatus] = useState('');
   const [personas, setPersonas] = useState<PersonaItem[]>([]);
   const [activeNav, setActiveNav] = useState<string>('dashboard:overview');
   const [booting, setBooting] = useState(() => Boolean(getStoredToken()));
@@ -88,22 +89,26 @@ export function App() {
     init();
   }, [portalMode]);
 
+  const canPreview = Boolean(user?.portal === 'ADMIN' && !user.isPreview && user.access?.allowedSubmodules.includes('testing-dashboard:preview'));
+  const showPreviewDirectory = canPreview && activeNav === 'testing-dashboard:preview';
   useEffect(() => {
-    if (user?.portal !== 'ADMIN') return;
+    setPersonas([]);
+    setPersonaStatus('');
+    if (!showPreviewDirectory) return;
     let active = true;
+    setPersonaStatus('Loading preview accounts…');
     apiFetch<{ personas: PersonaItem[] }>('/auth/personas')
-      .then((pRes) => {
+      .then((response) => {
         if (active) {
-          setPersonas((pRes.personas || []).filter((p) => isUserAllowedInMode(p.portal, portalMode)));
+          setPersonas(response.personas.filter(p => isUserAllowedInMode(p.portal, portalMode)));
+          setPersonaStatus('');
         }
       })
-      .catch(() => {
-        // ignore
+      .catch((error) => {
+        if (active) setPersonaStatus(error instanceof Error ? error.message : 'Could not load preview accounts.');
       });
-    return () => {
-      active = false;
-    };
-  }, [user?.portal, portalMode]);
+    return () => { active = false; };
+  }, [showPreviewDirectory, user?.userId, portalMode]);
 
   const handleAuthenticated = (token: string, nextUser: AuthUser) => {
     setStoredAuth(token, nextUser);
@@ -145,6 +150,12 @@ export function App() {
       body: JSON.stringify({ userId }),
     });
     handleAuthenticated(res.token, res.user);
+  };
+
+  const handleReturnFromPreview = async () => {
+    const res = await apiFetch<{ token: string; user: AuthUser }>('/auth/return-persona', { method: 'POST' });
+    handleAuthenticated(res.token, res.user);
+    if (res.user.access?.allowedSubmodules.includes('testing-dashboard:preview')) setActiveNav('testing-dashboard:preview');
   };
 
   const handleLogout = async () => {
@@ -196,6 +207,7 @@ export function App() {
         activeNav={activeNav}
         currentUser={user}
         personas={personas}
+        personaStatus={personaStatus}
         onSwitchPersona={handleSwitchPersona}
         onRefreshAccess={refreshAuth}
         onNavigate={setActiveNav}
@@ -210,8 +222,8 @@ export function App() {
         activeNav={activeNav}
         onSelectNav={setActiveNav}
         onLogout={handleLogout}
-        onSwitchPersona={handleSwitchPersona}
-        personas={personas}
+        key={user.userId}
+        onReturnFromPreview={handleReturnFromPreview}
       >
         {user.portal === 'ADMIN' && renderAdminContent()}
         {user.portal === 'CLIENT' && (

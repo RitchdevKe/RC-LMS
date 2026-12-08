@@ -195,12 +195,11 @@ export const ADMIN_NAV_MODULES: NavModule[] = [
     ],
   },
   {
-    id: 'testing-hub',
-    label: 'Testing Hub',
+    id: 'testing-dashboard',
+    label: 'Testing Dashboard',
     iconName: 'Smartphone',
-    badge: 'HUB',
     children: [
-      { id: 'testing-hub:overview', label: 'Portal Preview' },
+      { id: 'testing-dashboard:preview', label: 'Portal Preview' },
     ],
   },
 ];

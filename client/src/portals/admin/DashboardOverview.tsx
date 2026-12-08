@@ -299,13 +299,15 @@ export const DashboardOverview: React.FC<{
           >
             Refresh Live Metrics
           </button>
+          {!user?.isPreview && user?.access?.allowedSubmodules.includes('testing-dashboard:preview') && (
           <button
             type="button"
-            onClick={() => onNavigate('testing-hub:overview')}
+            onClick={() => onNavigate('testing-dashboard:preview')}
             className="rc-btn-orange rounded-xl px-3.5 py-1.5 text-xs font-semibold"
           >
-            Open Portal Testing Hub
+            Open Portal Preview
           </button>
+          )}
         </div>
       </div>
 

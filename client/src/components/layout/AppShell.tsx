@@ -30,7 +30,7 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
-import { AuthUser, NotificationItem, PersonaItem } from '../../types';
+import { AuthUser, NotificationItem } from '../../types';
 import { ADMIN_NAV_MODULES, NavModule, PORTAL_NAVS } from './navConfig';
 import { apiFetch } from '../../api/client';
 import { Badge } from '../common/Badge';
@@ -78,10 +78,11 @@ export const AppShell: React.FC<{
   activeNav: string;
   onSelectNav: (navId: string) => void;
   onLogout: () => void;
-  onSwitchPersona: (userId: string) => void;
-  personas: PersonaItem[];
+  onReturnFromPreview: () => Promise<void>;
   children: React.ReactNode;
-}> = ({ user, activeNav, onSelectNav, onLogout, onSwitchPersona, personas, children }) => {
+}> = ({ user, activeNav, onSelectNav, onLogout, onReturnFromPreview, children }) => {
+  const [returning, setReturning] = useState(false);
+  const [previewError, setPreviewError] = useState('');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [nairobiTime, setNairobiTime] = useState(() => formatNairobiClock(new Date()));
@@ -453,35 +454,12 @@ export const AppShell: React.FC<{
                   </div>
                 </div>
 
-                <div className="mt-3">
-                  <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#5B4D72]">
-                    <UserCheck className="h-3.5 w-3.5 text-[#9403AC]" /> Switch Stakeholder Persona
-                  </div>
-                  <div className="max-h-52 space-y-1 overflow-y-auto pr-1">
-                    {personas.map((p) => (
-                      <button
-                        key={p.id}
-                        type="button"
-                        onClick={() => {
-                          setOpenPopover(null);
-                          onSwitchPersona(p.id);
-                        }}
-                        className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs transition ${
-                          p.id === user.userId
-                            ? 'bg-[#310264] text-white'
-                            : 'hover:bg-[#F6F4FA] text-[#1A0D2E]'
-                        }`}
-                      >
-                        <div className="min-w-0">
-                          <div className="truncate font-semibold">{p.full_name}</div>
-                          <div className={`truncate text-[10px] ${p.id === user.userId ? 'text-white/75' : 'text-[#5B4D72]'}`}>
-                            {p.portal} • {p.role}{p.sme_name ? ` (${p.sme_name})` : ''}
-                          </div>
-                        </div>
-                      </button>
-                    ))}
-                  </div>
-                </div>
+                {!user.isPreview && user.portal === 'ADMIN' && user.access?.allowedSubmodules.includes('testing-dashboard:preview') && (
+                  <button type="button" className="mt-3 flex w-full items-center gap-2 text-sm font-semibold text-[#310264]"
+                    onClick={() => { setOpenPopover(null); onSelectNav('testing-dashboard:preview'); }}>
+                    <UserCheck className="h-4 w-4" /> Open Portal Preview
+                  </button>
+                )}
 
                 <button
                   type="button"
@@ -525,7 +503,23 @@ export const AppShell: React.FC<{
 
         {/* Scrollable Workspace Content */}
         <main className="flex-1 overflow-y-auto rounded-2xl px-2 py-1 lg:px-4">
-          <div className="mx-auto max-w-[1440px]">{children}</div>
+          <div className="mx-auto max-w-[1440px]">
+            {user.isPreview && (
+              <div className="sticky top-0 z-20 mb-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#9403AC]/30 bg-[#FAF5FD] px-4 py-2 text-sm text-[#310264]">
+                <strong>Read-only preview · {user.fullName} · {user.portal}</strong>
+                <button type="button" className="rc-btn-primary rounded-lg px-3 py-1.5 text-xs font-bold" disabled={returning}
+                  onClick={async () => {
+                    setReturning(true);
+                    setPreviewError('');
+                    try { await onReturnFromPreview(); }
+                    catch (error) { setPreviewError(error instanceof Error ? error.message : 'Could not return to your session.'); }
+                    finally { setReturning(false); }
+                  }}>Return to Portal Preview</button>
+                {previewError && <p role="alert" className="w-full text-rose-800">{previewError}</p>}
+              </div>
+            )}
+            {children}
+          </div>
         </main>
       </div>
     </div>

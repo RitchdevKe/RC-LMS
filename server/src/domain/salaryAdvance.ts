@@ -1,7 +1,10 @@
+import { findOutboundEvidence, matchOutboundEvidence } from './outboundEvidence.js';
+import { financialAuditActor } from './financialAuditActor.js';
 import type { DatabaseSync } from 'node:sqlite';
 import { newId, runInTx } from '../db/index.js';
 import {
   getNairobiDateParts,
+  todayNairobiISO,
   nowNairobiISO,
   oneThirdCapCents,
   percentOfCents,
@@ -196,7 +199,8 @@ export function requestSalaryAdvance(
         .get(params.idempotencyKey) as { source_id: string } | undefined;
       if (existingPay) {
         const existingAdv = db.prepare(`SELECT * FROM salary_advances WHERE id = ?`).get(existingPay.source_id);
-        if (existingAdv) return existingAdv;
+        if (existingAdv && existingAdv.employee_id === params.employeeId && existingAdv.requested_amount_cents === params.requestedAmountCents && existingAdv.channel === params.channel) return existingAdv;
+        throw new Error('This request reference is already assigned to another advance.');
       }
     }
 
@@ -244,7 +248,6 @@ export function requestSalaryAdvance(
       advanceNo = `SA-${String(advSeq).padStart(6, '0')}`;
     }
     const advanceId = newId('sa');
-    const providerRef = `MPESA-${Date.now().toString(36).toUpperCase()}-${newId('tx').slice(-4).toUpperCase()}`;
 
     db.prepare(
       `INSERT INTO salary_advances (
@@ -252,7 +255,7 @@ export function requestSalaryAdvance(
         net_salary_snapshot_cents, one_third_limit_cents, requested_amount_cents,
         processing_fee_cents, net_payout_cents, channel, payout_destination,
         auto_approved, approval_reason, status, provider_ref, requested_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, 'DISBURSED', ?, ?)`
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, 'REQUESTED', ?, ?)`
     ).run(
       advanceId,
       advanceNo,
@@ -268,7 +271,7 @@ export function requestSalaryAdvance(
       params.channel,
       `${emp.payout_channel}:${emp.payout_account}`,
       'Auto-approved: Employer pre-approved active employee within 1/3 net salary cap and 15th-20th window.',
-      providerRef,
+      null,
       now
     );
 
@@ -277,7 +280,7 @@ export function requestSalaryAdvance(
       `INSERT INTO payment_instructions (
         id, idempotency_key, direction, channel, source_type, source_id,
         counterparty_name, account_ref, amount_cents, provider_ref, status, created_by, created_at, updated_at
-      ) VALUES (?, ?, 'OUTBOUND', ?, 'SALARY_ADVANCE', ?, ?, ?, ?, ?, 'SUCCESS', ?, ?, ?)`
+      ) VALUES (?, ?, 'OUTBOUND', ?, 'SALARY_ADVANCE', ?, ?, ?, ?, ?, 'QUEUED', ?, ?, ?)`
     ).run(
       newId('pay'),
       params.idempotencyKey || `sa_${advanceId}`,
@@ -286,60 +289,22 @@ export function requestSalaryAdvance(
       emp.full_name,
       emp.payout_account,
       netPayoutCents,
-      providerRef,
+      null,
       params.actorUserId,
       now,
       now
     );
 
-    // Post balanced double-entry accounting journal (Employer is obligor -> 1210 Receivable)
-    const payoutAccountCode = emp.payout_channel === 'MPESA' ? '1020' : '1010';
-    postJournal(db, {
-      sourceModule: 'SALARY_ADVANCE',
-      sourceEventId: advanceId,
-      description: `Salary Advance ${advanceNo} for ${emp.full_name} (Employer obligor: ${elig.smeName})`,
-      postedBy: params.actorUserId,
-      lines: [
-        {
-          accountCode: '1210',
-          debitCents: params.requestedAmountCents,
-          subledgerRef: `SME:${emp.sme_id}|EMP:${emp.id}`,
-          memo: 'Employer-obligated Salary Advance receivable',
-        },
-        {
-          accountCode: payoutAccountCode,
-          creditCents: netPayoutCents,
-          subledgerRef: providerRef,
-          memo: 'Net cash disbursed to employee beneficiary',
-        },
-        {
-          accountCode: '4010',
-          creditCents: processingFeeCents,
-          subledgerRef: advanceNo,
-          memo: 'Salary Advance processing fee income',
-        },
-      ],
-    });
-
-    // Year-1 Affiliate Commission Accrual (Salary Advance eligible, 0.25%–1.00%)
-    accrueCommissionForDisbursement(db, {
-        source: { source_type: 'SALARY_ADVANCE', source_id: advanceId, source_ref: advanceNo },
-      smeId: emp.sme_id,
-      facilityId: advanceNo,
-      productFamily: 'SALARY_ADVANCE',
-      disbursedPrincipalCents: params.requestedAmountCents,
-      actorUserId: params.actorUserId,
-    });
-
+    const requester = financialAuditActor(db,params.actorUserId);
     // Audit event
     db.prepare(
       `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, sme_id, action, entity_type, entity_id, after_json, reason, created_at)
-       VALUES (?, ?, ?, 'EMPLOYEE', ?, ?, 'SALARY_ADVANCE_AUTO_DISBURSED', 'SALARY_ADVANCE', ?, ?, 'Auto-approved within employer roster rules', ?)`
+       VALUES (?, ?, ?, ?, ?, ?, 'SALARY_ADVANCE_REQUESTED', 'SALARY_ADVANCE', ?, ?, 'Auto-approved within employer roster rules', ?)`
     ).run(
       newId('aud'),
       advanceNo,
       params.actorUserId,
-      params.channel,
+      requester.role, requester.portal,
       emp.sme_id,
       advanceId,
       JSON.stringify({
@@ -347,12 +312,51 @@ export function requestSalaryAdvance(
         requestedAmountCents: params.requestedAmountCents,
         processingFeeCents,
         netPayoutCents,
-        employerObligorId: emp.sme_id,
+        employerObligorId: emp.sme_id, employeeId:emp.id, snapshotId:elig.snapshotId, requestChannel:params.channel,
       }),
       now
     );
 
     return db.prepare(`SELECT * FROM salary_advances WHERE id = ?`).get(advanceId);
+  });
+}
+
+export function settleSalaryAdvance(db: DatabaseSync, instructionId: string, statementRef: string, operatorId: string) {
+  return runInTx(db, () => {
+    const advance = db.prepare(`SELECT sa.*, p.amount_cents AS instruction_amount, p.channel AS rail,
+        p.counterparty_name, p.account_ref, p.status AS instruction_status
+      FROM payment_instructions p JOIN salary_advances sa ON sa.id=p.source_id
+      WHERE p.id=? AND p.direction='OUTBOUND' AND p.source_type='SALARY_ADVANCE'`).get(instructionId) as any;
+    if (!advance || advance.status !== 'REQUESTED' || advance.instruction_status !== 'QUEUED' ||
+        advance.net_payout_cents !== advance.instruction_amount || advance.requested_amount_cents !== advance.net_payout_cents + advance.processing_fee_cents) {
+      throw new Error('No matching queued salary advance is available for settlement.');
+    }
+    const rail = advance.rail === 'MPESA_B2C' ? 'MPESA' : advance.rail;
+    if (!['MPESA','BANK_TRANSFER'].includes(rail)) throw new Error('Unsupported salary advance payout channel.');
+    const evidence = findOutboundEvidence(db,statementRef,rail,advance.net_payout_cents,advance.counterparty_name,advance.account_ref);
+    if (!evidence) throw new Error('Import a unique outbound statement with matching reference, payee, channel and net amount.');
+    const valueDate = String(db.prepare('SELECT value_date FROM reconciliation_entries WHERE id=?').get(evidence.id)!.value_date);
+    if (valueDate < String(advance.requested_at).slice(0,10) || valueDate > todayNairobiISO()) throw new Error('Payout date must fall between the request date and today.');
+    const now = nowNairobiISO();
+    const actor = financialAuditActor(db,operatorId);
+    db.prepare("UPDATE salary_advances SET status='DISBURSED', provider_ref=? WHERE id=?").run(evidence.statement_ref,advance.id);
+    db.prepare("UPDATE payment_instructions SET status='SUCCESS',provider_ref=?,updated_at=? WHERE id=?").run(evidence.statement_ref,now,instructionId);
+    matchOutboundEvidence(db,evidence.id,instructionId,operatorId);
+    const journalId = postJournal(db,{sourceModule:'SALARY_ADVANCE',sourceEventId:advance.id,postedBy:operatorId,postingDate:valueDate,
+      description:'Salary advance '+advance.advance_no+' to '+advance.employee_name,
+      lines:[
+        {accountCode:'1210',debitCents:advance.requested_amount_cents,subledgerRef:'SME:'+advance.sme_id+'|EMP:'+advance.employee_id},
+        {accountCode:rail==='MPESA'?'1020':'1010',creditCents:advance.net_payout_cents,subledgerRef:evidence.statement_ref},
+        {accountCode:'4010',creditCents:advance.processing_fee_cents,subledgerRef:advance.advance_no}
+      ]});
+    accrueCommissionForDisbursement(db,{smeId:advance.sme_id,facilityId:advance.advance_no,productFamily:'SALARY_ADVANCE',
+      source:{source_type:'SALARY_ADVANCE',source_id:advance.id,source_ref:advance.advance_no},
+      disbursedPrincipalCents:advance.requested_amount_cents,disbursementDateISO:valueDate,actorUserId:operatorId});
+    db.prepare(`INSERT INTO audit_events(id,correlation_id,actor_user_id,actor_role,portal,sme_id,action,entity_type,entity_id,after_json,reason,created_at)
+      VALUES (?,?,?,?,?,?,'SALARY_ADVANCE_DISBURSED','SALARY_ADVANCE',?,?,?,?)`).run(newId('aud'),advance.advance_no,operatorId,actor.role,actor.portal,
+        advance.sme_id,advance.id,JSON.stringify({instructionId,statementId:evidence.id,providerRef:evidence.statement_ref,journalId,
+        snapshotId:advance.snapshot_id,valueDate}), 'Matched imported outbound statement',now);
+    return db.prepare('SELECT * FROM payment_instructions WHERE id=?').get(instructionId);
   });
 }
 
@@ -446,13 +450,14 @@ export function updateEmployeeStatusWithObligorProtection(
       }
     }
 
+    const editor = financialAuditActor(db,params.actorUserId);
     db.prepare(
       `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, sme_id, action, entity_type, entity_id, before_json, after_json, reason, created_at)
-       VALUES (?, ?, ?, 'SME_ADMIN', 'SME', ?, 'EMPLOYEE_STATUS_UPDATED', 'SME_EMPLOYEE', ?, ?, ?, ?, ?)`
+       VALUES (?, ?, ?, ?, ?, ?, 'EMPLOYEE_STATUS_UPDATED', 'SME_EMPLOYEE', ?, ?, ?, ?, ?)`
     ).run(
       newId('aud'),
       params.employeeId,
-      params.actorUserId,
+      params.actorUserId, editor.role, editor.portal,
       params.smeId,
       params.employeeId,
       JSON.stringify({ status: emp.status, netSalaryCents: emp.net_salary_cents }),

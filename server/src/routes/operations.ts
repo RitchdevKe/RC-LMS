@@ -3482,7 +3482,7 @@ operationsRouter.patch('/settings/users/:id', requirePortal('ADMIN'), requireSub
     );
 
     if (nextStatus === 'SUSPENDED' || nextStatus === 'LOCKED') {
-      db.prepare(`DELETE FROM sessions WHERE user_id = ?`).run(userId);
+      db.prepare(`DELETE FROM sessions WHERE user_id = ? OR preview_owner_id = ?`).run(userId, userId);
     }
 
     db.prepare(
@@ -3534,7 +3534,7 @@ operationsRouter.delete('/settings/users/:id', requirePortal('ADMIN'), requireSu
     }
   }
   runInTx(db, () => {
-    db.prepare(`DELETE FROM sessions WHERE user_id = ?`).run(userId);
+    db.prepare(`DELETE FROM sessions WHERE user_id = ? OR preview_owner_id = ?`).run(userId, userId);
     db.prepare(`DELETE FROM role_permissions WHERE user_id = ?`).run(userId);
     db.prepare(`DELETE FROM users WHERE id = ?`).run(userId);
     db.prepare(

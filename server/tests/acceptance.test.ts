@@ -9,6 +9,7 @@ import { addCalendarDaysISO, kesToCents, todayNairobiISO } from '../src/domain/m
 import {
   checkSalaryAdvanceEligibility,
   requestSalaryAdvance,
+  settleSalaryAdvance,
   updateEmployeeStatusWithObligorProtection,
 } from '../src/domain/salaryAdvance.js';
 import {
@@ -30,6 +31,15 @@ function setupFreshDb() {
   const db = resetDbForTests(':memory:');
   seedDatabase(db);
   return db;
+}
+
+function seedAdvanceSettlement(db:ReturnType<typeof getDb>, advanceId:string) {
+  const instruction = db.prepare("SELECT * FROM payment_instructions WHERE source_id=? AND source_type='SALARY_ADVANCE'").get(advanceId)!;
+  const ref = 'QA-ADV-'+advanceId;
+  db.prepare(`INSERT INTO reconciliation_entries(id,statement_ref,channel,direction,value_date,counterparty,amount_cents,match_status,created_at)
+    VALUES (?,?,?,'OUTBOUND',?,?,?,'UNMATCHED',CURRENT_TIMESTAMP)`).run(ref,ref,instruction.channel==='MPESA_B2C'?'MPESA':'BANK_TRANSFER',
+      todayNairobiISO(),instruction.account_ref,instruction.amount_cents);
+  return settleSalaryAdvance(db,String(instruction.id),ref,'usr_finance_1');
 }
 
 test('SA-01: Employee net salary KES 60,000 yields max Salary Advance KES 20,000 (1/3 cap)', () => {
@@ -54,7 +64,21 @@ test('SA-02 & SA-03: Window 15th-20th auto-approves eligible requests and blocks
   assert.equal(adv.auto_approved, 1);
   assert.equal(adv.processing_fee_cents, kesToCents(1125)); // 7.50% of 15,000
   assert.equal(adv.net_payout_cents, kesToCents(13875));
-  assert.equal(adv.status, 'DISBURSED');
+  assert.equal(adv.status, 'REQUESTED');
+  assert.equal(adv.provider_ref,null);
+  const pi=db.prepare("SELECT * FROM payment_instructions WHERE source_id=?").get(adv.id)!;
+  assert.equal(pi.status,'QUEUED');
+  assert.equal(db.prepare("SELECT id FROM journals WHERE source_event_id=?").get(adv.id),undefined);
+  assert.throws(()=>settleSalaryAdvance(db,String(pi.id),'NO-SOURCE','usr_finance_1'),/outbound statement/);
+  seedAdvanceSettlement(db,String(adv.id));
+  assert.equal(db.prepare('SELECT status FROM salary_advances WHERE id=?').get(adv.id)!.status,'DISBURSED');
+  assert.throws(()=>settleSalaryAdvance(db,String(pi.id),'unused','usr_finance_1'),/queued salary advance/);
+  const evidence = db.prepare("SELECT id,matched_entity_id FROM reconciliation_entries WHERE id=?").get('QA-ADV-'+adv.id)!;
+  assert.equal(evidence.matched_entity_id,pi.id);
+  const trace = db.prepare("SELECT actor_user_id,after_json FROM audit_events WHERE entity_id=? AND action='SALARY_ADVANCE_DISBURSED'").get(adv.id)!;
+  assert.equal(trace.actor_user_id,'usr_finance_1');
+  assert.equal(JSON.parse(String(trace.after_json)).statementId,evidence.id);
+
 
   // Outside window (10th) -> blocked
   assert.throws(
@@ -73,13 +97,15 @@ test('SA-02 & SA-03: Window 15th-20th auto-approves eligible requests and blocks
 test('SA-04 & SA-05: Fired/Left employee blocks new requests while preserving employer obligor follow-up', () => {
   const db = setupFreshDb();
   // Faith takes KES 10,000 advance
-  requestSalaryAdvance(db, {
+  const requested = requestSalaryAdvance(db, {
     employeeId: 'emp_1',
     requestedAmountCents: kesToCents(10000),
     channel: 'EMPLOYEE_PORTAL',
     actorUserId: 'usr_emp_1',
     overrideDayOfMonth: 17,
   });
+
+  seedAdvanceSettlement(db,String(requested!.id));
 
   // Employer marks Faith as FIRED
   const res = updateEmployeeStatusWithObligorProtection(db, {
@@ -3432,9 +3458,29 @@ test('CRM-01: CRM & Affiliates RBAC, Interlinked Conversion (Lead -> Opp -> Regi
     const { opportunity } = (await promResp.json()) as { opportunity: { id: string } };
     assert.equal((await fetch(`${baseUrl}/crm/leads/${lead.id}/promote`, { method: 'POST', headers })).status, 400);
 
+    const missingBorrower = await fetch(`${baseUrl}/crm/opportunities/${opportunity.id}/convert`, { method: 'POST', headers });
+    assert.equal(missingBorrower.status, 409);
+    const registered = await fetch(`${baseUrl}/crm/smes`, {
+      method: 'POST', headers, body: JSON.stringify({
+        legalName: 'Turkana Backhaul Holdings', tradingName: 'Turkana Backhaul Holdings',
+        registrationNumber: 'TEST-CRM-401', kraPin: 'P000000401A', sector: 'Technology', county: 'Turkana',
+        address: 'Seed office', primaryContactName: 'Faith Eregae', primaryContactPhone: '+254711908877',
+        primaryContactEmail: 'source@example.invalid', nextPayrollDate: '2026-12-28', referredByAffiliateId: 'aff_1',
+      }),
+    });
+    assert.equal(registered.status, 201);
     const convResp = await fetch(`${baseUrl}/crm/opportunities/${opportunity.id}/convert`, { method: 'POST', headers });
     assert.equal(convResp.status, 201);
     const { application } = (await convResp.json()) as { application: { borrower_id: string; borrower_type: string } };
+    const submission = db.prepare("SELECT id FROM credit_applications WHERE borrower_id=? AND risk_score IS NULL AND affordability_status='PENDING'").get(application.borrower_id);
+    assert.ok(submission);
+    const creator = db.prepare("SELECT actor, correlation_id FROM record_provenance WHERE record_table='credit_applications' AND record_key=? AND operation='insert'").get(submission.id);
+    assert.equal(creator?.actor, 'usr_admin_1');
+    assert.ok(creator?.correlation_id);
+    const relatedWrites = db.prepare('SELECT DISTINCT record_table FROM record_provenance WHERE correlation_id=?').all(creator!.correlation_id);
+    for (const table of ['opportunities','leads','credit_applications','application_submission_sources','audit_events']) {
+      assert.ok(relatedWrites.some(row => row.record_table === table), table);
+    }
     assert.equal(application.borrower_type, 'SME');
     assert.notEqual(application.borrower_id, 'sme_1');
     const createdCustomer = db.prepare(`SELECT legal_name, referred_by_affiliate_id FROM smes WHERE id = ?`).get(application.borrower_id) as { legal_name: string; referred_by_affiliate_id: string } | undefined;
@@ -5002,7 +5048,7 @@ test('RPTSET-01: Phase 8 Reports, Settings & Testing Hub security, validation, R
       403
     );
 
-    // Role 1: Restricted Reports Observer (reports:portfolio + settings:profile, no testing-hub:overview)
+    // Role 1: Restricted Reports Observer (reports:portfolio + settings:profile, no testing-dashboard:preview)
     const obsRoleResp = await fetch(`${baseUrl}/operations/settings/roles`, {
       method: 'POST',
       headers: adminHeaders,
@@ -5051,7 +5097,7 @@ test('RPTSET-01: Phase 8 Reports, Settings & Testing Hub security, validation, R
     ).json()) as { token: string };
     const obsHeaders = { Authorization: `Bearer ${obsLogin.token}`, 'Content-Type': 'application/json' };
 
-    // Missing testing-hub:overview -> 403
+    // Missing testing-dashboard:preview -> 403
     assert.equal((await fetch(`${baseUrl}/auth/personas`, { headers: obsHeaders })).status, 403);
     assert.equal(
       (
@@ -5064,7 +5110,7 @@ test('RPTSET-01: Phase 8 Reports, Settings & Testing Hub security, validation, R
       403
     );
 
-    // Role 2: Non-SUPER_ADMIN with testing-hub:overview + settings:roles (canAdd/Edit/Delete)
+    // Role 2: Non-SUPER_ADMIN with testing-dashboard:preview + settings:roles (canAdd/Edit/Delete)
     const subMgrResp = await fetch(`${baseUrl}/operations/settings/roles`, {
       method: 'POST',
       headers: adminHeaders,
@@ -5080,7 +5126,7 @@ test('RPTSET-01: Phase 8 Reports, Settings & Testing Hub security, validation, R
           body: JSON.stringify({
             roleId: subMgrRole.id,
             items: [
-              { moduleKey: 'testing-hub', submoduleId: 'testing-hub:overview', allowed: true },
+              { moduleKey: 'testing-dashboard', submoduleId: 'testing-dashboard:preview', allowed: true },
               { moduleKey: 'settings', submoduleId: 'settings:roles', allowed: true },
               { moduleKey: 'settings', submoduleId: 'settings:constants', allowed: true },
             ],
@@ -5133,10 +5179,19 @@ test('RPTSET-01: Phase 8 Reports, Settings & Testing Hub security, validation, R
     // SUPER_ADMIN can switch persona and emit PERSONA_SWITCHED audit event
     const switchOk = await fetch(`${baseUrl}/auth/switch-persona`, {
       method: 'POST',
-      headers: adminHeaders,
+      headers: { ...adminHeaders, Authorization: 'Bearer ' + createSessionForUser('usr_admin_1') },
       body: JSON.stringify({ userId: 'usr_client_1' }),
     });
     assert.equal(switchOk.status, 200);
+    const preview = await switchOk.json() as { token: string; user: { isPreview: boolean } };
+    assert.equal(preview.user.isPreview, true);
+    const cookie = switchOk.headers.get('set-cookie')!.split(';')[0];
+    const previewHeaders = { Authorization: 'Bearer ' + preview.token, 'Content-Type': 'application/json' };
+    assert.equal((await fetch(`${baseUrl}/auth/notifications/anything/read`, { method: 'POST', headers: previewHeaders })).status, 403);
+    const restored = await fetch(`${baseUrl}/auth/return-persona`, { method: 'POST', headers: {...previewHeaders, Cookie: cookie} });
+    assert.equal(restored.status, 200);
+    assert.equal((await restored.json() as { user: { userId: string } }).user.userId, 'usr_admin_1');
+    assert.equal((await fetch(`${baseUrl}/auth/me`, { headers: previewHeaders })).status, 401);
 
     // 2. Expired session enforcement + deletion
     const expiredTok = createSessionForUser('usr_admin_1');
@@ -5776,6 +5831,7 @@ test('Employee advance traces to a confirmed employer roster and settles exactly
     employeeId: 'emp_1', requestedAmountCents: kesToCents(1000), channel: 'EMPLOYEE_PORTAL',
     actorUserId: 'usr_emp_1', overrideDayOfMonth: 16,
   })!;
+  seedAdvanceSettlement(db,String(advance.id));
   assert.equal(advance.snapshot_id, elig.snapshotId);
   const source = db.prepare(`SELECT s.net_salary_cents, r.id, r.approved_by, r.status FROM net_salary_snapshots s
     JOIN employee_roster_periods r ON r.id=s.roster_period_id AND r.sme_id=s.sme_id

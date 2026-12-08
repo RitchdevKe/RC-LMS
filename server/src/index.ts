@@ -1,3 +1,4 @@
+import { withProvenanceActor } from './db/provenance.js';
 import express from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -13,7 +14,7 @@ const server = app.listen(PORT, () => {
 });
 
 const runReportJobs = () => {
-  try { runDueReportSchedules(getDb()); }
+  try { withProvenanceActor('SYSTEM_REPORT_SCHEDULER', () => runDueReportSchedules(getDb())); }
   catch (error) { console.error('Report scheduler check failed', error); }
 };
 server.once('listening', runReportJobs);

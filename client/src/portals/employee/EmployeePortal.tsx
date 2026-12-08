@@ -85,9 +85,7 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string }> = (
         }
       );
       setMsg(
-        `Auto-Approved & Paid! ${res.advance.advance_no} • Net Payout ${formatKes(
-          res.advance.net_payout_cents
-        )} sent to ${res.advance.payout_destination} (Ref: ${res.advance.provider_ref}).`
+        `Request ${res.advance.advance_no} received. Net payout of ${formatKes(res.advance.net_payout_cents)} to ${res.advance.payout_destination} is pending settlement.`
       );
       setElig(res.eligibility);
       loadData();
@@ -549,7 +547,7 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string }> = (
                     <th className="px-3 py-2">Salary Snapshot</th>
                     <th className="px-3 py-2">Requested</th>
                     <th className="px-3 py-2">Fee</th>
-                    <th className="px-3 py-2">Net Paid</th>
+                    <th className="px-3 py-2">Net payout</th>
                     <th className="px-3 py-2">Provider Ref</th>
                     <th className="px-3 py-2">Status</th>
                     <th className="px-3 py-2 text-right">Receipt</th>

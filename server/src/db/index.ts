@@ -1,3 +1,4 @@
+import { installRecordProvenance } from './provenance.js';
 import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -14,6 +15,8 @@ function hasColumn(db: DatabaseSync, table: string, column: string): boolean {
 }
 
 function applyIdempotentMigrations(db: DatabaseSync): void {
+  if (!hasColumn(db, 'sessions', 'preview_owner_id')) db.exec('ALTER TABLE sessions ADD COLUMN preview_owner_id TEXT REFERENCES users(id)');
+  if (!hasColumn(db, 'sessions', 'preview_return_hash')) db.exec('ALTER TABLE sessions ADD COLUMN preview_return_hash TEXT');
   if (!hasColumn(db, 'report_schedules', 'next_due_at')) {
     db.exec('ALTER TABLE report_schedules ADD COLUMN next_due_at TEXT');
     db.exec("UPDATE report_schedules SET status='PAUSED' WHERE id IN ('sch_seed_1','sch_seed_2','sch_seed_3')");
@@ -982,6 +985,23 @@ function applyIdempotentMigrations(db: DatabaseSync): void {
      WHERE role_id IS NULL OR role_id = ''`
   ).run();
 
+  // Preserve each role/user override across the navigation rename. A conflicting explicit denial wins.
+  if (db.prepare("SELECT 1 FROM role_permissions WHERE submodule_id='testing-hub:overview' LIMIT 1").get()) {
+    runInTx(db, () => {
+      const groups = db.prepare(`SELECT role_id,user_id FROM role_permissions WHERE submodule_id='testing-hub:overview'
+        GROUP BY role_id,user_id`).all();
+      for (const group of groups) {
+        const rows = db.prepare(`SELECT id,allowed FROM role_permissions WHERE role_id=? AND user_id IS ? AND
+          submodule_id IN ('testing-dashboard:preview','testing-hub:overview')
+          ORDER BY (submodule_id='testing-dashboard:preview') DESC, rowid DESC`).all(group.role_id, group.user_id);
+        const keeper = rows[0];
+        db.prepare(`DELETE FROM role_permissions WHERE role_id=? AND user_id IS ? AND
+          submodule_id IN ('testing-dashboard:preview','testing-hub:overview') AND id<>?`).run(group.role_id,group.user_id,keeper.id);
+        db.prepare("UPDATE role_permissions SET module_key='testing-dashboard',submodule_id='testing-dashboard:preview',allowed=? WHERE id=?")
+          .run(rows.every(row => row.allowed === 1) ? 1 : 0,keeper.id);
+      }
+    });
+  }
   // Backfill any newly added ADMIN_NAV_MODULES submodules into role_permissions idempotently
   const extraSubmodules: Array<[string, string]> = [
     ['operations', 'operations:approvals'],
@@ -1001,7 +1021,7 @@ function applyIdempotentMigrations(db: DatabaseSync): void {
     ['reports', 'reports:risk-payroll'],
     ['reports', 'reports:treasury-compliance'],
     ['reports', 'reports:archive'],
-    ['testing-hub', 'testing-hub:overview'],
+    ['testing-dashboard', 'testing-dashboard:preview'],
   ];
   const extraPermRules: Record<string, (modKey: string, subId: string) => number> = {
     rol_super_admin: () => 1,
@@ -1018,6 +1038,7 @@ function applyIdempotentMigrations(db: DatabaseSync): void {
   );
   for (const [roleId, ruleFn] of Object.entries(extraPermRules)) {
     for (const [modKey, subId] of extraSubmodules) {
+      if (subId === 'testing-dashboard:preview' && db.prepare('SELECT 1 FROM role_permissions WHERE role_id=? AND user_id IS NULL AND submodule_id=?').get(roleId, subId)) continue;
       extraPermStmt.run(
         `rp_${roleId}_${subId.replace(/[:\-]/g, '_')}`,
         roleId,
@@ -1058,6 +1079,7 @@ export function getDb(dbPath?: string): DatabaseSync {
   db.exec(SCHEMA_SQL);
   applyIdempotentMigrations(db);
   db.exec(APPLICATION_SOURCE_TRIGGER);
+  installRecordProvenance(db);
   dbInstance = db;
   return db;
 }

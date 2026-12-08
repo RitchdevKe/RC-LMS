@@ -353,100 +353,23 @@ crmRouter.post('/opportunities/:id/convert', requirePortal('ADMIN'), requireSubm
 
   const now = nowNairobiISO();
   const result = runInTx(db, () => {
-    const lead = opp.lead_id
-      ? (db.prepare(`SELECT * FROM leads WHERE id = ?`).get(opp.lead_id) as any)
-      : undefined;
-
-    let borrowerType: 'SME' | 'INDIVIDUAL' = 'SME';
-    let borrowerId: string = opp.sme_id || '';
-    let borrowerName = opp.title;
-
-    if (borrowerId) {
-      const smeRow = db.prepare(`SELECT trading_name FROM smes WHERE id = ?`).get(borrowerId) as { trading_name: string } | undefined;
-      borrowerName = smeRow?.trading_name || lead?.business_or_name || opp.title;
-    } else if (lead?.lead_type === 'INDIVIDUAL') {
-      const cleanName = (lead.business_or_name || lead.contact_name || opp.title).trim();
-      const existingInd = db
-        .prepare(`SELECT id, full_name FROM individual_customers WHERE phone = ? OR LOWER(full_name) = LOWER(?) LIMIT 1`)
-        .get(lead.phone, cleanName) as { id: string; full_name: string } | undefined;
-      if (existingInd) {
-        borrowerId = existingInd.id;
-        borrowerName = existingInd.full_name;
-      } else {
-        borrowerId = newId('ind');
-        const tempNatId = `CRM-${Date.now().toString().slice(-6)}`;
-        db.prepare(
-          `INSERT INTO individual_customers (id, full_name, national_id, phone, email, county, address, business_activity, referred_by_affiliate_id, created_by, kyc_status, risk_rating, relationship_manager, status, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, 'Sole Proprietor', ?, ?, 'PENDING', 'STANDARD', ?, 'ACTIVE', ?)`
-        ).run(
-          borrowerId,
-          cleanName,
-          tempNatId,
-          lead.phone || '+254700000000',
-          lead.email || null,
-          lead.location || 'Nairobi',
-          lead.location || 'Nairobi',
-          lead.affiliate_id || null,
-          req.auth!.userId,
-          lead.assigned_owner || req.auth!.fullName,
-          now
-        );
-        borrowerName = cleanName;
-      }
-      borrowerType = 'INDIVIDUAL';
-    } else {
-      const cleanName = (lead?.business_or_name || opp.title.split('—')[0]).trim();
-      const existingSme = lead?.phone
-        ? (db.prepare(`SELECT id, trading_name FROM smes WHERE primary_contact_phone = ? OR LOWER(legal_name) = LOWER(?) LIMIT 1`).get(lead.phone, cleanName) as { id: string; trading_name: string } | undefined)
-        : (db.prepare(`SELECT id, trading_name FROM smes WHERE LOWER(legal_name) = LOWER(?) LIMIT 1`).get(cleanName) as { id: string; trading_name: string } | undefined);
-      if (existingSme) {
-        borrowerId = existingSme.id;
-        borrowerName = existingSme.trading_name;
-      } else {
-        borrowerId = newId('sme');
-        const regSuffix = `${Date.now().toString().slice(-6)}`;
-        db.prepare(
-          `INSERT INTO smes (id, legal_name, trading_name, registration_number, kra_pin, sector, is_isp_telecom, county, address, primary_contact_name, primary_contact_phone, primary_contact_email, payroll_day_of_month, next_payroll_date, salary_advance_enabled, payroll_financing_enabled, kyb_status, risk_grade, relationship_manager, referred_by_affiliate_id, created_by, status, created_at)
-           VALUES (?, ?, ?, ?, ?, 'Technology', ?, ?, ?, ?, ?, ?, 28, '2026-12-28', 1, 1, 'PENDING', 'B', ?, ?, ?, 'ACTIVE', ?)`
-        ).run(
-          borrowerId,
-          cleanName,
-          cleanName,
-          `PVT-CRM-${regSuffix}`,
-          `P05CRM${regSuffix}`,
-          lead?.lead_type === 'ISP_TELECOM' ? 1 : 0,
-          lead?.location || 'Nairobi',
-          lead?.location || 'Nairobi',
-          lead?.contact_name || cleanName,
-          lead?.phone || '+254700000000',
-          lead?.email || `${borrowerId}@prospect.mkash.co.ke`,
-          lead?.assigned_owner || req.auth!.fullName,
-          lead?.affiliate_id || null,
-          req.auth!.userId,
-          now
-        );
-        borrowerName = cleanName;
-      }
-      db.prepare(`UPDATE opportunities SET sme_id = ? WHERE id = ?`).run(borrowerId, oppId);
-      if (lead?.affiliate_id) {
-        const refExists = db.prepare(`SELECT id FROM affiliate_referrals WHERE sme_id = ? AND affiliate_id = ?`).get(borrowerId, lead.affiliate_id);
-        if (!refExists) {
-          db.prepare(
-            `INSERT INTO affiliate_referrals (id, affiliate_id, sme_id, business_name, contact_person, contact_phone, attribution_status, approved_by, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, 'APPROVED', ?, ?)`
-          ).run(
-            newId('ref'),
-            lead.affiliate_id,
-            borrowerId,
-            cleanName,
-            lead.contact_name || cleanName,
-            lead.phone || '+254700000000',
-            req.auth!.userId,
-            now
-          );
-        }
-      }
+    const fresh = db.prepare('SELECT stage FROM opportunities WHERE id = ?').get(oppId);
+    if (!fresh || fresh.stage === 'WON' || fresh.stage === 'LOST') return null;
+    const lead = opp.lead_id ? db.prepare('SELECT * FROM leads WHERE id = ?').get(opp.lead_id) : undefined;
+    const borrowerType = !opp.sme_id && lead?.lead_type === 'INDIVIDUAL' ? 'INDIVIDUAL' : 'SME';
+    let candidates: ReturnType<ReturnType<typeof db.prepare>['all']> = [];
+    if (opp.sme_id) {
+      candidates = db.prepare('SELECT id, trading_name AS name FROM smes WHERE id = ?').all(opp.sme_id);
+    } else if (lead && borrowerType === 'INDIVIDUAL') {
+      candidates = db.prepare('SELECT id, full_name AS name FROM individual_customers WHERE phone = ? AND lower(trim(full_name)) = lower(trim(?))')
+        .all(lead.phone, lead.business_or_name);
+    } else if (lead) {
+      candidates = db.prepare('SELECT id, trading_name AS name FROM smes WHERE primary_contact_phone = ? AND (lower(trim(legal_name)) = lower(trim(?)) OR lower(trim(trading_name)) = lower(trim(?)))')
+        .all(lead.phone, lead.business_or_name, lead.business_or_name);
     }
+    if (candidates.length !== 1) return null;
+    const { id: borrowerId, name: borrowerName } = candidates[0];
+    if (borrowerType === 'SME') db.prepare('UPDATE opportunities SET sme_id = ? WHERE id = ?').run(borrowerId, oppId);
 
     const cnt = (db.prepare(`SELECT COUNT(*) AS cnt FROM credit_applications`).get() as { cnt: number }).cnt;
     const appId = newId('app');
@@ -456,7 +379,7 @@ crmRouter.post('/opportunities/:id/convert', requirePortal('ADMIN'), requireSubm
       `INSERT INTO credit_applications (
         id, application_no, product_family, product_subtype, structure, borrower_type, borrower_id, borrower_name,
         requested_amount_cents, tenor_days, purpose, risk_score, risk_grade, affordability_status, assigned_officer, status, created_at
-      ) VALUES (?, ?, ?, 'STANDARD', 'TERM', ?, ?, ?, ?, 180, ?, 78, 'B+', 'PASS', ?, 'SUBMITTED', ?)`
+      ) VALUES (?, ?, ?, 'STANDARD', 'TERM', ?, ?, ?, ?, 180, ?, NULL, NULL, 'PENDING', ?, 'SUBMITTED', ?)`
     ).run(
       appId,
       appNo,
@@ -495,6 +418,10 @@ crmRouter.post('/opportunities/:id/convert', requirePortal('ADMIN'), requireSubm
     return db.prepare(`SELECT * FROM credit_applications WHERE id = ?`).get(appId);
   });
 
+  if (!result) {
+    res.status(409).json({ error: 'Conversion requires an open opportunity and one identifiable registered borrower. Check Registration and the linked lead or SME.' });
+    return;
+  }
   res.status(201).json({ application: result });
 });
 

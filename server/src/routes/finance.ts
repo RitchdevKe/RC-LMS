@@ -1,3 +1,4 @@
+import { settleSalaryAdvance } from '../domain/salaryAdvance.js';
 import { applyDrawdownPayment, drawdownPaymentError } from '../domain/drawdownSettlement.js';
 import { approvalAccess } from '../middleware/approvalAccess.js';
 import { facilityAgeing } from '../domain/facilityAgeing.js';
@@ -412,6 +413,13 @@ financeRouter.post(
     if (!providerRef) {
       res.status(400).json({ error: 'An external provider settlement reference is required.' });
       return;
+    }
+    if (pi.source_type === 'SALARY_ADVANCE') {
+      try {
+        return void res.json({ instruction:settleSalaryAdvance(db,payId,providerRef,req.auth!.userId) });
+      } catch (err) {
+        return void res.status(400).json({ error:err instanceof Error ? err.message : 'Unable to settle salary advance.' });
+      }
     }
     if (db.prepare('SELECT 1 FROM payment_instructions WHERE id != ? AND channel = ? AND provider_ref = ? COLLATE NOCASE AND status = ?').get(payId, pi.channel, providerRef, 'SUCCESS')) {
       res.status(409).json({ error: 'That settlement reference is already recorded on another instruction.' });
