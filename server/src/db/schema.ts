@@ -258,6 +258,23 @@ CREATE TABLE IF NOT EXISTS collateral_document_files (
   content BLOB NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS ownership_review (
+  record_table TEXT NOT NULL,
+  record_id TEXT NOT NULL,
+  disposition TEXT NOT NULL,
+  source_ref TEXT NOT NULL,
+  sha256 TEXT,
+  reviewed_by TEXT NOT NULL,
+  reviewed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY(record_table,record_id)
+);
+CREATE TABLE IF NOT EXISTS verification_quarantine (
+  id TEXT PRIMARY KEY,
+  original_json TEXT NOT NULL,
+  reason TEXT NOT NULL,
+  quarantined_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
 CREATE TABLE IF NOT EXISTS verification_checks (
   id TEXT PRIMARY KEY,
   subject_type TEXT NOT NULL,
@@ -269,6 +286,15 @@ CREATE TABLE IF NOT EXISTS verification_checks (
   checked_by TEXT NOT NULL,
   checked_at TEXT NOT NULL
 );
+
+CREATE TRIGGER IF NOT EXISTS verify_party_insert BEFORE INSERT ON verification_checks
+WHEN NOT EXISTS (SELECT 1 FROM smes WHERE NEW.subject_type='SME' AND id=NEW.subject_id)
+ AND NOT EXISTS (SELECT 1 FROM individual_customers WHERE NEW.subject_type='INDIVIDUAL' AND id=NEW.subject_id)
+BEGIN SELECT RAISE(ABORT, 'Unknown verification subject'); END;
+CREATE TRIGGER IF NOT EXISTS verify_party_update BEFORE UPDATE OF subject_type,subject_id ON verification_checks
+WHEN NOT EXISTS (SELECT 1 FROM smes WHERE NEW.subject_type='SME' AND id=NEW.subject_id)
+ AND NOT EXISTS (SELECT 1 FROM individual_customers WHERE NEW.subject_type='INDIVIDUAL' AND id=NEW.subject_id)
+BEGIN SELECT RAISE(ABORT, 'Unknown verification subject'); END;
 
 -- 6. Products, Pricing & Credit Applications
 CREATE TABLE IF NOT EXISTS products (

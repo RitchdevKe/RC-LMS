@@ -4379,9 +4379,11 @@ function readReportSnapshot(db: ReturnType<typeof getDb>, id: string) {
   const audit = db.prepare("SELECT id, actor_user_id, after_json FROM audit_events WHERE entity_type='GENERATED_REPORT' AND entity_id=? AND action='REPORT_SNAPSHOT_SIGNED' ORDER BY rowid LIMIT 1").get(id);
   const parse = (raw: unknown, fallback: unknown) => { try { return JSON.parse(String(raw)); } catch { return fallback; } };
   const expected = audit && parse(audit.after_json, {})?.sha256;
+  const baseline = db.prepare("SELECT source_ref, sha256 FROM ownership_review WHERE record_table='generated_reports' AND record_id=? AND disposition='BACKUP_BASELINE'").get(id);
   const actual = snapshotDigest(row);
   return { ...row, report_no: String(row.report_no), columns: parse(row.columns_json, []), filters: parse(row.filters_json, {}), summary: parse(row.summary_json, {}),
-    rowsSnapshot: parse(row.rows_snapshot_json, []), verification: expected ? (expected === actual ? 'Verified' : 'Mismatch') : 'Legacy · unverified',
+    rowsSnapshot: parse(row.rows_snapshot_json, []), verification: expected ? (expected === actual ? 'Verified' : 'Mismatch') : baseline ? (baseline.sha256 === actual ? 'Matches archived backup' : 'Mismatch') : 'Legacy · unverified',
+    backupReference: baseline?.source_ref || null, backupSha256: baseline?.sha256 || null,
     sha256: actual, recordedSha256: expected || null, signingEventId: audit?.id || null, signerId: audit?.actor_user_id || null };
 }
 
