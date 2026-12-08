@@ -2714,6 +2714,7 @@ test('FAC-CL-01: Client Portal Facilities Schedule Amortization, Early Payoff Qu
 });
 
 test('STK-01: M-Pesa STK Push (Client Portal + Employer Portal Facilities & Salary Advance Remittances, Cancellation, Idempotency & Tenant Isolation)', async () => {
+  const previousSimulation = process.env.RITCH_ALLOW_SIMULATED_SA_STK;
   const db = setupFreshDb();
   const app = createApp({ skipSeed: true });
   const server = http.createServer(app);
@@ -2859,6 +2860,12 @@ test('STK-01: M-Pesa STK Push (Client Portal + Employer Portal Facilities & Sala
     assert.equal(wcAfterPay, wcBefore - kesToCents(100000));
 
     // 5. Employer Portal pushes M-Pesa STK for Salary Advance Remittance (sa_seed_1)
+    delete process.env.RITCH_ALLOW_SIMULATED_SA_STK;
+    const disabledSimulation = await fetch(`${baseUrl}/mpesa/stk/initiate`, {
+      method:'POST',headers:smeHeaders,body:JSON.stringify({paymentPurpose:'SA_REMITTANCE',advanceIds:['sa_seed_1'],phone:'0722100200'}),
+    });
+    assert.equal(disabledSimulation.status,503);
+    process.env.RITCH_ALLOW_SIMULATED_SA_STK = '1';
     const saInitResp = await fetch(`${baseUrl}/mpesa/stk/initiate`, {
       method: 'POST',
       headers: smeHeaders,
@@ -2921,6 +2928,8 @@ test('STK-01: M-Pesa STK Push (Client Portal + Employer Portal Facilities & Sala
     const tb = getTrialBalance(getDb());
     assert.equal(tb.isBalanced, true);
   } finally {
+    if (previousSimulation === undefined) delete process.env.RITCH_ALLOW_SIMULATED_SA_STK;
+    else process.env.RITCH_ALLOW_SIMULATED_SA_STK = previousSimulation;
     server.close();
   }
 });
@@ -4233,6 +4242,9 @@ test('PAYCOL-01: Phase 5 Payments & Collections RBAC, State-Machine, Custom-Invo
 
     // 5. Employer Follow-Up settlement clears employer_followup_flag and excludes from followups + recovery invoicing
     db.prepare(`UPDATE salary_advances SET employer_followup_flag = 1 WHERE id = 'sa_seed_1'`).run();
+    db.prepare(`INSERT INTO reconciliation_entries (id,statement_ref,channel,direction,value_date,counterparty,amount_cents,match_status,created_at)
+      SELECT 'rec_emp_p5','EMP-P5-CLEAN','BANK_TRANSFER','INBOUND',?,s.legal_name,a.requested_amount_cents,'UNMATCHED',CURRENT_TIMESTAMP
+      FROM salary_advances a JOIN smes s ON s.id=a.sme_id WHERE a.id='sa_seed_1'`).run(todayNairobiISO());
     const remitResp = await fetch(`${baseUrl}/finance/salary-advance-remittance`, {
       method: 'POST',
       headers: adminHeaders,
@@ -6371,4 +6383,72 @@ test('Employer batch lifecycle shares paid amounts and traceable owners across p
     }
     assert.equal(getTrialBalance(db).isBalanced,true);
   } finally { await new Promise<void>(ok=>server.close(()=>ok())); }
+});
+
+test('Employer remittance links one exact inbound payment to each advance and its remaining principal', async () => {
+  const db = setupFreshDb();
+  const extra = requestSalaryAdvance(db, {
+    employeeId:'emp_1', requestedAmountCents:kesToCents(2000), channel:'EMPLOYEE_PORTAL',
+    actorUserId:'usr_emp_1', overrideDayOfMonth:16,
+  }) as { id:string };
+  seedAdvanceSettlement(db,extra.id);
+  const server = http.createServer(createApp({ skipSeed:true }));
+  await new Promise<void>(resolve => server.listen(0,resolve));
+  const url = 'http://127.0.0.1:' + (server.address() as { port:number }).port + '/api';
+  const admin = createSessionForUser('usr_admin_1');
+  const employer = createSessionForUser('usr_sme1_app');
+  const post = async (route:string, token:string, payload:object) => fetch(url + route, {
+    method:'POST', headers:{ Authorization:'Bearer ' + token, 'Content-Type':'application/json' }, body:JSON.stringify(payload),
+  });
+  try {
+    const issued = await post('/finance/collections/employer-followup/invoice',admin,{ salaryAdvanceId:'sa_seed_1' });
+    assert.equal(issued.status,201);
+    const { invoice } = await issued.json() as { invoice:{ id:string } };
+    assert.equal((await post('/finance/invoices/' + invoice.id + '/record-payment',admin,{
+      amountKes:125.25,channel:'BANK_TRANSFER',externalRef:'QA-PART-EMP',
+    })).status,200);
+    const advances = ['sa_seed_1',extra.id];
+    const remittance = { advanceIds:advances,channel:'BANK_TRANSFER',externalRef:'QA-EXACT-GROUP' };
+    const remit = async (overrides:object = {}) => post('/sme/salary-advances/remit',employer,{ ...remittance,...overrides });
+    assert.equal((await remit({ channel:'UNKNOWN' })).status,400);
+    const absent = await (await remit()).json() as { allocatedCount:number };
+    assert.equal(absent.allocatedCount,0);
+    const statement = async (statementRef:string, counterparty:string, amountKes:number) => {
+      const imported = await post('/finance/reconciliations/import',admin,{
+        statementRef,counterparty,amountKes,channel:'BANK_TRANSFER',direction:'INBOUND',valueDate:todayNairobiISO(),
+      });
+      assert.equal(imported.status,201);
+    };
+    await statement('QA-OTHER-OWNER','Another Employer',11874.75);
+    await statement('QA-WRONG-AMOUNT','Savanna Fiber Ltd',12000);
+    for (const externalRef of ['QA-OTHER-OWNER','QA-WRONG-AMOUNT']) {
+      const rejected = await (await remit({ externalRef })).json() as { allocatedCount:number };
+      assert.equal(rejected.allocatedCount,0);
+    }
+    await statement(remittance.externalRef,'Savanna Fiber Ltd',11874.75);
+    const mixed = await (await remit({ advanceIds:[...advances,'invalid-id'] })).json() as { allocatedCount:number };
+    assert.equal(mixed.allocatedCount,0);
+    const allocated = await (await remit({ advanceIds:[...advances,extra.id] })).json() as {
+      totalSettledCents:number; results:Array<{ amountCents:number }>;
+    };
+    assert.equal(allocated.totalSettledCents,1187475);
+    assert.deepEqual(allocated.results.map(r => r.amountCents),[987475,200000]);
+    const matched = db.prepare('SELECT id,matched_entity_id,match_status FROM reconciliation_entries WHERE statement_ref=?').get(remittance.externalRef)!;
+    assert.equal(matched.match_status,'MATCHED');
+    const lines = db.prepare('SELECT account_code,debit_cents,credit_cents FROM journal_lines WHERE journal_id=? ORDER BY rowid').all(matched.matched_entity_id);
+    assert.deepEqual(lines.map(l => [l.account_code,l.debit_cents,l.credit_cents]),[
+      ['1010',1187475,0],['1210',0,987475],['1210',0,200000],
+    ]);
+    for (const id of advances) {
+      const audit = db.prepare("SELECT actor_user_id,after_json FROM audit_events WHERE entity_id=? AND action='SALARY_ADVANCE_REMITTANCE_ALLOCATED'").get(id)!;
+      assert.equal(audit.actor_user_id,'usr_sme1_app');
+      assert.equal(JSON.parse(String(audit.after_json)).statementId,matched.id);
+      assert.equal(JSON.parse(String(audit.after_json)).journalId,matched.matched_entity_id);
+    }
+    const repeat = await (await remit()).json() as { allocatedCount:number };
+    assert.equal(repeat.allocatedCount,0);
+    assert.equal(db.prepare("SELECT paid_amount_cents FROM invoices WHERE id=?").get(invoice.id)!.paid_amount_cents,1000000);
+  } finally {
+    server.close();
+  }
 });

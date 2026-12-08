@@ -7,6 +7,8 @@ import { requireAuth, requireCapability, requirePortal, requireSubmodule, resolv
 import { kesToCents, nowNairobiISO, todayNairobiISO, validateKenyanPhone } from '../domain/money.js';
 import { getConfigNumber, updateEmployeeStatusWithObligorProtection } from '../domain/salaryAdvance.js';
 import {
+  ADVANCE_REMAINING_CENTS_SQL,
+  ADVANCE_REMITTANCE_EVIDENCE_SQL,
   approvePayrollBatchBySme,
   getPayrollBatchDetails,
   preparePayrollBatch,
@@ -55,8 +57,8 @@ smeRouter.get('/overview', requirePortal('SME', 'ADMIN'), (req, res) => {
       WHERE ns.sme_id=? AND rp.status='CONFIRMED')
     WHERE position=1 ORDER BY period_label DESC,employee_id`).all(smeId);
   const salaryAdvances = db
-    .prepare(`SELECT a.*, s.period_label AS snapshot_period, s.roster_period_id, b.batch_no AS settlement_batch_no,
-        MAX(0,a.requested_amount_cents - COALESCE((SELECT SUM(i.paid_amount_cents) FROM invoices i WHERE i.salary_advance_id=a.id AND i.status<>'VOID'),0)) AS remaining_recovery_cents,
+    .prepare(`SELECT a.*, ${ADVANCE_REMITTANCE_EVIDENCE_SQL}, s.period_label AS snapshot_period, s.roster_period_id, b.batch_no AS settlement_batch_no,
+        ${ADVANCE_REMAINING_CENTS_SQL} AS remaining_recovery_cents,
         (SELECT pb.batch_no FROM payroll_batches pb JOIN payroll_lines pl ON pl.batch_id=pb.id
            JOIN json_each(pl.linked_advance_ids) linked ON linked.value=a.id WHERE pb.sme_id=a.sme_id
            AND pb.status IN ('PREPARED','SME_APPROVED','RELEASE_PENDING','PARTIALLY_DISBURSED') LIMIT 1) AS reserved_batch_no
@@ -1283,25 +1285,16 @@ smeRouter.post(
     return;
   }
 
-  const normalizedChannel: 'BANK_TRANSFER' | 'MPESA' =
-    channel === 'MPESA' ? 'MPESA' : 'BANK_TRANSFER';
-
+  if (channel !== undefined && channel !== 'BANK_TRANSFER' && channel !== 'MPESA') {
+    res.status(400).json({ error: 'Choose BANK_TRANSFER or MPESA.' });
+    return;
+  }
   const db = getDb();
   const uniqueIds = Array.from(new Set(advanceIds.map((id) => id.trim())));
-  const amountById = new Map<string, number>();
-  for (const id of uniqueIds) {
-    const row = db
-      .prepare(`SELECT id, requested_amount_cents FROM salary_advances WHERE id = ? AND sme_id = ?`)
-      .get(id, smeId) as { id: string; requested_amount_cents: number } | undefined;
-    if (row) {
-      amountById.set(row.id, Number(row.requested_amount_cents || 0));
-    }
-  }
-
   const results = processEmployerSalaryAdvanceRemittance(db, {
     smeId,
     advanceIds: uniqueIds,
-    channel: normalizedChannel,
+    channel: channel || 'BANK_TRANSFER',
     externalRef: trimmedRef,
     actorUserId: req.auth!.userId,
   });
@@ -1309,7 +1302,7 @@ smeRouter.post(
   const allocatedResults = results.filter((r) => r.status === 'ALLOCATED');
   const rejectedCount = results.length - allocatedResults.length;
   const totalSettledCents = allocatedResults.reduce(
-    (sum, r) => sum + (amountById.get(r.advanceId) ?? 0),
+    (sum, r) => sum + r.amountCents,
     0
   );
 

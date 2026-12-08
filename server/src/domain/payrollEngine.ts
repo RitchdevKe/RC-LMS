@@ -739,6 +739,21 @@ export function payrollReservation(db: DatabaseSync, smeId: string, advanceId: s
   ).get(advanceId, smeId);
 }
 
+export const ADVANCE_REMAINING_CENTS_SQL = `CASE WHEN a.settlement_ref IS NULL AND a.status IN ('DISBURSED','EMPLOYER_OVERDUE') THEN
+  MAX(0,a.requested_amount_cents - COALESCE((SELECT SUM(i.paid_amount_cents) FROM invoices i WHERE i.salary_advance_id=a.id AND i.status<>'VOID'),0))
+  ELSE 0 END`;
+
+export const ADVANCE_REMITTANCE_EVIDENCE_SQL = `
+  (SELECT id FROM journals WHERE source_module='PAYMENTS' AND source_event_id=a.settlement_ref) AS recovery_journal_id,
+  (SELECT journal_no FROM journals WHERE source_module='PAYMENTS' AND source_event_id=a.settlement_ref) AS recovery_journal_no,
+  (SELECT jl.credit_cents FROM journals j JOIN journal_lines jl ON jl.journal_id=j.id
+   WHERE j.source_module='PAYMENTS' AND j.source_event_id=a.settlement_ref AND jl.account_code='1210'
+     AND jl.subledger_ref='SME:' || a.sme_id || '|' || a.advance_no) AS recovery_amount_cents,
+  (SELECT r.id FROM reconciliation_entries r JOIN journals j ON r.matched_entity_type='JOURNAL' AND r.matched_entity_id=j.id
+   WHERE j.source_module='PAYMENTS' AND j.source_event_id=a.settlement_ref AND r.direction='INBOUND' AND r.match_status='MATCHED') AS recovery_statement_id,
+  (SELECT r.statement_ref FROM reconciliation_entries r JOIN journals j ON r.matched_entity_type='JOURNAL' AND r.matched_entity_id=j.id
+   WHERE j.source_module='PAYMENTS' AND j.source_event_id=a.settlement_ref AND r.direction='INBOUND' AND r.match_status='MATCHED') AS recovery_statement_ref`;
+
 export function processEmployerSalaryAdvanceRemittance(
   db: DatabaseSync,
   params: {
@@ -749,114 +764,80 @@ export function processEmployerSalaryAdvanceRemittance(
     actorUserId: string;
   }
 ) {
-  const results: Array<{ advanceId: string; status: 'ALLOCATED' | 'DUPLICATE_REJECTED'; reason: string }> = [];
+  const { smeId, channel, externalRef, actorUserId } = params;
   const now = nowNairobiISO();
-
+  type Result = { advanceId: string; status: 'ALLOCATED' | 'DUPLICATE_REJECTED'; reason: string; amountCents: number };
   return runInTx(db, () => {
-    for (const advId of params.advanceIds) {
-      const adv = db
-        .prepare(`SELECT * FROM salary_advances WHERE id = ? AND sme_id = ?`)
-        .get(advId, params.smeId) as
-        | {
-            id: string;
-            advance_no: string;
-            requested_amount_cents: number;
-            status: string;
-            settlement_ref: string | null;
-          }
-        | undefined;
-
-      if (!adv) {
-        results.push({ advanceId: advId, status: 'DUPLICATE_REJECTED', reason: 'Advance not found for SME' });
-        continue;
+    const results: Result[] = [];
+    const candidates: Array<{ id: string; advance_no: string; amountCents: number }> = [];
+    for (const id of new Set(params.advanceIds)) {
+      const adv = db.prepare('SELECT id, advance_no, requested_amount_cents, status, settlement_ref FROM salary_advances WHERE sme_id=? AND id=?')
+        .get(smeId, id) as { id: string; advance_no: string; requested_amount_cents: number; status: string; settlement_ref: string | null } | undefined;
+      let reason = '';
+      if (!adv) reason = 'Advance not found for this employer.';
+      else if (adv.settlement_ref || adv.status.startsWith('SETTLED')) {
+        reason = 'Already settled. Duplicate recovery blocked.';
+        if (!db.prepare("SELECT id FROM work_items WHERE entity_id=? AND queue_type='RECONCILIATION_EXCEPTION' AND status='OPEN' AND title LIKE 'Duplicate Salary Advance recovery%'").get(id)) {
+          db.prepare(`INSERT INTO work_items (id, queue_type, title, entity_type, entity_id, priority, assigned_role, status, created_at)
+            VALUES (?, 'RECONCILIATION_EXCEPTION', ?, 'SALARY_ADVANCE', ?, 'HIGH', 'FINANCE_OFFICER', 'OPEN', ?)`)
+            .run(newId('wrk'), 'Duplicate Salary Advance recovery attempted for ' + adv.advance_no, id, now);
+        }
+      } else if (!['DISBURSED','EMPLOYER_OVERDUE'].includes(adv.status)) reason = 'Only disbursed outstanding advances can receive a remittance.';
+      else {
+        const reserved = payrollReservation(db, smeId, id);
+        const amountCents = recoveryBalance(db, id, adv.requested_amount_cents);
+        if (reserved) reason = 'Already reserved for payroll batch ' + reserved.batch_no;
+        else if (!amountCents) reason = 'Recovery invoice already paid in full.';
+        else candidates.push({ id, advance_no: adv.advance_no, amountCents });
       }
-
-      if (
-        adv.settlement_ref ||
-        adv.status === 'SETTLED_BY_PAYROLL_NETTING' ||
-        adv.status === 'SETTLED_BY_EMPLOYER_REMITTANCE'
-      ) {
-        // SA-07: Prevent duplicate recovery & create exception work item
-        db.prepare(
-          `INSERT INTO work_items (
-            id, queue_type, title, entity_type, entity_id, priority, assigned_role, status, created_at
-          ) VALUES (?, 'RECONCILIATION_EXCEPTION', ?, 'SALARY_ADVANCE', ?, 'HIGH', 'FINANCE_OFFICER', 'OPEN', ?)`
-        ).run(
-          newId('wrk'),
-          `Duplicate Salary Advance recovery attempted for ${adv.advance_no} (already settled via ${adv.settlement_ref})`,
-          adv.id,
-          now
-        );
-
-        results.push({
-          advanceId: adv.id,
-          status: 'DUPLICATE_REJECTED',
-          reason: `Already settled via ${adv.settlement_ref}. Duplicate recovery blocked.`,
-        });
-        continue;
-      }
-
-      if (!['DISBURSED', 'EMPLOYER_OVERDUE'].includes(adv.status)) {
-        results.push({ advanceId: adv.id, status: 'DUPLICATE_REJECTED', reason: 'Only a disbursed outstanding advance can receive an employer remittance.' });
-        continue;
-      }
-      const reserved = payrollReservation(db, params.smeId, adv.id);
-      if (reserved) {
-        results.push({ advanceId: adv.id, status: 'DUPLICATE_REJECTED', reason: 'Already reserved for payroll batch ' + reserved.batch_no });
-        continue;
-      }
-      const amountCents = recoveryBalance(db, adv.id, adv.requested_amount_cents);
-      if (amountCents === 0) {
-        results.push({ advanceId: adv.id, status: 'DUPLICATE_REJECTED', reason: 'Recovery invoice already paid in full.' });
-        continue;
-      }
-      const ref = `REM-${params.externalRef}-${adv.id}`;
-      db.prepare(
-        `UPDATE salary_advances
-         SET status = 'SETTLED_BY_EMPLOYER_REMITTANCE', settlement_ref = ?, settled_at = ?, employer_followup_flag = 0
-         WHERE id = ?`
-      ).run(ref, now, adv.id);
-
-      postJournal(db, {
-        sourceModule: 'PAYMENTS',
-        sourceEventId: ref,
-        description: `Employer remittance for Salary Advance ${adv.advance_no}`,
-        postedBy: params.actorUserId,
-        lines: [
-          {
-            accountCode: params.channel === 'MPESA' ? '1020' : '1010',
-            debitCents: amountCents,
-            subledgerRef: params.externalRef,
-            memo: 'Employer remittance received',
-          },
-          {
-            accountCode: '1210',
-            creditCents: amountCents,
-            subledgerRef: `SME:${params.smeId}|${adv.advance_no}`,
-            memo: 'Salary Advance receivable settled',
-          },
-        ],
-      });
-
-      closeRecoveryInvoices(db, adv.id);
-      results.push({ advanceId: adv.id, status: 'ALLOCATED', reason: 'Settled by employer remittance' });
+      if (reason) results.push({ advanceId:id, status:'DUPLICATE_REJECTED', reason, amountCents:0 });
     }
-    const actor = financialAuditActor(db, params.actorUserId);
-    db.prepare(
-      `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, sme_id, action, entity_type, entity_id, after_json, reason, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, 'SALARY_ADVANCE_REMITTANCE_ALLOCATED', 'SALARY_ADVANCE', ?, ?, ?, ?)`
-    ).run(
-      newId('aud'),
-      params.externalRef,
-      params.actorUserId,
-      actor.role,
-      actor.portal,
-      params.smeId,
-      params.advanceIds[0] || params.smeId,
-      JSON.stringify({ externalRef: params.externalRef, channel: params.channel, results }),
-      `Processed ${results.filter((r) => r.status === 'ALLOCATED').length} remittance allocations`,
-      now
-    );
+
+    if (!candidates.length) return results;
+    const statement = db.prepare(`SELECT r.id,r.amount_cents,r.value_date FROM reconciliation_entries r JOIN smes s ON s.id=?
+      WHERE r.channel=? AND r.direction='INBOUND' AND upper(trim(r.statement_ref))=upper(?)
+        AND r.match_status='UNMATCHED' AND r.matched_entity_id IS NULL
+        AND lower(trim(r.counterparty)) IN (lower(trim(s.legal_name)),lower(trim(s.trading_name)))
+        AND NOT EXISTS (SELECT 1 FROM smes other WHERE other.id<>s.id AND lower(trim(r.counterparty))
+          IN (lower(trim(other.legal_name)),lower(trim(other.trading_name))))`)
+      .all(smeId,channel,externalRef) as Array<{ id:string; amount_cents:number; value_date:string }>;
+    const accountCode = channel === 'MPESA' ? '1020' : '1010';
+    const used = db.prepare(`SELECT jl.id FROM journal_lines jl JOIN journals j ON j.id=jl.journal_id
+      WHERE j.status='POSTED' AND jl.account_code=? AND jl.debit_cents>0 AND upper(trim(jl.subledger_ref))=upper(?) LIMIT 1`).get(accountCode,externalRef);
+    const total = candidates.reduce((sum, adv) => sum + adv.amountCents, 0);
+    let evidenceError = '';
+    if (results.length) evidenceError = 'Review the rejected selections and resubmit the outstanding advances.';
+    else if (used) evidenceError = 'Payment reference already posted to the ledger.';
+    else if (statement.length !== 1) evidenceError = 'Main Payments must have one unmatched inbound statement for this employer, channel and reference.';
+    else if (statement[0].amount_cents !== total) evidenceError = 'Inbound statement amount must equal the selected remaining recovery amount.';
+    if (evidenceError) {
+      for (const adv of candidates) results.push({ advanceId:adv.id, status:'DUPLICATE_REJECTED', reason:evidenceError, amountCents:0 });
+      return results;
+    }
+    const evidence = statement[0];
+    const ref = 'REM-' + externalRef + '-' + candidates[0].id;
+    const journalId = postJournal(db, {
+      sourceModule:'PAYMENTS', sourceEventId:ref,
+      description:'Employer remittance ' + externalRef + ' for ' + candidates.map(adv => adv.advance_no).join(', '),
+      postedBy:actorUserId, postingDate:evidence.value_date,
+      lines:[{ accountCode, debitCents:total, subledgerRef:externalRef, memo:'Employer remittance received' },
+        ...candidates.map(adv => ({ accountCode:'1210', creditCents:adv.amountCents, subledgerRef:'SME:' + smeId + '|' + adv.advance_no, memo:'Salary Advance receivable settled' }))],
+    });
+    const journal = db.prepare('SELECT journal_no FROM journals WHERE id=?').get(journalId)!;
+    db.prepare(`UPDATE reconciliation_entries SET matched_entity_type='JOURNAL',matched_entity_id=?,matched_ref=?,
+      variance_cents=0,match_status='MATCHED',reconciled_by=? WHERE id=?`).run(journalId,journal.journal_no,actorUserId,evidence.id);
+    const actor = financialAuditActor(db, actorUserId);
+    for (const adv of candidates) {
+      db.prepare(`UPDATE salary_advances SET status='SETTLED_BY_EMPLOYER_REMITTANCE',
+        settlement_ref=?, settled_at=?, employer_followup_flag=0 WHERE id=? AND sme_id=?`).run(ref,now,adv.id,smeId);
+      closeRecoveryInvoices(db,adv.id);
+      results.push({ advanceId:adv.id,status:'ALLOCATED',reason:'Settled by employer remittance',amountCents:adv.amountCents });
+      db.prepare(`INSERT INTO audit_events (id,correlation_id,actor_user_id,actor_role,portal,sme_id,action,entity_type,entity_id,after_json,reason,created_at)
+        VALUES (?,?,?,?,?,?,'SALARY_ADVANCE_REMITTANCE_ALLOCATED','SALARY_ADVANCE',?,?,?,?)`)
+        .run(newId('aud'),externalRef,actorUserId,actor.role,actor.portal,smeId,adv.id,
+          JSON.stringify({ externalRef, channel, journalId, statementId:evidence.id, amountCents:adv.amountCents }),
+          'Settled ' + adv.advance_no + ' against inbound statement ' + externalRef,now);
+    }
     return results;
   });
 }

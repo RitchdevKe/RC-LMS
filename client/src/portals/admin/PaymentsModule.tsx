@@ -266,7 +266,7 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
       );
       const r = res.results[0];
       if (r.status === 'DUPLICATE_REJECTED') {
-        onError(`Duplicate Recovery Blocked (SA-07): ${r.reason}`);
+        onError(`Remittance blocked: ${r.reason}`);
       } else {
         onNotify(`Allocated employer remittance for ${sa.advance_no}.`);
       }
@@ -582,7 +582,7 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
                   <ShieldCheck className="h-4 w-4 text-[#087F8C]" /> Employer Salary Advance Remittances (SA-07 Duplicate Recovery Guard)
                 </h2>
                 <p className="text-[11px] text-[#5B4D72]">
-                  Allocates inbound employer remittances against open employee Salary Advances; blocks double recovery if already netted via Payroll Financing.
+                  Enter the reference from an unmatched inbound bank statement for the employer. Its amount must equal the outstanding recovery.
                 </p>
               </div>
               <div className="flex items-center gap-2 text-xs">
@@ -602,10 +602,11 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
                   <div>
                     <span className="font-mono-num font-bold text-[#310264]">{sa.advance_no}</span> • {sa.employee_name}{' '}
                     <span className="text-[#5B4D72]">(Employer Obligor: <strong>{sa.sme_name}</strong>)</span>
+                    {sa.recovery_statement_ref && <div>Inbound statement: {sa.recovery_statement_ref} · Journal: {sa.recovery_journal_no}</div>}
                     <div className="text-[11px] text-[#5B4D72]">Settlement Ref: {sa.settlement_ref || 'Unsettled — awaiting payroll netting or remittance'}</div>
                   </div>
                   <div className="flex items-center gap-2">
-                    <span className="font-mono-num font-bold text-[#310264]">{formatKes(sa.requested_amount_cents)}</span>
+                    <span className="font-mono-num font-bold text-[#310264]">Outstanding {formatKes(sa.remaining_recovery_cents)}</span>
                     <Badge tone={statusTone(sa.status)}>{sa.status}</Badge>
                     {canPay && !sa.settlement_ref && ['DISBURSED', 'EMPLOYER_OVERDUE'].includes(sa.status) && (
                       <button

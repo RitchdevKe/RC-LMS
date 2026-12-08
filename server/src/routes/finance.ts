@@ -10,7 +10,7 @@ import { getDb, newId, runInTx } from '../db/index.js';
 import { hasCapability, isSubmoduleAllowed } from '../domain/rbac.js';
 import { requireAuth, requireCapability, requirePortal, requireSubmodule } from '../middleware/auth.js';
 import { ensureChartOfAccounts, getFinancialStatements, getTrialBalance, postJournal } from '../domain/ledgerEngine.js';
-import { payrollReservation, processEmployerSalaryAdvanceRemittance, recoveryBalance } from '../domain/payrollEngine.js';
+import { ADVANCE_REMAINING_CENTS_SQL, ADVANCE_REMITTANCE_EVIDENCE_SQL, payrollReservation, processEmployerSalaryAdvanceRemittance, recoveryBalance } from '../domain/payrollEngine.js';
 import { getConfigNumber } from '../domain/salaryAdvance.js';
 import { addCalendarDaysISO, kesToCents, nowNairobiISO, todayNairobiISO } from '../domain/money.js';
 import { commissionVolumeByReferral, determineActivationYear } from '../domain/affiliateEngine.js';
@@ -86,10 +86,10 @@ financeRouter.get(
 
   const unsettledSalaryAdvances = db
     .prepare(
-      `SELECT sa.*, s.trading_name AS sme_name
-       FROM salary_advances sa
-       JOIN smes s ON s.id = sa.sme_id
-       ORDER BY sa.requested_at DESC`
+      `SELECT a.*, s.trading_name AS sme_name, ${ADVANCE_REMAINING_CENTS_SQL} AS remaining_recovery_cents, ${ADVANCE_REMITTANCE_EVIDENCE_SQL}
+         FROM salary_advances a
+         JOIN smes s ON s.id = a.sme_id
+         ORDER BY a.requested_at DESC`
     )
     .all();
 
@@ -1392,13 +1392,13 @@ financeRouter.post(
       channel: 'BANK_TRANSFER' | 'MPESA';
       externalRef: string;
     };
-    if (!smeId || !Array.isArray(advanceIds) || !advanceIds.length || !externalRef?.trim() || (channel && !['BANK_TRANSFER','MPESA'].includes(channel))) {
+    if (typeof smeId !== 'string' || !smeId.trim() || !Array.isArray(advanceIds) || !advanceIds.length || !advanceIds.every(id => typeof id === 'string' && id.trim()) || typeof externalRef !== 'string' || !externalRef.trim() || (channel !== undefined && !['BANK_TRANSFER','MPESA'].includes(channel))) {
       res.status(400).json({ error: 'smeId, advanceIds, and externalRef are required.' });
       return;
     }
     const results = processEmployerSalaryAdvanceRemittance(getDb(), {
       smeId,
-      advanceIds,
+      advanceIds: advanceIds.map(id => id.trim()),
       channel: channel || 'BANK_TRANSFER',
       externalRef: externalRef.trim(),
       actorUserId: req.auth!.userId,

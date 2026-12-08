@@ -217,7 +217,7 @@ export const FacilitiesModule: React.FC<FacilitiesModuleProps> = ({
       map[key].count += 1;
       if (isIssuedAdvance(sa.status)) map[key].totalReq += Number(sa.requested_amount_cents || 0);
       if (sa.status === 'DISBURSED' || sa.status === 'EMPLOYER_OVERDUE') {
-        map[key].activeOut += Number(sa.requested_amount_cents || 0);
+        map[key].activeOut += Number(sa.remaining_recovery_cents || 0);
       }
       if (sa.employer_followup_flag === 1) map[key].flagged += 1;
     });
@@ -528,6 +528,9 @@ export const FacilitiesModule: React.FC<FacilitiesModuleProps> = ({
                           <div>Salary snapshot: {sa.snapshot_id}</div>
                           <div>Roster: {sa.roster_id || 'Unavailable'} {sa.roster_period && ('· ' + sa.roster_period)}</div>
                           {sa.settlement_ref && <div>Settlement: {sa.settlement_ref}</div>}
+                          {sa.recovery_statement_ref && <div>Inbound statement: {sa.recovery_statement_ref}</div>}
+                          {sa.recovery_journal_no && <div>Recovery journal: {sa.recovery_journal_no}</div>}
+                          {sa.recovery_amount_cents > 0 && <div>Recovery allocation: {formatKes(sa.recovery_amount_cents)}</div>}
                           {sa.settled_via_batch_id && <div>Payroll batch: {sa.settlement_batch_no || sa.settled_via_batch_id}</div>}
                         </details>
                       </td>
@@ -547,6 +550,7 @@ export const FacilitiesModule: React.FC<FacilitiesModuleProps> = ({
                       </td>
                       <td className="px-4 py-3 font-mono-num">
                         <div>Req: <strong>{formatKes(sa.requested_amount_cents)}</strong></div>
+                        {isIssuedAdvance(sa.status) && <div>Outstanding: {formatKes(sa.remaining_recovery_cents)}</div>}
                         <div className="text-[10px] text-[#5B4D72]">
                           Fee: {formatKes(sa.processing_fee_cents)} • Net Paid: <strong className="text-[#310264]">{formatKes(isIssuedAdvance(sa.status) ? sa.net_payout_cents : 0)}</strong>
                         </div>

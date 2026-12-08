@@ -123,6 +123,7 @@ export const SmePortal: React.FC<{
 
       {/* 4. ADVANCES > SA LEDGER & MONTH-END REMITTANCES */}
       {(activeNav === 'sme:sa-ledger' || activeNav === 'sme:sa-remit') && (
+        <fieldset disabled={refreshing} aria-busy={refreshing} className="min-w-0 border-0 p-0">
         <SmeAdvancesModule
           user={user}
           activeNav={activeNav}
@@ -138,6 +139,7 @@ export const SmePortal: React.FC<{
             setErr(e);
           }}
         />
+        </fieldset>
       )}
 
       {/* 5. FACILITIES > CREDIT LINES & APPLY CREDIT */}

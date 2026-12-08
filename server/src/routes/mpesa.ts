@@ -12,6 +12,7 @@ import {
 import { kesToCents, nowNairobiISO } from '../domain/money.js';
 import {
   applyStkPushCallback,
+  canSettleSalaryAdvanceStk,
   dispatchDarajaStkPush,
   normalizeKenyanMsisdn,
   resolveDarajaConfig,
@@ -80,7 +81,7 @@ function canAccessStkRequest(
 mpesaRouter.post('/stk/callback', (req, res) => {
   const db = getDb();
   const cfg = resolveDarajaConfig(db);
-  const webhookSecret = process.env.DARAJA_WEBHOOK_SECRET;
+  const webhookSecret = cfg.webhookSecret;
   if (cfg.isLiveConfigured && webhookSecret) {
     const provided = String(req.headers['x-daraja-secret'] || req.query.token || '');
     if (provided !== webhookSecret) {
@@ -113,6 +114,7 @@ mpesaRouter.post('/stk/callback', (req, res) => {
       resultCode,
       resultDesc,
       mpesaReceiptNo,
+      confirmedAmountKes: Number(items.find(item => item.Name === 'Amount')?.Value),
     });
     if (!alreadyProcessed) {
       db.prepare(
@@ -418,6 +420,10 @@ mpesaRouter.post(
         res.status(403).json({ error: 'Only Employer (SME) or Admin can initiate SA remittance STK Push.' });
         return;
       }
+      if (!canSettleSalaryAdvanceStk(cfg)) {
+        res.status(503).json({ error: 'Salary advance STK requires a configured production M-Pesa gateway. Use a statement-backed remittance.' });
+        return;
+      }
       const smeId = resolveScopedSmeId(req, res, bodySmeId);
       if (!smeId) return;
 
@@ -467,6 +473,10 @@ mpesaRouter.post(
         }
       }
 
+      if (openTotalCents % 100 !== 0) {
+        res.status(400).json({ error: 'M-Pesa STK requires a whole KES amount. Use bank transfer for this recovery.' });
+        return;
+      }
       if (openTotalCents <= 0) {
         res.status(400).json({
           error: 'No open/unsettled salary advances found in the selected list for STK Push remittance.',

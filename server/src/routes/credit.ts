@@ -1,3 +1,4 @@
+import { ADVANCE_REMAINING_CENTS_SQL, ADVANCE_REMITTANCE_EVIDENCE_SQL } from '../domain/payrollEngine.js';
 import { findOutboundEvidence, matchOutboundEvidence } from '../domain/outboundEvidence.js';
 import { approvalAccess } from '../middleware/approvalAccess.js';
 import { recordFacilityWriteOff } from './recordFacilityWriteOff.js';
@@ -1793,16 +1794,17 @@ creditRouter.get(
       .all();
     const salaryAdvances = db
       .prepare(
-        `SELECT sa.*, s.trading_name AS sme_name, roster.period_label AS roster_period,
+        `SELECT a.*, ${ADVANCE_REMITTANCE_EVIDENCE_SQL},
+                ${ADVANCE_REMAINING_CENTS_SQL} AS remaining_recovery_cents, s.trading_name AS sme_name, roster.period_label AS roster_period,
                 roster.id AS roster_id, batch.batch_no AS settlement_batch_no
-         FROM salary_advances sa
-         JOIN smes s ON s.id = sa.sme_id
-         LEFT JOIN net_salary_snapshots snap ON snap.id = sa.snapshot_id
-           AND snap.sme_id = sa.sme_id AND snap.employee_id = sa.employee_id
+         FROM salary_advances a
+         JOIN smes s ON s.id = a.sme_id
+         LEFT JOIN net_salary_snapshots snap ON snap.id = a.snapshot_id
+           AND snap.sme_id = a.sme_id AND snap.employee_id = a.employee_id
          LEFT JOIN employee_roster_periods roster ON roster.id = snap.roster_period_id
-           AND roster.sme_id = sa.sme_id AND roster.period_label = snap.period_label
-         LEFT JOIN payroll_batches batch ON batch.id = sa.settled_via_batch_id AND batch.sme_id = sa.sme_id
-         ORDER BY sa.requested_at DESC`
+           AND roster.sme_id = a.sme_id AND roster.period_label = snap.period_label
+         LEFT JOIN payroll_batches batch ON batch.id = a.settled_via_batch_id AND batch.sme_id = a.sme_id
+         ORDER BY a.requested_at DESC`
       )
       .all();
     const assets = db

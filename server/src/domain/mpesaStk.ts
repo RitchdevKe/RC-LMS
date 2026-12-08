@@ -2,10 +2,11 @@ import type { DatabaseSync } from 'node:sqlite';
 import { newId, runInTx } from '../db/index.js';
 import { postJournal } from './ledgerEngine.js';
 import { nowNairobiISO, todayNairobiISO, validateKenyanPhone } from './money.js';
-import { processEmployerSalaryAdvanceRemittance, recoveryBalance } from './payrollEngine.js';
+import { processEmployerSalaryAdvanceRemittance } from './payrollEngine.js';
 
 export interface DarajaConfig {
   isLiveConfigured: boolean;
+  webhookSecret: string;
   baseUrl: string;
   shortcode: string;
   consumerKey: string;
@@ -106,6 +107,7 @@ export function resolveDarajaConfig(db: DatabaseSync): DarajaConfig {
   const isLiveConfigured = Boolean(consumerKey && consumerSecret && passkey && callbackUrl);
   return {
     isLiveConfigured,
+    webhookSecret,
     baseUrl,
     shortcode,
     consumerKey,
@@ -113,6 +115,12 @@ export function resolveDarajaConfig(db: DatabaseSync): DarajaConfig {
     passkey,
     callbackUrl,
   };
+}
+
+export function canSettleSalaryAdvanceStk(cfg: DarajaConfig): boolean {
+  if (cfg.isLiveConfigured && cfg.baseUrl === 'https://api.safaricom.co.ke' && cfg.webhookSecret) return true;
+  const sandbox = !cfg.isLiveConfigured || cfg.baseUrl === 'https://sandbox.safaricom.co.ke';
+  return sandbox && process.env.NODE_ENV !== 'production' && process.env.RITCH_ALLOW_SIMULATED_SA_STK === '1';
 }
 
 function formatDarajaTimestamp(d = new Date()): string {
@@ -225,6 +233,7 @@ export function applyStkPushCallback(
     resultCode: number;
     resultDesc: string;
     mpesaReceiptNo?: string;
+    confirmedAmountKes?: number;
     actorUserId?: string;
   }
 ): { alreadyProcessed: boolean; stkRequest: StkPushRecord } {
@@ -260,6 +269,17 @@ export function applyStkPushCallback(
       return { alreadyProcessed: false, stkRequest: updated };
     }
 
+    if (row.payment_purpose === 'SA_REMITTANCE') {
+      const cfg = resolveDarajaConfig(db);
+      if (!canSettleSalaryAdvanceStk(cfg) ||
+          (row.daraja_mode === 'SANDBOX_SIMULATED' && (process.env.NODE_ENV === 'production' || process.env.RITCH_ALLOW_SIMULATED_SA_STK !== '1'))) {
+        throw new Error('A configured production M-Pesa gateway is required to settle a salary advance.');
+      }
+      if (row.daraja_mode === 'LIVE_DARAJA' && (!params.mpesaReceiptNo?.trim() || !Number.isFinite(params.confirmedAmountKes) ||
+          Math.round(Number(params.confirmedAmountKes) * 100) !== row.amount_cents)) {
+        throw new Error('Provider receipt and confirmed M-Pesa amount must match the original request.');
+      }
+    }
     const receiptCode = (params.mpesaReceiptNo?.trim() || generateMpesaReceiptCode()).toUpperCase();
     const vDate = todayNairobiISO();
     const actor = params.actorUserId || row.initiated_by;
@@ -401,17 +421,18 @@ export function applyStkPushCallback(
       );
     } else {
       const advanceIds: string[] = JSON.parse(row.advance_ids_json || '[]');
-      const amountById = new Map<string, number>();
-      for (const advId of advanceIds) {
-        const advRow = db
-          .prepare(`SELECT id, requested_amount_cents FROM salary_advances WHERE id = ? AND sme_id = ?`)
-          .get(advId, row.obligor_id) as { id: string; requested_amount_cents: number } | undefined;
-        if (advRow) {
-          amountById.set(advRow.id, recoveryBalance(db, advRow.id, advRow.requested_amount_cents));
-        }
+      const prior = db.prepare("SELECT id,amount_cents FROM reconciliation_entries WHERE channel='MPESA' AND direction='INBOUND' AND upper(statement_ref)=upper(?)").get(receiptCode);
+      if (!prior) {
+        db.prepare(`INSERT INTO reconciliation_entries (id,statement_ref,channel,direction,value_date,counterparty,amount_cents,match_status,notes,created_at)
+          VALUES (?,?,'MPESA','INBOUND',?,?,?,'UNMATCHED',?,?)`)
+          .run(newId('rec'),receiptCode,vDate,row.obligor_name,row.amount_cents,'STK ' + row.daraja_mode + ' / ' + row.checkout_request_id,now);
       }
-
-      const results = processEmployerSalaryAdvanceRemittance(db, {
+      const receiptAlreadyUsed = db.prepare(
+        "SELECT id FROM mpesa_stk_requests WHERE id<>? AND upper(mpesa_receipt_no)=upper(?) AND status='COMPLETED'"
+      ).get(row.id, receiptCode);
+      const results = (prior && prior.amount_cents !== row.amount_cents) || receiptAlreadyUsed
+        ? advanceIds.map(advanceId => ({ advanceId, status:'DUPLICATE_REJECTED', amountCents:0, reason:'Receipt already used or amount differs from original STK confirmation.' }))
+        : processEmployerSalaryAdvanceRemittance(db, {
         smeId: row.obligor_id,
         advanceIds,
         channel: 'MPESA',
@@ -421,8 +442,13 @@ export function applyStkPushCallback(
 
       const allocatedResults = results.filter((r) => r.status === 'ALLOCATED');
       const rejectedCount = results.length - allocatedResults.length;
+      if (rejectedCount) {
+        db.prepare(`INSERT INTO work_items (id,queue_type,title,entity_type,entity_id,priority,assigned_role,status,created_at)
+          VALUES (?,'RECONCILIATION_EXCEPTION',?,'MPESA_STK',?,'HIGH','FINANCE_OFFICER','OPEN',?)`)
+          .run(newId('wrk'),'Review unallocated salary advance receipt ' + receiptCode,row.id,now);
+      }
       const totalSettledCents = allocatedResults.reduce(
-        (sum, r) => sum + (amountById.get(r.advanceId) ?? 0),
+        (sum, r) => sum + r.amountCents,
         0
       );
 
