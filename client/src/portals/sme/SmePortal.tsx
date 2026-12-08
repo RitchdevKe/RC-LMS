@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
@@ -24,17 +24,25 @@ export const SmePortal: React.FC<{
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
+  const latestRequest = useRef(0);
+  const [refreshing, setRefreshing] = useState(false);
+
   const loadOverview = async () => {
+    const request = ++latestRequest.current;
+    setRefreshing(true);
     try {
       const res = await apiFetch<any>('/sme/overview');
-      setData(res);
+      if (request === latestRequest.current) setData(res);
     } catch (e: unknown) {
-      setErr(e instanceof Error ? e.message : 'Failed to load SME workspace');
+      if (request === latestRequest.current) setErr(e instanceof Error ? e.message : 'Failed to load SME workspace');
+    } finally {
+      if (request === latestRequest.current) setRefreshing(false);
     }
   };
 
   useEffect(() => {
     loadOverview();
+    return () => { latestRequest.current++; };
   }, [user.userId]);
 
   if (!data) {
@@ -73,6 +81,7 @@ export const SmePortal: React.FC<{
       {(activeNav === 'sme:roster' ||
         activeNav === 'sme:roster-upload' ||
         activeNav === 'sme:roster-history') && (
+        <fieldset disabled={refreshing} aria-busy={refreshing} className="min-w-0 border-0 p-0">
         <SmeWorkforceModule
           user={user}
           activeNav={activeNav}
@@ -88,6 +97,7 @@ export const SmePortal: React.FC<{
             setErr(e);
           }}
         />
+        </fieldset>
       )}
 
       {/* 3. PAYROLL > NEW BATCH & BATCH APPROVALS */}
