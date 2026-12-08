@@ -51,6 +51,7 @@ export const AdminModulesPart2: React.FC<{
   });
 
   const latestRequest = useRef(0);
+  const reportFilters = useRef<{ asOf?: string; productFamily?: string }>({});
   const accountingCutoff = useRef<string | undefined>(undefined);
   const loadData = async (asOf?: string, productFamily?: string) => {
     const requestId = ++latestRequest.current;
@@ -86,11 +87,13 @@ export const AdminModulesPart2: React.FC<{
         if (requestId === latestRequest.current) setSupportData(result);
       }
       else if (mod === 'reports') {
+        reportFilters.current = { asOf, productFamily };
         const params = new URLSearchParams();
         if (asOf) params.set('asOf', asOf);
         if (productFamily) params.set('productFamily', productFamily);
         const qs = params.toString() ? `?${params.toString()}` : '';
-        setReportData(await apiFetch<ReportsHubPayload>(`/operations/reports-hub${qs}`));
+        const result = await apiFetch<ReportsHubPayload>(`/operations/reports-hub${qs}`);
+        if (requestId === latestRequest.current) setReportData(result);
       }
       else if (mod === 'settings') setSettingsData(await apiFetch('/operations/settings'));
     } catch (e: unknown) {
@@ -101,7 +104,8 @@ export const AdminModulesPart2: React.FC<{
   };
 
   useEffect(() => {
-    loadData(mod === 'accounting' ? accountingCutoff.current : undefined);
+    if (mod === 'reports') loadData(reportFilters.current.asOf, reportFilters.current.productFamily);
+    else loadData(mod === 'accounting' ? accountingCutoff.current : undefined);
   }, [activeNav]);
 
   const hasLoadedActiveMod =

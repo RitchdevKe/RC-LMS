@@ -1,5 +1,6 @@
 import { findOutboundEvidence, matchOutboundEvidence } from '../domain/outboundEvidence.js';
 import { facilityAgeing } from '../domain/facilityAgeing.js';
+import { createHash } from 'node:crypto';
 import { Router } from 'express';
 import { getDb, newId, runInTx } from '../db/index.js';
 import { requireAuth, requireCapability, requirePortal, requireSubmodule } from '../middleware/auth.js';
@@ -3897,7 +3898,8 @@ operationsRouter.patch('/settings/:key', requirePortal('ADMIN'), requireSubmodul
 function buildReportsHubPayload(
   db: ReturnType<typeof getDb>,
   asOfDateInput?: string,
-  productFamilyInput?: string
+  productFamilyInput?: string,
+  includeArchive = true
 ) {
   ensureChartOfAccounts(db);
   const asOfDate = (asOfDateInput || todayNairobiISO()).slice(0, 10);
@@ -3926,34 +3928,43 @@ function buildReportsHubPayload(
               approved_limit_cents, disbursed_principal_cents, outstanding_principal_cents,
               accrued_interest_fees_cents, interest_rate_bps, fee_bps, access_fee_bps, maintenance_fee_bps,
               next_due_date, maturity_date, days_past_due, status, created_at
-       FROM facilities
+       FROM facilities WHERE substr(created_at, 1, 10) <= ?
        ORDER BY outstanding_principal_cents DESC, facility_no ASC`
     )
-    .all() as any[];
+    .all(asOfDate) as any[];
 
   const allAdvances = db
     .prepare(
-      `SELECT sa.*, s.trading_name AS sme_name
+      `SELECT sa.*, s.trading_name AS sme_name,
+              (SELECT COALESCE(SUM(i.paid_amount_cents), 0) FROM invoices i WHERE i.salary_advance_id = sa.id AND i.status <> 'VOID') AS recovered_cents,
+              (SELECT MIN(i.due_date) FROM invoices i WHERE i.salary_advance_id = sa.id AND i.status IN ('ISSUED','OVERDUE','PARTIALLY_PAID') AND i.total_amount_cents > i.paid_amount_cents) AS recovery_due_date
        FROM salary_advances sa
        LEFT JOIN smes s ON s.id = sa.sme_id
+       WHERE substr(sa.requested_at, 1, 10) <= ?
+         AND sa.status IN ('DISBURSED','EMPLOYER_OVERDUE','SETTLED_BY_PAYROLL_NETTING','SETTLED_BY_EMPLOYER_REMITTANCE')
        ORDER BY sa.requested_at DESC`
     )
-    .all() as any[];
+    .all(asOfDate) as any[];
 
   const pipelineRow = db
     .prepare(
       `SELECT COUNT(*) AS cnt, COALESCE(SUM(requested_amount_cents), 0) AS total_cents
        FROM credit_applications
-       WHERE status IN ('SUBMITTED','UNDERWRITING','CONDITIONALLY_APPROVED','APPROVED')`
+       WHERE substr(created_at,1,10) <= ? AND (? = 'ALL' OR product_family = ?) AND status IN ('SUBMITTED','UNDERWRITING','CONDITIONALLY_APPROVED','APPROVED')`
     )
-    .get() as { cnt: number; total_cents: number };
+    .get(asOfDate, productFamily, productFamily) as { cnt: number; total_cents: number };
 
   const pfFacs = allFacilities.filter((f) => f.product_family === 'PAYROLL_FINANCING');
   const wcFacs = allFacilities.filter((f) => f.product_family === 'WORKING_CAPITAL');
   const diFacs = allFacilities.filter((f) => f.product_family === 'DIGITAL_INFRASTRUCTURE');
 
   const sumBy = (arr: any[], field: string) => arr.reduce((acc, r) => acc + Number(r[field] || 0), 0);
-  const openAdvances = allAdvances.filter((a) => ['APPROVED', 'DISBURSED', 'EMPLOYER_OVERDUE'].includes(a.status));
+  const advanceBalance = (a: any) => ['DISBURSED','EMPLOYER_OVERDUE'].includes(a.status) ? Math.max(0, a.requested_amount_cents - a.recovered_cents) : 0;
+  const ageFacility = facilityAgeing(db);
+  const weightedRate = (rows: any[]) => {
+    const principal = sumBy(rows, 'disbursed_principal_cents');
+    return principal ? rows.reduce((n, f) => n + Number(f.interest_rate_bps || f.fee_bps || 0) / 100 * f.disbursed_principal_cents, 0) / principal : 0;
+  };
 
   const saFeePct = Number((Number(cfg.get('SA_PROCESSING_FEE_BPS') || 750) / 100).toFixed(2));
   const rawProductMix = [
@@ -3965,10 +3976,7 @@ function buildReportsHubPayload(
       disbursedCents: sumBy(pfFacs, 'disbursed_principal_cents'),
       outstandingCents: sumBy(pfFacs, 'outstanding_principal_cents'),
       revenueCents: sumBy(pfFacs, 'accrued_interest_fees_cents'),
-      avgRatePct:
-        pfFacs.length > 0
-          ? Number((pfFacs.reduce((a, f) => a + Number(f.interest_rate_bps || 0) / 100, 0) / pfFacs.length).toFixed(2))
-          : 3.5,
+      avgRatePct: weightedRate(pfFacs),
     },
     {
       family: 'SALARY_ADVANCE',
@@ -3976,9 +3984,9 @@ function buildReportsHubPayload(
       color: '#9403AC',
       count: allAdvances.length,
       disbursedCents: sumBy(allAdvances, 'requested_amount_cents'),
-      outstandingCents: sumBy(openAdvances, 'requested_amount_cents'),
+      outstandingCents: allAdvances.reduce((n, a) => n + advanceBalance(a), 0),
       revenueCents: sumBy(allAdvances, 'processing_fee_cents'),
-      avgRatePct: saFeePct,
+      avgRatePct: sumBy(allAdvances, 'requested_amount_cents') ? 100 * sumBy(allAdvances, 'processing_fee_cents') / sumBy(allAdvances, 'requested_amount_cents') : 0,
     },
     {
       family: 'WORKING_CAPITAL',
@@ -3988,10 +3996,7 @@ function buildReportsHubPayload(
       disbursedCents: sumBy(wcFacs, 'disbursed_principal_cents'),
       outstandingCents: sumBy(wcFacs, 'outstanding_principal_cents'),
       revenueCents: sumBy(wcFacs, 'accrued_interest_fees_cents'),
-      avgRatePct:
-        wcFacs.length > 0
-          ? Number((wcFacs.reduce((a, f) => a + Number(f.interest_rate_bps || 0) / 100, 0) / wcFacs.length).toFixed(2))
-          : 3.0,
+      avgRatePct: weightedRate(wcFacs),
     },
     {
       family: 'DIGITAL_INFRASTRUCTURE',
@@ -4001,10 +4006,7 @@ function buildReportsHubPayload(
       disbursedCents: sumBy(diFacs, 'disbursed_principal_cents'),
       outstandingCents: sumBy(diFacs, 'outstanding_principal_cents'),
       revenueCents: sumBy(diFacs, 'accrued_interest_fees_cents'),
-      avgRatePct:
-        diFacs.length > 0
-          ? Number((diFacs.reduce((a, f) => a + Number(f.interest_rate_bps || 0) / 100, 0) / diFacs.length).toFixed(2))
-          : 3.0,
+      avgRatePct: weightedRate(diFacs),
     },
   ];
 
@@ -4027,7 +4029,7 @@ function buildReportsHubPayload(
       outstanding_principal_cents: f.outstanding_principal_cents,
       accrued_interest_fees_cents: f.accrued_interest_fees_cents,
       rate_pct: Number((Number(f.interest_rate_bps || f.fee_bps || 0) / 100).toFixed(2)),
-      days_past_due: f.days_past_due,
+      days_past_due: ageFacility(f).daysPastDue,
       maturity_date: f.maturity_date || f.next_due_date || '—',
       status: f.status,
     })),
@@ -4040,16 +4042,14 @@ function buildReportsHubPayload(
       structure: 'ADVANCE',
       approved_limit_cents: a.one_third_limit_cents,
       disbursed_principal_cents: a.requested_amount_cents,
-      outstanding_principal_cents: ['APPROVED', 'DISBURSED', 'EMPLOYER_OVERDUE'].includes(a.status)
-        ? a.requested_amount_cents
-        : 0,
+      outstanding_principal_cents: advanceBalance(a),
       accrued_interest_fees_cents: a.processing_fee_cents,
       rate_pct:
         a.requested_amount_cents > 0 && a.processing_fee_cents > 0
           ? Number(((Number(a.processing_fee_cents) / Number(a.requested_amount_cents)) * 100).toFixed(2))
           : saFeePct,
-      days_past_due: a.status === 'EMPLOYER_OVERDUE' ? 15 : 0,
-      maturity_date: 'Next Payroll Netting',
+      days_past_due: advanceBalance(a) && a.recovery_due_date ? Math.max(0, Math.floor((Date.parse(todayNairobiISO()) - Date.parse(a.recovery_due_date)) / 86400000)) : 0,
+      maturity_date: a.recovery_due_date || 'Next Payroll Netting',
       status: a.status,
     })),
   ].filter((r) => productFamily === 'ALL' || r.product_family === productFamily);
@@ -4058,6 +4058,7 @@ function buildReportsHubPayload(
   const filteredDisbSum = filteredMix.reduce((a, p) => a + p.disbursedCents, 0);
   const weightedNum = filteredMix.reduce((a, p) => a + p.avgRatePct * p.disbursedCents, 0);
   const portfolioSummary = {
+    basis: 'Records originated through cutoff. Balances, assignments, ageing and security reflect current register state.',
     disbursedPrincipalCents: filteredDisbSum,
     outstandingPrincipalCents: filteredMix.reduce((a, p) => a + p.outstandingCents, 0),
     accruedInterestFeesCents: filteredMix.reduce((a, p) => a + p.revenueCents, 0),
@@ -4077,37 +4078,38 @@ function buildReportsHubPayload(
 
   // 2. PAYROLL & CREDIT RISK
   const scopedFacilities =
-    productFamily === 'ALL' || productFamily === 'SALARY_ADVANCE'
+    productFamily === 'ALL'
       ? allFacilities
       : allFacilities.filter((f) => f.product_family === productFamily);
   const bucketDefs = [
-    { key: 'CURRENT', label: 'Current (0 DPD)', min: 0, max: 0, cbkRatePct: 1, color: '#087F8C' },
-    { key: 'WATCH', label: 'Watch (1–30 DPD)', min: 1, max: 30, cbkRatePct: 5, color: '#FE9A02' },
+    { key: 'CURRENT', label: 'Current (0 DPD)', min: 0, max: 0, cbkRatePct: 0, color: '#087F8C' },
+    { key: 'WATCH', label: 'Watch (1–30 DPD)', min: 1, max: 30, cbkRatePct: 1, color: '#FE9A02' },
     { key: 'SUBSTANDARD', label: 'Substandard (31–60 DPD)', min: 31, max: 60, cbkRatePct: 20, color: '#F86805' },
-    { key: 'DOUBTFUL', label: 'Doubtful (61–90 DPD)', min: 61, max: 90, cbkRatePct: 50, color: '#A30653' },
-    { key: 'LOSS', label: 'Loss (90+ DPD)', min: 91, max: 99999, cbkRatePct: 100, color: '#310264' },
+    { key: 'DOUBTFUL', label: 'Doubtful (61–89 DPD)', min: 61, max: 89, cbkRatePct: 50, color: '#A30653' },
+    { key: 'LOSS', label: 'Loss (90+ DPD)', min: 90, max: Number.MAX_SAFE_INTEGER, cbkRatePct: 100, color: '#310264' },
   ];
   const parBuckets = bucketDefs.map((b) => {
     const matched = scopedFacilities.filter((f) => {
-      const dpd = Number(f.days_past_due || 0);
-      return f.outstanding_principal_cents > 0 && dpd >= b.min && dpd <= b.max;
+      const dpd = ageFacility(f).daysPastDue;
+      return !['SETTLED','WRITTEN_OFF'].includes(f.status) && f.outstanding_principal_cents > 0 && dpd >= b.min && dpd <= b.max;
     });
     const exposureCents = sumBy(matched, 'outstanding_principal_cents');
-    const requiredProvisionCents = Math.round((exposureCents * b.cbkRatePct) / 100);
+    const requiredProvisionCents = matched.reduce((n, f) => n + ageFacility(f).recommendedProvisionCents, 0);
     return {
       ...b,
       facilityCount: matched.length,
+      facilityRefs: matched.map((f) => f.facility_no),
       exposureCents,
       requiredProvisionCents,
     };
   });
-  const totalFacOutstanding = sumBy(scopedFacilities, 'outstanding_principal_cents');
+  const totalFacOutstanding = parBuckets.reduce((n, bucket) => n + bucket.exposureCents, 0);
   const par30ExposureCents = parBuckets
     .filter((b) => ['SUBSTANDARD', 'DOUBTFUL', 'LOSS'].includes(b.key))
     .reduce((a, b) => a + b.exposureCents, 0);
   const totalRequiredProvisionCents = parBuckets.reduce((a, b) => a + b.requiredProvisionCents, 0);
   const bookedProvisionCents = (
-    db.prepare(`SELECT COALESCE(SUM(provision_cents), 0) AS total FROM collection_cases`).get() as { total: number }
+    db.prepare(`SELECT COALESCE(SUM(cc.provision_cents), 0) AS total FROM collection_cases cc JOIN facilities f ON f.id = cc.facility_id WHERE substr(f.created_at,1,10) <= ? AND (? = 'ALL' OR f.product_family = ?)`).get(asOfDate, productFamily, productFamily) as { total: number }
   ).total;
   const par30Pct = totalFacOutstanding > 0 ? Number(((par30ExposureCents / totalFacOutstanding) * 100).toFixed(2)) : 0;
 
@@ -4115,17 +4117,21 @@ function buildReportsHubPayload(
     .prepare(
       `SELECT score_band,
               COUNT(*) AS assessments_count,
-              ROUND(AVG(COALESCE(policy_score, 0)), 1) AS avg_score,
+              ROUND(AVG(policy_score), 1) AS avg_score,
               ROUND(AVG(COALESCE(data_confidence_score, 0)), 1) AS avg_confidence,
               SUM(CASE WHEN is_provisional = 1 THEN 1 ELSE 0 END) AS provisional_count
-       FROM credit_score_assessments
+       FROM credit_score_assessments sc
+       WHERE substr(sc.created_at,1,10) <= ? AND EXISTS (
+         SELECT 1 FROM credit_applications app WHERE app.id = sc.application_id AND (? = 'ALL' OR app.product_family = ?))
        GROUP BY score_band
        ORDER BY score_band ASC`
     )
-    .all();
+    .all(asOfDate, productFamily, productFamily);
 
-  const collateralAssets = db.prepare(`SELECT * FROM assets_collateral WHERE status = 'ACTIVE'`).all() as any[];
-  const eligibleAssets = collateralAssets.filter((a) => a.pledgeable_legal_status !== 'NON_ASSIGNABLE_CONTRACTUAL_RIGHT');
+  const collateralAssets = db.prepare(`SELECT ac.* FROM assets_collateral ac JOIN facilities f ON f.id = ac.facility_id AND f.obligor_type = 'SME' AND f.obligor_id = ac.sme_id
+    WHERE ac.status = 'ACTIVE' AND f.status IN ('ACTIVE','OVERDUE','RESTRUCTURED') AND f.outstanding_principal_cents > 0
+    AND substr(ac.created_at,1,10) <= ? AND substr(f.created_at,1,10) <= ? AND (? = 'ALL' OR f.product_family = ?)`).all(asOfDate, asOfDate, productFamily, productFamily) as any[];
+  const eligibleAssets = collateralAssets.filter((a) => a.pledgeable_legal_status === 'PLEDGEABLE_PERFECTED');
   const totalOmvCents = sumBy(collateralAssets, 'valuation_cents');
   const eligibleFsvCents = sumBy(eligibleAssets, 'fsv_cents');
   const collateralSummary = {
@@ -4148,11 +4154,12 @@ function buildReportsHubPayload(
        FROM facility_drawdowns d
        JOIN facilities f ON f.id = d.facility_id
        LEFT JOIN smes s ON s.id = d.sme_id
+       WHERE substr(d.disbursement_date,1,10) <= ? AND f.product_family = 'PAYROLL_FINANCING' AND (? IN ('ALL','PAYROLL_FINANCING'))
        ORDER BY d.effective_due_date ASC`
     )
-    .all();
+    .all(asOfDate, productFamily);
 
-  const smes = db.prepare(`SELECT id, trading_name, sector, next_payroll_date, kyb_status FROM smes ORDER BY trading_name`).all() as any[];
+  const smes = db.prepare(`SELECT id, trading_name, sector, next_payroll_date, kyb_status FROM smes WHERE substr(created_at,1,10) <= ? AND (? IN ('ALL','SALARY_ADVANCE','PAYROLL_FINANCING')) ORDER BY trading_name`).all(asOfDate, productFamily) as any[];
   const employerLedger = smes.map((s) => {
     const empRow = db
       .prepare(
@@ -4163,11 +4170,12 @@ function buildReportsHubPayload(
       )
       .get(s.id) as { total_emp: number; active_emp: number; departed_emp: number };
     const saList = allAdvances.filter((a) => a.sme_id === s.id);
-    const openSa = saList.filter((a) => ['APPROVED', 'DISBURSED', 'EMPLOYER_OVERDUE'].includes(a.status));
-    const departedFollowups = saList.filter((a) => Number(a.employer_followup_flag) === 1);
-    const pfBatches = db
-      .prepare(`SELECT COUNT(*) AS cnt, COALESCE(SUM(total_sa_deduction_cents), 0) AS netted_cents, COALESCE(SUM(total_payout_cents), 0) AS payout_cents FROM payroll_batches WHERE sme_id = ?`)
-      .get(s.id) as { cnt: number; netted_cents: number; payout_cents: number };
+    const openSa = saList.filter((a) => advanceBalance(a) > 0);
+    const departedFollowups = openSa.filter((a) => Number(a.employer_followup_flag) === 1);
+    const pfBatches = db.prepare(`SELECT COUNT(*) AS cnt FROM payroll_batches
+      WHERE sme_id = ? AND substr(created_at,1,10) <= ?`).get(s.id, asOfDate) as { cnt: number };
+    const netted = db.prepare(`SELECT COALESCE(SUM(pl.sa_deduction_cents), 0) AS cents FROM payroll_lines pl
+      JOIN payroll_batches pb ON pb.id = pl.batch_id WHERE pb.sme_id = ? AND pl.payout_status = 'PAID' AND substr(pl.paid_at,1,10) <= ?`).get(s.id, asOfDate);
     return {
       sme_id: s.id,
       trading_name: s.trading_name,
@@ -4176,176 +4184,99 @@ function buildReportsHubPayload(
       active_employees: empRow.active_emp || 0,
       departed_employees: empRow.departed_emp || 0,
       sa_disbursed_cents: sumBy(saList, 'requested_amount_cents'),
-      sa_netted_cents: pfBatches.netted_cents || 0,
-      sa_open_obligor_cents: sumBy(openSa, 'requested_amount_cents'),
+      sa_netted_cents: Number(netted?.cents || 0),
+      sa_open_obligor_cents: openSa.reduce((n, a) => n + advanceBalance(a), 0),
       departed_followup_count: departedFollowups.length,
-      departed_followup_cents: sumBy(departedFollowups, 'requested_amount_cents'),
+      departed_followup_cents: departedFollowups.reduce((n, a) => n + advanceBalance(a), 0),
       payroll_batches_count: pfBatches.cnt || 0,
     };
   });
 
   // 3. TREASURY, TAX & COMPLIANCE
-  const receiptStats = db
-    .prepare(
-      `SELECT
-         COALESCE(SUM(CASE WHEN clearing_status = 'CLEARED' THEN amount_cents ELSE 0 END), 0) AS cleared_cents,
-         SUM(CASE WHEN clearing_status = 'CLEARED' THEN 1 ELSE 0 END) AS cleared_cnt,
-         COALESCE(SUM(CASE WHEN clearing_status = 'PENDING_CLEARING' THEN amount_cents ELSE 0 END), 0) AS pending_cents,
-         SUM(CASE WHEN clearing_status = 'PENDING_CLEARING' THEN 1 ELSE 0 END) AS pending_cnt
-       FROM payment_receipts`
-    )
-    .get() as { cleared_cents: number; cleared_cnt: number; pending_cents: number; pending_cnt: number };
+  // Receipts are recognized on their value date. A cheque remains pending until its
+  // dated clearing or return decision; later decisions must not leak into earlier reports.
+  const receipts = db.prepare(`SELECT r.id,r.receipt_no,r.invoice_id,r.amount_cents,r.channel,
+      CASE WHEN r.channel<>'CHEQUE' THEN r.clearing_status
+           WHEN EXISTS (SELECT 1 FROM audit_events e WHERE e.entity_type='PAYMENT_RECEIPT' AND e.entity_id=r.id
+             AND e.action IN ('CHEQUE_CLEARED','CHEQUE_RETURNED')) THEN COALESCE(
+             (SELECT CASE e.action WHEN 'CHEQUE_CLEARED' THEN 'CLEARED' ELSE 'RETURNED' END FROM audit_events e
+              WHERE e.entity_type='PAYMENT_RECEIPT' AND e.entity_id=r.id AND e.action IN ('CHEQUE_CLEARED','CHEQUE_RETURNED')
+                AND substr(e.created_at,1,10)<=? ORDER BY e.created_at DESC,e.rowid DESC LIMIT 1),'PENDING_CLEARING')
+           WHEN r.clearing_status='PENDING_CLEARING' OR ?>=? THEN r.clearing_status ELSE 'UNVERIFIED' END AS state
+    FROM payment_receipts r WHERE r.value_date<=?`).all(asOfDate,asOfDate,todayNairobiISO(),asOfDate) as any[];
+  const cleared = receipts.filter(r => r.state === 'CLEARED');
+  const pending = receipts.filter(r => r.state === 'PENDING_CLEARING' && r.channel === 'CHEQUE');
+  const receiptStats = {cleared_cents:sumBy(cleared,'amount_cents'),cleared_cnt:cleared.length,pending_cents:sumBy(pending,'amount_cents'),pending_cnt:pending.length};
 
-  const invoiceStats = db
-    .prepare(
-      `SELECT COUNT(*) AS cnt,
-              COALESCE(SUM(total_amount_cents), 0) AS billed_cents,
-              COALESCE(SUM(paid_amount_cents), 0) AS collected_cents
-       FROM invoices WHERE status != 'VOID'`
-    )
-    .get() as { cnt: number; billed_cents: number; collected_cents: number };
+  const billed = db.prepare(`SELECT i.id,i.total_amount_cents FROM invoices i WHERE i.issue_date<=? AND
+    COALESCE((SELECT json_extract(e.before_json,'$.status') FROM audit_events e WHERE e.entity_type='INVOICE'
+       AND e.entity_id=i.id AND e.action='INVOICE_STATUS_UPDATED' AND substr(e.created_at,1,10)>?
+       ORDER BY e.created_at,e.rowid LIMIT 1),i.status) NOT IN ('DRAFT','VOID')`).all(asOfDate,asOfDate) as any[];
+  const billedIds = new Set(billed.map(i=>i.id));
+  const standaloneCollections = db.prepare(`SELECT e.entity_id AS invoice_id,l.debit_cents AS amount_cents FROM journals j
+      JOIN journal_lines l ON l.journal_id=j.id AND l.account_code IN ('1010','1020') AND l.debit_cents>0
+      JOIN audit_events e ON e.id=j.source_event_id AND e.action='INVOICE_PAYMENT_RECORDED'
+      WHERE j.source_module='INVOICE_SETTLEMENT' AND j.posting_date<=?`).all(asOfDate) as any[];
+  const collections = [...cleared, ...standaloneCollections].filter(r=>billedIds.has(r.invoice_id));
+  const invoiceStats = {cnt:billed.length,billed_cents:sumBy(billed,'total_amount_cents'),collected_cents:sumBy(collections,'amount_cents')};
 
   const tb = getTrialBalance(db, asOfDate);
+  const affiliateCommissions = db.prepare(`SELECT ca.*, a.full_name AS affiliate_name,a.affiliate_code,s.trading_name AS sme_name,
+      CASE WHEN EXISTS (SELECT 1 FROM journals j WHERE j.source_module='AFFILIATE_PAYOUT' AND j.source_event_id=ca.id AND j.posting_date<=?)
+             OR EXISTS (SELECT 1 FROM payment_instructions p WHERE p.source_type='AFFILIATE_COMMISSION' AND p.source_id=ca.id
+                  AND p.status='SUCCESS' AND substr(p.created_at,1,10)<=?) THEN 'PAID'
+        ELSE COALESCE((SELECT json_extract(e.after_json,'$.status') FROM audit_events e WHERE e.entity_id=ca.id
+            AND e.action='COMMISSION_STATUS_UPDATED' AND substr(e.created_at,1,10)<=? ORDER BY e.created_at DESC,e.rowid DESC LIMIT 1),
+          (SELECT json_extract(e.before_json,'$.status') FROM audit_events e WHERE e.entity_id=ca.id AND e.action='COMMISSION_STATUS_UPDATED'
+            AND substr(e.created_at,1,10)>? ORDER BY e.created_at,e.rowid LIMIT 1),
+          CASE WHEN ca.status='ACCRUED' THEN 'ACCRUED' WHEN ?>=? THEN ca.status ELSE 'UNVERIFIED' END)
+      END AS cutoff_status
+    FROM commission_accruals ca JOIN affiliates a ON a.id=ca.affiliate_id LEFT JOIN smes s ON s.id=ca.sme_id
+    WHERE ca.disbursement_date<=? AND (ca.product_family=? OR ?='ALL') ORDER BY ca.disbursement_date DESC,ca.id`)
+    .all(asOfDate,asOfDate,asOfDate,asOfDate,asOfDate,todayNairobiISO(),asOfDate,productFamily,productFamily)
+    .map(c=>({...c,status:c.cutoff_status})) as any[];
+  const totalCommissionAccruedCents = sumBy(affiliateCommissions.filter(c=>c.status!=='REVERSED'),'commission_amount_cents');
+  const totalCommissionPaidCents = sumBy(affiliateCommissions.filter(c=>c.status==='PAID'),'commission_amount_cents');
 
-  const affiliateCommissions = db
-    .prepare(
-      `SELECT ca.id, a.full_name AS affiliate_name, a.affiliate_code, COALESCE(s.trading_name, ca.sme_id) AS sme_name,
-              ca.product_family, ca.disbursement_date, ca.activation_year, ca.rate_bps,
-              ca.commission_base_cents, ca.commission_amount_cents, ca.status
-       FROM commission_accruals ca
-       JOIN affiliates a ON a.id = ca.affiliate_id
-       LEFT JOIN smes s ON s.id = ca.sme_id
-       ORDER BY ca.created_at DESC`
-    )
-    .all() as any[];
+  const payrollRuns = db.prepare(`SELECT * FROM internal_payroll_runs WHERE period_label<=? AND substr(created_at,1,10)<=?
+    ORDER BY period_label DESC,created_at DESC,id`).all(asOfDate.slice(0,7),asOfDate) as any[];
+  const latestPeriod = payrollRuns[0]?.period_label;
+  const periodRuns = payrollRuns.filter(r=>r.period_label===latestPeriod);
+  const statutoryRemittances = db.prepare(`SELECT rm.*,r.run_no, j.posting_date AS payment_value_date FROM internal_statutory_remittances rm
+    JOIN internal_payroll_runs r ON r.id=rm.run_id LEFT JOIN journals j ON j.source_module='INTERNAL_PAYROLL' AND j.source_event_id='REM-'||rm.id
+    WHERE rm.period_label=? AND substr(rm.created_at,1,10)<=? ORDER BY rm.authority,rm.id`).all(latestPeriod || '',asOfDate)
+    .map(r=>{
+      const paidDate = String(r.payment_value_date || r.paid_at || '').slice(0,10);
+      if (r.status==='PAID' && (!paidDate || paidDate>asOfDate)) return {...r,status:paidDate?'PENDING':'UNVERIFIED',reference_no:null,paid_by:null,paid_at:null,payment_value_date:null};
+      return r;
+    }) as any[];
+  const liability = (authority:string) => sumBy(statutoryRemittances.filter(r=>r.authority===authority),'amount_cents');
+  const statutorySummary = {runsCount:periodRuns.length,staffCount:sumBy(periodRuns,'staff_count'),latestPeriod:latestPeriod || 'No posted payroll',
+    totalGrossCents:sumBy(periodRuns,'total_gross_cents'),totalPayeCents:liability('KRA_PAYE'),totalNssfCents:liability('NSSF'),
+    totalShifCents:liability('SHA_SHIF'),totalAhlCents:liability('KRA_AHL'),totalStatutoryCents:sumBy(statutoryRemittances,'amount_cents'),
+    totalAdvanceRecoveryCents:sumBy(periodRuns,'total_advance_deduction_cents'),totalNetPayoutCents:sumBy(periodRuns,'total_net_payout_cents')};
 
-  const totalCommissionAccruedCents = sumBy(affiliateCommissions, 'commission_amount_cents');
-  const totalCommissionPaidCents = sumBy(
-    affiliateCommissions.filter((c) => c.status === 'PAID'),
-    'commission_amount_cents'
-  );
-
-  // Internal Payroll & Kenya Statutory
-  const payrollRuns = db.prepare(`SELECT * FROM internal_payroll_runs ORDER BY created_at DESC`).all() as any[];
-  const statutoryRemittances = db
-    .prepare(`SELECT * FROM internal_statutory_remittances ORDER BY due_date DESC, authority ASC`)
-    .all() as any[];
-  const activeInternalStaff = db.prepare(`SELECT * FROM internal_staff WHERE status = 'ACTIVE'`).all() as any[];
-
-  const statutorySummary =
-    payrollRuns.length > 0
-      ? {
-          runsCount: payrollRuns.length,
-          staffCount: payrollRuns[0].staff_count,
-          latestPeriod: payrollRuns[0].period_label,
-          totalGrossCents: sumBy(payrollRuns, 'total_gross_cents'),
-          totalPayeCents: sumBy(payrollRuns, 'total_paye_cents'),
-          totalNssfCents: sumBy(payrollRuns, 'total_nssf_cents'),
-          totalShifCents: sumBy(payrollRuns, 'total_shif_cents'),
-          totalAhlCents: sumBy(payrollRuns, 'total_ahl_cents'),
-          totalStatutoryCents: sumBy(payrollRuns, 'total_statutory_cents'),
-          totalAdvanceRecoveryCents: sumBy(payrollRuns, 'total_advance_deduction_cents'),
-          totalNetPayoutCents: sumBy(payrollRuns, 'total_net_payout_cents'),
-        }
-      : {
-          runsCount: 0,
-          staffCount: activeInternalStaff.length,
-          latestPeriod: asOfDate.slice(0, 7),
-          totalGrossCents: sumBy(activeInternalStaff, 'gross_salary_cents'),
-          totalPayeCents: sumBy(activeInternalStaff, 'paye_cents'),
-          totalNssfCents: sumBy(activeInternalStaff, 'nssf_cents'),
-          totalShifCents: sumBy(activeInternalStaff, 'shif_cents'),
-          totalAhlCents: sumBy(activeInternalStaff, 'ahl_cents'),
-          totalStatutoryCents: sumBy(activeInternalStaff, 'statutory_deductions_cents'),
-          totalAdvanceRecoveryCents: 0,
-          totalNetPayoutCents: sumBy(activeInternalStaff, 'net_salary_cents'),
-        };
-
-  // CBK 2026 Regulatory Readiness Scorecard
-  const crbCases = db.prepare(`SELECT COUNT(*) AS cnt, SUM(CASE WHEN crb_dispute_hold = 1 THEN 1 ELSE 0 END) AS holds FROM collection_cases`).get() as { cnt: number; holds: number };
-  const docHashCount = (db.prepare(`SELECT COUNT(*) AS cnt FROM credit_score_documents WHERE LENGTH(sha256_hash) >= 16`).get() as { cnt: number }).cnt;
-  const auditCount = (db.prepare(`SELECT COUNT(*) AS cnt FROM audit_events`).get() as { cnt: number }).cnt;
-  const loginCount = (db.prepare(`SELECT COUNT(*) AS cnt FROM login_activity_logs`).get() as { cnt: number }).cnt;
-
+  const countAt = (sql:string) => Number(db.prepare(sql).get(asOfDate)?.n || 0);
+  const docHashCount = countAt("SELECT COUNT(*) n FROM credit_score_documents WHERE length(sha256_hash)=64 AND lower(sha256_hash) NOT GLOB '*[^0-9a-f]*' AND substr(created_at,1,10)<=?");
+  const caseCount = countAt('SELECT COUNT(*) n FROM collection_cases WHERE substr(created_at,1,10)<=?');
+  const advanceCount = countAt('SELECT COUNT(*) n FROM salary_advances WHERE substr(requested_at,1,10)<=?');
+  const auditCount = countAt('SELECT COUNT(*) n FROM audit_events WHERE substr(created_at,1,10)<=?');
+  const loginCount = countAt('SELECT COUNT(*) n FROM login_activity_logs WHERE substr(created_at,1,10)<=?');
   const cbkReadiness = [
-    {
-      code: 'CBK-GL-01',
-      control: 'Double-Entry General Ledger Control (DR = CR)',
-      benchmark: 'Zero imbalance across all asset, liability & revenue control accounts',
-      status: tb.isBalanced ? 'COMPLIANT' : 'ACTION_REQUIRED',
-      evidence: `${tb.accounts.length} GL accounts balanced at KES ${Math.round(tb.totalDebitsCents / 100).toLocaleString('en-KE')}`,
-    },
-    {
-      code: 'CBK-CHQ-02',
-      control: 'Uncleared Cheque Suspense Isolation (PF-06 / GL 2200)',
-      benchmark: 'Uncashed cheques isolated from credit limit release until T+3 clearing',
-      status: 'COMPLIANT',
-      evidence: `${receiptStats.pending_cnt || 0} cheque(s) (KES ${Math.round((receiptStats.pending_cents || 0) / 100).toLocaleString('en-KE')}) safely held in suspense`,
-    },
-    {
-      code: 'CBK-CRB-03',
-      control: 'Statutory 30-Day Pre-CRB Notice & Dispute Hold (Reg 40)',
-      benchmark: `${cfg.get('CBK_CRB_NOTICE_DAYS') || '30'}-day mandatory written notice & write-off block on active disputes`,
-      status: 'COMPLIANT',
-      evidence: `${crbCases.cnt || 0} tracked escalation case(s), ${crbCases.holds || 0} active Reg 40 dispute hold(s)`,
-    },
-    {
-      code: 'CBK-PRICING-04',
-      control: 'Consumer Pricing Transparency & Salary Advance 1/3 Cap',
-      benchmark: `One-off ${(Number(cfg.get('SA_PROCESSING_FEE_BPS') || 750) / 100).toFixed(2)}% SA fee, 1/${cfg.get('SA_ONE_THIRD_DIVISOR') || '3'} net salary cap & explicit monthly pricing`,
-      status: 'COMPLIANT',
-      evidence: 'Enforced in Credit Engine, Salary Advance USSD *384*74# & shareable Invoices',
-    },
-    {
-      code: 'CBK-KYC-05',
-      control: 'Underwriting Evidence & Policy v1.0 Traceability',
-      benchmark: 'SHA-256 tamper-evident statements & immutable scorecard version snapshots',
-      status: docHashCount > 0 ? 'COMPLIANT' : 'REVIEW_REQUIRED',
-      evidence: `${scorecardGrades.length} scored risk grade band(s) · ${docHashCount} SHA-256 hashed underwriting file(s)`,
-    },
-    {
-      code: 'CBK-AUD-06',
-      control: 'Role-Based Access Control (RBAC) & Immutable Audit Trail',
-      benchmark: '4-Eyes maker-checker approvals & append-only EAT audit trail',
-      status: auditCount > 0 && loginCount > 0 ? 'COMPLIANT' : 'REVIEW_REQUIRED',
-      evidence: `${auditCount} immutable governance audit event(s) & ${loginCount} portal authentication log(s)`,
-    },
+    {code:'CBK-GL-01',control:'General ledger',benchmark:'Equal debits and credits at cutoff',status:tb.totalDebitsCents===0?'NO_ACTIVITY':tb.isBalanced?'BALANCED':'ACTION_REQUIRED',
+      evidence:tb.totalDebitsCents+' debit cents; '+tb.totalCreditsCents+' credit cents'},
+    {code:'CBK-CHQ-02',control:'Cheque clearing',benchmark:'Review pending receipts against bank and clearing journals',status:'REVIEW_REQUIRED',
+      evidence:pending.length+' pending cheque receipts; '+receipts.filter(r=>r.state==='UNVERIFIED').length+' historical clearing dates unverified'},
+    {code:'CBK-CRB-03',control:'Collections case review',benchmark:'Inspect notices, delivery and dispute evidence per case',status:'REVIEW_REQUIRED',evidence:caseCount+' collection cases opened by cutoff'},
+    {code:'CBK-PRICING-04',control:'Salary advance terms',benchmark:'Review the signed terms and salary snapshot for each advance',status:'REVIEW_REQUIRED',evidence:advanceCount+' advance records by cutoff'},
+    {code:'CBK-KYC-05',control:'Underwriting document integrity',benchmark:'Recompute the file digest and review the signed decision',status:'REVIEW_REQUIRED',evidence:docHashCount+' records carry a 64-character hexadecimal digest'},
+    {code:'CBK-AUD-06',control:'Access and approvals',benchmark:'Review actors, permissions and maker/checker decisions',status:'REVIEW_REQUIRED',evidence:auditCount+' audit events; '+loginCount+' authentication events by cutoff'}
   ];
 
   // 4. ARCHIVE & SCHEDULES
-  const generatedReports = (db.prepare(`SELECT * FROM generated_reports ORDER BY created_at DESC LIMIT 60`).all() as any[]).map((r) => ({
-    ...r,
-    filters: (() => {
-      try {
-        return JSON.parse(r.filters_json || '{}');
-      } catch {
-        return {};
-      }
-    })(),
-    columns: (() => {
-      try {
-        return JSON.parse(r.columns_json || '[]');
-      } catch {
-        return [];
-      }
-    })(),
-    summary: (() => {
-      try {
-        return JSON.parse(r.summary_json || '{}');
-      } catch {
-        return {};
-      }
-    })(),
-    rowsSnapshot: (() => {
-      try {
-        return JSON.parse(r.rows_snapshot_json || '[]');
-      } catch {
-        return [];
-      }
-    })(),
-  }));
-
-  const schedules = db.prepare(`SELECT * FROM report_schedules ORDER BY created_at DESC`).all();
+  const generatedReports = includeArchive ? db.prepare(`SELECT id, report_no, report_key, title, as_of_date, row_count,
+    control_total_cents, generated_by, created_at FROM generated_reports ORDER BY created_at DESC, report_no DESC`).all() : [];
+  const schedules = includeArchive ? db.prepare('SELECT * FROM report_schedules ORDER BY created_at DESC, schedule_no DESC').all() : [];
 
   return {
     asOfDate,
@@ -4427,6 +4358,50 @@ const VALID_SCHEDULE_CADENCES = new Set(['DAILY_EOD', 'WEEKLY_MON', 'MONTHLY_1ST
 const VALID_SCHEDULE_FORMATS = new Set(['PDF_PACK', 'CSV', 'JSON']);
 const VALID_SCHEDULE_STATUSES = new Set(['ACTIVE', 'PAUSED']);
 
+const reportColumns: Record<string, string[]> = {
+  PORTFOLIO: ['ref_no','obligor_name','product_family','approved_limit_cents','disbursed_principal_cents','outstanding_principal_cents','accrued_interest_fees_cents','status'],
+  RISK_PAR: ['label','facilityCount','exposureCents','cbkRatePct','requiredProvisionCents'],
+  PAYROLL_NETTING: ['trading_name','active_employees','sa_disbursed_cents','sa_netted_cents','sa_open_obligor_cents','departed_followup_cents'],
+  TREASURY_REVENUE: ['id','referral_id','source_ref','affiliate_name','sme_name','product_family','disbursement_date','rate_bps','commission_base_cents','commission_amount_cents','status'],
+  STATUTORY_HR: ['id','run_no','period_label','authority','due_date','amount_cents','status','reference_no'],
+  CBK_COMPLIANCE: ['code','control','benchmark','status','evidence'],
+};
+
+function snapshotDigest(row: Record<string, unknown>) {
+  const fields = ['id','report_no','report_key','title','as_of_date','filters_json','columns_json','row_count','control_total_cents',
+    'summary_json','rows_snapshot_json','generated_by','created_at'];
+  return createHash('sha256').update(JSON.stringify(fields.map(key => row[key]))).digest('hex');
+}
+
+function readReportSnapshot(db: ReturnType<typeof getDb>, id: string) {
+  const row = db.prepare('SELECT * FROM generated_reports WHERE id = ?').get(id) as Record<string, any> | undefined;
+  if (!row) return null;
+  const audit = db.prepare("SELECT id, actor_user_id, after_json FROM audit_events WHERE entity_type='GENERATED_REPORT' AND entity_id=? AND action='REPORT_SNAPSHOT_SIGNED' ORDER BY rowid LIMIT 1").get(id);
+  const parse = (raw: unknown, fallback: unknown) => { try { return JSON.parse(String(raw)); } catch { return fallback; } };
+  const expected = audit && parse(audit.after_json, {})?.sha256;
+  const actual = snapshotDigest(row);
+  return { ...row, report_no: String(row.report_no), columns: parse(row.columns_json, []), filters: parse(row.filters_json, {}), summary: parse(row.summary_json, {}),
+    rowsSnapshot: parse(row.rows_snapshot_json, []), verification: expected ? (expected === actual ? 'Verified' : 'Mismatch') : 'Legacy · unverified',
+    sha256: actual, recordedSha256: expected || null, signingEventId: audit?.id || null, signerId: audit?.actor_user_id || null };
+}
+
+function validReportRecipients(value: unknown) {
+  return typeof value === 'string' && value.split(',').every(addr => /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(addr.trim()));
+}
+
+export function nextReportDue(cadence: string, from: Date): string {
+  const eat = new Date(from.getTime() + 3 * 3600000);
+  for (let ahead = 0; ahead <= 32; ahead++) {
+    const date = new Date(Date.UTC(eat.getUTCFullYear(), eat.getUTCMonth(), eat.getUTCDate() + ahead));
+    if (cadence === 'WEEKLY_MON' && date.getUTCDay() !== 1) continue;
+    if (cadence === 'MONTHLY_1ST' && date.getUTCDate() !== 1) continue;
+    if (cadence === 'MONTHLY_9TH_STATUTORY' && date.getUTCDate() !== 9) continue;
+    const due = new Date(date.getTime() - 3 * 3600000 + (cadence === 'DAILY_EOD' ? 16 * 3600000 : 0));
+    if (due > from) return due.toISOString();
+  }
+  throw Error('Invalid report cadence');
+}
+
 function createSignedReportSnapshot(
   db: ReturnType<typeof getDb>,
   params: {
@@ -4438,9 +4413,10 @@ function createSignedReportSnapshot(
     actorUserId: string;
     actorRole: string;
     actorName: string;
+    scheduled?: { id: string; scheduleNo: string; format: string; recipients: string; dueAt: string | null };
   }
 ) {
-  const hub = buildReportsHubPayload(db, params.asOfDate, params.productFamily);
+  const hub = buildReportsHubPayload(db, params.asOfDate, params.productFamily, false);
   const key = (params.reportKey || 'PORTFOLIO').toUpperCase();
 
   let title = params.title?.trim() || 'Executive Portfolio & Product Mix Pack';
@@ -4459,7 +4435,7 @@ function createSignedReportSnapshot(
     title = params.title?.trim() || `PAR Ageing, Provisioning & Maturity Pack (${hub.asOfDate})`;
     rows = hub.riskPayroll.parBuckets;
     controlTotalCents = hub.riskPayroll.totalRequiredProvisionCents;
-    summary = { par30Pct: hub.riskPayroll.par30Pct, bookedProvisionCents: hub.riskPayroll.bookedProvisionCents, fsvCoverageRatioPct: hub.riskPayroll.collateralSummary.fsvCoverageRatioPct };
+    summary = { basis: hub.portfolio.summary.basis, productFamily: hub.productFamily, maturitySchedule: hub.riskPayroll.maturitySchedule, employerLedger: hub.riskPayroll.employerLedger, collateralSummary: hub.riskPayroll.collateralSummary, scorecardGrades: hub.riskPayroll.scorecardGrades, par30Pct: hub.riskPayroll.par30Pct, bookedProvisionCents: hub.riskPayroll.bookedProvisionCents, fsvCoverageRatioPct: hub.riskPayroll.collateralSummary.fsvCoverageRatioPct };
     defaultColumns = ['label', 'facilityCount', 'exposureCents', 'cbkRatePct', 'requiredProvisionCents'];
   } else if (key === 'PAYROLL_NETTING') {
     title = params.title?.trim() || `Employer Payroll & SA Netting Ledger (${hub.asOfDate})`;
@@ -4470,20 +4446,20 @@ function createSignedReportSnapshot(
   } else if (key === 'TREASURY_REVENUE') {
     title = params.title?.trim() || `Treasury Cashflow & Year-1 Commissions Pack (${hub.asOfDate})`;
     rows = hub.treasuryCompliance.affiliateCommissions;
-    controlTotalCents = hub.treasuryCompliance.cashflow.clearedReceiptsCents;
+    controlTotalCents = hub.treasuryCompliance.affiliateSummary.totalAccruedCents;
     summary = { ...hub.treasuryCompliance.cashflow, affiliateAccruedCents: hub.treasuryCompliance.affiliateSummary.totalAccruedCents };
-    defaultColumns = ['affiliate_name', 'sme_name', 'product_family', 'rate_bps', 'commission_amount_cents', 'status'];
+    defaultColumns = ['id','referral_id','source_ref','affiliate_name', 'sme_name', 'product_family', 'rate_bps', 'commission_amount_cents', 'status'];
   } else if (key === 'STATUTORY_HR') {
     title = params.title?.trim() || `Kenya PAYE, NSSF, SHIF & AHL Statutory Pack (${hub.asOfDate})`;
     rows = hub.treasuryCompliance.statutoryHr.remittances;
     controlTotalCents = hub.treasuryCompliance.statutoryHr.summary.totalStatutoryCents;
     summary = hub.treasuryCompliance.statutoryHr.summary;
-    defaultColumns = ['period_label', 'authority', 'due_date', 'amount_cents', 'status', 'reference_no'];
+    defaultColumns = ['id','run_no','period_label', 'authority', 'due_date', 'amount_cents', 'status', 'reference_no'];
   } else {
-    title = params.title?.trim() || `CBK Legal Notice 191 (2026) Regulatory Pack (${hub.asOfDate})`;
+    title = params.title?.trim() || `Internal Compliance Evidence Checklist (${hub.asOfDate})`;
     rows = hub.treasuryCompliance.cbkReadiness;
-    controlTotalCents = hub.treasuryCompliance.cashflow.trialBalance.totalDebitsCents;
-    summary = { compliantControls: rows.filter((c) => c.status === 'COMPLIANT').length, totalControls: rows.length };
+    controlTotalCents = 0;
+    summary = { totalControls:rows.length, reviewedBalance:hub.treasuryCompliance.cashflow.trialBalance, scope:'Internal evidence checklist; manual review required' };
     defaultColumns = ['code', 'control', 'benchmark', 'status', 'evidence'];
   }
 
@@ -4510,12 +4486,12 @@ function createSignedReportSnapshot(
       key,
       title,
       hub.asOfDate,
-      JSON.stringify({ productFamily: hub.productFamily, asOfDate: hub.asOfDate }),
+      JSON.stringify({ productFamily: hub.productFamily, asOfDate: hub.asOfDate, ...(params.scheduled ? { schedule: params.scheduled } : {}) }),
       JSON.stringify(chosenCols),
       rows.length,
       controlTotalCents,
       JSON.stringify(summary),
-      JSON.stringify(rows.slice(0, 200)),
+      JSON.stringify(rows.map(row => Object.fromEntries(chosenCols.map(column => [column, row[column] ?? null])))),
       params.actorName,
       now
     );
@@ -4529,20 +4505,44 @@ function createSignedReportSnapshot(
       params.actorUserId,
       params.actorRole,
       id,
-      JSON.stringify({ reportNo, reportKey: key, rowCount: rows.length, controlTotalCents }),
+      JSON.stringify({ reportNo, reportKey: key, rowCount: rows.length, controlTotalCents, sha256: snapshotDigest(db.prepare('SELECT * FROM generated_reports WHERE id = ?').get(id)!) }),
       `Signed governed report snapshot ${reportNo} (${title})`,
       now
     );
   });
 
-  const saved = db.prepare(`SELECT * FROM generated_reports WHERE id = ?`).get(id) as any;
-  return {
-    ...saved,
-    filters: JSON.parse(saved.filters_json || '{}'),
-    columns: JSON.parse(saved.columns_json || '[]'),
-    summary: JSON.parse(saved.summary_json || '{}'),
-    rowsSnapshot: JSON.parse(saved.rows_snapshot_json || '[]'),
-  };
+  return readReportSnapshot(db, id)!;
+}
+
+export function runDueReportSchedules(db: ReturnType<typeof getDb>, clock = new Date()) {
+  const instant = clock.toISOString();
+  const candidates = db.prepare("SELECT id FROM report_schedules WHERE status='ACTIVE' AND (next_due_at IS NULL OR next_due_at <= ?) ORDER BY id")
+    .all(instant) as Array<{ id: string }>;
+  for (const { id } of candidates) {
+    try {
+      runInTx(db, () => {
+        const sch = db.prepare("SELECT * FROM report_schedules WHERE id=? AND status='ACTIVE'").get(id) as any;
+        if (!sch || (sch.next_due_at && sch.next_due_at > instant)) return;
+        const nextDue = nextReportDue(sch.cadence, clock);
+        if (!sch.next_due_at) {
+          // Start pre-existing user schedules prospectively when timing is first enabled.
+          db.prepare('UPDATE report_schedules SET next_due_at=? WHERE id=?').run(nextDue, id);
+          return;
+        }
+        const report = createSignedReportSnapshot(db, {
+          reportKey: sch.report_key, title: sch.title, actorUserId: 'SYSTEM_REPORT_SCHEDULER',
+          actorRole: 'SYSTEM', actorName: 'Report scheduler',
+          scheduled: { id, scheduleNo: sch.schedule_no, format: sch.format, recipients: sch.recipients, dueAt: sch.next_due_at },
+        });
+        db.prepare('UPDATE report_schedules SET last_run_at=?, next_due_at=? WHERE id=?').run(instant, nextDue, id);
+        db.prepare(`INSERT INTO audit_events(id,correlation_id,actor_user_id,actor_role,portal,action,entity_type,entity_id,after_json,reason,created_at)
+          VALUES(?,?,'SYSTEM_REPORT_SCHEDULER','SYSTEM','ADMIN','REPORT_SCHEDULE_RUN','REPORT_SCHEDULE',?,?,'Automatic archive run',?)`)
+          .run(newId('aud'), sch.schedule_no, id, JSON.stringify({ reportNo: report.report_no, dueAt: sch.next_due_at }), instant);
+      });
+    } catch (error) {
+      console.error('Scheduled report will retry', id, error instanceof Error ? error.message : error);
+    }
+  }
 }
 
 operationsRouter.get(
@@ -4553,7 +4553,8 @@ operationsRouter.get(
   (req, res) => {
     const asOf = typeof req.query.asOf === 'string' && req.query.asOf.trim() ? req.query.asOf.trim() : undefined;
     const productFamily = typeof req.query.productFamily === 'string' && req.query.productFamily.trim() ? req.query.productFamily.trim().toUpperCase() : undefined;
-    if (asOf !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(asOf)) {
+    if (req.query.asOf !== undefined && (typeof req.query.asOf !== 'string' || (asOf !== undefined &&
+        (!/^\d{4}-\d{2}-\d{2}$/.test(asOf) || !Number.isFinite(Date.parse(asOf)) || new Date(asOf).toISOString().slice(0, 10) !== asOf)))) {
       res.status(400).json({ error: 'asOf must be YYYY-MM-DD' });
       return;
     }
@@ -4562,9 +4563,26 @@ operationsRouter.get(
       return;
     }
     const db = getDb();
-    res.json(buildReportsHubPayload(db, asOf, productFamily));
+    const access = req.auth!.access;
+    const archive = isSubmoduleAllowed(access, 'reports:archive', 'reports:suite');
+    const hub = buildReportsHubPayload(db, asOf, productFamily, archive);
+    res.json({
+      ...hub,
+      portfolio: archive || isSubmoduleAllowed(access, 'reports:portfolio') ? hub.portfolio : undefined,
+      riskPayroll: archive || isSubmoduleAllowed(access, 'reports:risk-payroll') ? hub.riskPayroll : undefined,
+      treasuryCompliance: archive || isSubmoduleAllowed(access, 'reports:treasury-compliance') ? hub.treasuryCompliance : undefined,
+      generatedReports: archive ? hub.generatedReports : [],
+      schedules: archive ? hub.schedules : [],
+    });
   }
 );
+
+operationsRouter.get('/reports/archive/:id', requirePortal('ADMIN'), requireSubmodule('reports:archive','reports:suite'),
+  requireCapability('canView'), (req, res) => {
+    const report = readReportSnapshot(getDb(), String(req.params.id));
+    if (!report) return void res.status(404).json({ error: 'Archived report not found.' });
+    res.json({ report });
+  });
 
 operationsRouter.post(
   '/reports/generate',
@@ -4579,12 +4597,21 @@ operationsRouter.post(
       productFamily?: string;
       columns?: string[];
     };
-    const key = reportKey ? reportKey.toUpperCase() : '';
+    const key = typeof reportKey === 'string' ? reportKey.toUpperCase() : '';
     if (!key || !VALID_REPORT_KEYS.has(key)) {
       res.status(400).json({ error: `Valid reportKey is required (${Array.from(VALID_REPORT_KEYS).join(', ')})` });
       return;
     }
-    if (asOfDate !== undefined && asOfDate !== '' && !/^\d{4}-\d{2}-\d{2}$/.test(asOfDate)) {
+    const domain = key === 'PORTFOLIO' ? 'portfolio' : ['RISK_PAR','PAYROLL_NETTING'].includes(key) ? 'risk-payroll' : 'treasury-compliance';
+    if (!isSubmoduleAllowed(req.auth!.access, 'reports:archive', 'reports:suite', 'reports:' + domain)) {
+      return void res.status(403).json({ error: 'Report domain access is required.' });
+    }
+    if ((title !== undefined && typeof title !== 'string') || (productFamily !== undefined && typeof productFamily !== 'string') ||
+        (columns !== undefined && (!Array.isArray(columns) || !columns.length || columns.length !== new Set(columns).size || columns.some(c => !reportColumns[key].includes(c))))) {
+      return void res.status(400).json({ error: 'Use valid report fields and select at least one supported column.' });
+    }
+    if (asOfDate !== undefined && asOfDate !== '' && (typeof asOfDate !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(asOfDate) ||
+        !Number.isFinite(Date.parse(asOfDate)) || new Date(asOfDate).toISOString().slice(0, 10) !== asOfDate)) {
       res.status(400).json({ error: 'asOfDate must be YYYY-MM-DD' });
       return;
     }
@@ -4594,7 +4621,7 @@ operationsRouter.post(
       return;
     }
     const db = getDb();
-    const report = createSignedReportSnapshot(db, {
+    const report = runInTx(db, () => createSignedReportSnapshot(db, {
       reportKey: key,
       title,
       asOfDate: asOfDate || undefined,
@@ -4603,7 +4630,7 @@ operationsRouter.post(
       actorUserId: req.auth!.userId,
       actorRole: req.auth!.role,
       actorName: req.auth!.fullName,
-    });
+    }));
     res.status(201).json({ report });
   }
 );
@@ -4621,8 +4648,8 @@ operationsRouter.post(
       format?: 'PDF_PACK' | 'CSV' | 'JSON';
       recipients?: string;
     };
-    const key = reportKey ? reportKey.toUpperCase() : '';
-    if (!key || !VALID_REPORT_KEYS.has(key) || !title?.trim() || !recipients?.trim()) {
+    const key = typeof reportKey === 'string' ? reportKey.toUpperCase() : '';
+    if (!key || !VALID_REPORT_KEYS.has(key) || typeof title !== 'string' || !title.trim() || !validReportRecipients(recipients)) {
       res.status(400).json({ error: 'Valid reportKey, title, and recipients are required' });
       return;
     }
@@ -4659,11 +4686,12 @@ operationsRouter.post(
         title.trim(),
         cleanCadence,
         cleanFormat,
-        recipients.trim(),
+        recipients!.trim(),
         req.auth!.fullName,
         now
       );
 
+      db.prepare('UPDATE report_schedules SET next_due_at=? WHERE id=?').run(nextReportDue(cleanCadence, new Date(now)), id);
       db.prepare(
         `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, action, entity_type, entity_id, after_json, reason, created_at)
          VALUES (?, ?, ?, ?, 'ADMIN', 'REPORT_SCHEDULE_CREATED', 'REPORT_SCHEDULE', ?, ?, 'Configured automated report schedule', ?)`
@@ -4697,11 +4725,15 @@ operationsRouter.patch(
       return;
     }
     const nextStatus = status || existing.status;
+    if (recipients !== undefined && !validReportRecipients(recipients)) return void res.status(400).json({ error: 'Enter comma-separated email recipients.' });
     const nextRecipients = recipients?.trim() || existing.recipients;
     const nextCadence = cadence || existing.cadence;
     const now = nowNairobiISO();
 
     runInTx(db, () => {
+      if (nextStatus === 'PAUSED' || nextStatus !== existing.status || nextCadence !== existing.cadence) {
+        db.prepare('UPDATE report_schedules SET next_due_at=? WHERE id=?').run(nextStatus === 'PAUSED' ? null : nextReportDue(nextCadence, new Date(now)), id);
+      }
       db.prepare(`UPDATE report_schedules SET status = ?, recipients = ?, cadence = ? WHERE id = ?`).run(
         nextStatus,
         nextRecipients,
@@ -4745,6 +4777,7 @@ operationsRouter.post(
       report = createSignedReportSnapshot(db, {
         reportKey: sch.report_key,
         title: `${sch.title} (Scheduled Run)`,
+        scheduled: { id, scheduleNo: sch.schedule_no, format: sch.format, recipients: sch.recipients, dueAt: null },
         actorUserId: req.auth!.userId,
         actorRole: req.auth!.role,
         actorName: req.auth!.fullName,

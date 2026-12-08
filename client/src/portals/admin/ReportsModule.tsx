@@ -163,6 +163,8 @@ export interface ReportsHubPayload {
       eligibleOnlyVerified: boolean;
     };
     affiliateCommissions: Array<{
+      referral_id: string;
+      source_ref: string | null;
       id: string;
       affiliate_name: string;
       affiliate_code: string;
@@ -190,6 +192,7 @@ export interface ReportsHubPayload {
         totalNetPayoutCents: number;
       };
       remittances: Array<{
+        run_no: string;
         id: string;
         period_label: string;
         authority: string;
@@ -221,6 +224,10 @@ export interface ReportsHubPayload {
     columns: string[];
     summary: Record<string, any>;
     rowsSnapshot: any[];
+    verification?: string;
+    sha256?: string;
+    signingEventId?: string;
+    signerId?: string;
   }>;
   schedules: Array<{
     id: string;
@@ -232,6 +239,7 @@ export interface ReportsHubPayload {
     recipients: string;
     status: 'ACTIVE' | 'PAUSED';
     last_run_at: string | null;
+    next_due_at: string | null;
     created_by: string;
     created_at: string;
   }>;
@@ -270,7 +278,7 @@ const DOMAIN_DEFS: Record<
       { key: 'approved_limit_cents', label: 'Approved Limit', isKes: true },
       { key: 'disbursed_principal_cents', label: 'Disbursed Principal', isKes: true },
       { key: 'outstanding_principal_cents', label: 'Outstanding', isKes: true },
-      { key: 'accrued_interest_fees_cents', label: 'Accrued Revenue', isKes: true },
+      { key: 'accrued_interest_fees_cents', label: 'Accrued facility charges & advance fees', isKes: true },
       { key: 'status', label: 'Status' },
     ],
   },
@@ -298,6 +306,9 @@ const DOMAIN_DEFS: Record<
   TREASURY_REVENUE: {
     label: 'Year-1 Affiliate Commission Register',
     columns: [
+      { key: 'id', label: 'Commission ID' },
+      { key: 'referral_id', label: 'Referral ID' },
+      { key: 'source_ref', label: 'Source reference' },
       { key: 'affiliate_name', label: 'Partner' },
       { key: 'sme_name', label: 'Referred SME' },
       { key: 'product_family', label: 'Product' },
@@ -310,6 +321,8 @@ const DOMAIN_DEFS: Record<
   STATUTORY_HR: {
     label: 'Kenya Internal Payroll Statutory Remittances',
     columns: [
+      { key: 'id', label: 'Remittance ID' },
+      { key: 'run_no', label: 'Payroll run' },
       { key: 'period_label', label: 'Period' },
       { key: 'authority', label: 'Statutory Authority' },
       { key: 'due_date', label: '9th Due Date' },
@@ -319,20 +332,20 @@ const DOMAIN_DEFS: Record<
     ],
   },
   CBK_COMPLIANCE: {
-    label: 'CBK Legal Notice 191 (2026) Regulatory Pack',
+    label: 'Internal Compliance Evidence Checklist',
     columns: [
       { key: 'code', label: 'Control Code' },
-      { key: 'control', label: 'Regulatory Control' },
-      { key: 'benchmark', label: 'CBK Benchmark' },
+      { key: 'control', label: 'Internal control' },
+      { key: 'benchmark', label: 'Review procedure' },
       { key: 'status', label: 'Status' },
-      { key: 'evidence', label: 'Live DB Evidence' },
+      { key: 'evidence', label: 'Dated evidence' },
     ],
   },
 };
 
 function fmtKes(cents: number | undefined | null): string {
-  const v = Math.round(Number(cents || 0) / 100);
-  return `KES ${v.toLocaleString('en-KE')}`;
+  const v = Number(cents || 0) / 100;
+  return `KES ${v.toLocaleString('en-KE', { minimumFractionDigits: Number.isInteger(v) ? 0 : 2, maximumFractionDigits: 2 })}`;
 }
 
 function fmtCell(val: unknown, isKes?: boolean): string {
@@ -342,8 +355,12 @@ function fmtCell(val: unknown, isKes?: boolean): string {
 }
 
 function downloadCsv(filename: string, headers: string[], rows: (string | number)[][]) {
-  const esc = (v: string | number) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-  const csv = [headers.map(esc).join(','), ...rows.map((r) => r.map(esc).join(','))].join('\n');
+  const esc = (value: string | number) => {
+    let text = String(value ?? '');
+    if (typeof value === 'string' && /^[\s]*[=+@-]/.test(text) && !/^-?\d+(\.\d+)?$/.test(text)) text = "'" + text;
+    return '"' + text.replace(/"/g, '""') + '"';
+  };
+  const csv = [headers.map(esc).join(','), ...rows.map(row => row.map(esc).join(','))].join('\r\n');
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -407,7 +424,7 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
     title: '',
     cadence: 'WEEKLY_MON' as 'DAILY_EOD' | 'WEEKLY_MON' | 'MONTHLY_1ST' | 'MONTHLY_9TH_STATUTORY',
     format: 'PDF_PACK' as 'PDF_PACK' | 'CSV' | 'JSON',
-    recipients: 'board@ritchcapital.co.ke, finance@ritchcapital.co.ke',
+    recipients: '',
   });
 
   const [inspectedSnapshot, setInspectedSnapshot] = useState<ReportsHubPayload['generatedReports'][number] | null>(null);
@@ -479,9 +496,23 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
           columns: cols,
         }),
       });
+      if (customTitle) setBuilderTitle('');
       onNotify(`Signed & archived official report snapshot ${res.report.report_no} — ${res.report.title}.`);
       onReload(asOfDate, productFilter);
     });
+  };
+
+  const openArchived = (id: string, download = false) => runAction('archive-' + id, async () => {
+    const { report } = await apiFetch<{ report: ReportsHubPayload['generatedReports'][number] }>(`/operations/reports/archive/${id}`);
+    if (download) downloadJson(report.report_no.toLowerCase() + '.json', report);
+    else setInspectedSnapshot(report);
+  });
+
+  const archiveCells = (snapshot: ReportsHubPayload['generatedReports'][number]) => {
+    const defs = DOMAIN_DEFS[snapshot.report_key as BuilderDomain]?.columns || [];
+    const headers = snapshot.columns.map(k => defs.find(c => c.key === k)?.label || k);
+    const rows = snapshot.rowsSnapshot.map(row => snapshot.columns.map(k => fmtCell(row[k], defs.find(c => c.key === k)?.isKes)));
+    return { headers, rows };
   };
 
   const createSchedule = (e: React.FormEvent) => {
@@ -521,20 +552,20 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
   };
 
   // ==================== COMPUTED CHART VALUES ====================
-  const pfSum = reportData.portfolio.summary;
-  const prodMix = reportData.portfolio.productMix || [];
+  const pfSum = reportData.portfolio?.summary;
+  const prodMix = reportData.portfolio?.productMix || [];
   const totalMixOutstanding = Math.max(1, prodMix.reduce((a, p) => a + p.outstandingCents, 0));
   const maxProdDisbursed = Math.max(1, ...prodMix.map((p) => Math.max(p.disbursedCents, p.outstandingCents)));
   const rDonut = 44;
   const circ = 2 * Math.PI * rDonut;
 
   const rp = reportData.riskPayroll;
-  const maxParExposure = Math.max(1, ...rp.parBuckets.map((b) => b.exposureCents));
-  const totalDepartedExposureCents = rp.employerLedger.reduce((a, e) => a + e.departed_followup_cents, 0);
-  const totalDepartedCount = rp.employerLedger.reduce((a, e) => a + e.departed_followup_count, 0);
+  const maxParExposure = Math.max(1, ...(rp?.parBuckets || []).map((b) => b.exposureCents));
+  const totalDepartedExposureCents = (rp?.employerLedger || []).reduce((a, e) => a + e.departed_followup_cents, 0);
+  const totalDepartedCount = (rp?.employerLedger || []).reduce((a, e) => a + e.departed_followup_count, 0);
 
   const tc = reportData.treasuryCompliance;
-  const cbkCompliantCount = tc.cbkReadiness.filter((c) => c.status === 'COMPLIANT').length;
+  const manualReviewCount = (tc?.cbkReadiness || []).filter(c => c.status === 'REVIEW_REQUIRED').length;
 
   const activeBuilderColDefs = DOMAIN_DEFS[builderDomain].columns.filter((c) => builderCols.includes(c.key));
 
@@ -543,7 +574,7 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
       {/* ================================================================= */}
       {/* SUBMODULE 1: EXECUTIVE & PORTFOLIO (reports:portfolio)            */}
       {/* ================================================================= */}
-      {sub === 'portfolio' && (
+      {sub === 'portfolio' && pfSum && (
         <div className="space-y-5">
           <div className="rounded-2xl bg-gradient-to-r from-[#310264] via-[#4A0580] to-[#9403AC] p-5 text-white shadow-sm">
             <div className="flex flex-wrap items-start justify-between gap-4">
@@ -555,12 +586,12 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
                   Executive Portfolio &amp; Product Yield Analytics
                 </h1>
                 <p className="mt-0.5 text-xs text-white/80">
-                  Separated Principal Disbursed, Outstanding Book, Accrued Revenue &amp; Credit Pipeline in KES (Africa/Nairobi cut-off {reportData.asOfDate}).
+                  Records opened through {reportData.asOfDate}. Balances and application status reflect the current registers.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <input
-                  type="date"
+                  type="date" aria-label="Report cutoff"
                   value={asOfDate}
                   onChange={(e) => {
                     setAsOfDate(e.target.value);
@@ -583,12 +614,12 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
                   onClick={() =>
                     setPrintPack({
                       title: 'Executive Portfolio & Product Mix Pack',
-                      subtitle: `Africa/Nairobi Cut-Off: ${reportData.asOfDate} · Filter: ${productFilter}`,
+                      subtitle: `Records opened through ${reportData.asOfDate} · Current balances · ${reportData.productFamily}`,
                       asOf: reportData.asOfDate,
                       kpis: [
                         { label: 'Disbursed Principal', value: fmtKes(pfSum.disbursedPrincipalCents) },
                         { label: 'Outstanding Book', value: fmtKes(pfSum.outstandingPrincipalCents) },
-                        { label: 'Accrued Revenue', value: fmtKes(pfSum.accruedInterestFeesCents) },
+                        { label: 'Accrued facility charges & advance fees', value: fmtKes(pfSum.accruedInterestFeesCents) },
                         { label: 'Demand Pipeline', value: fmtKes(pfSum.demandPipelineCents) },
                       ],
                       headers: ['Ref No', 'Obligor', 'Product', 'Disbursed', 'Outstanding', 'Revenue', 'Status'],
@@ -612,15 +643,15 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
                   onClick={() =>
                     downloadCsv(
                       `ritch-portfolio-${reportData.asOfDate}.csv`,
-                      ['Ref No', 'Obligor', 'Product Family', 'Approved Limit (KES)', 'Disbursed (KES)', 'Outstanding (KES)', 'Accrued Revenue (KES)', 'Rate %', 'DPD', 'Status'],
+                      ['Ref No', 'Obligor', 'Product Family', 'Approved Limit (KES)', 'Disbursed (KES)', 'Outstanding (KES)', 'Accrued facility charges & advance fees (KES)', 'Rate %', 'DPD', 'Status'],
                       filteredFacilityBook.map((r) => [
                         r.ref_no,
                         r.obligor_name,
                         r.product_family,
-                        Math.round(r.approved_limit_cents / 100),
-                        Math.round(r.disbursed_principal_cents / 100),
-                        Math.round(r.outstanding_principal_cents / 100),
-                        Math.round(r.accrued_interest_fees_cents / 100),
+                        (r.approved_limit_cents / 100).toFixed(2),
+                        (r.disbursed_principal_cents / 100).toFixed(2),
+                        (r.outstanding_principal_cents / 100).toFixed(2),
+                        (r.accrued_interest_fees_cents / 100).toFixed(2),
                         r.rate_pct,
                         r.days_past_due,
                         r.status,
@@ -670,7 +701,7 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
                 <span className="font-mono-num text-xl font-extrabold text-[#087F8C]">
                   {fmtKes(pfSum.accruedInterestFeesCents)}
                 </span>
-                <Badge tone="teal">{pfSum.weightedYieldPct}% avg</Badge>
+                <Badge tone="teal">{pfSum.weightedYieldPct}% weighted rate</Badge>
               </div>
               <div className="mt-1 text-[11px] text-[#5B4D72]">Separated from principal receivable</div>
             </div>
@@ -766,8 +797,8 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
               </div>
               <div className="space-y-3">
                 {prodMix.map((p) => {
-                  const disbW = Math.max(4, Math.round((p.disbursedCents / maxProdDisbursed) * 100));
-                  const outW = Math.max(2, Math.round((p.outstandingCents / maxProdDisbursed) * 100));
+                  const disbW = Math.round((p.disbursedCents / maxProdDisbursed) * 100);
+                  const outW = Math.round((p.outstandingCents / maxProdDisbursed) * 100);
                   return (
                     <div key={p.family} className="space-y-1">
                       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -776,7 +807,7 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
                         </span>
                         <div className="flex items-center gap-2 font-mono-num text-[11px]">
                           <span className="text-[#5B4D72]">Out: <strong className="text-[#310264]">{fmtKes(p.outstandingCents)}</strong></span>
-                          <Badge tone="gold">{p.avgRatePct}%</Badge>
+                          <Badge tone="gold">{Number(p.avgRatePct.toFixed(2))}%</Badge>
                         </div>
                       </div>
                       <div className="relative h-2.5 w-full overflow-hidden rounded-full bg-[#F0ECF7]">
@@ -785,7 +816,7 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
                       </div>
                       <div className="flex justify-between font-mono-num text-[10px] text-[#5B4D72]">
                         <span>Disbursed: {fmtKes(p.disbursedCents)}</span>
-                        <span>Accrued Revenue: {fmtKes(p.revenueCents)}</span>
+                        <span>Accrued facility charges & advance fees: {fmtKes(p.revenueCents)}</span>
                       </div>
                     </div>
                   );
@@ -811,7 +842,7 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
                   />
                 </div>
                 <select
-                  value={productFilter}
+                  aria-label="Product family" value={productFilter}
                   onChange={(e) => {
                     setProductFilter(e.target.value);
                     onReload(asOfDate, e.target.value);
@@ -875,7 +906,7 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
       {/* ================================================================= */}
       {/* SUBMODULE 2: PAYROLL & CREDIT RISK (reports:risk-payroll)         */}
       {/* ================================================================= */}
-      {sub === 'risk-payroll' && (
+      {sub === 'risk-payroll' && rp && (
         <div className="space-y-5">
           <div className="rounded-2xl bg-gradient-to-r from-[#240649] via-[#7A0468] to-[#F86805] p-5 text-white shadow-sm">
             <div className="flex flex-wrap items-start justify-between gap-4">
@@ -887,10 +918,27 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
                   Credit Risk, PAR Ageing &amp; Employer Payroll Netting
                 </h1>
                 <p className="mt-0.5 text-xs text-white/85">
-                  CBK 5-bucket provisioning waterfall, Policy v1.0 scorecard grades, Collateral FSV coverage, 3-rule controlling maturities &amp; employer obligor recovery.
+                  Records opened through {reportData.asOfDate}. Facility ageing, security and employer exposure reflect the current registers. Payroll netting uses paid lines dated through the cutoff.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
+                <input
+                  type="date" aria-label="Report cutoff"
+                  value={asOfDate}
+                  onChange={(e) => {
+                    setAsOfDate(e.target.value);
+                    onReload(e.target.value, productFilter);
+                  }}
+                  className="rounded-xl border border-white/25 bg-white/10 px-2.5 py-2 font-mono-num text-xs font-semibold text-white"
+                />
+                <select aria-label="Risk product family" className="rounded-xl border px-2 py-2 text-xs text-[#310264]" value={productFilter}
+                  onChange={(event) => { setProductFilter(event.target.value); onReload(asOfDate, event.target.value); }}>
+                  <option value="ALL">All 4 Product Families</option>
+                  <option value="PAYROLL_FINANCING">Payroll Financing</option>
+                  <option value="SALARY_ADVANCE">Salary Advances</option>
+                  <option value="WORKING_CAPITAL">Working Capital</option>
+                  <option value="DIGITAL_INFRASTRUCTURE">Digital Infrastructure</option>
+                </select>
                 {canAdd && (
                   <button
                     type="button"
@@ -906,15 +954,15 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
                   onClick={() =>
                     setPrintPack({
                       title: 'Credit Risk, PAR Ageing & Provisioning Pack',
-                      subtitle: `CBK Non-Deposit Taking Credit Providers Provisioning · As-Of ${reportData.asOfDate}`,
+                      subtitle: `Records opened through ${reportData.asOfDate} · Current facility ageing and provision · ${reportData.productFamily}`,
                       asOf: reportData.asOfDate,
                       kpis: [
                         { label: 'PAR 30+ Ratio', value: `${rp.par30Pct}%` },
-                        { label: 'CBK Required Provision', value: fmtKes(rp.totalRequiredProvisionCents) },
+                        { label: 'Recommended Provision', value: fmtKes(rp.totalRequiredProvisionCents) },
                         { label: 'Eligible Collateral FSV', value: fmtKes(rp.collateralSummary.eligibleFsvCents) },
                         { label: 'Departed Staff Follow-Up', value: fmtKes(totalDepartedExposureCents) },
                       ],
-                      headers: ['PAR Bucket', 'Facilities', 'Exposure', 'CBK Benchmark %', 'Required Provision'],
+                      headers: ['PAR Bucket', 'Facilities', 'Exposure', 'Review procedure %', 'Required Provision'],
                       rows: rp.parBuckets.map((b) => [
                         b.label,
                         String(b.facilityCount),
@@ -933,15 +981,16 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
                   onClick={() =>
                     downloadCsv(
                       `ritch-risk-employer-netting-${reportData.asOfDate}.csv`,
-                      ['Employer', 'Active Staff', 'Departed Staff', 'SA Disbursed (KES)', 'SA Netted (KES)', 'Open Obligor Bal (KES)', 'Departed Follow-Up (KES)', 'Next Payroll'],
+                      ['Employer ID', 'Employer', 'Active Staff', 'Departed Staff', 'SA Disbursed (KES)', 'SA Netted (KES)', 'Open Obligor Bal (KES)', 'Departed Follow-Up (KES)', 'Next Payroll'],
                       filteredEmployerLedger.map((e) => [
+                        e.sme_id,
                         e.trading_name,
                         e.active_employees,
                         e.departed_employees,
-                        Math.round(e.sa_disbursed_cents / 100),
-                        Math.round(e.sa_netted_cents / 100),
-                        Math.round(e.sa_open_obligor_cents / 100),
-                        Math.round(e.departed_followup_cents / 100),
+                        (e.sa_disbursed_cents / 100).toFixed(2),
+                        (e.sa_netted_cents / 100).toFixed(2),
+                        (e.sa_open_obligor_cents / 100).toFixed(2),
+                        (e.departed_followup_cents / 100).toFixed(2),
                         e.next_payroll_date,
                       ])
                     )
@@ -977,12 +1026,12 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
             </div>
 
             <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-xs">
-              <div className="text-[11px] font-bold uppercase tracking-wide text-[#5B4D72]">CBK Required Provision</div>
+              <div className="text-[11px] font-bold uppercase tracking-wide text-[#5B4D72]">Recommended Provision</div>
               <div className="mt-1 font-mono-num text-xl font-extrabold text-[#F86805]">
                 {fmtKes(rp.totalRequiredProvisionCents)}
               </div>
               <div className="mt-1 text-[11px] text-[#5B4D72]">
-                Booked GL/Case provision: <strong className="font-mono-num">{fmtKes(rp.bookedProvisionCents)}</strong>
+                Booked collection-case provision: <strong className="font-mono-num">{fmtKes(rp.bookedProvisionCents)}</strong>
               </div>
             </div>
 
@@ -992,7 +1041,7 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
                 <span className="font-mono-num text-2xl font-extrabold text-[#310264]">
                   {rp.collateralSummary.fsvCoverageRatioPct}%
                 </span>
-                <Badge tone="purple">{rp.collateralSummary.perfectedCount} MPSR Perfected</Badge>
+                <Badge tone="purple">{rp.collateralSummary.perfectedCount} Perfected</Badge>
               </div>
               <div className="mt-1 text-[11px] text-[#5B4D72]">
                 FSV {fmtKes(rp.collateralSummary.eligibleFsvCents)} ({rp.collateralSummary.nonAssignableExcludedCount} non-assignable excl.)
@@ -1013,10 +1062,10 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
           {/* PAR Ageing Waterfall + Scorecard Grades */}
           <div className="grid gap-5 lg:grid-cols-12">
             <div className="lg:col-span-7 rounded-2xl border border-[#E6E0F0] bg-white p-5 shadow-xs space-y-3 text-xs">
-              <h2 className="text-sm font-extrabold text-[#310264]">5-Bucket PAR Ageing &amp; CBK Provisioning Waterfall</h2>
+              <h2 className="text-sm font-extrabold text-[#310264]">Facility PAR Ageing &amp; Recommended Provision</h2>
               <div className="space-y-3">
                 {rp.parBuckets.map((b) => {
-                  const widthPct = b.exposureCents > 0 ? Math.max(6, Math.round((b.exposureCents / maxParExposure) * 100)) : 2;
+                  const widthPct = b.exposureCents > 0 ? Math.max(6, Math.round((b.exposureCents / maxParExposure) * 100)) : 0;
                   return (
                     <div key={b.key} className="space-y-1">
                       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1052,7 +1101,7 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
                       <div>
                         <span className="font-extrabold text-[#310264]">Band {g.score_band}</span>
                         <span className="ml-2 text-[11px] text-[#5B4D72]">
-                          Avg Score: <strong className="font-mono-num">{g.avg_score}/100</strong> · Conf {g.avg_confidence}%
+                          Scored records · Avg Score: <strong className="font-mono-num">{g.avg_score == null ? 'Unscored' : `${g.avg_score}/100`}</strong> · Conf {g.avg_confidence}%
                         </span>
                       </div>
                       <div className="flex items-center gap-1.5">
@@ -1066,15 +1115,15 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
               <div className="rounded-xl border border-[#E6E0F0] bg-[#FAF5FF] p-3.5 space-y-1.5">
                 <div className="font-bold text-[#310264]">Collateral Security Summary</div>
                 <div className="flex justify-between font-mono-num">
-                  <span className="text-[#5B4D72]">Total Market Value (OMV)</span>
+                  <span className="text-[#5B4D72]">Linked collateral market value (OMV)</span>
                   <strong>{fmtKes(rp.collateralSummary.totalOmvCents)}</strong>
                 </div>
                 <div className="flex justify-between font-mono-num">
-                  <span className="text-[#5B4D72]">Eligible Liquidation FSV</span>
+                  <span className="text-[#5B4D72]">Perfected collateral FSV</span>
                   <strong className="text-[#087F8C]">{fmtKes(rp.collateralSummary.eligibleFsvCents)}</strong>
                 </div>
                 <div className="flex justify-between text-[11px] text-[#5B4D72]">
-                  <span>Perfected MPSR / Pending Legal</span>
+                  <span>Perfected / Pending Legal</span>
                   <strong>
                     {rp.collateralSummary.perfectedCount} perfected · {rp.collateralSummary.pendingPerfectionCount} pending
                   </strong>
@@ -1197,7 +1246,7 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
       {/* ================================================================= */}
       {/* SUBMODULE 3: TREASURY, TAX & COMPLIANCE                           */}
       {/* ================================================================= */}
-      {sub === 'treasury-compliance' && (
+      {sub === 'treasury-compliance' && tc && (
         <div className="space-y-5">
           <div className="rounded-2xl bg-gradient-to-r from-[#1E083E] via-[#310264] to-[#087F8C] p-5 text-white shadow-sm">
             <div className="flex flex-wrap items-start justify-between gap-4">
@@ -1209,7 +1258,7 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
                   Treasury Cashflow, Statutory Tax &amp; CBK 2026 Compliance Pack
                 </h1>
                 <p className="mt-0.5 text-xs text-white/80">
-                  Cleared vs. uncleared cheque suspense, General Ledger balance integrity, Year-1 affiliate accruals, Kenya statutory PAYE/NSSF/SHIF/AHL &amp; CBK Legal Notice 191 pack.
+                  Receipts, ledger balances and payroll obligations through {reportData.asOfDate}. The product filter applies to affiliate commissions. Historical clearing decisions without a date are marked for review.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -1220,29 +1269,29 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
                     onClick={() => signReportSnapshot('CBK_COMPLIANCE')}
                     className="inline-flex items-center gap-1.5 rounded-xl bg-[#F86805] px-3.5 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-[#E05C00] disabled:opacity-50"
                   >
-                    <FileCheck2 className="h-3.5 w-3.5" /> Sign CBK Pack
+                    <FileCheck2 className="h-3.5 w-3.5" /> Sign Evidence Checklist
                   </button>
                 )}
                 <button
                   type="button"
                   onClick={() =>
                     setPrintPack({
-                      title: 'CBK Legal Notice 191 (2026) & Treasury Compliance Pack',
-                      subtitle: `Double-Entry GL Verified · Statutory Tax & Affiliate Year-1 Return · As-Of ${reportData.asOfDate}`,
+                      title: 'Treasury and Compliance Evidence Checklist',
+                      subtitle: `Internal evidence for review · As-Of ${reportData.asOfDate}`,
                       asOf: reportData.asOfDate,
                       kpis: [
                         { label: 'Cleared Receipts', value: fmtKes(tc.cashflow.clearedReceiptsCents) },
                         { label: 'GL Control (DR = CR)', value: tc.cashflow.trialBalance.isBalanced ? 'BALANCED' : 'VARIANCE' },
                         { label: 'Year-1 Commissions', value: fmtKes(tc.affiliateSummary.totalAccruedCents) },
-                        { label: 'CBK Readiness', value: `${cbkCompliantCount} / ${tc.cbkReadiness.length} PASS` },
+                        { label: 'Manual reviews', value: String(manualReviewCount) },
                       ],
-                      headers: ['Control Code', 'Regulatory Requirement', 'Benchmark', 'Status', 'Live Evidence'],
+                      headers: ['Control Code', 'Internal control', 'Benchmark', 'Status', 'Dated evidence'],
                       rows: tc.cbkReadiness.map((c) => [c.code, c.control, c.benchmark, c.status, c.evidence]),
                     })
                   }
                   className="inline-flex items-center gap-1.5 rounded-xl border border-white/25 bg-white/10 px-3 py-2 text-xs font-semibold text-white transition hover:bg-white/20"
                 >
-                  <Printer className="h-3.5 w-3.5" /> Print Regulatory Pack
+                  <Printer className="h-3.5 w-3.5" /> Print Evidence Checklist
                 </button>
                 <button
                   type="button"
@@ -1293,7 +1342,7 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
                 </Badge>
               </div>
               <div className="mt-1 text-[11px] text-[#5B4D72]">
-                {tc.cashflow.trialBalance.accountCount} GL accounts · Realization {tc.cashflow.collectionRealizationPct}%
+                {tc.cashflow.trialBalance.accountCount} GL accounts · Dated invoice collections {tc.cashflow.collectionRealizationPct}%
               </div>
             </div>
 
@@ -1313,13 +1362,13 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
             </div>
 
             <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-xs">
-              <div className="text-[11px] font-bold uppercase tracking-wide text-[#5B4D72]">Kenya Statutory &amp; CBK Pack</div>
+              <div className="text-[11px] font-bold uppercase tracking-wide text-[#5B4D72]">Latest posted payroll obligations</div>
               <div className="mt-1 flex items-baseline justify-between">
                 <span className="font-mono-num text-xl font-extrabold text-[#A30653]">
                   {fmtKes(tc.statutoryHr.summary.totalStatutoryCents)}
                 </span>
                 <Badge tone="teal">
-                  CBK {cbkCompliantCount}/{tc.cbkReadiness.length}
+                  {manualReviewCount} review items
                 </Badge>
               </div>
               <div className="mt-1 text-[11px] text-[#5B4D72]">
@@ -1334,17 +1383,17 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
               <div className="flex items-center gap-2">
                 <ShieldCheck className="h-4 w-4 text-[#087F8C]" />
                 <span className="text-sm font-extrabold text-[#310264]">
-                  CBK (Non-Deposit Taking Credit Providers) Regulations, 2026 — Legal Notice 191 Readiness
+                  Internal compliance evidence checklist
                 </span>
               </div>
-              <Badge tone="teal">{cbkCompliantCount} of {tc.cbkReadiness.length} Verified Live</Badge>
+              <Badge tone="teal">{manualReviewCount} controls require review</Badge>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead className="border-b border-[#E6E0F0] bg-[#FAF8FD] text-[10px] font-bold uppercase tracking-wider text-[#5B4D72]">
                   <tr>
                     <th className="px-4 py-2.5">Code</th>
-                    <th className="px-3 py-2.5">Regulatory Control</th>
+                    <th className="px-3 py-2.5">Internal control</th>
                     <th className="px-3 py-2.5">Benchmark</th>
                     <th className="px-3 py-2.5">Live System Evidence</th>
                     <th className="px-4 py-2.5 text-right">Status</th>
@@ -1358,7 +1407,7 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
                       <td className="px-3 py-3 text-[11px] text-[#5B4D72]">{c.benchmark}</td>
                       <td className="px-3 py-3 text-[11px] font-medium text-[#310264]">{c.evidence}</td>
                       <td className="px-4 py-3 text-right">
-                        <Badge tone={c.status === 'COMPLIANT' ? 'teal' : 'red'}>{c.status}</Badge>
+                        <Badge tone={c.status === 'BALANCED' ? 'teal' : c.status === 'ACTION_REQUIRED' ? 'red' : 'gold'}>{c.status}</Badge>
                       </td>
                     </tr>
                   ))}
@@ -1380,7 +1429,7 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
                   onClick={() =>
                     downloadCsv(
                       `ritch-affiliate-commissions-${reportData.asOfDate}.csv`,
-                      ['Partner', 'Code', 'Referred SME', 'Product', 'Year', 'Rate %', 'Base (KES)', 'Commission (KES)', 'Status'],
+                      ['Partner', 'Code', 'Referred SME', 'Product', 'Year', 'Rate %', 'Base (KES)', 'Commission (KES)', 'Status', 'Commission ID', 'Referral ID', 'Disbursement source'],
                       tc.affiliateCommissions.map((a) => [
                         a.affiliate_name,
                         a.affiliate_code,
@@ -1388,9 +1437,9 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
                         a.product_family,
                         a.activation_year,
                         (a.rate_bps / 100).toFixed(2),
-                        Math.round(a.commission_base_cents / 100),
-                        Math.round(a.commission_amount_cents / 100),
-                        a.status,
+                        (a.commission_base_cents / 100).toFixed(2),
+                        (a.commission_amount_cents / 100).toFixed(2),
+                        a.status, a.id, a.referral_id, a.source_ref || '',
                       ])
                     )
                   }
@@ -1440,7 +1489,7 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
                 <div className="flex items-center gap-2">
                   <Scale className="h-4 w-4 text-[#310264]" />
                   <h2 className="text-sm font-extrabold text-[#310264]">
-                    Kenya Internal Payroll &amp; Statutory Tax Returns ({tc.statutoryHr.summary.latestPeriod})
+                    Posted payroll obligations ({tc.statutoryHr.summary.latestPeriod})
                   </h2>
                 </div>
                 <Badge tone="purple">{tc.statutoryHr.summary.staffCount} Staff</Badge>
@@ -1461,7 +1510,7 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
               </div>
 
               <div className="space-y-1.5">
-                <div className="font-bold text-[#310264]">Statutory Remittance Filing Register (Due 9th of Following Month · GL 2130)</div>
+                <div className="font-bold text-[#310264]">Statutory remittance register · GL 2130</div>
                 {tc.statutoryHr.remittances.length === 0 ? (
                   <div className="rounded-xl border border-dashed border-[#E6E0F0] p-4 text-center text-[11px] text-[#5B4D72]">
                     Run monthly payroll in <strong>Internal Payroll</strong> to generate itemized KRA/NSSF/SHIF/AHL remittances.
@@ -1473,7 +1522,7 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
                         <div>
                           <span className="font-bold text-[#1A0D2E]">{rm.authority}</span>
                           <span className="ml-2 font-mono-num text-[10px] text-[#5B4D72]">
-                            {rm.period_label} · Due {rm.due_date}
+                            {rm.run_no} · Target {rm.due_date}{rm.reference_no ? ' · '+rm.reference_no : ''}
                           </span>
                         </div>
                         <div className="flex items-center gap-2">
@@ -1502,10 +1551,10 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
                   <SlidersHorizontal className="h-3.5 w-3.5" /> Reports &rsaquo; Custom Builder &amp; Archive
                 </div>
                 <h1 className="mt-1 font-display text-xl font-extrabold tracking-tight">
-                  Ad-Hoc Report Builder, Signed Archive &amp; Delivery Schedules
+                  Custom Report Builder, Archive &amp; Schedules
                 </h1>
                 <p className="mt-0.5 text-xs text-white/80">
-                  Compose custom cross-domain tables, mint immutable numbered RPT-2026-XXXX snapshots, and manage automated Board &amp; CBK packs.
+                  Choose report columns, archive the captured records, and schedule future snapshots.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -1515,7 +1564,7 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
                     onClick={() => setScheduleModalOpen(true)}
                     className="inline-flex items-center gap-1.5 rounded-xl bg-[#F86805] px-3.5 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-[#E05C00]"
                   >
-                    <Plus className="h-3.5 w-3.5" /> New Delivery Schedule
+                    <Plus className="h-3.5 w-3.5" /> New Archive Schedule
                   </button>
                 )}
                 <button
@@ -1678,8 +1727,7 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
                   type="button"
                   disabled={busyKey === `sign-${builderDomain}`}
                   onClick={() => {
-                    signReportSnapshot(builderDomain, builderTitle.trim() || undefined, builderCols);
-                    setBuilderTitle('');
+                    signReportSnapshot(builderDomain, builderTitle.trim() || undefined, activeBuilderColDefs.map(c => c.key));
                   }}
                   className="rc-btn-primary inline-flex items-center gap-1.5 rounded-xl px-4 py-2 font-bold disabled:opacity-50"
                 >
@@ -1730,14 +1778,14 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
                           <div className="inline-flex items-center gap-1.5">
                             <button
                               type="button"
-                              onClick={() => setInspectedSnapshot(rpt)}
+                              onClick={() => openArchived(rpt.id)}
                               className="inline-flex items-center gap-1 rounded-lg border border-[#E6E0F0] bg-[#FAF5FF] px-2.5 py-1 text-[11px] font-semibold text-[#310264] hover:border-[#9403AC]"
                             >
                               <Eye className="h-3 w-3" /> Inspect
                             </button>
                             <button
                               type="button"
-                              onClick={() => downloadJson(`${rpt.report_no.toLowerCase()}.json`, rpt)}
+                              onClick={() => openArchived(rpt.id, true)}
                               className="rounded-lg border border-[#E6E0F0] px-2 py-1 text-[11px] font-semibold text-[#5B4D72] hover:border-[#9403AC]"
                             >
                               JSON
@@ -1774,9 +1822,9 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
                       <Badge tone={sch.status === 'ACTIVE' ? 'teal' : 'gold'}>{sch.status}</Badge>
                     </div>
                     <div className="font-bold text-[#1A0D2E]">{sch.title}</div>
-                    <div className="text-[11px] text-[#5B4D72]">Recipients: {sch.recipients}</div>
+                    <div className="text-[11px] text-[#5B4D72]">Intended recipients: {sch.recipients}</div>
                     <div className="flex items-center justify-between border-t border-[#E6E0F0] pt-2 text-[10px] text-[#5B4D72]">
-                      <span className="font-mono-num">Last Run: {fmtStamp(sch.last_run_at)}</span>
+                      <span className="font-mono-num">Last run: {fmtStamp(sch.last_run_at)}{sch.next_due_at && <> · Next: {fmtStamp(sch.next_due_at)}</>}</span>
                       <div className="flex items-center gap-1.5">
                         {canEdit && (
                           <>
@@ -1814,7 +1862,7 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
       {/* ================================================================= */}
       {printPack && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1A0D2E]/60 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-4xl max-h-[90vh] overflow-y-auto rounded-2xl border border-[#E6E0F0] bg-white p-6 shadow-2xl space-y-5 text-xs">
+          <div className="print-document report-print w-full max-w-4xl max-h-[90vh] overflow-y-auto rounded-2xl border border-[#E6E0F0] bg-white p-6 shadow-2xl space-y-5 text-xs">
             {/* Branded Letterhead pulled live from Settings > Profile */}
             <div className="flex flex-wrap items-start justify-between gap-4 border-b-2 border-[#310264] pb-4">
               <div className="flex items-center gap-3.5">
@@ -1950,7 +1998,16 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
             </div>
 
             <div>
-              <div className="mb-1.5 font-bold text-[#310264]">Immutable Control Summary JSON</div>
+              <div className="mb-2 break-all"><strong>{inspectedSnapshot.verification}</strong> · SHA-256 {inspectedSnapshot.sha256}
+                {inspectedSnapshot.signingEventId && <div>Audit event {inspectedSnapshot.signingEventId} · Actor {inspectedSnapshot.signerId}</div>}
+                {inspectedSnapshot.filters?.schedule && <div>Schedule {inspectedSnapshot.filters.schedule.scheduleNo} · Preferred export {inspectedSnapshot.filters.schedule.format} · Intended recipients {inspectedSnapshot.filters.schedule.recipients}</div>}
+              </div>
+              <div className="mb-1.5 font-bold text-[#310264]">Captured rows ({inspectedSnapshot.rowsSnapshot.length} stored)</div>
+              <div className="mb-3 max-h-52 overflow-auto"><table><thead><tr>{archiveCells(inspectedSnapshot).headers.map(h => <th key={h} className="p-1 text-left">{h}</th>)}</tr></thead>
+                <tbody>{archiveCells(inspectedSnapshot).rows.slice(0, 20).map((row, i) => <tr key={i}>{row.map((v,j) => <td key={j} className="p-1">{v}</td>)}</tr>)}</tbody></table>
+                {inspectedSnapshot.rowsSnapshot.length > 20 && <p>Showing the first 20 rows. Exports include all stored rows.</p>}
+              </div>
+              <div className="mb-1.5 font-bold text-[#310264]">Captured control summary</div>
               <pre className="max-h-52 overflow-auto rounded-xl border border-[#E6E0F0] bg-[#1A0D2E] p-3 font-mono-num text-[11px] text-emerald-300">
                 {JSON.stringify(inspectedSnapshot.summary, null, 2)}
               </pre>
@@ -1959,6 +2016,13 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
             <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"
+                onClick={() => { const { headers, rows } = archiveCells(inspectedSnapshot); downloadCsv(inspectedSnapshot.report_no.toLowerCase() + '.csv', headers, rows); }}
+                className="rounded-xl border px-4 py-2 font-bold">Download archived CSV</button>
+              <button type="button" onClick={() => { const snapshot = inspectedSnapshot; setInspectedSnapshot(null);
+                setPrintPack({ title: snapshot.title, subtitle: snapshot.verification || 'Captured snapshot', reportNo: snapshot.report_no,
+                  asOf: snapshot.as_of_date, kpis: [{label:'Captured rows',value:String(snapshot.rowsSnapshot.length)},{label:'Control total',value:fmtKes(snapshot.control_total_cents)}],
+                  ...archiveCells(snapshot) }); }} className="rounded-xl border px-4 py-2 font-bold">Print archived pack</button>
+              <button type="button"
                 onClick={() => downloadJson(`${inspectedSnapshot.report_no.toLowerCase()}.json`, inspectedSnapshot)}
                 className="inline-flex items-center gap-1.5 rounded-xl border border-[#E6E0F0] px-4 py-2 font-bold text-[#310264]"
               >
@@ -2018,7 +2082,7 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
                   </select>
                 </div>
                 <div>
-                  <label className="mb-1 block font-bold text-[#310264]">Delivery Cadence</label>
+                  <label className="mb-1 block font-bold text-[#310264]">Archive Cadence</label>
                   <select
                     value={scheduleForm.cadence}
                     onChange={(e) => setScheduleForm({ ...scheduleForm, cadence: e.target.value as any })}
@@ -2033,7 +2097,7 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
               </div>
               <div className="grid grid-cols-3 gap-3">
                 <div>
-                  <label className="mb-1 block font-bold text-[#310264]">Output Format</label>
+                  <label className="mb-1 block font-bold text-[#310264]">Preferred export format</label>
                   <select
                     value={scheduleForm.format}
                     onChange={(e) => setScheduleForm({ ...scheduleForm, format: e.target.value as any })}
@@ -2045,10 +2109,10 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
                   </select>
                 </div>
                 <div className="col-span-2">
-                  <label className="mb-1 block font-bold text-[#310264]">Distribution Recipients (Emails)</label>
+                  <label className="mb-1 block font-bold text-[#310264]">Intended recipients for manual distribution</label>
                   <input
                     required
-                    value={scheduleForm.recipients}
+                    type="email" multiple aria-label="Intended recipients" value={scheduleForm.recipients}
                     onChange={(e) => setScheduleForm({ ...scheduleForm, recipients: e.target.value })}
                     className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
                   />

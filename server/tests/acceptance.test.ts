@@ -2190,7 +2190,25 @@ test('RPT-01: Reports & Regulatory Analytics Suite — 4 Domains, Signed Snapsho
     assert.equal(hub.treasuryCompliance.cashflow.trialBalance.isBalanced, true);
     assert.equal(hub.treasuryCompliance.affiliateSummary.eligibleOnlyVerified, true);
     assert.equal(hub.treasuryCompliance.cbkReadiness.length, 6);
-    assert.ok(hub.treasuryCompliance.statutoryHr.summary.totalGrossCents > 0);
+    assert.equal(hub.treasuryCompliance.statutoryHr.summary.totalGrossCents, 0);
+    assert.equal(hub.treasuryCompliance.cbkReadiness.some(c => c.status === 'COMPLIANT'), false);
+    // Treasury reconstruction must use posted obligations including employer shares and
+    // exclude payments after cutoff rather than projecting today's payment state backward.
+    db.prepare(`INSERT INTO internal_payroll_runs (id,run_no,period_label,staff_count,total_gross_cents,
+      total_statutory_cents,total_advance_deduction_cents,total_net_payout_cents,run_by,created_at)
+      VALUES ('qa_report_run','QA-RUN-11','2026-11',1,10000000,600000,0,9400000,'seed','2026-11-21')`).run();
+    db.prepare(`INSERT INTO internal_statutory_remittances (id,run_id,period_label,authority,due_date,amount_cents,status,
+      reference_no,paid_by,paid_at,created_at) VALUES ('qa_report_nssf','qa_report_run','2026-11','NSSF','2026-12-09',1200000,
+      'PAID','QA-FUTURE-REF','seed','2026-11-24','2026-11-21')`).run();
+    const treasuryAt = async (date:string) => (await (await fetch(baseUrl+'/operations/reports-hub?asOf='+date,{headers:authHeader})).json() as any).treasuryCompliance;
+    const beforePayment = await treasuryAt('2026-11-21');
+    assert.equal(beforePayment.statutoryHr.summary.totalStatutoryCents,1200000);
+    assert.equal(beforePayment.statutoryHr.summary.totalNssfCents,1200000);
+    assert.equal(beforePayment.statutoryHr.remittances[0].status,'PENDING');
+    assert.equal(beforePayment.statutoryHr.remittances[0].reference_no,null);
+    assert.equal(beforePayment.statutoryHr.remittances[0].run_no,'QA-RUN-11');
+    assert.equal((await treasuryAt('2026-11-25')).statutoryHr.remittances[0].reference_no,'QA-FUTURE-REF');
+
 
     // 2. Mint an immutable signed report snapshot (RPT-2026-XXXX)
     const genResp = await fetch(`${baseUrl}/operations/reports/generate`, {
@@ -5138,7 +5156,15 @@ test('RPTSET-01: Phase 8 Reports, Settings & Testing Hub security, validation, R
     );
 
     // 3. Reports RBAC, validation, schedule lifecycle & audit events
-    assert.equal((await fetch(`${baseUrl}/operations/reports-hub?asOf=2026-11-21&productFamily=ALL`, { headers: obsHeaders })).status, 200);
+    const portfolioOnly = await fetch(`${baseUrl}/operations/reports-hub?asOf=2026-11-21&productFamily=ALL`, { headers: obsHeaders });
+    assert.equal(portfolioOnly.status, 200);
+    const reportView = await portfolioOnly.json() as Record<string, unknown>;
+    assert.ok(reportView.portfolio);
+    assert.equal(reportView.riskPayroll, undefined);
+    assert.equal(reportView.treasuryCompliance, undefined);
+    assert.deepEqual(reportView.generatedReports, []);
+    assert.deepEqual(reportView.schedules, []);
+    assert.equal((await fetch(`${baseUrl}/operations/reports-hub?asOf=2026-02-30`, { headers: obsHeaders })).status, 400);
     assert.equal((await fetch(`${baseUrl}/operations/reports-hub?asOf=2026-11-21&productFamily=ALL`, { headers: subHeaders })).status, 403);
 
     const createSchResp = await fetch(`${baseUrl}/operations/reports/schedules`, {
@@ -6117,5 +6143,48 @@ test('Accounting report and account ledger share an inclusive posting cutoff and
     assert.equal((await fetch(endpoint + '?asOf=2026-02-31', { headers })).status, 400);
   } finally {
     await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+  }
+});
+
+
+test('Portfolio reports trace funded principal, paid payroll deductions and facility risk under the selected cutoff', async () => {
+  const db = setupFreshDb();
+  const reference = db.prepare("SELECT * FROM salary_advances LIMIT 1").get()!;
+  const pending = { ...reference, id: 'qa_unfunded_report', advance_no: 'QA-UNFUNDED-REPORT', status: 'APPROVED' };
+  const keys = Object.keys(pending);
+  db.prepare(`INSERT INTO salary_advances (${keys.join(',')}) VALUES (${keys.map(() => '?').join(',')})`)
+    .run(...Object.values(pending));
+  const period = '2026-12-01';
+  const putLine = db.prepare(`INSERT INTO payroll_lines (id, batch_id, employee_id, employee_name, national_id, payout_channel, payout_account,
+    net_salary_cents, sa_deduction_cents, net_payout_cents, payout_status, paid_at)
+    VALUES (?, 'pb_seed_1', 'emp_1', 'Seed Employee', 'QA', 'BANK','QA-BANK', 10000, 1234, 8766, ?, ?)`);
+  putLine.run('qa_report_paid', 'PAID', period);
+  putLine.run('qa_report_pending', 'PENDING', null);
+  putLine.run('qa_report_future', 'PAID', '2026-12-02');
+  const server = http.createServer(createApp());
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const addr = server.address();
+    assert.ok(addr && typeof addr !== 'string');
+    const headers = { Authorization: `Bearer ${createSessionForUser('usr_admin_1')}` };
+    const hub = async (date: string, product: string) => {
+      const response = await fetch(`http://127.0.0.1:${addr.port}/api/operations/reports-hub?asOf=${date}&productFamily=${product}`, { headers });
+      assert.equal(response.status, 200);
+      return await response.json() as { portfolio: { facilityBook: { id: string; product_family: string; outstanding_principal_cents: number }[]; summary: { outstandingPrincipalCents: number } };
+        riskPayroll: { employerLedger: { sme_id: string; sa_netted_cents: number }[]; parBuckets: { exposureCents: number }[]; maturitySchedule: unknown[] } };
+    };
+    const current = await hub(period, 'ALL');
+    const earlier = await hub('2026-11-30', 'ALL');
+    const netted = (rows: typeof current) => rows.riskPayroll.employerLedger.find(row => row.sme_id === 'sme_1')!.sa_netted_cents;
+    assert.equal(netted(current) - netted(earlier), 1234);
+    assert.equal(current.portfolio.facilityBook.some(row => row.id === pending.id), false);
+    assert.equal(current.portfolio.summary.outstandingPrincipalCents, current.portfolio.facilityBook.reduce((n, r) => n + r.outstanding_principal_cents, 0));
+    const advances = await hub(period, 'SALARY_ADVANCE');
+    assert.ok(advances.portfolio.facilityBook.every(row => row.product_family === 'SALARY_ADVANCE'));
+    assert.ok(advances.riskPayroll.parBuckets.every(row => row.exposureCents === 0));
+    assert.equal(advances.riskPayroll.maturitySchedule.length, 0);
+    assert.equal((await hub('2000-01-01','ALL')).portfolio.facilityBook.length, 0);
+  } finally {
+    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
   }
 });

@@ -1,14 +1,25 @@
 import express from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
+import { getDb } from './db/index.js';
+import { runDueReportSchedules } from './routes/operations.js';
 import { createApp } from './app.js';
 
 const PORT = Number(process.env.PORT || 4000);
 const app = createApp();
 
-app.listen(PORT, () => {
+const server = app.listen(PORT, () => {
   console.log(`MKASH API & Main Portal listening on http://localhost:${PORT}`);
 });
+
+const runReportJobs = () => {
+  try { runDueReportSchedules(getDb()); }
+  catch (error) { console.error('Report scheduler check failed', error); }
+};
+server.once('listening', runReportJobs);
+const reportTimer = setInterval(runReportJobs, 60_000);
+reportTimer.unref();
+server.once('close', () => clearInterval(reportTimer));
 
 // When running built production bundle (ENABLE_PORTAL_PORTS=true), also serve the 3 dedicated portals on 4001, 4002, 4003
 if (process.env.ENABLE_PORTAL_PORTS === 'true') {

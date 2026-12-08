@@ -14,6 +14,10 @@ function hasColumn(db: DatabaseSync, table: string, column: string): boolean {
 }
 
 function applyIdempotentMigrations(db: DatabaseSync): void {
+  if (!hasColumn(db, 'report_schedules', 'next_due_at')) {
+    db.exec('ALTER TABLE report_schedules ADD COLUMN next_due_at TEXT');
+    db.exec("UPDATE report_schedules SET status='PAUSED' WHERE id IN ('sch_seed_1','sch_seed_2','sch_seed_3')");
+  }
   if (!hasColumn(db, 'support_tasks', 'assigned_user_id')) {
     db.exec('ALTER TABLE support_tasks ADD COLUMN assigned_user_id TEXT REFERENCES users(id)');
     db.exec(`UPDATE support_tasks SET assigned_user_id = (
@@ -900,9 +904,9 @@ function applyIdempotentMigrations(db: DatabaseSync): void {
       `INSERT OR IGNORE INTO report_schedules (
         id, schedule_no, report_key, title, cadence, format, recipients, status, last_run_at, created_by, created_at
       ) VALUES
-        ('sch_seed_1', 'SCH-2026-001', 'PORTFOLIO', 'Daily EOD Executive Portfolio & Cashflow Pack', 'DAILY_EOD', 'PDF_PACK', 'board@ritchcapital.co.ke, finance@ritchcapital.co.ke', 'ACTIVE', ?, 'Wanjiku Mwangi', ?),
-        ('sch_seed_2', 'SCH-2026-002', 'RISK_PAR', 'Weekly Monday Credit Risk, PAR & Employer Netting Digest', 'WEEKLY_MON', 'CSV', 'credit@ritchcapital.co.ke, collections@ritchcapital.co.ke', 'ACTIVE', ?, 'Brian Ochieng', ?),
-        ('sch_seed_3', 'SCH-2026-003', 'STATUTORY_HR', 'Monthly 9th Kenya PAYE / NSSF / SHIF / AHL Statutory Return', 'MONTHLY_9TH_STATUTORY', 'PDF_PACK', 'finance@ritchcapital.co.ke, compliance@ritchcapital.co.ke', 'ACTIVE', NULL, 'Catherine Muthoni', ?)`
+        ('sch_seed_1', 'SCH-2026-001', 'PORTFOLIO', 'Daily EOD Executive Portfolio & Cashflow Pack', 'DAILY_EOD', 'PDF_PACK', 'board@ritchcapital.co.ke, finance@ritchcapital.co.ke', 'PAUSED', ?, 'Wanjiku Mwangi', ?),
+        ('sch_seed_2', 'SCH-2026-002', 'RISK_PAR', 'Weekly Monday Credit Risk, PAR & Employer Netting Digest', 'WEEKLY_MON', 'CSV', 'credit@ritchcapital.co.ke, collections@ritchcapital.co.ke', 'PAUSED', ?, 'Brian Ochieng', ?),
+        ('sch_seed_3', 'SCH-2026-003', 'STATUTORY_HR', 'Monthly 9th Kenya PAYE / NSSF / SHIF / AHL Statutory Return', 'MONTHLY_9TH_STATUTORY', 'PDF_PACK', 'finance@ritchcapital.co.ke, compliance@ritchcapital.co.ke', 'PAUSED', NULL, 'Catherine Muthoni', ?)`
     ).run(govNow, govNow, govNow, govNow, govNow);
   }
 

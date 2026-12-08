@@ -99,3 +99,9 @@ h1, h2, h3, .font-display {
   .accounting-statements { color: black; print-color-adjust: exact; }
   .accounting-statements button { break-inside: avoid; }
 }
+
+@media print {
+  .report-print { max-height: none !important; max-width: none !important; overflow: visible !important; box-shadow: none !important; border: 0 !important; }
+  .report-print .overflow-x-auto { overflow: visible !important; }
+  .report-print tr { break-inside: avoid; }
+}

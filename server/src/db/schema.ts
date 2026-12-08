@@ -1157,6 +1157,7 @@ CREATE TABLE IF NOT EXISTS report_schedules (
   recipients TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE','PAUSED')),
   last_run_at TEXT,
+  next_due_at TEXT,
   created_by TEXT NOT NULL,
   created_at TEXT NOT NULL
 );
