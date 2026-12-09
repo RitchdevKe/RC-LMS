@@ -726,7 +726,7 @@ export function seedDatabase(db: DatabaseSync): void {
 
   postJournal(db, {
     sourceModule: 'SALARY_ADVANCE',
-    sourceEventId: 'DISB_SA_SEED_1',
+    sourceEventId: 'sa_seed_1',
     description: 'Salary Advance SA-000001 disbursement & 7.50% fee recognition',
     postedBy: 'usr_finance_1',
     postingDate: '2026-11-16',

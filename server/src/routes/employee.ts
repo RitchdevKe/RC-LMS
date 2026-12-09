@@ -43,12 +43,28 @@ employeeRouter.get('/me', (req, res) => {
     const eligibility = checkSalaryAdvanceEligibility(db, employeeId, overrideDay);
     const history = db
       .prepare(
-        `SELECT id, advance_no, snapshot_id, settled_via_batch_id, settlement_ref, net_salary_snapshot_cents, one_third_limit_cents, requested_amount_cents,
-                processing_fee_cents, net_payout_cents, channel, payout_destination, auto_approved,
-                approval_reason, status, provider_ref, requested_at, settled_at
-         FROM salary_advances
-         WHERE employee_id = ?
-         ORDER BY requested_at DESC`
+        `SELECT a.id, a.advance_no, a.employee_id, a.sme_id, a.snapshot_id, a.settled_via_batch_id,
+                a.settlement_ref, a.net_salary_snapshot_cents, a.one_third_limit_cents,
+                a.requested_amount_cents, a.processing_fee_cents, a.net_payout_cents, a.channel,
+                a.payout_destination, a.auto_approved, a.approval_reason, a.status, a.provider_ref,
+                a.requested_at, a.settled_at, s.period_label AS salary_period,
+                j.journal_no AS disbursement_journal_no, j.id AS disbursement_journal_id,
+                j.posting_date AS disbursement_posting_date, j.status AS disbursement_journal_status,
+                (SELECT CASE WHEN COUNT(*)=1 THEN MIN(r.statement_ref) END
+                 FROM reconciliation_entries r JOIN payment_instructions p ON p.id=r.matched_entity_id
+                 WHERE p.source_type='SALARY_ADVANCE' AND p.source_id=a.id AND p.direction='OUTBOUND'
+                   AND r.direction='OUTBOUND' AND r.match_status='MATCHED'
+                   AND r.matched_entity_type='PAYMENT_INSTRUCTION') AS outbound_statement_ref
+         FROM salary_advances a
+         LEFT JOIN net_salary_snapshots s ON s.id=a.snapshot_id AND s.employee_id=a.employee_id AND s.sme_id=a.sme_id
+         LEFT JOIN journals j ON j.id=(SELECT CASE WHEN COUNT(*)=1 THEN MIN(id) END FROM journals
+                                      WHERE source_module='SALARY_ADVANCE' AND (source_event_id=a.id OR
+                                        (source_event_id='DISB_SA_SEED_1' AND a.id='sa_seed_1' AND a.advance_no='SA-000001'
+                                         AND EXISTS (SELECT 1 FROM journal_lines l WHERE l.journal_id=journals.id
+                                           AND l.account_code='1210' AND l.debit_cents=a.requested_amount_cents
+                                           AND l.subledger_ref='SME:'||a.sme_id||'|EMP:'||a.employee_id))))
+         WHERE a.employee_id = ?
+         ORDER BY a.requested_at DESC, a.rowid DESC`
       )
       .all(employeeId);
 

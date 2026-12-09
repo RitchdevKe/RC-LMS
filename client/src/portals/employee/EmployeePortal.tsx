@@ -13,12 +13,22 @@ import { AuthUser, formatKes, maskId } from '../../types';
 import { Badge } from '../../components/common/Badge';
 import { MetricCard } from '../../components/common/MetricCard';
 
+function downloadStatement(filename: string, statement: unknown) {
+  const url = URL.createObjectURL(new Blob([JSON.stringify(statement, null, 2)], {type: 'application/json'}));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNavigate: (id: string) => void }> = ({
   user,
   activeNav, onNavigate,
 }) => {
   const [elig, setElig] = useState<any | null>(null);
   const [signIns, setSignIns] = useState<Array<{ action: string; status: string; created_at: string }>>([]);
+  const [historyReady, setHistoryReady] = useState(false);
   const [history, setHistory] = useState<any[]>([]);
   const [profile, setProfile] = useState<any | null>(null);
   const [snapshots, setSnapshots] = useState<any[]>([]);
@@ -49,6 +59,7 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
 
   const loadData = async (dayOverride?: string) => {
     const version = ++latestLoad.current;
+    setHistoryReady(false);
     const activeSim = dayOverride ?? simDay;
     const qs = activeSim !== 'LIVE' ? `?dayOfMonth=${activeSim}` : '';
     try {
@@ -67,6 +78,7 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
       setSignIns(res.signIns);
       setWindowSimulatorEnabled(res.windowSimulatorEnabled);
       setHistory(res.history || []);
+      setHistoryReady(true);
       setProfile(res.employeeProfile || null);
       setSnapshots(res.snapshots || []);
       setSupportCases(res.supportCases || []);
@@ -75,9 +87,10 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
     }
   };
 
+  const historyView = activeNav === 'employee:history' || activeNav === 'employee:statements' ? activeNav : '';
   useEffect(() => {
     loadData();
-  }, [user.userId]);
+  }, [user.userId, historyView]);
 
   const submitAdvance = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -591,15 +604,10 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
               </p>
             </div>
           </div>
-          {activeNav === 'employee:statements' && history.length > 0 && <button type="button" className="mb-3 rounded-lg border px-3 py-2" onClick={() => {
-            const url = URL.createObjectURL(new Blob([JSON.stringify(history, null, 2)], {type: 'application/json'}));
-            const link = document.createElement('a');
-            link.href = url;
-            link.download = 'my-advance-statements.json';
-            link.click();
-            URL.revokeObjectURL(url);
-          }}>Download all statements</button>}
-          {history.length === 0 ? (
+          <button type="button" className="mb-3 mr-2 rounded-lg border px-3 py-2" onClick={() => loadData()}>Refresh history</button>
+          {activeNav === 'employee:statements' && historyReady && history.length > 0 && <button type="button" className="mb-3 rounded-lg border px-3 py-2"
+            onClick={() => downloadStatement('my-advance-statements.json', history)}>Download all statements</button>}
+          {!historyReady ? <p role="status">{err ? 'History unavailable. Refresh to retry.' : 'Loading advance history…'}</p> : history.length === 0 ? (
             <p className="text-xs text-[#5B4D72]">No Salary Advances requested yet.</p>
           ) : (
             <div className="overflow-x-auto">
@@ -613,6 +621,7 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
                     <th className="px-3 py-2">Fee</th>
                     <th className="px-3 py-2">Net payout</th>
                     <th className="px-3 py-2">Provider Ref</th>
+                    <th className="px-3 py-2">Payout journal</th>
                     <th className="px-3 py-2">Status</th>
                     <th className="px-3 py-2 text-right">Receipt</th>
                   </tr>
@@ -626,6 +635,7 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
                       <td data-label="Channel" className="px-3 py-2.5">{h.channel}</td>
                       <td data-label="Salary Snapshot" className="px-3 py-2.5 font-mono-num">
                         {formatKes(h.net_salary_snapshot_cents)}
+                        <div>{h.salary_period}</div>
                       </td>
                       <td data-label="Requested" className="px-3 py-2.5 font-mono-num">
                         {formatKes(h.requested_amount_cents)}
@@ -637,23 +647,18 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
                         {formatKes(h.net_payout_cents)}
                       </td>
                       <td data-label="Provider Ref" className="px-3 py-2.5 font-mono-num">{h.provider_ref || '—'}</td>
+                      <td data-label="Payout journal" className="px-3 py-2.5 font-mono-num">
+                        {h.disbursement_journal_no || (h.status === 'REQUESTED' ? 'Awaiting settlement' : 'No linked journal')}
+                        {h.disbursement_journal_status === 'REVERSED' && <div>Reversed</div>}
+                      </td>
                       <td data-label="Status" className="px-3 py-2.5">
                         <Badge>{h.status}</Badge>
                       </td>
                       <td data-label="Receipt" className="px-3 py-2.5 text-right">
                         <button
                           type="button"
-                          onClick={() => {
-                            const blob = new Blob([JSON.stringify(h, null, 2)], {
-                              type: 'application/json',
-                            });
-                            const url = URL.createObjectURL(blob);
-                            const a = document.createElement('a');
-                            a.href = url;
-                            a.download = `${h.advance_no}_statement.json`;
-                            a.click();
-                            URL.revokeObjectURL(url);
-                          }}
+                          aria-label={`Download statement for ${h.advance_no}`}
+                          onClick={() => downloadStatement(`${h.advance_no}_statement.json`, h)}
                           className="inline-flex items-center gap-1 rounded-lg border border-[#E6E0F0] px-2.5 py-1 text-[11px] font-semibold text-[#310264]"
                         >
                           <Download className="h-3 w-3" /> JSON

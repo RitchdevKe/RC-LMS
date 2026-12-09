@@ -109,6 +109,43 @@ test('USSD confirmation requires the disclosed quote and a replay returns the sa
   }
 });
 
+test('Staff statement links only its employee advance to outbound evidence and the payout journal', async () => {
+  const db = setupFreshDb();
+  const server = createApp({ skipSeed: true }).listen(0, '127.0.0.1');
+  await new Promise<void>(resolve => server.once('listening', resolve));
+  try {
+    const advance = requestSalaryAdvance(db, { employeeId:'emp_1', channel:'EMPLOYEE_PORTAL',
+      actorUserId:'usr_emp_1', requestedAmountCents:240000, overrideDayOfMonth:16 });
+    const token = createSessionForUser('usr_emp_1');
+    const port = (server.address() as {port:number}).port;
+    async function readHistory() {
+      const response = await fetch(`http://127.0.0.1:${port}/api/employee/me`, { headers:{Authorization:`Bearer ${token}`} });
+      assert.equal(response.status,200);
+      return (await response.json() as {history:Record<string,unknown>[]}).history;
+    }
+    const before = await readHistory();
+    assert.ok(before.every(row => row.employee_id === 'emp_1'));
+    assert.equal(before.find(row => row.id === advance.id)?.disbursement_journal_no,null);
+    seedAdvanceSettlement(db,String(advance.id));
+    const record = (await readHistory()).find(row => row.id === advance.id)!;
+    assert.equal(record.status,'DISBURSED');
+    assert.equal(record.snapshot_id,advance.snapshot_id);
+    assert.equal(record.sme_id,advance.sme_id);
+    assert.equal(record.outbound_statement_ref,'QA-ADV-'+advance.id);
+    const journal = db.prepare('SELECT journal_no, source_event_id FROM journals WHERE id=?').get(String(record.disbursement_journal_id));
+    assert.equal(journal?.source_event_id,advance.id);
+    assert.equal(journal?.journal_no,record.disbursement_journal_no);
+    // The original seeded payout uses a legacy source event and has no imported statement.
+    db.prepare("UPDATE journals SET source_event_id='DISB_SA_SEED_1' WHERE source_module='SALARY_ADVANCE' AND source_event_id='sa_seed_1'").run();
+    const admin = createSessionForUser('usr_admin_1');
+    const legacy = await fetch(`http://127.0.0.1:${port}/api/employee/me?employeeId=emp_2`, { headers:{Authorization:`Bearer ${admin}`} });
+    assert.equal(legacy.status,200);
+    const seeded = (await legacy.json() as {history:Record<string,unknown>[]}).history.find(row=>row.id==='sa_seed_1')!;
+    assert.ok(seeded.disbursement_journal_no);
+    assert.equal(seeded.outbound_statement_ref,null);
+  } finally { server.close(); }
+});
+
 test('Staff advance requests respect the configured product range and salary cap', () => {
   const db = setupFreshDb();
   db.prepare("UPDATE products SET min_amount_cents=120000, max_amount_cents=500000 WHERE family='SALARY_ADVANCE'").run();
