@@ -80,9 +80,13 @@ export const ClientPortal: React.FC<{
   const [receiptChannelFilter, setReceiptChannelFilter] = useState<'ALL' | 'MPESA' | 'BANK_TRANSFER' | 'CHEQUE'>('ALL');
   const [receiptSearch, setReceiptSearch] = useState('');
 
+  const [agreementsReady, setAgreementsReady] = useState(false);
+  const [agreementsFailed, setAgreementsFailed] = useState(false);
   const loadRequest = React.useRef(0);
   const loadAll = async () => {
     const request = ++loadRequest.current;
+    setAgreementsReady(false);
+    setAgreementsFailed(false);
     try {
       const [f, p, a, k, c] = await Promise.all([
         apiFetch<{ facilities: any[]; receipts: any[]; drawdowns: any[] }>('/credit/facilities'),
@@ -95,6 +99,7 @@ export const ClientPortal: React.FC<{
       setFacData(f);
       setProducts(p.products || []);
       setApps(a.applications || []);
+      setAgreementsReady(true);
       setKyc(k);
       if (k?.profile?.phone) {
         setMpesaPhone((prev) => (!prev ? k.profile.phone : prev));
@@ -102,13 +107,16 @@ export const ClientPortal: React.FC<{
       setCases(c.cases || []);
 
     } catch (e: unknown) {
-      if (request === loadRequest.current) setErr(e instanceof Error ? e.message : 'Failed to load client portal');
+      if (request === loadRequest.current) {
+        setAgreementsFailed(true);
+        setErr(e instanceof Error ? e.message : 'Failed to load client portal');
+      }
     }
   };
 
   useEffect(() => {
     loadAll();
-  }, [user.userId, activeNav === 'client:documents' || activeNav === 'client:kyc' ? activeNav : null]);
+  }, [user.userId, ['client:documents','client:kyc','client:contracts'].includes(activeNav) ? activeNav : null]);
 
   const payableFacilities = facData.facilities.filter(f => f.outstanding_principal_cents > 0 && !['SETTLED', 'WRITTEN_OFF'].includes(f.status));
   const facility = payForm.facilityId ? payableFacilities.find(f => f.id === payForm.facilityId) : payableFacilities[0];
@@ -193,7 +201,7 @@ export const ClientPortal: React.FC<{
               <strong>{kyc.profile?.kra_pin || '—'}</strong>
             </p>
           </div>
-          <Badge tone="teal">KYC {kyc.profile?.kyc_status || 'VERIFIED'}</Badge>
+          <Badge tone="teal">KYC {kyc.profile?.kyc_status || 'Unavailable'}</Badge>
         </div>
       )}
 
@@ -710,52 +718,37 @@ export const ClientPortal: React.FC<{
         </div>
       )}
 
-      {/* 5C. COMPLIANCE > CONTRACTS (DEDICATED EXECUTED AGREEMENTS VIEW) */}
       {activeNav === 'client:contracts' && (
-        <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5 space-y-4 text-xs">
+        <section className="print-document space-y-4 rounded-2xl border border-[#E6E0F0] bg-white p-5 text-xs">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="flex items-center gap-2 text-sm font-bold text-[#310264]">
-                <FileCheck2 className="h-4 w-4 text-[#087F8C]" /> Executed Facility Agreements &amp; Contracts
-              </h2>
-              <p className="text-[#5B4D72] mt-0.5">
-                Signed facility offer letters and legal agreements linked to your MKASH lines.
-              </p>
-            </div>
-            <button
-              type="button"
+            <h2 className="flex items-center gap-2 text-sm font-bold text-[#310264]">
+              <FileCheck2 className="h-4 w-4 text-[#087F8C]" /> Facility Agreements
+            </h2>
+            <button type="button" disabled={!agreementsReady || !facData.facilities.length}
               onClick={() => window.print()}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] px-3 py-2 font-semibold text-[#310264] hover:bg-purple-50"
-            >
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#E6E0F0] px-3 py-2 font-semibold text-[#310264] disabled:opacity-50">
               <Printer className="h-3.5 w-3.5" /> Print Summary
             </button>
           </div>
-          {facData.facilities.length === 0 ? (
-            <div className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-6 text-center text-[#5B4D72]">
-              No executed facility agreements on file yet.
-            </div>
-          ) : (
-            <div className="space-y-2.5">
-              {facData.facilities.map((f) => (
-                <div
-                  key={f.id}
-                  className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-4"
-                >
-                  <div>
-                    <div className="font-bold text-[#310264]">
-                      {f.agreement_ref || `RITCH-AGR-${f.facility_no}`} &bull; {f.facility_no}
-                    </div>
-                    <div className="text-[11px] text-[#5B4D72]">
-                      Product: {String(f.product_family || '').replace(/_/g, ' ')} &bull; Approved:{' '}
-                      {formatKes(f.approved_limit_cents)} &bull; Maturity: {f.maturity_date || '—'}
-                    </div>
-                  </div>
-                  <Badge tone="teal">EXECUTED ({f.status})</Badge>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
+          {!agreementsReady ? (
+            <p>{agreementsFailed ? 'Unable to load agreements.' : 'Loading agreements…'}</p>
+          ) : !facData.facilities.length ? (
+            <p>No facilities on file for this borrower.</p>
+          ) : facData.facilities.map(f => {
+            const application = apps.find(a => a.id === f.application_id && a.borrower_id === f.obligor_id);
+            return (
+              <article key={f.id} className="break-inside-avoid space-y-1 rounded-xl border border-[#E6E0F0] p-4">
+                <h3 className="font-bold text-[#310264]">{f.agreement_ref?.trim() || 'Agreement reference unavailable'}</h3>
+                <p>Borrower · {f.obligor_name} ({f.obligor_id})</p>
+                <p>Facility · {f.facility_no} · {f.status}</p>
+                <p>Application · {application?.application_no || 'Source unavailable'}</p>
+                <p>Product · {String(f.product_family).replace(/_/g, ' ')} · Approved limit · {formatKes(f.approved_limit_cents)}</p>
+                <p>Maturity · {f.maturity_date || 'Unavailable'}</p>
+                <p>Signature evidence · Unavailable in this register</p>
+              </article>
+            );
+          })}
+        </section>
       )}
 
       {/* 7. SUPPORT */}
