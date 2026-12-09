@@ -30,6 +30,9 @@ function dateValue(raw: string) {
 }
 
 function extractDates(text: string, page: number): DatedSource[] {
+  // OCR can insert a space after the first glyph of a printed month.
+  text = text.replace(/\b([a-z])[ \t]+([a-z]{2,8})\b/gi, (raw, first, rest) =>
+    /^(January|February|March|April|May|June|July|August|September|October|November|December)$/i.test(first + rest) ? first + rest : raw);
   const pattern = /\b(valid\s+from|valid\s+until|date\s+of\s+issue|date\s+of\s+expiry|effective(?:\s+date)?|start(?:\s+date)?|commencement(?:\s+date)?|end(?:\s+date)?|termination(?:\s+date)?|expiry(?:\s+date)?|expiration(?:\s+date)?|expires(?:\s+on)?|issue(?:d|\s+date)?|invoice\s+date|due\s+date)\s*(?:[:=-]|\bis\b|\bon\b)?\s*(\d{4}[-/]\d{1,2}[-/]\d{1,2}|\d{1,2}[./-]\d{1,2}[./-]\d{4}|\d{1,2}(?:st|nd|rd|th)?\s+[a-z]{3,9}\s+\d{4}|[a-z]{3,9}\s+\d{1,2}(?:st|nd|rd|th)?,?\s+\d{4})\b/gi;
   const dates: DatedSource[] = [];
   for (const match of text.matchAll(pattern)) {
@@ -121,7 +124,8 @@ export async function reviewDocument(bytes: Buffer, mime: string, fileName: stri
         let transcript = native;
         if (image) {
           if (image.length > 3000000) throw Error('Image exceeds review size');
-          const ocr = (await pdfOutput('tesseract',['stdin','stdout','-l','eng'],image)).toString('utf8');
+          const ocrImage = pdf ? await pdfOutput('pdftoppm',['-f',String(page),'-l',String(page),'-singlefile','-scale-to','1400','-png','-'],bytes) : image;
+          const ocr = (await pdfOutput('tesseract',['stdin','stdout','-l','eng'],ocrImage)).toString('utf8');
           transcript = native+'\n'+ocr;
         }
         dates.push(...extractDates(transcript,page));

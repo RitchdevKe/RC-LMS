@@ -269,7 +269,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
   // 3-step Wizard & Auto-Saved Draft state
   const [wizardStep, setWizardStep] = useState<1 | 2 | 3>(1);
   const [includeMrr, setIncludeMrr] = useState<boolean>(applyForm.mrrKes > 0);
-  const [preferSplitRepay, setPreferSplitRepay] = useState<boolean>(true);
+  const [preferSplitRepay, setPreferSplitRepay] = useState<boolean>(false);
   const [declaredTruth, setDeclaredTruth] = useState<boolean>(false);
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [draftSavedAt, setDraftSavedAt] = useState<string | null>(null);
@@ -650,6 +650,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
     setApplyForm(emptyForm);
     setDeclaredTruth(false);
     setIncludeMrr(false);
+    setPreferSplitRepay(false);
     setWizardStep(1);
     onNotify('Application draft reset to clean defaults.');
   };
@@ -1578,13 +1579,13 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                       {
                         family: 'WORKING_CAPITAL' as const,
                         title: 'Working Capital',
-                        desc: 'Stock, inventory & supplier liquidity (3.00%/mo)',
+                        desc: 'Stock, inventory & supplier liquidity',
                         icon: Wallet,
                       },
                       {
                         family: 'DIGITAL_INFRASTRUCTURE' as const,
                         title: 'Digital Infrastructure',
-                        desc: 'Fibre, routers & network capex (3.00%/mo)',
+                        desc: 'Fibre, routers & network capex',
                         icon: Server,
                       },
                     ].map((card) => {

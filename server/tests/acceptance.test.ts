@@ -6738,6 +6738,8 @@ test('Labelled date conflicts survive model omissions and every finding cites ac
     const conflict = result.findings.find(f => f.label.startsWith('Date conflict'));
     assert.deepEqual(conflict?.sources,[{page:1,quote:'Effective: 1 February 2026'},{page:1,quote:'End date: 2026-01-01'}]);
     assert.equal(result.findings.some(f=>f.label==='Invented'),false);
+    const splitMonth = await check('1 J anuary 2026');
+    assert.equal(splitMonth.findings.find(f=>f.label.startsWith('Date conflict'))?.sources[1].quote,'End date: 1 January 2026');
     assert.equal((await check('01/03/2026')).findings.some(f=>f.kind==='concern'),false);
     assert.equal((await check('31/02/2026')).findings.some(f=>f.kind==='concern'),false);
   } finally {
