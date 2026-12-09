@@ -1,3 +1,4 @@
+import { reviewDocument, readPdfStatement } from '../domain/documentReview.js';
 import { explainCredit } from '../domain/creditExplanation.js';
 import { latestCrbEvidence } from '../domain/crbEvidence.js';
 import crypto from 'node:crypto';
@@ -99,53 +100,6 @@ function formatScoringRun(row: any) {
   };
 }
 
-function extractNonCsvDocumentSummary(
-  docCategory: string,
-  title: string,
-  fileName: string,
-  buf: Buffer,
-  coverageMonths?: number
-) {
-  const snippet = buf.subarray(0, 64 * 1024).toString('utf8').toLowerCase();
-  const haystack = `${title} ${fileName} ${snippet}`.toLowerCase();
-  const detectedSignals: string[] = [];
-
-  if (haystack.includes('cr12') || haystack.includes('registrar') || docCategory === 'COMPANY_CR12') {
-    detectedSignals.push('BRS_CR12_SHAREHOLDING_EVIDENCED');
-  }
-  if (haystack.includes('incorporat') || docCategory === 'CERT_INCORPORATION') {
-    detectedSignals.push('CERTIFICATE_OF_INCORPORATION_VERIFIED');
-  }
-  if (haystack.includes('kra') || haystack.includes('tcc') || docCategory === 'KRA_PIN_TCC') {
-    detectedSignals.push('KRA_TAX_COMPLIANCE_EVIDENCED');
-  }
-  if (haystack.includes('cak') || haystack.includes('isp') || docCategory === 'ISP_CAK_LICENCE') {
-    detectedSignals.push('SECTOR_OPERATING_LICENCE_EVIDENCED');
-  }
-  if (haystack.includes('crb') || haystack.includes('metropole') || docCategory === 'CRB_REPORT') {
-    detectedSignals.push('CRB_DOCUMENT_SUBMITTED');
-  }
-  if (
-    haystack.includes('audit') ||
-    haystack.includes('management') ||
-    docCategory === 'AUDITED_FINANCIALS' ||
-    docCategory === 'MANAGEMENT_ACCOUNTS'
-  ) {
-    detectedSignals.push('FINANCIAL_STATEMENTS_EVIDENCED');
-  }
-  if (haystack.includes('mrr') || haystack.includes('contract') || docCategory === 'MRR_CONTRACTS') {
-    detectedSignals.push('RECURRING_REVENUE_CONTRACTS_EVIDENCED');
-  }
-
-  return {
-    type: 'NON_CSV_DOCUMENT',
-    bytes: buf.length,
-    coverageMonths: Number(coverageMonths || 0),
-    detectedSignals,
-    summaryNote: `AI parser indexed ${fileName} under ${DOC_CATEGORY_TO_PILLAR[docCategory]}.`,
-  };
-}
-
 // =============================================================================
 // PART A: CLIENT / SME AUTONOMOUS AI CREDIT SCORING
 // =============================================================================
@@ -192,7 +146,7 @@ clientSmartRouter.get('/scoring', (req, res) => {
   });
 });
 
-clientSmartRouter.post('/scoring/documents', (req, res) => {
+clientSmartRouter.post('/scoring/documents', async (req, res) => {
   const owner = resolveSmartOwner(req, res);
   if (!owner) return;
 
@@ -249,15 +203,18 @@ clientSmartRouter.post('/scoring/documents', (req, res) => {
     }
   }
 
+  const pdfStatement = !parsedStatement && ['BANK_STATEMENT','MPESA_STATEMENT'].includes(docCategory)
+    ? await readPdfStatement(buf) : null;
+  const documentReview = await reviewDocument(buf, resolvedMime, safeName);
   const extractedObj = parsedStatement
     ? {
         type: 'PARSED_STATEMENT_CSV',
-        ...parsedStatement,
+        ...parsedStatement, documentReview,
       }
-    : extractNonCsvDocumentSummary(docCategory, title.trim(), safeName, buf, coverageMonths);
+    : { ...pdfStatement, type: 'NON_CSV_DOCUMENT', documentReview, summaryNote: 'Uploaded for evidence review.', detectedSignals: [] };
 
   const effectiveCoverage =
-    parsedStatement?.monthsCovered ?? Number(coverageMonths || 0);
+    parsedStatement?.monthsCovered ?? pdfStatement?.monthsCovered ?? Number(coverageMonths || 0);
 
   const pillar = DOC_CATEGORY_TO_PILLAR[docCategory];
   const id = newId('scdoc');

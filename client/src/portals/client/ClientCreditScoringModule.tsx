@@ -1,3 +1,4 @@
+import { DocumentReview } from '../../components/common/DocumentReview';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
@@ -423,7 +424,7 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
         uploadedCount++;
         setQueuedFiles((files) => files.filter((file) => file.id !== qf.id));
       }
-      onNotify(`AI parsed & SHA-256 verified ${uploadedCount} document(s) in your Evidence Vault.`);
+      onNotify(`Saved and fingerprinted ${uploadedCount} document(s) in your Evidence Vault.`);
       await loadScoring();
     } catch (err: unknown) {
       if (uploadedCount > 0) await loadScoring();
@@ -927,7 +928,7 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
                 >
                   <Upload className="h-6 w-6 text-[#5B06B8]" />
                   <div className="mt-1.5 font-bold text-[#310264]">
-                    Drop single or multiple files here (M-Pesa/Bank CSV, PDF, CR12, TCC, CRB)
+                    Drop documents here. Uploaded content is sent to Groq for extraction and integrity review.
                   </div>
                   <div className="mt-0.5 text-[11px] text-[#5B4D72]">
                     {queuedFiles.length > 0
@@ -1723,6 +1724,7 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
                 </div>
               </div>
 
+              <DocumentReview summary={inspectedDoc.extracted} />
               {inspectedDoc.extracted?.type === 'PARSED_STATEMENT_CSV' ? (
                 <div className="space-y-3">
                   <h4 className="font-bold text-[#310264] uppercase tracking-wider">

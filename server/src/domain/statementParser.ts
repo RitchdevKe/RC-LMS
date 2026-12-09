@@ -14,6 +14,13 @@ export interface ParsedStatementSummary {
   recentRevenueTrendPct: number | null;
   reconciledWithinTolerance: boolean;
   reconciliation: BalanceCheck;
+  cashMetrics: {
+    fromMonth: string; toMonth: string; months: number; calendarDays: number;
+    recurringRows: number[]; expenseRows: number[]; receiptRows: number[];
+    drrKes: number | null; mrrKes: number | null; arrKes: number | null;
+    grossMonthlyBurnKes: number | null; netMonthlyBurnKes: number | null;
+    unclassifiedCreditsKes: number; unclassifiedDebitsKes: number;
+  };
   paymentWindows: PaymentWindowInput[];
 }
 
@@ -160,6 +167,9 @@ export function parseStatementCsv(csvText: string): ParsedStatementSummary | nul
     6: { label: '26th–Month-End', days: 5.4, sum: 0, tx: 0 },
   };
 
+  let recurringCents = 0, operatingCreditCents = 0, expenseCents = 0;
+  let unknownCreditCents = 0, unknownDebitCents = 0;
+  const recurringRows: number[] = [], expenseRows: number[] = [], receiptRows: number[] = [];
   let rowCount = 0;
   let totalCreditsKes = 0;
   let totalDebitsKes = 0;
@@ -195,6 +205,19 @@ export function parseStatementCsv(csvText: string): ParsedStatementSummary | nul
 
     // Deduplicate obvious inter-account sweeps / self-transfers per Policy Section 4
     const isInternalTransfer = /self.?transfer|inter.?account|sweep|own.?account|float.?topup/.test(desc);
+    // Cash metrics use only explicitly labelled operating flows. Keep unknowns visible.
+    if (!isInternalTransfer && !/\b(loan|financing|capital injection|dividend|asset purchase|capex|reversal|refund)\b/.test(desc)) {
+      const recurring = /\b(subscriptions?|recurring|monthly retainers?|monthly service fees?)\b/.test(desc);
+      if (credit > 0 && (recurring || /\b(sale|sales|customer|invoice|paybill|till payment)\b/.test(desc))) {
+        operatingCreditCents += Math.round(credit * 100);
+        receiptRows.push(i + 1);
+        if (recurring) { recurringCents += Math.round(credit * 100); recurringRows.push(i + 1); }
+      } else unknownCreditCents += Math.round(credit * 100);
+      if (debit > 0 && /\b(rent|salary|salaries|payroll|wages|suppliers?|utilities|electricity|hosting|bandwidth|operating expense|bank charges)\b/.test(desc)) {
+        expenseCents += Math.round(debit * 100);
+        expenseRows.push(i + 1);
+      } else unknownDebitCents += Math.round(debit * 100);
+    }
     if (isInternalTransfer && credit > 0) {
       excludedTransfersKes += credit;
       continue;
@@ -258,6 +281,21 @@ export function parseStatementCsv(csvText: string): ParsedStatementSummary | nul
     txCount: Math.max(0, Math.round(windowDefs[wid].tx / monthsCovered)),
   }));
 
+  const dates = balanceRows.map(row => row.date.slice(0, 7)).sort();
+  const fromMonth = dates[0], toMonth = dates[dates.length - 1];
+  const [firstYear, firstMonth] = fromMonth.split('-').map(Number);
+  const [lastYear, lastMonth] = toMonth.split('-').map(Number);
+  const months = (lastYear - firstYear) * 12 + lastMonth - firstMonth + 1;
+  const calendarDays = (Date.UTC(lastYear, lastMonth, 1) - Date.UTC(firstYear, firstMonth - 1, 1)) / 86400000;
+  const per = (cents: number, periods: number) => Math.round(cents / periods) / 100;
+  const cashMetrics = { fromMonth, toMonth, months, calendarDays, recurringRows, expenseRows, receiptRows,
+    drrKes: recurringRows.length ? per(recurringCents, calendarDays) : null,
+    mrrKes: recurringRows.length ? per(recurringCents, months) : null,
+    arrKes: recurringRows.length ? per(recurringCents * 12, months) : null,
+    grossMonthlyBurnKes: expenseRows.length || !unknownDebitCents ? per(expenseCents, months) : null,
+    netMonthlyBurnKes: unknownCreditCents || unknownDebitCents ? null : per(expenseCents - operatingCreditCents, months),
+    unclassifiedCreditsKes: unknownCreditCents / 100, unclassifiedDebitsKes: unknownDebitCents / 100,
+  };
   const reconciliation: BalanceCheck = incomplete ? { status: 'INSUFFICIENT_DATA', checkedRows: 0 } : reconcile(balanceRows);
   return {
     rowCount,
@@ -271,6 +309,7 @@ export function parseStatementCsv(csvText: string): ParsedStatementSummary | nul
     positiveCashFlowMonths6m,
     monthlyReceiptCvPct,
     recentRevenueTrendPct,
+    cashMetrics,
     reconciliation,
     reconciledWithinTolerance: reconciliation.status === 'RECONCILED',
     paymentWindows,

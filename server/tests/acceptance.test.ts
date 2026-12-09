@@ -6709,3 +6709,19 @@ test('Groq may select recorded factors without changing policy results or disclo
     if (previous === undefined) delete process.env.GROQ_API_KEY; else process.env.GROQ_API_KEY = previous;
   }
 });
+test('Statement cash estimates trace recurring inflows, spend, transfers and unknown cash to dated rows', () => {
+  const source = ['Date,Details,Amount,Opening Balance,Balance','2026-01-01,subscription,3100,0,3100',
+    '2026-01-02,rent,-1000,3100,2100','2026-02-01,recurring service fee,2800,2100,4900',
+    '2026-02-02,payroll,-1100,4900,3800','2026-02-03,own account,-100,3800,3700'];
+  const s = parseStatementCsv(source.join('\n'))!;
+  assert.equal(s.reconciliation.status,'RECONCILED');
+  assert.deepEqual(s.cashMetrics.recurringRows,[2,4]);
+  assert.equal(s.cashMetrics.drrKes,100);
+  assert.equal(s.cashMetrics.mrrKes,2950);
+  assert.equal(s.cashMetrics.arrKes,35400);
+  assert.equal(s.cashMetrics.grossMonthlyBurnKes,1050);
+  assert.equal(s.cashMetrics.netMonthlyBurnKes,-1900);
+  const ambiguous = parseStatementCsv([...source,'2026-02-04,unknown,-100,3700,3600'].join('\n'))!;
+  assert.equal(ambiguous.cashMetrics.netMonthlyBurnKes,null);
+  assert.equal(ambiguous.cashMetrics.unclassifiedDebitsKes,100);
+});

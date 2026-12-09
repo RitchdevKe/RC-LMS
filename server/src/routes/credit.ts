@@ -1,3 +1,4 @@
+import { reviewDocument, readPdfStatement } from '../domain/documentReview.js';
 import { explainCredit } from '../domain/creditExplanation.js';
 import { COLLATERAL_SELECT, computeFsvCents, defaultHaircutFor, effectiveFsvCents, hasUnreleasedCollateral, validCollateralDate } from '../domain/collateral.js';
 import { facilityStatement, matchFacilityStatement } from '../domain/drawdownSettlement.js';
@@ -1189,7 +1190,7 @@ creditRouter.post(
   requirePortal('ADMIN'),
   requireSubmodule('credit:affordability', 'credit:applications'),
   requireCapability('canEdit'),
-  (req, res) => {
+  async (req, res) => {
   const appId = String(req.params.id);
   const db = getDb();
   const app = db.prepare(`SELECT id, product_family FROM credit_applications WHERE id = ?`).get(appId) as
@@ -1249,7 +1250,7 @@ creditRouter.post(
   const id = newId('rdoc');
   const uploadsDir = getRiskUploadsDir();
   const storedPath = path.join(uploadsDir, `${id}_${safeOriginal}`);
-  fs.writeFileSync(storedPath, buf);
+
 
   const sha256Hash = crypto.createHash('sha256').update(buf).digest('hex');
   const resolvedMime =
@@ -1267,6 +1268,12 @@ creditRouter.post(
     extractedSummary = parseStatementCsv(buf.toString('utf8'));
   }
 
+  if (!extractedSummary && ['BANK_STATEMENT','MPESA_STATEMENT'].includes(docCategory)) {
+    extractedSummary = await readPdfStatement(buf);
+  }
+  const documentReview = await reviewDocument(buf, resolvedMime, safeOriginal);
+  const summary = { ...extractedSummary, documentReview };
+  fs.writeFileSync(storedPath, buf);
   const effectiveCoverage =
     Number(coverageMonths || 0) > 0
       ? Number(coverageMonths)
@@ -1294,7 +1301,7 @@ creditRouter.post(
     effectiveCoverage,
     sourceProvenance || 'OFFICIAL_DIGITAL_EXPORT',
     notes?.trim() || null,
-    extractedSummary ? JSON.stringify(extractedSummary) : null,
+    JSON.stringify(summary),
     req.auth!.fullName,
     now
   );
@@ -1326,7 +1333,7 @@ creditRouter.post(
   res.status(201).json({
     document: {
       ...createdRow,
-      extracted_summary: extractedSummary,
+      extracted_summary: summary,
     },
     extractedMetrics: extractedSummary,
   });

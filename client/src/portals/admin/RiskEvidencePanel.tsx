@@ -1,3 +1,4 @@
+import { DocumentReview } from '../../components/common/DocumentReview';
 import React, { useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
@@ -395,7 +396,7 @@ export const RiskEvidencePanel: React.FC<RiskEvidencePanelProps> = ({
                 <Upload className="h-4 w-4 text-[#F86805]" /> Upload Underwriting Documents
               </h2>
               <p className="text-[11px] text-[#5B4D72]">
-                Upload Bank/M-Pesa statements, CR12, KRA TCC, CAK licences, P&amp;L &amp; CRB reports for {borrowerName}
+                Upload Bank/M-Pesa statements, CR12, KRA TCC, CAK licences, P&amp;L &amp; CRB reports for {borrowerName}. Uploaded content is sent to Groq for extraction and integrity review.
               </p>
             </div>
           </div>
@@ -650,7 +651,8 @@ export const RiskEvidencePanel: React.FC<RiskEvidencePanelProps> = ({
                       </div>
 
                       {/* Auto-Extracted CSV Statement Metrics + One-Click Apply to Policy v1.0 Scorecard */}
-                      {ext && (
+                      <DocumentReview summary={ext} />
+                      {ext?.rowCount > 0 && (
                         <div className="mt-3 rounded-xl border border-[#087F8C]/35 bg-white p-3">
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <span className="inline-flex items-center gap-1 font-bold text-[#087F8C]">
