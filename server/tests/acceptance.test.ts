@@ -6497,3 +6497,38 @@ test('Employer remittance links one exact inbound payment to each advance and it
     server.close();
   }
 });
+test('Returning a payroll cheque reverses the original suspense subledgers and retains its owner on both portals', async () => {
+  const db = setupFreshDb();
+  const server = http.createServer(createApp({ skipSeed: true }));
+  await new Promise<void>(resolve => server.listen(0,'127.0.0.1',resolve));
+  const port = (server.address() as { port:number }).port;
+  const employer = createSessionForUser('usr_sme1_app');
+  const main = createSessionForUser('usr_admin_1');
+  const api = (token:string,path:string,data?:object) => fetch(`http://127.0.0.1:${port}/api${path}`, {
+    method:data?'POST':'GET', headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'}, body:data?JSON.stringify(data):undefined,
+  });
+  try {
+    const principal = () => db.prepare("SELECT outstanding_principal_cents FROM facilities WHERE id='fac_wc_1'").get()!.outstanding_principal_cents;
+    const before = principal();
+    const posted = await api(employer,'/sme/repayments/manual',{facilityId:'fac_wc_1',channel:'CHEQUE',amountKes:15.25,externalRef:'QA-RETURN-CHEQUE'});
+    assert.equal(posted.status,201);
+    const {receipt} = await posted.json() as { receipt:{id:string} };
+    const path = '/finance/receipts/'+receipt.id+'/clear-cheque';
+    assert.equal((await api(main,path,{action:'RETURN'})).status,200);
+    assert.equal((await api(main,path,{action:'RETURN'})).status,400);
+    assert.equal(principal(),before);
+    const balances = db.prepare(`SELECT account_code,subledger_ref,SUM(debit_cents-credit_cents) AS balance FROM journal_lines l
+      JOIN journals j ON j.id=l.journal_id WHERE j.source_module='PAYMENTS' AND j.source_event_id IN (?,?) GROUP BY account_code,subledger_ref`).all(receipt.id,'RET-'+receipt.id);
+    assert.equal(balances.length,2);
+    assert.ok(balances.every(line=>line.balance===0));
+    for (const [token,endpoint] of [[employer,'/sme/overview'],[main,'/finance/payments']]) {
+      const body = await (await api(token,endpoint)).json() as { receipts:Array<{id:string;recorded_by:string;cleared_by:string;clearing_status:string;journal_no:string;clearing_journal_no:string;statement_ref:string|null}> };
+      const row=body.receipts.find(r=>r.id===receipt.id);
+      assert.equal(row?.clearing_status,'RETURNED');
+      assert.equal(row?.recorded_by,'usr_sme1_app');
+      assert.equal(row?.cleared_by,'usr_admin_1');
+      assert.ok(row?.journal_no && row?.clearing_journal_no);
+      assert.equal(row?.statement_ref,null);
+    }
+  } finally { server.close(); }
+});
