@@ -118,6 +118,15 @@ export function requireAuth(req: Request, res: Response, next: NextFunction): vo
       role_id: row.role_id,
     }),
   };
+  const writes = !['GET','HEAD','OPTIONS'].includes(req.method);
+  if (row.portal === 'CLIENT' && writes && req.baseUrl.toLowerCase() !== '/api/auth') {
+    const route = (req.baseUrl + req.path).toLowerCase();
+    const payment = /^\/api\/(mpesa|sme\/repayments|client-smart\/split-payments)(\/|$)/.test(route);
+    if (row.role === 'VIEWER' || (row.role === 'OPERATIONS_OFFICER' && payment)) {
+      res.status(403).json({error:'Your borrower role does not permit this action.'});
+      return;
+    }
+  }
   withProvenanceActor(row.preview_owner_id || row.user_id, next);
 }
 

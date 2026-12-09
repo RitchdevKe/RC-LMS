@@ -922,7 +922,7 @@ crmRouter.get('/individuals/:id/360', requirePortal('ADMIN'), requireSubmodule('
     .prepare(`SELECT * FROM crm_activities WHERE entity_type = 'INDIVIDUAL' AND entity_id = ? ORDER BY created_at DESC`)
     .all(indId);
   const portalUsers = db
-    .prepare(`SELECT id, full_name, email, phone, portal, role, status, created_at FROM users WHERE individual_id = ? ORDER BY created_at ASC`)
+    .prepare(`${TEAM_SELECT} WHERE u.portal='CLIENT' AND u.individual_id=? ORDER BY u.created_at,u.id`)
     .all(indId);
   const receipts = db
     .prepare(
@@ -935,8 +935,11 @@ crmRouter.get('/individuals/:id/360', requirePortal('ADMIN'), requireSubmodule('
     .all(indId);
   const auditTrail = db
     .prepare(`SELECT * FROM audit_events WHERE entity_id = ? OR (entity_type='DOCUMENT' AND entity_id IN
-      (SELECT id FROM documents WHERE subject_type='INDIVIDUAL' AND subject_id=?)) ORDER BY created_at DESC, rowid DESC LIMIT 30`)
-    .all(indId, indId);
+      (SELECT id FROM documents WHERE subject_type='INDIVIDUAL' AND subject_id=?)) OR (entity_type='USER' AND (
+        json_extract(CASE WHEN json_valid(after_json) THEN after_json END,'$.individualId')=? OR
+        json_extract(CASE WHEN json_valid(before_json) THEN before_json END,'$.individualId')=?))
+      ORDER BY created_at DESC, rowid DESC LIMIT 30`)
+    .all(indId, indId, indId, indId);
 
   res.json({ individual, facilities, applications, documents, checks, cases, activities, portalUsers, receipts, auditTrail });
 });

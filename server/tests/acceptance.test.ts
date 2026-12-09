@@ -3106,6 +3106,13 @@ test('USR-01: Employer Portal & Client/SME Portal User Provisioning, Real Login 
     });
     assert.equal(clientLoginResp.status, 200);
 
+    const roster = await fetch(baseUrl + '/client-team?individualId=ind_1', { headers: mainHeaders });
+    const { users: rosterUsers } = await roster.json() as { users: Array<{id:string;individual_id:string;created_by_user_id:string}> };
+    const member = rosterUsers.find(u => u.id === createdClientUser.id);
+    assert.equal(member?.individual_id, 'ind_1');
+    assert.equal(member.created_by_user_id, 'usr_client_1');
+    assert.equal((await fetch(baseUrl + '/client-team', {headers: mainHeaders})).status, 400);
+
     // Non-admin role (FINANCE_MANAGER) cannot create another user in /client-team -> 403
     const { token: fmToken } = (await clientLoginResp.json()) as { token: string };
     const nonAdminAttempt = await fetch(`${baseUrl}/client-team`, {
@@ -3129,6 +3136,11 @@ test('USR-01: Employer Portal & Client/SME Portal User Provisioning, Real Login 
     assert.equal(patchClientResp.status, 200);
     assert.equal(((await patchClientResp.json()) as { user: { role: string } }).user.role, 'VIEWER');
 
+    const viewerWrite = await fetch(baseUrl + '/operations/support-cases', {
+      method:'POST', headers:{Authorization:'Bearer '+fmToken,'Content-Type':'application/json'},
+      body:JSON.stringify({subject:'Viewer test',description:'Read-only role check'}),
+    });
+    assert.equal(viewerWrite.status,403);
     const delClientResp = await fetch(`${baseUrl}/client-team/${createdClientUser.id}`, {
       method: 'DELETE',
       headers: clientAdminHeaders,

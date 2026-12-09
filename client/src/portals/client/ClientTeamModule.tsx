@@ -103,7 +103,7 @@ export const ClientTeamModule: React.FC<{
   onError: (err: string) => void;
 }> = ({ user, onNotify, onError }) => {
   const [teamUsers, setTeamUsers] = useState<any[]>([]);
-  const [canManageTeam, setCanManageTeam] = useState<boolean>(CLIENT_ADMIN_ROLES.has(user.role));
+  const [canManageTeam, setCanManageTeam] = useState<boolean>(false);
   const [loading, setLoading] = useState<boolean>(true);
   const [search, setSearch] = useState<string>('');
   const [filter, setFilter] = useState<'ALL' | 'ADMINS' | 'OPS' | 'SUSPENDED'>('ALL');
@@ -117,7 +117,7 @@ export const ClientTeamModule: React.FC<{
   const [form, setForm] = useState({
     fullName: '',
     email: '',
-    phone: '+254700000000',
+    phone: '',
     role: 'FINANCE_MANAGER',
     password: '',
   });
@@ -129,6 +129,7 @@ export const ClientTeamModule: React.FC<{
       setTeamUsers(res.users || []);
       setCanManageTeam(Boolean(res.canManageTeam));
     } catch (e: unknown) {
+      setCanManageTeam(false);
       onError(e instanceof Error ? e.message : 'Failed to load portal users');
     } finally {
       setLoading(false);
@@ -208,8 +209,10 @@ export const ClientTeamModule: React.FC<{
           : `Updated ${res.user.full_name}: role ${res.user.role}, status ${res.user.status}.`
       );
       await loadTeam();
+      return true;
     } catch (e: unknown) {
       onError(e instanceof Error ? e.message : 'Failed to update portal user');
+      return false;
     } finally {
       setBusyUserId(null);
     }
@@ -237,7 +240,7 @@ export const ClientTeamModule: React.FC<{
     }
     setSavingPwReset(true);
     try {
-      await handleUpdateUser(pwModalUser.id, { password: pwResetValue.trim() });
+      if (!await handleUpdateUser(pwModalUser.id, { password: pwResetValue.trim() })) return;
       setPwModalUser(null);
       setPwResetValue('');
     } finally {
@@ -414,6 +417,7 @@ export const ClientTeamModule: React.FC<{
                               <span className="inline-flex items-center gap-1">
                                 <Mail className="h-3 w-3" /> {u.email}
                               </span>
+                              {u.created_by_user_id && <span>Created by {u.created_by_user_id} · {u.created_by_portal}</span>}
                               {u.phone && (
                                 <span className="inline-flex items-center gap-1">
                                   <Phone className="h-3 w-3" /> {u.phone}
@@ -427,7 +431,7 @@ export const ClientTeamModule: React.FC<{
                           {canManageTeam ? (
                             <>
                               <select
-                                disabled={busyUserId === u.id}
+                                disabled={isSelf || busyUserId === u.id}
                                 value={u.role}
                                 onChange={(e) => handleUpdateUser(u.id, { role: e.target.value })}
                                 className="rounded-lg border border-[#E6E0F0] bg-white px-2.5 py-1.5 text-[11px] font-semibold text-[#310264]"
@@ -552,7 +556,7 @@ export const ClientTeamModule: React.FC<{
               </div>
             )}
 
-            <form onSubmit={handleCreateUser} className="space-y-3 text-xs">
+            {canManageTeam && <form onSubmit={handleCreateUser} className="space-y-3 text-xs">
               <div>
                 <label className="mb-1 block font-bold text-[#310264]">Full Name / Username</label>
                 <input
@@ -636,7 +640,7 @@ export const ClientTeamModule: React.FC<{
                 <UserPlus className="h-3.5 w-3.5" />
                 {creating ? 'Creating User...' : 'Create User'}
               </button>
-            </form>
+            </form>}
           </div>
         </div>
       </div>

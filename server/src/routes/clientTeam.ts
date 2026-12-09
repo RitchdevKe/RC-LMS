@@ -1,9 +1,10 @@
 import { Router } from 'express';
 import type { Request, Response } from 'express';
-import { getDb, newId } from '../db/index.js';
+import { getDb, newId, runInTx } from '../db/index.js';
 import { hashPassword } from '../db/seed.js';
 import { resolveRoleIdForCode } from '../domain/rbac.js';
-import { requireAuth, requirePortal } from '../middleware/auth.js';
+import { TEAM_SELECT } from '../domain/employerOrganisation.js';
+import { requireAuth, requirePortal, requireSubmodule, requireCapability } from '../middleware/auth.js';
 import { nowNairobiISO } from '../domain/money.js';
 
 export const clientTeamRouter = Router();
@@ -38,22 +39,22 @@ function resolveScopedIndividualId(
     }
     return indId;
   }
-  if (explicitId) return explicitId;
-  const first = db
-    .prepare(`SELECT id FROM individual_customers ORDER BY created_at ASC LIMIT 1`)
-    .get() as { id: string } | undefined;
-  if (!first) {
-    res.status(404).json({ error: 'No client account found.' });
+  if (!explicitId) {
+    res.status(400).json({error:'Select a borrower account.'});
     return null;
   }
-  return first.id;
+  if (!db.prepare('SELECT id FROM individual_customers WHERE id=?').get(explicitId)) {
+    res.status(404).json({error:'Borrower account not found.'});
+    return null;
+  }
+  return explicitId;
 }
 
 function canAdminClientTeam(req: Request): boolean {
-  return req.auth!.portal === 'ADMIN' || CLIENT_ADMIN_ROLES.has(req.auth!.role);
+  return req.auth!.portal === 'ADMIN' ? req.auth!.access.capabilities.canEdit : CLIENT_ADMIN_ROLES.has(req.auth!.role);
 }
 
-clientTeamRouter.get('/', requirePortal('CLIENT', 'ADMIN'), (req, res) => {
+clientTeamRouter.get('/', requirePortal('CLIENT', 'ADMIN'), requireSubmodule('settings:roles'), requireCapability('canView'), (req, res) => {
   const indId = resolveScopedIndividualId(req, res, req.query.individualId as string | undefined);
   if (!indId) return;
 
@@ -63,10 +64,7 @@ clientTeamRouter.get('/', requirePortal('CLIENT', 'ADMIN'), (req, res) => {
     .get(indId);
   const users = db
     .prepare(
-      `SELECT id, email, phone, full_name, role, mfa_enabled, status, created_at
-       FROM users
-       WHERE portal = 'CLIENT' AND individual_id = ?
-       ORDER BY created_at ASC`
+      `${TEAM_SELECT} WHERE u.portal='CLIENT' AND u.individual_id=? ORDER BY u.created_at,u.id`
     )
     .all(indId);
 
@@ -77,11 +75,11 @@ clientTeamRouter.get('/', requirePortal('CLIENT', 'ADMIN'), (req, res) => {
   });
 });
 
-clientTeamRouter.post('/', requirePortal('CLIENT', 'ADMIN'), (req, res) => {
+clientTeamRouter.post('/', requirePortal('CLIENT', 'ADMIN'), requireSubmodule('settings:roles'), requireCapability('canAdd'), (req, res) => {
   const indId = resolveScopedIndividualId(req, res, req.body?.individualId as string | undefined);
   if (!indId) return;
 
-  if (!canAdminClientTeam(req)) {
+  if (req.auth!.portal === 'CLIENT' && !canAdminClientTeam(req)) {
     res.status(403).json({ error: 'Only Account Admin or Account Owner can add SME/Client portal users.' });
     return;
   }
@@ -117,28 +115,29 @@ clientTeamRouter.post('/', requirePortal('CLIENT', 'ADMIN'), (req, res) => {
   const id = newId('usr');
   const now = nowNairobiISO();
   const roleId = resolveRoleIdForCode(db, role);
-  db.prepare(
-    `INSERT INTO users (id, email, phone, full_name, password_hash, portal, role, role_id, individual_id, mfa_enabled, status, created_at)
-     VALUES (?, ?, ?, ?, ?, 'CLIENT', ?, ?, ?, 1, 'ACTIVE', ?)`
-  ).run(id, cleanEmail, phone?.trim() || '+254700000000', fullName.trim(), hashPassword(password.trim()), role, roleId, indId, now);
+  runInTx(db, () => {
+    db.prepare(
+      `INSERT INTO users (id, email, phone, full_name, password_hash, portal, role, role_id, individual_id, mfa_enabled, status, created_at)
+       VALUES (?, ?, ?, ?, ?, 'CLIENT', ?, ?, ?, 1, 'ACTIVE', ?)`
+    ).run(id, cleanEmail, phone?.trim() || null, fullName.trim(), hashPassword(password.trim()), role, roleId, indId, now);
 
-  db.prepare(
-    `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, action, entity_type, entity_id, after_json, reason, created_at)
-     VALUES (?, ?, ?, ?, 'CLIENT', 'USER_CREATED', 'USER', ?, ?, 'Provisioned SME/Client Portal user', ?)`
-  ).run(newId('aud'), cleanEmail, req.auth!.userId, req.auth!.role, id, JSON.stringify({ email: cleanEmail, role, individualId: indId }), now);
-
+    db.prepare(
+      `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, action, entity_type, entity_id, after_json, reason, created_at)
+       VALUES (?, ?, ?, ?, ?, 'USER_CREATED', 'USER', ?, ?, 'Provisioned SME/Client Portal user', ?)`
+    ).run(newId('aud'), cleanEmail, req.auth!.userId, req.auth!.role, req.auth!.portal, id, JSON.stringify({ email: cleanEmail, role, individualId: indId }), now);
+  });
   res.status(201).json({
     user: db
-      .prepare(`SELECT id, email, phone, full_name, role, mfa_enabled, status, created_at FROM users WHERE id = ?`)
+      .prepare(`${TEAM_SELECT} WHERE u.id=?`)
       .get(id),
   });
 });
 
-clientTeamRouter.patch('/:userId', requirePortal('CLIENT', 'ADMIN'), (req, res) => {
+clientTeamRouter.patch('/:userId', requirePortal('CLIENT', 'ADMIN'), requireSubmodule('settings:roles'), requireCapability('canEdit'), (req, res) => {
   const indId = resolveScopedIndividualId(req, res, req.body?.individualId as string | undefined);
   if (!indId) return;
 
-  if (!canAdminClientTeam(req)) {
+  if (req.auth!.portal === 'CLIENT' && !canAdminClientTeam(req)) {
     res.status(403).json({ error: 'Only Account Admin or Account Owner can modify SME/Client portal users.' });
     return;
   }
@@ -173,8 +172,8 @@ clientTeamRouter.patch('/:userId', requirePortal('CLIENT', 'ADMIN'), (req, res) 
     res.status(400).json({ error: 'Password must be at least 6 characters long.' });
     return;
   }
-  if (target.id === req.auth!.userId && status === 'SUSPENDED') {
-    res.status(400).json({ error: 'You cannot suspend your own active session.' });
+  if (target.id === req.auth!.userId && (status === 'SUSPENDED' || (role && role !== target.role))) {
+    res.status(400).json({ error: 'You cannot suspend or change the role of your own account.' });
     return;
   }
 
@@ -185,26 +184,31 @@ clientTeamRouter.patch('/:userId', requirePortal('CLIENT', 'ADMIN'), (req, res) 
   const nextName = fullName?.trim() || target.full_name;
   const nextPhone = phone !== undefined ? phone.trim() : target.phone;
 
-  db.prepare(
-    `UPDATE users SET role = ?, role_id = ?, status = ?, password_hash = ?, full_name = ?, phone = ? WHERE id = ?`
-  ).run(nextRole, nextRoleId, nextStatus, nextHash, nextName, nextPhone, userId);
+  runInTx(db, () => {
+    db.prepare(
+      `UPDATE users SET role = ?, role_id = ?, status = ?, password_hash = ?, full_name = ?, phone = ? WHERE id = ?`
+    ).run(nextRole, nextRoleId, nextStatus, nextHash, nextName, nextPhone, userId);
 
-  if (nextStatus === 'SUSPENDED') {
-    db.prepare(`DELETE FROM sessions WHERE user_id = ?`).run(userId);
-  }
+    if (nextStatus === 'SUSPENDED' || password !== undefined) {
+      db.prepare(`DELETE FROM sessions WHERE user_id = ?`).run(userId);
+    }
 
+    db.prepare("INSERT INTO audit_events (id,correlation_id,actor_user_id,actor_role,portal,action,entity_type,entity_id,before_json,after_json,reason,created_at) VALUES (?,?,?,?,?,'USER_UPDATED','USER',?,?,?,?,?)")
+      .run(newId('aud'),indId,req.auth!.userId,req.auth!.role,req.auth!.portal,userId,
+        JSON.stringify({role:target.role,status:target.status}),JSON.stringify({individualId:indId,role:nextRole,status:nextStatus,passwordReset:password !== undefined}),'Updated borrower team account',nowNairobiISO());
+  });
   res.json({
     user: db
-      .prepare(`SELECT id, email, phone, full_name, role, mfa_enabled, status, created_at FROM users WHERE id = ?`)
+      .prepare(`${TEAM_SELECT} WHERE u.id=?`)
       .get(userId),
   });
 });
 
-clientTeamRouter.delete('/:userId', requirePortal('CLIENT', 'ADMIN'), (req, res) => {
+clientTeamRouter.delete('/:userId', requirePortal('CLIENT', 'ADMIN'), requireSubmodule('settings:roles'), requireCapability('canDelete'), (req, res) => {
   const indId = resolveScopedIndividualId(req, res, req.query.individualId as string | undefined);
   if (!indId) return;
 
-  if (!canAdminClientTeam(req)) {
+  if (req.auth!.portal === 'CLIENT' && !canAdminClientTeam(req)) {
     res.status(403).json({ error: 'Only Account Admin or Account Owner can delete SME/Client portal users.' });
     return;
   }
@@ -225,12 +229,14 @@ clientTeamRouter.delete('/:userId', requirePortal('CLIENT', 'ADMIN'), (req, res)
     return;
   }
 
-  db.prepare(`DELETE FROM sessions WHERE user_id = ?`).run(userId);
-  db.prepare(`DELETE FROM users WHERE id = ?`).run(userId);
-  db.prepare(
-    `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, action, entity_type, entity_id, before_json, reason, created_at)
-     VALUES (?, ?, ?, ?, 'CLIENT', 'USER_DELETED', 'USER', ?, ?, 'Deleted SME/Client Portal user', ?)`
-  ).run(newId('aud'), target.email, req.auth!.userId, req.auth!.role, userId, JSON.stringify(target), nowNairobiISO());
-
+  runInTx(db, () => {
+    db.prepare(`DELETE FROM sessions WHERE user_id = ?`).run(userId);
+    db.prepare('DELETE FROM role_permissions WHERE user_id=?').run(userId);
+    db.prepare(`DELETE FROM users WHERE id = ?`).run(userId);
+    db.prepare(
+      `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, action, entity_type, entity_id, before_json, reason, created_at)
+       VALUES (?, ?, ?, ?, ?, 'USER_DELETED', 'USER', ?, ?, 'Deleted SME/Client Portal user', ?)`
+    ).run(newId('aud'), target.email, req.auth!.userId, req.auth!.role, req.auth!.portal, userId, JSON.stringify({...target, individualId: indId}), nowNairobiISO());
+  });
   res.json({ deleted: true });
 });

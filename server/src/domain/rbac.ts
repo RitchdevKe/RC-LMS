@@ -201,6 +201,12 @@ export function resolveUserAccess(
         }
       : { ...FULL_CAPABILITIES };
 
+  if (user.portal === 'CLIENT' && user.role === 'VIEWER') {
+    for (const capability of Object.keys(capabilities) as Array<keyof UserCapabilities>) {
+      capabilities[capability] = capability === 'canView';
+    }
+  }
+  if (user.portal === 'CLIENT' && user.role === 'OPERATIONS_OFFICER') capabilities.canPay = false;
   let allowedSubmodules: string[] = [];
   if (user.portal === 'ADMIN' && roleRow) {
     const roleRows = db
