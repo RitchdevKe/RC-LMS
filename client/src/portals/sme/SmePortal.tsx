@@ -35,6 +35,7 @@ export const SmePortal: React.FC<{
   const loadOverview = async () => {
     const request = ++latestRequest.current;
     setRefreshing(true);
+    setErr(null);
     try {
       const res = await apiFetch<any>('/sme/overview');
       if (request === latestRequest.current) setData(res);
@@ -53,7 +54,8 @@ export const SmePortal: React.FC<{
   if (!data) {
     return (
       <div className="rounded-2xl border border-[#E6E0F0] bg-white p-10 text-center text-xs text-[#5B4D72]">
-        Loading SME Employer Workspace...
+        {err ? <div role="alert">{err}<button type="button" onClick={loadOverview}
+          className="mx-auto mt-3 block rounded-lg bg-[#310264] px-4 py-2 text-white">Retry</button></div> : 'Loading SME Employer Workspace…'}
       </div>
     );
   }

@@ -80,7 +80,7 @@ export const SmeDashboardModule: React.FC<SmeDashboardModuleProps> = ({
       ? Math.max(0, Number(pfFacility.approved_limit_cents || 0) - Number(pfFacility.outstanding_principal_cents || 0))
       : 0;
     const activeAdvances = salaryAdvances.filter((a: any) =>
-      ['DISBURSED', 'APPROVED', 'EMPLOYER_OVERDUE'].includes(a.status)
+      ['DISBURSED', 'EMPLOYER_OVERDUE'].includes(a.status)
     );
     const saLiability = activeAdvances.reduce((s: number, a: any) => s + Number(a.requested_amount_cents || 0), 0);
     const activeEmployees = employees.filter((e: any) => e.status === 'ACTIVE');
@@ -153,11 +153,11 @@ export const SmeDashboardModule: React.FC<SmeDashboardModuleProps> = ({
         : 0;
     const totalSubmittedReceipts = core.clearedReceipts + core.pendingCheques;
     const clearanceRatePct =
-      totalSubmittedReceipts > 0 ? Math.round((core.clearedReceipts / totalSubmittedReceipts) * 1000) / 10 : 100;
+      totalSubmittedReceipts > 0 ? Math.round((core.clearedReceipts / totalSubmittedReceipts) * 1000) / 10 : null;
 
     // Payout channels
     const mpesaStaff = core.activeEmployees.filter((e: any) => e.payout_channel === 'MPESA');
-    const bankStaff = core.activeEmployees.filter((e: any) => e.payout_channel !== 'MPESA');
+    const bankStaff = core.activeEmployees.filter((e: any) => e.payout_channel === 'BANK');
     const mpesaPct =
       core.activeEmployees.length > 0 ? Math.round((mpesaStaff.length / core.activeEmployees.length) * 100) : 0;
 
@@ -199,7 +199,7 @@ export const SmeDashboardModule: React.FC<SmeDashboardModuleProps> = ({
       mpesaCount: mpesaStaff.length,
       bankCount: bankStaff.length,
       mpesaPct,
-      bankPct: 100 - mpesaPct,
+      bankPct: core.activeEmployees.length ? Math.round(100 * bankStaff.length / core.activeEmployees.length) : 0,
       bands: [
         { label: 'Up to KES 40,000', count: bandLow.length, tone: 'bg-[#087F8C]' },
         { label: 'KES 40,001 – 80,000', count: bandMid.length, tone: 'bg-[#9403AC]' },
@@ -651,7 +651,7 @@ export const SmeDashboardModule: React.FC<SmeDashboardModuleProps> = ({
 
             <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-2xs">
               <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">Repayment Clearance Rate</div>
-              <div className="mt-1 font-mono-num text-xl font-extrabold text-emerald-700">{analyticsCalc.clearanceRatePct}%</div>
+              <div className="mt-1 font-mono-num text-xl font-extrabold text-emerald-700">{analyticsCalc.clearanceRatePct === null ? '—' : analyticsCalc.clearanceRatePct + '%'}</div>
               <div className="mt-1 text-[11px] text-[#5B4D72]">
                 {core.pendingChequesCount} uncleared cheque(s)
               </div>

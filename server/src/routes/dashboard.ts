@@ -44,14 +44,15 @@ dashboardRouter.get('/overview', (_req, res) => {
     )
     .get() as Record<string, number>;
 
+  const fundedStatuses = "('DISBURSED','EMPLOYER_OVERDUE','SETTLED_BY_PAYROLL_NETTING','SETTLED_BY_EMPLOYER_REMITTANCE')";
   const saExposure = db
     .prepare(
       `SELECT
          COUNT(*) AS total_advances,
-         COALESCE(SUM(CASE WHEN status IN ('DISBURSED','APPROVED','EMPLOYER_OVERDUE') THEN requested_amount_cents ELSE 0 END), 0) AS sa_outstanding_cents,
+         COALESCE(SUM(CASE WHEN status IN ('DISBURSED','EMPLOYER_OVERDUE') THEN requested_amount_cents ELSE 0 END), 0) AS sa_outstanding_cents,
          COALESCE(SUM(requested_amount_cents), 0) AS sa_total_disbursed_cents,
          COALESCE(SUM(processing_fee_cents), 0) AS sa_fee_income_cents
-       FROM salary_advances`
+       FROM salary_advances WHERE status IN ${fundedStatuses}`
     )
     .get() as Record<string, number>;
 
@@ -106,7 +107,7 @@ dashboardRouter.get('/overview', (_req, res) => {
   }>;
 
   const saRowsAll = db
-    .prepare(`SELECT substr(requested_at, 1, 7) AS ym, requested_amount_cents, processing_fee_cents, status FROM salary_advances`)
+    .prepare(`SELECT substr(requested_at, 1, 7) AS ym, requested_amount_cents, processing_fee_cents, status FROM salary_advances WHERE status IN ${fundedStatuses}`)
     .all() as Array<{ ym: string; requested_amount_cents: number; processing_fee_cents: number; status: string }>;
 
   const rcpByMonthMap = new Map<string, number>();
@@ -153,7 +154,7 @@ dashboardRouter.get('/overview', (_req, res) => {
   const saDisbPrior = saRowsAll.filter((r) => r.ym < firstYm).reduce((a, b) => a + b.requested_amount_cents, 0);
   const facOutPrior = facRowsAll.filter((r) => r.ym < firstYm).reduce((a, b) => a + b.outstanding_principal_cents, 0);
   const saOutPrior = saRowsAll
-    .filter((r) => r.ym < firstYm && ['DISBURSED', 'APPROVED', 'EMPLOYER_OVERDUE'].includes(r.status))
+    .filter((r) => r.ym < firstYm && ['DISBURSED', 'EMPLOYER_OVERDUE'].includes(r.status))
     .reduce((a, b) => a + b.requested_amount_cents, 0);
 
   let priorCleared = 0;
@@ -175,7 +176,7 @@ dashboardRouter.get('/overview', (_req, res) => {
     (ym) =>
       facRowsAll.filter((r) => r.ym === ym).reduce((a, b) => a + b.outstanding_principal_cents, 0) +
       saRowsAll
-        .filter((r) => r.ym === ym && ['DISBURSED', 'APPROVED', 'EMPLOYER_OVERDUE'].includes(r.status))
+        .filter((r) => r.ym === ym && ['DISBURSED', 'EMPLOYER_OVERDUE'].includes(r.status))
         .reduce((a, b) => a + b.requested_amount_cents, 0),
     facOutPrior + saOutPrior
   );
@@ -194,7 +195,7 @@ dashboardRouter.get('/overview', (_req, res) => {
   const saSpark = buildCumulativeSeries(
     (ym) =>
       saRowsAll
-        .filter((r) => r.ym === ym && ['DISBURSED', 'APPROVED', 'EMPLOYER_OVERDUE'].includes(r.status))
+        .filter((r) => r.ym === ym && ['DISBURSED', 'EMPLOYER_OVERDUE'].includes(r.status))
         .reduce((a, b) => a + b.requested_amount_cents, 0),
     saOutPrior
   );
@@ -312,6 +313,7 @@ dashboardRouter.get('/overview', (_req, res) => {
   ];
 
   // Tier 2: Live 6-Month Performance Visualisations
+  const approvedAdvances = db.prepare("SELECT substr(requested_at, 1, 7) AS ym, SUM(requested_amount_cents) AS cents FROM salary_advances WHERE status = 'APPROVED' GROUP BY ym").all();
   const monthlyPerformance = monthsWindow.map(({ ym, label }) => {
     const monthFac = facRowsAll.filter((r) => r.ym === ym);
     const monthSa = saRowsAll.filter((r) => r.ym === ym);
@@ -319,7 +321,7 @@ dashboardRouter.get('/overview', (_req, res) => {
       monthFac.reduce((a, b) => a + b.disbursed_principal_cents, 0) +
       monthSa.reduce((a, b) => a + b.requested_amount_cents, 0);
     const approvedLimitCents =
-      monthFac.reduce((a, b) => a + b.approved_limit_cents, 0) +
+      monthFac.reduce((a, b) => a + b.approved_limit_cents, 0) + Number(approvedAdvances.find(row => row.ym === ym)?.cents || 0) +
       monthSa.reduce((a, b) => a + b.requested_amount_cents, 0);
     const collectedCents = rcpByMonthMap.get(ym) || 0;
     const expectedCents = invByMonthMap.get(ym) || 0;

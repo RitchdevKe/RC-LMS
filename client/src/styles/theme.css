@@ -105,3 +105,19 @@ h1, h2, h3, .font-display {
   .report-print .overflow-x-auto { overflow: visible !important; }
   .report-print tr { break-inside: avoid; }
 }
+
+@media screen and (max-width: 767px) {
+  .rc-shell { padding: .375rem; gap: .375rem; }
+  .rc-shell > header { padding-inline: .5rem; gap: .25rem; }
+  .rc-shell > header img { max-width: 22vw; height: auto; max-height: 2rem; }
+  .rc-shell .rc-header-popup { position: fixed; inset: 4.5rem .5rem auto; width: auto; max-height: 75dvh; overflow-y: auto; }
+  .rc-workspace { padding-inline: .125rem; overflow-wrap: anywhere; }
+  .rc-workspace :where(.grid, .flex) > :where(div, section, article, form, fieldset, label) { min-width: 0; }
+  .rc-workspace :where(.flex:not(.flex-col):not(.flex-nowrap)) { flex-wrap: wrap; }
+  .rc-workspace :where(input, select, textarea, button, img, canvas) { max-width: 100%; }
+  .rc-workspace :where(button) { white-space: normal; }
+  .rc-workspace :where(.grid-cols-3, .grid-cols-4, .grid-cols-5, .grid-cols-6) { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  .rc-workspace :where(.overflow-x-auto) { max-width: 100%; overscroll-behavior-x: contain; }
+  .rc-workspace :where(div):has(> table) { max-width: 100%; overflow-x: auto; }
+  .rc-workspace :where(input:not([type=checkbox], [type=radio], [type=range]), select, textarea) { font-size: 1rem; }
+}

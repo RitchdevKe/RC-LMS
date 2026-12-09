@@ -91,14 +91,14 @@ export const ClientDashboardModule: React.FC<ClientDashboardModuleProps> = ({
   const [facilityId, setFacilityId] = useState<string>(() => facilities[0]?.id || '');
   const [channel, setChannel] = useState<PayChannel>('MPESA');
   const [externalRef, setExternalRef] = useState<string>(() => makeClientPayRef('MPESA'));
-  const [amountKes, setAmountKes] = useState<number>(50000);
-  const [mpesaPhone, setMpesaPhone] = useState<string>(kyc.profile?.phone || '+254712345678');
+  const [amountKes, setAmountKes] = useState<number>(0);
+  const [mpesaPhone, setMpesaPhone] = useState<string>(kyc.profile?.phone || '');
   const [stkSession, setStkSession] = useState<StkPushSession | null>(null);
   const [submittingPay, setSubmittingPay] = useState<boolean>(false);
 
   useEffect(() => {
     if (kyc.profile?.phone) {
-      setMpesaPhone((prev) => (prev === '+254712345678' || !prev ? kyc.profile.phone : prev));
+      setMpesaPhone((prev) => (!prev ? kyc.profile.phone : prev));
     }
   }, [kyc.profile?.phone]);
 
@@ -815,7 +815,7 @@ export const ClientDashboardModule: React.FC<ClientDashboardModuleProps> = ({
                     min={100}
                     step={100}
                     required
-                    value={amountKes}
+                    value={amountKes || ''}
                     onChange={(e) => setAmountKes(Number(e.target.value))}
                     className="w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FC] px-3 py-2 font-bold tabular-nums text-[#310264]"
                   />

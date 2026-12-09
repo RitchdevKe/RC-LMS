@@ -512,7 +512,7 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
                 </p>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <div className="flex max-w-full flex-wrap items-center gap-2 sm:shrink-0">
                 <button
                   type="button"
                   disabled={runningAssess || (scoringData.documents.length === 0 && !declaredMonthlyRevKes)}

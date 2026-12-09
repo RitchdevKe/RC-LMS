@@ -128,6 +128,22 @@ export const AppShell: React.FC<{
       .catch(() => {});
   }, [user.userId, activeNav]);
 
+  const supportNav = modules.flatMap(m => m.children).find(c =>
+    ['support:cases', 'client:support', 'sme:support', 'employee:support'].includes(c.id)
+  );
+  const [messages, setMessages] = useState<Array<{ id: string; case_no: string; subject: string; status: string }> | null>(null);
+  const [messageError, setMessageError] = useState(false);
+  useEffect(() => {
+    if (openPopover !== 'MSG' || !supportNav) return;
+    let current = true;
+    setMessages(null);
+    setMessageError(false);
+    apiFetch<{ cases: NonNullable<typeof messages> }>('/operations/support-cases')
+      .then(({ cases }) => { if (current) setMessages(cases.slice(0, 4)); })
+      .catch(() => { if (current) setMessageError(true); });
+    return () => { current = false; };
+  }, [openPopover, supportNav?.id, user.userId]);
+
   const unreadCount = notifications.filter((n) => n.is_read === 0).length;
   const initials = user.fullName
     .split(' ')
@@ -288,7 +304,7 @@ export const AppShell: React.FC<{
   );
 
   return (
-    <div className="flex h-screen w-full flex-col gap-2.5 overflow-hidden bg-[#F6F4FA] p-2.5">
+    <div className="rc-shell flex h-dvh w-full flex-col gap-2.5 overflow-hidden bg-[#F6F4FA] p-2.5">
       {/* Preserved Global Top Header — End-to-End above Sidebar & Content, Curved Corners, Uniform Primary Colour & Secondary Border */}
       <header className="relative z-40 flex h-16 w-full shrink-0 items-center justify-between rounded-2xl border-2 border-[#FE9A02] bg-[#310264] px-4 lg:px-6 text-white shadow-lg">
         {/* Left: Sidebar Toggle & Brand */}
@@ -345,33 +361,21 @@ export const AppShell: React.FC<{
               <MessageSquare className="h-4 w-4" />
             </button>
             {openPopover === 'MSG' && (
-              <div className="absolute right-0 mt-2 w-80 rounded-xl border border-[#E6E0F0] bg-white p-4 text-[#1A0D2E] shadow-xl z-50">
+              <div className="rc-header-popup absolute right-0 mt-2 w-80 rounded-xl border border-[#E6E0F0] bg-white p-4 text-[#1A0D2E] shadow-xl z-50">
                 <div className="flex items-center justify-between border-b border-[#E6E0F0] pb-2 mb-2">
                   <span className="text-xs font-bold text-[#310264]">Secure Portal Messages</span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setOpenPopover(null);
-                      if (user.portal === 'ADMIN') onSelectNav('support:cases');
-                    }}
-                    className="text-[11px] font-semibold text-[#9403AC] hover:underline"
-                  >
-                    View Support Desk
-                  </button>
+                  {supportNav && <button type="button" onClick={() => {
+                    onSelectNav(supportNav.id);
+                    setOpenPopover(null);
+                  }} className="text-xs font-semibold text-purple-800">View support desk</button>}
                 </div>
                 <div className="space-y-2 text-xs">
-                  <div className="rounded-lg bg-[#F6F4FA] p-2.5">
-                    <div className="font-semibold text-[#310264]">Payroll Cut-Off Notice</div>
-                    <p className="mt-0.5 text-[#5B4D72]">
-                      Salary Advance window (15th–20th) is active. Ensure monthly rosters are confirmed.
-                    </p>
-                  </div>
-                  <div className="rounded-lg bg-[#FAF8FD] p-2.5 border border-[#E6E0F0]">
-                    <div className="font-semibold text-[#A30653]">Finance Clearing Desk</div>
-                    <p className="mt-0.5 text-[#5B4D72]">
-                      CHQ-004912-NCBA (KES 300,000) queued for clearing verification.
-                    </p>
-                  </div>
+                  {!supportNav ? 'Support inbox unavailable for this role.' : messageError ? 'Could not load support cases.' :
+                    messages === null ? 'Loading support cases…' : messages.length === 0 ? 'No support cases.' :
+                    messages.map(item => <div key={item.id} className="rounded-lg bg-[#F6F4FA] p-2.5">
+                      <strong>{item.subject}</strong>
+                      <p className="mt-1">{item.case_no} · {item.status}</p>
+                    </div>)}
                 </div>
               </div>
             )}
@@ -393,7 +397,7 @@ export const AppShell: React.FC<{
               )}
             </button>
             {openPopover === 'NOTIF' && (
-              <div className="absolute right-0 mt-2 w-80 rounded-xl border border-[#E6E0F0] bg-white p-4 text-[#1A0D2E] shadow-xl z-50">
+              <div className="rc-header-popup absolute right-0 mt-2 w-80 rounded-xl border border-[#E6E0F0] bg-white p-4 text-[#1A0D2E] shadow-xl z-50">
                 <div className="flex items-center justify-between border-b border-[#E6E0F0] pb-2 mb-2">
                   <span className="text-xs font-bold text-[#310264]">
                     Notifications ({unreadCount} unread)
@@ -443,7 +447,7 @@ export const AppShell: React.FC<{
             </button>
 
             {openPopover === 'PROFILE' && (
-              <div className="absolute right-0 mt-2 w-80 rounded-xl border border-[#E6E0F0] bg-white p-4 text-[#1A0D2E] shadow-xl z-50">
+              <div className="rc-header-popup absolute right-0 mt-2 w-80 rounded-xl border border-[#E6E0F0] bg-white p-4 text-[#1A0D2E] shadow-xl z-50">
                 <div className="border-b border-[#E6E0F0] pb-3">
                   <div className="text-sm font-bold text-[#310264]">{user.fullName}</div>
                   <div className="text-xs text-[#5B4D72]">{user.email}</div>
@@ -502,7 +506,7 @@ export const AppShell: React.FC<{
         )}
 
         {/* Scrollable Workspace Content */}
-        <main className="flex-1 overflow-y-auto rounded-2xl px-2 py-1 lg:px-4">
+        <main className="rc-workspace min-w-0 flex-1 overflow-y-auto rounded-2xl px-2 py-1 lg:px-4">
           <div className="mx-auto max-w-[1440px]">
             {user.isPreview && (
               <div className="sticky top-0 z-20 mb-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#9403AC]/30 bg-[#FAF5FD] px-4 py-2 text-sm text-[#310264]">
