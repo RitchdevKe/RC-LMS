@@ -6523,6 +6523,9 @@ test('Returning a payroll cheque reverses the original suspense subledgers and r
     assert.ok(balances.every(line=>line.balance===0));
     for (const [token,endpoint] of [[employer,'/sme/overview'],[main,'/finance/payments']]) {
       const body = await (await api(token,endpoint)).json() as { receipts:Array<{id:string;recorded_by:string;cleared_by:string;clearing_status:string;journal_no:string;clearing_journal_no:string;statement_ref:string|null}> };
+      const historical = db.prepare("SELECT journal_no FROM journals WHERE source_module='TREASURY' AND source_event_id='RCP_CLEARED_RCP_1'").get();
+      assert.ok(historical);
+      assert.equal(body.receipts.find(r=>r.id==='rcp_1')?.journal_no, historical.journal_no);
       const row=body.receipts.find(r=>r.id===receipt.id);
       assert.equal(row?.clearing_status,'RETURNED');
       assert.equal(row?.recorded_by,'usr_sme1_app');

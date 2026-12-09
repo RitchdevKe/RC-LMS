@@ -5,7 +5,11 @@ export const RECEIPT_EVIDENCE_SELECT = `SELECT r.*, f.facility_no, f.product_fam
   JOIN facilities f ON f.id=r.facility_id
   LEFT JOIN facility_drawdowns d ON d.id=r.drawdown_id AND d.facility_id=r.facility_id
   LEFT JOIN invoices i ON i.id=r.invoice_id AND i.facility_id=r.facility_id
-  LEFT JOIN journals original ON original.source_module='PAYMENTS' AND original.source_event_id=r.id
+  LEFT JOIN journals original ON original.id=(
+    SELECT CASE WHEN COUNT(*)=1 THEN MAX(j.id) END FROM journals j WHERE j.status='POSTED' AND (
+      (j.source_module IN ('PAYMENTS','COLLECTIONS_RECOVERY','INVOICE_SETTLEMENT') AND j.source_event_id=r.id)
+      OR (j.source_module='TREASURY' AND j.source_event_id='RCP_CLEARED_' || upper(r.id))
+    ))
   LEFT JOIN journals disposition ON disposition.source_module='PAYMENTS' AND disposition.source_event_id=
     CASE r.clearing_status WHEN 'CLEARED' THEN 'CLR-' || r.id WHEN 'RETURNED' THEN 'RET-' || r.id END
   LEFT JOIN reconciliation_entries re ON re.id=(
