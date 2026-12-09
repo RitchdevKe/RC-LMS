@@ -245,6 +245,13 @@ export const RiskScoringLab: React.FC<RiskScoringLabProps> = ({
         </div>
       ) : (
         <>
+          {sc.creditMemo && (
+            <section className="rounded-2xl border border-[#E6E0F0] bg-white p-4 text-sm">
+              <h2 className="font-bold text-[#310264]">Credit officer memo</h2>
+              <p className="my-2">{sc.creditMemo.text}</p>
+              <p className="text-xs text-[#5B4D72]">{sc.creditMemo.provider} · Assessment v{payload.currentVersion}</p>
+            </section>
+          )}
           {/* ==================== 4 SEPARATE OUTPUT CARDS (SECTION 1.2 & 8.2) ==================== */}
           <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
             {/* 1. Deterministic 100-Point Policy Score */}

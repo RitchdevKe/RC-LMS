@@ -1,3 +1,4 @@
+import { explainCredit } from '../domain/creditExplanation.js';
 import { latestCrbEvidence } from '../domain/crbEvidence.js';
 import crypto from 'node:crypto';
 import { Router, type Request, type Response } from 'express';
@@ -143,79 +144,6 @@ function extractNonCsvDocumentSummary(
     detectedSignals,
     summaryNote: `AI parser indexed ${fileName} under ${DOC_CATEGORY_TO_PILLAR[docCategory]}.`,
   };
-}
-
-async function generateAiExecutiveNarrative(params: {
-  ownerName: string;
-  docCount: number;
-  docCategories: string[];
-  policyScore: number | null;
-  riskGrade: string;
-  confidenceScore: number;
-  qualifyingLimitKes: number;
-  arr70CapKes: number;
-  dscrCapKes: number;
-  monthlyRevKes: number;
-  monthlyExpKes: number;
-  dscr: number | null;
-  decisionStatus: string;
-}): Promise<{ mode: string; narrative: string }> {
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (apiKey) {
-    try {
-      const prompt = [
-        `You are MKASH's Senior SME Credit Underwriting AI.`,
-        `Summarize this Policy v1.0 credit assessment in 3 crisp sentences (plain English, KES amounts):`,
-        `Applicant: ${params.ownerName}. Documents analyzed (${params.docCount}): ${params.docCategories.join(', ')}.`,
-        `Score: ${params.policyScore ?? 'Provisional'}/100 (Grade ${params.riskGrade}), Data Confidence: ${params.confidenceScore}/100, Decision: ${params.decisionStatus}.`,
-        `Avg Monthly Revenue: KES ${params.monthlyRevKes.toLocaleString()}, Avg Monthly Expense: KES ${params.monthlyExpKes.toLocaleString()}, Pro-forma DSCR: ${params.dscr ?? 'N/A'}.`,
-        `70% ARR Cap: KES ${params.arr70CapKes.toLocaleString()}, DSCR Cap: KES ${params.dscrCapKes.toLocaleString()}, Qualifying Limit: KES ${params.qualifyingLimitKes.toLocaleString()}.`,
-      ].join(' ');
-
-      const resp = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(
-          apiKey
-        )}`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            contents: [{ parts: [{ text: prompt }] }],
-          }),
-          signal: AbortSignal.timeout(4000),
-        }
-      );
-      if (resp.ok) {
-        const json = (await resp.json()) as any;
-        const text = json?.candidates?.[0]?.content?.parts?.[0]?.text;
-        if (typeof text === 'string' && text.trim().length > 20) {
-          return { mode: 'GEMINI_AI_POLICY_V1', narrative: text.trim() };
-        }
-      }
-    } catch {
-      // Fall back cleanly to autonomous Policy v1.0 deterministic AI narrative
-    }
-  }
-
-  const marginPct =
-    params.monthlyRevKes > 0
-      ? Math.round(((params.monthlyRevKes - params.monthlyExpKes) / params.monthlyRevKes) * 100)
-      : 0;
-  const narrative = [
-    `Autonomous AI reviewed ${params.docCount} uploaded evidence file(s) (${
-      params.docCategories.length > 0 ? params.docCategories.join(', ') : 'borrower profile'
-    }) and evaluated ${params.ownerName} under MKASH Policy v1.0.`,
-    `Reported monthly operating inflows average KES ${params.monthlyRevKes.toLocaleString()} against expenses of KES ${params.monthlyExpKes.toLocaleString()} (${marginPct}% operating margin; pro-forma DSCR ${
-      params.dscr ?? 'N/A'
-    }), yielding a ${params.policyScore ?? 'Provisional'}/100 score (Grade ${
-      params.riskGrade
-    }, ${params.confidenceScore}/100 Data Confidence).`,
-    params.qualifyingLimitKes > 0
-      ? `Bounded by the 70% ARR cap (KES ${params.arr70CapKes.toLocaleString()}) and 1.25x DSCR capacity (KES ${params.dscrCapKes.toLocaleString()}), the business qualifies for up to KES ${params.qualifyingLimitKes.toLocaleString()} — eligible for direct Paybill split repayment.`
-      : `Current cashflow or missing compliance pillars limit automated facility sizing; upload 6+ months of M-Pesa/Bank CSV statements and CR12/KRA docs to unlock an automated credit limit.`,
-  ].join(' ');
-
-  return { mode: 'AUTONOMOUS_POLICY_V1_AI', narrative };
 }
 
 // =============================================================================
@@ -419,9 +347,6 @@ clientSmartRouter.post('/scoring/assess', async (req, res) => {
     owner.ownerType === 'SME'
       ? db.prepare(`SELECT * FROM smes WHERE id = ?`).get(owner.ownerId)
       : db.prepare(`SELECT * FROM individual_customers WHERE id = ?`).get(owner.ownerId);
-
-  const ownerName =
-    profile?.legal_name || profile?.trading_name || profile?.full_name || req.auth!.fullName;
 
   const activeFacs = db
     .prepare(
@@ -642,21 +567,7 @@ clientSmartRouter.post('/scoring/assess', async (req, res) => {
   const estimatedDailySplitKes =
     estimatedMonthlyKes > 0 ? Math.ceil(estimatedMonthlyKes / 30) : 0;
 
-  const aiText = await generateAiExecutiveNarrative({
-    ownerName,
-    docCount: docs.length,
-    docCategories: Array.from(new Set(docs.map((d: any) => d.doc_category))),
-    policyScore: result.policy_score,
-    riskGrade: result.risk_grade,
-    confidenceScore: result.data_confidence.score,
-    qualifyingLimitKes,
-    arr70CapKes,
-    dscrCapKes,
-    monthlyRevKes: monthlyOperatingRevenueKes,
-    monthlyExpKes: monthlyOperatingExpenseKes,
-    dscr: result.financial_metrics.dscr_proforma,
-    decisionStatus: result.decision_status,
-  });
+  const explanation = await explainCredit(result, 'borrower', qualifyingLimitKes);
 
   const prevVer = db
     .prepare(
@@ -700,8 +611,8 @@ clientSmartRouter.post('/scoring/assess', async (req, res) => {
     recommendedTenorDays,
     kesToCents(estimatedMonthlyKes),
     kesToCents(estimatedDailySplitKes),
-    aiText.mode,
-    aiText.narrative,
+    explanation.provider === 'Groq' ? 'Groq / ' + explanation.model + ' / ' + explanation.promptVersion : 'Policy summary / ' + explanation.promptVersion,
+    explanation.text,
     JSON.stringify(result.category_scores),
     JSON.stringify(result.payment_timing),
     JSON.stringify(result.reason_codes),

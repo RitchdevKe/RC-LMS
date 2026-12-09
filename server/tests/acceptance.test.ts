@@ -1,3 +1,4 @@
+import { explainCredit } from '../src/domain/creditExplanation.js';
 import { parseStatementCsv } from '../src/domain/statementParser.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -6678,4 +6679,33 @@ test('Statement reconciliation includes internal transfers and fails closed for 
     {status:'MISMATCH', checkedRows:2, row:4, differenceCents:1});
   assert.equal(parse(rows.map(row => row.replace(',-10,', ',,'))).reconciliation.status,'INSUFFICIENT_DATA');
   assert.equal(parse([rows[0], '2026-01-02,Own account,10,,', rows[2]]).reconciledWithinTolerance,false);
+});
+test('Groq may select recorded factors without changing policy results or disclosing source data', async () => {
+  const score = evaluateCreditScorecardV1(buildCompleteScoringInputs());
+  score.category_scores[0].factors[0].evidenceRef = 'PRIVATE-REFERENCE';
+  const original = JSON.stringify(score);
+  const codes = score.category_scores[0].factors.slice(0,3).map(f => f.code);
+  const previous = process.env.GROQ_API_KEY;
+  const originalFetch = globalThis.fetch;
+  try {
+    process.env.GROQ_API_KEY = 'seed-only';
+    for (const audience of ['officer', 'borrower'] as const) {
+      globalThis.fetch = async (_url, options) => {
+        assert.ok(!String(options?.body).includes('PRIVATE-REFERENCE'));
+        return Response.json({ choices: [{ message: { content: JSON.stringify({codes}) } }] });
+      };
+      const memo = await explainCredit(score, audience, 25000);
+      assert.equal(memo.provider, 'Groq');
+      assert.deepEqual(memo.factorCodes, codes);
+      if (audience === 'borrower') assert.match(memo.text,/25,000/);
+    }
+    globalThis.fetch = async () => Response.json({choices:[{message:{content:'{"codes":["invented"]}'}}]});
+    assert.equal((await explainCredit(score,'officer')).provider,'Policy summary');
+    globalThis.fetch = async () => new Response(null,{status:429});
+    assert.equal((await explainCredit(score,'borrower',0)).provider,'Policy summary');
+    assert.equal(JSON.stringify(score), original);
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (previous === undefined) delete process.env.GROQ_API_KEY; else process.env.GROQ_API_KEY = previous;
+  }
 });

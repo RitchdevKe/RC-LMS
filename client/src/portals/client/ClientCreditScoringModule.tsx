@@ -718,7 +718,7 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <div className="text-[11px] font-bold uppercase tracking-wider text-[#5B06B8]">
-                        Autonomous AI Executive Assessment &bull; v{latest.version}
+                        Borrower explanation &bull; v{latest.version}
                       </div>
                       <div className="mt-0.5 text-xs text-[#5B4D72]">
                         Engine: <strong>{latest.ai_engine_mode}</strong> &bull; {latest.documents_used_count}{' '}

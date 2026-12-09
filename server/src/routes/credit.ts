@@ -1,3 +1,4 @@
+import { explainCredit } from '../domain/creditExplanation.js';
 import { COLLATERAL_SELECT, computeFsvCents, defaultHaircutFor, effectiveFsvCents, hasUnreleasedCollateral, validCollateralDate } from '../domain/collateral.js';
 import { facilityStatement, matchFacilityStatement } from '../domain/drawdownSettlement.js';
 import { ADVANCE_REMAINING_CENTS_SQL, ADVANCE_REMITTANCE_EVIDENCE_SQL } from '../domain/payrollEngine.js';
@@ -967,7 +968,7 @@ creditRouter.post(
   requirePortal('ADMIN'),
   requireSubmodule('credit:affordability'),
   requireCapability('canEdit'),
-  (req, res) => {
+  async (req, res) => {
     const appId = String(req.params.id);
     const db = getDb();
     const app = db.prepare(`SELECT * FROM credit_applications WHERE id = ?`).get(appId) as any;
@@ -1000,7 +1001,9 @@ creditRouter.post(
     inputs.requestedAmountKes = Math.round(Number(app.requested_amount_cents || 0) / 100);
     inputs.tenorDays = Number(app.tenor_days || 180);
 
-  const output = evaluateCreditScorecardV1(inputs);
+  const policy = evaluateCreditScorecardV1(inputs);
+  const creditMemo = await explainCredit(policy, 'officer');
+  const output = { ...policy, creditMemo };
   const prev = db
     .prepare(`SELECT COALESCE(MAX(version), 0) AS max_ver FROM credit_score_assessments WHERE application_id = ?`)
     .get(appId) as { max_ver: number };
