@@ -16,6 +16,9 @@ function hasColumn(db: DatabaseSync, table: string, column: string): boolean {
 }
 
 function applyIdempotentMigrations(db: DatabaseSync): void {
+  if (!hasColumn(db, 'split_payment_mandates', 'setup_preferences')) {
+    db.exec("ALTER TABLE split_payment_mandates ADD COLUMN setup_preferences TEXT");
+  }
   if (!hasColumn(db, 'verification_checks', 'findings_json')) db.exec('ALTER TABLE verification_checks ADD COLUMN findings_json TEXT');
   if (!hasColumn(db, 'sessions', 'preview_owner_id')) db.exec('ALTER TABLE sessions ADD COLUMN preview_owner_id TEXT REFERENCES users(id)');
   if (!hasColumn(db, 'sessions', 'preview_return_hash')) db.exec('ALTER TABLE sessions ADD COLUMN preview_return_hash TEXT');

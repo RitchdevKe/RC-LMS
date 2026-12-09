@@ -2523,6 +2523,12 @@ test('CS-AI & SPL-01: Autonomous AI Credit Scoring Qualification & Automated Pay
     });
     assert.equal(inf1Resp.status, 200);
     const inf1 = (await inf1Resp.json()) as { autoDeducted: boolean; cycle: any };
+    const duplicate = await fetch(`${baseUrl}/client-smart/split-payments/inflow`, {
+      method: 'POST', headers: authHeader,
+      body: JSON.stringify({ amountKes: 2000, mpesaRef: 'MP-SPL-001', cycleDate: '2026-11-24' }),
+    });
+    assert.equal(duplicate.status, 409);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM split_payment_events WHERE provider_ref='MP-SPL-001' AND event_type='INFLOW_RECEIVED'").get()?.n, 1);
     assert.equal(inf1.autoDeducted, false);
     assert.equal(inf1.cycle.status, 'LISTENING');
     assert.equal(inf1.cycle.available_paybill_balance_cents, kesToCents(2000));

@@ -617,10 +617,17 @@ function computeMpesaB2bFeeCents(amountCents: number): number {
   return 11000;
 }
 
+// Manual scenario inputs do not carry provider settlement evidence.
+function splitSimulationEnabled() {
+  const main = getDb().prepare("SELECT file FROM pragma_database_list WHERE name = 'main'").get();
+  return main?.file === '' && process.env.NODE_ENV !== 'production';
+}
+
 function maskMandate(row: any) {
   if (!row) return null;
   return {
     ...row,
+    preferences: row.setup_preferences ? JSON.parse(row.setup_preferences) : null,
     hasSecret: Boolean(row.daraja_consumer_secret),
     hasPasskey: Boolean(row.daraja_passkey),
     daraja_consumer_secret: row.daraja_consumer_secret ? SECRET_MASK : '',
@@ -802,6 +809,7 @@ clientSmartRouter.get('/split-payments', (req, res) => {
   res.json({
     owner,
     ritchPaybillNo: '4092811',
+    simulationEnabled: splitSimulationEnabled(),
     sweepCutoffEat: '23:00',
     mandate: maskMandate(mandateRow),
     facilities,
@@ -816,6 +824,7 @@ clientSmartRouter.put('/split-payments/mandate', (req, res) => {
   if (!owner) return;
 
   const b = req.body as {
+    preferences?: { shortcodeType?: string; satisfied?: boolean; shielded?: boolean; carry?: boolean };
     facilityId?: string | null;
     companyPaybillNo?: string;
     companyAccountName?: string;
@@ -833,6 +842,10 @@ clientSmartRouter.put('/split-payments/mandate', (req, res) => {
 
   if (!b.companyPaybillNo?.trim() || !b.companyAccountName?.trim()) {
     res.status(400).json({ error: 'companyPaybillNo and companyAccountName are required.' });
+    return;
+  }
+  if (b.status === 'ACTIVE' && !splitSimulationEnabled()) {
+    res.status(409).json({ error: 'Activation requires verified Daraja integration.' });
     return;
   }
   const monthlyKes = Number(b.monthlyInstalmentKes || 0);
@@ -947,6 +960,16 @@ clientSmartRouter.put('/split-payments/mandate', (req, res) => {
       );
     }
 
+    if (b.preferences) {
+      db.prepare('UPDATE split_payment_mandates SET setup_preferences = ? WHERE id = ?').run(
+        JSON.stringify({
+          shortcodeType: b.preferences.shortcodeType === 'TILL' ? 'TILL' : 'PAYBILL',
+          satisfied: b.preferences.satisfied === true,
+          shielded: b.preferences.shielded === true,
+          carry: b.preferences.carry === true,
+        }), mandateId
+      );
+    }
     // Sync today's LISTENING cycle if untouched so preview matches immediately
     const today = todayNairobiISO();
     const todayCyc = db
@@ -970,6 +993,10 @@ clientSmartRouter.put('/split-payments/mandate', (req, res) => {
 clientSmartRouter.post('/split-payments/test-connection', (req, res) => {
   const owner = resolveSmartOwner(req, res);
   if (!owner) return;
+  if (!splitSimulationEnabled()) {
+    res.status(409).json({ error: 'Manual scenario posting requires an isolated test database.' });
+    return;
+  }
 
   const db = getDb();
   const mandate = db
@@ -1017,7 +1044,7 @@ clientSmartRouter.post('/split-payments/test-connection', (req, res) => {
       mandate.id,
       today,
       `DARAJA-${mandate.company_paybill_no}`,
-      `Daraja API handshake verified for Paybill ${mandate.company_paybill_no}; MKASH 4092811 whitelisted.`,
+      `Simulated Daraja connection for Paybill ${mandate.company_paybill_no}; MKASH 4092811 whitelisted.`,
       now
     );
 
@@ -1034,6 +1061,10 @@ clientSmartRouter.post('/split-payments/test-connection', (req, res) => {
 clientSmartRouter.post('/split-payments/inflow', (req, res) => {
   const owner = resolveSmartOwner(req, res);
   if (!owner) return;
+  if (!splitSimulationEnabled()) {
+    res.status(409).json({ error: 'Manual scenario posting requires an isolated test database.' });
+    return;
+  }
 
   const { amountKes, payerName, mpesaRef, cycleDate } = req.body as {
     amountKes?: number;
@@ -1062,7 +1093,13 @@ clientSmartRouter.post('/split-payments/inflow', (req, res) => {
 
   const targetDate = cycleDate?.trim() || todayNairobiISO();
   const inflowCents = kesToCents(amt);
-  const extRef = mpesaRef?.trim() || `C2B-${Date.now().toString().slice(-6)}`;
+  const extRef = mpesaRef?.trim() || newId('C2B');
+  const prior = db.prepare(`SELECT id FROM split_payment_events
+    WHERE mandate_id = ? AND event_type = 'INFLOW_RECEIVED' AND provider_ref = ?`).get(mandate.id, extRef);
+  if (prior) {
+    res.status(409).json({ error: 'This paybill reference has already been recorded.' });
+    return;
+  }
   const customer = payerName?.trim() || 'SME Paybill Customer';
   const now = nowNairobiISO();
 
@@ -1138,7 +1175,7 @@ clientSmartRouter.post('/split-payments/inflow', (req, res) => {
            WHERE id = ?`
         ).run(inflowCents, principalCents, feeCents, excessCents, now, cycle.id);
 
-        const dedRef = `SPL-${targetDate}-${mandate.ritch_paybill_no}`;
+        const dedRef = `SPL-${cycle.id}`;
         const evtDedId = newId('spevt');
         db.prepare(
           `INSERT INTO split_payment_events (
@@ -1220,6 +1257,10 @@ clientSmartRouter.post('/split-payments/inflow', (req, res) => {
 clientSmartRouter.post('/split-payments/run-11pm-sweep', (req, res) => {
   const owner = resolveSmartOwner(req, res);
   if (!owner) return;
+  if (!splitSimulationEnabled()) {
+    res.status(409).json({ error: 'Manual scenario posting requires an isolated test database.' });
+    return;
+  }
 
   const { cycleDate } = req.body as { cycleDate?: string };
   const db = getDb();
@@ -1257,18 +1298,19 @@ clientSmartRouter.post('/split-payments/run-11pm-sweep', (req, res) => {
       }
       shortfall = Math.max(0, Number(cycle.total_required_cents) - sweptPrincipal);
       const nextCycleStatus = shortfall === 0 ? 'SATISFIED' : 'PARTIAL_SWEEP_11PM';
-      const sweepRef = `SWEEP11PM-${targetDate}`;
+      const sweepRef = `SWEEP11PM-${cycle.id}`;
 
       db.prepare(
         `UPDATE split_payment_daily_cycles SET
           available_paybill_balance_cents = 0,
+          untouched_sme_funds_cents = untouched_sme_funds_cents + ?,
           deducted_principal_cents = ?,
           deducted_mpesa_fee_cents = ?,
           carry_forward_out_cents = ?,
           status = ?,
           swept_at = ?
          WHERE id = ?`
-      ).run(sweptPrincipal, feeCents, shortfall, nextCycleStatus, now, cycle.id);
+      ).run(avail - sweptPrincipal - feeCents, sweptPrincipal, feeCents, shortfall, nextCycleStatus, now, cycle.id);
 
       db.prepare(
         `INSERT INTO split_payment_events (
@@ -1314,7 +1356,7 @@ clientSmartRouter.post('/split-payments/run-11pm-sweep', (req, res) => {
         newId('spevt'),
         mandate.id,
         targetDate,
-        `SWEEP11PM-${targetDate}`,
+        `SWEEP11PM-${cycle.id}`,
         `11:00 PM EAT sweep found KES 0 in SME Paybill ${mandate.company_paybill_no}.`,
         now
       );
