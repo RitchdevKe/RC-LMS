@@ -63,12 +63,14 @@ export const ClientPortal: React.FC<{
   const [payForm, setPayForm] = useState({
     facilityId: '',
     channel: 'MPESA',
-    externalRef: `MP-${Date.now().toString().slice(-6)}`,
-    amountKes: 50000,
+    allocation: '',
+    externalRef: '',
+    valueDate: '',
+    amountKes: '',
   });
-  const [mpesaPhone, setMpesaPhone] = useState('+254712345678');
+  const [mpesaPhone, setMpesaPhone] = useState('');
   const [stkSession, setStkSession] = useState<StkPushSession | null>(null);
-  const [initiatingStk, setInitiatingStk] = useState(false);
+  const [submittingPayment, setSubmittingPayment] = useState(false);
   const [docForm, setDocForm] = useState({
     docType: 'MPESA_STATEMENT',
     title: '6-Month M-Pesa Till Statement',
@@ -92,12 +94,10 @@ export const ClientPortal: React.FC<{
       setApps(a.applications || []);
       setKyc(k);
       if (k?.profile?.phone) {
-        setMpesaPhone((prev) => (prev === '+254712345678' || !prev ? k.profile.phone : prev));
+        setMpesaPhone((prev) => (!prev ? k.profile.phone : prev));
       }
       setCases(c.cases || []);
-      if (f.facilities?.[0] && !payForm.facilityId) {
-        setPayForm((prev) => ({ ...prev, facilityId: f.facilities[0].id }));
-      }
+
     } catch (e: unknown) {
       setErr(e instanceof Error ? e.message : 'Failed to load client portal');
     }
@@ -107,43 +107,59 @@ export const ClientPortal: React.FC<{
     loadAll();
   }, [user.userId]);
 
+  const payableFacilities = facData.facilities.filter(f => f.outstanding_principal_cents > 0 && !['SETTLED', 'WRITTEN_OFF'].includes(f.status));
+  const facility = payForm.facilityId ? payableFacilities.find(f => f.id === payForm.facilityId) : payableFacilities[0];
+  const allocationsFor = (f: typeof facility) => {
+    if (!f) return [];
+    const draws = facData.drawdowns.filter(d => d.facility_id === f.id && d.outstanding_cents > 0);
+    const remainder = f.outstanding_principal_cents - draws.reduce((sum, d) => sum + d.outstanding_cents, 0);
+    const options = draws.map(d => ({id: String(d.id), label: String(d.drawdown_no), cents: Number(d.outstanding_cents)}));
+    if (remainder > 0) options.unshift({id: 'facility', label: 'Unallocated facility principal', cents: remainder});
+    return options;
+  };
+  const allocations = allocationsFor(facility);
+  const allocation = payForm.allocation ? allocations.find(a => a.id === payForm.allocation) : (allocations.length === 1 ? allocations[0] : undefined);
+  const chooseFacility = (id: string, pct?: number) => {
+    const options = allocationsFor(payableFacilities.find(f => f.id === id));
+    const target = (facility?.id === id ? options.find(a => a.id === allocation?.id) : undefined) ?? (options.length === 1 ? options[0] : undefined);
+    setPayForm(prev => ({...prev, facilityId: id, allocation: target?.id ?? '', externalRef: '',
+      amountKes: pct && target ? String(Math.max(1, Math.round(target.cents * pct)) / 100) : ''}));
+    setMsg(null);
+    setErr(null);
+  };
+
   const submitRepayment = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submittingPayment || !facility || !allocation) return;
     setErr(null);
-    if (payForm.channel === 'MPESA') {
-      if (!payForm.facilityId) {
-        setErr('Select a facility before triggering M-Pesa STK Push.');
-        return;
-      }
-      setInitiatingStk(true);
-      try {
+    setMsg(null);
+    setSubmittingPayment(true);
+    const payment = {
+      facilityId: facility.id,
+      drawdownId: allocation.id === 'facility' ? undefined : allocation.id,
+      amountKes: Number(payForm.amountKes),
+    };
+    try {
+      if (payForm.channel === 'MPESA') {
         const res = await apiFetch<{ stkRequest: StkPushSession }>('/mpesa/stk/initiate', {
           method: 'POST',
-          body: JSON.stringify({
-            paymentPurpose: 'FACILITY_REPAYMENT',
-            facilityId: payForm.facilityId,
-            amountKes: payForm.amountKes,
-            phone: mpesaPhone,
-          }),
+          body: JSON.stringify({...payment, paymentPurpose: 'FACILITY_REPAYMENT', phone: mpesaPhone}),
         });
         setStkSession(res.stkRequest);
         setMsg(`M-Pesa STK Push sent to ${mpesaPhone}. Enter your M-Pesa PIN on your handset.`);
-      } catch (e: unknown) {
-        setErr(e instanceof Error ? e.message : 'M-Pesa STK Push failed');
-      } finally {
-        setInitiatingStk(false);
+      } else {
+        const {receipt} = await apiFetch<{receipt: {receipt_no: string; clearing_status: string}}>('/sme/repayments/manual', {
+          method: 'POST',
+          body: JSON.stringify({...payment, channel: payForm.channel, externalRef: payForm.externalRef.trim(), valueDate: payForm.valueDate || undefined}),
+        });
+        setMsg(`Receipt ${receipt.receipt_no} · ${receipt.clearing_status.replace(/_/g, ' ')}`);
+        setPayForm(prev => ({...prev, allocation: '', amountKes: '', externalRef: '', valueDate: ''}));
+        await loadAll();
       }
-      return;
-    }
-    try {
-      await apiFetch('/sme/repayments/manual', {
-        method: 'POST',
-        body: JSON.stringify(payForm),
-      });
-      setMsg('Repayment recorded and allocated to your facility.');
-      loadAll();
     } catch (e: unknown) {
       setErr(e instanceof Error ? e.message : 'Payment failed');
+    } finally {
+      setSubmittingPayment(false);
     }
   };
 
@@ -265,17 +281,16 @@ export const ClientPortal: React.FC<{
                 <Wallet className="h-4 w-4 text-[#087F8C]" /> Select Active Facility to Pay
               </h2>
               <p className="text-[#5B4D72] mt-0.5">
-                Pick a facility below to prefill the settlement amount on the right.
+                Choose a facility. For multiple balances, select the drawdown before using an amount preset.
               </p>
             </div>
-            {facData.facilities.length === 0 ? (
+            {payableFacilities.length === 0 ? (
               <div className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-6 text-center text-[#5B4D72]">
                 No facilities available for payment yet.
               </div>
             ) : (
-              facData.facilities.map((f) => {
-                const isSelected = payForm.facilityId === f.id;
-                const outKes = Math.max(100, Math.round(Number(f.outstanding_principal_cents || 0) / 100));
+              payableFacilities.map((f) => {
+                const isSelected = facility?.id === f.id;
                 return (
                   <div
                     key={f.id}
@@ -312,14 +327,7 @@ export const ClientPortal: React.FC<{
                         <button
                           key={preset.label}
                           type="button"
-                          onClick={() =>
-                            setPayForm((prev) => ({
-                              ...prev,
-                              facilityId: f.id,
-                              amountKes: Math.max(100, Math.round(outKes * preset.pct)),
-                              externalRef: `MP-${Date.now().toString().slice(-6)}`,
-                            }))
-                          }
+                          onClick={() => chooseFacility(f.id, preset.pct)}
                           className="rounded-lg border border-[#E6E0F0] bg-white px-2.5 py-1 font-semibold text-[#310264] hover:bg-purple-50"
                         >
                           Pay {preset.label}
@@ -340,17 +348,27 @@ export const ClientPortal: React.FC<{
               <div>
                 <label className="mb-1 block font-semibold text-[#5B4D72]">Facility</label>
                 <select
-                  value={payForm.facilityId}
-                  onChange={(e) => setPayForm({ ...payForm, facilityId: e.target.value })}
+                  required
+                  value={facility?.id ?? ''}
+                  onChange={(e) => chooseFacility(e.target.value)}
                   className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
                 >
-                  {facData.facilities.map((f) => (
+                  {!facility && <option value="" disabled>Select a payable facility</option>}
+                  {payableFacilities.map((f) => (
                     <option key={f.id} value={f.id}>
                       {f.facility_no} ({formatKes(f.outstanding_principal_cents)})
                     </option>
                   ))}
                 </select>
               </div>
+              {allocations.some(a => a.id !== 'facility') && (
+                <label className="block font-semibold">Apply payment to
+                  <select required className="block w-full rounded-xl border p-2" value={allocation?.id ?? ''} onChange={e=>setPayForm({...payForm, allocation:e.target.value, amountKes:''})}>
+                    <option value="" disabled>Select balance</option>
+                    {allocations.map(a=><option key={a.id} value={a.id}>{a.label} · {formatKes(a.cents)}</option>)}
+                  </select>
+                </label>
+              )}
               <div>
                 <label className="mb-1 block font-semibold text-[#5B4D72]">Channel</label>
                 <select
@@ -367,9 +385,12 @@ export const ClientPortal: React.FC<{
                 <label className="mb-1 block font-semibold text-[#5B4D72]">Amount (KES)</label>
                 <input
                   type="number"
-                  min={100}
+                  required
+                  min={0.01}
+                  step={0.01}
+                  max={allocation ? allocation.cents / 100 : undefined}
                   value={payForm.amountKes}
-                  onChange={(e) => setPayForm({ ...payForm, amountKes: Number(e.target.value) })}
+                  onChange={(e) => setPayForm({ ...payForm, amountKes: e.target.value })}
                   className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono font-bold"
                 />
               </div>
@@ -384,22 +405,27 @@ export const ClientPortal: React.FC<{
                     className="w-full rounded-xl border border-emerald-300 bg-emerald-50/40 px-3 py-2 font-mono font-semibold text-[#065f46]"
                   />
                   <p className="mt-1 text-[11px] text-[#047857]">
-                    An STK Push prompt will be sent to this phone for Paybill 4092811.
+                    An STK Push prompt will be sent to this phone.
                   </p>
                 </div>
               ) : (
                 <div>
                   <label className="mb-1 block font-semibold text-[#5B4D72]">External Reference</label>
                   <input
+                    required
                     value={payForm.externalRef}
                     onChange={(e) => setPayForm({ ...payForm, externalRef: e.target.value })}
                     className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono"
                   />
                 </div>
               )}
+              {payForm.channel !== 'MPESA' && <label className="block font-semibold">Value date (defaults to today)
+                <input type="date" className="block w-full rounded-xl border p-2" value={payForm.valueDate}
+                  onChange={e=>setPayForm({...payForm,valueDate:e.target.value})} />
+              </label>}
               <button
                 type="submit"
-                disabled={initiatingStk}
+                disabled={submittingPayment || !allocation}
                 className={`w-full rounded-xl py-2.5 font-semibold text-white disabled:opacity-50 ${
                   payForm.channel === 'MPESA'
                     ? 'bg-[#047857] hover:bg-[#065f46]'
@@ -407,7 +433,7 @@ export const ClientPortal: React.FC<{
                 }`}
               >
                 {payForm.channel === 'MPESA'
-                  ? initiatingStk
+                  ? submittingPayment
                     ? 'Sending STK Push...'
                     : 'Push M-Pesa STK Prompt'
                   : 'Submit Payment'}
@@ -496,6 +522,8 @@ export const ClientPortal: React.FC<{
                         {r.receipt_no} &bull; {r.channel.replace(/_/g, ' ')}
                       </div>
                       <div className="text-[11px] text-[#5B4D72]">
+                        Facility: {facData.facilities.find(f => f.id === r.facility_id)?.facility_no ?? r.facility_id}
+                        {r.drawdown_id && <> · {facData.drawdowns.find(d => d.id === r.drawdown_id)?.drawdown_no ?? r.drawdown_id}</>}<br />
                         Ref: {r.external_ref} &bull; Value Date: {r.value_date || r.created_at?.slice(0, 10) || '—'}
                       </div>
                     </div>
