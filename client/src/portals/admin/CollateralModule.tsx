@@ -867,7 +867,9 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
                     </div>
                     <h2 className="mt-1.5 text-sm font-extrabold text-[#310264]">{selectedAsset.title}</h2>
                     <div className="text-[11px] text-[#5B4D72]">
-                      {selectedAsset.sme_name} · <span className="font-mono-num">{selectedAsset.identifier_or_serial}</span>
+                      {selectedAsset.sme_name} ({selectedAsset.sme_id}) · <span className="font-mono-num">{selectedAsset.identifier_or_serial}</span>
+                      {selectedAsset.facility_no && <span className="block">Linked facility {selectedAsset.facility_no}</span>}
+                      {selectedAsset.registered_by_user_id && <span className="block">Registered by {selectedAsset.registered_by_user_id}</span>}
                     </div>
                   </div>
 

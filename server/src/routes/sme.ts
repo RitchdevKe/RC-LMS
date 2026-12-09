@@ -1,3 +1,4 @@
+import { COLLATERAL_SELECT, computeFsvCents, defaultHaircutFor, effectiveFsvCents, hasUnreleasedCollateral, validCollateralDate } from '../domain/collateral.js';
 import { RECEIPT_EVIDENCE_SELECT } from '../domain/receiptEvidence.js';
 import { applyDrawdownPayment, drawdownPaymentError, facilityStatement, matchFacilityStatement } from '../domain/drawdownSettlement.js';
 import { Router } from 'express';
@@ -84,15 +85,15 @@ smeRouter.get('/overview', requirePortal('SME', 'ADMIN'), (req, res) => {
     .prepare(`SELECT * FROM credit_applications WHERE borrower_type = 'SME' AND borrower_id = ? ORDER BY created_at DESC`)
     .all(smeId);
   const assets = db
-    .prepare(`SELECT * FROM assets_collateral WHERE sme_id = ? ORDER BY created_at DESC`)
-    .all(smeId);
+    .prepare(`${COLLATERAL_SELECT} WHERE a.sme_id=? ORDER BY a.created_at DESC`)
+    .all(smeId).map(a => ({ ...a, fsv_cents: effectiveFsvCents(a) }));
   const collateralEvents = db
     .prepare(
       `SELECT e.*
        FROM collateral_events e
        INNER JOIN assets_collateral a ON a.id = e.asset_id
        WHERE a.sme_id = ?
-       ORDER BY e.created_at DESC LIMIT 100`
+       ORDER BY e.created_at DESC, e.rowid DESC`
     )
     .all(smeId);
   const documents = db
@@ -1329,41 +1330,11 @@ const ALLOWED_ASSET_CATEGORIES = new Set([
   'REAL_PROPERTY',
 ]);
 
-function defaultCollateralHaircut(category: string, legalStatus: string): number {
-  if (legalStatus === 'NON_ASSIGNABLE_CONTRACTUAL_RIGHT') return 100;
-  switch (category) {
-    case 'EMPLOYER_UNDERTAKING':
-      return 0;
-    case 'CORPORATE_GUARANTEE':
-      return 10;
-    case 'DATA_CENTRE_RACK':
-    case 'REAL_PROPERTY':
-      return 20;
-    case 'CROSS_CONNECT':
-    case 'NETWORK_EQUIPMENT':
-      return 25;
-    case 'ISP_LICENCE':
-    case 'ASN_NUMBER':
-      return 100;
-    default:
-      return 25;
-  }
-}
-
-function computeCollateralFsvCents(
-  valuationCents: number,
-  haircutPct: number,
-  legalStatus: string
-): number {
-  if (legalStatus === 'NON_ASSIGNABLE_CONTRACTUAL_RIGHT') return 0;
-  const clamped = Math.max(0, Math.min(100, Number(haircutPct || 0)));
-  return Math.round((Number(valuationCents || 0) * (100 - clamped)) / 100);
-}
-
 /**
  * Employer Self-Service Collateral Declaration (AST-01 Haircut & Non-Assignable Rules)
  */
-smeRouter.post('/assets', requirePortal('SME', 'ADMIN'), (req, res) => {
+smeRouter.post('/assets', requirePortal('SME', 'ADMIN'), requireSubmodule('assets:registry', 'assets:coverage'), requireCapability('canAdd'), (req, res) => {
+  if (!req.auth!.access.capabilities.canAdd) return void res.status(403).json({ error: 'Your role cannot change this collateral record.' });
   const smeId = resolveScopedSmeId(req, res, req.body?.smeId as string | undefined);
   if (!smeId) return;
 
@@ -1381,11 +1352,18 @@ smeRouter.post('/assets', requirePortal('SME', 'ADMIN'), (req, res) => {
     notes?: string;
   };
 
-  if (!b.title?.trim() || !b.identifierOrSerial?.trim()) {
+  if (typeof b.title !== 'string' || !b.title.trim() || typeof b.identifierOrSerial !== 'string' || !b.identifierOrSerial.trim()) {
     res.status(400).json({ error: 'title and identifierOrSerial are required.' });
     return;
   }
 
+  if (!validCollateralDate(b.expiryDate) || !validCollateralDate(b.insuranceExpiryDate)) {
+    return void res.status(400).json({ error: 'Enter a valid calendar expiry date.' });
+  }
+  const valKes = b.valuationKes;
+  if (typeof valKes !== 'number' || !Number.isFinite(valKes) || valKes < 0 || !Number.isSafeInteger(kesToCents(valKes)) || valKes !== kesToCents(valKes) / 100) {
+    return void res.status(400).json({ error: 'Enter a non-negative valuation in whole cents.' });
+  }
   const category = b.assetCategory || 'NETWORK_EQUIPMENT';
   if (!ALLOWED_ASSET_CATEGORIES.has(category)) {
     res.status(400).json({ error: `Invalid assetCategory: ${category}` });
@@ -1395,7 +1373,7 @@ smeRouter.post('/assets', requirePortal('SME', 'ADMIN'), (req, res) => {
   const db = getDb();
   if (b.facilityId) {
     const fac = db
-      .prepare(`SELECT id FROM facilities WHERE id = ? AND obligor_id = ?`)
+      .prepare(`SELECT id FROM facilities WHERE id = ? AND obligor_type='SME' AND obligor_id = ?`)
       .get(b.facilityId, smeId);
     if (!fac) {
       res.status(403).json({ error: 'Selected facility does not belong to this SME.' });
@@ -1406,14 +1384,14 @@ smeRouter.post('/assets', requirePortal('SME', 'ADMIN'), (req, res) => {
   const legalStatus = ['ISP_LICENCE', 'ASN_NUMBER'].includes(category)
     ? 'NON_ASSIGNABLE_CONTRACTUAL_RIGHT'
     : 'LEGAL_REVIEW_PENDING';
-  const haircut = defaultCollateralHaircut(category, legalStatus);
-  const valKes = Math.max(0, Number(b.valuationKes || 0));
+  const haircut = defaultHaircutFor(category, legalStatus);
   const valCents = kesToCents(valKes);
-  const fsvCents = computeCollateralFsvCents(valCents, haircut, legalStatus);
+  const fsvCents = computeFsvCents(valCents, haircut, legalStatus);
   const id = newId('ast');
   const now = nowNairobiISO();
 
   const created = runInTx(db, () => {
+    if (hasUnreleasedCollateral(db, category, b.identifierOrSerial!)) return null;
     db.prepare(
       `INSERT INTO assets_collateral (
         id, sme_id, facility_id, asset_category, title, identifier_or_serial, counterparty_or_issuer,
@@ -1453,16 +1431,22 @@ smeRouter.post('/assets', requirePortal('SME', 'ADMIN'), (req, res) => {
       now
     );
 
-    return db.prepare(`SELECT * FROM assets_collateral WHERE id = ?`).get(id);
+    db.prepare(`INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, sme_id, action, entity_type, entity_id, after_json, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, 'COLLATERAL_REGISTERED', 'ASSET_COLLATERAL', ?, ?, ?)`).run(
+      newId('aud'), id, req.auth!.userId, req.auth!.role, req.auth!.portal, smeId, id,
+      JSON.stringify({ facilityId: b.facilityId || null, category, valuationCents: valCents, identifier: b.identifierOrSerial!.trim() }), now);
+    return db.prepare(`${COLLATERAL_SELECT} WHERE a.id=?`).get(id);
   });
 
+  if (!created) return void res.status(409).json({ error: 'This collateral identifier already belongs to an unreleased security.' });
   res.status(201).json({ asset: created });
 });
 
 /**
  * Employer Self-Service Insurance Policy & Expiry Update
  */
-smeRouter.patch('/assets/:assetId/insurance', requirePortal('SME', 'ADMIN'), (req, res) => {
+smeRouter.patch('/assets/:assetId/insurance', requirePortal('SME', 'ADMIN'), requireSubmodule('assets:registry', 'assets:coverage'), requireCapability('canEdit'), (req, res) => {
+  if (!req.auth!.access.capabilities.canEdit) return void res.status(403).json({ error: 'Your role cannot change this collateral record.' });
   const smeId = resolveScopedSmeId(req, res, req.body?.smeId as string | undefined);
   if (!smeId) return;
 
@@ -1492,6 +1476,7 @@ smeRouter.patch('/assets/:assetId/insurance', requirePortal('SME', 'ADMIN'), (re
     return;
   }
 
+  if (!validCollateralDate(insuranceExpiryDate)) return void res.status(400).json({ error: 'Enter a valid calendar insurance expiry date.' });
   const nextExpiry =
     typeof insuranceExpiryDate === 'string' && insuranceExpiryDate.trim()
       ? insuranceExpiryDate.trim()
@@ -1524,7 +1509,12 @@ smeRouter.patch('/assets/:assetId/insurance', requirePortal('SME', 'ADMIN'), (re
       now
     );
 
-    return db.prepare(`SELECT * FROM assets_collateral WHERE id = ?`).get(assetId);
+    db.prepare(`INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, sme_id, action, entity_type, entity_id, before_json, after_json, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, 'COLLATERAL_INSURANCE_UPDATED', 'ASSET_COLLATERAL', ?, ?, ?, ?)`).run(
+      newId('aud'), assetId, req.auth!.userId, req.auth!.role, req.auth!.portal, smeId, assetId,
+      JSON.stringify({ policy: existing.insurance_policy, expiry: existing.insurance_expiry_date }),
+      JSON.stringify({ policy: trimmedPolicy, expiry: nextExpiry }), now);
+    return db.prepare(`${COLLATERAL_SELECT} WHERE a.id=?`).get(assetId);
   });
 
   res.json({ asset: updated });

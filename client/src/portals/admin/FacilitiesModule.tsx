@@ -784,7 +784,7 @@ export const FacilitiesModule: React.FC<FacilitiesModuleProps> = ({
           <div className="space-y-4">
             {diFacilities.map((f) => {
               const linkedAssets = assets.filter(
-                (a) => a.status === 'ACTIVE' && a.facility_id === f.id
+                (a) => a.status === 'ACTIVE' && a.facility_id === f.id && f.obligor_type === 'SME' && a.sme_id === f.obligor_id
               );
               const totalFsv = linkedAssets.reduce(
                 (s, a) =>
@@ -955,6 +955,13 @@ export const FacilitiesModule: React.FC<FacilitiesModuleProps> = ({
               <div>Limit: <strong className="font-mono-num">{formatKes(statementModal.facility.approved_limit_cents)}</strong></div>
               <div>Disbursed: <strong className="font-mono-num">{formatKes(statementModal.facility.disbursed_principal_cents)}</strong></div>
               <div>Outstanding: <strong className="font-mono-num text-[#F86805]">{formatKes(statementModal.facility.outstanding_principal_cents)}</strong></div>
+            </div>
+            <div>
+              <h4 className="mb-1.5 font-bold text-[#310264]">Linked collateral ({statementModal.collateral.length})</h4>
+              {statementModal.collateral.length === 0 && <p>No collateral linked to this facility and obligor.</p>}
+              {statementModal.collateral.map((asset: any) => (
+                <p key={asset.id}>{asset.title} · {asset.identifier_or_serial} · {asset.status} · {asset.pledgeable_legal_status}</p>
+              ))}
             </div>
             <div>
               <h4 className="mb-1.5 font-bold text-[#310264]">Drawdowns ({statementModal.drawdowns.length})</h4>

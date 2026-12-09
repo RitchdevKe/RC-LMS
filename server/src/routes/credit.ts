@@ -1,3 +1,4 @@
+import { COLLATERAL_SELECT, computeFsvCents, defaultHaircutFor, effectiveFsvCents, hasUnreleasedCollateral, validCollateralDate } from '../domain/collateral.js';
 import { facilityStatement, matchFacilityStatement } from '../domain/drawdownSettlement.js';
 import { ADVANCE_REMAINING_CENTS_SQL, ADVANCE_REMITTANCE_EVIDENCE_SQL } from '../domain/payrollEngine.js';
 import { findOutboundEvidence, matchOutboundEvidence } from '../domain/outboundEvidence.js';
@@ -1810,11 +1811,7 @@ creditRouter.get(
       .all();
     const assets = db
       .prepare(
-        `SELECT a.*, s.trading_name AS sme_name, f.facility_no
-         FROM assets_collateral a
-         LEFT JOIN smes s ON s.id = a.sme_id
-         LEFT JOIN facilities f ON f.id = a.facility_id
-         ORDER BY a.created_at DESC`
+        `${COLLATERAL_SELECT} ORDER BY a.created_at DESC`
       )
       .all();
     res.json({ facilities, drawdowns, salaryAdvances, assets: assets.map((asset: any) => ({ ...asset, fsv_cents: effectiveFsvCents(asset) })), salaryAdvanceWindow: {
@@ -2064,7 +2061,10 @@ creditRouter.get(
       LEFT JOIN facility_drawdowns d ON d.id=r.drawdown_id AND d.facility_id=r.facility_id
       LEFT JOIN journals j ON j.source_module='PAYMENTS' AND j.source_event_id=r.id
       WHERE r.facility_id=? ORDER BY r.created_at DESC, r.receipt_no DESC`).all(facId);
-    res.json({ facility, drawdowns, receipts });
+    const collateral = db.prepare(`SELECT a.id, a.sme_id, a.facility_id, a.title, a.identifier_or_serial, a.pledgeable_legal_status, a.status
+      FROM assets_collateral a JOIN facilities f ON f.id=a.facility_id AND f.obligor_type='SME' AND f.obligor_id=a.sme_id
+      WHERE f.id=? ORDER BY a.created_at DESC, a.id`).all(facId);
+    res.json({ facility, drawdowns, receipts, collateral });
   }
 );
 
@@ -2294,39 +2294,6 @@ creditRouter.post(
   recordFacilityWriteOff
 );
 
-function defaultHaircutFor(category: string, legalStatus: string): number {
-  if (legalStatus === 'NON_ASSIGNABLE_CONTRACTUAL_RIGHT') return 100;
-  switch (category) {
-    case 'EMPLOYER_UNDERTAKING':
-      return 0;
-    case 'CORPORATE_GUARANTEE':
-      return 10;
-    case 'DATA_CENTRE_RACK':
-    case 'REAL_PROPERTY':
-      return 20;
-    case 'CROSS_CONNECT':
-    case 'NETWORK_EQUIPMENT':
-      return 25;
-    case 'ISP_LICENCE':
-    case 'ASN_NUMBER':
-      return 100;
-    default:
-      return 25;
-  }
-}
-
-function computeFsvCents(valuationCents: number, haircutPct: number, legalStatus: string): number {
-  if (legalStatus === 'NON_ASSIGNABLE_CONTRACTUAL_RIGHT') return 0;
-  const clamped = Math.max(0, Math.min(100, Number(haircutPct || 0)));
-  return Math.round((Number(valuationCents || 0) * (100 - clamped)) / 100);
-}
-
-function effectiveFsvCents(asset: any): number {
-  if (asset.pledgeable_legal_status === 'NON_ASSIGNABLE_CONTRACTUAL_RIGHT') return 0;
-  if (Number(asset.fsv_cents) > 0) return Number(asset.fsv_cents);
-  return computeFsvCents(Number(asset.valuation_cents || 0), Number(asset.haircut_pct ?? 25), asset.pledgeable_legal_status);
-}
-
 const VALID_LEGAL_STATUSES = [
   'PLEDGEABLE_PERFECTED',
   'LEGAL_REVIEW_PENDING',
@@ -2348,8 +2315,8 @@ function validateCollateralPerfection(
   if (!VALID_LEGAL_STATUSES.includes(legalStatus as any)) {
     return 'Invalid pledgeableLegalStatus.';
   }
-  if (['ISP_LICENCE', 'ASN_NUMBER'].includes(category) && legalStatus === 'PLEDGEABLE_PERFECTED') {
-    return `${category} is a regulatory/non-assignable right and cannot be marked PLEDGEABLE_PERFECTED.`;
+  if (['ISP_LICENCE', 'ASN_NUMBER'].includes(category) && legalStatus !== 'NON_ASSIGNABLE_CONTRACTUAL_RIGHT') {
+    return `${category} must remain a non-assignable contractual right.`;
   }
   if (
     legalStatus === 'PLEDGEABLE_PERFECTED' &&
@@ -2359,13 +2326,6 @@ function validateCollateralPerfection(
     return `eCitizen MPSR registration number is required before marking ${category} as PLEDGEABLE_PERFECTED.`;
   }
   return null;
-}
-
-function validCollateralDate(value: unknown): boolean {
-  if (value === undefined || value === null || value === '') return true;
-  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
-  const time = Date.parse(value + 'T00:00:00Z');
-  return Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === value;
 }
 
 creditRouter.get(
@@ -2379,20 +2339,15 @@ creditRouter.get(
 
   if (req.auth!.portal === 'SME') {
     const assets = db
-      .prepare(`SELECT * FROM assets_collateral WHERE sme_id = ? ORDER BY created_at DESC`)
-      .all(req.auth!.smeId || '');
+      .prepare(`${COLLATERAL_SELECT} WHERE a.sme_id=? ORDER BY a.created_at DESC`)
+      .all(req.auth!.smeId || '').map(a => ({ ...a, fsv_cents: effectiveFsvCents(a) }));
     res.json({ assets });
     return;
   }
 
   const rawAssets = db
     .prepare(
-      `SELECT a.*, s.trading_name AS sme_name,
-              f.facility_no, f.status AS facility_status, f.product_family AS facility_product_family,
-              f.outstanding_principal_cents + f.accrued_interest_fees_cents AS facility_outstanding_cents
-       FROM assets_collateral a
-       JOIN smes s ON s.id = a.sme_id
-       LEFT JOIN facilities f ON f.id = a.facility_id
+      `${COLLATERAL_SELECT}
        ORDER BY CASE a.status WHEN 'ACTIVE' THEN 0 WHEN 'ENFORCEMENT' THEN 1 ELSE 2 END, a.created_at DESC`
     )
     .all() as any[];
@@ -2610,8 +2565,6 @@ creditRouter.post(
         return void res.status(400).json({ error: 'Enter a valid calendar date for collateral and insurance expiry.' });
       }
     }
-    const duplicate = db.prepare("SELECT id FROM assets_collateral WHERE asset_category = ? AND TRIM(identifier_or_serial) = ? COLLATE NOCASE AND status != 'RELEASED'").get(category, b.identifierOrSerial.trim());
-    if (duplicate) return void res.status(409).json({ error: 'This collateral identifier already belongs to an unreleased security.' });
     const legalStatus =
       b.pledgeableLegalStatus ||
       (['ISP_LICENCE', 'ASN_NUMBER'].includes(category) ? 'NON_ASSIGNABLE_CONTRACTUAL_RIGHT' : 'LEGAL_REVIEW_PENDING');
@@ -2626,7 +2579,8 @@ creditRouter.post(
     const valCents = kesToCents(b.valuationKes || 0);
     const fsvCents = computeFsvCents(valCents, haircut, legalStatus);
 
-    runInTx(db, () => {
+    const asset = runInTx(db, () => {
+      if (hasUnreleasedCollateral(db, category, b.identifierOrSerial)) return null;
       db.prepare(
         `INSERT INTO assets_collateral (
           id, sme_id, facility_id, asset_category, title, identifier_or_serial, counterparty_or_issuer,
@@ -2680,9 +2634,11 @@ creditRouter.post(
         'Collateral asset registered',
         now
       );
+      return db.prepare(`${COLLATERAL_SELECT} WHERE a.id=?`).get(id);
     });
 
-    res.status(201).json({ asset: db.prepare(`SELECT * FROM assets_collateral WHERE id = ?`).get(id) });
+    if (!asset) return void res.status(409).json({ error: 'This collateral identifier already belongs to an unreleased security.' });
+    res.status(201).json({ asset });
   }
 );
 

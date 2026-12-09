@@ -119,6 +119,8 @@ export const SmeCollateralModule: React.FC<SmeCollateralModuleProps> = ({
   onNotify,
   onError,
 }) => {
+  const canDeclare = !user.isPreview && !!user.access?.capabilities.canAdd;
+  const canEdit = !user.isPreview && !!user.access?.capabilities.canEdit;
   const sme = data?.sme || {};
   const assets: any[] = data?.assets || [];
   const facilities: any[] = data?.facilities || [];
@@ -143,7 +145,7 @@ export const SmeCollateralModule: React.FC<SmeCollateralModuleProps> = ({
     title: '',
     identifierOrSerial: '',
     counterpartyOrIssuer: '',
-    valuationKes: 1500000,
+    valuationKes: '',
     facilityId: '',
     location: '',
     expiryDate: '',
@@ -158,6 +160,8 @@ export const SmeCollateralModule: React.FC<SmeCollateralModuleProps> = ({
     return map;
   }, [facilities]);
 
+  const securedFacilities = useMemo(() => facilities.filter(f => f.obligor_type === 'SME' && f.obligor_id === sme.id && ['ACTIVE', 'OVERDUE', 'RESTRUCTURED'].includes(f.status)), [facilities, sme.id]);
+
   const metrics = useMemo(() => {
     const activeAssets = assets.filter((a) => a.status === 'ACTIVE');
     const totalOmvCents = activeAssets.reduce((s, a) => s + Number(a.valuation_cents || 0), 0);
@@ -167,12 +171,13 @@ export const SmeCollateralModule: React.FC<SmeCollateralModuleProps> = ({
         ? Math.round(((totalOmvCents - totalEligibleFsvCents) / totalOmvCents) * 1000) / 10
         : 0;
 
-    const totalDebtCents = facilities.reduce(
+    const securedFsvCents = activeAssets.filter(a => a.pledgeable_legal_status === 'PLEDGEABLE_PERFECTED' && securedFacilities.some(f => f.id === a.facility_id && f.obligor_id === a.sme_id)).reduce((sum, a) => sum + effectiveFsvCents(a), 0);
+    const totalDebtCents = securedFacilities.reduce(
       (s, f) => s + Number(f.outstanding_principal_cents || 0),
       0
     );
     const coverageRatioPct =
-      totalDebtCents > 0 ? Math.round((totalEligibleFsvCents / totalDebtCents) * 1000) / 10 : 100;
+      totalDebtCents > 0 ? Math.round((securedFsvCents / totalDebtCents) * 1000) / 10 : 0;
 
     const perfectedCount = activeAssets.filter(
       (a) => a.pledgeable_legal_status === 'PLEDGEABLE_PERFECTED'
@@ -197,20 +202,15 @@ export const SmeCollateralModule: React.FC<SmeCollateralModuleProps> = ({
       nonAssignableCount,
       alertCount,
     };
-  }, [assets, facilities]);
+  }, [assets, securedFacilities]);
 
   const facilityCoverageRows = useMemo(() => {
-    return facilities
-      .filter((f) => f.status === 'ACTIVE' || f.status === 'OVERDUE')
+    return securedFacilities
       .map((f) => {
-        const linked = assets.filter((a) => a.facility_id === f.id && a.status === 'ACTIVE');
-        const linkedFsvCents = linked.reduce((s, a) => s + effectiveFsvCents(a), 0);
+        const linked = assets.filter((a) => a.facility_id === f.id && a.sme_id === f.obligor_id && a.status === 'ACTIVE');
+        const linkedFsvCents = linked.filter(a => a.pledgeable_legal_status === 'PLEDGEABLE_PERFECTED').reduce((s, a) => s + effectiveFsvCents(a), 0);
         const outstanding = Number(f.outstanding_principal_cents || 0);
-        let status: 'OVER_SECURED' | 'ADEQUATE' | 'UNDER_SECURED' | 'UNSECURED' = 'ADEQUATE';
-        if (linkedFsvCents === 0 && outstanding > 0) status = 'UNSECURED';
-        else if (outstanding > 0 && linkedFsvCents < outstanding) status = 'UNDER_SECURED';
-        else if (outstanding > 0 && linkedFsvCents >= Math.round(outstanding * 1.2))
-          status = 'OVER_SECURED';
+        const status = outstanding === 0 ? 'SETTLED' : linkedFsvCents === 0 ? 'UNSECURED' : linkedFsvCents >= outstanding ? 'ADEQUATE' : 'UNDER_SECURED';
 
         return {
           facility: f,
@@ -220,7 +220,7 @@ export const SmeCollateralModule: React.FC<SmeCollateralModuleProps> = ({
           status,
         };
       });
-  }, [facilities, assets]);
+  }, [securedFacilities, assets]);
 
   const filteredAssets = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -267,25 +267,12 @@ export const SmeCollateralModule: React.FC<SmeCollateralModuleProps> = ({
         String(a.identifier_or_serial || '').toLowerCase().includes(q) ||
         String(a.counterparty_or_issuer || '').toLowerCase().includes(q) ||
         String(a.mpsr_reg_no || '').toLowerCase().includes(q) ||
-        String(a.location || '').toLowerCase().includes(q)
+        [a.location, a.id, a.sme_id, a.sme_name, a.registered_by_user_id, a.facility_no, facilityMap.get(a.facility_id)?.facility_no].some(value => String(value || '').toLowerCase().includes(q))
       );
     });
-  }, [assets, search, legalFilter, categoryFilter]);
+  }, [assets, search, legalFilter, categoryFilter, facilityMap]);
 
-  useEffect(() => {
-    if (filteredAssets.length === 0) {
-      setSelectedAssetId(null);
-      return;
-    }
-    if (!selectedAssetId || !filteredAssets.some((a) => a.id === selectedAssetId)) {
-      setSelectedAssetId(filteredAssets[0].id);
-    }
-  }, [filteredAssets, selectedAssetId]);
-
-  const selectedAsset = useMemo(() => {
-    if (!selectedAssetId) return null;
-    return filteredAssets.find((a) => a.id === selectedAssetId) || null;
-  }, [filteredAssets, selectedAssetId]);
+  const selectedAsset = filteredAssets.find((asset) => asset.id === selectedAssetId) || filteredAssets[0] || null;
 
   useEffect(() => {
     if (!selectedAsset) {
@@ -295,7 +282,7 @@ export const SmeCollateralModule: React.FC<SmeCollateralModuleProps> = ({
     }
     setInsurancePolicy(selectedAsset.insurance_policy || '');
     setInsuranceExpiryDate(selectedAsset.insurance_expiry_date || '');
-  }, [selectedAsset]);
+  }, [selectedAsset?.id, selectedAsset?.insurance_policy, selectedAsset?.insurance_expiry_date]);
 
   const selectedAssetEvents = useMemo(() => {
     if (!selectedAsset) return [];
@@ -310,13 +297,13 @@ export const SmeCollateralModule: React.FC<SmeCollateralModuleProps> = ({
     const opt = CATEGORY_OPTIONS.find((c) => c.value === declareForm.assetCategory);
     const haircutPct = isNonAssignable ? 100 : opt?.defaultHaircut ?? 25;
     const omvKes = Math.max(0, Number(declareForm.valuationKes || 0));
-    const fsvKes = isNonAssignable ? 0 : Math.round((omvKes * (100 - haircutPct)) / 100);
+    const fsvKes = isNonAssignable ? 0 : Math.round(Math.round(omvKes * 100) * (100 - haircutPct) / 100) / 100;
     return { isNonAssignable, legalStatus, haircutPct, omvKes, fsvKes };
   }, [declareForm.assetCategory, declareForm.valuationKes]);
 
   const handleUpdateInsurance = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedAsset) return;
+    if (!selectedAsset || !canEdit || selectedAsset.status !== 'ACTIVE' || savingInsurance) return;
     if (!insurancePolicy.trim()) {
       onError('Enter an insurance policy reference before saving.');
       return;
@@ -346,6 +333,7 @@ export const SmeCollateralModule: React.FC<SmeCollateralModuleProps> = ({
 
   const handleDeclareAsset = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!canDeclare || submittingDeclare) return;
     if (!declareForm.title.trim() || !declareForm.identifierOrSerial.trim()) {
       onError('Asset title and identifier/serial number are required.');
       return;
@@ -371,6 +359,9 @@ export const SmeCollateralModule: React.FC<SmeCollateralModuleProps> = ({
       onNotify(
         `Registered collateral "${res.asset.title}" (${res.asset.pledgeable_legal_status}).`
       );
+      setSearch('');
+      setCategoryFilter('ALL');
+      setLegalFilter('ALL');
       setSelectedAssetId(res.asset.id);
       setDeclareOpen(false);
       setDeclareForm({
@@ -378,7 +369,7 @@ export const SmeCollateralModule: React.FC<SmeCollateralModuleProps> = ({
         title: '',
         identifierOrSerial: '',
         counterpartyOrIssuer: '',
-        valuationKes: 1500000,
+        valuationKes: '',
         facilityId: '',
         location: '',
         expiryDate: '',
@@ -398,6 +389,7 @@ export const SmeCollateralModule: React.FC<SmeCollateralModuleProps> = ({
     downloadCsv(
       `collateral-register-${sme?.registration_number || 'sme'}.csv`,
       [
+        'Asset ID', 'Owner ID', 'Owner Name', 'Registered By', 'Facility ID', 'Facility No',
         'Title',
         'Category',
         'Identifier / Serial',
@@ -414,6 +406,7 @@ export const SmeCollateralModule: React.FC<SmeCollateralModuleProps> = ({
         'Status',
       ],
       filteredAssets.map((a) => [
+        a.id, a.sme_id, a.sme_name || sme.legal_name, a.registered_by_user_id, a.facility_id, a.facility_no || facilityMap.get(a.facility_id)?.facility_no,
         a.title,
         a.asset_category,
         a.identifier_or_serial,
@@ -450,7 +443,7 @@ export const SmeCollateralModule: React.FC<SmeCollateralModuleProps> = ({
                 {metrics.perfectedCount} MPSR Perfected
               </span>
               <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-300/30 bg-emerald-400/20 px-3 py-1 text-[11px] font-bold text-emerald-200">
-                Coverage: {metrics.coverageRatioPct}% FSV/Debt
+                Coverage: {metrics.totalDebtCents ? metrics.coverageRatioPct + '% FSV/Debt' : 'No outstanding debt'}
               </span>
             </div>
             <h1 className="font-display text-2xl font-extrabold tracking-tight">
@@ -465,6 +458,8 @@ export const SmeCollateralModule: React.FC<SmeCollateralModuleProps> = ({
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
+              disabled={!canDeclare}
+              title={canDeclare ? undefined : 'Asset declaration requires add access.'}
               onClick={() => setDeclareOpen(true)}
               className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3.5 py-2 text-xs font-bold text-[#310264] shadow-sm transition hover:bg-purple-50"
             >
@@ -502,7 +497,7 @@ export const SmeCollateralModule: React.FC<SmeCollateralModuleProps> = ({
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-sm">
           <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[#5B4D72]">
-            <span>Total Eligible FSV</span>
+            <span>Portfolio FSV</span>
             <ShieldCheck className="h-4 w-4 text-[#5B06B8]" />
           </div>
           <div className="mt-2 font-display text-2xl font-extrabold tabular-nums text-[#310264]">
@@ -597,7 +592,7 @@ export const SmeCollateralModule: React.FC<SmeCollateralModuleProps> = ({
               Per-Facility Linked Security Coverage
             </div>
             <div className="text-[11px] text-[#5B4D72]">
-              Non-assignable licences &amp; ASNs excluded from FSV coverage (AST-01)
+              Coverage uses the forced sale value of perfected, active assets linked to each facility.
             </div>
           </div>
           <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
@@ -612,7 +607,7 @@ export const SmeCollateralModule: React.FC<SmeCollateralModuleProps> = ({
                   </span>
                   <Badge
                     tone={
-                      row.status === 'OVER_SECURED'
+                      row.status === 'SETTLED'
                         ? 'green'
                         : row.status === 'ADEQUATE'
                         ? 'teal'
@@ -718,7 +713,7 @@ export const SmeCollateralModule: React.FC<SmeCollateralModuleProps> = ({
           ) : (
             <div className="space-y-3">
               {filteredAssets.map((a) => {
-                const isSelected = a.id === selectedAssetId;
+                const isSelected = a.id === selectedAsset?.id;
                 const isNonAssignable =
                   a.pledgeable_legal_status === 'NON_ASSIGNABLE_CONTRACTUAL_RIGHT';
                 const fsv = effectiveFsvCents(a);
@@ -845,6 +840,10 @@ export const SmeCollateralModule: React.FC<SmeCollateralModuleProps> = ({
                       <p className="text-[11px] text-[#5B4D72]">
                         Serial / ID: <code>{selectedAsset.identifier_or_serial}</code>
                       </p>
+                      <p className="text-[11px] text-[#5B4D72]">Owner: {selectedAsset.sme_name || sme.legal_name} · {selectedAsset.sme_id}</p>
+                      <p className="text-[11px] text-[#5B4D72]">
+                        Asset: {selectedAsset.id}{selectedAsset.registered_by_user_id && (' · Registered by ' + selectedAsset.registered_by_user_id)}
+                      </p>
                     </div>
 
                     {/* AST-01 Non-Assignable Exclusion Banner */}
@@ -910,7 +909,7 @@ export const SmeCollateralModule: React.FC<SmeCollateralModuleProps> = ({
                       <div className="rounded-xl bg-[#FAF8FC] p-2.5">
                         <div className="text-[#5B4D72]">Linked Facility</div>
                         <div className="mt-0.5 font-mono-num font-bold text-[#310264]">
-                          {linkedFac ? linkedFac.facility_no : 'Unlinked / Pool'}
+                          {linkedFac?.facility_no || selectedAsset.facility_no || selectedAsset.facility_id || 'Unlinked / Pool'}
                         </div>
                       </div>
                       <div className="rounded-xl bg-[#FAF8FC] p-2.5">
@@ -965,6 +964,8 @@ export const SmeCollateralModule: React.FC<SmeCollateralModuleProps> = ({
                           <input
                             type="text"
                             required
+                            disabled={!canEdit || savingInsurance}
+                            aria-label="Insurance policy reference"
                             value={insurancePolicy}
                             onChange={(e) => setInsurancePolicy(e.target.value)}
                             placeholder="Policy No (e.g. APA-DC-2027-01)"
@@ -972,6 +973,8 @@ export const SmeCollateralModule: React.FC<SmeCollateralModuleProps> = ({
                           />
                           <input
                             type="date"
+                            disabled={!canEdit || savingInsurance}
+                            aria-label="Insurance policy expiry"
                             value={insuranceExpiryDate}
                             onChange={(e) => setInsuranceExpiryDate(e.target.value)}
                             className="rounded-lg border border-[#E6E0F0] bg-white px-2.5 py-1.5 text-xs text-[#310264] focus:border-[#0B5C5F] focus:outline-none"
@@ -979,7 +982,7 @@ export const SmeCollateralModule: React.FC<SmeCollateralModuleProps> = ({
                         </div>
                         <button
                           type="submit"
-                          disabled={savingInsurance}
+                          disabled={!canEdit || savingInsurance || !insurancePolicy.trim()}
                           className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-[#0B5C5F] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#0F766E] disabled:opacity-50"
                         >
                           <CheckCircle2 className="h-3.5 w-3.5" />
@@ -1035,7 +1038,7 @@ export const SmeCollateralModule: React.FC<SmeCollateralModuleProps> = ({
       {/* 5. DECLARE NEW COLLATERAL ASSET / RIGHT MODAL */}
       <Modal
         open={declareOpen}
-        onClose={() => setDeclareOpen(false)}
+        onClose={() => { if (!submittingDeclare) setDeclareOpen(false); }}
         title="Declare Collateral Asset or Infrastructure Right"
       >
         <form onSubmit={handleDeclareAsset} className="space-y-3.5 text-xs">
@@ -1048,8 +1051,8 @@ export const SmeCollateralModule: React.FC<SmeCollateralModuleProps> = ({
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
-              <label className="mb-1 block font-bold text-[#310264]">Asset Category</label>
-              <select
+              <label htmlFor="declare-assetCategory" className="mb-1 block font-bold text-[#310264]">Asset Category</label>
+              <select id="declare-assetCategory"
                 value={declareForm.assetCategory}
                 onChange={(e) =>
                   setDeclareForm((prev) => ({ ...prev, assetCategory: e.target.value }))
@@ -1065,10 +1068,10 @@ export const SmeCollateralModule: React.FC<SmeCollateralModuleProps> = ({
             </div>
 
             <div>
-              <label className="mb-1 block font-bold text-[#310264]">
+              <label htmlFor="declare-facilityId" className="mb-1 block font-bold text-[#310264]">
                 Link to Credit Facility (Optional)
               </label>
-              <select
+              <select id="declare-facilityId"
                 value={declareForm.facilityId}
                 onChange={(e) =>
                   setDeclareForm((prev) => ({ ...prev, facilityId: e.target.value }))
@@ -1086,8 +1089,8 @@ export const SmeCollateralModule: React.FC<SmeCollateralModuleProps> = ({
           </div>
 
           <div>
-            <label className="mb-1 block font-bold text-[#310264]">Asset / Right Title</label>
-            <input
+            <label htmlFor="declare-title" className="mb-1 block font-bold text-[#310264]">Asset / Right Title</label>
+            <input id="declare-title"
               type="text"
               required
               value={declareForm.title}
@@ -1099,10 +1102,10 @@ export const SmeCollateralModule: React.FC<SmeCollateralModuleProps> = ({
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
-              <label className="mb-1 block font-bold text-[#310264]">
+              <label htmlFor="declare-identifierOrSerial" className="mb-1 block font-bold text-[#310264]">
                 Identifier / Serial / Licence No
               </label>
-              <input
+              <input id="declare-identifierOrSerial"
                 type="text"
                 required
                 value={declareForm.identifierOrSerial}
@@ -1115,10 +1118,10 @@ export const SmeCollateralModule: React.FC<SmeCollateralModuleProps> = ({
             </div>
 
             <div>
-              <label className="mb-1 block font-bold text-[#310264]">
+              <label htmlFor="declare-counterpartyOrIssuer" className="mb-1 block font-bold text-[#310264]">
                 Counterparty / Issuer
               </label>
-              <input
+              <input id="declare-counterpartyOrIssuer"
                 type="text"
                 value={declareForm.counterpartyOrIssuer}
                 onChange={(e) =>
@@ -1132,18 +1135,19 @@ export const SmeCollateralModule: React.FC<SmeCollateralModuleProps> = ({
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
-              <label className="mb-1 block font-bold text-[#310264]">
+              <label htmlFor="declare-valuationKes" className="mb-1 block font-bold text-[#310264]">
                 Estimated Valuation — OMV (KES)
               </label>
-              <input
+              <input id="declare-valuationKes"
                 type="number"
                 min={0}
-                step={10000}
+                step="0.01"
+                required
                 value={declareForm.valuationKes}
                 onChange={(e) =>
                   setDeclareForm((prev) => ({
                     ...prev,
-                    valuationKes: Number(e.target.value),
+                    valuationKes: e.target.value,
                   }))
                 }
                 className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-bold tabular-nums text-[#310264]"
@@ -1151,8 +1155,8 @@ export const SmeCollateralModule: React.FC<SmeCollateralModuleProps> = ({
             </div>
 
             <div>
-              <label className="mb-1 block font-bold text-[#310264]">Physical Location</label>
-              <input
+              <label htmlFor="declare-location" className="mb-1 block font-bold text-[#310264]">Physical Location</label>
+              <input id="declare-location"
                 type="text"
                 value={declareForm.location}
                 onChange={(e) => setDeclareForm((prev) => ({ ...prev, location: e.target.value }))}
@@ -1181,7 +1185,7 @@ export const SmeCollateralModule: React.FC<SmeCollateralModuleProps> = ({
                 Policy Haircut: <strong>{declarePreview.haircutPct}%</strong>
               </span>
               <span>
-                Projected Eligible FSV:{' '}
+                Projected FSV:{' '}
                 <strong>KES {declarePreview.fsvKes.toLocaleString()}</strong>
               </span>
             </div>
@@ -1189,8 +1193,8 @@ export const SmeCollateralModule: React.FC<SmeCollateralModuleProps> = ({
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <div>
-              <label className="mb-1 block font-bold text-[#310264]">Asset Expiry Date</label>
-              <input
+              <label htmlFor="declare-expiryDate" className="mb-1 block font-bold text-[#310264]">Asset Expiry Date</label>
+              <input id="declare-expiryDate"
                 type="date"
                 value={declareForm.expiryDate}
                 onChange={(e) =>
@@ -1200,8 +1204,8 @@ export const SmeCollateralModule: React.FC<SmeCollateralModuleProps> = ({
               />
             </div>
             <div>
-              <label className="mb-1 block font-bold text-[#310264]">Insurance Policy</label>
-              <input
+              <label htmlFor="declare-insurancePolicy" className="mb-1 block font-bold text-[#310264]">Insurance Policy</label>
+              <input id="declare-insurancePolicy"
                 type="text"
                 value={declareForm.insurancePolicy}
                 onChange={(e) =>
@@ -1212,8 +1216,8 @@ export const SmeCollateralModule: React.FC<SmeCollateralModuleProps> = ({
               />
             </div>
             <div>
-              <label className="mb-1 block font-bold text-[#310264]">Insurance Expiry</label>
-              <input
+              <label htmlFor="declare-insuranceExpiryDate" className="mb-1 block font-bold text-[#310264]">Insurance Expiry</label>
+              <input id="declare-insuranceExpiryDate"
                 type="date"
                 value={declareForm.insuranceExpiryDate}
                 onChange={(e) =>
@@ -1228,8 +1232,8 @@ export const SmeCollateralModule: React.FC<SmeCollateralModuleProps> = ({
           </div>
 
           <div>
-            <label className="mb-1 block font-bold text-[#310264]">Notes (Optional)</label>
-            <input
+            <label htmlFor="declare-notes" className="mb-1 block font-bold text-[#310264]">Notes (Optional)</label>
+            <input id="declare-notes"
               type="text"
               value={declareForm.notes}
               onChange={(e) => setDeclareForm((prev) => ({ ...prev, notes: e.target.value }))}
@@ -1241,6 +1245,7 @@ export const SmeCollateralModule: React.FC<SmeCollateralModuleProps> = ({
           <div className="flex items-center justify-end gap-2 pt-2">
             <button
               type="button"
+              disabled={submittingDeclare}
               onClick={() => setDeclareOpen(false)}
               className="rounded-xl border border-[#E6E0F0] px-4 py-2 font-semibold text-[#5B4D72] hover:bg-slate-50"
             >
@@ -1248,7 +1253,7 @@ export const SmeCollateralModule: React.FC<SmeCollateralModuleProps> = ({
             </button>
             <button
               type="submit"
-              disabled={submittingDeclare}
+              disabled={!canDeclare || submittingDeclare}
               className="inline-flex items-center gap-1.5 rounded-xl bg-[#310264] px-4 py-2 font-bold text-white hover:bg-[#45078A] disabled:opacity-50"
             >
               <Building2 className="h-3.5 w-3.5" />

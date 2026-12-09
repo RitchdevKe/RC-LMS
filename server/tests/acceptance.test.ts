@@ -6535,3 +6535,52 @@ test('Returning a payroll cheque reverses the original suspense subledgers and r
     }
   } finally { server.close(); }
 });
+
+test('Employer collateral declaration and main perfection share the owner, facility and audit evidence', async () => {
+  const db = setupFreshDb();
+  const server = http.createServer(createApp({ skipSeed: true }));
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  const port = (server.address() as {port:number}).port;
+  const employer = createSessionForUser('usr_sme1_app');
+  const admin = createSessionForUser('usr_admin_1');
+  const other = createSessionForUser('usr_sme2_owner');
+  const api = (token:string, path:string, data?:object, method=data?'POST':'GET') => fetch(`http://127.0.0.1:${port}/api${path}`, {
+    method, headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'}, body:data?JSON.stringify(data):undefined,
+  });
+  try {
+    const declaration = {assetCategory:'NETWORK_EQUIPMENT',identifierOrSerial:'TEST-NET-057',title:'Network switch',facilityId:'fac_wc_1',valuationKes:3456.78};
+    const declare = (changes:object) => api(employer,'/sme/assets',{...declaration,...changes});
+    assert.equal((await declare({facilityId:'fac_di_1'})).status,403);
+    for (const invalid of [{valuationKes:-10},{valuationKes:1.005},{valuationKes:'invalid'},{expiryDate:'2026-02-31'}]) {
+      assert.equal((await declare(invalid)).status,400);
+    }
+    const created = await declare({});
+    assert.equal(created.status,201);
+    const {asset} = await created.json() as {asset:{id:string;registered_by_user_id:string}};
+    assert.equal(asset.registered_by_user_id,'usr_sme1_app');
+    assert.equal((await declare({identifierOrSerial:' test-net-057 '})).status,409);
+    const insurancePath='/sme/assets/'+asset.id+'/insurance';
+    assert.equal((await api(other,insurancePath,{insurancePolicy:'TEST-INS'},'PATCH')).status,404);
+    assert.equal((await api(employer,insurancePath,{insurancePolicy:'TEST-INS',insuranceExpiryDate:'2026-02-31'},'PATCH')).status,400);
+    assert.equal((await api(employer,insurancePath,{insurancePolicy:'TEST-INS',insuranceExpiryDate:'2027-12-31'},'PATCH')).status,200);
+    assert.equal((await api(admin,'/credit/assets/'+asset.id,{pledgeableLegalStatus:'PLEDGEABLE_PERFECTED',mpsrRegNo:'MPSR-TEST-NET'},'PATCH')).status,200);
+    const insured = db.prepare("SELECT actor_user_id FROM audit_events WHERE entity_id=? AND action='COLLATERAL_INSURANCE_UPDATED'").get(asset.id);
+    assert.equal(insured?.actor_user_id,'usr_sme1_app');
+    for (const [actor,path] of [[admin,'/credit/assets'],[employer,'/sme/overview']]) {
+      const response = await api(actor,path);
+      assert.equal(response.status,200);
+      const data = await response.json() as {assets:Array<Record<string,unknown>>};
+      const row=data.assets.find(a=>a.id===asset.id)!;
+      assert.equal(row.sme_id,'sme_1');
+      assert.equal(row.facility_id,'fac_wc_1');
+      assert.equal(row.registered_by_user_id,'usr_sme1_app');
+      assert.equal(row.pledgeable_legal_status,'PLEDGEABLE_PERFECTED');
+      assert.equal(row.insurance_policy,'TEST-INS');
+      assert.equal(row.fsv_cents,259259);
+      assert.ok(row.facility_no && row.sme_name);
+    }
+    db.prepare('UPDATE system_roles SET can_add=0,can_edit=0 WHERE code=?').run('PAYROLL_APPROVER');
+    assert.equal((await declare({identifierOrSerial:'TEST-READONLY'})).status,403);
+    assert.equal((await api(employer,insurancePath,{insurancePolicy:'READONLY'},'PATCH')).status,403);
+  } finally { server.close(); }
+});
