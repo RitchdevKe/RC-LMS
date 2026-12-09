@@ -26,6 +26,8 @@ export interface SalaryAdvanceEligibility {
   oneThirdLimitCents: number;
   usedThisCycleCents: number;
   availableLimitCents: number;
+  minimumRequestCents: number;
+  maximumRequestCents: number;
   feeBps: number;
   windowStartDay: number;
   windowEndDay: number;
@@ -129,7 +131,12 @@ export function checkSalaryAdvanceEligibility(
   const usedThisCycleCents = activeUsedRow.used_cents;
   const availableLimitCents = Math.max(0, oneThirdLimitCents - usedThisCycleCents);
 
+  const product = db.prepare("SELECT status, min_amount_cents, max_amount_cents FROM products WHERE family = 'SALARY_ADVANCE' ORDER BY version DESC LIMIT 1").get();
+  const minimumRequestCents = Number(product?.min_amount_cents ?? 0);
+  const maximumRequestCents = Math.min(availableLimitCents, Number(product?.max_amount_cents ?? 0));
   const reasons: string[] = [];
+  if (product?.status !== 'ACTIVE') reasons.push('Salary Advance programme is currently PAUSED or unavailable.');
+  if (maximumRequestCents > 0 && maximumRequestCents < minimumRequestCents) reasons.push('Available balance is below the product minimum.');
   if (emp.sme_status !== 'ACTIVE' || emp.salary_advance_enabled !== 1) {
     reasons.push('Employer Salary Advance programme is currently inactive or suspended.');
   }
@@ -166,6 +173,8 @@ export function checkSalaryAdvanceEligibility(
     oneThirdLimitCents,
     usedThisCycleCents,
     availableLimitCents,
+    minimumRequestCents,
+    maximumRequestCents,
     feeBps,
     windowStartDay,
     windowEndDay,
@@ -204,15 +213,6 @@ export function requestSalaryAdvance(
       }
     }
 
-    const saProd = db
-      .prepare(`SELECT status, min_amount_cents, max_amount_cents FROM products WHERE family = 'SALARY_ADVANCE' ORDER BY version DESC LIMIT 1`)
-      .get() as { status: string; min_amount_cents: number; max_amount_cents: number } | undefined;
-    if (saProd?.status === 'PAUSED') {
-      const err = new Error('Salary Advance programme is currently PAUSED.');
-      (err as Error & { statusCode?: number }).statusCode = 400;
-      throw err;
-    }
-
     const elig = checkSalaryAdvanceEligibility(db, params.employeeId, params.overrideDayOfMonth);
     if (!elig.eligible) {
       const err = new Error(elig.reasons.join(' '));
@@ -227,6 +227,9 @@ export function requestSalaryAdvance(
       throw err;
     }
 
+    if (params.requestedAmountCents < elig.minimumRequestCents || params.requestedAmountCents > elig.maximumRequestCents) {
+      throw Object.assign(new Error('Requested amount is outside the salary advance product limits.'), {statusCode: 400});
+    }
     const emp = db
       .prepare(`SELECT * FROM sme_employees WHERE id = ?`)
       .get(params.employeeId) as {

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   Calculator,
@@ -13,9 +13,9 @@ import { AuthUser, formatKes, maskId } from '../../types';
 import { Badge } from '../../components/common/Badge';
 import { MetricCard } from '../../components/common/MetricCard';
 
-export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string }> = ({
+export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNavigate: (id: string) => void }> = ({
   user,
-  activeNav,
+  activeNav, onNavigate,
 }) => {
   const [elig, setElig] = useState<any | null>(null);
   const [signIns, setSignIns] = useState<Array<{ action: string; status: string; created_at: string }>>([]);
@@ -23,9 +23,12 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string }> = (
   const [profile, setProfile] = useState<any | null>(null);
   const [snapshots, setSnapshots] = useState<any[]>([]);
   const [supportCases, setSupportCases] = useState<any[]>([]);
-  const [amountKes, setAmountKes] = useState(15000);
-  const [calcSalaryKes, setCalcSalaryKes] = useState(60000);
+  const [amountKes, setAmountKes] = useState(0);
+  const [calcSalaryKes, setCalcSalaryKes] = useState<number | null>(null);
   const [windowSimulatorEnabled, setWindowSimulatorEnabled] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const pendingKey = useRef<{amount: number; key: string} | null>(null);
+  const latestLoad = useRef(0);
   const [simDay, setSimDay] = useState<string>('LIVE');
   const [masked, setMasked] = useState(true);
   const [msg, setMsg] = useState<string | null>(null);
@@ -40,6 +43,7 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string }> = (
   const [supportDesc, setSupportDesc] = useState('');
 
   const loadData = async (dayOverride?: string) => {
+    const version = ++latestLoad.current;
     const activeSim = dayOverride ?? simDay;
     const qs = activeSim !== 'LIVE' ? `?dayOfMonth=${activeSim}` : '';
     try {
@@ -52,6 +56,8 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string }> = (
         snapshots: any[];
         supportCases: any[];
       }>(`/employee/me${qs}`);
+      if (version !== latestLoad.current) return;
+      setErr(null);
       setElig(res.eligibility);
       setSignIns(res.signIns);
       setWindowSimulatorEnabled(res.windowSimulatorEnabled);
@@ -60,7 +66,7 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string }> = (
       setSnapshots(res.snapshots || []);
       setSupportCases(res.supportCases || []);
     } catch (e: unknown) {
-      setErr(e instanceof Error ? e.message : 'Failed to load eligibility');
+      if (version === latestLoad.current) setErr(e instanceof Error ? e.message : 'Failed to load eligibility');
     }
   };
 
@@ -70,6 +76,9 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string }> = (
 
   const submitAdvance = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
+    setSubmitting(true);
+    if (pendingKey.current?.amount !== amountKes) pendingKey.current = {amount: amountKes, key: crypto.randomUUID()};
     setMsg(null);
     setErr(null);
     try {
@@ -79,6 +88,7 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string }> = (
           method: 'POST',
           body: JSON.stringify({
             amountKes,
+            idempotencyKey: pendingKey.current.key,
             channel: 'EMPLOYEE_PORTAL',
             overrideDayOfMonth: simDay !== 'LIVE' ? Number(simDay) : undefined,
           }),
@@ -87,11 +97,13 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string }> = (
       setMsg(
         `Request ${res.advance.advance_no} received. Net payout of ${formatKes(res.advance.net_payout_cents)} to ${res.advance.payout_destination} is pending settlement.`
       );
+      pendingKey.current = null;
+      setAmountKes(0);
       setElig(res.eligibility);
-      loadData();
+      await loadData();
     } catch (e: unknown) {
       setErr(e instanceof Error ? e.message : 'Request declined');
-    }
+    } finally { setSubmitting(false); }
   };
 
   const startUssd = async () => {
@@ -141,17 +153,23 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string }> = (
   if (!elig) {
     return (
       <div className="rounded-2xl border border-[#E6E0F0] bg-white p-10 text-center text-xs text-[#5B4D72]">
-        Loading Employee Salary Advance Workspace...
+        {err ? <div role="alert">{err}<button type="button" className="mx-auto mt-3 block rounded-lg border p-2" onClick={() => loadData()}>Retry</button></div> : 'Loading employee workspace…'}
       </div>
     );
   }
 
-  const estFeeKes = Math.round((amountKes * elig.feeBps) / 10000);
+  const minimumKes = elig.minimumRequestCents / 100;
+  const maximumKes = elig.maximumRequestCents / 100;
+  const requestDisabled = submitting || !elig.eligible || amountKes < minimumKes || amountKes > maximumKes;
+  const estFeeKes = Math.round(amountKes * 100 * elig.feeBps / 10000) / 100;
+  const salaryKes = Math.max(0, calcSalaryKes ?? elig.netSalaryCents / 100);
+  const capKes = Math.floor(salaryKes / 3);
+  const calculatorFeeKes = Math.round(capKes * 100 * elig.feeBps / 10000) / 100;
   const estNetKes = Math.max(0, amountKes - estFeeKes);
-  const totalReceivedCents = history.reduce((s, h) => s + (h.net_payout_cents || 0), 0);
+  const totalReceivedCents = history.filter(h => ['DISBURSED','EMPLOYER_OVERDUE','SETTLED_BY_PAYROLL_NETTING','SETTLED_BY_EMPLOYER_REMITTANCE'].includes(h.status)).reduce((s, h) => s + (h.net_payout_cents || 0), 0);
 
   return (
-    <div className="space-y-5">
+    <div className="staff-workspace space-y-5">
       {/* Top Employee Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
@@ -298,14 +316,15 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string }> = (
                 Quick Salary Advance Request (Auto-Approved)
               </h2>
               <p className="mb-3 text-[11px] text-[#5B4D72]">
-                Pre-approved by {elig.smeName}. Instant M-Pesa/Bank disbursement upon confirmation.
+                Pre-approved by {elig.smeName}. A confirmed request is sent for settlement.
               </p>
               <form onSubmit={submitAdvance} className="space-y-3 text-xs">
+                <p>Request range: {formatKes(elig.minimumRequestCents)} to {formatKes(elig.maximumRequestCents)}.</p>
                 <input
                   type="number"
-                  min={500}
-                  max={Math.max(500, elig.availableLimitCents / 100)}
-                  value={amountKes}
+                  min={minimumKes}
+                  max={maximumKes}
+                  step="0.01" required aria-label="Requested advance in KES" value={amountKes || ''}
                   onChange={(e) => setAmountKes(Number(e.target.value))}
                   className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2.5 font-mono-num text-base font-bold text-[#310264]"
                 />
@@ -330,10 +349,10 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string }> = (
                   </div>
                 </div>
                 <button
-                  type="submit"
-                  className="rc-btn-orange w-full rounded-xl py-2.5 font-semibold"
+                  type="submit" disabled={requestDisabled}
+                  className="rc-btn-orange disabled:opacity-50 w-full rounded-xl py-2.5 font-semibold"
                 >
-                  Confirm Disclosure & Disburse Now
+                  Confirm fee and request advance
                 </button>
               </form>
             </div>
@@ -344,13 +363,13 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string }> = (
       {/* 2. ADVANCES > REQUEST NOW & 1/3 CALCULATOR */}
       {(activeNav === 'employee:eligibility' || activeNav === 'employee:calculator') && (
         <div className="grid gap-5 lg:grid-cols-12">
-          <div className="lg:col-span-7 rounded-2xl border border-[#E6E0F0] bg-white p-5">
+          {activeNav === 'employee:eligibility' && <div className="lg:col-span-12 rounded-2xl border border-[#E6E0F0] bg-white p-5">
             <h2 className="mb-1 text-sm font-bold text-[#310264]">
               Request Salary Advance (Auto-Approved Within Rules)
             </h2>
             <p className="mb-4 text-[11px] text-[#5B4D72]">
-              Pre-approved by {elig.smeName}. Eligible requests within the 15th–20th window disburse
-              automatically without manual credit review.
+              Pre-approved by {elig.smeName}. Eligible requests within the 15th–20th window are processed
+              through the employer programme after settlement confirmation.
             </p>
 
             {!elig.eligible && (
@@ -366,9 +385,9 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string }> = (
                 </label>
                 <input
                   type="number"
-                  min={500}
-                  max={Math.max(500, elig.availableLimitCents / 100)}
-                  value={amountKes}
+                  min={minimumKes}
+                  max={maximumKes}
+                  value={amountKes || ''} required step="0.01"
                   onChange={(e) => setAmountKes(Number(e.target.value))}
                   className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2.5 font-mono-num text-sm font-bold text-[#310264]"
                 />
@@ -396,15 +415,16 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string }> = (
               </div>
 
               <button
-                type="submit"
-                className="rc-btn-orange w-full rounded-xl py-2.5 font-semibold"
+                type="submit" disabled={requestDisabled}
+                className="rc-btn-orange disabled:opacity-50 w-full rounded-xl py-2.5 font-semibold"
               >
                 Confirm Fee Disclosure & Request Advance
               </button>
             </form>
-          </div>
+            <button type="button" className="mt-3 rounded-lg border px-3 py-2" onClick={() => onNavigate('employee:calculator')}>Open calculator</button>
+          </div>}
 
-          <div className="lg:col-span-5 rounded-2xl border border-[#E6E0F0] bg-white p-5">
+          {activeNav === 'employee:calculator' && <div className="lg:col-span-12 rounded-2xl border border-[#E6E0F0] bg-white p-5">
             <h2 className="mb-2 flex items-center gap-2 text-sm font-bold text-[#310264]">
               <Calculator className="h-4 w-4 text-[#9403AC]" /> 1/3 Net Salary Eligibility
               Simulator
@@ -421,7 +441,7 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string }> = (
                 <input
                   type="number"
                   min={3000}
-                  value={calcSalaryKes}
+                  value={salaryKes || ''}
                   onChange={(e) => setCalcSalaryKes(Number(e.target.value))}
                   className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num font-bold"
                 />
@@ -430,14 +450,14 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string }> = (
                 <div className="flex justify-between">
                   <span>One-Third (1/3) Ceiling:</span>
                   <strong className="font-mono-num text-[#310264]">
-                    KES {Math.floor(calcSalaryKes / 3).toLocaleString()}
+                    KES {capKes.toLocaleString()}
                   </strong>
                 </div>
                 <div className="flex justify-between">
                   <span>Fee at Full Ceiling ({elig.feeBps / 100}%):</span>
                   <strong className="font-mono-num text-[#A30653]">
                     KES{' '}
-                    {Math.round((Math.floor(calcSalaryKes / 3) * elig.feeBps) / 10000).toLocaleString()}
+                    {calculatorFeeKes.toLocaleString()}
                   </strong>
                 </div>
                 <div className="flex justify-between border-t border-[#E6E0F0] pt-2">
@@ -445,14 +465,15 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string }> = (
                   <strong className="font-mono-num text-[#087F8C]">
                     KES{' '}
                     {(
-                      Math.floor(calcSalaryKes / 3) -
-                      Math.round((Math.floor(calcSalaryKes / 3) * elig.feeBps) / 10000)
+                      capKes -
+                      calculatorFeeKes
                     ).toLocaleString()}
                   </strong>
                 </div>
               </div>
             </div>
-          </div>
+            <button type="button" className="mt-3 rounded-lg border px-3 py-2" onClick={() => {setAmountKes(Math.min(capKes, maximumKes)); onNavigate('employee:eligibility');}}>Use amount in request</button>
+          </div>}
         </div>
       )}
 
@@ -527,7 +548,7 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string }> = (
           <div className="mb-3 flex items-center justify-between">
             <div>
               <h2 className="text-sm font-bold text-[#310264]">
-                My Salary Advances & Disclosure Statements
+                {activeNav === 'employee:statements' ? 'Advance statements' : 'My salary advances'}
               </h2>
               <p className="text-[11px] text-[#5B4D72]">
                 Repayment is managed under your employer&apos;s ({elig.smeName}) arrangement. You
@@ -535,11 +556,19 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string }> = (
               </p>
             </div>
           </div>
+          {activeNav === 'employee:statements' && history.length > 0 && <button type="button" className="mb-3 rounded-lg border px-3 py-2" onClick={() => {
+            const url = URL.createObjectURL(new Blob([JSON.stringify(history, null, 2)], {type: 'application/json'}));
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = 'my-advance-statements.json';
+            link.click();
+            URL.revokeObjectURL(url);
+          }}>Download all statements</button>}
           {history.length === 0 ? (
             <p className="text-xs text-[#5B4D72]">No Salary Advances requested yet.</p>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
+              <table data-staff-history="true" className="w-full text-left text-xs">
                 <thead>
                   <tr className="border-b border-[#E6E0F0] bg-[#FAF8FD] text-[11px] uppercase text-[#5B4D72]">
                     <th className="px-3 py-2">Advance No</th>
@@ -556,27 +585,27 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string }> = (
                 <tbody className="divide-y divide-[#E6E0F0]">
                   {history.map((h) => (
                     <tr key={h.id}>
-                      <td className="px-3 py-2.5 font-mono-num font-bold text-[#310264]">
+                      <td data-label="Advance No" className="px-3 py-2.5 font-mono-num font-bold text-[#310264]">
                         {h.advance_no}
                       </td>
-                      <td className="px-3 py-2.5">{h.channel}</td>
-                      <td className="px-3 py-2.5 font-mono-num">
+                      <td data-label="Channel" className="px-3 py-2.5">{h.channel}</td>
+                      <td data-label="Salary Snapshot" className="px-3 py-2.5 font-mono-num">
                         {formatKes(h.net_salary_snapshot_cents)}
                       </td>
-                      <td className="px-3 py-2.5 font-mono-num">
+                      <td data-label="Requested" className="px-3 py-2.5 font-mono-num">
                         {formatKes(h.requested_amount_cents)}
                       </td>
-                      <td className="px-3 py-2.5 font-mono-num">
+                      <td data-label="Fee" className="px-3 py-2.5 font-mono-num">
                         {formatKes(h.processing_fee_cents)}
                       </td>
-                      <td className="px-3 py-2.5 font-mono-num font-bold text-[#F86805]">
+                      <td data-label="Net payout" className="px-3 py-2.5 font-mono-num font-bold text-[#F86805]">
                         {formatKes(h.net_payout_cents)}
                       </td>
-                      <td className="px-3 py-2.5 font-mono-num">{h.provider_ref || '—'}</td>
-                      <td className="px-3 py-2.5">
+                      <td data-label="Provider Ref" className="px-3 py-2.5 font-mono-num">{h.provider_ref || '—'}</td>
+                      <td data-label="Status" className="px-3 py-2.5">
                         <Badge>{h.status}</Badge>
                       </td>
-                      <td className="px-3 py-2.5 text-right">
+                      <td data-label="Receipt" className="px-3 py-2.5 text-right">
                         <button
                           type="button"
                           onClick={() => {
@@ -607,8 +636,8 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string }> = (
       {/* 5 & 6. PROFILE, SALARY SNAPSHOTS & SECURITY */}
       {(activeNav === 'employee:profile' ||
         activeNav === 'employee:snapshots') && (
-        <div className="grid gap-5 lg:grid-cols-2 text-xs">
-          <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5 space-y-3">
+        <div className="grid gap-5  text-xs">
+          {activeNav === 'employee:profile' && <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5 space-y-3">
             <div className="flex items-center justify-between">
               <h2 className="text-sm font-bold text-[#310264]">
                 Employment & Beneficiary Profile
@@ -649,12 +678,13 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string }> = (
                 <div className="font-mono-num font-bold">{profile?.payout_account}</div>
               </div>
             </div>
-          </div>
+          </div>}
 
-          <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5 space-y-2.5">
+          {activeNav === 'employee:snapshots' && <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5 space-y-2.5">
             <h2 className="text-sm font-bold text-[#310264]">
               Immutable Monthly Net Salary Snapshots
             </h2>
+            {snapshots.length === 0 && <p>No confirmed salary snapshots yet.</p>}
             {snapshots.map((s) => (
               <div
                 key={s.id}
@@ -672,7 +702,7 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string }> = (
                 </div>
               </div>
             ))}
-          </div>
+          </div>}
         </div>
       )}
 

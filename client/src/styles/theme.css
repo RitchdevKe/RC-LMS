@@ -121,3 +121,14 @@ h1, h2, h3, .font-display {
   .rc-workspace :where(div):has(> table) { max-width: 100%; overflow-x: auto; }
   .rc-workspace :where(input:not([type=checkbox], [type=radio], [type=range]), select, textarea) { font-size: 1rem; }
 }
+
+@media screen and (max-width: 639px) {
+  .staff-workspace { min-width: 0; }
+  .staff-workspace :is(button, input, select) { min-height: 44px; }
+  .staff-workspace [data-staff-history] { display: block; width: 100%; min-width: 0; }
+  .staff-workspace [data-staff-history] thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+  .staff-workspace [data-staff-history] tbody { display: grid; gap: .75rem; }
+  .staff-workspace [data-staff-history] tr { display: block; padding: .5rem; border: 1px solid var(--rc-border); border-radius: .75rem; }
+  .staff-workspace [data-staff-history] td { display: grid; grid-template-columns: minmax(5rem, 38%) minmax(0, 1fr); gap: .5rem; align-items: center; text-align: left; white-space: normal; }
+  .staff-workspace [data-staff-history] td::before { content: attr(data-label); font-weight: 600; color: var(--rc-text-secondary); }
+}

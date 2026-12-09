@@ -59,6 +59,21 @@ test('SA-01: Employee net salary KES 60,000 yields max Salary Advance KES 20,000
   assert.equal(elig.availableLimitCents, kesToCents(20000));
 });
 
+test('Staff advance requests respect the configured product range and salary cap', () => {
+  const db = setupFreshDb();
+  db.prepare("UPDATE products SET min_amount_cents=120000, max_amount_cents=500000 WHERE family='SALARY_ADVANCE'").run();
+  const eligibility = checkSalaryAdvanceEligibility(db, 'emp_1', 16);
+  assert.equal(eligibility.minimumRequestCents, 120000);
+  assert.equal(eligibility.maximumRequestCents, 500000);
+  const request = (cents: number) => requestSalaryAdvance(db, {
+    employeeId: 'emp_1', actorUserId: 'usr_emp_1', channel: 'EMPLOYEE_PORTAL',
+    overrideDayOfMonth: 16, requestedAmountCents: cents,
+  });
+  assert.throws(() => request(119999), /product limits/);
+  assert.throws(() => request(500001), /product limits/);
+  assert.equal(request(120000).requested_amount_cents, 120000);
+});
+
 test('SA-02 & SA-03: Window 15th-20th auto-approves eligible requests and blocks outside window', () => {
   const db = setupFreshDb();
   // Inside window (16th)

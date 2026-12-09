@@ -230,7 +230,7 @@ export function App() {
           <ClientPortal user={user} activeNav={activeNav} onNavigate={setActiveNav} />
         )}
         {user.portal === 'SME' && <SmePortal user={user} activeNav={activeNav} onNavigate={setActiveNav} />}
-        {user.portal === 'EMPLOYEE' && <EmployeePortal user={user} activeNav={activeNav} />}
+        {user.portal === 'EMPLOYEE' && <EmployeePortal user={user} activeNav={activeNav} onNavigate={setActiveNav} />}
         {user.portal === 'AFFILIATE' && <AffiliatePortal user={user} />}
       </AppShell>
     </Suspense>
