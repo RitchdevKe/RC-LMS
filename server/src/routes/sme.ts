@@ -1,3 +1,4 @@
+import { SUPPORT_CASE_SELECT, SUPPORT_MESSAGE_SELECT } from '../domain/supportEvidence.js';
 import { COLLATERAL_SELECT, computeFsvCents, defaultHaircutFor, effectiveFsvCents, hasUnreleasedCollateral, validCollateralDate } from '../domain/collateral.js';
 import { RECEIPT_EVIDENCE_SELECT } from '../domain/receiptEvidence.js';
 import { applyDrawdownPayment, drawdownPaymentError, facilityStatement, matchFacilityStatement } from '../domain/drawdownSettlement.js';
@@ -122,15 +123,13 @@ smeRouter.get('/overview', requirePortal('SME', 'ADMIN'), (req, res) => {
     )
     .all(smeId);
   const supportCases = db
-    .prepare(`SELECT * FROM support_cases WHERE portal = 'SME' AND requester_id = ? ORDER BY created_at DESC`)
+    .prepare(`${SUPPORT_CASE_SELECT} WHERE c.portal='SME' AND c.requester_id=? ORDER BY c.updated_at DESC,c.created_at DESC,c.rowid DESC`)
     .all(smeId);
   const supportCaseMessages = db
     .prepare(
-      `SELECT m.*
-       FROM support_case_messages m
-       INNER JOIN support_cases c ON c.id = m.case_id
+      `${SUPPORT_MESSAGE_SELECT}
        WHERE c.portal = 'SME' AND c.requester_id = ? AND m.is_internal = 0
-       ORDER BY m.created_at ASC`
+       ORDER BY m.created_at ASC,m.rowid ASC`
     )
     .all(smeId);
 
@@ -1566,7 +1565,8 @@ smeRouter.post('/branches', requirePortal('SME', 'ADMIN'), (req, res) => {
 /**
  * Post a non-internal follow-up reply to an SME Support Case
  */
-smeRouter.post('/support-cases/:caseId/reply', requirePortal('SME', 'ADMIN'), (req, res) => {
+smeRouter.post('/support-cases/:caseId/reply', requirePortal('SME', 'ADMIN'), requireSubmodule('support:cases'), requireCapability('canEdit'), (req, res) => {
+  if (!req.auth!.access.capabilities.canEdit) return void res.status(403).json({error:'Your role cannot reply to support cases.'});
   const smeId = resolveScopedSmeId(req, res, req.body?.smeId as string | undefined);
   if (!smeId) return;
 
@@ -1589,6 +1589,7 @@ smeRouter.post('/support-cases/:caseId/reply', requirePortal('SME', 'ADMIN'), (r
   }
 
   const now = nowNairobiISO();
+  if (caseRow.status === 'CLOSED') return void res.status(409).json({error:'This case is closed.'});
   const msgId = newId('cmsg');
 
   const payload = runInTx(db, () => {
@@ -1599,7 +1600,7 @@ smeRouter.post('/support-cases/:caseId/reply', requirePortal('SME', 'ADMIN'), (r
     ).run(msgId, caseId, req.auth!.fullName, req.auth!.role, trimmedBody, now);
 
     const nextStatus = caseRow.status === 'RESOLVED' ? 'IN_PROGRESS' : caseRow.status;
-    db.prepare(`UPDATE support_cases SET status = ?, updated_at = ? WHERE id = ?`).run(
+    db.prepare(`UPDATE support_cases SET resolution_notes=CASE WHEN status='RESOLVED' THEN NULL ELSE resolution_notes END, status = ?, updated_at = ? WHERE id = ?`).run(
       nextStatus,
       now,
       caseId
@@ -1614,8 +1615,8 @@ smeRouter.post('/support-cases/:caseId/reply', requirePortal('SME', 'ADMIN'), (r
     );
 
     return {
-      message: db.prepare(`SELECT * FROM support_case_messages WHERE id = ?`).get(msgId),
-      caseItem: db.prepare(`SELECT * FROM support_cases WHERE id = ?`).get(caseId),
+      message: db.prepare(`${SUPPORT_MESSAGE_SELECT} WHERE m.id = ?`).get(msgId),
+      caseItem: db.prepare(`${SUPPORT_CASE_SELECT} WHERE c.id = ?`).get(caseId),
     };
   });
 

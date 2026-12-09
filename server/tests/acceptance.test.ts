@@ -1847,6 +1847,20 @@ test('SUP-01: Support, Omnichannel Communications (SMS/WhatsApp/Email/In-App Bul
       body: JSON.stringify({ body: 'Sent itemized breakdown to Savanna Fiber finance inbox.', isInternal: false }),
     });
     assert.equal(msgResp.status, 201);
+    const employerHeaders = { Authorization: 'Bearer ' + createSessionForUser('usr_sme1_app') };
+    const overview = await fetch(baseUrl + '/sme/overview', { headers: employerHeaders });
+    assert.equal(overview.status, 200);
+    const employerView = await overview.json() as {
+      supportCases: Array<{ id: string; requester_id: string; created_by_user_id: string }>;
+      supportCaseMessages: Array<{ case_id: string; sender_user_id: string; sender_portal: string; body: string }>;
+    };
+    const ownedCase = employerView.supportCases.find(item => item.id === caseItem.id);
+    assert.equal(ownedCase?.requester_id, 'sme_1');
+    assert.equal(ownedCase.created_by_user_id, 'usr_admin_1');
+    const publicReply = employerView.supportCaseMessages.find(item => item.case_id === caseItem.id &&
+      item.body === 'Sent itemized breakdown to Savanna Fiber finance inbox.');
+    assert.equal(publicReply?.sender_user_id, 'usr_admin_1');
+    assert.equal(publicReply.sender_portal, 'ADMIN');
 
     const escCaseResp = await fetch(`${baseUrl}/operations/support-cases/${caseItem.id}`, {
       method: 'PATCH',

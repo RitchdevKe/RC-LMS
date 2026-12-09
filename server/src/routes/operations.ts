@@ -1,3 +1,4 @@
+import { SUPPORT_CASE_SELECT, SUPPORT_MESSAGE_SELECT } from '../domain/supportEvidence.js';
 import { findOutboundEvidence, matchOutboundEvidence } from '../domain/outboundEvidence.js';
 import { facilityAgeing } from '../domain/facilityAgeing.js';
 import { createHash } from 'node:crypto';
@@ -1149,8 +1150,8 @@ operationsRouter.get(
   const caseOptions = viewTasks || viewComms ? db.prepare(
     `SELECT id, case_no${viewCases ? ', subject' : ''}${viewComms ? ', requester_id' : ''} FROM support_cases ORDER BY created_at DESC, rowid DESC`
   ).all() : [];
-  const rawCases = viewCases ? db.prepare(`SELECT * FROM support_cases ORDER BY created_at DESC, rowid DESC`).all() as any[] : [];
-  const allMsgs = viewCases ? db.prepare(`SELECT * FROM support_case_messages ORDER BY created_at ASC, rowid ASC`).all() as any[] : [];
+  const rawCases = viewCases ? db.prepare(`${SUPPORT_CASE_SELECT} ORDER BY c.updated_at DESC,c.created_at DESC,c.rowid DESC`).all() as any[] : [];
+  const allMsgs = viewCases ? db.prepare(`${SUPPORT_MESSAGE_SELECT} ORDER BY m.created_at ASC,m.rowid ASC`).all() as any[] : [];
   const msgsByCase = new Map<string, any[]>();
   for (const m of allMsgs) {
     const arr = msgsByCase.get(m.case_id) || [];
@@ -1265,6 +1266,7 @@ operationsRouter.post('/support-cases', requireSubmodule('support:cases'), requi
     return;
   }
   const db = getDb();
+  if (req.auth!.portal === 'SME' && !req.auth!.access.capabilities.canAdd) return void res.status(403).json({error:'Your role cannot create support cases.'});
   const onBehalf = req.auth!.portal === 'ADMIN' && [requesterId, requesterName, requesterType, portal].some(value => value !== undefined);
   const contact = onBehalf ? buildSupportDirectory(db).directory.find(item =>
     item.id === requesterId && (!portal || item.portal === portal) && (!requesterType || item.type === requesterType)) : null;
@@ -1272,6 +1274,7 @@ operationsRouter.post('/support-cases', requireSubmodule('support:cases'), requi
   const targetPortal = contact?.portal ?? req.auth!.portal;
   const reqId = contact?.id ?? (req.auth!.portal === 'EMPLOYEE' ? req.auth!.employeeId : req.auth!.portal === 'CLIENT' ? req.auth!.individualId
         : req.auth!.portal === 'SME' ? req.auth!.smeId : req.auth!.portal === 'AFFILIATE' ? req.auth!.affiliateId : req.auth!.userId) ?? req.auth!.userId;
+  if (req.auth!.portal === 'SME' && (!req.auth!.smeId || !db.prepare('SELECT 1 FROM smes WHERE id=?').get(req.auth!.smeId))) return void res.status(403).json({error:'An employer is required to create this case.'});
   const reqName = contact?.name ?? req.auth!.fullName;
   const reqType = contact?.type ?? req.auth!.portal;
   const id = newId('cas');
@@ -1324,7 +1327,7 @@ operationsRouter.post('/support-cases', requireSubmodule('support:cases'), requi
     );
   });
 
-  res.status(201).json({ caseItem: db.prepare(`SELECT * FROM support_cases WHERE id = ?`).get(id) });
+  res.status(201).json({ caseItem: db.prepare(`${SUPPORT_CASE_SELECT} WHERE c.id = ?`).get(id) });
 });
 
 operationsRouter.patch(
@@ -1382,11 +1385,12 @@ operationsRouter.patch(
       if (nextStatus !== existing.status) notes.push(`Status changed: ${existing.status} → ${nextStatus}`);
       if (nextAssigned !== existing.assigned_to) notes.push(`Assigned to ${nextAssigned || 'Support Desk'}`);
       if (resolutionNotes) notes.push(`Resolution: ${resolutionNotes}`);
-      if (notes.length > 0) {
+      const messageId = notes.length ? newId('cmsg') : null;
+      if (messageId) {
         db.prepare(
           `INSERT INTO support_case_messages (id, case_id, sender_name, sender_role, is_internal, channel, body, created_at)
            VALUES (?, ?, ?, ?, 1, 'INTERNAL', ?, ?)`
-        ).run(newId('cmsg'), caseId, req.auth!.fullName, req.auth!.role, notes.join(' · '), now);
+        ).run(messageId, caseId, req.auth!.fullName, req.auth!.role, notes.join(' · '), now);
       }
 
       db.prepare(
@@ -1399,7 +1403,7 @@ operationsRouter.patch(
         req.auth!.role,
         caseId,
         JSON.stringify({ status: existing.status, priority: existing.priority, assignedTo: existing.assigned_to, slaDueAt: existing.sla_due_at, resolutionNotes: existing.resolution_notes }),
-        JSON.stringify({ status: nextStatus, priority: nextPriority, assignedTo: nextAssigned, slaDueAt: nextSla, resolutionNotes: nextRes }),
+        JSON.stringify({ messageId, status: nextStatus, priority: nextPriority, assignedTo: nextAssigned, slaDueAt: nextSla, resolutionNotes: nextRes }),
         resolutionNotes || 'Support case updated',
         now
       );
@@ -1426,6 +1430,7 @@ operationsRouter.post(
       res.status(400).json({ error: 'Message body is required' });
       return;
     }
+    if (isInternal !== undefined && typeof isInternal !== 'boolean') return void res.status(400).json({error:'isInternal must be boolean.'});
     const internalFlag = isInternal ? 1 : 0;
     const cleanChannel = channel || (internalFlag ? 'INTERNAL' : 'PORTAL');
     if (!SUPPORT_MSG_CHANNELS.has(cleanChannel) || (internalFlag === 1) !== (cleanChannel === 'INTERNAL')) {
@@ -1441,6 +1446,7 @@ operationsRouter.post(
     }
     const now = nowNairobiISO();
     const id = newId('cmsg');
+    if (c.status === 'CLOSED') return void res.status(409).json({error:'This case is closed.'});
     const targetPortal = c.portal || 'SME';
     const targetSmeId = targetPortal === 'SME' && db.prepare('SELECT 1 FROM smes WHERE id = ?').get(c.requester_id) ? c.requester_id : null;
     const targetUserId = lookupTargetUserId(db, targetPortal, c.requester_type, c.requester_id);
@@ -1488,7 +1494,7 @@ operationsRouter.post(
       );
     });
 
-    res.status(201).json({ message: db.prepare(`SELECT * FROM support_case_messages WHERE id = ?`).get(id), notificationId });
+    res.status(201).json({ message: db.prepare(`${SUPPORT_MESSAGE_SELECT} WHERE m.id = ?`).get(id), notificationId });
   }
 );
 
@@ -2735,6 +2741,7 @@ operationsRouter.post(
     }
     if (['RESOLVED', 'CLOSED'].includes(existing.status)) return void res.status(409).json({ error: 'This case is already resolved or closed.' });
     const now = nowNairobiISO();
+    const messageId = newId('cmsg');
     const note = (req.body as { resolutionNotes?: string } | undefined)?.resolutionNotes?.trim() || 'Resolved via Support Help Desk';
     runInTx(db, () => {
       db.prepare(`UPDATE support_cases SET status = 'RESOLVED', resolution_notes = ?, updated_at = ? WHERE id = ?`).run(
@@ -2745,7 +2752,7 @@ operationsRouter.post(
       db.prepare(
         `INSERT INTO support_case_messages (id, case_id, sender_name, sender_role, is_internal, channel, body, created_at)
          VALUES (?, ?, ?, ?, 1, 'INTERNAL', ?, ?)`
-      ).run(newId('cmsg'), caseId, req.auth!.fullName, req.auth!.role, `Status changed: ${existing.status} → RESOLVED · ${note}`, now);
+      ).run(messageId, caseId, req.auth!.fullName, req.auth!.role, `Status changed: ${existing.status} → RESOLVED · ${note}`, now);
       db.prepare(
         `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, action, entity_type, entity_id, before_json, after_json, reason, created_at)
          VALUES (?, ?, ?, ?, 'ADMIN', 'SUPPORT_CASE_RESOLVED', 'SUPPORT_CASE', ?, ?, ?, ?, ?)`
@@ -2756,7 +2763,7 @@ operationsRouter.post(
         req.auth!.role,
         caseId,
         JSON.stringify({ status: existing.status }),
-        JSON.stringify({ status: 'RESOLVED' }),
+        JSON.stringify({ messageId, status: 'RESOLVED' }),
         note,
         now
       );

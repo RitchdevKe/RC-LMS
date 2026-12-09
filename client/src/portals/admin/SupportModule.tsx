@@ -480,12 +480,13 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
   const exportCasesCsv = () => {
     downloadCsv(
       'ritch-capital-support-cases.csv',
-      ['Case No', 'Case ID', 'Portal', 'Requester ID', 'Requester', 'Category', 'Priority', 'Status', 'Assignee', 'Subject', 'Created At'],
+      ['Case No', 'Case ID', 'Portal', 'Requester ID', 'Opened By User ID', 'Requester', 'Category', 'Priority', 'Status', 'Assignee', 'Subject', 'Created At'],
       filteredCases.map((c) => [
         c.case_no,
         c.id,
         c.portal,
         c.requester_id,
+        c.created_by_user_id || '',
         c.requester_name,
         c.category,
         c.priority,
@@ -898,6 +899,8 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
                     <h2 className="mt-1.5 text-sm font-extrabold text-[#310264]">{selectedCase.subject}</h2>
                     <div className="text-[11px] text-[#5B4D72]">
                       Requester: <strong className="text-[#1A0D2E]">{selectedCase.requester_name}</strong> &middot; {selectedCase.category}
+                      {selectedCase.requester_id && <span className="block">Requester ID {selectedCase.requester_id}</span>}
+                      {selectedCase.created_by_user_id && <span className="block">Opened by {selectedCase.created_by_user_id}</span>}
                     </div>
                   </div>
                   {canResolve && selectedCase.status !== 'RESOLVED' && selectedCase.status !== 'CLOSED' && (
@@ -997,7 +1000,7 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
                     >
                       <div className="flex items-center justify-between text-[10px]">
                         <span className="font-bold text-[#310264]">
-                          {m.sender_name} {m.is_internal ? '(Internal Note)' : `(${m.channel || 'PORTAL'})`}
+                          {m.sender_name} {m.sender_user_id && <span>· {m.sender_user_id} </span>}{m.is_internal ? '(Internal Note)' : `(${m.channel || 'PORTAL'})`}
                         </span>
                         <span className="font-mono-num text-[#5B4D72]">{formatStamp(m.created_at)}</span>
                       </div>

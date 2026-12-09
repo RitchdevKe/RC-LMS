@@ -1058,6 +1058,7 @@ function applyIdempotentMigrations(db: DatabaseSync): void {
     CREATE INDEX IF NOT EXISTS idx_users_employee_id ON users(employee_id);
     CREATE INDEX IF NOT EXISTS idx_role_permissions_lookup ON role_permissions(role_id, user_id, submodule_id);
     CREATE INDEX IF NOT EXISTS idx_role_widgets_lookup ON role_widgets(role_id, widget_key);
+    CREATE INDEX IF NOT EXISTS idx_support_case_audits ON audit_events(entity_id, action) WHERE entity_type='SUPPORT_CASE';
     CREATE INDEX IF NOT EXISTS idx_documents_subject ON documents(subject_type, subject_id);
     CREATE INDEX IF NOT EXISTS idx_verification_checks_subject ON verification_checks(subject_type, subject_id);
     CREATE INDEX IF NOT EXISTS idx_sme_branches_sme_id ON sme_branches(sme_id);

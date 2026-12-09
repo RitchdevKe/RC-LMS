@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   ArrowRight,
   Building2,
@@ -244,7 +244,9 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
     subject: '',
     description: '',
   });
-  const [replyBody, setReplyBody] = useState<string>('');
+  const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
+  const canCreateCase = !user.isPreview && !!user.access?.capabilities.canAdd;
+  const canReply = !user.isPreview && !!user.access?.capabilities.canEdit;
 
   const canManageTeam = APPROVER_ROLES.has(user.role);
 
@@ -344,20 +346,9 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
     });
   }, [supportCases, caseFilter, caseSearch]);
 
-  useEffect(() => {
-    if (filteredCases.length === 0) {
-      setSelectedCaseId(null);
-      return;
-    }
-    if (!selectedCaseId || !filteredCases.some((c) => c.id === selectedCaseId)) {
-      setSelectedCaseId(filteredCases[0].id);
-    }
-  }, [filteredCases, selectedCaseId]);
-
-  const selectedCase = useMemo(() => {
-    if (!selectedCaseId) return null;
-    return filteredCases.find((c) => c.id === selectedCaseId) || null;
-  }, [filteredCases, selectedCaseId]);
+  const selectedCase = filteredCases.find(c => c.id === selectedCaseId) || filteredCases[0] || null;
+  const replyBody = selectedCase ? replyDrafts[selectedCase.id] || '' : '';
+  const canReplyToCase = canReply && !!selectedCase && selectedCase.status !== 'CLOSED';
 
   const selectedCaseMessages = useMemo(() => {
     if (!selectedCase) return [];
@@ -470,6 +461,7 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
 
   const handleCreateCase = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!canCreateCase || creatingCase || !caseForm.subject.trim() || !caseForm.description.trim()) return;
     setCreatingCase(true);
     try {
       const res = await apiFetch<{ caseItem?: any; case?: any }>('/operations/support-cases', {
@@ -477,6 +469,8 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
         body: JSON.stringify(caseForm),
       });
       const created = res.caseItem || res.case;
+      setCaseFilter('ALL');
+      setCaseSearch('');
       if (created?.id) setSelectedCaseId(created.id);
       onNotify(`Support ticket ${created?.case_no || ''} logged with MKASH Support Desk.`);
       setCaseForm({ ...caseForm, subject: '', description: '' });
@@ -490,7 +484,7 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
 
   const handleSendReply = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedCase || !replyBody.trim()) return;
+    if (!canReplyToCase || !selectedCase || !replyBody.trim() || sendingReply) return;
     setSendingReply(true);
     try {
       await apiFetch(`/sme/support-cases/${selectedCase.id}/reply`, {
@@ -498,7 +492,15 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
         body: JSON.stringify({ body: replyBody.trim() }),
       });
       onNotify(`Reply posted on ticket ${selectedCase.case_no}.`);
-      setReplyBody('');
+      setReplyDrafts(drafts => {
+        const next = { ...drafts };
+        delete next[selectedCase.id];
+        return next;
+      });
+      if (selectedCase.status === 'RESOLVED' && caseFilter === 'RESOLVED') {
+        setSelectedCaseId(selectedCase.id);
+        setCaseFilter('OPEN');
+      }
       onReload();
     } catch (err: unknown) {
       onError(err instanceof Error ? err.message : 'Failed to send reply');
@@ -1324,7 +1326,7 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
                   onClick={() =>
                     downloadCsv(
                       `sme-support-cases-${sme?.registration_number || 'cases'}.csv`,
-                      ['Case No', 'Category', 'Priority', 'Status', 'Subject', 'Assigned To', 'Created At'],
+                      ['Case No', 'Category', 'Priority', 'Status', 'Subject', 'Assigned To', 'Created At', 'Employer ID', 'Opened By User ID', 'Case ID'],
                       filteredCases.map((c) => [
                         c.case_no,
                         c.category,
@@ -1332,7 +1334,7 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
                         c.status,
                         c.subject,
                         c.assigned_to || 'Support Desk',
-                        formatDateShort(c.created_at),
+                        c.created_at, c.requester_id, c.created_by_user_id, c.id,
                       ])
                     )
                   }
@@ -1425,8 +1427,10 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
 
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div>
-                    <label className="mb-1 block font-bold text-[#310264]">Category</label>
+                    <label className="mb-1 block font-bold text-[#310264]" htmlFor="sme-support-category">Category</label>
                     <select
+                      id="sme-support-category"
+                      disabled={!canCreateCase || creatingCase}
                       value={caseForm.category}
                       onChange={(e) => setCaseForm({ ...caseForm, category: e.target.value })}
                       className="w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FC] px-3 py-2 font-semibold text-[#310264]"
@@ -1445,6 +1449,8 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
                         <button
                           key={p}
                           type="button"
+                          aria-pressed={caseForm.priority === p}
+                          disabled={!canCreateCase || creatingCase}
                           onClick={() => setCaseForm({ ...caseForm, priority: p })}
                           className={`rounded-lg border py-2 text-[10px] font-bold transition ${
                             caseForm.priority === p
@@ -1462,23 +1468,27 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
                 </div>
 
                 <div>
-                  <label className="mb-1 block font-bold text-[#310264]">Subject</label>
+                  <label className="mb-1 block font-bold text-[#310264]" htmlFor="sme-support-subject">Subject</label>
                   <input
                     required
                     placeholder="Concise summary of the issue or request"
-                    value={caseForm.subject}
+                    id="sme-support-subject"
+                      disabled={!canCreateCase || creatingCase}
+                      value={caseForm.subject}
                     onChange={(e) => setCaseForm({ ...caseForm, subject: e.target.value })}
                     className="w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FC] px-3 py-2 text-[#310264]"
                   />
                 </div>
 
                 <div>
-                  <label className="mb-1 block font-bold text-[#310264]">Details</label>
+                  <label className="mb-1 block font-bold text-[#310264]" htmlFor="sme-support-description">Details</label>
                   <textarea
                     required
                     rows={3}
                     placeholder="Include batch number, employee code, receipt ref, or supporting details..."
-                    value={caseForm.description}
+                    id="sme-support-description"
+                      disabled={!canCreateCase || creatingCase}
+                      value={caseForm.description}
                     onChange={(e) => setCaseForm({ ...caseForm, description: e.target.value })}
                     className="w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FC] p-3 text-[#310264]"
                   />
@@ -1486,7 +1496,7 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
 
                 <button
                   type="submit"
-                  disabled={creatingCase}
+                  disabled={!canCreateCase || creatingCase || !caseForm.subject.trim() || !caseForm.description.trim()}
                   className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#312E81] px-4 py-3 text-xs font-bold text-white shadow-sm transition hover:bg-[#4338CA] disabled:opacity-50"
                 >
                   <Send className="h-3.5 w-3.5" />
@@ -1542,7 +1552,7 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
                 ) : (
                   <div className="space-y-2.5">
                     {filteredCases.map((c) => {
-                      const isSelected = c.id === selectedCaseId;
+                      const isSelected = c.id === selectedCase?.id;
                       const msgCount = (messagesByCase.get(c.id) || []).length;
                       return (
                         <button
@@ -1624,6 +1634,8 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
                       </h3>
                       <div className="mt-1 flex flex-wrap items-center gap-3 text-[11px] text-[#5B4D72]">
                         <span>Category: {String(selectedCase.category || '').replace(/_/g, ' ')}</span>
+                        <span>Employer: {selectedCase.requester_id}</span>
+                        {selectedCase.created_by_user_id && <span>Opened by: {selectedCase.created_by_user_id}</span>}
                         <span>Assigned: {selectedCase.assigned_to || 'Support Desk'}</span>
                         {selectedCase.sla_due_at && (
                           <span>SLA Due: {formatDateShort(selectedCase.sla_due_at)}</span>
@@ -1662,10 +1674,7 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
                       ) : (
                         <div className="max-h-64 space-y-2 overflow-y-auto pr-1">
                           {selectedCaseMessages.map((m) => {
-                            const isFromSme = m.sender_role && APPROVER_ROLES.has(m.sender_role) ||
-                              ['HR_MANAGER', 'FINANCE_MANAGER', 'ACCOUNTS_OFFICER', 'PAYROLL_PREPARER'].includes(
-                                m.sender_role
-                              );
+                            const isFromSme = m.sender_portal === 'SME';
                             return (
                               <div
                                 key={m.id}
@@ -1679,7 +1688,7 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
                                   <span className="font-bold text-[#310264]">
                                     {m.sender_name}{' '}
                                     <span className="font-normal text-[#5B4D72]">
-                                      ({m.sender_role})
+                                      ({m.sender_role}{m.sender_user_id ? ' · ' + m.sender_user_id : ''})
                                     </span>
                                   </span>
                                   <span className="tabular-nums text-[10px] text-[#5B4D72]">
@@ -1694,19 +1703,22 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
                       )}
                     </div>
 
+                    {selectedCase.status === 'CLOSED' && <p className="text-xs">This case is closed.</p>}
                     {/* Inline Reply Box */}
                     <form onSubmit={handleSendReply} className="space-y-2 border-t border-[#E6E0F0] pt-3">
                       <textarea
                         required
                         rows={2}
                         value={replyBody}
-                        onChange={(e) => setReplyBody(e.target.value)}
+                        disabled={!canReplyToCase || sendingReply}
+                        aria-label="Follow-up message"
+                        onChange={e => setReplyDrafts({ ...replyDrafts, [selectedCase.id]: e.target.value })}
                         placeholder="Write a follow-up update or question for Operations Support..."
                         className="w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FC] p-2.5 text-xs text-[#310264] focus:border-[#4338CA] focus:bg-white focus:outline-none"
                       />
                       <button
                         type="submit"
-                        disabled={sendingReply || !replyBody.trim()}
+                        disabled={!canReplyToCase || sendingReply || !replyBody.trim()}
                         className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#312E81] px-4 py-2.5 text-xs font-bold text-white hover:bg-[#4338CA] disabled:opacity-50"
                       >
                         <Send className="h-3.5 w-3.5" />
