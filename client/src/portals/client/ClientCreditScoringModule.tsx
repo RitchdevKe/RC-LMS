@@ -104,7 +104,7 @@ function downloadCsv(filename: string, headers: string[], rows: unknown[][]): vo
 }
 
 function downloadStatementTemplate(): void {
-  downloadCsv('statement_template.csv', ['Receipt No', 'Completion Time', 'Details', 'Paid In', 'Withdrawn', 'Balance'], []);
+  downloadCsv('statement_template.csv', ['Receipt No', 'Completion Time', 'Details', 'Paid In', 'Withdrawn', 'Opening Balance', 'Balance'], []);
 }
 
 function effectiveNumericScore(run: any): number {
@@ -313,7 +313,7 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
         category: 'CRB_REPORT',
         defaultTitle: 'Metropole / TransUnion CRB Report',
         points: '+10 pts',
-        hint: 'Removes missing-CRB provisional cap and validates clean repayment history.',
+        hint: 'A reviewer must record the bureau reference and findings before CRB points are awarded.',
       });
     }
     return list;
@@ -1744,7 +1744,11 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
                     <div className="rounded-xl border border-slate-200 p-3">
                       <span className="text-[11px] text-slate-500">Rows Parsed / Months</span>
                       <p className="font-mono font-bold text-[#0f172a]">
-                        {inspectedDoc.extracted.rowCount} rows ({inspectedDoc.extracted.monthsCovered}m)
+                        {inspectedDoc.extracted.rowCount} rows ({inspectedDoc.extracted.monthsCovered}m) · {inspectedDoc.extracted.reconciliation?.status || 'Re-upload for balance verification'}
+                        {inspectedDoc.extracted.reconciliation?.status === 'MISMATCH' &&
+                          <> · Row {inspectedDoc.extracted.reconciliation.row}, difference KES {(inspectedDoc.extracted.reconciliation.differenceCents / 100).toFixed(2)}</>}
+                        {inspectedDoc.extracted.reconciliation?.status === 'INSUFFICIENT_DATA' &&
+                          <> · Supply the opening balance and each transaction’s running balance.</>}
                       </p>
                     </div>
                     <div className="rounded-xl border border-slate-200 p-3">
@@ -1767,7 +1771,7 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
                     {(inspectedDoc.extracted?.detectedSignals || []).length > 0 ? (
                       inspectedDoc.extracted.detectedSignals.map((sig: string) => (
                         <Badge key={sig} tone="green">
-                          {sig.replace(/_/g, ' ')}
+                          {sig === 'CRB_BUREAU_CLEARANCE_EVIDENCED' ? 'CRB DOCUMENT SUBMITTED' : sig.replace(/_/g, ' ')}
                         </Badge>
                       ))
                     ) : (

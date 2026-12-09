@@ -1,3 +1,4 @@
+import { validCrbFindings } from '../domain/crbEvidence.js';
 import { BRANCH_SELECT, TEAM_SELECT } from '../domain/employerOrganisation.js';
 import { approvalAccess } from '../middleware/approvalAccess.js';
 import path from 'node:path';
@@ -1577,13 +1578,18 @@ crmRouter.post('/kyc/verify-external', requirePortal('ADMIN'), requireSubmodule(
     res.status(400).json({ error: 'A provider reference and evidence summary are required to record a result' });
     return;
   }
+  const findings = req.body.crbFindings;
+  if (findings !== undefined && (provider !== 'CRB_METROPOLE' || finalStatus !== 'MATCHED' || !validCrbFindings(findings))) {
+    res.status(400).json({ error: 'Verified CRB findings require a matched bureau check and all six report findings.' });
+    return;
+  }
   const ref = referenceNo || `${provider.slice(0, 3)}-${Date.now().toString(36).toUpperCase()}`;
   const defaultSummary = 'Awaiting external evidence.';
   const now = nowNairobiISO();
   runInTx(db, () => {
     db.prepare(
-      `INSERT INTO verification_checks (id, subject_type, subject_id, provider, reference_no, result_status, summary, checked_by, checked_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      `INSERT INTO verification_checks (id, subject_type, subject_id, provider, reference_no, result_status, summary, checked_by, checked_at, findings_json)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     ).run(
       id,
       subjectType,
@@ -1593,7 +1599,8 @@ crmRouter.post('/kyc/verify-external', requirePortal('ADMIN'), requireSubmodule(
       finalStatus,
       summary || defaultSummary,
       req.auth!.userId,
-      now
+      now,
+      findings ? JSON.stringify(findings) : null
     );
     db.prepare(
       `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, sme_id, action, entity_type, entity_id, after_json, reason, created_at)

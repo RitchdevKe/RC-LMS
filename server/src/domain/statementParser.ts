@@ -13,7 +13,50 @@ export interface ParsedStatementSummary {
   monthlyReceiptCvPct: number | null;
   recentRevenueTrendPct: number | null;
   reconciledWithinTolerance: boolean;
+  reconciliation: BalanceCheck;
   paymentWindows: PaymentWindowInput[];
+}
+
+type BalanceCheck = {
+  status: 'RECONCILED' | 'MISMATCH' | 'INSUFFICIENT_DATA';
+  checkedRows: number;
+  row?: number;
+  differenceCents?: number;
+};
+type BalanceRow = { date: string; row: number; opening: number | null; closing: number | null; net: number; anchor: boolean };
+
+function cents(raw: string | undefined): number | null {
+  const value = raw?.trim().replace(/^KES\s*/i, '');
+  if (!value || !/^[+-]?(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d{1,2})?$/.test(value)) return null;
+  const result = Math.round(Number(value.replace(/,/g, '')) * 100);
+  return Number.isSafeInteger(result) ? result : null;
+}
+
+function reconcile(rows: BalanceRow[]): BalanceCheck {
+  const missing: BalanceCheck = { status: 'INSUFFICIENT_DATA', checkedRows: 0 };
+  if (!rows.length) return missing;
+  function check(ordered: BalanceRow[]): BalanceCheck {
+    let prior = ordered[0].opening;
+    let checkedRows = 0;
+    let lastDate = '';
+    for (const item of ordered) {
+      if (item.date < lastDate || item.closing === null) return missing;
+      lastDate = item.date;
+      if (item.anchor && checkedRows === 0 && prior === null) prior = item.closing;
+      if (prior === null) return missing;
+      const difference = item.closing - prior - item.net;
+      if ((item.opening !== null && item.opening !== prior) || difference !== 0) {
+        return { status: 'MISMATCH', checkedRows, row: item.row, differenceCents: difference || item.opening! - prior };
+      }
+      if (!item.anchor) checkedRows++;
+      prior = item.closing;
+    }
+    return checkedRows ? { status: 'RECONCILED', checkedRows } : missing;
+  }
+  const forward = check(rows);
+  if (forward.status === 'RECONCILED') return forward;
+  const reverse = check([...rows].reverse());
+  return reverse.status === 'RECONCILED' || forward.status === 'INSUFFICIENT_DATA' ? reverse : forward;
 }
 
 function parseCsvLine(line: string): string[] {
@@ -97,6 +140,10 @@ export function parseStatementCsv(csvText: string): ParsedStatementSummary | nul
   const descIdx = findCol([/desc/, /detail/, /narrat/, /particular/, /memo/, /type/]);
   const creditIdx = findCol([/credit/, /paid.?in/, /inflow/, /deposit/, /^receipts?(?: amount)?$/]);
   const debitIdx = findCol([/debit/, /withdrawn/, /outflow/, /expense/, /paid.?out/]);
+  const openingIdx = findCol([/^opening balance$/, /^balance before$/]);
+  const balanceIdx = findCol([/^balance$/, /^running balance$/, /^closing balance$/, /^balance after$/]);
+  const balanceRows: BalanceRow[] = [];
+  let incomplete = false;
   const amountIdx = findCol([/^amount$/, /^value$/]);
 
   if (dateIdx < 0 || (creditIdx < 0 && debitIdx < 0 && amountIdx < 0)) {
@@ -121,7 +168,7 @@ export function parseStatementCsv(csvText: string): ParsedStatementSummary | nul
   for (let i = 1; i < lines.length; i++) {
     const cols = parseCsvLine(lines[i]);
     const dp = parseDateParts(cols[dateIdx]);
-    if (!dp) continue;
+    if (!dp) { incomplete = true; continue; }
 
     const desc = (descIdx >= 0 ? cols[descIdx] || '' : '').toLowerCase();
     let credit = creditIdx >= 0 ? parseMoney(cols[creditIdx]) : 0;
@@ -136,6 +183,13 @@ export function parseStatementCsv(csvText: string): ParsedStatementSummary | nul
       }
     }
 
+    const movement = (idx: number) => idx < 0 || !cols[idx]?.trim() ? 0 : cents(cols[idx]);
+    const cr = movement(creditIdx), dr = movement(debitIdx), amount = movement(amountIdx);
+    const net = creditIdx < 0 && debitIdx < 0 ? amount : cr === null || dr === null ? null : Math.abs(cr) - Math.abs(dr);
+    const anchor = /^(opening balance|balance brought forward|balance b\/?f)$/i.test(desc.trim()) && net === 0;
+    if (net === null) incomplete = true;
+    balanceRows.push({ date: dp.ym + '-' + String(dp.day).padStart(2, '0'), row: i + 1, opening: cents(cols[openingIdx]),
+      closing: cents(cols[balanceIdx]), net: net ?? 0, anchor });
     if (credit === 0 && debit === 0) continue;
     rowCount++;
 
@@ -204,6 +258,7 @@ export function parseStatementCsv(csvText: string): ParsedStatementSummary | nul
     txCount: Math.max(0, Math.round(windowDefs[wid].tx / monthsCovered)),
   }));
 
+  const reconciliation: BalanceCheck = incomplete ? { status: 'INSUFFICIENT_DATA', checkedRows: 0 } : reconcile(balanceRows);
   return {
     rowCount,
     monthsCovered,
@@ -216,7 +271,8 @@ export function parseStatementCsv(csvText: string): ParsedStatementSummary | nul
     positiveCashFlowMonths6m,
     monthlyReceiptCvPct,
     recentRevenueTrendPct,
-    reconciledWithinTolerance: true,
+    reconciliation,
+    reconciledWithinTolerance: reconciliation.status === 'RECONCILED',
     paymentWindows,
   };
 }

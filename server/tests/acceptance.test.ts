@@ -1,3 +1,4 @@
+import { parseStatementCsv } from '../src/domain/statementParser.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -2328,13 +2329,13 @@ test('CS-AI & SPL-01: Autonomous AI Credit Scoring Qualification & Automated Pay
 
     // 1. Upload M-Pesa 6-month CSV + Compliance & Management Accounts for Autonomous AI Scoring
     const mpesaCsv = [
-      'Receipt No,Completion Time,Details,Paid In,Withdrawn,Balance',
-      'MP123456,2026-06-15,Customer Paybill Receipts,420000,190000,230000',
-      'MP123457,2026-07-15,Customer Paybill Receipts,450000,205000,245000',
-      'MP123458,2026-08-15,Customer Paybill Receipts,470000,210000,260000',
-      'MP123459,2026-09-15,Customer Paybill Receipts,495000,220000,275000',
-      'MP1234510,2026-10-15,Customer Paybill Receipts,515000,225000,290000',
-      'MP1234511,2026-11-15,Customer Paybill Receipts,540000,235000,305000',
+      'Receipt No,Completion Time,Details,Paid In,Withdrawn,Opening Balance,Balance',
+      'MP123456,2026-06-15,Customer Paybill Receipts,420000,190000,0,230000',
+      'MP123457,2026-07-15,Customer Paybill Receipts,450000,205000,230000,475000',
+      'MP123458,2026-08-15,Customer Paybill Receipts,470000,210000,475000,735000',
+      'MP123459,2026-09-15,Customer Paybill Receipts,495000,220000,735000,1010000',
+      'MP1234510,2026-10-15,Customer Paybill Receipts,515000,225000,1010000,1300000',
+      'MP1234511,2026-11-15,Customer Paybill Receipts,540000,235000,1300000,1605000',
     ].join('\n');
 
     const uploadMpesa = await fetch(`${baseUrl}/client-smart/scoring/documents`, {
@@ -2393,6 +2394,19 @@ test('CS-AI & SPL-01: Autonomous AI Credit Scoring Qualification & Automated Pay
       }),
     });
     assert.equal(uploadCrb.status, 201);
+    assert.deepEqual(statement.extracted.reconciliation, { status: 'RECONCILED', checkedRows: 6 });
+    const assess = () => fetch(baseUrl + '/client-smart/scoring/assess', { method: 'POST', headers: authHeader, body: '{}' });
+    const unverified = await (await assess()).json();
+    assert.equal(unverified.run.qualifying_limit_cents, 0);
+    assert.ok(unverified.scorecard.category_scores.find((p: any) => p.category === 4).factors.every((f: any) => f.points === null));
+    const approved = await fetch(baseUrl + '/crm/kyc/verify-external', {
+      method: 'POST', headers: { ...authHeader, Authorization: 'Bearer ' + createSessionForUser('usr_admin_1') },
+      body: JSON.stringify({ subjectType: 'INDIVIDUAL', subjectId: 'ind_1', provider: 'CRB_METROPOLE',
+        resultStatus: 'MATCHED', referenceNo: 'TEST-CRB-01', summary: 'Seed report checked by reviewer',
+        crbFindings: { crbHistoryBand: 'CLEAN_24M', crbCurrentArrearsBand: 'NONE', crbDirectorsBand: 'CLEAN',
+          crbObligationsConsistent: true, crbNoRecentUnresolved24m: true, crbUnderActiveDispute: false } }),
+    });
+    assert.equal(approved.status, 201);
 
     const assessResp = await fetch(`${baseUrl}/client-smart/scoring/assess`, {
       method: 'POST',
@@ -6652,4 +6666,16 @@ test('Employer team and branch changes retain their owner and actor while enforc
     db.prepare("UPDATE system_roles SET can_add=0 WHERE code='PAYROLL_PREPARER'").run();
     assert.equal((await call(preparer,'/sme/branches','POST',branchData)).status,403);
   } finally { server.close(); }
+});
+
+test('Statement reconciliation includes internal transfers and fails closed for missing or inconsistent balances', () => {
+  const header = 'Date,Details,Amount,Opening Balance,Balance';
+  const rows = ['2026-01-01,Deposit,100.20,-10,90.20', '2026-01-02,Own account,10,,100.20', '2026-01-03,Payment,-5,,95.20'];
+  const parse = (lines: string[]) => parseStatementCsv([header, ...lines].join('\n'))!;
+  assert.equal(parse(rows).totalCreditsKes, 100);
+  for (const order of [rows, [...rows].reverse()]) assert.deepEqual(parse(order).reconciliation, {status:'RECONCILED', checkedRows:3});
+  assert.deepEqual(parse([...rows.slice(0,2),'2026-01-03,Payment,-5,,95.21']).reconciliation,
+    {status:'MISMATCH', checkedRows:2, row:4, differenceCents:1});
+  assert.equal(parse(rows.map(row => row.replace(',-10,', ',,'))).reconciliation.status,'INSUFFICIENT_DATA');
+  assert.equal(parse([rows[0], '2026-01-02,Own account,10,,', rows[2]]).reconciledWithinTolerance,false);
 });

@@ -1,3 +1,4 @@
+import { latestCrbEvidence } from '../domain/crbEvidence.js';
 import crypto from 'node:crypto';
 import { Router, type Request, type Response } from 'express';
 import { getDb, newId, runInTx } from '../db/index.js';
@@ -78,9 +79,13 @@ function parseJsonSafe<T>(raw: string | null | undefined, fallback: T): T {
 }
 
 function formatScoringDoc(row: any) {
+  const extracted = parseJsonSafe<Record<string, any> | null>(row.extracted_json, null);
+  if (extracted?.type === 'PARSED_STATEMENT_CSV') {
+    extracted.reconciledWithinTolerance = extracted.reconciliation?.status === 'RECONCILED';
+  }
   return {
     ...row,
-    extracted: parseJsonSafe(row.extracted_json, null),
+    extracted,
   };
 }
 
@@ -117,7 +122,7 @@ function extractNonCsvDocumentSummary(
     detectedSignals.push('SECTOR_OPERATING_LICENCE_EVIDENCED');
   }
   if (haystack.includes('crb') || haystack.includes('metropole') || docCategory === 'CRB_REPORT') {
-    detectedSignals.push('CRB_BUREAU_CLEARANCE_EVIDENCED');
+    detectedSignals.push('CRB_DOCUMENT_SUBMITTED');
   }
   if (
     haystack.includes('audit') ||
@@ -245,7 +250,7 @@ clientSmartRouter.get('/scoring', (req, res) => {
     statements: pillarsCovered.has('CAT1_STATEMENTS'),
     financials: pillarsCovered.has('CAT2_FINANCIALS'),
     companyCompliance: pillarsCovered.has('CAT3_COMPANY'),
-    crb: pillarsCovered.has('CAT4_CRB'),
+    crb: Boolean(latestCrbEvidence(db, owner.ownerType === 'SME' ? 'SME' : 'INDIVIDUAL', owner.ownerId)),
     collateral: pillarsCovered.has('COLLATERAL'),
     totalDocs: docs.length,
   };
@@ -457,10 +462,7 @@ clientSmartRouter.post('/scoring/assess', async (req, res) => {
   const hasLicence = docs.some((d: any) => d.doc_category === 'ISP_CAK_LICENCE');
   const hasCompanyDocs = hasCr12 || hasIncorp || hasKraTcc || hasLicence;
 
-  const hasCrbDoc = docs.some((d: any) => d.doc_category === 'CRB_REPORT');
-  const crbCheckMatched = checks.some(
-    (c) => c.provider === 'CRB_METROPOLE' && c.result_status === 'MATCHED'
-  );
+  const bureau = latestCrbEvidence(db, owner.ownerType === 'SME' ? 'SME' : 'INDIVIDUAL', owner.ownerId);
   const kraCheckMatched = checks.some(
     (c) => c.provider === 'KRA_PIN' && c.result_status === 'MATCHED'
   );
@@ -494,7 +496,7 @@ clientSmartRouter.post('/scoring/assess', async (req, res) => {
     monthlyReceiptCvPct = primary.monthlyReceiptCvPct;
     recentRevenueTrendPct = primary.recentRevenueTrendPct;
     positiveCashFlowMonths6m = primary.positiveCashFlowMonths6m;
-    reconciledWithinTolerance = parsedStatements.every((p) => p.reconciledWithinTolerance);
+    reconciledWithinTolerance = statementDocs.length === parsedStatements.length && parsedStatements.every((p) => p.reconciliation?.status === 'RECONCILED');
     paymentWindows = primary.paymentWindows;
   } else {
     ttmOperatingReceiptsKes = monthlyOperatingRevenueKes * 12;
@@ -570,12 +572,12 @@ clientSmartRouter.post('/scoring/assess', async (req, res) => {
     legalEligibilityBreach: false,
 
     // Cat 4: CRB Status (10 pts)
-    crbHistoryBand: hasCrbDoc || crbCheckMatched ? 'CLEAN_24M' : null,
-    crbCurrentArrearsBand: hasCrbDoc || crbCheckMatched ? 'NONE' : null,
-    crbDirectorsBand: hasCrbDoc || crbCheckMatched ? 'CLEAN' : null,
-    crbObligationsConsistent: hasCrbDoc || crbCheckMatched ? true : null,
-    crbNoRecentUnresolved24m: hasCrbDoc || crbCheckMatched ? true : null,
-    crbUnderActiveDispute: false,
+    crbHistoryBand: bureau?.findings.crbHistoryBand ?? null,
+    crbCurrentArrearsBand: bureau?.findings.crbCurrentArrearsBand ?? null,
+    crbDirectorsBand: bureau?.findings.crbDirectorsBand ?? null,
+    crbObligationsConsistent: bureau?.findings.crbObligationsConsistent ?? null,
+    crbNoRecentUnresolved24m: bureau?.findings.crbNoRecentUnresolved24m ?? null,
+    crbUnderActiveDispute: bureau?.findings.crbUnderActiveDispute ?? false,
 
     // Cat 5: Years Operating (5 pts)
     verifiedYearsOperating:
@@ -590,7 +592,7 @@ clientSmartRouter.post('/scoring/assess', async (req, res) => {
     confidenceComponents: {
       coverageAndRecency: coverageMonths >= 12 ? 24 : coverageMonths >= 6 ? 20 : coverageMonths > 0 ? 12 : 4,
       sourceProvenance: (hasMpesaStmt ? 9 : 0) + (hasBankStmt ? 9 : 0) + (parsedStatements.length > 0 ? 2 : 6),
-      reconciliation: reconciledWithinTolerance ? 18 : 6,
+      reconciliation: reconciledWithinTolerance ? 18 : 0,
       transactionClassification: parsedStatements.length > 0 ? 13 : hasFinancialDocs ? 10 : 5,
       crossSourceConsistency: hasMpesaStmt && (hasBankStmt || hasFinancialDocs) ? 9 : hasStatements ? 6 : 3,
       identityDocumentConsistency: (hasCr12 || hasIncorp ? 5 : 0) + (hasKraTcc || kraCheckMatched ? 5 : 2),
@@ -601,6 +603,11 @@ clientSmartRouter.post('/scoring/assess', async (req, res) => {
   };
 
   const result = evaluateCreditScorecardV1(inputs);
+
+  const crbPillar = result.category_scores.find(p => p.category === 4);
+  if (bureau && crbPillar) {
+    for (const factor of crbPillar.factors) factor.evidenceRef = bureau.reference + ' (' + bureau.id + ')';
+  }
 
   // Compute Qualifying Credit Limit (KES)
   const effectiveScore =
@@ -620,7 +627,9 @@ clientSmartRouter.post('/scoring/assess', async (req, res) => {
     effectiveScore >= 80 ? 1.0 : effectiveScore >= 65 ? 0.85 : effectiveScore >= 50 ? 0.6 : 0.35;
 
   let qualifyingLimitKes = 0;
-  if (coverageMonths >= 6 && result.reason_codes.hard_stop_flags.length === 0 && dscrCapKes > 0 && arr70CapKes > 0) {
+  if (bureau && bureau.findings.crbHistoryBand !== 'CURRENT_90_PLUS_DEFAULT'
+      && bureau.findings.crbCurrentArrearsBand !== 'ACTIVE_30_PLUS_OR_DEFAULT'
+      && bureau.findings.crbDirectorsBand !== 'ACTIVE_ADVERSE' && coverageMonths >= 6 && result.reason_codes.hard_stop_flags.length === 0 && dscrCapKes > 0 && arr70CapKes > 0) {
     const bindingCap = Math.min(arr70CapKes, dscrCapKes);
     qualifyingLimitKes = Math.floor((bindingCap * scoreMultiplier) / 10000) * 10000;
   }

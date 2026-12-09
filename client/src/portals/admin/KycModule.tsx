@@ -479,6 +479,47 @@ export const KycModule: React.FC<KycModuleProps> = ({
                       </div>
                     </div>
 
+                    {canApprove && (
+                      <details key={entityTab + selectedEntity.id} className="rounded-xl border p-3">
+                        <summary className="cursor-pointer font-semibold">Record verified CRB findings</summary>
+                        <form className="mt-3 grid gap-3 text-xs sm:grid-cols-2" onSubmit={async event => {
+                          event.preventDefault();
+                          const form = event.currentTarget;
+                          const data = new FormData(form);
+                          const findings = Object.fromEntries(Array.from(data.entries())
+                            .filter(([key]) => key.startsWith('crb'))
+                            .map(([key, v]) => [key, v === 'yes' ? true : v === 'no' ? false : v]));
+                          setRunningProvider('CRB_METROPOLE');
+                          try {
+                            await apiFetch('/crm/kyc/verify-external', { method: 'POST', body: JSON.stringify({
+                              subjectType: entityTab, subjectId: selectedEntity.id, provider: 'CRB_METROPOLE',
+                              resultStatus: 'MATCHED', referenceNo: data.get('reference'), summary: data.get('summary'), crbFindings: findings,
+                            }) });
+                            form.reset();
+                            onNotify('Verified bureau findings recorded.');
+                            onReload();
+                          } catch (err) { onError(err instanceof Error ? err.message : 'Unable to save bureau findings'); }
+                          finally { setRunningProvider(null); }
+                        }}>
+                          <label>Bureau report reference<input className="block w-full border p-2" name="reference" required /></label>
+                          <label>Evidence summary<input className="block w-full border p-2" name="summary" required /></label>
+                          {[
+                            ['crbHistoryBand','Repayment history',['CLEAN_24M','CLEAN_LIMITED_OR_MINOR','THIN_OR_CURED_30_59','RESOLVED_60_89_OR_REPEATED','CURRENT_90_PLUS_DEFAULT']],
+                            ['crbCurrentArrearsBand','Current arrears',['NONE','MINOR_1_29_OR_RECENT_CURED','ACTIVE_30_PLUS_OR_DEFAULT']],
+                            ['crbDirectorsBand','Director or guarantor status',['CLEAN','THIN_OR_OLD_RESOLVED','ACTIVE_ADVERSE']],
+                            ['crbObligationsConsistent','Obligations reconcile',['yes','no']],
+                            ['crbNoRecentUnresolved24m','No unresolved adverse event in 24 months',['yes','no']],
+                            ['crbUnderActiveDispute','Active dispute',['yes','no']],
+                          ].map(([key,label,values]) => (
+                            <label key={String(key)}>{label}<select required name={String(key)} defaultValue="" className="block w-full border p-2">
+                              <option value="">Select finding</option>
+                              {(values as string[]).map(v => <option key={v} value={v}>{v.replace(/_/g,' ')}</option>)}
+                            </select></label>
+                          ))}
+                          <button disabled={runningProvider !== null} className="rounded bg-[#310264] p-2 text-white">Save verified findings</button>
+                        </form>
+                      </details>
+                    )}
                     {/* Recent Checks & Evidence for this Entity */}
                     <div className="grid gap-4 md:grid-cols-2">
                       <div>
