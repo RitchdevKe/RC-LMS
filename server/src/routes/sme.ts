@@ -1,3 +1,4 @@
+import { RECEIPT_EVIDENCE_SELECT } from '../domain/receiptEvidence.js';
 import { applyDrawdownPayment, drawdownPaymentError, facilityStatement, matchFacilityStatement } from '../domain/drawdownSettlement.js';
 import { Router } from 'express';
 import { getDb, newId, runInTx } from '../db/index.js';
@@ -71,7 +72,7 @@ smeRouter.get('/overview', requirePortal('SME', 'ADMIN'), (req, res) => {
     .prepare(`${BATCH_SUMMARY_SQL} WHERE pb.sme_id = ? ORDER BY pb.created_at DESC, pb.rowid DESC`)
     .all(smeId);
   const receipts = db
-    .prepare(`SELECT * FROM payment_receipts WHERE obligor_type = 'SME' AND obligor_id = ? ORDER BY created_at DESC`)
+    .prepare(`${RECEIPT_EVIDENCE_SELECT} WHERE r.obligor_type='SME' AND r.obligor_id=? ORDER BY r.created_at DESC,r.rowid DESC`)
     .all(smeId);
   const teamUsers = db
     .prepare(

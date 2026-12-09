@@ -1570,8 +1570,15 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
               <div><strong>Facility:</strong> {viewReceipt.facility_no}</div>
               <div><strong>Channel & Reference:</strong> {viewReceipt.channel} • <span className="font-mono-num">{viewReceipt.external_ref}</span></div>
               <div><strong>Value Date:</strong> {viewReceipt.value_date}</div>
+              {viewReceipt.drawdown_no && <div>Drawdown {viewReceipt.drawdown_no}</div>}
+              {viewReceipt.invoice_no && <div>Invoice {viewReceipt.invoice_no}</div>}
+              {viewReceipt.recorded_by && <div>Recorded by {viewReceipt.recorded_by}</div>}
+              {viewReceipt.cleared_by && <div>Processed by {viewReceipt.cleared_by}</div>}
+              {viewReceipt.statement_ref && <div>Statement {viewReceipt.statement_ref} · {viewReceipt.reconciliation_status}</div>}
+              {viewReceipt.journal_no && <div>Receipt journal {viewReceipt.journal_no}</div>}
+              {viewReceipt.clearing_journal_no && <div>{viewReceipt.clearing_status === 'RETURNED' ? 'Return' : 'Clearing'} journal {viewReceipt.clearing_journal_no}</div>}
               <div className="border-t border-[#E6E0F0] pt-2 text-sm font-extrabold text-[#087F8C]">
-                Amount Received: {formatKes(viewReceipt.amount_cents)}
+                Receipt amount: {formatKes(viewReceipt.amount_cents)}
               </div>
             </div>
             <div className="flex justify-end">

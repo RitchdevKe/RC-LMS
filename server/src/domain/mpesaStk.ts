@@ -1,4 +1,4 @@
-import { applyDrawdownPayment, drawdownPaymentError } from './drawdownSettlement.js';
+import { applyDrawdownPayment, drawdownPaymentError, facilityStatement, matchFacilityStatement } from './drawdownSettlement.js';
 import type { DatabaseSync } from 'node:sqlite';
 import { newId, runInTx } from '../db/index.js';
 import { postJournal } from './ledgerEngine.js';
@@ -314,6 +314,9 @@ export function applyStkPushCallback(
         if (error) throw new Error(error);
       }
       if (db.prepare("SELECT 1 FROM payment_receipts WHERE channel='MPESA' AND upper(trim(external_ref))=?").get(receiptCode)) throw new Error('M-Pesa receipt already posted.');
+      const existing = db.prepare("SELECT id FROM reconciliation_entries WHERE channel='MPESA' AND direction='INBOUND' AND upper(trim(statement_ref))=?").get(receiptCode);
+      const imported = existing && facilityStatement(db,fac.id,'INBOUND','MPESA',receiptCode,row.amount_cents,vDate);
+      if (existing && !imported) throw new Error('Imported M-Pesa statement differs from the callback or has already been used.');
       const cnt = (
         db.prepare(`SELECT COUNT(*) AS cnt FROM payment_receipts`).get() as { cnt: number }
       ).cnt;
@@ -392,7 +395,9 @@ export function applyStkPushCallback(
       const receipt = db.prepare(`SELECT * FROM payment_receipts WHERE id = ?`).get(rcpId);
       const facility = db.prepare(`SELECT * FROM facilities WHERE id = ?`).get(fac.id);
 
-      db.prepare(
+      if (imported) {
+        matchFacilityStatement(db,String(imported.id),'PAYMENT_RECEIPT',rcpId,rcpNo,actor);
+      } else db.prepare(
         `INSERT INTO reconciliation_entries (
           id, statement_ref, channel, direction, value_date, counterparty, amount_cents,
           matched_entity_type, matched_entity_id, matched_ref, variance_cents, match_status, notes, reconciled_by, created_at

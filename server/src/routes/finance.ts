@@ -1,5 +1,6 @@
+import { RECEIPT_EVIDENCE_SELECT } from '../domain/receiptEvidence.js';
 import { settleSalaryAdvance } from '../domain/salaryAdvance.js';
-import { applyDrawdownPayment, drawdownPaymentError, facilityStatement, matchFacilityStatement } from '../domain/drawdownSettlement.js';
+import { FACILITY_COUNTERPARTY_SQL, applyDrawdownPayment, drawdownPaymentError, facilityStatement, matchFacilityStatement } from '../domain/drawdownSettlement.js';
 import { approvalAccess } from '../middleware/approvalAccess.js';
 import { facilityAgeing } from '../domain/facilityAgeing.js';
 import { recordFacilityWriteOff } from './recordFacilityWriteOff.js';
@@ -81,10 +82,7 @@ financeRouter.get(
 
   const receipts = db
     .prepare(
-      `SELECT r.*, f.facility_no, f.product_family
-       FROM payment_receipts r
-       JOIN facilities f ON f.id = r.facility_id
-       ORDER BY r.created_at DESC`
+      `${RECEIPT_EVIDENCE_SELECT} ORDER BY r.created_at DESC,r.rowid DESC`
     )
     .all();
 
@@ -1087,16 +1085,20 @@ financeRouter.post(
     let matchStatus: 'MATCHED' | 'VARIANCE' | 'UNMATCHED' = 'UNMATCHED';
 
     if (dir === 'INBOUND') {
-      const rcp = db
-        .prepare(`SELECT id, receipt_no, amount_cents, clearing_status FROM payment_receipts WHERE UPPER(external_ref) = UPPER(?) AND channel = ? LIMIT 1`)
-        .get(ref, ch) as { id: string; receipt_no: string; amount_cents: number; clearing_status: string } | undefined;
-      if (rcp) {
+      const candidates = db.prepare(`SELECT p.id,p.receipt_no,p.amount_cents,p.clearing_status,
+        (${FACILITY_COUNTERPARTY_SQL}) AS owner_matches,
+        CASE WHEN p.channel='CHEQUE' THEN p.value_date<=? ELSE p.value_date=? END AS date_matches
+        FROM payment_receipts p JOIN facilities f ON f.id=p.facility_id JOIN (SELECT ? AS counterparty) r
+        WHERE upper(trim(p.external_ref))=upper(?) AND p.channel=? LIMIT 2`)
+        .all(vDate,vDate,counterparty.trim(),ref,ch);
+      const rcp = candidates.length===1 ? candidates[0] : undefined;
+      if (rcp?.clearing_status==='CLEARED' && rcp.owner_matches && rcp.date_matches) {
         matchedEntityType = 'PAYMENT_RECEIPT';
-        matchedEntityId = rcp.id;
-        matchedRef = rcp.receipt_no;
+        matchedEntityId = String(rcp.id);
+        matchedRef = String(rcp.receipt_no);
         varianceCents = amountCents - Number(rcp.amount_cents);
         matchStatus = varianceCents === 0 && rcp.clearing_status === 'CLEARED' ? 'MATCHED' : 'VARIANCE';
-      } else if (ch !== 'CHEQUE') {
+      } else if (candidates.length === 0 && ch !== 'CHEQUE') {
         const payments = db.prepare(
           `SELECT j.id, j.journal_no, l.debit_cents, inv.invoice_no
            FROM journals j JOIN journal_lines l ON l.journal_id = j.id
@@ -1194,6 +1196,15 @@ financeRouter.post(
       return;
     }
 
+    if ((matchedEntityType || existing.matched_entity_type) === 'PAYMENT_RECEIPT') {
+      const target = db.prepare(`SELECT p.id FROM payment_receipts p JOIN facilities f ON f.id=p.facility_id
+        JOIN reconciliation_entries r ON r.id=?
+        WHERE p.id=? AND r.direction='INBOUND' AND r.channel=p.channel
+          AND upper(trim(r.statement_ref))=upper(trim(p.external_ref))
+          AND r.amount_cents=p.amount_cents AND (CASE WHEN p.channel='CHEQUE' THEN r.value_date>=p.value_date ELSE r.value_date=p.value_date END)
+          AND ${FACILITY_COUNTERPARTY_SQL}`).get(recId,matchedEntityId || existing.matched_entity_id);
+      if (!target) return void res.status(409).json({error:'Receipt allocation requires matching owner, amount, date, channel and reference.'});
+    }
     db.prepare(
       `UPDATE reconciliation_entries
        SET match_status = 'RESOLVED',
@@ -1248,6 +1259,7 @@ financeRouter.post(
           invoice_id: string | null;
           facility_id: string | null;
           drawdown_id: string | null;
+          value_date: string;
           channel: string;
           amount_cents: number;
           clearing_status: string;
@@ -1270,13 +1282,19 @@ financeRouter.post(
     }
 
     return runInTx(db, () => {
+      const pending = db.prepare(`SELECT debit.subledger_ref AS asset_ref, credit.subledger_ref AS suspense_ref
+        FROM journals j JOIN journal_lines debit ON debit.journal_id=j.id AND debit.account_code='1030' AND debit.debit_cents=?
+        JOIN journal_lines credit ON credit.journal_id=j.id AND credit.account_code='2200' AND credit.credit_cents=?
+        WHERE j.source_module='PAYMENTS' AND j.source_event_id=? AND j.status='POSTED'`)
+        .get(receipt.amount_cents,receipt.amount_cents,receipt.id) as { asset_ref:string; suspense_ref:string } | undefined;
+      if (!pending) return void res.status(409).json({error:'Original pending cheque journal is required before clearing or return.'});
       if (action === 'RETURN') {
         db.prepare(`UPDATE payment_receipts SET clearing_status = 'RETURNED', cleared_by = ? WHERE id = ?`).run(
           req.auth!.userId,
           receipt.id
         );
         db.prepare(
-          `UPDATE reconciliation_entries SET match_status = 'RESOLVED', variance_cents = 0, notes = 'Cheque returned unpaid', reconciled_by = ? WHERE matched_entity_id = ?`
+          `UPDATE reconciliation_entries SET match_status = 'RESOLVED', variance_cents = 0, notes = 'Cheque returned unpaid', reconciled_by = ? WHERE matched_entity_type='PAYMENT_RECEIPT' AND matched_entity_id = ?`
         ).run(req.auth!.userId, receipt.id);
         postJournal(db, {
           sourceModule: 'PAYMENTS',
@@ -1284,8 +1302,8 @@ financeRouter.post(
           description: `Returned Cheque ${receipt.external_ref} (${receipt.receipt_no})`,
           postedBy: req.auth!.userId,
           lines: [
-            { accountCode: '2200', debitCents: receipt.amount_cents, subledgerRef: receipt.receipt_no, memo: 'Reverse uncleared cheque suspense' },
-            { accountCode: '1030', creditCents: receipt.amount_cents, subledgerRef: receipt.external_ref, memo: 'Cheque returned unpaid' },
+            { accountCode: '2200', debitCents: receipt.amount_cents, subledgerRef: pending.suspense_ref, memo: 'Reverse uncleared cheque suspense' },
+            { accountCode: '1030', creditCents: receipt.amount_cents, subledgerRef: pending.asset_ref, memo: 'Cheque returned unpaid' },
           ],
         });
         logFinanceAudit(db, req, {
@@ -1322,6 +1340,9 @@ financeRouter.post(
         res.status(400).json({ error: `Facility ${fac.facility_no} is WRITTEN_OFF and cannot clear a standard repayment.` });
         return;
       }
+      const evidence = facilityStatement(db,fac.id,'INBOUND','CHEQUE',receipt.external_ref,receipt.amount_cents,receipt.value_date,
+        { id:receipt.id, latestDate:todayNairobiISO() });
+      if (!evidence) return void res.status(409).json({error:'Import a matching inbound cheque statement for the borrower and amount before clearing.'});
       if (receipt.invoice_id && invoiceId && receipt.invoice_id !== invoiceId) return void res.status(400).json({ error: 'Invoice differs from the recorded cheque.' });
       const taggedInvId = receipt.invoice_id || invoiceId;
       const invoice = taggedInvId ? db.prepare('SELECT * FROM invoices WHERE id = ?').get(taggedInvId) : null;
@@ -1345,9 +1366,9 @@ financeRouter.post(
 
       db.prepare(
         `UPDATE reconciliation_entries SET match_status = CASE WHEN amount_cents = ? THEN 'MATCHED' ELSE 'VARIANCE' END,
-          variance_cents = amount_cents - ?, notes = 'Cheque cleared & allocated', reconciled_by = ?
-          WHERE matched_entity_type = 'PAYMENT_RECEIPT' AND matched_entity_id = ?`
-      ).run(receipt.amount_cents, receipt.amount_cents, req.auth!.userId, receipt.id);
+          variance_cents = amount_cents - ?, notes = 'Cheque cleared & allocated', reconciled_by = ?, matched_ref=?, matched_entity_type='PAYMENT_RECEIPT', matched_entity_id=?
+          WHERE id = ?`
+      ).run(receipt.amount_cents, receipt.amount_cents, req.auth!.userId, receipt.receipt_no,receipt.id,evidence.id);
 
       applyFacilityPayment(db, fac, allocation);
 
@@ -1363,12 +1384,13 @@ financeRouter.post(
       postJournal(db, {
         sourceModule: 'PAYMENTS',
         sourceEventId: `CLR-${receipt.id}`,
+        postingDate: String(evidence.value_date),
         description: `Cleared Cheque ${receipt.external_ref} (${receipt.receipt_no}) allocated to ${fac.facility_no}`,
         postedBy: req.auth!.userId,
         lines: [
           { accountCode: '1010', debitCents: receipt.amount_cents, subledgerRef: receipt.external_ref, memo: 'Cheque cleared to Bank account' },
-          { accountCode: '1030', creditCents: receipt.amount_cents, subledgerRef: receipt.receipt_no, memo: 'Clear pending cheque asset' },
-          { accountCode: '2200', debitCents: receipt.amount_cents, subledgerRef: receipt.receipt_no, memo: 'Release cheque suspense' },
+          { accountCode: '1030', creditCents: receipt.amount_cents, subledgerRef: pending.asset_ref, memo: 'Clear pending cheque asset' },
+          { accountCode: '2200', debitCents: receipt.amount_cents, subledgerRef: pending.suspense_ref, memo: 'Release cheque suspense' },
           ...allocation.credits,
         ],
       });

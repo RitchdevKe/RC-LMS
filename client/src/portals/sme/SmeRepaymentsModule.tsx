@@ -100,10 +100,14 @@ export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
   const drawdowns: any[] = data?.drawdowns || [];
   const receipts: any[] = data?.receipts || [];
 
+  const payableFacilities = useMemo(() => facilities.filter(f =>
+    !['SETTLED', 'WRITTEN_OFF'].includes(f.status) && Number(f.outstanding_principal_cents) > 0
+  ), [facilities]);
+
   const defaultFacilityId = useMemo(() => {
-    const pf = facilities.find((f) => f.product_family === 'PAYROLL_FINANCING');
-    return (pf || facilities[0])?.id || '';
-  }, [facilities]);
+    const pf = payableFacilities.find((f) => f.product_family === 'PAYROLL_FINANCING');
+    return (pf || payableFacilities[0] || facilities[0])?.id || '';
+  }, [payableFacilities, facilities]);
 
   // Pay Now state (sme:repayments)
   const [facilityId, setFacilityId] = useState<string>(() => initialFacilityId || defaultFacilityId);
@@ -142,6 +146,8 @@ export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
     }
     if (!facilityId || !facilities.some((f) => f.id === facilityId)) {
       setFacilityId(defaultFacilityId);
+      setDrawdownId('');
+      setAmountKes(0);
     }
   }, [facilities, facilityId, defaultFacilityId]);
 
@@ -210,13 +216,21 @@ export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
   }, [openDrawdowns, facilityId]);
 
   const selectedDrawdown = useMemo(
-    () => (drawdownId ? drawdownMap.get(drawdownId) || null : null),
-    [drawdownId, drawdownMap]
+    () => selectedFacilityOpenDrawdowns.find(d => d.id === drawdownId) || null,
+    [drawdownId, selectedFacilityOpenDrawdowns]
   );
+
+  useEffect(() => {
+    if (drawdownId && !selectedDrawdown) {
+      setDrawdownId('');
+      setAmountKes(0);
+    }
+  }, [drawdownId, selectedDrawdown]);
 
   const unallocatedPrincipalCents = Math.max(0, Number(selectedFacility?.outstanding_principal_cents || 0) -
     selectedFacilityOpenDrawdowns.reduce((sum, draw) => sum + Number(draw.outstanding_cents), 0));
-  const targetBalanceCents = selectedDrawdown ? Number(selectedDrawdown.outstanding_cents) : unallocatedPrincipalCents;
+  const facilityClosed = ['SETTLED', 'WRITTEN_OFF'].includes(selectedFacility?.status);
+  const targetBalanceCents = facilityClosed ? 0 : selectedDrawdown ? Number(selectedDrawdown.outstanding_cents) : unallocatedPrincipalCents;
 
   // Post-payment live simulation
   const impactPreview = useMemo(() => {
@@ -247,7 +261,8 @@ export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
       return (
         String(r.receipt_no || '').toLowerCase().includes(q) ||
         String(r.external_ref || '').toLowerCase().includes(q) ||
-        String(r.proof_notes || '').toLowerCase().includes(q) ||
+        [r.statement_ref, r.journal_no, r.clearing_journal_no, r.invoice_no, r.recorded_by, r.cleared_by, r.proof_notes]
+          .some(value => String(value || '').toLowerCase().includes(q)) ||
         String(fac?.facility_no || '').toLowerCase().includes(q) ||
         String(drw?.drawdown_no || '').toLowerCase().includes(q)
       );
@@ -297,6 +312,10 @@ export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
     }
     if (!amountKes || amountKes <= 0) {
       onError('Enter a positive payment amount in KES.');
+      return;
+    }
+    if (facilityClosed || Math.round(amountKes * 100) > targetBalanceCents) {
+      onError('Choose an outstanding target and an amount within its remaining balance.');
       return;
     }
     if (channel === 'MPESA') {
@@ -353,6 +372,8 @@ export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
         }`
       );
       setExternalRef('');
+      setAmountKes(0);
+      setProofNotes('');
       setDrawdownId('');
       onReload();
     } catch (err: unknown) {
@@ -375,7 +396,7 @@ export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
         'Allocated (KES)',
         'Value Date',
         'Clearing Status',
-        'Proof Notes',
+        'Proof Notes', 'Invoice No', 'Statement Reference', 'Reconciliation Status', 'Posting Journal', 'Clearing Journal', 'Obligor ID', 'Recorded By', 'Cleared By',
       ],
       filteredReceipts.map((r) => {
         const fac = facilityMap.get(r.facility_id);
@@ -390,7 +411,8 @@ export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
           (Number(r.allocated_cents || 0) / 100).toFixed(2),
           r.value_date,
           r.clearing_status,
-          r.proof_notes || '',
+          r.proof_notes || '', r.invoice_no || '', r.statement_ref || '', r.reconciliation_status || '',
+          r.journal_no || '', r.clearing_journal_no || '', r.obligor_id, r.recorded_by, r.cleared_by || '',
         ];
       })
     );
@@ -556,6 +578,13 @@ export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
                       return (
                         <div
                           key={f.id}
+                          tabIndex={0}
+                          onKeyDown={e => {
+                            if (e.target === e.currentTarget && ['Enter', ' '].includes(e.key)) {
+                              e.preventDefault();
+                              handlePickFacility(f);
+                            }
+                          }}
                           onClick={() => handlePickFacility(f)}
                           className={`cursor-pointer rounded-2xl border p-4 text-xs transition ${
                             isFacSelected
@@ -691,8 +720,7 @@ export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
                       <select
                         value={facilityId}
                         onChange={(e) => {
-                          setFacilityId(e.target.value);
-                          setDrawdownId('');
+                          handlePickFacility(facilityMap.get(e.target.value));
                         }}
                         className="w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FC] px-3 py-2 text-xs font-semibold text-[#310264] focus:border-[#5B06B8] focus:bg-white focus:outline-none"
                       >
@@ -869,7 +897,9 @@ export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
                       </label>
                       <input
                         type="date"
-                        value={valueDate}
+                        disabled={channel === 'MPESA'}
+                        required={channel !== 'MPESA'}
+                        value={channel === 'MPESA' ? todayIsoDate() : valueDate}
                         onChange={(e) => setValueDate(e.target.value)}
                         className="w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FC] px-3 py-2 text-xs font-semibold text-[#310264] focus:border-[#5B06B8] focus:bg-white focus:outline-none"
                       />
@@ -883,7 +913,8 @@ export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
                     </label>
                     <input
                       type="text"
-                      value={proofNotes}
+                      disabled={channel === 'MPESA'}
+                      value={channel === 'MPESA' ? '' : proofNotes}
                       onChange={(e) => setProofNotes(e.target.value)}
                       placeholder="Narration, payer bank, or cheque serial..."
                       className="w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FC] px-3 py-2 text-xs text-[#310264] focus:border-[#5B06B8] focus:bg-white focus:outline-none"
@@ -962,6 +993,9 @@ export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
                         <button
                           type="button"
                           onClick={() => {
+                            setReceiptSearch(lastReceipt.receipt_no);
+                            setChannelFilter('ALL');
+                            setClearingFilter('ALL');
                             setSelectedReceiptId(lastReceipt.id);
                             onNavigate('sme:receipts');
                           }}
@@ -1213,6 +1247,13 @@ export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
                         return (
                           <tr
                             key={r.id}
+                            tabIndex={0}
+                            onKeyDown={e => {
+                              if (['Enter', ' '].includes(e.key)) {
+                                e.preventDefault();
+                                setSelectedReceiptId(r.id);
+                              }
+                            }}
                             onClick={() => setSelectedReceiptId(r.id)}
                             className={`cursor-pointer border-b border-[#E6E0F0]/70 transition ${
                               isSelected
@@ -1272,7 +1313,7 @@ export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
                       : null;
                     const clearing = selectedReceipt.clearing_status;
                     return (
-                      <div className="space-y-4">
+                      <div className="print-document space-y-4">
                         {/* Voucher Header */}
                         <div className="border-b border-[#E6E0F0] pb-3">
                           <div className="text-[10px] font-bold uppercase tracking-wider text-[#0B5C5F]">
@@ -1285,7 +1326,7 @@ export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
                             <Badge>{clearing}</Badge>
                           </div>
                           <div className="mt-1 text-[11px] text-[#5B4D72]">
-                            Obligor: <strong>{sme?.legal_name || selectedReceipt.obligor_name}</strong>{' '}
+                            Obligor: <strong>{selectedReceipt.obligor_name || sme?.legal_name}</strong>{' '}
                             {sme?.kra_pin ? `• KRA: ${sme.kra_pin}` : ''}
                           </div>
                         </div>
@@ -1348,7 +1389,7 @@ export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
                             <span className="text-[#5B4D72]">Recorded / Cleared By</span>
                             <span className="font-semibold text-[#310264]">
                               {selectedReceipt.recorded_by} /{' '}
-                              {selectedReceipt.cleared_by || 'Pending Finance'}
+                              {selectedReceipt.cleared_by || (clearing === 'PENDING_CLEARING' ? 'Pending Finance' : '—')}
                             </span>
                           </div>
                           <div className="flex justify-between">
@@ -1357,6 +1398,12 @@ export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
                               {formatDateShort(selectedReceipt.created_at)}
                             </span>
                           </div>
+                          <div><strong>Obligor ID</strong> {selectedReceipt.obligor_id}</div>
+                          {selectedReceipt.invoice_no && <div><strong>Invoice</strong> {selectedReceipt.invoice_no}</div>}
+                          <div><strong>Matched statement</strong> {selectedReceipt.statement_ref || 'No linked statement'}</div>
+                          {selectedReceipt.reconciliation_status && <div><strong>Reconciliation</strong> {selectedReceipt.reconciliation_status}</div>}
+                          <div><strong>Posting journal</strong> {selectedReceipt.journal_no || 'No linked journal'}</div>
+                          {selectedReceipt.clearing_journal_no && <div><strong>Clearing journal</strong> {selectedReceipt.clearing_journal_no}</div>}
                           {selectedReceipt.proof_notes && (
                             <div className="rounded-lg bg-[#FAF8FC] p-2.5 text-[#5B4D72]">
                               <strong className="text-[#310264]">Proof Notes:</strong>{' '}
@@ -1425,7 +1472,11 @@ export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
                           {onNavigate && (
                             <button
                               type="button"
-                              onClick={() => onNavigate('sme:repayments')}
+                              onClick={() => {
+                                const target = facilityMap.get(selectedReceipt.facility_id);
+                                if (target) handlePickFacility(target);
+                                onNavigate('sme:repayments');
+                              }}
                               className="inline-flex items-center justify-center gap-1 rounded-xl border border-[#E6E0F0] bg-white px-3 py-2 text-xs font-semibold text-[#310264] hover:bg-[#FAF8FC]"
                             >
                               Record Another Payment <ArrowRight className="h-3.5 w-3.5" />
@@ -1454,6 +1505,8 @@ export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
             `M-Pesa STK repayment confirmed (${completed.mpesa_receipt_no}) — facility balance updated.`
           );
           setDrawdownId('');
+          setAmountKes(0);
+          setProofNotes('');
           onReload();
         }}
       />

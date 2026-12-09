@@ -34,9 +34,9 @@ function setupFreshDb() {
   return db;
 }
 
-function seedFacilityStatement(db:ReturnType<typeof getDb>, facilityId:string, ref:string, direction:string, cents:number) {
+function seedFacilityStatement(db:ReturnType<typeof getDb>, facilityId:string, ref:string, direction:string, cents:number, channel = 'BANK_TRANSFER') {
   db.prepare(`INSERT INTO reconciliation_entries (id,statement_ref,channel,direction,value_date,counterparty,amount_cents,match_status,created_at)
-    SELECT ?,?,'BANK_TRANSFER',?,?,obligor_name,?,'UNMATCHED',CURRENT_TIMESTAMP FROM facilities WHERE id=?`).run(ref,ref,direction,todayNairobiISO(),cents,facilityId);
+    SELECT ?,?,?,?,?,obligor_name,?,'UNMATCHED',CURRENT_TIMESTAMP FROM facilities WHERE id=?`).run(ref,ref,channel,direction,todayNairobiISO(),cents,facilityId);
 }
 
 function seedAdvanceSettlement(db:ReturnType<typeof getDb>, advanceId:string) {
@@ -4173,6 +4173,14 @@ test('PAYCOL-01: Phase 5 Payments & Collections RBAC, State-Machine, Custom-Invo
       ).status,
       400
     );
+    const clearCheque = () => fetch(`${baseUrl}/finance/receipts/${chqRcp.id}/clear-cheque`, {
+      method:'POST', headers:adminHeaders, body:JSON.stringify({ action:'CLEAR' }),
+    });
+    assert.equal((await clearCheque()).status,409);
+    seedFacilityStatement(db,'fac_wc_1','CHQ-PHASE5-01','INBOUND',2500000,'CHEQUE');
+    db.prepare("UPDATE reconciliation_entries SET counterparty='Wrong payer' WHERE statement_ref='CHQ-PHASE5-01'").run();
+    assert.equal((await clearCheque()).status,409);
+    db.prepare("UPDATE reconciliation_entries SET counterparty=(SELECT obligor_name FROM facilities WHERE id='fac_wc_1') WHERE statement_ref='CHQ-PHASE5-01'").run();
     assert.equal(
       (
         await fetch(`${baseUrl}/finance/receipts/${chqRcp.id}/clear-cheque`, {
@@ -4184,6 +4192,12 @@ test('PAYCOL-01: Phase 5 Payments & Collections RBAC, State-Machine, Custom-Invo
       200
     );
 
+    const postedCheque=db.prepare("SELECT id FROM reconciliation_entries WHERE matched_entity_type='PAYMENT_RECEIPT' AND matched_entity_id=? AND match_status='MATCHED'").get(chqRcp.id);
+    assert.ok(postedCheque);
+    const chequeList = await (await fetch(`${baseUrl}/finance/payments`,{headers:adminHeaders})).json() as { receipts:Array<{id:string;statement_id:string;journal_no:string;clearing_journal_no:string}> };
+    const chequeTrace=chequeList.receipts.find(r=>r.id===chqRcp.id);
+    assert.equal(chequeTrace?.statement_id,postedCheque.id);
+    assert.ok(chequeTrace?.journal_no && chequeTrace?.clearing_journal_no);
     const recImp1 = await fetch(`${baseUrl}/finance/reconciliations/import`, {
       method: 'POST',
       headers: adminHeaders,
@@ -5960,7 +5974,7 @@ test('Invoice payments separate principal and charges on direct settlement, inbo
       assert.equal(issued.status, 201);
       const { invoice } = await issued.json() as { invoice: { id: string } };
       const input = { amountKes: 12.25, externalRef: 'QA-MIXED-' + channel };
-      if (channel==='BANK_TRANSFER') seedFacilityStatement(db,facilityId,input.externalRef,'INBOUND',1225);
+      if (channel==='BANK_TRANSFER' || channel==='CHEQUE') seedFacilityStatement(db,facilityId,input.externalRef,'INBOUND',1225,channel);
       const posted = channel === 'DIRECT'
         ? await post(`/invoices/${invoice.id}/record-payment`, { ...input, channel: 'MPESA' })
         : await post('/payments/inbound', { ...input, facilityId, invoiceId: invoice.id, channel });
