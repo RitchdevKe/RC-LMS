@@ -1785,7 +1785,10 @@ creditRouter.get(
       const receipts = db
         .prepare(`SELECT * FROM payment_receipts WHERE obligor_type = 'INDIVIDUAL' AND obligor_id = ? ORDER BY created_at DESC`)
         .all(req.auth!.individualId || '');
-      res.json({ facilities, receipts });
+      const drawdowns = db.prepare(
+        "SELECT d.* FROM facility_drawdowns d JOIN facilities f ON f.id=d.facility_id WHERE f.obligor_type='INDIVIDUAL' AND f.obligor_id=? ORDER BY d.disbursement_date, d.drawdown_no"
+      ).all(req.auth!.individualId || '');
+      res.json({ facilities, receipts, drawdowns });
       return;
     }
     if (req.auth!.portal === 'SME') {

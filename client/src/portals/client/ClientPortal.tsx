@@ -31,8 +31,9 @@ export const ClientPortal: React.FC<{
   user,
   activeNav,
 }) => {
-  const [facData, setFacData] = useState<{ facilities: any[]; receipts: any[] }>({
+  const [facData, setFacData] = useState<{ facilities: any[]; receipts: any[]; drawdowns: any[] }>({
     facilities: [],
+    drawdowns: [],
     receipts: [],
   });
   const [products, setProducts] = useState<any[]>([]);
@@ -80,7 +81,7 @@ export const ClientPortal: React.FC<{
   const loadAll = async () => {
     try {
       const [f, p, a, k, c] = await Promise.all([
-        apiFetch<{ facilities: any[]; receipts: any[] }>('/credit/facilities'),
+        apiFetch<{ facilities: any[]; receipts: any[]; drawdowns: any[] }>('/credit/facilities'),
         apiFetch<{ products: any[] }>('/credit/products'),
         apiFetch<{ applications: any[] }>('/credit/applications'),
         apiFetch<{ profile: any; documents: any[]; checks: any[] }>('/crm/kyc'),
@@ -241,7 +242,8 @@ export const ClientPortal: React.FC<{
           activeNav={activeNav}
           facilities={facData.facilities}
           receipts={facData.receipts}
-          defaultPhone={kyc.profile?.phone || mpesaPhone}
+          defaultPhone={kyc.profile?.phone}
+          drawdowns={facData.drawdowns}
           onReload={loadAll}
           onNotify={(m) => {
             setErr(null);

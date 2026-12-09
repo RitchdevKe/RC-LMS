@@ -109,7 +109,9 @@ interface StatementPayload {
   drawdowns: Array<{
     id: string;
     drawdown_no: string;
-    amount_cents: number;
+    principal_cents: number;
+    journal_no?: string;
+    outbound_statement_refs?: string;
     disbursement_date: string;
     maturity_date?: string | null;
     status: string;
@@ -122,6 +124,7 @@ interface ClientFacilitiesModuleProps {
   activeNav: string;
   facilities: FacilityRow[];
   receipts: ReceiptRow[];
+  drawdowns: Array<{id:string; drawdown_no:string; facility_id:string; outstanding_cents:number}>;
   defaultPhone?: string;
   onReload: () => Promise<void> | void;
   onNotify: (msg: string) => void;
@@ -170,6 +173,7 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
   facilities,
   receipts,
   defaultPhone,
+  drawdowns,
   onReload,
   onNotify,
   onError,
@@ -189,6 +193,7 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
   const [payModal, setPayModal] = useState<{
     facilityId: string;
     facilityNo: string;
+    drawdownId: string;
     amountKes: number;
     channel: 'MPESA' | 'BANK_TRANSFER' | 'CHEQUE';
     externalRef: string;
@@ -208,53 +213,61 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
   const [scheduleMode, setScheduleMode] = useState<'MONTHLY' | 'DAILY_SPLIT'>('MONTHLY');
   const [whatIfPrepayKes, setWhatIfPrepayKes] = useState<number>(100000);
 
-  const loadAllSchedulesAndMandate = async () => {
-    setLoadingSchedules(true);
-    try {
-      const splitPromise = apiFetch<{ mandate?: { facility_id: string | null; status: string; company_paybill_no: string } | null }>(
-        '/client-smart/split-payments'
-      ).catch(() => null);
-
-      const schedResults = await Promise.allSettled(
-        facilities.map((f) => apiFetch<SchedulePayload>(`/credit/facilities/${f.id}/schedule`))
-      );
-
-      const nextMap: Record<string, SchedulePayload> = {};
-      for (const res of schedResults) {
-        if (res.status === 'fulfilled' && res.value?.facility?.id) {
-          nextMap[res.value.facility.id] = res.value;
-        }
-      }
-      setSchedulesByFac(nextMap);
-
-      const splitRes = await splitPromise;
-      if (splitRes?.mandate) {
-        setSplitMandate(splitRes.mandate);
-      }
-    } catch {
-      // Optional schedule enrichment
-    } finally {
-      setLoadingSchedules(false);
-    }
-  };
-
   useEffect(() => {
-    loadAllSchedulesAndMandate();
-  }, [user.userId, facilities.length]);
+    let current = true;
+    const load = async () => {
+      setLoadingSchedules(true);
+      try {
+        const splitPromise = apiFetch<{ mandate?: { facility_id: string | null; status: string; company_paybill_no: string } | null }>(
+          '/client-smart/split-payments'
+        ).catch(() => null);
+
+        const schedResults = await Promise.allSettled(
+          facilities.map((f) => apiFetch<SchedulePayload>(`/credit/facilities/${f.id}/schedule`))
+        );
+
+        const nextMap: Record<string, SchedulePayload> = {};
+        for (const res of schedResults) {
+          if (res.status === 'fulfilled' && res.value?.facility?.id) {
+            nextMap[res.value.facility.id] = res.value;
+          }
+        }
+        const splitRes = await splitPromise;
+        if (!current) return;
+        setSchedulesByFac(nextMap);
+        setSplitMandate(splitRes?.mandate ?? null);
+        if (schedResults.some(r => r.status === 'rejected')) onError('Some schedules could not be loaded. Refresh to retry.');
+      } catch {
+        if (current) onError('Unable to load facility schedules. Refresh to retry.');
+      } finally {
+        if (current) setLoadingSchedules(false);
+      }
+    };
+    void load();
+    return () => { current = false; };
+  }, [user.userId, facilities]);
 
   const openInPlacePayModal = (facId: string, amountKes: number, label: string) => {
     const fac = facilities.find((item) => item.id === facId);
+    if (!fac || fac.outstanding_principal_cents <= 0) return;
+    const open = drawdowns.filter(d => d.facility_id === facId && d.outstanding_cents > 0);
+    const unassigned = Math.max(0, fac.outstanding_principal_cents - open.reduce((sum,d)=>sum+d.outstanding_cents,0));
+    const target = unassigned === 0 ? open[0] : undefined;
     setPayModal({
+      drawdownId: target?.id || '',
       facilityId: facId,
       facilityNo: fac?.facility_no || 'Facility',
-      amountKes: Math.max(100, Math.round(amountKes)),
+      amountKes: Math.min(amountKes,(target?.outstanding_cents ?? unassigned)/100),
       channel: 'MPESA',
-      externalRef: `MP-${Date.now().toString().slice(-6)}`,
-      phone: defaultPhone || '+254712345678',
+      externalRef: '',
+      phone: defaultPhone || '',
       label,
     });
   };
 
+  const openDrawdowns = drawdowns.filter(d => d.facility_id === payModal?.facilityId && d.outstanding_cents > 0);
+  const unassignedBalance = Math.max(0, (facilities.find(f=>f.id===payModal?.facilityId)?.outstanding_principal_cents || 0) - openDrawdowns.reduce((sum,d)=>sum+d.outstanding_cents,0));
+  const allocationBalance = (openDrawdowns.find(d=>d.id===payModal?.drawdownId)?.outstanding_cents ?? unassignedBalance)/100;
   const handleSubmitInPlacePayment = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!payModal) return;
@@ -266,6 +279,7 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
           body: JSON.stringify({
             paymentPurpose: 'FACILITY_REPAYMENT',
             facilityId: payModal.facilityId,
+            drawdownId: payModal.drawdownId || undefined,
             amountKes: Number(payModal.amountKes),
             phone: payModal.phone,
           }),
@@ -281,6 +295,7 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
         method: 'POST',
         body: JSON.stringify({
           facilityId: payModal.facilityId,
+            drawdownId: payModal.drawdownId || undefined,
           channel: payModal.channel,
           externalRef: payModal.externalRef.trim(),
           amountKes: Number(payModal.amountKes),
@@ -291,7 +306,7 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
       );
       setPayModal(null);
       await onReload();
-      await loadAllSchedulesAndMandate();
+
     } catch (err: unknown) {
       onError(err instanceof Error ? err.message : 'Repayment submission failed');
     } finally {
@@ -339,7 +354,8 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
   const filteredFacilities = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return facilities.filter((f) => {
-      if (statusFilter !== 'ALL' && f.status !== statusFilter) return false;
+      if (statusFilter === 'OVERDUE' && !(f.status === 'OVERDUE' || f.days_past_due > 0)) return false;
+      if (statusFilter !== 'ALL' && statusFilter !== 'OVERDUE' && f.status !== statusFilter) return false;
       if (!q) return true;
       return (
         f.facility_no.toLowerCase().includes(q) ||
@@ -351,9 +367,9 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
 
   const activeScheduleTargetFac = useMemo(() => {
     if (selectedFacilityId !== 'ALL') {
-      return facilities.find((f) => f.id === selectedFacilityId) || facilities[0] || null;
+      return facilities.find((f) => f.id === selectedFacilityId) || null;
     }
-    return facilities[0] || null;
+    return facilities.length === 1 ? facilities[0] : null;
   }, [selectedFacilityId, facilities]);
 
   const scheduleRowsCombined = useMemo(() => {
@@ -423,9 +439,9 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
   }, [scheduleRowsCombined, selectedFacilityId, facilities, schedulesByFac, activeScheduleTargetFac]);
 
   const whatIfImpact = useMemo(() => {
-    const outKes = Math.round(scheduleKpis.totalRemainingPrincipalCents / 100);
+    const outKes = (activeScheduleTargetFac?.outstanding_principal_cents ?? 0) / 100;
     const clampedPrepay = Math.min(outKes, Math.max(0, whatIfPrepayKes));
-    const avgMonthlyRate = ((activeScheduleTargetFac?.interest_rate_bps || 300) / 10000);
+    const avgMonthlyRate = ((activeScheduleTargetFac?.interest_rate_bps ?? 0) / 10000);
     const remainingCount = Math.max(1, scheduleKpis.remainingCount || 1);
     const monthsFactor = Math.max(1, Math.round(remainingCount / 2));
     const interestSavedKes = Math.round(clampedPrepay * avgMonthlyRate * monthsFactor);
@@ -491,6 +507,8 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
       onNotify('All scheduled instalments are already settled.');
       return;
     }
+    const stamp = new Date().toISOString().replace(/[-:]/g,'').replace(/\.\d{3}Z$/,'Z');
+    const calendarMoney = (cents: number) => formatKes(cents).replaceAll(',', '\\,');
     const lines = [
       'BEGIN:VCALENDAR',
       'VERSION:2.0',
@@ -499,10 +517,11 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
         const dt = r.dueDate.replace(/-/g, '');
         return [
           'BEGIN:VEVENT',
+          `DTSTAMP:${stamp}`,
           `UID:${r.facilityNo}-${r.instalmentNo}@ritchcapital.co.ke`,
           `DTSTART;VALUE=DATE:${dt}`,
-          `SUMMARY:MKASH Payment Due (${r.facilityNo}) - ${formatKes(r.totalDueCents)}`,
-          `DESCRIPTION:Instalment #${r.instalmentNo} Principal ${formatKes(r.principalCents)} + Interest ${formatKes(r.interestCents)}`,
+          `SUMMARY:MKASH Payment Due (${r.facilityNo}) - ${calendarMoney(r.totalDueCents)}`,
+          `DESCRIPTION:Instalment #${r.instalmentNo} Principal ${calendarMoney(r.principalCents)} + Interest ${calendarMoney(r.interestCents)}`,
           'END:VEVENT',
         ];
       }),
@@ -527,7 +546,7 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
         d.drawdown_no,
         d.disbursement_date,
         d.status,
-        (d.amount_cents / 100).toFixed(2),
+        (d.principal_cents / 100).toFixed(2),
       ]),
       ...statementData.receipts.map((r) => [
         'REPAYMENT',
@@ -600,7 +619,7 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
                 <div className="flex flex-col gap-2">
                   <button
                     type="button"
-                    onClick={loadAllSchedulesAndMandate}
+                    onClick={onReload}
                     disabled={loadingSchedules}
                     className="inline-flex items-center justify-center gap-2 rounded-xl bg-white text-[#310264] hover:bg-purple-50 px-4 py-2 text-xs font-bold shadow-xs"
                   >
@@ -705,8 +724,8 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
                   splitMandate?.status === 'ACTIVE' &&
                   (!splitMandate.facility_id || splitMandate.facility_id === f.id);
                 const suggestedPayKes = sched?.dailySplit?.nextMonthlyInstalmentCents
-                  ? Math.round(sched.dailySplit.nextMonthlyInstalmentCents / 100)
-                  : Math.min(50000, Math.round(outstanding / 100));
+                  ? sched.dailySplit.nextMonthlyInstalmentCents / 100
+                  : Math.min(50000, outstanding / 100);
 
                 return (
                   <div
@@ -831,16 +850,17 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
                           </div>
                           <button
                             type="button"
+                            disabled={outstanding <= 0 || f.status === 'WRITTEN_OFF'}
                             onClick={() =>
                               openInPlacePayModal(
                                 f.id,
-                                Math.max(100, Math.round(sched.payoffQuote.earlySettlementTotalCents / 100)),
-                                'Early Full Settlement'
+                                f.outstanding_principal_cents / 100,
+                                'Principal Repayment'
                               )
                             }
                             className="rounded-xl bg-emerald-700 hover:bg-emerald-800 px-4 py-2.5 font-bold text-white shrink-0"
                           >
-                            Settle Full Balance &rarr;
+                            Pay Outstanding Principal &rarr;
                           </button>
                         </div>
                       )}
@@ -849,7 +869,7 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
                       <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
                         <div className="text-[11px] text-[#5B4D72]">
                           Mode: <strong>{f.repayment_mode.replace(/_/g, ' ')}</strong> • Cleared Receipts:{' '}
-                          <strong>{receipts.filter((r) => r.facility_id === f.id).length}</strong>
+                          <strong>{receipts.filter((r) => r.facility_id === f.id && r.clearing_status === 'CLEARED').length}</strong>
                         </div>
                         <div className="flex flex-wrap items-center gap-2">
                           <button
@@ -876,11 +896,11 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
                             <Calendar className="w-3.5 h-3.5" />
                             View Schedule
                           </button>
-                          {f.status !== 'SETTLED' && (
+                          {outstanding > 0 && !['SETTLED','WRITTEN_OFF'].includes(f.status) && (
                             <button
                               type="button"
                               onClick={() =>
-                                openInPlacePayModal(f.id, Math.max(100, suggestedPayKes), 'Instalment Repayment')
+                                openInPlacePayModal(f.id, suggestedPayKes, 'Instalment Repayment')
                               }
                               className="inline-flex items-center gap-1.5 rounded-xl bg-[#F86805] hover:bg-[#e05b00] px-3.5 py-1.5 font-bold text-white"
                             >
@@ -1032,7 +1052,7 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
                     type="range"
                     min={0}
                     max={whatIfImpact.outKes}
-                    step={Math.max(5000, Math.round(whatIfImpact.outKes / 40))}
+                    step={0.01}
                     value={whatIfImpact.clampedPrepay}
                     onChange={(e) => setWhatIfPrepayKes(Number(e.target.value))}
                     className="w-full accent-[#087F8C]"
@@ -1094,7 +1114,7 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
               </div>
               <button
                 type="button"
-                onClick={loadAllSchedulesAndMandate}
+                onClick={onReload}
                 disabled={loadingSchedules}
                 className="inline-flex items-center gap-1.5 rounded-xl border border-[#E6E0F0] px-3 py-1.5 text-xs font-semibold text-[#310264] hover:bg-purple-50"
               >
@@ -1179,7 +1199,7 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
                                 onClick={() =>
                                   openInPlacePayModal(
                                     r.facilityId,
-                                    Math.max(100, Math.round(r.totalDueCents / 100)),
+                                    Math.max(0, r.totalDueCents - r.paidCents) / 100,
                                     `Instalment #${r.instalmentNo}`
                                   )
                                 }
@@ -1242,6 +1262,7 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
                     </div>
                     <button
                       type="button"
+                      aria-label="Close statement"
                       onClick={() => setStatementData(null)}
                       className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
                     >
@@ -1291,8 +1312,9 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
                             <div>
                               <p className="font-mono font-bold text-[#0f172a]">{d.drawdown_no}</p>
                               <p className="text-[11px] text-slate-500">Disbursed {d.disbursement_date}</p>
+                              <p className="text-xs">{[d.outbound_statement_refs,d.journal_no].filter(Boolean).join(' · ')}</p>
                             </div>
-                            <span className="font-mono font-bold text-[#310264]">{formatKes(d.amount_cents)}</span>
+                            <span className="font-mono font-bold text-[#310264]">{formatKes(d.principal_cents)}</span>
                           </div>
                         ))}
                       </div>
@@ -1453,7 +1475,7 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
                                     onClick={() =>
                                       openInPlacePayModal(
                                         drawerSched.facility.id,
-                                        Math.max(100, Math.round(inst.totalDueCents / 100)),
+                                        Math.max(0, inst.totalDueCents - inst.paidCents) / 100,
                                         `Instalment #${inst.instalmentNo}`
                                       )
                                     }
@@ -1504,12 +1526,22 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
               </div>
               <button
                 type="button"
+                aria-label="Close payment"
                 onClick={() => setPayModal(null)}
                 className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
+            {openDrawdowns.length > 0 && <label className="block font-semibold">Apply payment to
+              <select className="block w-full rounded-xl border p-2" value={payModal.drawdownId} onChange={e=>{
+                const selected = openDrawdowns.find(d=>d.id===e.target.value);
+                setPayModal({...payModal,drawdownId:e.target.value,amountKes:Math.min(payModal.amountKes,(selected?.outstanding_cents ?? unassignedBalance)/100)});
+              }}>
+                {unassignedBalance > 0 && <option value="">Facility principal without a drawdown</option>}
+                {openDrawdowns.map(d=><option key={d.id} value={d.id}>{d.drawdown_no} · {formatKes(d.outstanding_cents)}</option>)}
+              </select>
+            </label>}
             <div>
               <label className="block font-semibold text-slate-600 mb-1">Payment Channel</label>
               <select
@@ -1531,7 +1563,9 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
               <label className="block font-semibold text-slate-600 mb-1">Amount (KES)</label>
               <input
                 type="number"
-                min={100}
+                min={0.01}
+                step={0.01}
+                max={allocationBalance}
                 required
                 value={payModal.amountKes}
                 onChange={(e) => setPayModal({ ...payModal, amountKes: Number(e.target.value) })}
@@ -1600,7 +1634,6 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
             `M-Pesa payment confirmed (${completed.mpesa_receipt_no}) — facility schedule & balance updated.`
           );
           await onReload();
-          await loadAllSchedulesAndMandate();
         }}
       />
     </div>
