@@ -244,6 +244,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
   onNotify,
   onError,
 }) => {
+  const lastDraftForm = React.useRef(applyForm);
   const draftStorageKey = `ritch_client_apply_draft_${user.userId}`;
 
   const [aiRun, setAiRun] = useState<ScoringRunLite | null>(null);
@@ -269,7 +270,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
   const [wizardStep, setWizardStep] = useState<1 | 2 | 3>(1);
   const [includeMrr, setIncludeMrr] = useState<boolean>(applyForm.mrrKes > 0);
   const [preferSplitRepay, setPreferSplitRepay] = useState<boolean>(true);
-  const [declaredTruth, setDeclaredTruth] = useState<boolean>(true);
+  const [declaredTruth, setDeclaredTruth] = useState<boolean>(false);
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [draftSavedAt, setDraftSavedAt] = useState<string | null>(null);
   const [storedDraftAvailable, setStoredDraftAvailable] = useState<ClientApplyFormState | null>(null);
@@ -332,7 +333,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
       const raw = localStorage.getItem(draftStorageKey);
       if (raw) {
         const parsed = JSON.parse(raw) as ClientApplyFormState;
-        if (parsed && parsed.requestedAmountKes && parsed.purpose) {
+        if (parsed && typeof parsed.purpose === 'string' && typeof parsed.requestedAmountKes === 'number') {
           setStoredDraftAvailable(parsed);
         }
       }
@@ -343,14 +344,15 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
 
   // Auto-save applyForm while inside Apply Now wizard
   useEffect(() => {
-    if (activeNav !== 'client:apply') return;
+    if (activeNav !== 'client:apply' || storedDraftAvailable || lastDraftForm.current === applyForm) return;
+    lastDraftForm.current = applyForm;
     try {
       localStorage.setItem(draftStorageKey, JSON.stringify(applyForm));
       setDraftSavedAt(new Date().toTimeString().slice(0, 5));
     } catch {
       // Ignore storage quota errors
     }
-  }, [activeNav, applyForm, draftStorageKey]);
+  }, [activeNav, applyForm, draftStorageKey, storedDraftAvailable]);
 
   const docReadinessCount = useMemo(
     () => [docCoverage.statements, docCoverage.financials, docCoverage.companyCompliance, docCoverage.crb].filter(Boolean).length,
@@ -403,12 +405,13 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
     let bal = simAmountKes;
     for (let m = 1; m <= months; m++) {
       const pAmt = m === months ? bal : Math.min(bal, monthlySlicePrincipal);
+      const interest = m === months ? totalInterestKes - monthlySliceInt * (months - 1) : monthlySliceInt;
       bal = Math.max(0, bal - pAmt);
       schedulePreview.push({
         m,
         principal: pAmt,
-        interest: monthlySliceInt,
-        total: pAmt + monthlySliceInt,
+        interest,
+        total: pAmt + interest,
         endingBal: bal,
       });
     }
@@ -433,7 +436,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
   }, [simProduct, simAmountKes, simTenorDays, aiLimitKes]);
 
   const applyProduct = useMemo(
-    () => clientProducts.find((p) => p.family === applyForm.productFamily) || clientProducts[0],
+    () => clientProducts.find((p) => p.family === applyForm.productFamily),
     [clientProducts, applyForm.productFamily]
   );
 
@@ -454,7 +457,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
     const outOfRange = amt < minKes || amt > maxKes;
 
     const readinessChecks = [
-      { label: 'KYC Identity Verified', ok: (kyc.profile?.kyc_status || 'VERIFIED') === 'VERIFIED' },
+      { label: 'KYC Identity Verified', ok: kyc.profile?.kyc_status === 'VERIFIED' },
       { label: 'Within Ticket Guardrails', ok: !outOfRange && amt > 0 },
       { label: 'Healthy DSCR (>= 1.25x)', ok: dscr >= 1.25 },
       { label: 'AI Credit Score Linked', ok: Boolean(aiRun) },
@@ -576,9 +579,9 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
       structure: opts.structure,
       amountKes: nextAmt,
       tenorDays: opts.tenorDays || applyForm.tenorDays || 180,
-      purpose: applyForm.purpose || 'Working capital & equipment financing',
-      monthlyRevenueKes: applyForm.monthlyRevenueKes || 420000,
-      monthlyExpenseKes: applyForm.monthlyExpenseKes || 230000,
+      purpose: applyForm.purpose,
+      monthlyRevenueKes: applyForm.monthlyRevenueKes,
+      monthlyExpenseKes: applyForm.monthlyExpenseKes,
     });
   };
 
@@ -615,16 +618,12 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
 
   const handleApplyFromAiSuggestion = () => {
     if (!aiRun) return;
-    const estMonthly = Math.round((aiRun.estimated_monthly_cents || 0) / 100);
-    const derivedRev = Math.max(applyForm.monthlyRevenueKes, estMonthly > 0 ? estMonthly * 2 : 420000);
     setApplyForm((prev) => ({
       ...prev,
       requestedAmountKes: aiLimitKes > 0 ? aiLimitKes : prev.requestedAmountKes,
       tenorDays: aiRun.recommended_tenor_days || prev.tenorDays,
-      monthlyRevenueKes: derivedRev,
-      monthlyExpenseKes: Math.round(derivedRev * 0.55),
     }));
-    onNotify(`Populated cashflow & limit metrics from AI Assessment ${aiRun.assessment_no}.`);
+    onNotify(`Applied recommended limit and tenor from AI Assessment ${aiRun.assessment_no}.`);
   };
 
   const handleResetDraft = () => {
@@ -635,18 +634,21 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
     }
     setStoredDraftAvailable(null);
     setDraftSavedAt(null);
-    setApplyForm({
+    const emptyForm: ClientApplyFormState = {
       productFamily: 'WORKING_CAPITAL',
       structure: 'TERM',
       requestedAmountKes: 350000,
       tenorDays: 180,
-      purpose: 'Sole-proprietor fibre drop-cable stock expansion',
-      monthlyRevenueKes: 420000,
-      monthlyExpenseKes: 230000,
+      purpose: '',
+      monthlyRevenueKes: 0,
+      monthlyExpenseKes: 0,
       mrrKes: 0,
       collateralSummary: '',
       technicalNotes: '',
-    });
+    };
+    lastDraftForm.current = emptyForm;
+    setApplyForm(emptyForm);
+    setDeclaredTruth(false);
     setIncludeMrr(false);
     setWizardStep(1);
     onNotify('Application draft reset to clean defaults.');
@@ -654,6 +656,11 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
 
   const handleSubmitWizard = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!applyProduct || applyMetrics.outOfRange || !Number.isFinite(applyForm.requestedAmountKes) || !Number.isInteger(applyForm.tenorDays) || applyForm.tenorDays < 1) {
+      setWizardStep(1);
+      onError('Choose an available product and enter valid financing terms within its ticket range.');
+      return;
+    }
     if (!applyForm.purpose.trim()) {
       onError('Please provide the financing purpose before submitting.');
       return;
@@ -695,6 +702,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
       setStoredDraftAvailable(null);
       setDraftSavedAt(null);
       onNotify(`Application ${res.application.application_no} submitted to MKASH underwriting.`);
+      setDeclaredTruth(false);
       setSubmittedApp(res.application);
       setWizardStep(1);
       await onReload();
@@ -738,8 +746,8 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
       amountKes: Math.round(Number(app.requested_amount_cents || 0) / 100),
       tenorDays: app.tenor_days || 180,
       purpose: app.purpose || '',
-      monthlyRevenueKes: Math.round(Number(app.monthly_revenue_cents || 0) / 100) || 420000,
-      monthlyExpenseKes: Math.round(Number(app.monthly_expense_cents || 0) / 100) || 230000,
+      monthlyRevenueKes: Math.round(Number(app.monthly_revenue_cents || 0) / 100),
+      monthlyExpenseKes: Math.round(Number(app.monthly_expense_cents || 0) / 100),
       collateralSummary: app.collateral_summary || '',
     });
   };
@@ -1519,7 +1527,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setStoredDraftAvailable(null)}
+                  onClick={() => { localStorage.removeItem(draftStorageKey); setStoredDraftAvailable(null); }}
                   className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-semibold text-slate-700"
                 >
                   Keep Current
@@ -1548,7 +1556,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                 onClick={handleApplyFromAiSuggestion}
                 className="rounded-xl bg-emerald-700 hover:bg-emerald-800 px-3.5 py-2 text-xs font-semibold text-white shrink-0"
               >
-                Auto-Fill AI Limit &amp; Cashflow
+                Apply recommended limit and tenor
               </button>
             </div>
           )}
@@ -1856,7 +1864,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                       <h3 className="text-base font-bold text-[#0f172a]">Step 3 — Term-Sheet Review &amp; Submit</h3>
                       <p className="text-xs text-[#5B4D72] mt-0.5">Verify terms and first 3 scheduled instalments.</p>
                     </div>
-                    <Badge tone="teal">KYC {kyc.profile?.kyc_status || 'VERIFIED'}</Badge>
+                    <Badge tone="teal">KYC {kyc.profile?.kyc_status || 'Unverified'}</Badge>
                   </div>
 
                   <div className="rounded-2xl border border-[#E6E0F0] bg-[#FAF8FD] p-4 grid sm:grid-cols-2 gap-3 text-xs">
