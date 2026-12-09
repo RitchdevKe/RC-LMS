@@ -12,7 +12,7 @@ import {
   Upload,
   Wallet,
 } from 'lucide-react';
-import { apiFetch } from '../../api/client';
+import { apiFetch, downloadKycOriginal } from '../../api/client';
 import { AuthUser, formatKes } from '../../types';
 import { Badge } from '../../components/common/Badge';
 import { MpesaStkPushModal, StkPushSession } from '../../components/common/MpesaStkPushModal';
@@ -73,14 +73,16 @@ export const ClientPortal: React.FC<{
   const [submittingPayment, setSubmittingPayment] = useState(false);
   const [docForm, setDocForm] = useState({
     docType: 'MPESA_STATEMENT',
-    title: '6-Month M-Pesa Till Statement',
-    fileName: 'amina_mpesa_till_2026.pdf',
+    title: '',
   });
+  const [uploadingDoc, setUploadingDoc] = useState(false);
   const [caseForm, setCaseForm] = useState({ subject: '', description: '' });
   const [receiptChannelFilter, setReceiptChannelFilter] = useState<'ALL' | 'MPESA' | 'BANK_TRANSFER' | 'CHEQUE'>('ALL');
   const [receiptSearch, setReceiptSearch] = useState('');
 
+  const loadRequest = React.useRef(0);
   const loadAll = async () => {
+    const request = ++loadRequest.current;
     try {
       const [f, p, a, k, c] = await Promise.all([
         apiFetch<{ facilities: any[]; receipts: any[]; drawdowns: any[] }>('/credit/facilities'),
@@ -89,6 +91,7 @@ export const ClientPortal: React.FC<{
         apiFetch<{ profile: any; documents: any[]; checks: any[] }>('/crm/kyc'),
         apiFetch<{ cases: any[] }>('/operations/support-cases'),
       ]);
+      if (request !== loadRequest.current) return;
       setFacData(f);
       setProducts(p.products || []);
       setApps(a.applications || []);
@@ -99,13 +102,13 @@ export const ClientPortal: React.FC<{
       setCases(c.cases || []);
 
     } catch (e: unknown) {
-      setErr(e instanceof Error ? e.message : 'Failed to load client portal');
+      if (request === loadRequest.current) setErr(e instanceof Error ? e.message : 'Failed to load client portal');
     }
   };
 
   useEffect(() => {
     loadAll();
-  }, [user.userId]);
+  }, [user.userId, activeNav === 'client:documents' || activeNav === 'client:kyc' ? activeNav : null]);
 
   const payableFacilities = facData.facilities.filter(f => f.outstanding_principal_cents > 0 && !['SETTLED', 'WRITTEN_OFF'].includes(f.status));
   const facility = payForm.facilityId ? payableFacilities.find(f => f.id === payForm.facilityId) : payableFacilities[0];
@@ -547,8 +550,9 @@ export const ClientPortal: React.FC<{
       {activeNav === 'client:kyc' && (
         <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5 space-y-4 text-xs">
           <h2 className="flex items-center gap-2 text-sm font-bold text-[#310264]">
-            <ShieldCheck className="h-4 w-4 text-[#087F8C]" /> Verified KYC &amp; Compliance Profile
+            <ShieldCheck className="h-4 w-4 text-[#087F8C]" /> KYC &amp; Compliance Profile
           </h2>
+          <p>KYC status · {kyc.profile?.kyc_status ?? 'Unavailable'}</p>
           {kyc.profile && (
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 rounded-xl bg-[#FAF8FD] p-4 border border-[#E6E0F0]">
               <div>
@@ -616,7 +620,11 @@ export const ClientPortal: React.FC<{
                   <div>
                     <div className="font-bold text-[#310264]">{d.title}</div>
                     <div className="text-[11px] text-[#5B4D72]">
-                      {d.doc_type} &bull; {d.file_name}
+                      {d.doc_type} &bull; {d.file_name} · v{d.version}
+                      {d.notes && <p>Review notes · {d.notes}</p>}
+                      {d.sha256 ? <button type="button" className="block underline" onClick={() =>
+                        downloadKycOriginal(d.id,d.file_name).catch(error => setErr(error.message))
+                      }>Download original</button> : <p>Filename on record; original unavailable.</p>}
                     </div>
                   </div>
                   <Badge tone={d.status === 'VERIFIED' ? 'green' : 'gold'}>{d.status}</Badge>
@@ -632,12 +640,35 @@ export const ClientPortal: React.FC<{
             <form
               onSubmit={async (e) => {
                 e.preventDefault();
-                await apiFetch('/crm/kyc/documents', {
-                  method: 'POST',
-                  body: JSON.stringify(docForm),
-                });
-                setMsg(`Document "${docForm.title}" uploaded.`);
-                loadAll();
+                const form = e.currentTarget;
+                const file = new FormData(form).get('original');
+                setMsg(null);
+                setErr(null);
+                if (!(file instanceof File) || !file.size || file.size > 8 * 1024 * 1024) {
+                  setErr('Select a non-empty original file of up to 8 MiB.');
+                  return;
+                }
+                setUploadingDoc(true);
+                try {
+                  const contentBase64 = await new Promise<string>((resolve, reject) => {
+                    const reader = new FileReader();
+                    reader.onload = () => resolve(String(reader.result).split(',')[1]);
+                    reader.onerror = () => reject(new Error('Could not read the selected file.'));
+                    reader.readAsDataURL(file);
+                  });
+                  await apiFetch('/crm/kyc/documents', {
+                    method: 'POST',
+                    body: JSON.stringify({...docForm, fileName:file.name, contentBase64}),
+                  });
+                  form.reset();
+                  setDocForm({docType:'MPESA_STATEMENT', title:''});
+                  setMsg(`Document "${docForm.title}" uploaded for review.`);
+                  await loadAll();
+                } catch (error) {
+                  setErr(error instanceof Error ? error.message : 'Document upload failed.');
+                } finally {
+                  setUploadingDoc(false);
+                }
               }}
               className="space-y-3"
             >
@@ -664,16 +695,15 @@ export const ClientPortal: React.FC<{
               />
               <input
                 required
-                placeholder="File Name (.pdf)"
-                value={docForm.fileName}
-                onChange={(e) => setDocForm({ ...docForm, fileName: e.target.value })}
+                type="file" name="original" aria-label="Original file (up to 8 MiB)"
                 className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
               />
               <button
                 type="submit"
+                disabled={uploadingDoc}
                 className="rc-btn-primary w-full rounded-xl py-2.5 font-semibold"
               >
-                Upload Document
+                {uploadingDoc ? 'Uploading…' : 'Upload Document'}
               </button>
             </form>
           </div>

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { validCrbFindings } from '../domain/crbEvidence.js';
 import { BRANCH_SELECT, TEAM_SELECT } from '../domain/employerOrganisation.js';
 import { approvalAccess } from '../middleware/approvalAccess.js';
@@ -933,8 +934,9 @@ crmRouter.get('/individuals/:id/360', requirePortal('ADMIN'), requireSubmodule('
     )
     .all(indId);
   const auditTrail = db
-    .prepare(`SELECT * FROM audit_events WHERE entity_id = ? ORDER BY created_at DESC LIMIT 30`)
-    .all(indId);
+    .prepare(`SELECT * FROM audit_events WHERE entity_id = ? OR (entity_type='DOCUMENT' AND entity_id IN
+      (SELECT id FROM documents WHERE subject_type='INDIVIDUAL' AND subject_id=?)) ORDER BY created_at DESC, rowid DESC LIMIT 30`)
+    .all(indId, indId);
 
   res.json({ individual, facilities, applications, documents, checks, cases, activities, portalUsers, receipts, auditTrail });
 });
@@ -1348,7 +1350,7 @@ crmRouter.get('/kyc', requirePortal('ADMIN', 'CLIENT', 'SME'), (req, res) => {
   const db = getDb();
   if (req.auth!.portal === 'CLIENT') {
     const docs = db
-      .prepare(`SELECT * FROM documents WHERE subject_type = 'INDIVIDUAL' AND subject_id = ?`)
+      .prepare(`SELECT d.*, f.sha256 FROM documents d LEFT JOIN kyc_document_files f ON f.document_id=d.id WHERE d.subject_type = 'INDIVIDUAL' AND d.subject_id = ? ORDER BY d.created_at DESC, d.version DESC`)
       .all(req.auth!.individualId || '');
     const checks = db
       .prepare(`SELECT * FROM verification_checks WHERE subject_type = 'INDIVIDUAL' AND subject_id = ?`)
@@ -1375,7 +1377,7 @@ crmRouter.get('/kyc', requirePortal('ADMIN', 'CLIENT', 'SME'), (req, res) => {
   }
   const documents = db
     .prepare(
-      `SELECT d.*,
+      `SELECT d.*, (SELECT f.sha256 FROM kyc_document_files f WHERE f.document_id=d.id) AS sha256,
          CASE
            WHEN d.subject_type = 'SME' THEN (SELECT s.legal_name FROM smes s WHERE s.id = d.subject_id)
            WHEN d.subject_type = 'INDIVIDUAL' THEN (SELECT ic.full_name FROM individual_customers ic WHERE ic.id = d.subject_id)
@@ -1412,6 +1414,22 @@ crmRouter.get('/kyc', requirePortal('ADMIN', 'CLIENT', 'SME'), (req, res) => {
   res.json({ documents, checks, smes, individuals });
 });
 
+crmRouter.get('/kyc/documents/:id/original', requirePortal('ADMIN', 'CLIENT'), (req, res) => {
+  const db = getDb();
+  const doc = db.prepare('SELECT subject_type, subject_id FROM documents WHERE id=?').get(String(req.params.id));
+  if (req.auth!.portal === 'ADMIN' && !isSubmoduleAllowed(req.auth!.access, 'kyc:documents', 'kyc:verification', 'registration:customer360')) {
+    return void res.status(403).json({error: 'Document access denied.'});
+  }
+  if (!doc || (req.auth!.portal === 'CLIENT' && (doc.subject_type !== 'INDIVIDUAL' || doc.subject_id !== req.auth!.individualId))) {
+    return void res.status(404).json({error: 'Document unavailable.'});
+  }
+  const original = db.prepare('SELECT content, sha256 FROM kyc_document_files WHERE document_id=?').get(String(req.params.id));
+  if (!original) return void res.status(404).json({error: 'No original file is recorded.'});
+  const bytes = Buffer.from(original.content as Uint8Array);
+  if (createHash('sha256').update(bytes).digest('hex') !== original.sha256) return void res.status(409).json({error:'Original file integrity check failed.'});
+  res.set({'Cache-Control':'private, no-store','Content-Disposition':'attachment','X-Content-Type-Options':'nosniff'}).type('application/octet-stream').send(bytes);
+});
+
 crmRouter.post('/kyc/documents', requirePortal('ADMIN', 'CLIENT', 'SME'), requireCapability('canAdd'), (req, res) => {
   if (
     req.auth!.portal === 'ADMIN' &&
@@ -1428,7 +1446,7 @@ crmRouter.post('/kyc/documents', requirePortal('ADMIN', 'CLIENT', 'SME'), requir
     fileName: string;
     expiryDate?: string;
   };
-  if (!docType || !title || !fileName) {
+  if (typeof docType !== 'string' || !docType.trim() || typeof title !== 'string' || !title.trim() || typeof fileName !== 'string' || !fileName.trim()) {
     res.status(400).json({ error: 'docType, title, and fileName are required' });
     return;
   }
@@ -1455,46 +1473,63 @@ crmRouter.post('/kyc/documents', requirePortal('ADMIN', 'CLIENT', 'SME'), requir
     return;
   }
 
-  const safeFileName = path.basename(fileName.trim()) || 'document.pdf';
-  const id = newId('doc');
-  const prev = db
-    .prepare(
-      `SELECT COALESCE(MAX(version), 0) AS max_ver FROM documents WHERE subject_type = ? AND subject_id = ? AND doc_type = ?`
-    )
-    .get(resolvedType, resolvedId, docType) as { max_ver: number };
-  const nextVersion = Number(prev?.max_ver || 0) + 1;
-  const now = nowNairobiISO();
+  const encoded = req.body.contentBase64;
+  const maxBytes = 8 * 1024 * 1024;
+  let bytes: Buffer | null = null;
+  if (encoded !== undefined || req.auth!.portal === 'CLIENT') {
+    if (typeof encoded !== 'string' || !encoded || encoded.length > 4 * Math.ceil(maxBytes / 3)) {
+      return void res.status(400).json({error:'Select a non-empty original file of up to 8 MiB.'});
+    }
+    bytes = Buffer.from(encoded,'base64');
+    if (!bytes.length || bytes.length > maxBytes || bytes.toString('base64') !== encoded) {
+      return void res.status(400).json({error:'Invalid original file content.'});
+    }
+  }
+  const sha256 = bytes ? createHash('sha256').update(bytes).digest('hex') : null;
+  const document = runInTx(db, () => {
+    const safeFileName = path.posix.basename(path.win32.basename(fileName.trim())) || 'document.pdf';
+    const id = newId('doc');
+    const prev = db
+      .prepare(
+        `SELECT COALESCE(MAX(version), 0) AS max_ver FROM documents WHERE subject_type = ? AND subject_id = ? AND doc_type = ?`
+      )
+      .get(resolvedType, resolvedId, docType) as { max_ver: number };
+    const nextVersion = Number(prev?.max_ver || 0) + 1;
+    const now = nowNairobiISO();
 
-  db.prepare(
-    `INSERT INTO documents (id, subject_type, subject_id, doc_type, title, file_name, status, expiry_date, version, uploaded_by, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, 'PENDING', ?, ?, ?, ?)`
-  ).run(
-    id,
-    resolvedType,
-    resolvedId,
-    docType,
-    title.trim(),
-    safeFileName,
-    expiryDate || null,
-    nextVersion,
-    req.auth!.userId,
-    now
-  );
-  db.prepare(
-    `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, sme_id, action, entity_type, entity_id, after_json, reason, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, 'KYC_DOCUMENT_UPLOADED', 'DOCUMENT', ?, ?, 'Uploaded versioned KYC/KYB evidence', ?)`
-  ).run(
-    newId('aud'),
-    resolvedId,
-    req.auth!.userId,
-    req.auth!.role,
-    req.auth!.portal,
-    resolvedType === 'SME' ? resolvedId : null,
-    id,
-    JSON.stringify({ subjectType: resolvedType, docType, fileName: safeFileName, version: nextVersion }),
-    now
-  );
-  res.status(201).json({ document: db.prepare(`SELECT * FROM documents WHERE id = ?`).get(id) });
+    db.prepare(
+      `INSERT INTO documents (id, subject_type, subject_id, doc_type, title, file_name, status, expiry_date, version, uploaded_by, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, 'PENDING', ?, ?, ?, ?)`
+    ).run(
+      id,
+      resolvedType,
+      resolvedId,
+      docType,
+      title.trim(),
+      safeFileName,
+      expiryDate || null,
+      nextVersion,
+      req.auth!.userId,
+      now
+    );
+    db.prepare(
+      `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, sme_id, action, entity_type, entity_id, after_json, reason, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, 'KYC_DOCUMENT_UPLOADED', 'DOCUMENT', ?, ?, 'Uploaded versioned KYC/KYB evidence', ?)`
+    ).run(
+      newId('aud'),
+      resolvedId,
+      req.auth!.userId,
+      req.auth!.role,
+      req.auth!.portal,
+      resolvedType === 'SME' ? resolvedId : null,
+      id,
+      JSON.stringify({ subjectType: resolvedType, subjectId: resolvedId, sha256, docType, fileName: safeFileName, version: nextVersion }),
+      now
+    );
+    if (bytes) db.prepare('INSERT INTO kyc_document_files(document_id, sha256, content) VALUES(?,?,?)').run(id,sha256,bytes);
+    return {...db.prepare('SELECT * FROM documents WHERE id=?').get(id), sha256};
+  });
+  res.status(201).json({document});
 });
 
 crmRouter.post('/kyc/documents/:id/verify', requirePortal('ADMIN'), approvalAccess('kyc', 'canApprove', 'kyc:documents', 'kyc:verification', 'registration:customer360'), (req, res) => {
@@ -1521,27 +1556,29 @@ crmRouter.post('/kyc/documents/:id/verify', requirePortal('ADMIN'), approvalAcce
     return;
   }
   const now = nowNairobiISO();
-  db.prepare(`UPDATE documents SET status = ?, verified_by = ?, notes = COALESCE(?, notes) WHERE id = ?`).run(
-    status,
-    req.auth!.userId,
-    notes?.trim() || null,
-    docId
-  );
-  db.prepare(
-    `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, sme_id, action, entity_type, entity_id, before_json, after_json, reason, created_at)
-     VALUES (?, ?, ?, ?, 'ADMIN', ?, 'KYC_DOCUMENT_VERIFIED', 'DOCUMENT', ?, ?, ?, ?, ?)`
-  ).run(
-    newId('aud'),
-    existing.subject_id,
-    req.auth!.userId,
-    req.auth!.role,
-    existing.subject_type === 'SME' ? existing.subject_id : null,
-    docId,
-    JSON.stringify({ status: existing.status }),
-    JSON.stringify({ status, notes: notes?.trim() || existing.notes || null }),
-    notes?.trim() || `Marked document ${status}`,
-    now
-  );
+  runInTx(db, () => {
+    db.prepare(`UPDATE documents SET status = ?, verified_by = ?, notes = COALESCE(?, notes) WHERE id = ?`).run(
+      status,
+      req.auth!.userId,
+      notes?.trim() || null,
+      docId
+    );
+    db.prepare(
+      `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, sme_id, action, entity_type, entity_id, before_json, after_json, reason, created_at)
+       VALUES (?, ?, ?, ?, 'ADMIN', ?, 'KYC_DOCUMENT_VERIFIED', 'DOCUMENT', ?, ?, ?, ?, ?)`
+    ).run(
+      newId('aud'),
+      existing.subject_id,
+      req.auth!.userId,
+      req.auth!.role,
+      existing.subject_type === 'SME' ? existing.subject_id : null,
+      docId,
+      JSON.stringify({ status: existing.status }),
+      JSON.stringify({ status, notes: notes?.trim() || existing.notes || null }),
+      notes?.trim() || `Marked document ${status}`,
+      now
+    );
+  });
   res.json({ document: db.prepare(`SELECT * FROM documents WHERE id = ?`).get(docId) });
 });
 

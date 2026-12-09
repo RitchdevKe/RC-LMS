@@ -15,7 +15,7 @@ import {
   UserCheck,
   XCircle,
 } from 'lucide-react';
-import { apiFetch } from '../../api/client';
+import { apiFetch, downloadKycOriginal } from '../../api/client';
 import { Badge } from '../../components/common/Badge';
 import { AuthUser } from '../../types';
 import { MetricCard } from '../../components/common/MetricCard';
@@ -688,6 +688,9 @@ export const KycModule: React.FC<KycModuleProps> = ({
                       <td className="px-4 py-3">
                         <div className="font-bold text-[#310264]">{doc.title}</div>
                         <div className="font-mono-num text-[10px] text-[#5B4D72]">{doc.file_name}</div>
+                        {doc.sha256 && <button type="button" className="text-xs underline" onClick={() =>
+                          downloadKycOriginal(doc.id, doc.file_name).catch(e => onError(e.message))
+                        }>Download original</button>}
                       </td>
                       <td className="px-4 py-3">
                         <div className="font-semibold text-[#310264]">{doc.subject_name || doc.subject_id}</div>

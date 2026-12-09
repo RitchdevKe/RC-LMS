@@ -50,3 +50,17 @@ export async function apiFetch<T = unknown>(
   }
   return data as T;
 }
+
+export async function downloadKycOriginal(id: string, filename: string) {
+  const token = getStoredToken();
+  const res = await fetch(`/api/crm/kyc/documents/${encodeURIComponent(id)}/original`, {
+    headers: token ? {Authorization: 'Bearer ' + token} : {},
+  });
+  if (!res.ok) throw new Error((await res.json()).error || 'Download failed.');
+  const url = URL.createObjectURL(await res.blob());
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}

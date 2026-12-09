@@ -3366,6 +3366,28 @@ test('REG-01: Full Registration & KYC Lifecycle Interlinked with Portal Users, B
     // Verify db FK check intact
     assert.equal((db.prepare(`SELECT COUNT(*) AS cnt FROM sme_branches WHERE sme_id = ?`).get(sme.id) as { cnt: number }).cnt, 0);
 
+    const original = Buffer.from('Seed permit evidence');
+    const borrowerHeaders = { ...headers, Authorization: 'Bearer ' + createSessionForUser('usr_client_1') };
+    const submission = { title: 'Borrower seed permit', docType: 'BUSINESS_PERMIT', fileName: 'permit.txt' };
+    const upload = (body: object) => fetch(baseUrl + '/crm/kyc/documents', {
+      method: 'POST', headers: borrowerHeaders, body: JSON.stringify(body),
+    });
+    assert.equal((await upload(submission)).status, 400);
+    const saved = await upload({ ...submission, contentBase64: original.toString('base64') });
+    assert.equal(saved.status, 201);
+    const { document: permit } = await saved.json() as { document: { id: string; subject_id: string; uploaded_by: string } };
+    assert.equal(permit.subject_id, 'ind_1');
+    assert.equal(permit.uploaded_by, 'usr_client_1');
+    for (const reader of [borrowerHeaders, headers]) {
+      const download = await fetch(baseUrl + '/crm/kyc/documents/' + permit.id + '/original', { headers: reader });
+      assert.equal(download.status, 200);
+      assert.deepEqual(Buffer.from(await download.arrayBuffer()), original);
+    }
+    const customer = await (await fetch(baseUrl + '/crm/individuals/ind_1/360', { headers })).json() as {
+      auditTrail: Array<{ entity_id: string; actor_user_id: string; action: string }>;
+    };
+    assert(customer.auditTrail.some(e => e.entity_id === permit.id && e.actor_user_id === 'usr_client_1' && e.action === 'KYC_DOCUMENT_UPLOADED'));
+
     // 3. KYC document upload, 404 on invalid verify ID, persistence of rejection notes & audit_events
     const docResp = await fetch(`${baseUrl}/crm/kyc/documents`, {
       method: 'POST',

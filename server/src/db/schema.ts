@@ -252,6 +252,12 @@ CREATE TABLE IF NOT EXISTS documents (
   created_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS kyc_document_files (
+  document_id TEXT PRIMARY KEY REFERENCES documents(id) ON DELETE CASCADE,
+  sha256 TEXT NOT NULL,
+  content BLOB NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS collateral_document_files (
   document_id TEXT PRIMARY KEY REFERENCES documents(id) ON DELETE CASCADE,
   sha256 TEXT NOT NULL,
