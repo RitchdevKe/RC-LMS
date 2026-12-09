@@ -1,3 +1,4 @@
+import { employerTeamRoles } from '../sme/teamRoles';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Activity,
@@ -281,6 +282,7 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
   };
 
   const roles = settingsData.roles || [];
+  const payrollRoles = employerTeamRoles.map(({ value, label }) => ({ id: value, code: value, name: label }));
   const users = settingsData.users || [];
   const permissions = settingsData.permissions || [];
   const widgets = settingsData.widgets || [];
@@ -338,7 +340,8 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
   const [newUserForm, setNewUserForm] = useState({
     fullName: '',
     email: '',
-    phone: '+2547',
+    smeId: '',
+    phone: '',
     portal: 'ADMIN' as 'ADMIN' | 'CLIENT' | 'SME' | 'EMPLOYEE' | 'AFFILIATE',
     role: 'CREDIT_MANAGER',
     department: 'Credit & Risk',
@@ -873,7 +876,8 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
         setNewUserForm({
           fullName: '',
           email: '',
-          phone: '+2547',
+          smeId: '',
+          phone: '',
           portal: 'ADMIN',
           role: roles[0]?.code || 'CREDIT_MANAGER',
           department: 'Credit & Risk',
@@ -1108,7 +1112,7 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
                         }}
                         className="rounded-xl border border-[#E6E0F0] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#310264] disabled:opacity-60"
                       >
-                        {roles.map((r) => (
+                        {(u.portal === 'SME' ? payrollRoles : roles).map((r) => (
                           <option key={r.id} value={r.code}>
                             {r.name} ({r.code})
                           </option>
@@ -1299,7 +1303,7 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
                     <label className="mb-1 block font-bold text-[#310264]">Portal</label>
                     <select
                       value={newUserForm.portal}
-                      onChange={(e) => setNewUserForm({ ...newUserForm, portal: e.target.value as any })}
+                      onChange={(e) => setNewUserForm({ ...newUserForm, portal: e.target.value as typeof newUserForm.portal, smeId: '', role: e.target.value === 'SME' ? 'PAYROLL_PREPARER' : '' })}
                       className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
                     >
                       <option value="ADMIN">ADMIN</option>
@@ -1314,11 +1318,12 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
                   <div>
                     <label className="mb-1 block font-bold text-[#310264]">Assigned RBAC Role</label>
                     <select
-                      value={newUserForm.role}
+                      required value={newUserForm.role}
                       onChange={(e) => setNewUserForm({ ...newUserForm, role: e.target.value })}
                       className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
                     >
-                      {roles.map((r) => (
+                      <option value="" disabled>Select role</option>
+                      {(newUserForm.portal === 'SME' ? payrollRoles : roles).map((r) => (
                         <option key={r.id} value={r.code}>
                           {r.name}
                         </option>
@@ -1334,6 +1339,17 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
                     />
                   </div>
                 </div>
+                {newUserForm.portal === 'SME' && (
+                  <label className="block font-bold text-[#310264]">Employer
+                    <select required value={newUserForm.smeId} onChange={e => setNewUserForm({ ...newUserForm, smeId: e.target.value })}
+                      className="mt-1 w-full rounded-xl border border-[#E6E0F0] px-3 py-2">
+                      <option value="">Select employer</option>
+                      {overrideTargets.filter(target => target.entityType === 'SME').map(target => (
+                        <option key={target.id} value={target.id}>{target.name}</option>
+                      ))}
+                    </select>
+                  </label>
+                )}
                 <div>
                   <label className="mb-1 block font-bold text-[#310264]">Initial Login Password (min 6 chars)</label>
                   <input

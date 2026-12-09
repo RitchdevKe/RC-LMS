@@ -1193,7 +1193,9 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
                                   ) : (
                                     (profile360.portalUsers || []).map((pu: any) => (
                                       <div key={pu.id} className="flex items-center justify-between rounded-lg border border-[#E6E0F0] bg-white p-2">
-                                        <span><strong>{pu.full_name}</strong> ({pu.email})</span>
+                                        <span><strong>{pu.full_name}</strong> ({pu.email}) · {pu.status}
+                                          {pu.created_by_user_id && <small className="block">Created by {pu.created_by_user_id} · {pu.created_by_portal}</small>}
+                                        </span>
                                         <Badge tone="teal">{pu.role}</Badge>
                                       </div>
                                     ))
@@ -1203,7 +1205,9 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
                                   </h4>
                               {(profile360.branches || []).map((b: any) => (
                                 <div key={b.id} className="flex items-center justify-between rounded-lg border border-[#E6E0F0] bg-white p-2.5">
-                                  <span>{b.branch_name} ({b.county})</span>
+                                  <span>{b.branch_name} ({b.county})
+                                    {b.created_by_user_id && <small className="block">Registered by {b.created_by_user_id} · {b.created_by_portal}</small>}
+                                  </span>
                                   <Badge tone="purple">{b.branch_type}</Badge>
                                 </div>
                               ))}

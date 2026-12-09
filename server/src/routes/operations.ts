@@ -1,3 +1,4 @@
+import { ALLOWED_SME_ROLES, TEAM_SELECT } from '../domain/employerOrganisation.js';
 import { SUPPORT_CASE_SELECT, SUPPORT_MESSAGE_SELECT } from '../domain/supportEvidence.js';
 import { findOutboundEvidence, matchOutboundEvidence } from '../domain/outboundEvidence.js';
 import { facilityAgeing } from '../domain/facilityAgeing.js';
@@ -2897,10 +2898,8 @@ operationsRouter.get(
 
   const users = db
     .prepare(
-      `SELECT id, email, phone, full_name, portal, role, COALESCE(department, 'Operations') AS department,
-              sme_id, individual_id, employee_id, affiliate_id, status, created_at
-       FROM users
-       ORDER BY CASE portal WHEN 'ADMIN' THEN 1 WHEN 'SME' THEN 2 WHEN 'AFFILIATE' THEN 3 WHEN 'EMPLOYEE' THEN 4 ELSE 5 END, full_name ASC`
+      `${TEAM_SELECT}
+       ORDER BY CASE u.portal WHEN 'ADMIN' THEN 1 WHEN 'SME' THEN 2 WHEN 'AFFILIATE' THEN 3 WHEN 'EMPLOYEE' THEN 4 ELSE 5 END, full_name ASC`
     )
     .all();
 
@@ -3368,8 +3367,10 @@ operationsRouter.post('/settings/users', requirePortal('ADMIN'), requireSubmodul
   let resolvedEmpId: string | null = employeeId || null;
   let resolvedAffId: string | null = affiliateId || null;
 
-  if (userPortal === 'SME' && !resolvedSmeId) {
-    resolvedSmeId = ((db.prepare(`SELECT id FROM smes WHERE status = 'ACTIVE' ORDER BY created_at ASC LIMIT 1`).get() as any)?.id) || null;
+  if (userPortal === 'SME') {
+    if (!resolvedSmeId || !db.prepare('SELECT id FROM smes WHERE id=?').get(resolvedSmeId)) return void res.status(400).json({error:'Select an existing employer.'});
+    if (!ALLOWED_SME_ROLES.has(roleCode)) return void res.status(400).json({error:'Select a valid employer role.'});
+    if (typeof password !== 'string' || !password.trim()) return void res.status(400).json({error:'An explicit password is required for an employer login.'});
   }
   if (userPortal === 'CLIENT' && !resolvedIndId) {
     resolvedIndId = ((db.prepare(`SELECT id FROM individual_customers WHERE status = 'ACTIVE' ORDER BY created_at ASC LIMIT 1`).get() as any)?.id) || null;
@@ -3409,9 +3410,9 @@ operationsRouter.post('/settings/users', requirePortal('ADMIN'), requireSubmodul
     );
 
     db.prepare(
-      `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, action, entity_type, entity_id, after_json, reason, created_at)
-       VALUES (?, ?, ?, ?, 'ADMIN', 'USER_CREATED', 'USER', ?, ?, 'Provisioned role-based system user', ?)`
-    ).run(newId('aud'), cleanEmail, req.auth!.userId, req.auth!.role, id, JSON.stringify({ email: cleanEmail, portal: userPortal, role: roleCode }), now);
+      `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, sme_id, action, entity_type, entity_id, after_json, reason, created_at)
+       VALUES (?, ?, ?, ?, 'ADMIN', ?, 'USER_CREATED', 'USER', ?, ?, 'Provisioned role-based system user', ?)`
+    ).run(newId('aud'), cleanEmail, req.auth!.userId, req.auth!.role, resolvedSmeId, id, JSON.stringify({ email: cleanEmail, portal: userPortal, role: roleCode }), now);
   });
 
   const saved = db
@@ -3460,6 +3461,7 @@ operationsRouter.patch('/settings/users/:id', requirePortal('ADMIN'), requireSub
   }
 
   const nextPortal = portal !== undefined ? portal : existing.portal;
+  if (nextPortal === 'SME' && (!existing.sme_id || !ALLOWED_SME_ROLES.has(nextRole))) return void res.status(400).json({error:'An employer account requires an employer and valid employer role.'});
   const nextStatus = status !== undefined ? status : existing.status;
 
   if (userId === req.auth!.userId) {
@@ -3505,18 +3507,19 @@ operationsRouter.patch('/settings/users/:id', requirePortal('ADMIN'), requireSub
       userId
     );
 
-    if (nextStatus === 'SUSPENDED' || nextStatus === 'LOCKED') {
+    if (nextStatus === 'SUSPENDED' || nextStatus === 'LOCKED' || password !== undefined || nextRole !== existing.role || nextPortal !== existing.portal) {
       db.prepare(`DELETE FROM sessions WHERE user_id = ? OR preview_owner_id = ?`).run(userId, userId);
     }
 
     db.prepare(
-      `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, action, entity_type, entity_id, before_json, after_json, reason, created_at)
-       VALUES (?, ?, ?, ?, 'ADMIN', 'USER_ROLE_UPDATED', 'USER', ?, ?, ?, 'Updated system user role/status assignment', ?)`
+      `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, sme_id, action, entity_type, entity_id, before_json, after_json, reason, created_at)
+       VALUES (?, ?, ?, ?, 'ADMIN', ?, 'USER_ROLE_UPDATED', 'USER', ?, ?, ?, 'Updated system user role/status assignment', ?)`
     ).run(
       newId('aud'),
       existing.email,
       req.auth!.userId,
       req.auth!.role,
+      existing.sme_id,
       userId,
       JSON.stringify({ role: existing.role, status: existing.status }),
       JSON.stringify({ role: nextRole, status: nextStatus }),
@@ -3537,7 +3540,7 @@ operationsRouter.delete('/settings/users/:id', requirePortal('ADMIN'), requireSu
     return;
   }
   const db = getDb();
-  const existing = db.prepare(`SELECT id, email, role, portal, status FROM users WHERE id = ?`).get(userId) as any;
+  const existing = db.prepare(`SELECT id, email, role, portal, status, sme_id FROM users WHERE id = ?`).get(userId) as any;
   if (!existing) {
     res.status(404).json({ error: 'User not found' });
     return;
@@ -3562,9 +3565,9 @@ operationsRouter.delete('/settings/users/:id', requirePortal('ADMIN'), requireSu
     db.prepare(`DELETE FROM role_permissions WHERE user_id = ?`).run(userId);
     db.prepare(`DELETE FROM users WHERE id = ?`).run(userId);
     db.prepare(
-      `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, action, entity_type, entity_id, before_json, reason, created_at)
-       VALUES (?, ?, ?, ?, 'ADMIN', 'USER_DELETED', 'USER', ?, ?, 'Deleted user account via Admin Settings', ?)`
-    ).run(newId('aud'), existing.email, req.auth!.userId, req.auth!.role, userId, JSON.stringify(existing), nowNairobiISO());
+      `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, sme_id, action, entity_type, entity_id, before_json, reason, created_at)
+       VALUES (?, ?, ?, ?, 'ADMIN', ?, 'USER_DELETED', 'USER', ?, ?, 'Deleted user account via Admin Settings', ?)`
+    ).run(newId('aud'), existing.email, req.auth!.userId, req.auth!.role, existing.sme_id, userId, JSON.stringify(existing), nowNairobiISO());
   });
   res.json({ deleted: true });
 });

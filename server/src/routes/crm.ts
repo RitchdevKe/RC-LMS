@@ -1,3 +1,4 @@
+import { BRANCH_SELECT, TEAM_SELECT } from '../domain/employerOrganisation.js';
 import { approvalAccess } from '../middleware/approvalAccess.js';
 import path from 'node:path';
 import { Router } from 'express';
@@ -609,9 +610,7 @@ crmRouter.get(
 
   const branches = db
     .prepare(
-      `SELECT b.*, s.legal_name AS sme_name, s.is_isp_telecom, s.sector
-       FROM sme_branches b
-       LEFT JOIN smes s ON s.id = b.sme_id
+      `${BRANCH_SELECT}
        ORDER BY s.legal_name ASC, b.branch_name ASC`
     )
     .all();
@@ -836,7 +835,7 @@ crmRouter.get('/smes/:id/360', requirePortal('ADMIN'), requireSubmodule('registr
     res.status(404).json({ error: 'SME not found' });
     return;
   }
-  const branches = db.prepare(`SELECT * FROM sme_branches WHERE sme_id = ?`).all(smeId);
+  const branches = db.prepare(`${BRANCH_SELECT} WHERE b.sme_id=?`).all(smeId);
   const directors = db.prepare(`SELECT * FROM directors_signatories WHERE sme_id = ?`).all(smeId);
   const facilities = db.prepare(`SELECT * FROM facilities WHERE obligor_id = ? ORDER BY created_at DESC`).all(smeId);
   const applications = db
@@ -860,7 +859,7 @@ crmRouter.get('/smes/:id/360', requirePortal('ADMIN'), requireSubmodule('registr
     .prepare(`SELECT * FROM crm_activities WHERE entity_type = 'SME' AND entity_id = ? ORDER BY created_at DESC`)
     .all(smeId);
   const portalUsers = db
-    .prepare(`SELECT id, full_name, email, phone, portal, role, status, created_at FROM users WHERE sme_id = ? ORDER BY created_at ASC`)
+    .prepare(`${TEAM_SELECT} WHERE u.sme_id=? ORDER BY u.created_at,u.id`)
     .all(smeId);
   const receipts = db
     .prepare(
@@ -1159,7 +1158,7 @@ crmRouter.post('/smes/:id/branches', requirePortal('ADMIN'), requireSubmodule('r
     phone?: string;
     email?: string;
   };
-  if (!b.branchName || !b.county || !b.address) {
+  if ([b.branchName,b.county,b.address].some(v => typeof v !== 'string' || !v.trim()) || [b.branchType,b.gpsCoords,b.contactPerson,b.phone,b.email].some(v => v != null && typeof v !== 'string')) {
     res.status(400).json({ error: 'branchName, county, and address are required' });
     return;
   }
@@ -1169,26 +1168,28 @@ crmRouter.post('/smes/:id/branches', requirePortal('ADMIN'), requireSubmodule('r
     return;
   }
   const id = newId('br');
-  db.prepare(
-    `INSERT INTO sme_branches (id, sme_id, branch_name, branch_type, county, address, gps_coords, contact_person, phone, email, status)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE')`
-  ).run(
-    id,
-    smeId,
-    b.branchName,
-    b.branchType || 'BRANCH',
-    b.county,
-    b.address,
-    b.gpsCoords || null,
-    b.contactPerson || null,
-    b.phone || null,
-    b.email || null
-  );
-  db.prepare(
-    `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, sme_id, action, entity_type, entity_id, after_json, reason, created_at)
-     VALUES (?, ?, ?, ?, 'ADMIN', ?, 'BRANCH_CREATED', 'SME_BRANCH', ?, ?, 'Added SME branch / operating site', ?)`
-  ).run(newId('aud'), smeId, req.auth!.userId, req.auth!.role, smeId, id, JSON.stringify({ branchName: b.branchName, county: b.county }), nowNairobiISO());
-  res.status(201).json({ branch: db.prepare(`SELECT * FROM sme_branches WHERE id = ?`).get(id) });
+  runInTx(db, () => {
+    db.prepare(
+      `INSERT INTO sme_branches (id, sme_id, branch_name, branch_type, county, address, gps_coords, contact_person, phone, email, status)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE')`
+    ).run(
+      id,
+      smeId,
+      b.branchName.trim(),
+      b.branchType || 'BRANCH',
+      b.county.trim(),
+      b.address.trim(),
+      b.gpsCoords || null,
+      b.contactPerson || null,
+      b.phone || null,
+      b.email || null
+    );
+    db.prepare(
+      `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, sme_id, action, entity_type, entity_id, after_json, reason, created_at)
+       VALUES (?, ?, ?, ?, 'ADMIN', ?, 'BRANCH_CREATED', 'SME_BRANCH', ?, ?, 'Added SME branch / operating site', ?)`
+    ).run(newId('aud'), smeId, req.auth!.userId, req.auth!.role, smeId, id, JSON.stringify({ branchName: b.branchName, county: b.county }), nowNairobiISO());
+  });
+  res.status(201).json({ branch: db.prepare(`${BRANCH_SELECT} WHERE b.id=?`).get(id) });
 });
 
 crmRouter.patch('/branches/:branchId', requirePortal('ADMIN'), requireSubmodule('registration:branches', 'registration:smes'), requireCapability('canEdit'), (req, res) => {
@@ -1205,45 +1206,53 @@ crmRouter.patch('/branches/:branchId', requirePortal('ADMIN'), requireSubmodule(
     status?: string;
   };
   const db = getDb();
-  const existing = db.prepare(`SELECT * FROM sme_branches WHERE id = ?`).get(branchId) as any;
+  const existing = db.prepare(`${BRANCH_SELECT} WHERE b.id=?`).get(branchId) as any;
   if (!existing) {
     res.status(404).json({ error: 'Branch not found' });
     return;
   }
-  db.prepare(
-    `UPDATE sme_branches SET branch_name = ?, branch_type = ?, county = ?, address = ?, gps_coords = ?, contact_person = ?, phone = ?, email = ?, status = ? WHERE id = ?`
-  ).run(
-    b.branchName ?? existing.branch_name,
-    b.branchType ?? existing.branch_type,
-    b.county ?? existing.county,
-    b.address ?? existing.address,
-    b.gpsCoords !== undefined ? b.gpsCoords : existing.gps_coords,
-    b.contactPerson !== undefined ? b.contactPerson : existing.contact_person,
-    b.phone !== undefined ? b.phone : existing.phone,
-    b.email !== undefined ? b.email : existing.email,
-    b.status ?? existing.status ?? 'ACTIVE',
-    branchId
-  );
-  db.prepare(
-    `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, sme_id, action, entity_type, entity_id, after_json, reason, created_at)
-     VALUES (?, ?, ?, ?, 'ADMIN', ?, 'BRANCH_UPDATED', 'SME_BRANCH', ?, ?, 'Updated SME branch / operating site', ?)`
-  ).run(newId('aud'), existing.sme_id, req.auth!.userId, req.auth!.role, existing.sme_id, branchId, JSON.stringify(b), nowNairobiISO());
-  res.json({ branch: db.prepare(`SELECT * FROM sme_branches WHERE id = ?`).get(branchId) });
+  if ([b.branchName,b.county,b.address].some(v => v !== undefined && (typeof v !== 'string' || !v.trim())) ||
+      [b.branchType,b.gpsCoords,b.contactPerson,b.phone,b.email,b.status].some(v => v != null && typeof v !== 'string')) {
+    return void res.status(400).json({ error: 'Invalid branch details.' });
+  }
+  runInTx(db, () => {
+    db.prepare(
+      `UPDATE sme_branches SET branch_name = ?, branch_type = ?, county = ?, address = ?, gps_coords = ?, contact_person = ?, phone = ?, email = ?, status = ? WHERE id = ?`
+    ).run(
+      b.branchName?.trim() ?? existing.branch_name,
+      b.branchType ?? existing.branch_type,
+      b.county?.trim() ?? existing.county,
+      b.address?.trim() ?? existing.address,
+      b.gpsCoords !== undefined ? b.gpsCoords : existing.gps_coords,
+      b.contactPerson !== undefined ? b.contactPerson : existing.contact_person,
+      b.phone !== undefined ? b.phone : existing.phone,
+      b.email !== undefined ? b.email : existing.email,
+      b.status ?? existing.status ?? 'ACTIVE',
+      branchId
+    );
+    db.prepare(
+      `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, sme_id, action, entity_type, entity_id, after_json, reason, created_at)
+       VALUES (?, ?, ?, ?, 'ADMIN', ?, 'BRANCH_UPDATED', 'SME_BRANCH', ?, ?, 'Updated SME branch / operating site', ?)`
+    ).run(newId('aud'), existing.sme_id, req.auth!.userId, req.auth!.role, existing.sme_id, branchId, JSON.stringify(b), nowNairobiISO());
+  });
+  res.json({ branch: db.prepare(`${BRANCH_SELECT} WHERE b.id=?`).get(branchId) });
 });
 
 crmRouter.delete('/branches/:branchId', requirePortal('ADMIN'), requireSubmodule('registration:branches', 'registration:smes'), requireCapability('canDelete'), (req, res) => {
   const branchId = String(req.params.branchId);
   const db = getDb();
-  const existing = db.prepare(`SELECT * FROM sme_branches WHERE id = ?`).get(branchId) as any;
+  const existing = db.prepare(`${BRANCH_SELECT} WHERE b.id=?`).get(branchId) as any;
   if (!existing) {
     res.status(404).json({ error: 'Branch not found' });
     return;
   }
-  db.prepare(`DELETE FROM sme_branches WHERE id = ?`).run(branchId);
-  db.prepare(
-    `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, sme_id, action, entity_type, entity_id, before_json, reason, created_at)
-     VALUES (?, ?, ?, ?, 'ADMIN', ?, 'BRANCH_DELETED', 'SME_BRANCH', ?, ?, 'Removed SME branch / operating site', ?)`
-  ).run(newId('aud'), existing.sme_id, req.auth!.userId, req.auth!.role, existing.sme_id, branchId, JSON.stringify({ branchName: existing.branch_name }), nowNairobiISO());
+  runInTx(db, () => {
+    db.prepare(`DELETE FROM sme_branches WHERE id = ?`).run(branchId);
+    db.prepare(
+      `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, sme_id, action, entity_type, entity_id, before_json, reason, created_at)
+       VALUES (?, ?, ?, ?, 'ADMIN', ?, 'BRANCH_DELETED', 'SME_BRANCH', ?, ?, 'Removed SME branch / operating site', ?)`
+    ).run(newId('aud'), existing.sme_id, req.auth!.userId, req.auth!.role, existing.sme_id, branchId, JSON.stringify({ branchName: existing.branch_name }), nowNairobiISO());
+  });
   res.json({ deleted: true });
 });
 

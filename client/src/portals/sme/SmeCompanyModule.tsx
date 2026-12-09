@@ -1,3 +1,4 @@
+import { employerTeamRoles as ROLE_OPTIONS } from './teamRoles';
 import React, { useMemo, useState } from 'react';
 import {
   ArrowRight,
@@ -44,79 +45,7 @@ type SupportFilter = 'ALL' | 'OPEN' | 'RESOLVED';
 
 const APPROVER_ROLES = new Set(['PRIMARY_OWNER', 'PAYROLL_APPROVER', 'DIRECTOR']);
 
-const ROLE_OPTIONS: Array<{
-  value: string;
-  label: string;
-  preparePayroll: boolean;
-  approvePayroll: boolean;
-  manageRoster: boolean;
-  manageTeam: boolean;
-  summary: string;
-}> = [
-  {
-    value: 'PRIMARY_OWNER',
-    label: 'Primary Owner',
-    preparePayroll: true,
-    approvePayroll: true,
-    manageRoster: true,
-    manageTeam: true,
-    summary: 'Full SME governance, 4-eyes batch approval, and portal user management.',
-  },
-  {
-    value: 'PAYROLL_APPROVER',
-    label: 'Payroll Approver',
-    preparePayroll: true,
-    approvePayroll: true,
-    manageRoster: true,
-    manageTeam: true,
-    summary: 'Authorised 4-eyes checker to approve & lock payroll batches prepared by another user.',
-  },
-  {
-    value: 'DIRECTOR',
-    label: 'Director / Authorised Signatory',
-    preparePayroll: true,
-    approvePayroll: true,
-    manageRoster: true,
-    manageTeam: true,
-    summary: 'Board-mandated signatory authorised to approve payroll batches and credit actions.',
-  },
-  {
-    value: 'FINANCE_MANAGER',
-    label: 'Finance Manager',
-    preparePayroll: true,
-    approvePayroll: false,
-    manageRoster: true,
-    manageTeam: false,
-    summary: 'Prepares payroll batches, reconciles SA remittances, and logs manual repayments.',
-  },
-  {
-    value: 'HR_MANAGER',
-    label: 'HR Manager',
-    preparePayroll: true,
-    approvePayroll: false,
-    manageRoster: true,
-    manageTeam: false,
-    summary: 'Manages employee roster, Bulk CSV imports, cycle snapshots, and prepares batches.',
-  },
-  {
-    value: 'PAYROLL_PREPARER',
-    label: 'Payroll Preparer',
-    preparePayroll: true,
-    approvePayroll: false,
-    manageRoster: true,
-    manageTeam: false,
-    summary: 'Dedicated payroll batch Maker; cannot self-approve submitted payroll runs.',
-  },
-  {
-    value: 'ACCOUNTS_OFFICER',
-    label: 'Accounts Officer (View / Ops)',
-    preparePayroll: false,
-    approvePayroll: false,
-    manageRoster: true,
-    manageTeam: false,
-    summary: 'Tracks receipts and SA remittances; blocked from submitting payroll batches.',
-  },
-];
+
 
 const SUPPORT_CATEGORIES = [
   { value: 'PAYROLL_BATCH', label: 'Payroll Batch & Disbursement' },
@@ -141,10 +70,6 @@ const BRANCH_TYPES = [
   { value: 'WAREHOUSE', label: 'Equipment Warehouse' },
   { value: 'BRANCH_OFFICE', label: 'Regional Branch Office' },
 ];
-
-function roleMeta(role: string) {
-  return ROLE_OPTIONS.find((r) => r.value === role) || ROLE_OPTIONS[ROLE_OPTIONS.length - 1];
-}
 
 function initialsOf(name?: string): string {
   const parts = String(name || 'U')
@@ -214,7 +139,7 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
   const [teamForm, setTeamForm] = useState({
     fullName: '',
     email: '',
-    phone: '+254722000444',
+    phone: '',
     role: 'HR_MANAGER',
     password: '',
   });
@@ -226,7 +151,7 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
   const [branchForm, setBranchForm] = useState({
     branchName: '',
     branchType: 'POP_NODE',
-    county: 'Nairobi',
+    county: '',
     address: '',
     gpsCoords: '',
     contactPerson: '',
@@ -248,16 +173,43 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
   const canCreateCase = !user.isPreview && !!user.access?.capabilities.canAdd;
   const canReply = !user.isPreview && !!user.access?.capabilities.canEdit;
 
-  const canManageTeam = APPROVER_ROLES.has(user.role);
+  const isTeamManager = !user.isPreview && APPROVER_ROLES.has(user.role);
+  const canCreateUser = isTeamManager && !!user.access?.capabilities.canAdd;
+  const canEditUser = isTeamManager && !!user.access?.capabilities.canEdit;
+  const canRemoveUser = isTeamManager && !!user.access?.capabilities.canDelete;
+  const canManageTeam = canCreateUser || canEditUser || canRemoveUser;
+  const canRegisterSite = !user.isPreview && !!user.access?.capabilities.canAdd;
+
+  function mayManageRole(role: string): boolean {
+    if (!APPROVER_ROLES.has(role)) return true;
+    const target = data?.teamRolePermissions?.[role];
+    const granted = user.access?.capabilities;
+    if (!target || !granted) return false;
+    return (Object.keys(granted) as Array<keyof typeof granted>).every(key => !target[key] || granted[key]);
+  }
+
+  const roleMatrix = useMemo(() => ROLE_OPTIONS.map(role => {
+    const caps = data?.teamRolePermissions?.[role.value];
+    const teamManager = APPROVER_ROLES.has(role.value);
+    return {
+      ...role,
+      preparePayroll: role.value !== 'ACCOUNTS_OFFICER' && !!caps?.canAdd,
+      approvePayroll: teamManager && !!caps?.canApprove,
+      manageRoster: (teamManager || role.value === 'PAYROLL_PREPARER') && !!(caps?.canAdd || caps?.canEdit),
+      manageTeam: teamManager && !!(caps?.canAdd || caps?.canEdit || caps?.canDelete),
+    };
+  }), [data?.teamRolePermissions]);
+  const checkerRoles = useMemo(() => new Set(roleMatrix.filter(role => role.approvePayroll).map(role => role.value)), [roleMatrix]);
+  const makerRoles = useMemo(() => new Set(roleMatrix.filter(role => role.preparePayroll).map(role => role.value)), [roleMatrix]);
 
   // Team KPIs & filters
   const teamMetrics = useMemo(() => {
     const activeUsers = teamUsers.filter((u) => u.status === 'ACTIVE');
-    const approvers = activeUsers.filter((u) => APPROVER_ROLES.has(u.role));
-    const preparersOps = activeUsers.filter((u) => !APPROVER_ROLES.has(u.role));
-    const makersEligible = activeUsers.filter((u) => u.role !== 'ACCOUNTS_OFFICER');
-    const mfaEnabled = teamUsers.filter((u) => u.mfa_enabled !== 0).length;
-    const fourEyesReady = approvers.length >= 1 && makersEligible.length >= 2;
+    const approvers = activeUsers.filter((u) => checkerRoles.has(u.role));
+    const preparersOps = activeUsers.filter((u) => !checkerRoles.has(u.role));
+    const makersEligible = activeUsers.filter((u) => makerRoles.has(u.role));
+    const mfaEnabled = activeUsers.filter((u) => Boolean(u.mfa_enabled)).length;
+    const fourEyesReady = approvers.some(checker => makersEligible.some(maker => maker.id !== checker.id));
     return {
       activeCount: activeUsers.length,
       approverCount: approvers.length,
@@ -265,13 +217,13 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
       mfaEnabledCount: mfaEnabled,
       fourEyesReady,
     };
-  }, [teamUsers]);
+  }, [teamUsers, checkerRoles, makerRoles]);
 
   const filteredTeam = useMemo(() => {
     const q = teamSearch.trim().toLowerCase();
     return teamUsers.filter((u) => {
-      if (teamFilter === 'APPROVERS' && !APPROVER_ROLES.has(u.role)) return false;
-      if (teamFilter === 'PREPARERS_OPS' && APPROVER_ROLES.has(u.role)) return false;
+      if (teamFilter === 'APPROVERS' && !checkerRoles.has(u.role)) return false;
+      if (teamFilter === 'PREPARERS_OPS' && checkerRoles.has(u.role)) return false;
       if (teamFilter === 'SUSPENDED' && u.status === 'ACTIVE') return false;
       if (!q) return true;
       return (
@@ -281,11 +233,11 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
         String(u.phone || '').toLowerCase().includes(q)
       );
     });
-  }, [teamUsers, teamSearch, teamFilter]);
+  }, [teamUsers, teamSearch, teamFilter, checkerRoles]);
 
   // Branches & Directors KPIs
   const branchMetrics = useMemo(() => {
-    const counties = new Set(branches.map((b) => String(b.county || '').trim()).filter(Boolean));
+    const counties = new Set(branches.map((b) => String(b.county || '').trim().toLowerCase()).filter(Boolean));
     const ownershipTotal = directors.reduce((s, d) => s + Number(d.ownership_pct || 0), 0);
     return {
       sitesCount: branches.length,
@@ -304,7 +256,8 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
         String(b.branch_type || '').toLowerCase().includes(q) ||
         String(b.county || '').toLowerCase().includes(q) ||
         String(b.address || '').toLowerCase().includes(q) ||
-        String(b.contact_person || '').toLowerCase().includes(q)
+        String(b.contact_person || '').toLowerCase().includes(q) ||
+        String(b.gps_coords || '').toLowerCase().includes(q)
     );
   }, [branches, branchSearch]);
 
@@ -358,6 +311,7 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
   // Handlers
   const handleCreateTeamUser = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!canCreateUser || creatingUser || !mayManageRole(teamForm.role)) return;
     if (teamForm.password.trim().length < 6) {
       onError('Password must be at least 6 characters.');
       return;
@@ -369,7 +323,10 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
         body: JSON.stringify(teamForm),
       });
       onNotify(`User ${teamForm.fullName} added with role ${teamForm.role} and login enabled.`);
-      setTeamForm({ ...teamForm, fullName: '', email: '', password: '' });
+      setTeamForm({ fullName: '', email: '', phone: '', role: 'HR_MANAGER', password: '' });
+      setShowNewUserPw(false);
+      setTeamSearch('');
+      setTeamFilter('ALL');
       onReload();
     } catch (err: unknown) {
       onError(err instanceof Error ? err.message : 'Failed to create SME user');
@@ -382,6 +339,9 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
     targetUserId: string,
     payload: { role?: string; status?: 'ACTIVE' | 'SUSPENDED'; password?: string }
   ) => {
+    const target = teamUsers.find(member => member.id === targetUserId);
+    if (!target || !mayManageRole(target.role) || (payload.role && !mayManageRole(payload.role))) return false;
+    if (!canEditUser || updatingUserId || (targetUserId === user.userId && (payload.role || payload.status))) return false;
     setUpdatingUserId(targetUserId);
     try {
       const res = await apiFetch<{ user: any }>(`/sme/team/${targetUserId}`, {
@@ -394,14 +354,17 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
           : `Updated ${res.user.full_name}: role ${res.user.role}, status ${res.user.status}.`
       );
       onReload();
+      return true;
     } catch (err: unknown) {
       onError(err instanceof Error ? err.message : 'Failed to update SME user');
+      return false;
     } finally {
       setUpdatingUserId(null);
     }
   };
 
   const handleDeleteTeamMember = async (targetUser: any) => {
+    if (!canRemoveUser || !mayManageRole(targetUser.role) || updatingUserId || targetUser.id === user.userId) return;
     setUpdatingUserId(targetUser.id);
     try {
       await apiFetch(`/sme/team/${targetUser.id}`, { method: 'DELETE' });
@@ -416,14 +379,15 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
 
   const handleResetUserPassword = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!pwModalUser) return;
+    if (!pwModalUser || !canEditUser || savingPwReset) return;
     if (pwResetValue.trim().length < 6) {
       onError('New password must be at least 6 characters.');
       return;
     }
     setSavingPwReset(true);
     try {
-      await handleUpdateTeamMember(pwModalUser.id, { password: pwResetValue.trim() });
+      const saved = await handleUpdateTeamMember(pwModalUser.id, { password: pwResetValue.trim() });
+      if (!saved) return;
       setPwModalUser(null);
       setPwResetValue('');
     } finally {
@@ -433,6 +397,7 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
 
   const handleCreateBranch = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!canRegisterSite || creatingBranch) return;
     setCreatingBranch(true);
     try {
       const res = await apiFetch<{ branch: any }>('/sme/branches', {
@@ -443,10 +408,11 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
         `Registered operating site "${res.branch.branch_name}" (${res.branch.county}).`
       );
       setBranchModalOpen(false);
+      setBranchSearch('');
       setBranchForm({
         branchName: '',
         branchType: 'POP_NODE',
-        county: 'Nairobi',
+        county: '',
         address: '',
         gpsCoords: '',
         contactPerson: '',
@@ -509,7 +475,11 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
     }
   };
 
-  const selectedRolePreview = roleMeta(teamForm.role);
+  const selectedRolePreview = roleMatrix.find(role => role.value === teamForm.role)!;
+  const previewActions = [
+    selectedRolePreview.preparePayroll && 'prepare payroll', selectedRolePreview.approvePayroll && 'approve payroll',
+    selectedRolePreview.manageRoster && 'manage roster', selectedRolePreview.manageTeam && 'manage team',
+  ].filter(Boolean);
 
   return (
     <div className="space-y-6">
@@ -554,14 +524,15 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
                   onClick={() =>
                     downloadCsv(
                       `sme-team-${sme?.registration_number || 'users'}.csv`,
-                      ['Full Name', 'Email', 'Phone', 'Role', 'MFA', 'Status'],
+                      ['Full Name', 'Email', 'Phone', 'Role', 'MFA', 'Status', 'User ID', 'Employer ID', 'Created By', 'Source Portal'],
                       filteredTeam.map((u) => [
                         u.full_name,
                         u.email,
                         u.phone || '',
                         u.role,
-                        u.mfa_enabled !== 0 ? 'ENABLED' : 'DISABLED',
+                        u.mfa_enabled ? 'ENABLED' : 'DISABLED',
                         u.status,
+                        u.id, u.sme_id, u.created_by_user_id, u.created_by_portal,
                       ])
                     )
                   }
@@ -639,7 +610,7 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
               </div>
               <div className="mt-2 font-display text-2xl font-extrabold tabular-nums text-[#0B5C5F]">
                 {teamMetrics.mfaEnabledCount}{' '}
-                <span className="text-xs font-semibold">/ {teamUsers.length} active</span>
+                <span className="text-xs font-semibold">/ {teamMetrics.activeCount} active</span>
               </div>
               <div className="mt-1 text-[11px] text-teal-800/90">OTP &amp; session security</div>
             </div>
@@ -656,9 +627,9 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
                       SME Portal Users &amp; Maker-Checker Controls
                     </h2>
                     <p className="text-xs text-[#5B4D72]">
-                      {canManageTeam
+                      {canEditUser
                         ? 'Edit member roles inline or suspend/reactivate accounts.'
-                        : 'View-only directory (Owner, Payroll Approver, or Director required to edit).'}
+                        : 'View-only directory.'}
                     </p>
                   </div>
                   <span className="rounded-full bg-[#F6F2FB] px-3 py-1 text-xs font-bold text-[#310264]">
@@ -710,6 +681,7 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
                   ) : (
                     filteredTeam.map((u) => {
                       const isSelf = u.id === user.userId;
+                      const protectedRole = !mayManageRole(u.role);
                       const isSuspended = u.status !== 'ACTIVE';
                       return (
                         <div
@@ -728,11 +700,12 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
                               <div>
                                 <div className="flex flex-wrap items-center gap-1.5 font-bold text-[#310264]">
                                   <span>{u.full_name}</span>
+                                  {u.created_by_user_id && <span className="text-[10px] font-normal text-[#5B4D72]">Provisioned by {u.created_by_user_id} · {u.created_by_portal}</span>}
                                   {isSelf && <Badge tone="teal">You</Badge>}
                                   <Badge tone={u.status === 'ACTIVE' ? 'green' : 'red'}>
                                     {u.status}
                                   </Badge>
-                                  {u.mfa_enabled !== 0 && (
+                                  {Boolean(u.mfa_enabled) && (
                                     <span className="rounded bg-purple-100 px-1.5 py-0.5 text-[10px] font-semibold text-[#310264]">
                                       MFA
                                     </span>
@@ -755,7 +728,8 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
                               {canManageTeam ? (
                                 <>
                                   <select
-                                    disabled={updatingUserId === u.id}
+                                    disabled={!canEditUser || protectedRole || isSelf || Boolean(updatingUserId)}
+                                    aria-label={`Role for ${u.full_name}`}
                                     value={u.role}
                                     onChange={(e) =>
                                       handleUpdateTeamMember(u.id, { role: e.target.value })
@@ -763,14 +737,14 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
                                     className="rounded-lg border border-[#E6E0F0] bg-white px-2.5 py-1.5 text-[11px] font-semibold text-[#310264]"
                                   >
                                     {ROLE_OPTIONS.map((opt) => (
-                                      <option key={opt.value} value={opt.value}>
+                                      <option key={opt.value} value={opt.value} disabled={!mayManageRole(opt.value)}>
                                         {opt.label}
                                       </option>
                                     ))}
                                   </select>
                                   <button
                                     type="button"
-                                    disabled={updatingUserId === u.id}
+                                    disabled={!canEditUser || protectedRole || Boolean(updatingUserId)}
                                     onClick={() => {
                                       setPwModalUser(u);
                                       setPwResetValue('');
@@ -781,7 +755,7 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
                                   </button>
                                   <button
                                     type="button"
-                                    disabled={isSelf || updatingUserId === u.id}
+                                    disabled={!canEditUser || protectedRole || isSelf || Boolean(updatingUserId)}
                                     onClick={() =>
                                       handleUpdateTeamMember(u.id, {
                                         status: u.status === 'ACTIVE' ? 'SUSPENDED' : 'ACTIVE',
@@ -797,7 +771,7 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
                                   </button>
                                   <button
                                     type="button"
-                                    disabled={isSelf || updatingUserId === u.id}
+                                    disabled={!canRemoveUser || protectedRole || isSelf || Boolean(updatingUserId)}
                                     title={isSelf ? 'Cannot delete current session' : 'Delete user'}
                                     onClick={() => handleDeleteTeamMember(u)}
                                     className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-white px-2 py-1.5 text-[11px] font-bold text-rose-700 hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-40"
@@ -834,7 +808,7 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
                       </tr>
                     </thead>
                     <tbody>
-                      {ROLE_OPTIONS.map((r) => (
+                      {roleMatrix.map((r) => (
                         <tr key={r.value} className="border-b border-[#E6E0F0]/70">
                           <td className="py-2 pr-3 font-semibold text-[#310264]">{r.label}</td>
                           {[r.preparePayroll, r.approvePayroll, r.manageRoster, r.manageTeam].map(
@@ -873,17 +847,17 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
                   </p>
                 </div>
 
-                {!canManageTeam && (
+                {!canCreateUser && (
                   <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-[11px] text-amber-900">
                     <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                     <span>
-                      Only PRIMARY_OWNER, PAYROLL_APPROVER, or DIRECTOR accounts can add or modify
-                      SME team users.
+                      Your account has read-only access to user provisioning.
                     </span>
                   </div>
                 )}
 
-                <form onSubmit={handleCreateTeamUser} className="space-y-3 text-xs">
+                <form onSubmit={handleCreateTeamUser} className="text-xs">
+                  <fieldset disabled={!canCreateUser || creatingUser} className="space-y-3">
                   <div>
                     <label className="mb-1 block font-bold text-[#310264]">Full Name</label>
                     <input
@@ -923,7 +897,7 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
                       className="w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FC] px-3 py-2 font-semibold text-[#310264]"
                     >
                       {ROLE_OPTIONS.map((r) => (
-                        <option key={r.value} value={r.value}>
+                        <option key={r.value} value={r.value} disabled={!mayManageRole(r.value)}>
                           {r.label}
                         </option>
                       ))}
@@ -957,17 +931,18 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
                     <div className="font-bold text-[#310264]">
                       Role Preview: {selectedRolePreview.label}
                     </div>
-                    <p className="mt-1 text-[#5B4D72]">{selectedRolePreview.summary}</p>
+                    <p className="mt-1 text-[#5B4D72]">{previewActions.length ? previewActions.join(' · ') : 'View only for the actions in this matrix.'}</p>
                   </div>
 
                   <button
                     type="submit"
-                    disabled={!canManageTeam || creatingUser}
+                    disabled={!canCreateUser || creatingUser || !mayManageRole(teamForm.role)}
                     className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#310264] px-4 py-3 text-xs font-bold text-white shadow-sm transition hover:bg-[#45078A] disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     <UserPlus className="h-3.5 w-3.5" />
                     {creatingUser ? 'Creating User...' : 'Create SME User'}
                   </button>
+                  </fieldset>
                 </form>
               </div>
             </div>
@@ -1008,7 +983,7 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
                 </button>
                 <button
                   type="submit"
-                  disabled={savingPwReset}
+                  disabled={!canEditUser || savingPwReset}
                   className="rc-btn-primary rounded-xl px-4 py-2 font-bold"
                 >
                   {savingPwReset ? 'Saving...' : 'Update Password'}
@@ -1051,6 +1026,7 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
+                  disabled={!canRegisterSite}
                   onClick={() => setBranchModalOpen(true)}
                   className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3.5 py-2 text-xs font-bold text-[#0B5C5F] shadow-sm transition hover:bg-teal-50"
                 >
@@ -1070,7 +1046,7 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
                   onClick={() =>
                     downloadCsv(
                       `sme-operating-sites-${sme?.registration_number || 'sites'}.csv`,
-                      ['Branch Name', 'Type', 'County', 'Address', 'GPS Coords', 'Contact Person'],
+                      ['Branch Name', 'Type', 'County', 'Address', 'GPS Coords', 'Contact Person', 'Site ID', 'Employer ID', 'Created By', 'Source Portal'],
                       filteredBranches.map((b) => [
                         b.branch_name,
                         b.branch_type,
@@ -1078,6 +1054,7 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
                         b.address,
                         b.gps_coords || '',
                         b.contact_person || '',
+                        b.id, b.sme_id, b.created_by_user_id, b.created_by_portal,
                       ])
                     )
                   }
@@ -1196,6 +1173,7 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
                       <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#5B4D72]">
                         <span>GPS: {b.gps_coords || 'Not recorded'}</span>
                         <span>Site Lead: {b.contact_person || '—'}</span>
+                        {b.created_by_user_id && <span>Registered by {b.created_by_user_id} · {b.created_by_portal}</span>}
                       </div>
                     </div>
                   ))}
@@ -1820,7 +1798,7 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
             </button>
             <button
               type="submit"
-              disabled={creatingBranch}
+              disabled={!canRegisterSite || creatingBranch}
               className="inline-flex items-center gap-1.5 rounded-xl bg-[#0B5C5F] px-4 py-2 font-bold text-white hover:bg-[#0F766E] disabled:opacity-50"
             >
               <Building2 className="h-3.5 w-3.5" />

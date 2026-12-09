@@ -3020,9 +3020,12 @@ test('USR-01: Employer Portal & Client/SME Portal User Provisioning, Real Login 
     assert.equal(smeReloginResp.status, 200);
 
     // Delete SME user -> subsequent login fails (401)
-    const delSmeResp = await fetch(`${baseUrl}/sme/team/${createdSmeUser.id}`, {
+    const deniedDelete = await fetch(`${baseUrl}/sme/team/${createdSmeUser.id}`, {method: 'DELETE', headers:smeAdminHeaders});
+    assert.equal(deniedDelete.status,403);
+    const mainHeaders = { Authorization:'Bearer ' + createSessionForUser('usr_admin_1'), 'Content-Type':'application/json' };
+    const delSmeResp = await fetch(`${baseUrl}/sme/team/${createdSmeUser.id}?smeId=sme_1`, {
       method: 'DELETE',
-      headers: smeAdminHeaders,
+      headers: mainHeaders,
     });
     assert.equal(delSmeResp.status, 200);
     const smeDeadLoginResp = await fetch(`${baseUrl}/auth/login`, {
@@ -6596,5 +6599,52 @@ test('Employer collateral declaration and main perfection share the owner, facil
     db.prepare('UPDATE system_roles SET can_add=0,can_edit=0 WHERE code=?').run('PAYROLL_APPROVER');
     assert.equal((await declare({identifierOrSerial:'TEST-READONLY'})).status,403);
     assert.equal((await api(employer,insurancePath,{insurancePolicy:'READONLY'},'PATCH')).status,403);
+  } finally { server.close(); }
+});
+
+test('Employer team and branch changes retain their owner and actor while enforcing role and tenant boundaries', async () => {
+  const db = setupFreshDb();
+  const server = http.createServer(createApp({skipSeed:true}));
+  await new Promise<void>(resolve => server.listen(0,'127.0.0.1',resolve));
+  const port = (server.address() as {port:number}).port;
+  const employer = createSessionForUser('usr_sme1_app');
+  const preparer = createSessionForUser('usr_sme1_prep');
+  const admin = createSessionForUser('usr_admin_1');
+  const call = (token:string, path:string, method='GET', body?:object) => fetch(`http://127.0.0.1:${port}/api${path}`,{
+    method, headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined,
+  });
+  try {
+    const account = {fullName:'QA employer preparer',email:'qa-team@example.test',role:'PAYROLL_PREPARER',password:'QA-Team-2027'};
+    assert.equal((await call(preparer,'/sme/team','POST',account)).status,403);
+    assert.equal((await call(employer,'/sme/team','POST',{...account,smeId:'sme_2'})).status,403);
+    assert.equal((await call(employer,'/sme/team','POST',{...account,role:'PRIMARY_OWNER'})).status,403);
+    assert.equal((await call(admin,'/operations/settings/users','POST',{...account,portal:'SME'})).status,400);
+    const ownerResponse = await call(admin,'/operations/settings/users','POST',{...account,email:'qa-owner@example.test',smeId:'sme_1',portal:'SME',role:'PRIMARY_OWNER'});
+    assert.equal(ownerResponse.status,201);
+    const ownerId = ((await ownerResponse.json()) as {user:{id:string}}).user.id;
+    assert.equal((await call(employer,'/sme/team/'+ownerId,'PATCH',{password:'REJECTED-RESET'})).status,403);
+    const made = await call(employer,'/sme/team','POST',account);
+    assert.equal(made.status,201);
+    const member = ((await made.json()) as {user:{id:string;created_by_user_id:string;sme_id:string}}).user;
+    assert.equal(member.created_by_user_id,'usr_sme1_app');
+    assert.equal(member.sme_id,'sme_1');
+    const branchData = {branchName:'QA employer branch',branchType:'POP_NODE',county:'Nairobi',address:'Seeded office'};
+    const registered = await call(employer,'/sme/branches','POST',branchData);
+    assert.equal(registered.status,201);
+    const branch = ((await registered.json()) as {branch:{id:string;created_by_user_id:string}}).branch;
+    assert.equal(branch.created_by_user_id,'usr_sme1_app');
+    assert.equal((await call(admin,'/crm/branches/'+branch.id,'PATCH',{contactPerson:'Updated by main'})).status,200);
+    const current = await call(employer,'/sme/overview');
+    assert.equal(current.status,200);
+    const record = await current.json() as {branches:Array<{id:string;contact_person:string}>;teamUsers:Array<{id:string;created_by_user_id:string}>};
+    assert.equal(record.branches.find(b=>b.id===branch.id)?.contact_person,'Updated by main');
+    assert.equal(record.teamUsers.find(u=>u.id===ownerId)?.created_by_user_id,'usr_admin_1');
+    const dossier = await call(admin,'/crm/smes/sme_1/360');
+    assert.equal(dossier.status,200);
+    const main = await dossier.json() as {branches:Array<{id:string;created_by_portal:string}>;portalUsers:Array<{id:string;created_by_user_id:string}>};
+    assert.equal(main.branches.find(b=>b.id===branch.id)?.created_by_portal,'SME');
+    assert.equal(main.portalUsers.find(u=>u.id===member.id)?.created_by_user_id,'usr_sme1_app');
+    db.prepare("UPDATE system_roles SET can_add=0 WHERE code='PAYROLL_PREPARER'").run();
+    assert.equal((await call(preparer,'/sme/branches','POST',branchData)).status,403);
   } finally { server.close(); }
 });

@@ -1,3 +1,4 @@
+import { ALLOWED_SME_ROLES, TEAM_SELECT, BRANCH_SELECT } from '../domain/employerOrganisation.js';
 import { SUPPORT_CASE_SELECT, SUPPORT_MESSAGE_SELECT } from '../domain/supportEvidence.js';
 import { COLLATERAL_SELECT, computeFsvCents, defaultHaircutFor, effectiveFsvCents, hasUnreleasedCollateral, validCollateralDate } from '../domain/collateral.js';
 import { RECEIPT_EVIDENCE_SELECT } from '../domain/receiptEvidence.js';
@@ -5,7 +6,7 @@ import { applyDrawdownPayment, drawdownPaymentError, facilityStatement, matchFac
 import { Router } from 'express';
 import { getDb, newId, runInTx } from '../db/index.js';
 import { hashPassword } from '../db/seed.js';
-import { isSubmoduleAllowed, resolveRoleIdForCode } from '../domain/rbac.js';
+import { isSubmoduleAllowed, resolveUserAccess, resolveRoleIdForCode } from '../domain/rbac.js';
 import { requireAuth, requireCapability, requirePortal, requireSubmodule, resolveScopedSmeId } from '../middleware/auth.js';
 import { kesToCents, nowNairobiISO, todayNairobiISO, validateKenyanPhone } from '../domain/money.js';
 import { getConfigNumber, updateEmployeeStatusWithObligorProtection } from '../domain/salaryAdvance.js';
@@ -78,8 +79,7 @@ smeRouter.get('/overview', requirePortal('SME', 'ADMIN'), (req, res) => {
     .all(smeId);
   const teamUsers = db
     .prepare(
-      `SELECT id, email, phone, full_name, role, mfa_enabled, status, created_at
-       FROM users WHERE sme_id = ? AND portal = 'SME' ORDER BY created_at ASC`
+      `${TEAM_SELECT} WHERE u.sme_id = ? AND u.portal = 'SME' ORDER BY u.created_at,u.id`
     )
     .all(smeId);
   const applications = db
@@ -108,7 +108,7 @@ smeRouter.get('/overview', requirePortal('SME', 'ADMIN'), (req, res) => {
     )
     .all(smeId);
   const branches = db
-    .prepare(`SELECT * FROM sme_branches WHERE sme_id = ?`)
+    .prepare(`${BRANCH_SELECT} WHERE b.sme_id = ? ORDER BY b.branch_name,b.id`)
     .all(smeId);
   const directors = db
     .prepare(`SELECT * FROM directors_signatories WHERE sme_id = ?`)
@@ -210,6 +210,7 @@ smeRouter.get('/overview', requirePortal('SME', 'ADMIN'), (req, res) => {
     payrollSalarySources,
     receipts,
     teamUsers,
+    teamRolePermissions: Object.fromEntries([...ALLOWED_SME_ROLES].map(role => [role, resolveUserAccess(db, {portal: 'SME', role}).capabilities])),
     applications,
     assets,
     collateralEvents,
@@ -225,26 +226,28 @@ smeRouter.get('/overview', requirePortal('SME', 'ADMIN'), (req, res) => {
   });
 });
 
-const ALLOWED_SME_ROLES = new Set([
-  'PRIMARY_OWNER',
-  'HR_MANAGER',
-  'FINANCE_MANAGER',
-  'ACCOUNTS_OFFICER',
-  'PAYROLL_PREPARER',
-  'PAYROLL_APPROVER',
-  'DIRECTOR',
-]);
+
 
 /**
  * SME Team & Role management (SME-01)
  */
-smeRouter.post('/team', requirePortal('SME', 'ADMIN'), (req, res) => {
+const SME_MANAGERS = ['PRIMARY_OWNER', 'PAYROLL_APPROVER', 'DIRECTOR'];
+
+// A team manager may delegate management only within their own effective authority.
+function mayManageTeamRole(db: ReturnType<typeof getDb>, actor: NonNullable<import('express').Request['auth']>, role: string) {
+  if (actor.portal === 'ADMIN' || !SME_MANAGERS.includes(role)) return true;
+  const target = resolveUserAccess(db, {portal: 'SME', role}).capabilities;
+  return (Object.keys(target) as Array<keyof typeof target>).every(key => !target[key] || actor.access.capabilities[key]);
+}
+
+smeRouter.post('/team', requirePortal('SME', 'ADMIN'), requireSubmodule('settings:roles'), requireCapability('canAdd'), (req, res) => {
+  if (!req.auth!.access.capabilities.canAdd) return void res.status(403).json({ error: 'Your role cannot perform this action.' });
   const smeId = resolveScopedSmeId(req, res, req.body.smeId);
   if (!smeId) return;
 
   if (
     req.auth!.portal === 'SME' &&
-    !['PRIMARY_OWNER', 'PAYROLL_APPROVER', 'DIRECTOR'].includes(req.auth!.role)
+    !SME_MANAGERS.includes(req.auth!.role)
   ) {
     res.status(403).json({ error: 'Only Primary Owner or Authorised Approver can create SME users.' });
     return;
@@ -257,7 +260,7 @@ smeRouter.post('/team', requirePortal('SME', 'ADMIN'), (req, res) => {
     role: string;
     password?: string;
   };
-  if (!fullName?.trim() || !email?.trim() || !role?.trim()) {
+  if (typeof fullName !== 'string' || !fullName.trim() || typeof email !== 'string' || !/^\S+@\S+\.\S+$/.test(email.trim()) || typeof role !== 'string' || (phone != null && typeof phone !== 'string')) {
     res.status(400).json({ error: 'fullName, email, and role are required' });
     return;
   }
@@ -265,13 +268,15 @@ smeRouter.post('/team', requirePortal('SME', 'ADMIN'), (req, res) => {
     res.status(400).json({ error: `Invalid SME role: ${role}` });
     return;
   }
-  const cleanPassword = (password !== undefined ? String(password) : 'Mkash@2027').trim();
+  const cleanPassword = typeof password === 'string' ? password.trim() : '';
   if (cleanPassword.length < 6) {
     res.status(400).json({ error: 'Password must be at least 6 characters long.' });
     return;
   }
 
   const db = getDb();
+  if (!db.prepare('SELECT id FROM smes WHERE id=?').get(smeId)) return void res.status(404).json({error:'Employer not found.'});
+  if (!mayManageTeamRole(db, req.auth!, role)) return void res.status(403).json({error:'You cannot grant a manager role above your authority.'});
   const cleanEmail = email.trim().toLowerCase();
   if (db.prepare(`SELECT id FROM users WHERE LOWER(email) = ?`).get(cleanEmail)) {
     res.status(409).json({ error: 'A user with this email already exists.' });
@@ -281,30 +286,33 @@ smeRouter.post('/team', requirePortal('SME', 'ADMIN'), (req, res) => {
   const id = newId('usr');
   const now = nowNairobiISO();
   const roleId = resolveRoleIdForCode(db, role);
-  db.prepare(
-    `INSERT INTO users (id, email, phone, full_name, password_hash, portal, role, role_id, sme_id, mfa_enabled, status, created_at)
-     VALUES (?, ?, ?, ?, ?, 'SME', ?, ?, ?, 1, 'ACTIVE', ?)`
-  ).run(id, cleanEmail, phone?.trim() || '+254700000000', fullName.trim(), hashPassword(cleanPassword), role, roleId, smeId, now);
+  runInTx(db, () => {
+    db.prepare(
+      `INSERT INTO users (id, email, phone, full_name, password_hash, portal, role, role_id, sme_id, mfa_enabled, status, created_at)
+       VALUES (?, ?, ?, ?, ?, 'SME', ?, ?, ?, 1, 'ACTIVE', ?)`
+    ).run(id, cleanEmail, phone?.trim() || null, fullName.trim(), hashPassword(cleanPassword), role, roleId, smeId, now);
 
-  db.prepare(
-    `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, sme_id, action, entity_type, entity_id, after_json, reason, created_at)
-     VALUES (?, ?, ?, ?, 'SME', ?, 'USER_CREATED', 'USER', ?, ?, 'Provisioned Employer SME user', ?)`
-  ).run(newId('aud'), cleanEmail, req.auth!.userId, req.auth!.role, smeId, id, JSON.stringify({ email: cleanEmail, role }), now);
+    db.prepare(
+      `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, sme_id, action, entity_type, entity_id, after_json, reason, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, 'USER_CREATED', 'USER', ?, ?, 'Provisioned Employer SME user', ?)`
+    ).run(newId('aud'), cleanEmail, req.auth!.userId, req.auth!.role, req.auth!.portal, smeId, id, JSON.stringify({ email: cleanEmail, role }), now);
+  });
 
   res.status(201).json({
     user: db
-      .prepare(`SELECT id, email, phone, full_name, role, mfa_enabled, status, created_at FROM users WHERE id = ?`)
+      .prepare(`${TEAM_SELECT} WHERE u.id=?`)
       .get(id),
   });
 });
 
-smeRouter.patch('/team/:userId', requirePortal('SME', 'ADMIN'), (req, res) => {
+smeRouter.patch('/team/:userId', requirePortal('SME', 'ADMIN'), requireSubmodule('settings:roles'), requireCapability('canEdit'), (req, res) => {
+  if (!req.auth!.access.capabilities.canEdit) return void res.status(403).json({ error: 'Your role cannot perform this action.' });
   const smeId = resolveScopedSmeId(req, res, req.body?.smeId as string | undefined);
   if (!smeId) return;
 
   if (
     req.auth!.portal === 'SME' &&
-    !['PRIMARY_OWNER', 'PAYROLL_APPROVER', 'DIRECTOR'].includes(req.auth!.role)
+    !SME_MANAGERS.includes(req.auth!.role)
   ) {
     res.status(403).json({ error: 'Only Primary Owner or Authorised Approver can modify SME users.' });
     return;
@@ -339,7 +347,7 @@ smeRouter.patch('/team/:userId', requirePortal('SME', 'ADMIN'), (req, res) => {
     return;
   }
 
-  if (password !== undefined && password.trim().length < 6) {
+  if (password !== undefined && (typeof password !== 'string' || password.trim().length < 6)) {
     res.status(400).json({ error: 'Password must be at least 6 characters long.' });
     return;
   }
@@ -349,35 +357,44 @@ smeRouter.patch('/team/:userId', requirePortal('SME', 'ADMIN'), (req, res) => {
     return;
   }
 
+  if (target.id === req.auth!.userId && role !== undefined && role !== target.role) return void res.status(400).json({error:'Cannot change your own role.'});
+  if ((fullName !== undefined && (typeof fullName !== 'string' || !fullName.trim())) || (phone !== undefined && typeof phone !== 'string')) return void res.status(400).json({error:'Invalid name or phone.'});
   const nextRole = role ?? target.role;
+  if (!mayManageTeamRole(db, req.auth!, target.role) || !mayManageTeamRole(db, req.auth!, nextRole)) return void res.status(403).json({error:'You cannot manage an account above your authority.'});
   const nextRoleId = role !== undefined ? resolveRoleIdForCode(db, nextRole) : target.role_id || resolveRoleIdForCode(db, nextRole);
   const nextStatus = status ?? target.status;
   const nextHash = password !== undefined ? hashPassword(password.trim()) : target.password_hash;
   const nextName = fullName?.trim() || target.full_name;
   const nextPhone = phone !== undefined ? phone.trim() : target.phone;
+  runInTx(db, () => {
 
-  db.prepare(
-    `UPDATE users SET role = ?, role_id = ?, status = ?, password_hash = ?, full_name = ?, phone = ? WHERE id = ?`
-  ).run(nextRole, nextRoleId, nextStatus, nextHash, nextName, nextPhone, userId);
+    db.prepare(
+      `UPDATE users SET role = ?, role_id = ?, status = ?, password_hash = ?, full_name = ?, phone = ? WHERE id = ?`
+    ).run(nextRole, nextRoleId, nextStatus, nextHash, nextName, nextPhone, userId);
 
-  if (nextStatus === 'SUSPENDED') {
-    db.prepare(`DELETE FROM sessions WHERE user_id = ?`).run(userId);
-  }
+    if (nextStatus === 'SUSPENDED' || password !== undefined || nextRole !== target.role) {
+      db.prepare('DELETE FROM sessions WHERE user_id=? OR preview_owner_id=?').run(userId,userId);
+    }
+    db.prepare(`INSERT INTO audit_events(id,correlation_id,actor_user_id,actor_role,portal,sme_id,action,entity_type,entity_id,before_json,after_json,reason,created_at)
+      VALUES (?,?,?,?,?,?,'USER_ROLE_UPDATED','USER',?,?,?,'Updated employer team account',?)`).run(newId('aud'),target.email,req.auth!.userId,req.auth!.role,req.auth!.portal,smeId,userId,
+        JSON.stringify({role:target.role,status:target.status}),JSON.stringify({role:nextRole,status:nextStatus,passwordChanged:password!==undefined}),nowNairobiISO());
+  });
 
   res.json({
     user: db
-      .prepare(`SELECT id, email, phone, full_name, role, mfa_enabled, status, created_at FROM users WHERE id = ?`)
+      .prepare(`${TEAM_SELECT} WHERE u.id=?`)
       .get(userId),
   });
 });
 
-smeRouter.delete('/team/:userId', requirePortal('SME', 'ADMIN'), (req, res) => {
+smeRouter.delete('/team/:userId', requirePortal('SME', 'ADMIN'), requireSubmodule('settings:roles'), requireCapability('canDelete'), (req, res) => {
+  if (!req.auth!.access.capabilities.canDelete) return void res.status(403).json({ error: 'Your role cannot perform this action.' });
   const smeId = resolveScopedSmeId(req, res, req.query.smeId as string | undefined);
   if (!smeId) return;
 
   if (
     req.auth!.portal === 'SME' &&
-    !['PRIMARY_OWNER', 'PAYROLL_APPROVER', 'DIRECTOR'].includes(req.auth!.role)
+    !SME_MANAGERS.includes(req.auth!.role)
   ) {
     res.status(403).json({ error: 'Only Primary Owner or Authorised Approver can delete SME users.' });
     return;
@@ -399,12 +416,17 @@ smeRouter.delete('/team/:userId', requirePortal('SME', 'ADMIN'), (req, res) => {
     return;
   }
 
-  db.prepare(`DELETE FROM sessions WHERE user_id = ?`).run(userId);
-  db.prepare(`DELETE FROM users WHERE id = ?`).run(userId);
-  db.prepare(
-    `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, sme_id, action, entity_type, entity_id, before_json, reason, created_at)
-     VALUES (?, ?, ?, ?, 'SME', ?, 'USER_DELETED', 'USER', ?, ?, 'Deleted Employer SME user', ?)`
-  ).run(newId('aud'), target.email, req.auth!.userId, req.auth!.role, smeId, userId, JSON.stringify(target), nowNairobiISO());
+  if (!mayManageTeamRole(db, req.auth!, target.role)) return void res.status(403).json({error:'You cannot manage an account above your authority.'});
+
+  runInTx(db, () => {
+    db.prepare('DELETE FROM sessions WHERE user_id=? OR preview_owner_id=?').run(userId,userId);
+    db.prepare('DELETE FROM role_permissions WHERE user_id=?').run(userId);
+    db.prepare(`DELETE FROM users WHERE id = ?`).run(userId);
+    db.prepare(
+      `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, sme_id, action, entity_type, entity_id, before_json, reason, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, 'USER_DELETED', 'USER', ?, ?, 'Deleted Employer SME user', ?)`
+    ).run(newId('aud'), target.email, req.auth!.userId, req.auth!.role, req.auth!.portal, smeId, userId, JSON.stringify(target), nowNairobiISO());
+  });
 
   res.json({ deleted: true });
 });
@@ -1004,7 +1026,7 @@ smeRouter.post(
 
   if (
     req.auth!.portal === 'SME' &&
-    (!['PRIMARY_OWNER', 'PAYROLL_APPROVER', 'DIRECTOR'].includes(req.auth!.role) || !req.auth!.access.capabilities.canApprove)
+    (!SME_MANAGERS.includes(req.auth!.role) || !req.auth!.access.capabilities.canApprove)
   ) {
     res.status(403).json({ error: `Role ${req.auth!.role} lacks authority to approve payroll batches (SME-01).` });
     return;
@@ -1522,7 +1544,8 @@ smeRouter.patch('/assets/:assetId/insurance', requirePortal('SME', 'ADMIN'), req
 /**
  * Register a new SME Operating Site, Data Centre, or Branch
  */
-smeRouter.post('/branches', requirePortal('SME', 'ADMIN'), (req, res) => {
+smeRouter.post('/branches', requirePortal('SME', 'ADMIN'), requireSubmodule('registration:branches', 'registration:smes'), requireCapability('canAdd'), (req, res) => {
+  if (!req.auth!.access.capabilities.canAdd) return void res.status(403).json({ error: 'Your role cannot perform this action.' });
   const smeId = resolveScopedSmeId(req, res, req.body?.smeId as string | undefined);
   if (!smeId) return;
 
@@ -1535,30 +1558,35 @@ smeRouter.post('/branches', requirePortal('SME', 'ADMIN'), (req, res) => {
     contactPerson?: string;
   };
 
-  if (!branchName?.trim() || !county?.trim() || !address?.trim()) {
+  if ([branchName, county, address].some(v => typeof v !== 'string' || !v.trim()) || [branchType, gpsCoords, contactPerson].some(v => v != null && typeof v !== 'string')) {
     res.status(400).json({ error: 'branchName, county, and address are required.' });
     return;
   }
 
   const db = getDb();
+  if (!db.prepare('SELECT id FROM smes WHERE id=?').get(smeId)) return void res.status(404).json({error:'Employer not found.'});
   const id = newId('brn');
-  db.prepare(
-    `INSERT INTO sme_branches (
-      id, sme_id, branch_name, branch_type, county, address, gps_coords, contact_person
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-  ).run(
-    id,
-    smeId,
-    branchName.trim(),
-    (branchType || 'BRANCH_OFFICE').trim(),
-    county.trim(),
-    address.trim(),
-    gpsCoords?.trim() || null,
-    contactPerson?.trim() || null
-  );
+  runInTx(db, () => {
+    db.prepare(
+      `INSERT INTO sme_branches (
+        id, sme_id, branch_name, branch_type, county, address, gps_coords, contact_person
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(
+      id,
+      smeId,
+      branchName!.trim(),
+      (branchType || 'BRANCH_OFFICE').trim(),
+      county!.trim(),
+      address!.trim(),
+      gpsCoords?.trim() || null,
+      contactPerson?.trim() || null
+    );
+    db.prepare(`INSERT INTO audit_events(id,correlation_id,actor_user_id,actor_role,portal,sme_id,action,entity_type,entity_id,after_json,reason,created_at)
+      VALUES (?,?,?,?,?,?,'BRANCH_CREATED','SME_BRANCH',?,?,'Added employer operating site',?)`).run(newId('aud'),smeId,req.auth!.userId,req.auth!.role,req.auth!.portal,smeId,id,JSON.stringify({branchName:branchName!.trim(),county:county!.trim()}),nowNairobiISO());
+  });
 
   res.status(201).json({
-    branch: db.prepare(`SELECT * FROM sme_branches WHERE id = ?`).get(id),
+    branch: db.prepare(`${BRANCH_SELECT} WHERE b.id=?`).get(id),
   });
 });
 
