@@ -29,10 +29,14 @@ function dateValue(raw: string) {
   return value.getUTCFullYear() === year && value.getUTCMonth() === month-1 && value.getUTCDate() === day ? value.getTime() : null;
 }
 
-function extractDates(text: string, page: number): DatedSource[] {
+function joinSplitMonth(text: string) {
   // OCR can insert a space after the first glyph of a printed month.
-  text = text.replace(/\b([a-z])[ \t]+([a-z]{2,8})\b/gi, (raw, first, rest) =>
+  return text.replace(/\b([a-z])[ \t]+([a-z]{2,8})\b/gi, (raw, first, rest) =>
     /^(January|February|March|April|May|June|July|August|September|October|November|December)$/i.test(first + rest) ? first + rest : raw);
+}
+
+function extractDates(text: string, page: number): DatedSource[] {
+  text = joinSplitMonth(text);
   const pattern = /\b(valid\s+from|valid\s+until|date\s+of\s+issue|date\s+of\s+expiry|effective(?:\s+date)?|start(?:\s+date)?|commencement(?:\s+date)?|end(?:\s+date)?|termination(?:\s+date)?|expiry(?:\s+date)?|expiration(?:\s+date)?|expires(?:\s+on)?|issue(?:d|\s+date)?|invoice\s+date|due\s+date)\s*(?:[:=-]|\bis\b|\bon\b)?\s*(\d{4}[-/]\d{1,2}[-/]\d{1,2}|\d{1,2}[./-]\d{1,2}[./-]\d{4}|\d{1,2}(?:st|nd|rd|th)?\s+[a-z]{3,9}\s+\d{4}|[a-z]{3,9}\s+\d{1,2}(?:st|nd|rd|th)?,?\s+\d{4})\b/gi;
   const dates: DatedSource[] = [];
   for (const match of text.matchAll(pattern)) {
@@ -87,8 +91,8 @@ async function reviewPage(key: string, text: string, page: number, image?: Buffe
   const parsed = JSON.parse((await response.json()).choices[0].message.content);
   if (!Array.isArray(parsed.findings)) throw Error('Invalid findings');
   const normalize = (value: string) => value.replace(/\s+/g,' ').trim();
-  const source = normalize(text);
-  return parsed.findings.filter((f: any) => f && ['field','concern'].includes(f.kind)
+  const source = normalize(image ? joinSplitMonth(text) : text);
+  return parsed.findings.map((f: Finding) => image && typeof f?.quote === 'string' ? {...f,quote:joinSplitMonth(f.quote)} : f).filter((f: any) => f && ['field','concern'].includes(f.kind)
     && typeof f.label === 'string' && f.label.trim() && f.label.length <= 180 && typeof f.quote === 'string'
     && f.quote.trim() && f.quote.length <= 300 && source.includes(normalize(f.quote)))
     .slice(0,8).map((f: Finding) => ({kind:f.kind,label:f.label,quote:f.quote,sources:[{page,quote:f.quote}]}));
