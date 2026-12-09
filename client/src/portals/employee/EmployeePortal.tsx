@@ -23,6 +23,7 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
   const [profile, setProfile] = useState<any | null>(null);
   const [snapshots, setSnapshots] = useState<any[]>([]);
   const [supportCases, setSupportCases] = useState<any[]>([]);
+  const [requestNationalId, setRequestNationalId] = useState('');
   const [amountKes, setAmountKes] = useState(0);
   const [calcSalaryKes, setCalcSalaryKes] = useState<number | null>(null);
   const [windowSimulatorEnabled, setWindowSimulatorEnabled] = useState(false);
@@ -34,7 +35,11 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
-  // USSD *384*74# interactive session state
+  // USSD *658*3# interactive session state
+  const [identityPrompt, setIdentityPrompt] = useState(false);
+  const [ussdSession, setUssdSession] = useState<string | null>(null);
+  const [ussdBusy, setUssdBusy] = useState(false);
+  const [ussdQuote, setUssdQuote] = useState<string | null>(null);
   const [ussdSeq, setUssdSeq] = useState('');
   const [ussdInput, setUssdInput] = useState('');
   const [ussdScreen, setUssdScreen] = useState<string | null>(null);
@@ -89,6 +94,7 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
           body: JSON.stringify({
             amountKes,
             idempotencyKey: pendingKey.current.key,
+            nationalId: requestNationalId.trim(),
             channel: 'EMPLOYEE_PORTAL',
             overrideDayOfMonth: simDay !== 'LIVE' ? Number(simDay) : undefined,
           }),
@@ -98,6 +104,7 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
         `Request ${res.advance.advance_no} received. Net payout of ${formatKes(res.advance.net_payout_cents)} to ${res.advance.payout_destination} is pending settlement.`
       );
       pendingKey.current = null;
+      setRequestNationalId('');
       setAmountKes(0);
       setElig(res.eligibility);
       await loadData();
@@ -107,47 +114,63 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
   };
 
   const startUssd = async () => {
+    if (ussdBusy) return;
+    setUssdBusy(true);
+    setUssdQuote(null);
+    setUssdSession(null);
+    setIdentityPrompt(false);
+    setUssdScreen(null);
     setUssdSeq('');
     setUssdInput('');
     setErr(null);
     try {
-      const res = await apiFetch<{ type: 'CON' | 'END'; screen: string }>('/employee/ussd', {
+      const res = await apiFetch<{ type: 'CON' | 'END'; screen: string; stage?: string; sessionId?: string; quoteId?: string }>('/employee/ussd', {
         method: 'POST',
         body: JSON.stringify({
           inputSequence: '',
           overrideDayOfMonth: simDay !== 'LIVE' ? Number(simDay) : undefined,
         }),
       });
+      setIdentityPrompt(res.stage === 'IDENTITY');
       setUssdType(res.type);
       setUssdScreen(res.screen);
     } catch (e: unknown) {
       setErr(e instanceof Error ? e.message : 'Failed to start USSD session');
-    }
+    } finally { setUssdBusy(false); }
   };
 
   const sendUssdStep = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!ussdInput.trim()) return;
+    if (ussdBusy || !ussdInput.trim()) return;
+    if (ussdInput.includes('*')) {setErr('Enter one menu option or amount at a time.'); return;}
+    setUssdBusy(true);
     const nextSeq = ussdSeq ? `${ussdSeq}*${ussdInput.trim()}` : ussdInput.trim();
-    setUssdSeq(nextSeq);
-    setUssdInput('');
+
     setErr(null);
     try {
-      const res = await apiFetch<{ type: 'CON' | 'END'; screen: string }>('/employee/ussd', {
+      const res = await apiFetch<{ type: 'CON' | 'END'; screen: string; stage?: string; sessionId?: string; quoteId?: string }>('/employee/ussd', {
         method: 'POST',
         body: JSON.stringify({
-          inputSequence: nextSeq,
+          inputSequence: identityPrompt ? '' : nextSeq,
+          nationalId: identityPrompt ? ussdInput.trim() : undefined,
+          sessionId: ussdSession,
+          quoteId: ussdQuote,
           overrideDayOfMonth: simDay !== 'LIVE' ? Number(simDay) : undefined,
         }),
       });
       setUssdType(res.type);
       setUssdScreen(res.screen);
+      if (res.sessionId) setUssdSession(res.sessionId);
+      setIdentityPrompt(false);
+      setUssdSeq(identityPrompt ? '' : nextSeq);
+      setUssdInput('');
+      setUssdQuote(res.quoteId ?? null);
       if (res.type === 'END') {
         loadData();
       }
     } catch (e: unknown) {
       setErr(e instanceof Error ? e.message : 'USSD step failed');
-    }
+    } finally { setUssdBusy(false); }
   };
 
   if (!elig) {
@@ -161,6 +184,10 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
   const minimumKes = elig.minimumRequestCents / 100;
   const maximumKes = elig.maximumRequestCents / 100;
   const requestDisabled = submitting || !elig.eligible || amountKes < minimumKes || amountKes > maximumKes;
+  const identityField = <label className="block font-semibold text-[#310264]">National ID number
+    <input className="mt-1 w-full rounded-xl border px-3 py-2" type="password" inputMode="numeric" autoComplete="off"
+      pattern="[0-9]{1,20}" required maxLength={20} value={requestNationalId} onChange={e=>setRequestNationalId(e.target.value)} />
+  </label>;
   const estFeeKes = Math.round(amountKes * 100 * elig.feeBps / 10000) / 100;
   const salaryKes = Math.max(0, calcSalaryKes ?? elig.netSalaryCents / 100);
   const capKes = Math.floor(salaryKes / 3);
@@ -319,6 +346,7 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
                 Pre-approved by {elig.smeName}. A confirmed request is sent for settlement.
               </p>
               <form onSubmit={submitAdvance} className="space-y-3 text-xs">
+                {identityField}
                 <p>Request range: {formatKes(elig.minimumRequestCents)} to {formatKes(elig.maximumRequestCents)}.</p>
                 <input
                   type="number"
@@ -349,7 +377,7 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
                   </div>
                 </div>
                 <button
-                  type="submit" disabled={requestDisabled}
+                  type="submit" disabled={requestDisabled || !requestNationalId.trim()}
                   className="rc-btn-orange disabled:opacity-50 w-full rounded-xl py-2.5 font-semibold"
                 >
                   Confirm fee and request advance
@@ -379,6 +407,7 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
             )}
 
             <form onSubmit={submitAdvance} className="space-y-4 text-xs">
+              {identityField}
               <div>
                 <label className="mb-1 block font-bold text-[#310264]">
                   Requested Advance Amount (KES)
@@ -415,7 +444,7 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
               </div>
 
               <button
-                type="submit" disabled={requestDisabled}
+                type="submit" disabled={requestDisabled || !requestNationalId.trim()}
                 className="rc-btn-orange disabled:opacity-50 w-full rounded-xl py-2.5 font-semibold"
               >
                 Confirm Fee Disclosure & Request Advance
@@ -477,56 +506,62 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
         </div>
       )}
 
-      {/* 3. USSD CHANNEL (*384*74#) */}
+      {/* 3. USSD CHANNEL (*658*3#) */}
       {activeNav === 'employee:ussd' && (
         <div className="grid gap-5 lg:grid-cols-12">
           <div className="lg:col-span-6 rounded-2xl border-2 border-[#FE9A02] bg-[#310264] p-6 text-white shadow-xl">
             <div className="mb-4 flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <PhoneCall className="h-5 w-5 text-[#FE9A02]" />
-                <span className="text-base font-bold">USSD Channel Simulator (*384*74#)</span>
+                <span className="text-base font-bold">USSD Channel Simulator (*658*3#)</span>
               </div>
               <button
                 type="button"
-                onClick={startUssd}
+                disabled={ussdBusy} onClick={startUssd}
                 className="rounded-xl bg-[#FE9A02] px-4 py-1.5 text-xs font-extrabold text-[#310264]"
               >
-                Dial *384*74#
+                Dial *658*3#
               </button>
             </div>
 
             <div className="min-h-48 rounded-2xl border border-white/15 bg-[#1A0D2E] p-4 font-mono-num text-xs text-emerald-300 whitespace-pre-wrap">
               {ussdScreen ||
-                'Press "Dial *384*74#" to launch an interactive USSD session bound to your mobile number...'}
+                'Press "Dial *658*3#" to launch an interactive USSD session bound to your mobile number...'}
             </div>
 
             {ussdScreen && ussdType === 'CON' && (
               <form onSubmit={sendUssdStep} className="mt-4 flex gap-2">
                 <input
-                  value={ussdInput}
+                  aria-label={identityPrompt ? 'National ID number' : 'USSD reply'} type={identityPrompt ? 'password' : 'text'} autoComplete="off" inputMode={identityPrompt ? 'numeric' : 'decimal'} maxLength={identityPrompt ? 20 : 18} disabled={ussdBusy} value={ussdInput}
                   onChange={(e) => setUssdInput(e.target.value)}
-                  placeholder="Enter option or amount (e.g. 1 or 5000)"
+                  placeholder={identityPrompt ? 'National ID number' : 'Enter option or amount'}
                   className="flex-1 rounded-xl border border-white/25 bg-white/10 px-3.5 py-2.5 text-xs text-white placeholder-white/50 focus:outline-none"
                 />
                 <button
-                  type="submit"
+                  type="submit" disabled={ussdBusy || !ussdInput.trim()}
                   className="rounded-xl bg-[#F86805] px-5 py-2.5 text-xs font-bold text-white"
                 >
                   Send
                 </button>
+                <button type="button" disabled={ussdBusy} className="rounded-xl border border-white/30 px-3" onClick={async () => {
+                  setUssdBusy(true);
+                  try {
+                    await apiFetch('/employee/ussd', {method:'POST', body:JSON.stringify({cancelSession:true, sessionId:ussdSession})});
+                    setUssdInput(''); setUssdSeq(''); setUssdSession(null); setUssdQuote(null); setIdentityPrompt(false); setUssdType('END'); setUssdScreen('Session cancelled.');
+                  } catch {setErr('Could not cancel the session. Please retry.');} finally {setUssdBusy(false);}
+                }}>Cancel</button>
               </form>
             )}
           </div>
 
           <div className="lg:col-span-6 rounded-2xl border border-[#E6E0F0] bg-white p-5 text-xs space-y-3">
             <h2 className="flex items-center gap-2 text-sm font-bold text-[#310264]">
-              <Smartphone className="h-4 w-4 text-[#087F8C]" /> How USSD *384*74# Works
+              <Smartphone className="h-4 w-4 text-[#087F8C]" /> How USSD *658*3# Works
             </h2>
             <div className="rounded-xl bg-[#FAF8FD] p-3.5 border border-[#E6E0F0] space-y-2">
               <div>
-                <strong>1. Identity Binding:</strong> Your registered mobile number (
-                {profile?.phone}) is cryptographically bound to your single active employee roster
-                record at {elig.smeName}.
+                <strong>1. Identity Binding:</strong> This portal uses the employee profile for your signed-in account (
+                {profile?.phone}) at {elig.smeName}.
               </div>
               <div>
                 <strong>2. Real-Time Rule Check:</strong> Checks the 15th–20th window, active
@@ -734,7 +769,7 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
             <div className="rounded-xl bg-[#FAF8FD] p-3 border border-[#E6E0F0]">
               <div className="font-bold text-[#310264]">When can I request an advance?</div>
               <p className="mt-1 text-[#5B4D72]">
-                Between the 15th and 20th of each month via this portal or by dialing *384*74#.
+                Between the 15th and 20th of each month via this portal or by dialing *658*3#.
               </p>
             </div>
             <div className="rounded-xl bg-[#FAF8FD] p-3 border border-[#E6E0F0]">

@@ -471,6 +471,23 @@ CREATE TABLE IF NOT EXISTS facilities (
 );
 
 -- 8. Salary Advance Requests (Employer is Obligor, Employee is Beneficiary)
+CREATE TABLE IF NOT EXISTS ussd_identity_sessions (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id),
+  employee_id TEXT NOT NULL REFERENCES sme_employees(id),
+  expires_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS ussd_advance_quotes (
+  id TEXT PRIMARY KEY,
+  employee_id TEXT NOT NULL REFERENCES sme_employees(id),
+  snapshot_id TEXT NOT NULL REFERENCES net_salary_snapshots(id),
+  amount_cents INTEGER NOT NULL,
+  fee_bps INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL,
+  advance_id TEXT REFERENCES salary_advances(id)
+);
+
 CREATE TABLE IF NOT EXISTS salary_advances (
   id TEXT PRIMARY KEY,
   advance_no TEXT UNIQUE NOT NULL,

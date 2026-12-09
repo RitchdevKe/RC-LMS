@@ -388,7 +388,7 @@ export const PORTAL_NAVS: Record<Exclude<PortalType, 'ADMIN'>, NavModule[]> = {
       id: 'emp-ussd',
       label: 'USSD',
       iconName: 'Smartphone',
-      children: [{ id: 'employee:ussd', label: 'Dial *384*74#' }],
+      children: [{ id: 'employee:ussd', label: 'Dial *658*3#' }],
     },
     {
       id: 'emp-records',

@@ -59,6 +59,56 @@ test('SA-01: Employee net salary KES 60,000 yields max Salary Advance KES 20,000
   assert.equal(elig.availableLimitCents, kesToCents(20000));
 });
 
+test('USSD confirmation requires the disclosed quote and a replay returns the same request', async () => {
+  const db = setupFreshDb();
+  db.prepare("UPDATE config_register SET value='16' WHERE key='SA_SIMULATED_DAY_OF_MONTH'").run();
+  const server = createApp({skipSeed:true}).listen(0, '127.0.0.1');
+  await new Promise<void>(resolve => server.once('listening', resolve));
+  const port = (server.address() as {port:number}).port;
+  const token = createSessionForUser('usr_emp_1');
+  let sessionId: string | undefined;
+  async function step(inputSequence: string, quoteId?: string, nationalId?: string) {
+    const response = await fetch(`http://127.0.0.1:${port}/api/employee/ussd`, {
+      method:'POST', headers:{Authorization:`Bearer ${token}`, 'Content-Type':'application/json'},
+      body:JSON.stringify({inputSequence, quoteId, nationalId, sessionId}),
+    });
+    assert.equal(response.status, 200);
+    return await response.json() as {screen:string; quoteId?:string; sessionId?:string};
+  }
+  try {
+    assert.match((await step('')).screen, /Enter your National ID Number/);
+    assert.match((await step('1')).screen, /verify your National ID/);
+    assert.match((await step('', undefined, '00000000')).screen, /Unable to verify/);
+    const employee = db.prepare("SELECT national_id FROM sme_employees WHERE id='emp_1'").get()!;
+    const webRequest = async (nationalId: string, channel: string) => fetch(`http://127.0.0.1:${port}/api/employee/salary-advance/request`, {
+      method:'POST', headers:{Authorization:`Bearer ${token}`, 'Content-Type':'application/json'},
+      body:JSON.stringify({amountKes:1000, nationalId, channel})
+    });
+    assert.equal((await webRequest('00000000','EMPLOYEE_PORTAL')).status,403);
+    assert.equal((await webRequest(String(employee.national_id),'USSD')).status,400);
+    assert.equal((await webRequest(String(employee.national_id),'EMPLOYEE_PORTAL')).status,201);
+    sessionId = (await step('', undefined, String(employee.national_id))).sessionId;
+    assert.ok(sessionId);
+    for (const day of [14, 15, 20, 21]) {
+      db.prepare("UPDATE config_register SET value=? WHERE key='SA_SIMULATED_DAY_OF_MONTH'").run(String(day));
+      assert.match((await step('1')).screen, day === 15 || day === 20 ? /Enter amount/ : /Unavailable/);
+    }
+    db.prepare("UPDATE config_register SET value='16' WHERE key='SA_SIMULATED_DAY_OF_MONTH'").run();
+    assert.match((await step('1*999')).screen, /product limits/);
+    const cancelled = await step('1*1000');
+    assert.match((await step('1*1000*2', cancelled.quoteId)).screen, /cancelled/);
+    assert.match((await step('1*1000*1', cancelled.quoteId)).screen, /review/);
+    const quote = await step('1*1000');
+    assert.ok(quote.quoteId);
+    assert.match((await step('1*1001*1', quote.quoteId)).screen, /review/);
+    assert.match((await step('1*1000*1', quote.quoteId)).screen, /REQUEST RECEIVED/);
+    assert.match((await step('1*1000*1', quote.quoteId)).screen, /already received/);
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM payment_instructions WHERE idempotency_key=?').get(quote.quoteId)?.n, 1);
+  } finally {
+    server.close();
+  }
+});
+
 test('Staff advance requests respect the configured product range and salary cap', () => {
   const db = setupFreshDb();
   db.prepare("UPDATE products SET min_amount_cents=120000, max_amount_cents=500000 WHERE family='SALARY_ADVANCE'").run();
@@ -2110,7 +2160,7 @@ test('SET-01: Role-Based Governance, Permissions, Widgets, Rate Overrides (0.25%
       body: JSON.stringify({
         softwareName: 'RITCH CAPITAL CORE v2',
         mpesaShortcode: '4092811',
-        ussdShortcode: '*384*74#',
+        ussdShortcode: '*658*3#',
         emailPassword: '••••••••••••',
       }),
     });

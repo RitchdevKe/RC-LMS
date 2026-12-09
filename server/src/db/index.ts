@@ -16,6 +16,10 @@ function hasColumn(db: DatabaseSync, table: string, column: string): boolean {
 }
 
 function applyIdempotentMigrations(db: DatabaseSync): void {
+  for (const [key, value] of [['SA_WINDOW_START_DAY','15'], ['SA_WINDOW_END_DAY','20']]) {
+    db.prepare('UPDATE config_register SET value=?, version=version+1 WHERE key=? AND value<>?').run(value,key,value);
+  }
+  db.prepare("UPDATE config_register SET value='*658*3#', version=version+1 WHERE key='CONST_USSD_SHORTCODE' AND value='*384*74#'").run();
   if (!hasColumn(db, 'split_payment_mandates', 'setup_preferences')) {
     db.exec("ALTER TABLE split_payment_mandates ADD COLUMN setup_preferences TEXT");
   }
@@ -605,7 +609,7 @@ function applyIdempotentMigrations(db: DatabaseSync): void {
           id, comm_no, mode, channel, audience_segment, recipient_count, recipients_json,
           subject, message_body, template_key, status, sent_by, created_at
         ) VALUES
-          ('comm_seed_1', 'MSG-2026-0001', 'BULK', 'IN_APP', 'ALL_EMPLOYEES', 5, ?, 'Salary Advance Window Open (15th–20th)', 'Dear {{name}}, the monthly MKASH Salary Advance window is now open (15th–20th). Dial *384*74# or log in to request up to 1/3 of your confirmed net salary.', 'SA_WINDOW_OPEN', 'SENT', 'Wanjiku Mwangi', ?),
+          ('comm_seed_1', 'MSG-2026-0001', 'BULK', 'IN_APP', 'ALL_EMPLOYEES', 5, ?, 'Salary Advance Window Open (15th–20th)', 'Dear {{name}}, the monthly MKASH Salary Advance window is now open (15th–20th). Dial *658*3# or log in to request up to 1/3 of your confirmed net salary.', 'SA_WINDOW_OPEN', 'SENT', 'Wanjiku Mwangi', ?),
           ('comm_seed_2', 'MSG-2026-0002', 'INDIVIDUAL', 'WHATSAPP', NULL, 1, ?, 'Payroll Overdraft Maturity Reminder', 'Hello Savanna Fiber Ltd, reminder that Payroll Financing drawdown DRW-00001 (KES 650,000) matures on 2026-11-24. Kindly remit manually via KCB EFT or Paybill 4092811 (no auto-debit).', 'PAYROLL_MATURITY', 'SENT', 'Mercy Chebet', ?)`
       ).run(
         JSON.stringify([{ name: 'Savanna Fiber Confirmed Employees (5)', destination: 'EMPLOYEE_PORTAL' }]),
@@ -674,7 +678,7 @@ function applyIdempotentMigrations(db: DatabaseSync): void {
     ['CONST_COMPANY_WEBSITE', 'https://mkash.co.ke', 'CONSTANTS', 'Corporate web portal domain', 'Super Admin'],
     ['CONST_CURRENCY_SYMBOL', 'KES', 'CONSTANTS', 'Primary reporting & settlement currency', 'Finance'],
     ['CONST_MPESA_SHORTCODE', '4092811', 'CONSTANTS', 'Safaricom M-Pesa C2B/B2C Paybill shortcode', 'Treasury'],
-    ['CONST_USSD_SHORTCODE', '*384*74#', 'CONSTANTS', 'Employee Salary Advance USSD gateway code', 'Product'],
+    ['CONST_USSD_SHORTCODE', '*658*3#', 'CONSTANTS', 'Employee Salary Advance USSD gateway code', 'Product'],
     ['CONST_DARAJA_CONSUMER_KEY', '', 'CONSTANTS', 'Safaricom Daraja API Consumer Key (masked)', 'Engineering'],
     ['CONST_DARAJA_SECRET_KEY', '', 'CONSTANTS', 'Safaricom Daraja API Secret Key (masked)', 'Engineering'],
 
@@ -713,7 +717,7 @@ function applyIdempotentMigrations(db: DatabaseSync): void {
       ['rol_sme_approver', 'SME Payroll Approver', 'PAYROLL_APPROVER', 'Checker approval on employer payroll rosters, drawdowns & EFT settlements', 1, 1, 1, 0, 1, 1, 0, 0, 0, 1, 0, 1, 0],
       ['rol_sme_prep', 'SME Payroll Preparer', 'PAYROLL_PREPARER', 'Maker upload of monthly net-salary rosters & draft payroll batches', 1, 1, 1, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0],
       ['rol_affiliate', 'Affiliate Partner', 'AFFILIATE_PARTNER', 'Partner referral pipeline submission & Year-1 commission tracking portal', 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0],
-      ['rol_employee', 'Employee Beneficiary', 'EMPLOYEE_BENEFICIARY', 'Self-service Employee Salary Advance requests (15th–20th window / USSD *384*74#)', 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0],
+      ['rol_employee', 'Employee Beneficiary', 'EMPLOYEE_BENEFICIARY', 'Self-service Employee Salary Advance requests (15th–20th window / USSD *658*3#)', 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0],
       ['rol_client', 'Individual Client', 'INDIVIDUAL_BORROWER', 'Client portal access for loan facilities, statements & repayments', 1, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 0],
     ];
     const rStmt = db.prepare(

@@ -1,11 +1,17 @@
+import { randomUUID } from 'node:crypto';
 import { Router } from 'express';
-import { getDb } from '../db/index.js';
+import { getDb, newId, runInTx } from '../db/index.js';
 import { requireAuth, requirePortal, requireSubmodule } from '../middleware/auth.js';
 import { checkSalaryAdvanceEligibility, requestSalaryAdvance } from '../domain/salaryAdvance.js';
 import { formatKes, kesToCents } from '../domain/money.js';
 
 export const employeeRouter = Router();
 employeeRouter.use(requireAuth, requirePortal('EMPLOYEE', 'ADMIN'), requireSubmodule('loans:salary-advance'));
+
+function matchesRosterIdentity(employeeId: string, nationalId: unknown): boolean {
+  return typeof nationalId === 'string' && /^\d{1,20}$/.test(nationalId) &&
+    Boolean(getDb().prepare('SELECT id FROM sme_employees WHERE id=? AND national_id=?').get(employeeId, nationalId));
+}
 
 function parseOverrideDay(raw: unknown): number | undefined {
   if (process.env.ENABLE_EMPLOYEE_WINDOW_SIMULATOR !== 'true') return undefined;
@@ -69,7 +75,7 @@ employeeRouter.get('/me', (req, res) => {
     const signIns = db.prepare(
       'SELECT action, status, created_at FROM login_activity_logs WHERE user_id = ? ORDER BY created_at DESC LIMIT 10'
     ).all(req.auth!.userId);
-    res.json({ signIns, windowSimulatorEnabled: process.env.ENABLE_EMPLOYEE_WINDOW_SIMULATOR === 'true', eligibility, history, employeeProfile, snapshots, supportCases });
+    res.json({ signIns, windowSimulatorEnabled: process.env.ENABLE_EMPLOYEE_WINDOW_SIMULATOR === 'true' && process.env.NODE_ENV !== 'production' && db.prepare("SELECT file FROM pragma_database_list WHERE name='main'").get()?.file === '', eligibility, history, employeeProfile, snapshots, supportCases });
   } catch (err: unknown) {
     res.status(404).json({ error: err instanceof Error ? err.message : 'Employee not found' });
   }
@@ -93,6 +99,14 @@ employeeRouter.post('/salary-advance/request', (req, res) => {
     idempotencyKey?: string;
   };
 
+  if (!matchesRosterIdentity(employeeId, req.body.nationalId)) {
+    res.status(403).json({error:'Unable to verify your identity.'});
+    return;
+  }
+  if (channel !== undefined && channel !== 'EMPLOYEE_PORTAL') {
+    res.status(400).json({error:'Use the USSD menu to request an advance through USSD.'});
+    return;
+  }
   if (typeof amountKes !== 'number' || !Number.isFinite(amountKes) || amountKes <= 0) {
     res.status(400).json({ error: 'Positive finite amountKes is required.' });
     return;
@@ -104,7 +118,7 @@ employeeRouter.post('/salary-advance/request', (req, res) => {
     const advance = requestSalaryAdvance(db, {
       employeeId,
       requestedAmountCents: kesToCents(amountKes),
-      channel: channel || 'EMPLOYEE_PORTAL',
+      channel: 'EMPLOYEE_PORTAL',
       actorUserId: req.auth!.userId,
       overrideDayOfMonth: parsedOverrideDay,
       idempotencyKey,
@@ -120,7 +134,7 @@ employeeRouter.post('/salary-advance/request', (req, res) => {
 });
 
 /**
- * Interactive USSD *384*74# Gateway Simulation (Section 6.3 & 10)
+ * Interactive USSD *658*3# Gateway Simulation (Section 6.3 & 10)
  */
 employeeRouter.post('/ussd', (req, res) => {
   const employeeId =
@@ -133,13 +147,45 @@ employeeRouter.post('/ussd', (req, res) => {
     return;
   }
 
-  const { inputSequence, overrideDayOfMonth } = req.body as {
+  const { inputSequence, overrideDayOfMonth, quoteId, nationalId, sessionId } = req.body as {
+    sessionId?: string;
+    nationalId?: string;
+    quoteId?: string;
     inputSequence: string; // e.g., "" | "1" | "2" | "1*15000" | "1*15000*1"
     overrideDayOfMonth?: number;
   };
   const parsedOverrideDay = parseOverrideDay(overrideDayOfMonth);
 
   const db = getDb();
+  if (req.body.cancelSession === true) {
+    if (typeof sessionId === 'string') db.prepare('DELETE FROM ussd_identity_sessions WHERE id=? AND user_id=? AND employee_id=?').run(sessionId, req.auth!.userId, employeeId);
+    res.json({type:'END', screen:'Session cancelled.'});
+    return;
+  }
+  if (inputSequence === '' && nationalId === undefined && !sessionId) {
+    res.json({ type: 'CON', stage: 'IDENTITY', screen: 'Welcome to Mkash Salary Advance\nEnter your National ID Number:' });
+    return;
+  }
+  let verifiedSession: string;
+  if (inputSequence === '' && nationalId !== undefined) {
+    if (!matchesRosterIdentity(employeeId, nationalId)) {
+      res.json({ type: 'END', screen: 'Unable to verify your identity. Please dial again.' });
+      return;
+    }
+    verifiedSession = randomUUID();
+    db.prepare('DELETE FROM ussd_identity_sessions WHERE expires_at <= ?').run(Date.now());
+    db.prepare('INSERT INTO ussd_identity_sessions(id,user_id,employee_id,expires_at) VALUES (?,?,?,?)')
+      .run(verifiedSession, req.auth!.userId, employeeId, Date.now() + 300000);
+  } else {
+    const session = typeof sessionId === 'string' && db.prepare(
+      'SELECT id FROM ussd_identity_sessions WHERE id=? AND employee_id=? AND user_id=? AND expires_at>?'
+    ).get(sessionId, employeeId, req.auth!.userId, Date.now());
+    if (!session) {
+      res.json({ type: 'END', screen: 'Please dial again and verify your National ID.' });
+      return;
+    }
+    verifiedSession = String(session.id);
+  }
   let elig;
   try {
     elig = checkSalaryAdvanceEligibility(db, employeeId, parsedOverrideDay);
@@ -147,12 +193,19 @@ employeeRouter.post('/ussd', (req, res) => {
     res.status(404).json({ type: 'END', screen: err instanceof Error ? err.message : 'Employee not found' });
     return;
   }
-  const parts = (inputSequence || '').split('*').filter(Boolean);
+  if (typeof inputSequence !== 'string' || inputSequence.length > 40) {
+    res.json({ type: 'END', screen: 'Invalid menu selection.' }); return;
+  }
+  const parts = inputSequence ? inputSequence.split('*') : [];
+  if (parts.some(p => !p) || parts.length > 3 || (parts[0] !== '1' && parts.length > 1)) {
+    res.json({ type: 'END', screen: 'Invalid menu selection.' }); return;
+  }
 
   if (parts.length === 0) {
     res.json({
       type: 'CON',
-      screen: `MKASH Salary Advance (*384*74#)\nEmployer: ${elig.smeName}\n1. Check 1/3 Limit & Request Advance\n2. My Advance Status & History\n0. Exit`,
+      sessionId: verifiedSession,
+      screen: `MKASH Salary Advance (*658*3#)\nEmployer: ${elig.smeName}\n1. Check 1/3 Limit & Request Advance\n2. My Advance Status & History\n0. Exit`,
     });
     return;
   }
@@ -164,7 +217,7 @@ employeeRouter.post('/ussd', (req, res) => {
 
   if (parts[0] === '2') {
     const latest = db
-      .prepare(`SELECT advance_no, requested_amount_cents, status FROM salary_advances WHERE employee_id = ? ORDER BY requested_at DESC LIMIT 2`)
+      .prepare(`SELECT advance_no, requested_amount_cents, status FROM salary_advances WHERE employee_id = ? ORDER BY requested_at DESC, rowid DESC LIMIT 2`)
       .all(employeeId) as Array<{ advance_no: string; requested_amount_cents: number; status: string }>;
     const summary =
       latest.length > 0
@@ -178,6 +231,25 @@ employeeRouter.post('/ussd', (req, res) => {
   }
 
   if (parts[0] === '1') {
+    const quote = parts.length === 3 && typeof quoteId === 'string'
+      ? db.prepare('SELECT * FROM ussd_advance_quotes WHERE id=? AND employee_id=?').get(quoteId, employeeId)
+      : undefined;
+    if (parts.length === 3) {
+      if (!quote || !/^\d+(?:\.\d{1,2})?$/.test(parts[1]) || quote.amount_cents !== kesToCents(Number(parts[1]))) {
+        res.json({type:'END', screen:'Please dial again to review the amount and fee.'}); return;
+      }
+      if (parts[2] === '1' && quote.advance_id) {
+        const existing = db.prepare('SELECT advance_no, status FROM salary_advances WHERE id=?').get(quote.advance_id);
+        res.json({type:'END', screen:`Request already received: ${existing?.advance_no} (${existing?.status}).`}); return;
+      }
+      if (parts[2] !== '1') {
+        db.prepare('DELETE FROM ussd_advance_quotes WHERE id=? AND advance_id IS NULL').run(quote.id);
+        res.json({type:'END', screen:parts[2] === '2' ? 'Salary Advance request cancelled.' : 'Invalid confirmation option. Session ended.'}); return;
+      }
+      if (Number(quote.expires_at) <= Date.now() || quote.fee_bps !== elig.feeBps || quote.snapshot_id !== elig.snapshotId) {
+        res.json({type:'END', screen:'The quote has expired or changed. Dial again for a new quote.'}); return;
+      }
+    }
     if (!elig.eligible) {
       res.json({
         type: 'END',
@@ -189,13 +261,13 @@ employeeRouter.post('/ussd', (req, res) => {
     if (parts.length === 1) {
       res.json({
         type: 'CON',
-        screen: `Net Salary: ${formatKes(elig.netSalaryCents)}\n1/3 Max Limit: ${formatKes(elig.oneThirdLimitCents)}\nAvailable Now: ${formatKes(elig.availableLimitCents)}\nEnter amount in KES:`,
+        screen: `Net Salary: ${formatKes(elig.netSalaryCents)}\n1/3 Max Limit: ${formatKes(elig.oneThirdLimitCents)}\nAvailable Now: ${formatKes(elig.availableLimitCents)}\nEnter amount in KES (${formatKes(elig.minimumRequestCents)} to ${formatKes(elig.maximumRequestCents)}):`,
       });
       return;
     }
 
     const reqKes = Number(parts[1]);
-    if (!Number.isFinite(reqKes) || reqKes <= 0) {
+    if (!/^\d+(?:\.\d{1,2})?$/.test(parts[1]) || !Number.isSafeInteger(kesToCents(reqKes)) || reqKes <= 0) {
       res.json({ type: 'END', screen: 'Invalid amount entered. Session ended.' });
       return;
     }
@@ -207,26 +279,46 @@ employeeRouter.post('/ussd', (req, res) => {
       });
       return;
     }
+    if (reqCents < elig.minimumRequestCents || reqCents > elig.maximumRequestCents) {
+      res.json({type:'END', screen:'Amount outside the salary advance product limits.'}); return;
+    }
     const feeCents = Math.round((reqCents * elig.feeBps) / 10000);
     const netPayoutCents = reqCents - feeCents;
 
     if (parts.length === 2) {
-      res.json({
+      const id = newId('ussdq');
+      db.prepare('DELETE FROM ussd_advance_quotes WHERE advance_id IS NULL AND expires_at <= ?').run(Date.now());
+      db.prepare('INSERT INTO ussd_advance_quotes(id, employee_id, snapshot_id, amount_cents, fee_bps, expires_at) VALUES (?,?,?,?,?,?)')
+        .run(id, employeeId, elig.snapshotId, reqCents, elig.feeBps, Date.now()+300000);
+      res.json({quoteId:id,
         type: 'CON',
-        screen: `Confirm Salary Advance:\nRequested: ${formatKes(reqCents)}\nFee (${elig.feeBps / 100}%): ${formatKes(feeCents)}\nNet Payout: ${formatKes(netPayoutCents)}\n1. Accept & Disburse\n2. Cancel`,
+        screen: `Confirm Salary Advance:\nRequested: ${formatKes(reqCents)}\nFee (${elig.feeBps / 100}%): ${formatKes(feeCents)}\nNet Payout: ${formatKes(netPayoutCents)}\n1. Confirm request\n2. Cancel`,
       });
       return;
     }
 
-    if (parts[2] === '1') {
+    if (parts[2] === '1' && quote) {
       try {
-        const adv = requestSalaryAdvance(db, {
-          employeeId,
-          requestedAmountCents: reqCents,
-          channel: 'USSD',
-          actorUserId: req.auth!.userId,
-          overrideDayOfMonth: parsedOverrideDay,
-        }) as { advance_no: string; net_payout_cents: number; provider_ref: string };
+        const adv = runInTx(db, () => {
+          const current = db.prepare('SELECT * FROM ussd_advance_quotes WHERE id=? AND employee_id=?').get(quote.id, employeeId);
+          if (!current || Number(current.expires_at) <= Date.now()) {
+            throw new Error('Quote expired or cancelled. Dial again.');
+          }
+          const terms = checkSalaryAdvanceEligibility(db, employeeId, parsedOverrideDay);
+          if (current.fee_bps !== terms.feeBps || current.snapshot_id !== terms.snapshotId) {
+            throw new Error('Salary or fee changed. Dial again to review the new quote.');
+          }
+          const advance = requestSalaryAdvance(db, {
+            employeeId,
+            requestedAmountCents: reqCents,
+            channel: 'USSD',
+            idempotencyKey: String(current.id),
+            actorUserId: req.auth!.userId,
+            overrideDayOfMonth: parsedOverrideDay,
+          }) as { id: string; advance_no: string; net_payout_cents: number };
+          db.prepare('UPDATE ussd_advance_quotes SET advance_id=? WHERE id=?').run(advance.id, current.id);
+          return advance;
+        });
         res.json({
           type: 'END',
           screen: `REQUEST RECEIVED\nRef: ${adv.advance_no}\nNet payout pending: ${formatKes(adv.net_payout_cents)}`,

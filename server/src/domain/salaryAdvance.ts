@@ -85,16 +85,16 @@ export function checkSalaryAdvanceEligibility(
     throw new Error('Employee record not found');
   }
 
-  const windowStartDay = getConfigNumber(db, 'SA_WINDOW_START_DAY', 15);
-  const windowEndDay = getConfigNumber(db, 'SA_WINDOW_END_DAY', 20);
+  const windowStartDay = 15;
+  const windowEndDay = 20;
   const feeBps = getConfigNumber(db, 'SA_PROCESSING_FEE_BPS', 750);
   const simDayRaw = getConfigString(db, 'SA_SIMULATED_DAY_OF_MONTH', 'LIVE');
 
-  const nairobiDay =
-    overrideDayOfMonth ??
+  const ephemeral = db.prepare("SELECT file FROM pragma_database_list WHERE name='main'").get()?.file === '' && process.env.NODE_ENV !== 'production';
+  const nairobiDay = ephemeral ? overrideDayOfMonth ??
     (simDayRaw !== 'LIVE' && Number.isFinite(Number(simDayRaw))
       ? Number(simDayRaw)
-      : getNairobiDateParts().day);
+      : getNairobiDateParts().day) : getNairobiDateParts().day;
 
   const withinWindow = nairobiDay >= windowStartDay && nairobiDay <= windowEndDay;
 
