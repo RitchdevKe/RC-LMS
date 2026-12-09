@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { useVisibleRefresh } from '../../api/useVisibleRefresh';
 import { apiFetch } from '../../api/client';
 import { AuthUser } from '../../types';
 import { Modal } from '../../components/common/Modal';
@@ -108,8 +109,8 @@ export const AdminModulesPart1: React.FC<{ activeNav: string; user?: AuthUser; o
 
   const mod = activeNav.split(':')[0];
 
-  const loadData = async () => {
-    setLoading(true);
+  const readData = async (background = false) => {
+    if (!background) setLoading(true);
     setErr(null);
     try {
       if (mod === 'marketing' || mod === 'crm') {
@@ -159,6 +160,8 @@ export const AdminModulesPart1: React.FC<{ activeNav: string; user?: AuthUser; o
     }
   };
 
+  const loadData = () => readData();
+  useVisibleRefresh(() => readData(true), mod === 'payroll' || mod === 'loans');
   useEffect(() => {
     loadData();
   }, [activeNav]);

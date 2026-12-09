@@ -55,10 +55,11 @@ smeRouter.get('/overview', requirePortal('SME', 'ADMIN'), (req, res) => {
   const rosterPeriods = db
     .prepare(`SELECT * FROM employee_roster_periods WHERE sme_id = ? ORDER BY created_at DESC,rowid DESC`)
     .all(smeId);
-  const payrollSalarySources = db.prepare(`SELECT id,employee_id,period_label,net_salary_cents,employee_status
+  const payrollSalarySources = db.prepare(`SELECT id,employee_id,roster_period_id,period_label,net_salary_cents,employee_status
     FROM (SELECT ns.*,ROW_NUMBER() OVER (PARTITION BY ns.employee_id,ns.period_label ORDER BY ns.created_at DESC,ns.rowid DESC) AS position
       FROM net_salary_snapshots ns JOIN employee_roster_periods rp ON rp.id=ns.roster_period_id AND rp.sme_id=ns.sme_id
-      WHERE ns.sme_id=? AND rp.status='CONFIRMED')
+      JOIN sme_employees e ON e.id=ns.employee_id AND e.sme_id=ns.sme_id
+      WHERE ns.sme_id=? AND rp.status='CONFIRMED' AND rp.period_label=ns.period_label)
     WHERE position=1 ORDER BY period_label DESC,employee_id`).all(smeId);
   const salaryAdvances = db
     .prepare(`SELECT a.*, ${ADVANCE_REMITTANCE_EVIDENCE_SQL}, s.period_label AS snapshot_period, s.roster_period_id, b.batch_no AS settlement_batch_no,

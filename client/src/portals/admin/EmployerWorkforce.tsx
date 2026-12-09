@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useVisibleRefresh } from '../../api/useVisibleRefresh';
 import { apiFetch } from '../../api/client';
 import type { AuthUser } from '../../types';
 import { SmeWorkforceModule } from '../sme/SmeWorkforceModule';
@@ -18,9 +19,10 @@ export function EmployerWorkforce({ employer, user, close, reload, notify, error
   const [data, setData] = useState<React.ComponentProps<typeof SmeWorkforceModule>['data']>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [failure, setFailure] = useState('');
+  useVisibleRefresh(() => setRevision(n=>n+1));
   useEffect(() => {
     const controller = new AbortController();
-    setRefreshing(true);
+    setRefreshing(!data);
     setFailure('');
     apiFetch('/sme/overview?smeId='+encodeURIComponent(employer.id), { signal: controller.signal })
       .then(result => { if (!controller.signal.aborted) setData(result); })

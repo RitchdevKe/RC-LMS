@@ -8,6 +8,7 @@ import {
   ShieldCheck,
   Smartphone,
 } from 'lucide-react';
+import { useVisibleRefresh } from '../../api/useVisibleRefresh';
 import { apiFetch } from '../../api/client';
 import { AuthUser, formatKes, maskId } from '../../types';
 import { Badge } from '../../components/common/Badge';
@@ -57,9 +58,9 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
   const [supportSubject, setSupportSubject] = useState('');
   const [supportDesc, setSupportDesc] = useState('');
 
-  const loadData = async (dayOverride?: string) => {
+  const loadData = async (dayOverride?: string, background = false) => {
     const version = ++latestLoad.current;
-    setHistoryReady(false);
+    if (!background) setHistoryReady(false);
     const activeSim = dayOverride ?? simDay;
     const qs = activeSim !== 'LIVE' ? `?dayOfMonth=${activeSim}` : '';
     try {
@@ -87,7 +88,9 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
     }
   };
 
-  const historyView = activeNav === 'employee:history' || activeNav === 'employee:statements' ? activeNav : '';
+  useVisibleRefresh(() => loadData(undefined, true));
+  useEffect(() => { setMasked(true); }, [activeNav, user.userId]);
+  const historyView = activeNav === 'employee:history' || activeNav === 'employee:statements' || activeNav === 'employee:profile' || activeNav === 'employee:snapshots' ? activeNav : '';
   useEffect(() => {
     loadData();
   }, [user.userId, historyView]);
@@ -676,7 +679,8 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
       {/* 5 & 6. PROFILE, SALARY SNAPSHOTS & SECURITY */}
       {(activeNav === 'employee:profile' ||
         activeNav === 'employee:snapshots') && (
-        <div className="grid gap-5  text-xs">
+        <div className="grid gap-5 text-xs">
+          <button type="button" className="justify-self-start rounded-lg border px-3 py-2" onClick={() => loadData()}>Refresh profile</button>
           {activeNav === 'employee:profile' && <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5 space-y-3">
             <div className="flex items-center justify-between">
               <h2 className="text-sm font-bold text-[#310264]">
@@ -710,6 +714,9 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
                 <div className="font-mono-num font-bold">{profile?.phone}</div>
               </div>
               <div>
+                <div className="text-[#5B4D72]">Employment status</div><div className="font-bold">{profile?.status}</div>
+              </div>
+              <div>
                 <div className="text-[#5B4D72]">Payout Channel</div>
                 <div className="font-bold text-[#087F8C]">{profile?.payout_channel}</div>
               </div>
@@ -733,6 +740,10 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
                 <div>
                   <div className="font-bold text-[#310264]">Period {s.period_label}</div>
                   <div className="text-[#5B4D72]">Effective: {s.effective_date}</div>
+                  <details className="mt-2"><summary className="cursor-pointer py-2 font-semibold">Confirmed roster source</summary>
+                    <div>Snapshot: {s.id}</div><div>Roster: {s.roster_period_id}</div>
+                    <div>Confirmed by: {s.approved_by || 'Unrecorded'}</div><div>Confirmed at: {s.confirmed_at || 'Unrecorded'}</div>
+                  </details>
                 </div>
                 <div className="text-right">
                   <div className="font-mono-num font-bold text-[#310264]">

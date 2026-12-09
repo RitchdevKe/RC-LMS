@@ -109,6 +109,28 @@ test('USSD confirmation requires the disclosed quote and a replay returns the sa
   }
 });
 
+test('Staff salary log requires the employee, employer and period of a confirmed roster', async () => {
+  const db = setupFreshDb();
+  const server = createApp({ skipSeed:true }).listen(0, '127.0.0.1');
+  await new Promise<void>(resolve=>server.once('listening',resolve));
+  try {
+    const port = (server.address() as {port:number}).port, token=createSessionForUser('usr_emp_1');
+    async function snapshots() {
+      const response = await fetch(`http://127.0.0.1:${port}/api/employee/me`, {headers:{Authorization:`Bearer ${token}`}});
+      assert.equal(response.status,200);
+      return (await response.json() as {snapshots:Record<string,unknown>[]}).snapshots;
+    }
+    const [record] = await snapshots();
+    assert.equal(record.employee_id,'emp_1');
+    assert.equal(record.roster_period_id,'rst_sme1_202611');
+    assert.equal(record.approved_by,'usr_sme1_app');
+    db.prepare("UPDATE employee_roster_periods SET status='SUBMITTED' WHERE id=?").run(String(record.roster_period_id));
+    assert.equal((await snapshots()).length,0);
+    db.prepare("UPDATE employee_roster_periods SET status='CONFIRMED',period_label='2026-10' WHERE id=?").run(String(record.roster_period_id));
+    assert.equal((await snapshots()).length,0);
+  } finally { server.close(); }
+});
+
 test('Staff statement links only its employee advance to outbound evidence and the payout journal', async () => {
   const db = setupFreshDb();
   const server = createApp({ skipSeed: true }).listen(0, '127.0.0.1');

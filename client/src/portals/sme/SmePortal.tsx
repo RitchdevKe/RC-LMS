@@ -3,6 +3,7 @@ import {
   AlertCircle,
   CheckCircle2,
 } from 'lucide-react';
+import { useVisibleRefresh } from '../../api/useVisibleRefresh';
 import { apiFetch } from '../../api/client';
 import { AuthUser } from '../../types';
 import { SmeDashboardModule } from './SmeDashboardModule';
@@ -32,9 +33,9 @@ export const SmePortal: React.FC<{
   const latestRequest = useRef(0);
   const [refreshing, setRefreshing] = useState(false);
 
-  const loadOverview = async () => {
+  const readOverview = async (background = false) => {
     const request = ++latestRequest.current;
-    setRefreshing(true);
+    if (!background) setRefreshing(true);
     setErr(null);
     try {
       const res = await apiFetch<any>('/sme/overview');
@@ -46,6 +47,8 @@ export const SmePortal: React.FC<{
     }
   };
 
+  const loadOverview = () => readOverview();
+  useVisibleRefresh(() => readOverview(true));
   useEffect(() => {
     loadOverview();
     return () => { latestRequest.current++; };

@@ -77,8 +77,13 @@ employeeRouter.get('/me', (req, res) => {
 
     const snapshots = db
       .prepare(
-        `SELECT id, period_label, net_salary_cents, employee_status, effective_date, created_at
-         FROM net_salary_snapshots WHERE employee_id = ? ORDER BY created_at DESC`
+        `SELECT ns.id, ns.employee_id, ns.sme_id, ns.period_label, ns.net_salary_cents, ns.employee_status,
+                ns.effective_date, ns.created_at, rp.id AS roster_period_id, rp.confirmed_at, rp.approved_by
+         FROM net_salary_snapshots ns
+         JOIN sme_employees e ON e.id=ns.employee_id AND e.sme_id=ns.sme_id
+         JOIN employee_roster_periods rp ON rp.id=ns.roster_period_id AND rp.sme_id=ns.sme_id
+           AND rp.period_label=ns.period_label AND rp.status='CONFIRMED'
+         WHERE ns.employee_id=? ORDER BY ns.period_label DESC, ns.created_at DESC, ns.rowid DESC`
       )
       .all(employeeId);
 
