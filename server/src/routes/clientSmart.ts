@@ -93,27 +93,6 @@ function formatScoringRun(row: any) {
   };
 }
 
-function buildFallbackWindows(monthlyRevKes: number): PaymentWindowInput[] {
-  const shares = [0.28, 0.16, 0.12, 0.11, 0.13, 0.2];
-  const labels = [
-    '1st–5th',
-    '6th–10th',
-    '11th–15th',
-    '16th–20th',
-    '21st–25th',
-    '26th–Month-End',
-  ];
-  const days = [5, 5, 5, 5, 5, 5];
-  const annualKes = Math.max(0, monthlyRevKes * 12);
-  return shares.map((share, i) => ({
-    windowId: (i + 1) as 1 | 2 | 3 | 4 | 5 | 6,
-    label: labels[i],
-    calendarDays: days[i],
-    verifiedReceiptsKes: Math.round(annualKes * share),
-    txCount: Math.max(12, Math.round(share * 320)),
-  }));
-}
-
 function extractNonCsvDocumentSummary(
   docCategory: string,
   title: string,
@@ -155,7 +134,7 @@ function extractNonCsvDocumentSummary(
   return {
     type: 'NON_CSV_DOCUMENT',
     bytes: buf.length,
-    coverageMonths: Number(coverageMonths || (DOC_CATEGORY_TO_PILLAR[docCategory] === 'CAT1_STATEMENTS' ? 6 : 12)),
+    coverageMonths: Number(coverageMonths || 0),
     detectedSignals,
     summaryNote: `AI parser indexed ${fileName} under ${DOC_CATEGORY_TO_PILLAR[docCategory]}.`,
   };
@@ -221,7 +200,7 @@ async function generateAiExecutiveNarrative(params: {
     `Autonomous AI reviewed ${params.docCount} uploaded evidence file(s) (${
       params.docCategories.length > 0 ? params.docCategories.join(', ') : 'borrower profile'
     }) and evaluated ${params.ownerName} under MKASH Policy v1.0.`,
-    `Verified monthly operating inflows average KES ${params.monthlyRevKes.toLocaleString()} against expenses of KES ${params.monthlyExpKes.toLocaleString()} (${marginPct}% operating margin; pro-forma DSCR ${
+    `Reported monthly operating inflows average KES ${params.monthlyRevKes.toLocaleString()} against expenses of KES ${params.monthlyExpKes.toLocaleString()} (${marginPct}% operating margin; pro-forma DSCR ${
       params.dscr ?? 'N/A'
     }), yielding a ${params.policyScore ?? 'Provisional'}/100 score (Grade ${
       params.riskGrade
@@ -331,6 +310,10 @@ clientSmartRouter.post('/scoring/documents', (req, res) => {
   let parsedStatement: ParsedStatementSummary | null = null;
   if (isCsv && ['MPESA_STATEMENT', 'BANK_STATEMENT'].includes(docCategory)) {
     parsedStatement = parseStatementCsv(buf.toString('utf8'));
+    if (!parsedStatement) {
+      res.status(400).json({ error: 'Statement CSV must contain dated transactions with credit, debit or signed amount columns.' });
+      return;
+    }
   }
 
   const extractedObj = parsedStatement
@@ -341,9 +324,7 @@ clientSmartRouter.post('/scoring/documents', (req, res) => {
     : extractNonCsvDocumentSummary(docCategory, title.trim(), safeName, buf, coverageMonths);
 
   const effectiveCoverage =
-    Number(coverageMonths || 0) > 0
-      ? Number(coverageMonths)
-      : parsedStatement?.monthsCovered || Number((extractedObj as any).coverageMonths || 0);
+    parsedStatement?.monthsCovered ?? Number(coverageMonths || 0);
 
   const pillar = DOC_CATEGORY_TO_PILLAR[docCategory];
   const id = newId('scdoc');
@@ -467,11 +448,6 @@ clientSmartRouter.post('/scoring/assess', async (req, res) => {
   const hasMpesaStmt = statementDocs.some((d: any) => d.doc_category === 'MPESA_STATEMENT');
   const hasBankStmt = statementDocs.some((d: any) => d.doc_category === 'BANK_STATEMENT');
   const hasStatements = statementDocs.length > 0;
-  const maxStmtCoverage = statementDocs.reduce(
-    (m: number, d: any) => Math.max(m, Number(d.coverage_months || 0)),
-    0
-  );
-
   const hasFinancialDocs = docs.some((d: any) => d.policy_pillar === 'CAT2_FINANCIALS');
   const hasMrrContracts = docs.some((d: any) => d.doc_category === 'MRR_CONTRACTS');
 
@@ -515,28 +491,17 @@ clientSmartRouter.post('/scoring/assess', async (req, res) => {
     excludedTransfersKes = parsedStatements.reduce((s, p) => s + Number(p.excludedTransfersKes || 0), 0);
 
     const primary = parsedStatements[0];
-    monthlyReceiptCvPct = primary.monthlyReceiptCvPct ?? 14;
-    recentRevenueTrendPct = primary.recentRevenueTrendPct ?? 6;
+    monthlyReceiptCvPct = primary.monthlyReceiptCvPct;
+    recentRevenueTrendPct = primary.recentRevenueTrendPct;
     positiveCashFlowMonths6m = primary.positiveCashFlowMonths6m;
     reconciledWithinTolerance = parsedStatements.every((p) => p.reconciledWithinTolerance);
     paymentWindows = primary.paymentWindows;
   } else {
-    if (monthlyOperatingRevenueKes <= 0) {
-      monthlyOperatingRevenueKes = hasStatements ? 420000 : 250000;
-    }
-    if (monthlyOperatingExpenseKes <= 0) {
-      monthlyOperatingExpenseKes = Math.round(monthlyOperatingRevenueKes * 0.62);
-    }
     ttmOperatingReceiptsKes = monthlyOperatingRevenueKes * 12;
-    monthlyReceiptCvPct = hasStatements ? 18 : null;
-    recentRevenueTrendPct = hasStatements ? 4 : null;
-    positiveCashFlowMonths6m = hasStatements ? 5 : null;
-    reconciledWithinTolerance = hasStatements;
-    paymentWindows = hasStatements ? buildFallbackWindows(monthlyOperatingRevenueKes) : [];
   }
 
   const coverageMonths =
-    maxStmtCoverage > 0 ? maxStmtCoverage : hasStatements ? 6 : 0;
+    parsedStatements.reduce((max, statement) => Math.max(max, statement.monthsCovered), 0);
 
   // Estimate DSCR & capacity BEFORE final scorecard so proposed instalment matches realistic request
   const monthlyFreeCash = Math.max(
@@ -655,9 +620,9 @@ clientSmartRouter.post('/scoring/assess', async (req, res) => {
     effectiveScore >= 80 ? 1.0 : effectiveScore >= 65 ? 0.85 : effectiveScore >= 50 ? 0.6 : 0.35;
 
   let qualifyingLimitKes = 0;
-  if (result.reason_codes.hard_stop_flags.length === 0 && dscrCapKes > 0) {
-    const bindingCap = arr70CapKes > 0 ? Math.min(arr70CapKes, dscrCapKes) : dscrCapKes;
-    qualifyingLimitKes = Math.max(50000, Math.round((bindingCap * scoreMultiplier) / 10000) * 10000);
+  if (coverageMonths >= 6 && result.reason_codes.hard_stop_flags.length === 0 && dscrCapKes > 0 && arr70CapKes > 0) {
+    const bindingCap = Math.min(arr70CapKes, dscrCapKes);
+    qualifyingLimitKes = Math.floor((bindingCap * scoreMultiplier) / 10000) * 10000;
   }
 
   const recommendedTenorDays = qualifyingLimitKes >= 1000000 ? 360 : 180;

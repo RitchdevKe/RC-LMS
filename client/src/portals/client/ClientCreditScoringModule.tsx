@@ -15,7 +15,6 @@ import {
   GitCompare,
   History,
   Layers,
-  PackagePlus,
   Printer,
   RefreshCw,
   Scale,
@@ -104,47 +103,8 @@ function downloadCsv(filename: string, headers: string[], rows: unknown[][]): vo
   URL.revokeObjectURL(url);
 }
 
-function buildSampleMpesaCsvString(): string {
-  const rows: string[] = ['Receipt No,Completion Time,Details,Paid In,Withdrawn,Balance'];
-  const months = ['2026-06', '2026-07', '2026-08', '2026-09', '2026-10', '2026-11'];
-  const windowDays = ['02', '08', '13', '18', '23', '28'];
-  let bal = 240000;
-  let seq = 1001;
-  for (let m = 0; m < months.length; m++) {
-    for (let w = 0; w < windowDays.length; w++) {
-      const credit = 68000 + ((m * 7 + w * 13) % 19) * 1500;
-      const debit = w % 2 === 0 ? 48000 : 32000;
-      bal = bal + credit - debit;
-      rows.push(
-        `MP${seq++},${months[m]}-${windowDays[w]} 10:15:00,Customer Till Payment Window ${w + 1},${credit},0,${bal + debit}`
-      );
-      rows.push(
-        `MP${seq++},${months[m]}-${windowDays[w]} 16:40:00,Supplier Bandwidth Settlement,0,${debit},${bal}`
-      );
-    }
-  }
-  return rows.join('\n');
-}
-
-function downloadSampleMpesaCsv(): void {
-  const blob = new Blob([buildSampleMpesaCsvString()], { type: 'text/csv;charset=utf-8;' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = 'sample_mpesa_6m_statement.csv';
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
-}
-
-function toBase64Utf8(text: string): string {
-  const bytes = new TextEncoder().encode(text);
-  let binary = '';
-  for (let i = 0; i < bytes.length; i++) {
-    binary += String.fromCharCode(bytes[i]);
-  }
-  return btoa(binary);
+function downloadStatementTemplate(): void {
+  downloadCsv('statement_template.csv', ['Receipt No', 'Completion Time', 'Details', 'Paid In', 'Withdrawn', 'Balance'], []);
 }
 
 function effectiveNumericScore(run: any): number {
@@ -209,7 +169,6 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
 
   const [loading, setLoading] = useState<boolean>(true);
   const [uploadingDoc, setUploadingDoc] = useState<boolean>(false);
-  const [loadingSamplePack, setLoadingSamplePack] = useState<boolean>(false);
   const [runningAssess, setRunningAssess] = useState<boolean>(false);
   const [pipelineStageIdx, setPipelineStageIdx] = useState<number>(0);
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -462,67 +421,15 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
           }),
         });
         uploadedCount++;
+        setQueuedFiles((files) => files.filter((file) => file.id !== qf.id));
       }
       onNotify(`AI parsed & SHA-256 verified ${uploadedCount} document(s) in your Evidence Vault.`);
-      setQueuedFiles([]);
       await loadScoring();
     } catch (err: unknown) {
+      if (uploadedCount > 0) await loadScoring();
       onError(err instanceof Error ? err.message : 'Document upload failed');
     } finally {
       setUploadingDoc(false);
-    }
-  };
-
-  const handleLoadFourPillarSamplePack = async () => {
-    setLoadingSamplePack(true);
-    try {
-      const mpesaCsv = buildSampleMpesaCsvString();
-      const sampleDocs = [
-        {
-          docCategory: 'MPESA_STATEMENT',
-          title: '6-Month M-Pesa Till Statement (Demo)',
-          fileName: 'sample_mpesa_6m.csv',
-          mimeType: 'text/csv',
-          contentBase64: toBase64Utf8(mpesaCsv),
-          coverageMonths: 6,
-        },
-        {
-          docCategory: 'MANAGEMENT_ACCOUNTS',
-          title: '2026 YTD Management Accounts & Cashflow',
-          fileName: 'sample_mgmt_accounts_2026.txt',
-          mimeType: 'text/plain',
-          contentBase64: toBase64Utf8('Management Accounts 2026 Monthly Revenue KES 445,000 Profitable Recurring Base'),
-          coverageMonths: 12,
-        },
-        {
-          docCategory: 'COMPANY_CR12',
-          title: 'BRS CR12 & KRA TCC Compliance Pack',
-          fileName: 'sample_cr12_kra_tcc.txt',
-          mimeType: 'text/plain',
-          contentBase64: toBase64Utf8('BRS CR12 Shareholding Verified Registrar of Companies KRA PIN TCC Valid'),
-          coverageMonths: 12,
-        },
-        {
-          docCategory: 'CRB_REPORT',
-          title: 'Metropole Credit Bureau Clearance',
-          fileName: 'sample_metropole_crb.txt',
-          mimeType: 'text/plain',
-          contentBase64: toBase64Utf8('Metropole CRB Clear Status Zero Arrears 24M Performing'),
-          coverageMonths: 12,
-        },
-      ];
-      for (const doc of sampleDocs) {
-        await apiFetch('/client-smart/scoring/documents', {
-          method: 'POST',
-          body: JSON.stringify(doc),
-        });
-      }
-      onNotify('Loaded 4-Pillar Sample Evidence Pack! Click Run Autonomous AI Assessment to score.');
-      await loadScoring();
-    } catch (err: unknown) {
-      onError(err instanceof Error ? err.message : 'Failed to load sample evidence pack');
-    } finally {
-      setLoadingSamplePack(false);
     }
   };
 
@@ -616,19 +523,10 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
                 </button>
                 <button
                   type="button"
-                  disabled={loadingSamplePack}
-                  onClick={handleLoadFourPillarSamplePack}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3.5 py-2.5 text-xs font-bold text-[#310264] shadow-xs transition hover:bg-purple-50 disabled:opacity-50"
-                >
-                  <PackagePlus className="h-3.5 w-3.5 text-[#5B06B8]" />
-                  {loadingSamplePack ? 'Loading Pack...' : 'Load 4-Pillar Sample Pack'}
-                </button>
-                <button
-                  type="button"
-                  onClick={downloadSampleMpesaCsv}
+                  onClick={downloadStatementTemplate}
                   className="inline-flex items-center gap-1.5 rounded-xl border border-white/25 bg-white/10 px-3 py-2.5 text-xs font-semibold text-white transition hover:bg-white/20"
                 >
-                  <Download className="h-3.5 w-3.5" /> CSV Sample
+                  <Download className="h-3.5 w-3.5" /> CSV Template
                 </button>
                 <button
                   type="button"
@@ -792,13 +690,18 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
                   </button>
                   <button
                     type="button"
-                    onClick={() => {
+                    onClick={async () => {
                       const summary = `AI Pre-Qualified Limit: ${formatKes(
                         latest.qualifying_limit_cents
                       )} | Recommended Tenor: ${Number(latest.recommended_tenor_days || 180)} days | Assessment: ${
                         latest.assessment_no
                       }`;
-                      navigator.clipboard?.writeText(summary).catch(() => undefined);
+                      try {
+                        await navigator.clipboard.writeText(summary);
+                      } catch {
+                        onError('Clipboard unavailable. Select and copy the assessment terms manually.');
+                        return;
+                      }
                       onNotify(`Copied qualified limit summary (${latest.assessment_no}).`);
                     }}
                     className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-emerald-300 bg-white px-3 py-2.5 text-xs font-bold text-emerald-800 hover:bg-emerald-50"
@@ -888,19 +791,9 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
               <div>
                 <p className="text-sm font-bold">Ready for Your Autonomous Credit Score &amp; Limit</p>
                 <p className="mt-1 text-[#5B4D72]">
-                  Upload your M-Pesa / Bank statement and compliance documents below — or load our 4-Pillar Sample Pack
-                  to test the full AI Policy v1.0 scoring workflow in seconds.
+                  Upload your bank or M-Pesa statement and supporting documents to start your assessment.
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={handleLoadFourPillarSamplePack}
-                disabled={loadingSamplePack}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#310264] hover:bg-[#45078A] px-4 py-2.5 font-bold text-white shrink-0"
-              >
-                <PackagePlus className="w-4 h-4" />
-                {loadingSamplePack ? 'Loading...' : 'Load 4-Pillar Sample Pack'}
-              </button>
             </div>
           )}
 

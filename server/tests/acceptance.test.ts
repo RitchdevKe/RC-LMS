@@ -2328,13 +2328,13 @@ test('CS-AI & SPL-01: Autonomous AI Credit Scoring Qualification & Automated Pay
 
     // 1. Upload M-Pesa 6-month CSV + Compliance & Management Accounts for Autonomous AI Scoring
     const mpesaCsv = [
-      'Date,Narration,Inflow,Outflow,Balance',
-      '2026-06-15,Customer Paybill Receipts,420000,190000,230000',
-      '2026-07-15,Customer Paybill Receipts,450000,205000,245000',
-      '2026-08-15,Customer Paybill Receipts,470000,210000,260000',
-      '2026-09-15,Customer Paybill Receipts,495000,220000,275000',
-      '2026-10-15,Customer Paybill Receipts,515000,225000,290000',
-      '2026-11-15,Customer Paybill Receipts,540000,235000,305000',
+      'Receipt No,Completion Time,Details,Paid In,Withdrawn,Balance',
+      'MP123456,2026-06-15,Customer Paybill Receipts,420000,190000,230000',
+      'MP123457,2026-07-15,Customer Paybill Receipts,450000,205000,245000',
+      'MP123458,2026-08-15,Customer Paybill Receipts,470000,210000,260000',
+      'MP123459,2026-09-15,Customer Paybill Receipts,495000,220000,275000',
+      'MP1234510,2026-10-15,Customer Paybill Receipts,515000,225000,290000',
+      'MP1234511,2026-11-15,Customer Paybill Receipts,540000,235000,305000',
     ].join('\n');
 
     const uploadMpesa = await fetch(`${baseUrl}/client-smart/scoring/documents`, {
@@ -2344,11 +2344,16 @@ test('CS-AI & SPL-01: Autonomous AI Credit Scoring Qualification & Automated Pay
         docCategory: 'MPESA_STATEMENT',
         title: '6-Month M-Pesa Till Statement',
         fileName: 'amina_mpesa_6m.csv',
+        coverageMonths: 36,
         mimeType: 'text/csv',
         contentBase64: Buffer.from(mpesaCsv, 'utf8').toString('base64'),
       }),
     });
     assert.equal(uploadMpesa.status, 201);
+    const { document: statement } = await uploadMpesa.json();
+    assert.equal(statement.coverage_months, 6);
+    assert.equal(statement.extracted.totalCreditsKes, 2890000);
+    assert.equal(statement.extracted.totalDebitsKes, 1285000);
 
     const uploadCr12 = await fetch(`${baseUrl}/client-smart/scoring/documents`, {
       method: 'POST',

@@ -56,7 +56,7 @@ function parseDateParts(raw: string | undefined): { ym: string; day: number } | 
     const y = m[1];
     const mo = m[2].padStart(2, '0');
     const d = Number(m[3]);
-    if (d >= 1 && d <= 31) return { ym: `${y}-${mo}`, day: d };
+    if (Number(mo) >= 1 && Number(mo) <= 12 && d >= 1 && d <= new Date(Date.UTC(Number(y), Number(mo), 0)).getUTCDate()) return { ym: `${y}-${mo}`, day: d };
   }
   // DD/MM/YYYY or DD-MM-YYYY
   m = s.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})/);
@@ -64,7 +64,7 @@ function parseDateParts(raw: string | undefined): { ym: string; day: number } | 
     const d = Number(m[1]);
     const mo = m[2].padStart(2, '0');
     const y = m[3];
-    if (d >= 1 && d <= 31) return { ym: `${y}-${mo}`, day: d };
+    if (Number(mo) >= 1 && Number(mo) <= 12 && d >= 1 && d <= new Date(Date.UTC(Number(y), Number(mo), 0)).getUTCDate()) return { ym: `${y}-${mo}`, day: d };
   }
   return null;
 }
@@ -95,9 +95,9 @@ export function parseStatementCsv(csvText: string): ParsedStatementSummary | nul
 
   const dateIdx = findCol([/date/, /time/, /timestamp/, /value.?date/]);
   const descIdx = findCol([/desc/, /detail/, /narrat/, /particular/, /memo/, /type/]);
-  const creditIdx = findCol([/credit/, /paid.?in/, /inflow/, /deposit/, /receipt/]);
+  const creditIdx = findCol([/credit/, /paid.?in/, /inflow/, /deposit/, /^receipts?(?: amount)?$/]);
   const debitIdx = findCol([/debit/, /withdrawn/, /outflow/, /expense/, /paid.?out/]);
-  const amountIdx = findCol([/^amount$/, /value/]);
+  const amountIdx = findCol([/^amount$/, /^value$/]);
 
   if (dateIdx < 0 || (creditIdx < 0 && debitIdx < 0 && amountIdx < 0)) {
     return null;
