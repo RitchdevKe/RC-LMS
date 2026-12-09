@@ -1,3 +1,4 @@
+import { ClientHelpDesk } from './ClientHelpDesk';
 import React, { useEffect, useState } from 'react';
 import {
   AlertCircle,
@@ -76,7 +77,6 @@ export const ClientPortal: React.FC<{
     title: '',
   });
   const [uploadingDoc, setUploadingDoc] = useState(false);
-  const [caseForm, setCaseForm] = useState({ subject: '', description: '' });
   const [receiptChannelFilter, setReceiptChannelFilter] = useState<'ALL' | 'MPESA' | 'BANK_TRANSFER' | 'CHEQUE'>('ALL');
   const [receiptSearch, setReceiptSearch] = useState('');
 
@@ -751,58 +751,7 @@ export const ClientPortal: React.FC<{
         </section>
       )}
 
-      {/* 7. SUPPORT */}
-      {activeNav === 'client:support' && (
-        <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5 text-xs space-y-3">
-          <h2 className="text-sm font-bold text-[#310264]">Support Help Desk</h2>
-          <form
-            onSubmit={async (e) => {
-              e.preventDefault();
-              await apiFetch('/operations/support-cases', {
-                method: 'POST',
-                body: JSON.stringify({
-                  category: 'CLIENT_SUPPORT',
-                  subject: caseForm.subject,
-                  description: caseForm.description,
-                }),
-              });
-              setCaseForm({ subject: '', description: '' });
-              setMsg('Support case created.');
-              loadAll();
-            }}
-            className="grid gap-2 sm:grid-cols-3"
-          >
-            <input
-              required
-              placeholder="Case Subject"
-              value={caseForm.subject}
-              onChange={(e) => setCaseForm({ ...caseForm, subject: e.target.value })}
-              className="rounded-xl border border-[#E6E0F0] px-3 py-2"
-            />
-            <input
-              required
-              placeholder="Description"
-              value={caseForm.description}
-              onChange={(e) => setCaseForm({ ...caseForm, description: e.target.value })}
-              className="rounded-xl border border-[#E6E0F0] px-3 py-2"
-            />
-            <button type="submit" className="rc-btn-primary rounded-xl px-4 py-2 font-semibold">
-              Open Support Case
-            </button>
-          </form>
-          {cases.map((c) => (
-            <div key={c.id} className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-3">
-              <div className="flex justify-between font-bold">
-                <span>
-                  {c.case_no} — {c.subject}
-                </span>
-                <Badge>{c.status}</Badge>
-              </div>
-              <p className="mt-1 text-[#5B4D72]">{c.description}</p>
-            </div>
-          ))}
-        </div>
-      )}
+      {activeNav === 'client:support' && <ClientHelpDesk key={user.userId} onCreated={loadAll} />}
 
       {/* 7. AUTONOMOUS AI CREDIT SCORING */}
       {(activeNav === 'client:ai-scoring' || activeNav === 'client:scoring-history') && (

@@ -1865,6 +1865,31 @@ test('SUP-01: Support, Omnichannel Communications (SMS/WhatsApp/Email/In-App Bul
     assert.equal(publicReply?.sender_user_id, 'usr_admin_1');
     assert.equal(publicReply.sender_portal, 'ADMIN');
 
+    const clientHeaders = { ...authHeader, Authorization: 'Bearer ' + createSessionForUser('usr_client_1') };
+    const borrowerCase = await fetch(baseUrl + '/operations/support-cases', {
+      method: 'POST', headers: clientHeaders,
+      body: JSON.stringify({ category: 'CLIENT_SUPPORT', subject: 'Seed receipt inquiry', description: 'Check the seed receipt.' }),
+    });
+    assert.equal(borrowerCase.status, 201);
+    const { caseItem: owned } = await borrowerCase.json() as { caseItem: { id: string } };
+    for (const isInternal of [true, false]) {
+      const message = await fetch(baseUrl + '/operations/support-cases/' + owned.id + '/messages', {
+        method: 'POST', headers: authHeader, body: JSON.stringify({ body: isInternal ? 'Internal review' : 'Seed reply', isInternal }),
+      });
+      assert.equal(message.status, 201);
+    }
+    const borrowerThreads = await fetch(baseUrl + '/operations/support-cases?includeMessages=true', { headers: clientHeaders });
+    assert.equal(borrowerThreads.status, 200);
+    const { cases: threads } = await borrowerThreads.json() as { cases: Array<{
+      id: string; requester_id: string; messages: Array<{body: string; sender_user_id: string}>;
+    }> };
+    assert(!threads.some(c => c.id === caseItem.id));
+    const thread = threads.find(c => c.id === owned.id);
+    assert.equal(thread?.requester_id, 'ind_1');
+    assert.deepEqual(thread.messages.map(m => [m.body, m.sender_user_id]), [
+      ['Check the seed receipt.', 'usr_client_1'], ['Seed reply', 'usr_admin_1'],
+    ]);
+
     const escCaseResp = await fetch(`${baseUrl}/operations/support-cases/${caseItem.id}`, {
       method: 'PATCH',
       headers: authHeader,
