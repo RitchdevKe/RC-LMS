@@ -1,3 +1,4 @@
+import { queuedReview, startPageReviews } from '../domain/pageReviewQueue.js';
 import { reviewDocument, readPdfStatement } from '../domain/documentReview.js';
 import { explainCredit } from '../domain/creditExplanation.js';
 import { COLLATERAL_SELECT, computeFsvCents, defaultHaircutFor, effectiveFsvCents, hasUnreleasedCollateral, validCollateralDate } from '../domain/collateral.js';
@@ -1271,7 +1272,8 @@ creditRouter.post(
   if (!extractedSummary && ['BANK_STATEMENT','MPESA_STATEMENT'].includes(docCategory)) {
     extractedSummary = await readPdfStatement(buf);
   }
-  const documentReview = await reviewDocument(buf, resolvedMime, safeOriginal);
+  const isPdf = buf.subarray(0,5).toString() === '%PDF-';
+  const documentReview = isPdf ? queuedReview : await reviewDocument(buf, resolvedMime, safeOriginal);
   const summary = { ...extractedSummary, documentReview };
   fs.writeFileSync(storedPath, buf);
   const effectiveCoverage =
@@ -1330,6 +1332,7 @@ creditRouter.post(
     )
     .get(id) as any;
 
+  if (isPdf) startPageReviews(db);
   res.status(201).json({
     document: {
       ...createdRow,
@@ -1343,6 +1346,13 @@ creditRouter.post(
  * GET /api/credit/applications/:id/documents/:docId/file
  * Streams uploaded document binary for in-browser preview or download
  */
+creditRouter.get('/applications/:id/documents/:docId/page-review',requirePortal('ADMIN'),
+  requireSubmodule('credit:affordability','credit:applications','credit:decisions'),(req,res) => {
+    const row = getDb().prepare("SELECT json_extract(extracted_summary_json,'$.documentReview') AS review FROM credit_score_documents WHERE application_id=? AND id=?").get(String(req.params.id),String(req.params.docId));
+    if (!row) { res.sendStatus(404); return; }
+    res.json({review:JSON.parse(String(row.review))});
+});
+
 creditRouter.get(
   '/applications/:id/documents/:docId/file',
   requirePortal('ADMIN'),

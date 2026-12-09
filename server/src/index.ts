@@ -1,3 +1,4 @@
+import { startPageReviews } from './domain/pageReviewQueue.js';
 import { withProvenanceActor } from './db/provenance.js';
 import express from 'express';
 import fs from 'node:fs';
@@ -8,6 +9,7 @@ import { createApp } from './app.js';
 
 const PORT = Number(process.env.PORT || 4000);
 const app = createApp();
+startPageReviews(getDb());
 
 const server = app.listen(PORT, () => {
   console.log(`MKASH API & Main Portal listening on http://localhost:${PORT}`);

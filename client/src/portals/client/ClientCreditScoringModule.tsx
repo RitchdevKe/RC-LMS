@@ -1724,7 +1724,7 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
                 </div>
               </div>
 
-              <DocumentReview summary={inspectedDoc.extracted} />
+              <DocumentReview key={inspectedDoc.id} summary={inspectedDoc.extracted} reviewPath={`/client-smart/scoring/documents/${inspectedDoc.id}/page-review`} pdfPath={`/client-smart/scoring/documents/${inspectedDoc.id}/source`} />
               {inspectedDoc.extracted?.type === 'PARSED_STATEMENT_CSV' ? (
                 <div className="space-y-3">
                   <h4 className="font-bold text-[#310264] uppercase tracking-wider">

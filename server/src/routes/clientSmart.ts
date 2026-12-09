@@ -1,3 +1,4 @@
+import { queuedReview, startPageReviews } from '../domain/pageReviewQueue.js';
 import { reviewDocument, readPdfStatement } from '../domain/documentReview.js';
 import { explainCredit } from '../domain/creditExplanation.js';
 import { latestCrbEvidence } from '../domain/crbEvidence.js';
@@ -205,7 +206,8 @@ clientSmartRouter.post('/scoring/documents', async (req, res) => {
 
   const pdfStatement = !parsedStatement && ['BANK_STATEMENT','MPESA_STATEMENT'].includes(docCategory)
     ? await readPdfStatement(buf) : null;
-  const documentReview = await reviewDocument(buf, resolvedMime, safeName);
+  const isPdf = buf.subarray(0,5).toString() === '%PDF-';
+  const documentReview = isPdf ? queuedReview : await reviewDocument(buf, resolvedMime, safeName);
   const extractedObj = parsedStatement
     ? {
         type: 'PARSED_STATEMENT_CSV',
@@ -221,6 +223,7 @@ clientSmartRouter.post('/scoring/documents', async (req, res) => {
   const now = nowNairobiISO();
   const db = getDb();
 
+  runInTx(db, () => {
   db.prepare(
     `INSERT INTO client_ai_scoring_docs (
       id, owner_type, owner_id, doc_category, policy_pillar, title, file_name, mime_type,
@@ -243,8 +246,27 @@ clientSmartRouter.post('/scoring/documents', async (req, res) => {
     now
   );
 
+  if (isPdf) db.prepare('INSERT INTO scoring_pdf_sources(document_id,content) VALUES (?,?)').run(id,buf);
+  });
+  if (isPdf) startPageReviews(db);
   const row = db.prepare(`SELECT * FROM client_ai_scoring_docs WHERE id = ?`).get(id);
   res.status(201).json({ document: formatScoringDoc(row) });
+});
+
+clientSmartRouter.get('/scoring/documents/:docId/page-review', (req,res) => {
+  const owner = resolveSmartOwner(req,res);
+  if (!owner) return;
+  const row = getDb().prepare("SELECT json_extract(extracted_json,'$.documentReview') AS review FROM client_ai_scoring_docs WHERE id=? AND owner_type=? AND owner_id=?").get(String(req.params.docId),owner.ownerType,owner.ownerId);
+  if (!row) { res.sendStatus(404); return; }
+  res.json({review:JSON.parse(String(row.review))});
+});
+
+clientSmartRouter.get('/scoring/documents/:docId/source', (req,res) => {
+  const owner = resolveSmartOwner(req,res);
+  if (!owner) return;
+  const row = getDb().prepare('SELECT s.content FROM scoring_pdf_sources s JOIN client_ai_scoring_docs d ON d.id=s.document_id WHERE d.id=? AND d.owner_type=? AND d.owner_id=?').get(String(req.params.docId),owner.ownerType,owner.ownerId);
+  if (!(row?.content instanceof Uint8Array)) { res.status(404).json({error:'PDF unavailable'}); return; }
+  res.set('Cache-Control','private, no-store').type('application/pdf').send(Buffer.from(row.content));
 });
 
 clientSmartRouter.delete('/scoring/documents/:docId', (req, res) => {

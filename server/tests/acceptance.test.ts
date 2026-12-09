@@ -1,3 +1,4 @@
+import { reviewDocument } from '../src/domain/documentReview.js';
 import { explainCredit } from '../src/domain/creditExplanation.js';
 import { parseStatementCsv } from '../src/domain/statementParser.js';
 import test from 'node:test';
@@ -6724,4 +6725,23 @@ test('Statement cash estimates trace recurring inflows, spend, transfers and unk
   const ambiguous = parseStatementCsv([...source,'2026-02-04,unknown,-100,3700,3600'].join('\n'))!;
   assert.equal(ambiguous.cashMetrics.netMonthlyBurnKes,null);
   assert.equal(ambiguous.cashMetrics.unclassifiedDebitsKes,100);
+});
+test('Labelled date conflicts survive model omissions and every finding cites actual source text', async () => {
+  const previous = process.env.GROQ_API_KEY;
+  const originalFetch = globalThis.fetch;
+  try {
+    process.env.GROQ_API_KEY = 'seed-test';
+    globalThis.fetch = async () => Response.json({choices:[{message:{content:JSON.stringify({findings:[
+      {kind:'field',label:'Issuer',quote:'Seed Services Ltd'}, {kind:'field',label:'Invented',quote:'No such source'}]})}}]});
+    const check = (end: string) => reviewDocument(Buffer.from('Seed Services Ltd\nEffective: 1 February 2026\nEnd date: '+end),'text/plain','seed.txt');
+    const result = await check('2026-01-01');
+    const conflict = result.findings.find(f => f.label.startsWith('Date conflict'));
+    assert.deepEqual(conflict?.sources,[{page:1,quote:'Effective: 1 February 2026'},{page:1,quote:'End date: 2026-01-01'}]);
+    assert.equal(result.findings.some(f=>f.label==='Invented'),false);
+    assert.equal((await check('01/03/2026')).findings.some(f=>f.kind==='concern'),false);
+    assert.equal((await check('31/02/2026')).findings.some(f=>f.kind==='concern'),false);
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (previous === undefined) delete process.env.GROQ_API_KEY; else process.env.GROQ_API_KEY=previous;
+  }
 });

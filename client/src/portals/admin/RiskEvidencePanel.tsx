@@ -651,7 +651,7 @@ export const RiskEvidencePanel: React.FC<RiskEvidencePanelProps> = ({
                       </div>
 
                       {/* Auto-Extracted CSV Statement Metrics + One-Click Apply to Policy v1.0 Scorecard */}
-                      <DocumentReview summary={ext} />
+                      <DocumentReview key={doc.id} summary={ext} reviewPath={`/credit/applications/${applicationId}/documents/${doc.id}/page-review`} pdfPath={`/credit/applications/${applicationId}/documents/${doc.id}/file`} />
                       {ext?.rowCount > 0 && (
                         <div className="mt-3 rounded-xl border border-[#087F8C]/35 bg-white p-3">
                           <div className="flex flex-wrap items-center justify-between gap-2">

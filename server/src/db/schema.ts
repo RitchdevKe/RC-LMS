@@ -1209,6 +1209,11 @@ CREATE TABLE IF NOT EXISTS client_ai_scoring_docs (
   created_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS scoring_pdf_sources (
+  document_id TEXT PRIMARY KEY REFERENCES client_ai_scoring_docs(id) ON DELETE CASCADE,
+  content BLOB NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS client_ai_scoring_runs (
   id TEXT PRIMARY KEY,
   assessment_no TEXT UNIQUE NOT NULL,
