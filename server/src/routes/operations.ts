@@ -1235,11 +1235,12 @@ operationsRouter.get('/support-cases', requireSubmodule('support:cases'), requir
     res.json({ cases: db.prepare(`SELECT * FROM support_cases ORDER BY created_at DESC`).all() });
     return;
   }
-  if (req.auth!.portal === 'CLIENT' && req.query.includeMessages === 'true') {
-    const owner = req.auth!.individualId ?? req.auth!.userId;
-    const scope = "c.portal='CLIENT' AND c.requester_id IN (?, ?)";
-    const cases = db.prepare(`${SUPPORT_CASE_SELECT} WHERE ${scope} ORDER BY c.created_at DESC, c.rowid DESC`).all(owner, req.auth!.userId);
-    const messages = db.prepare(`${SUPPORT_MESSAGE_SELECT} WHERE ${scope} AND m.is_internal=0 ORDER BY m.created_at, m.rowid`).all(owner, req.auth!.userId);
+  if (['CLIENT', 'EMPLOYEE'].includes(req.auth!.portal) && req.query.includeMessages === 'true') {
+    const auth = req.auth!;
+    const owner = auth.portal === 'EMPLOYEE' ? auth.employeeId : auth.individualId;
+    const scope = 'c.portal=? AND c.requester_id IN (?, ?)';
+    const cases = db.prepare(`${SUPPORT_CASE_SELECT} WHERE ${scope} ORDER BY c.created_at DESC, c.rowid DESC`).all(auth.portal, owner ?? auth.userId, auth.userId);
+    const messages = db.prepare(`${SUPPORT_MESSAGE_SELECT} WHERE ${scope} AND m.is_internal=0 ORDER BY m.created_at, m.rowid`).all(auth.portal, owner ?? auth.userId, auth.userId);
     const threads = new Map<string, typeof messages>();
     for (const message of messages) {
       const key = String(message.case_id);

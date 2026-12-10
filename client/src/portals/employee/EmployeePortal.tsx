@@ -12,6 +12,7 @@ import { useVisibleRefresh } from '../../api/useVisibleRefresh';
 import { apiFetch } from '../../api/client';
 import { AuthUser, formatKes, maskId } from '../../types';
 import { Badge } from '../../components/common/Badge';
+import { ClientHelpDesk } from '../client/ClientHelpDesk';
 import { MetricCard } from '../../components/common/MetricCard';
 
 function downloadStatement(filename: string, statement: unknown) {
@@ -33,7 +34,6 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
   const [history, setHistory] = useState<any[]>([]);
   const [profile, setProfile] = useState<any | null>(null);
   const [snapshots, setSnapshots] = useState<any[]>([]);
-  const [supportCases, setSupportCases] = useState<any[]>([]);
   const [requestNationalId, setRequestNationalId] = useState('');
   const [amountKes, setAmountKes] = useState(0);
   const [calcSalaryKes, setCalcSalaryKes] = useState<number | null>(null);
@@ -55,8 +55,6 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
   const [ussdInput, setUssdInput] = useState('');
   const [ussdScreen, setUssdScreen] = useState<string | null>(null);
   const [ussdType, setUssdType] = useState<'CON' | 'END'>('CON');
-  const [supportSubject, setSupportSubject] = useState('');
-  const [supportDesc, setSupportDesc] = useState('');
 
   const loadData = async (dayOverride?: string, background = false) => {
     const version = ++latestLoad.current;
@@ -71,7 +69,6 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
         history: any[];
         employeeProfile: any;
         snapshots: any[];
-        supportCases: any[];
       }>(`/employee/me${qs}`);
       if (version !== latestLoad.current) return;
       setErr(null);
@@ -82,7 +79,6 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
       setHistoryReady(true);
       setProfile(res.employeeProfile || null);
       setSnapshots(res.snapshots || []);
-      setSupportCases(res.supportCases || []);
     } catch (e: unknown) {
       if (version === latestLoad.current) setErr(e instanceof Error ? e.message : 'Failed to load eligibility');
     }
@@ -804,59 +800,8 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
             </div>
           </div>
 
-          <div className="lg:col-span-6 rounded-2xl border border-[#E6E0F0] bg-white p-5 space-y-3">
-            <h2 className="text-sm font-bold text-[#310264]">Submit Support Enquiry</h2>
-            <form
-              onSubmit={async (e) => {
-                e.preventDefault();
-                await apiFetch('/operations/support-cases', {
-                  method: 'POST',
-                  body: JSON.stringify({
-                    category: 'SALARY_ADVANCE',
-                    subject: supportSubject,
-                    description: supportDesc,
-                  }),
-                });
-                setSupportSubject('');
-                setSupportDesc('');
-                setMsg('Support enquiry submitted to MKASH Support Desk.');
-                loadData();
-              }}
-              className="space-y-3"
-            >
-              <input
-                required
-                placeholder="Subject"
-                value={supportSubject}
-                onChange={(e) => setSupportSubject(e.target.value)}
-                className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
-              />
-              <textarea
-                required
-                rows={3}
-                placeholder="Describe your question or issue"
-                value={supportDesc}
-                onChange={(e) => setSupportDesc(e.target.value)}
-                className="w-full rounded-xl border border-[#E6E0F0] p-3"
-              />
-              <button
-                type="submit"
-                className="rc-btn-primary w-full rounded-xl py-2.5 font-semibold"
-              >
-                Send to Support Desk
-              </button>
-            </form>
-            {supportCases.map((c) => (
-              <div key={c.id} className="rounded-xl border border-[#E6E0F0] p-3">
-                <div className="flex justify-between font-bold text-[#310264]">
-                  <span>
-                    {c.case_no} — {c.subject}
-                  </span>
-                  <Badge>{c.status}</Badge>
-                </div>
-                <p className="mt-1 text-[#5B4D72]">{c.description}</p>
-              </div>
-            ))}
+          <div className="min-w-0 lg:col-span-6">
+            <ClientHelpDesk key={user.userId} category="SALARY_ADVANCE" />
           </div>
         </div>
       )}
