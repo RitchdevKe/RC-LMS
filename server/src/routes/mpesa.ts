@@ -31,6 +31,7 @@ import {
   registerDarajaC2bUrls,
   registerDarajaPullApi,
   resolveExtendedDarajaConfig,
+  resolveB2cConfig,
   runMpesaAutoReconciliation,
   validateC2bPayload,
   type PullRawTransaction,
@@ -38,9 +39,14 @@ import {
 
 export const mpesaRouter = Router();
 
-function checkWebhookSecret(req: any, res: any, db: ReturnType<typeof getDb>): boolean {
-  const cfg = resolveExtendedDarajaConfig(db);
-  if (cfg.isOauthReady && cfg.webhookSecret) {
+function checkWebhookSecret(req: any, res: any, db: ReturnType<typeof getDb>, b2c = false): boolean {
+  const cfg = b2c ? resolveB2cConfig(db) : resolveExtendedDarajaConfig(db);
+  const productionB2c = b2c && (cfg.env === 'production' || process.env.NODE_ENV === 'production');
+  if (productionB2c && !cfg.webhookSecret) {
+    res.status(503).json({ error: 'B2C callback authentication is unavailable.' });
+    return false;
+  }
+  if ((b2c || cfg.isOauthReady) && cfg.webhookSecret) {
     const provided = String(req.headers['x-daraja-secret'] || req.query.token || '');
     if (provided !== cfg.webhookSecret) {
       res.status(403).json({ error: 'Invalid Daraja callback token.' });
@@ -145,15 +151,16 @@ mpesaRouter.post('/stk/callback', (req, res) => {
  */
 mpesaRouter.post('/b2c/result', (req, res) => {
   const db = getDb();
-  if (!checkWebhookSecret(req, res, db)) return;
+  if (!checkWebhookSecret(req, res, db, true)) return;
 
   const result = req.body?.Result || req.body;
   const conversationId = String(result?.ConversationID || '').trim();
   const originatorConversationId = String(result?.OriginatorConversationID || '').trim();
-  const resultCode = Number(result?.ResultCode);
+  const rawCode = result?.ResultCode;
+  const resultCode = typeof rawCode === 'number' || (typeof rawCode === 'string' && /^\d+$/.test(rawCode)) ? Number(rawCode) : NaN;
   const resultDesc = String(result?.ResultDesc || 'B2C callback processed');
 
-  if ((!conversationId && !originatorConversationId) || Number.isNaN(resultCode)) {
+  if ((!conversationId && !originatorConversationId) || !Number.isSafeInteger(resultCode)) {
     res.status(400).json({ error: 'Invalid B2C Result payload: ConversationID and ResultCode required.' });
     return;
   }
@@ -191,7 +198,7 @@ mpesaRouter.post('/b2c/result', (req, res) => {
 
 mpesaRouter.post('/b2c/timeout', (req, res) => {
   const db = getDb();
-  if (!checkWebhookSecret(req, res, db)) return;
+  if (!checkWebhookSecret(req, res, db, true)) return;
 
   const result = req.body?.Result || req.body;
   const conversationId = String(result?.ConversationID || '').trim();
@@ -318,14 +325,16 @@ mpesaRouter.get(
   (_req, res) => {
     const db = getDb();
     const cfg = resolveExtendedDarajaConfig(db);
+    const b2c = resolveB2cConfig(db);
     res.json({
+      b2cEnv: b2c.env,
       env: cfg.env,
       baseUrl: cfg.baseUrl,
       shortcode: cfg.shortcode,
-      b2cShortcode: cfg.b2cShortcode,
+      b2cShortcode: b2c.b2cShortcode,
       isOauthReady: cfg.isOauthReady,
       isStkLiveConfigured: cfg.isStkLiveConfigured,
-      isB2cLiveConfigured: cfg.isB2cLiveConfigured,
+      isB2cLiveConfigured: b2c.isB2cLiveConfigured,
       isC2bLiveConfigured: cfg.isC2bLiveConfigured,
       isPullLiveConfigured: cfg.isPullLiveConfigured,
       hasInitiatorName: Boolean(cfg.initiatorName),
@@ -747,6 +756,7 @@ mpesaRouter.post(
     const b = req.body || {};
     try {
       const result = await initiateB2cDisbursement(db, {
+        requestId: typeof b.requestId === 'string' ? b.requestId : undefined,
         phone: String(b.phone || ''),
         amountKes: Number(b.amountKes),
         recipientName: String(b.recipientName || ''),

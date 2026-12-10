@@ -21,6 +21,7 @@ interface DarajaStatusInfo {
   isOauthReady: boolean;
   isStkLiveConfigured: boolean;
   isB2cLiveConfigured: boolean;
+  b2cEnv: 'sandbox' | 'production';
   isC2bLiveConfigured: boolean;
   isPullLiveConfigured: boolean;
 }
@@ -43,6 +44,7 @@ export const MpesaOutboundB2cPanel: React.FC<{
   const [statusInfo, setStatusInfo] = useState<DarajaStatusInfo | null>(null);
   const [b2cRows, setB2cRows] = useState<any[]>([]);
   const [busyKey, setBusyKey] = useState<string | null>(null);
+  const [requestId,setRequestId] = useState(() => crypto.randomUUID());
   const [openModal, setOpenModal] = useState(false);
   const [form, setForm] = useState({
     recipientName: '',
@@ -77,6 +79,7 @@ export const MpesaOutboundB2cPanel: React.FC<{
       const res = await apiFetch<{ transaction: any; responseMessage: string }>('/mpesa/b2c/disburse', {
         method: 'POST',
         body: JSON.stringify({
+          requestId,
           recipientName: form.recipientName,
           phone: form.phone,
           amountKes: Number(form.amountKes),
@@ -86,8 +89,9 @@ export const MpesaOutboundB2cPanel: React.FC<{
         }),
       });
       setOpenModal(false);
+      setRequestId(crypto.randomUUID());
       setForm({ recipientName: '', phone: '', amountKes: '', commandId: 'BusinessPayment', occasion: 'PAYOUT', remarks: '' });
-      onNotify(`M-Pesa B2C queued (${res.transaction.conversation_id}) — ${res.responseMessage}`);
+      onNotify(`M-Pesa B2C (${res.transaction.conversation_id}) — ${res.responseMessage}`);
       await loadB2c();
       onReload();
     } catch (err: any) {
@@ -124,8 +128,8 @@ export const MpesaOutboundB2cPanel: React.FC<{
             </h2>
             <Badge tone={statusInfo?.isB2cLiveConfigured ? 'teal' : 'orange'}>
               {statusInfo?.isB2cLiveConfigured
-                ? `LIVE B2C (${statusInfo.b2cShortcode})`
-                : `SANDBOX MODE (${statusInfo?.b2cShortcode || '4092811'})`}
+                ? `${statusInfo.b2cEnv === 'production' ? 'PRODUCTION' : 'SANDBOX'} B2C (${statusInfo.b2cShortcode})`
+                : statusInfo?.b2cEnv === 'production' ? 'PRODUCTION · CONFIGURATION INCOMPLETE' : 'SANDBOX SIMULATION'}
             </Badge>
           </div>
           <p className="mt-0.5 text-xs text-[#5B4D72]">

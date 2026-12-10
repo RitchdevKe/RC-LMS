@@ -74,9 +74,8 @@ export function resolveExtendedDarajaConfig(db: DatabaseSync): ExtendedDarajaCon
     ? 'production'
     : 'sandbox';
   const baseUrl = env === 'production' ? 'https://api.safaricom.co.ke' : 'https://sandbox.safaricom.co.ke';
-  const b2cShortcode =
-    (process.env.DARAJA_B2C_SHORTCODE || cfg.get('CONST_DARAJA_B2C_SHORTCODE') || stkCfg.shortcode).trim() ||
-    stkCfg.shortcode;
+  const explicitShortcode = (process.env.DARAJA_B2C_SHORTCODE || cfg.get('CONST_DARAJA_B2C_SHORTCODE') || '').trim();
+  const b2cShortcode = explicitShortcode || (env === 'sandbox' ? stkCfg.shortcode : '');
   const initiatorName = (process.env.DARAJA_INITIATOR_NAME || cfg.get('CONST_DARAJA_INITIATOR_NAME') || '').trim();
   const securityCredential = cleanSecret(
     process.env.DARAJA_SECURITY_CREDENTIAL || cfg.get('CONST_DARAJA_SECURITY_CREDENTIAL')
@@ -97,7 +96,8 @@ export function resolveExtendedDarajaConfig(db: DatabaseSync): ExtendedDarajaCon
 
   const isOauthReady = Boolean(stkCfg.consumerKey && stkCfg.consumerSecret);
   const isB2cLiveConfigured = Boolean(
-    isOauthReady && b2cShortcode && initiatorName && securityCredential && callbackBaseUrl
+    isOauthReady && /^\d{5,9}$/.test(b2cShortcode) && initiatorName && securityCredential && callbackBaseUrl
+      && (env !== 'production' || (webhookSecret && callbackBaseUrl.startsWith('https://')))
   );
   const isC2bLiveConfigured = Boolean(isOauthReady && stkCfg.shortcode && callbackBaseUrl);
   const isPullLiveConfigured = Boolean(isOauthReady && stkCfg.shortcode && nominatedNumber && callbackBaseUrl);
@@ -149,6 +149,26 @@ export async function fetchDarajaAccessToken(cfg: ExtendedDarajaConfig): Promise
     throw new Error('Safaricom Daraja OAuth response missing access_token.');
   }
   return authJson.access_token;
+}
+
+/** Keep payout credentials independent of collection, STK and transaction-query settings. */
+export function resolveB2cConfig(db: DatabaseSync): ExtendedDarajaConfig {
+  const shared = resolveExtendedDarajaConfig(db);
+  const mode = process.env.DARAJA_B2C_ENV;
+  if (!mode) return shared;
+  const production = mode === 'production';
+  const consumerKey = cleanSecret(process.env.DARAJA_B2C_CONSUMER_KEY);
+  const consumerSecret = cleanSecret(process.env.DARAJA_B2C_CONSUMER_SECRET);
+  const securityCredential = cleanSecret(process.env.DARAJA_B2C_SECURITY_CREDENTIAL);
+  const initiatorName = (process.env.DARAJA_B2C_INITIATOR_NAME || '').trim();
+  const b2cShortcode = (process.env.DARAJA_B2C_SHORTCODE || '').trim();
+  const webhookSecret = cleanSecret(process.env.DARAJA_B2C_WEBHOOK_SECRET);
+  const isOauthReady = Boolean(consumerKey && consumerSecret);
+  return {...shared, env:production ? 'production' : 'sandbox',
+    baseUrl:production ? 'https://api.safaricom.co.ke' : 'https://sandbox.safaricom.co.ke',
+    consumerKey,consumerSecret,isOauthReady,initiatorName,b2cShortcode,webhookSecret,securityCredential,
+    isB2cLiveConfigured:Boolean((production || mode === 'sandbox') && isOauthReady && /^\d{5,9}$/.test(b2cShortcode)
+      && initiatorName && securityCredential && webhookSecret && shared.callbackBaseUrl.startsWith('https://'))};
 }
 
 function nextUniqueReceiptNo(db: DatabaseSync, dateStr = todayNairobiISO()): string {
@@ -334,6 +354,7 @@ export async function initiateB2cDisbursement(
     sourceId?: string | null;
     actorUserId: string;
     actorRole: string;
+    requestId?: string;
   }
 ): Promise<{ transaction: B2cRecord; responseMessage: string }> {
   const msisdn = normalizeKenyanMsisdn(params.phone);
@@ -341,8 +362,8 @@ export async function initiateB2cDisbursement(
     throw new Error('Enter a valid Kenyan M-Pesa phone number (e.g., 0712345678 or +254712345678).');
   }
   const amountKes = Number(params.amountKes);
-  if (!Number.isFinite(amountKes) || amountKes < 10) {
-    throw new Error('M-Pesa B2C amount must be a finite number >= KES 10.');
+  if (!Number.isSafeInteger(amountKes) || amountKes < 10) {
+    throw new Error('M-Pesa B2C amount must be a whole number of shillings of at least KES 10.');
   }
   const commandId = params.commandId || 'BusinessPayment';
   if (!['BusinessPayment', 'SalaryPayment', 'PromotionPayment'].includes(commandId)) {
@@ -353,8 +374,11 @@ export async function initiateB2cDisbursement(
     throw new Error('recipientName is required for M-Pesa B2C disbursement.');
   }
 
-  const cfg = resolveExtendedDarajaConfig(db);
+  const cfg = resolveB2cConfig(db);
   const amountCents = kesToCents(amountKes);
+  if ((cfg.env === 'production' || process.env.NODE_ENV === 'production') && (cfg.env !== 'production' || !cfg.isB2cLiveConfigured)) {
+    throw new Error('Production B2C requires a dedicated payout shortcode, OAuth credentials, an initiator, an encrypted security credential and a protected HTTPS callback.');
+  }
   const remarks = (params.remarks || `MKASH B2C payout to ${recipientName}`).slice(0, 100);
   const occasion = (params.occasion || params.sourceType || 'DISBURSEMENT').slice(0, 100);
   const now = nowNairobiISO();
@@ -365,38 +389,17 @@ export async function initiateB2cDisbursement(
   let responseMessage = 'Sandbox B2C disbursement queued — await result webhook or simulate completion.';
 
   if (cfg.isB2cLiveConfigured) {
-    const token = await fetchDarajaAccessToken(cfg);
-    const b2cRes = await fetch(`${cfg.baseUrl}/mpesa/b2c/v3/paymentrequest`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        OriginatorConversationID: originatorConversationId,
-        InitiatorName: cfg.initiatorName,
-        SecurityCredential: cfg.securityCredential,
-        CommandID: commandId,
-        Amount: Math.round(amountKes),
-        PartyA: cfg.b2cShortcode,
-        PartyB: msisdn,
-        Remarks: remarks,
-        QueueTimeOutURL: withToken(cfg.callbacks.b2cTimeout, cfg.webhookSecret),
-        ResultURL: withToken(cfg.callbacks.b2cResult, cfg.webhookSecret),
-        Occasion: occasion,
-      }),
-    });
-    const b2cJson = (await b2cRes.json()) as {
-      ConversationID?: string;
-      OriginatorConversationID?: string;
-      ResponseCode?: string;
-      ResponseDescription?: string;
-      errorMessage?: string;
-    };
-    if (!b2cRes.ok || b2cJson.ResponseCode !== '0' || !b2cJson.ConversationID) {
-      throw new Error(b2cJson.errorMessage || b2cJson.ResponseDescription || `Daraja B2C error (${b2cRes.status})`);
+    if (!params.requestId || !/^[a-f0-9-]{36}$/i.test(params.requestId)) throw new Error('A payout request ID is required.');
+    originatorConversationId = params.requestId;
+    const prior = db.prepare('SELECT * FROM mpesa_b2c_transactions WHERE originator_conversation_id=?').get(originatorConversationId) as unknown as B2cRecord | undefined;
+    if (prior) {
+      if (prior.initiated_by !== params.actorUserId || prior.phone_msisdn !== msisdn || prior.amount_cents !== amountCents || prior.command_id !== commandId)
+        throw new Error('Payout request ID already used for different details.');
+      return {transaction:prior,responseMessage:'Existing payout request. Check its status before taking further action.'};
     }
+    conversationId = originatorConversationId;
     darajaMode = 'LIVE_DARAJA';
-    conversationId = b2cJson.ConversationID;
-    originatorConversationId = b2cJson.OriginatorConversationID || originatorConversationId;
-    responseMessage = b2cJson.ResponseDescription || 'Accept the service request successfully.';
+    responseMessage = 'Submission awaiting provider acknowledgement.';
   }
 
   const b2cId = newId('b2c');
@@ -461,6 +464,50 @@ export async function initiateB2cDisbursement(
     });
   });
 
+  if (cfg.isB2cLiveConfigured) {
+    try {
+    const token = await fetchDarajaAccessToken(cfg);
+    const b2cRes = await fetch(`${cfg.baseUrl}/mpesa/b2c/v3/paymentrequest`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        OriginatorConversationID: originatorConversationId,
+        InitiatorName: cfg.initiatorName,
+        SecurityCredential: cfg.securityCredential,
+        CommandID: commandId,
+        Amount: amountKes,
+        PartyA: cfg.b2cShortcode,
+        PartyB: msisdn,
+        Remarks: remarks,
+        QueueTimeOutURL: withToken(cfg.callbacks.b2cTimeout, cfg.webhookSecret),
+        ResultURL: withToken(cfg.callbacks.b2cResult, cfg.webhookSecret),
+        Occasion: occasion,
+      }),
+    });
+    const b2cJson = (await b2cRes.json()) as {
+      ConversationID?: string;
+      OriginatorConversationID?: string;
+      ResponseCode?: string;
+      ResponseDescription?: string;
+      errorMessage?: string;
+    };
+    if (!b2cRes.ok || b2cJson.ResponseCode !== '0' || !b2cJson.ConversationID) {
+      throw new Error(b2cJson.errorMessage || b2cJson.ResponseDescription || `Daraja B2C error (${b2cRes.status})`);
+    }
+
+    conversationId = b2cJson.ConversationID;
+    if (b2cJson.OriginatorConversationID && b2cJson.OriginatorConversationID !== originatorConversationId) throw new Error('Provider returned a different originator reference.');
+    responseMessage = b2cJson.ResponseDescription || 'Accept the service request successfully.';
+    runInTx(db,()=> {
+      db.prepare("UPDATE mpesa_b2c_transactions SET conversation_id=?,result_desc=CASE WHEN status='PENDING' THEN ? ELSE result_desc END WHERE id=?").run(conversationId,responseMessage,b2cId);
+      db.prepare("UPDATE payment_instructions SET provider_ref=? WHERE id=? AND status='SUBMITTED'").run(conversationId,instrId);
+    });
+    } catch {
+      responseMessage = 'Provider acknowledgement unavailable. Reconcile this reference before retrying.';
+      db.prepare("UPDATE mpesa_b2c_transactions SET result_desc=? WHERE id=? AND status='PENDING'").run(responseMessage,b2cId);
+    }
+  }
+
   const transaction = db.prepare(`SELECT * FROM mpesa_b2c_transactions WHERE id = ?`).get(b2cId) as unknown as B2cRecord;
   return { transaction, responseMessage };
 }
@@ -480,7 +527,7 @@ export function applyB2cCallback(
   }
 ): { alreadyProcessed: boolean; transaction: B2cRecord } {
   return runInTx(db, () => {
-    const row = (
+    let row = (
       params.conversationId
         ? db.prepare(`SELECT * FROM mpesa_b2c_transactions WHERE conversation_id = ?`).get(params.conversationId)
         : db
@@ -488,13 +535,18 @@ export function applyB2cCallback(
             .get(params.originatorConversationId || '')
     ) as unknown as B2cRecord | undefined;
 
+    if (!row && params.originatorConversationId && params.conversationId) {
+      row = db.prepare("SELECT * FROM mpesa_b2c_transactions WHERE originator_conversation_id=? AND conversation_id=originator_conversation_id AND daraja_mode='LIVE_DARAJA'").get(params.originatorConversationId) as unknown as B2cRecord | undefined;
+      if (row) db.prepare('UPDATE mpesa_b2c_transactions SET conversation_id=? WHERE id=?').run(params.conversationId,row.id);
+    }
     if (!row) {
       const err = new Error('M-Pesa B2C transaction not found for callback.') as Error & { statusCode?: number };
       err.statusCode = 404;
       throw err;
     }
 
-    if (row.status !== 'PENDING') {
+    if (params.originatorConversationId && params.originatorConversationId !== row.originator_conversation_id) throw new Error('B2C originator reference mismatch.');
+    if (row.status !== 'PENDING' && !(row.status === 'TIMEOUT' && !params.timedOut)) {
       return { alreadyProcessed: true, transaction: row };
     }
 
@@ -553,6 +605,7 @@ export function applyB2cCallback(
       return { alreadyProcessed: false, transaction: updated };
     }
 
+    if (row.daraja_mode === 'LIVE_DARAJA' && !params.mpesaReceiptNo?.trim()) throw new Error('A successful live B2C result requires a provider receipt.');
     const receiptCode = (params.mpesaReceiptNo?.trim() || generateMpesaReceiptCode()).toUpperCase();
     const utilCents = params.utilityBalanceKes !== undefined ? kesToCents(params.utilityBalanceKes) : null;
     const workCents = params.workingBalanceKes !== undefined ? kesToCents(params.workingBalanceKes) : null;
