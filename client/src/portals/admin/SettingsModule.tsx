@@ -486,7 +486,7 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
       role: l.role_name,
       portal: l.portal,
       action: l.action,
-      details: l.details,
+      details: `${l.details} · ${l.id}`,
       device: l.device || 'Web Client',
       ip: l.ip_address || '—',
       status: l.status,
@@ -541,7 +541,7 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
       if (auditRoleFilter === 'AFFILIATE' && row.portal !== 'AFFILIATE') return false;
       if (auditRoleFilter === 'ADMIN' && row.portal !== 'ADMIN') return false;
       if (auditStatusFilter !== 'ALL' && row.status !== auditStatusFilter) return false;
-      if (q && !`${row.name} ${row.email} ${row.role} ${row.action} ${row.details} ${row.ip}`.toLowerCase().includes(q)) {
+      if (q && !`${row.id} ${row.name} ${row.email} ${row.role} ${row.action} ${row.details} ${row.ip}`.toLowerCase().includes(q)) {
         return false;
       }
       return true;

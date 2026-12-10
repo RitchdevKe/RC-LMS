@@ -2860,7 +2860,7 @@ operationsRouter.get(
     'settings:audit-trail'
   ),
   requireCapability('canView'),
-  (_req, res) => {
+  (req, res) => {
   const db = getDb();
   const rawConfig = db.prepare(`SELECT * FROM config_register ORDER BY category, key`).all() as any[];
   const cfgMap = new Map<string, string>();
@@ -2938,8 +2938,9 @@ operationsRouter.get(
     meta: `${s.sector} · ${s.kyb_status}`,
   }));
 
-  const loginActivity = db.prepare(`SELECT * FROM login_activity_logs ORDER BY created_at DESC LIMIT 200`).all() as any[];
-  const auditEvents = db.prepare(`SELECT * FROM audit_events ORDER BY created_at DESC LIMIT 150`).all() as any[];
+  const canViewAudit = isSubmoduleAllowed(req.auth!.access, 'settings:audit-trail');
+  const loginActivity = canViewAudit ? db.prepare(`SELECT * FROM login_activity_logs ORDER BY created_at DESC,rowid DESC LIMIT 200`).all() as any[] : [];
+  const auditEvents = canViewAudit ? db.prepare(`SELECT * FROM audit_events ORDER BY created_at DESC,rowid DESC LIMIT 150`).all() as any[] : [];
 
   const hourly = Array.from({ length: 24 }, (_, hour) => ({ hour, label: `${hour}:00`, count: 0 }));
   const bumpHour = (ts: string | undefined) => {
@@ -2966,7 +2967,7 @@ operationsRouter.get(
     else governanceCount += 1;
   }
 
-  const portalCounts = db
+  const portalCounts = canViewAudit ? db
     .prepare(
       `SELECT
          SUM(CASE WHEN portal = 'SME' THEN 1 ELSE 0 END) AS smeLogins,
@@ -2976,7 +2977,7 @@ operationsRouter.get(
          SUM(CASE WHEN status != 'SUCCESS' THEN 1 ELSE 0 END) AS failedAttempts
        FROM login_activity_logs`
     )
-    .get() as any;
+    .get() as any : null;
 
   const portalSummary = {
     smeLogins: Number(portalCounts?.smeLogins || 0),

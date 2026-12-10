@@ -93,9 +93,14 @@ employeeRouter.get('/me', (req, res) => {
       )
       .all(employeeId, req.auth!.userId);
 
-    const signIns = db.prepare(
-      'SELECT action, status, created_at FROM login_activity_logs WHERE user_id = ? ORDER BY created_at DESC LIMIT 10'
-    ).all(req.auth!.userId);
+    const signIns = req.auth!.portal === 'EMPLOYEE' ? db.prepare(
+      `SELECT l.id, l.action, l.status, l.device, l.created_at, a.id AS audit_id
+       FROM login_activity_logs l
+       LEFT JOIN audit_events a ON a.correlation_id=l.id AND a.action='USER_LOGIN'
+         AND a.actor_user_id=l.user_id AND a.entity_id=l.user_id AND a.portal=l.portal
+       WHERE l.user_id=? AND l.portal='EMPLOYEE'
+       ORDER BY l.created_at DESC,l.rowid DESC LIMIT 10`
+    ).all(req.auth!.userId) : [];
     res.json({ signIns, windowSimulatorEnabled: process.env.ENABLE_EMPLOYEE_WINDOW_SIMULATOR === 'true' && process.env.NODE_ENV !== 'production' && db.prepare("SELECT file FROM pragma_database_list WHERE name='main'").get()?.file === '', eligibility, history, employeeProfile, snapshots, supportCases });
   } catch (err: unknown) {
     res.status(404).json({ error: err instanceof Error ? err.message : 'Employee not found' });

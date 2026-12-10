@@ -28,7 +28,7 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
   activeNav, onNavigate,
 }) => {
   const [elig, setElig] = useState<any | null>(null);
-  const [signIns, setSignIns] = useState<Array<{ action: string; status: string; created_at: string }>>([]);
+  const [signIns, setSignIns] = useState<Array<{ id: string; audit_id: string | null; device: string; action: string; status: string; created_at: string }>>([]);
   const [historyReady, setHistoryReady] = useState(false);
   const [history, setHistory] = useState<any[]>([]);
   const [profile, setProfile] = useState<any | null>(null);
@@ -90,7 +90,7 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
 
   useVisibleRefresh(() => loadData(undefined, true));
   useEffect(() => { setMasked(true); }, [activeNav, user.userId]);
-  const historyView = activeNav === 'employee:history' || activeNav === 'employee:statements' || activeNav === 'employee:profile' || activeNav === 'employee:snapshots' ? activeNav : '';
+  const historyView = activeNav === 'employee:history' || activeNav === 'employee:statements' || activeNav === 'employee:profile' || activeNav === 'employee:snapshots' || activeNav === 'employee:security' ? activeNav : '';
   useEffect(() => {
     loadData();
   }, [user.userId, historyView]);
@@ -760,13 +760,20 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
       {activeNav === 'employee:security' && (
         <section className="rounded-2xl border border-[#E6E0F0] bg-white p-5 text-xs">
           <h2 className="font-display text-sm font-bold">Recent sign-in activity</h2>
-          <p className="my-2">Sign-in method: account password.</p>
-          {signIns.length === 0 && <p>No sign-ins recorded.</p>}
-          {signIns.map((event, index) => (
-            <div key={index} className="flex justify-between gap-3 border-t py-2">
-              <span>{event.action}</span><time dateTime={event.created_at}>{event.created_at}</time><Badge>{event.status}</Badge>
-            </div>
-          ))}
+          <p className="my-2">Sign-in method: account password. One-time passwords are not enabled.</p>
+          <button type="button" className="rounded-lg border px-3 py-2" onClick={() => loadData()}>Refresh sign-in activity</button>
+          {!historyReady ? <p role="status">{err ? 'Unable to load sign-ins. Refresh to retry.' : 'Loading sign-ins…'}</p> :
+            signIns.length === 0 ? <p>No sign-ins recorded.</p> : signIns.map(event => (
+              <article key={event.id} className="space-y-1 border-t py-3">
+                <div className="flex items-center justify-between gap-2"><strong>{event.action}</strong><Badge>{event.status}</Badge></div>
+                <time dateTime={event.created_at}>{new Date(event.created_at).toLocaleString('en-KE', {timeZone:'Africa/Nairobi'})} EAT</time>
+                <details><summary className="cursor-pointer py-2">Sign-in details</summary>
+                  <p>Device: {event.device || 'Unknown'}</p>
+                  <p>Activity reference: {event.id}</p>
+                  {event.audit_id && <p>Main audit reference: {event.audit_id}</p>}
+                </details>
+              </article>
+            ))}
         </section>
       )}
 

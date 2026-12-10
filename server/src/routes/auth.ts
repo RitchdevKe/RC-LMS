@@ -35,8 +35,8 @@ authRouter.get(
 
 function summarizeDevice(uaHeader: string | undefined): string {
   const ua = uaHeader || '';
-  const os = ua.includes('Windows') ? 'Windows' : ua.includes('Mac') ? 'macOS' : ua.includes('Android') ? 'Android' : ua.includes('iPhone') ? 'iPhone' : ua.includes('Linux') ? 'Linux' : 'API Client';
-  const browser = ua.includes('Edg/') ? 'Edge' : ua.includes('Chrome/') ? 'Chrome' : ua.includes('Safari/') ? 'Safari' : ua.includes('Firefox/') ? 'Firefox' : 'Web';
+  const os = ua.includes('Windows') ? 'Windows' : ua.includes('iPhone') ? 'iPhone' : ua.includes('iPad') ? 'iPad' : ua.includes('Android') ? 'Android' : ua.includes('Mac') ? 'macOS' : ua.includes('Linux') ? 'Linux' : 'API Client';
+  const browser = /Edg(?:A|iOS)?\//.test(ua) ? 'Edge' : /(?:Chrome|CriOS)\//.test(ua) ? 'Chrome' : /(?:Firefox|FxiOS)\//.test(ua) ? 'Firefox' : ua.includes('Safari/') ? 'Safari' : 'Web';
   return `${os} (${browser})`;
 }
 
@@ -94,27 +94,31 @@ authRouter.post('/login', (req, res) => {
     return;
   }
 
-  const token = createSessionForUser(user.id);
-  const roleRow = db.prepare(`SELECT name FROM system_roles WHERE code = ?`).get(user.role) as { name?: string } | undefined;
-  db.prepare(
-    `INSERT INTO login_activity_logs (id, user_id, full_name, email, role_name, portal, action, details, device, ip_address, status, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, 'Login', ?, ?, ?, 'SUCCESS', ?)`
-  ).run(
-    newId('lgl'),
-    user.id,
-    user.full_name,
-    user.email,
-    roleRow?.name || user.role,
-    user.portal,
-    `User authenticated into MKASH ${user.portal} Portal`,
-    deviceLabel,
-    ipAddr,
-    now
-  );
-  db.prepare(
-    `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, sme_id, action, entity_type, entity_id, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, 'USER_LOGIN', 'USER', ?, ?)`
-  ).run(newId('aud'), token.slice(-8), user.id, user.role, user.portal, user.sme_id, user.id, now);
+  const activityId = newId('lgl');
+  const token = runInTx(db, () => {
+    const sessionToken = createSessionForUser(user.id);
+    const roleRow = db.prepare(`SELECT name FROM system_roles WHERE code = ?`).get(user.role) as { name?: string } | undefined;
+    db.prepare(
+      `INSERT INTO login_activity_logs (id, user_id, full_name, email, role_name, portal, action, details, device, ip_address, status, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, 'Login', ?, ?, ?, 'SUCCESS', ?)`
+    ).run(
+      activityId,
+      user.id,
+      user.full_name,
+      user.email,
+      roleRow?.name || user.role,
+      user.portal,
+      `User authenticated into MKASH ${user.portal} Portal`,
+      deviceLabel,
+      ipAddr,
+      now
+    );
+    db.prepare(
+      `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, sme_id, action, entity_type, entity_id, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, 'USER_LOGIN', 'USER', ?, ?)`
+    ).run(newId('aud'), activityId, user.id, user.role, user.portal, user.sme_id, user.id, now);
+    return sessionToken;
+  });
 
   const access = resolveUserAccess(db, user);
   res.json({
