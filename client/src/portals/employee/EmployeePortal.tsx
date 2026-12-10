@@ -621,6 +621,7 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
                     <th className="px-3 py-2">Net payout</th>
                     <th className="px-3 py-2">Provider Ref</th>
                     <th className="px-3 py-2">Payout journal</th>
+                    <th className="px-3 py-2">Repayment</th>
                     <th className="px-3 py-2">Status</th>
                     <th className="px-3 py-2 text-right">Receipt</th>
                   </tr>

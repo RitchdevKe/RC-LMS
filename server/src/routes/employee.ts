@@ -3,6 +3,7 @@ import { Router } from 'express';
 import { getDb, newId, runInTx } from '../db/index.js';
 import { requireAuth, requirePortal, requireSubmodule } from '../middleware/auth.js';
 import { checkSalaryAdvanceEligibility, requestSalaryAdvance } from '../domain/salaryAdvance.js';
+import { ADVANCE_REMITTANCE_EVIDENCE_SQL } from '../domain/payrollEngine.js';
 import { formatKes, kesToCents } from '../domain/money.js';
 
 export const employeeRouter = Router();
@@ -47,7 +48,9 @@ employeeRouter.get('/me', (req, res) => {
                 a.settlement_ref, a.net_salary_snapshot_cents, a.one_third_limit_cents,
                 a.requested_amount_cents, a.processing_fee_cents, a.net_payout_cents, a.channel,
                 a.payout_destination, a.auto_approved, a.approval_reason, a.status, a.provider_ref,
-                a.requested_at, a.settled_at, s.period_label AS salary_period,
+                a.requested_at, a.settled_at, s.period_label AS salary_period, rp.id AS confirmed_roster_id,
+                ${ADVANCE_REMITTANCE_EVIDENCE_SQL},
+                b.batch_no AS recovery_batch_no, bj.journal_no AS payroll_netting_journal_no,
                 j.journal_no AS disbursement_journal_no, j.id AS disbursement_journal_id,
                 j.posting_date AS disbursement_posting_date, j.status AS disbursement_journal_status,
                 (SELECT CASE WHEN COUNT(*)=1 THEN MIN(r.statement_ref) END
@@ -57,6 +60,14 @@ employeeRouter.get('/me', (req, res) => {
                    AND r.matched_entity_type='PAYMENT_INSTRUCTION') AS outbound_statement_ref
          FROM salary_advances a
          LEFT JOIN net_salary_snapshots s ON s.id=a.snapshot_id AND s.employee_id=a.employee_id AND s.sme_id=a.sme_id
+         LEFT JOIN employee_roster_periods rp ON rp.id=s.roster_period_id AND rp.sme_id=s.sme_id
+              AND rp.period_label=s.period_label AND rp.status='CONFIRMED'
+         LEFT JOIN payroll_batches b ON b.id=a.settled_via_batch_id AND b.sme_id=a.sme_id
+              AND EXISTS (SELECT 1 FROM payroll_lines pl JOIN json_each(pl.linked_advance_ids) linked ON linked.value=a.id
+                          WHERE pl.batch_id=b.id AND pl.employee_id=a.employee_id AND pl.payout_status='PAID')
+         LEFT JOIN journals bj ON bj.id=(SELECT CASE WHEN COUNT(*)=1 THEN MIN(jb.id) END FROM journals jb
+              WHERE jb.source_event_id=b.id AND jb.source_module='PAYROLL_FINANCING' AND EXISTS
+              (SELECT 1 FROM journal_lines jl WHERE jl.journal_id=jb.id AND jl.account_code='1210' AND jl.credit_cents>0))
          LEFT JOIN journals j ON j.id=(SELECT CASE WHEN COUNT(*)=1 THEN MIN(id) END FROM journals
                                       WHERE source_module='SALARY_ADVANCE' AND (source_event_id=a.id OR
                                         (source_event_id='DISB_SA_SEED_1' AND a.id='sa_seed_1' AND a.advance_no='SA-000001'
