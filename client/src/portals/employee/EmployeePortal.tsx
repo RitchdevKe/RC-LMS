@@ -1,3 +1,4 @@
+import { QaAdvanceLedger, type QaStatement } from '../../components/QaAdvanceLedger';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
@@ -30,6 +31,7 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
 }) => {
   const [elig, setElig] = useState<any | null>(null);
   const [signIns, setSignIns] = useState<Array<{ id: string; audit_id: string | null; device: string; action: string; status: string; created_at: string }>>([]);
+  const [qaStatements,setQaStatements] = useState<QaStatement[]>([]);
   const [historyReady, setHistoryReady] = useState(false);
   const [history, setHistory] = useState<any[]>([]);
   const [profile, setProfile] = useState<any | null>(null);
@@ -66,6 +68,7 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
         signIns: typeof signIns;
         windowSimulatorEnabled: boolean;
         eligibility: any;
+        qaStatements: QaStatement[];
         history: any[];
         employeeProfile: any;
         snapshots: any[];
@@ -75,6 +78,7 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
       setElig(res.eligibility);
       setSignIns(res.signIns);
       setWindowSimulatorEnabled(res.windowSimulatorEnabled);
+      setQaStatements(res.qaStatements || []);
       setHistory(res.history || []);
       setHistoryReady(true);
       setProfile(res.employeeProfile || null);
@@ -606,8 +610,9 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
           <button type="button" className="mb-3 mr-2 rounded-lg border px-3 py-2" onClick={() => loadData()}>Refresh history</button>
           {activeNav === 'employee:statements' && historyReady && history.length > 0 && <button type="button" className="mb-3 rounded-lg border px-3 py-2"
             onClick={() => downloadStatement('my-advance-statements.json', history)}>Download all statements</button>}
+          {historyReady && <QaAdvanceLedger records={qaStatements} download={record=>downloadStatement(record.advance_no+'_statement.json',record)} />}
           {!historyReady ? <p role="status">{err ? 'History unavailable. Refresh to retry.' : 'Loading advance history…'}</p> : history.length === 0 ? (
-            <p className="text-xs text-[#5B4D72]">No Salary Advances requested yet.</p>
+            <p className="text-xs text-[#5B4D72]">{qaStatements.length ? 'No production salary advances.' : 'No Salary Advances requested yet.'}</p>
           ) : (
             <div className="overflow-x-auto">
               <table data-staff-history="true" className="w-full text-left text-xs">

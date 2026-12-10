@@ -1,3 +1,4 @@
+import { qaAdvanceStatements } from '../domain/qaAdvanceStatements.js';
 import { RECEIPT_EVIDENCE_SELECT } from '../domain/receiptEvidence.js';
 import { settleSalaryAdvance } from '../domain/salaryAdvance.js';
 import { FACILITY_COUNTERPARTY_SQL, applyDrawdownPayment, drawdownPaymentError, facilityStatement, matchFacilityStatement } from '../domain/drawdownSettlement.js';
@@ -2469,6 +2470,7 @@ financeRouter.get(
     const totalJournalVolumeCents = Number(trialBalance.totalDebitsCents || 0);
 
     res.json({
+      qaStatements: showJournals ? qaAdvanceStatements(db,null,cutoff) : [],
       trialBalance,
       financialStatements,
       journals,

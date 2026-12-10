@@ -1,3 +1,4 @@
+import { qaAdvanceStatements } from '../domain/qaAdvanceStatements.js';
 import { randomUUID } from 'node:crypto';
 import { Router } from 'express';
 import { getDb, newId, runInTx } from '../db/index.js';
@@ -112,7 +113,7 @@ employeeRouter.get('/me', (req, res) => {
        WHERE l.user_id=? AND l.portal='EMPLOYEE'
        ORDER BY l.created_at DESC,l.rowid DESC LIMIT 10`
     ).all(req.auth!.userId) : [];
-    res.json({ signIns, windowSimulatorEnabled: process.env.ENABLE_EMPLOYEE_WINDOW_SIMULATOR === 'true' && process.env.NODE_ENV !== 'production' && db.prepare("SELECT file FROM pragma_database_list WHERE name='main'").get()?.file === '', eligibility, history, employeeProfile, snapshots, supportCases });
+    res.json({ qaStatements:req.auth!.portal === 'EMPLOYEE' ? qaAdvanceStatements(db,req.auth!.userId) : [], signIns, windowSimulatorEnabled: process.env.ENABLE_EMPLOYEE_WINDOW_SIMULATOR === 'true' && process.env.NODE_ENV !== 'production' && db.prepare("SELECT file FROM pragma_database_list WHERE name='main'").get()?.file === '', eligibility, history, employeeProfile, snapshots, supportCases });
   } catch (err: unknown) {
     res.status(404).json({ error: err instanceof Error ? err.message : 'Employee not found' });
   }

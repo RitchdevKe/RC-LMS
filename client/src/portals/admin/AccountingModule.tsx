@@ -1,3 +1,4 @@
+import { QaAdvanceLedger, type QaStatement } from '../../components/QaAdvanceLedger';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
@@ -26,6 +27,7 @@ import { AuthUser, formatKes } from '../../types';
 import { Badge } from '../../components/common/Badge';
 
 export interface AccountingPayload {
+  qaStatements?: QaStatement[];
   trialBalance: {
     asOfDate: string | null;
     accounts: Array<{
@@ -818,6 +820,7 @@ export const AccountingModule: React.FC<AccountingModuleProps> = ({
       {/* ===================================================================== */}
       {sub === 'journals' && (
         <div className="space-y-5">
+          <QaAdvanceLedger records={accData.qaStatements || []} />
           <div className="rounded-2xl bg-gradient-to-r from-[#9403AC] via-[#6b0382] to-[#310264] p-5 text-white shadow-sm">
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div>

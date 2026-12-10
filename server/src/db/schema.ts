@@ -6,6 +6,24 @@
 export const SCHEMA_SQL = `
 PRAGMA foreign_keys = ON;
 
+CREATE TABLE IF NOT EXISTS qa_staff_advances (
+  id TEXT PRIMARY KEY CHECK(id LIKE 'QA-SA-%'),
+  owner_user_id TEXT NOT NULL REFERENCES users(id),
+  employee_id TEXT NOT NULL REFERENCES sme_employees(id),
+  sme_id TEXT NOT NULL REFERENCES smes(id),
+  snapshot_id TEXT NOT NULL REFERENCES net_salary_snapshots(id),
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS qa_staff_journal_lines (
+  advance_id TEXT NOT NULL REFERENCES qa_staff_advances(id),
+  posting TEXT NOT NULL CHECK(posting IN ('PAYOUT','REPAYMENT')),
+  account TEXT NOT NULL CHECK(account IN ('QA_CASH','QA_ADVANCE_RECEIVABLE','QA_FEE_INCOME')),
+  debit_cents INTEGER NOT NULL CHECK(debit_cents>=0),
+  credit_cents INTEGER NOT NULL CHECK(credit_cents>=0),
+  CHECK((debit_cents>0 AND credit_cents=0) OR (credit_cents>0 AND debit_cents=0)),
+  PRIMARY KEY(advance_id,posting,account)
+);
+
 -- 1. Identity & Access
 CREATE TABLE IF NOT EXISTS users (
   id TEXT PRIMARY KEY,
