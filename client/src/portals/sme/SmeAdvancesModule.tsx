@@ -1,3 +1,4 @@
+import { QaAdvanceLedger } from '../../components/QaAdvanceLedger';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
@@ -657,6 +658,8 @@ export const SmeAdvancesModule: React.FC<SmeAdvancesModuleProps> = ({
               </div>
             </div>
           </div>
+
+          <QaAdvanceLedger records={data.qaStatements || []} />
 
           {/* 1C. SPLIT-PANE MASTER-DETAIL WORKSPACE */}
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">

@@ -1,6 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite';
 
-export function qaAdvanceStatements(db: DatabaseSync, userId: string | null, cutoff: string | null = null) {
+export function qaAdvanceStatements(db: DatabaseSync, userId: string | null, cutoff: string | null = null, employerId: string | null = null) {
   const rows = db.prepare(`SELECT a.id AS advance_no, a.owner_user_id, a.employee_id, a.sme_id, a.snapshot_id,
       s.roster_period_id, s.period_label, r.approved_by AS roster_confirmed_by, r.confirmed_at AS roster_confirmed_at,
       a.created_at, l.posting, l.account, l.debit_cents, l.credit_cents
@@ -10,7 +10,8 @@ export function qaAdvanceStatements(db: DatabaseSync, userId: string | null, cut
     JOIN employee_roster_periods r ON r.id=s.roster_period_id AND r.sme_id=s.sme_id AND r.status='CONFIRMED'
     JOIN qa_staff_journal_lines l ON l.advance_id=a.id
     WHERE (? IS NULL OR a.owner_user_id=?) AND (? IS NULL OR substr(a.created_at,1,10)<=?)
-    ORDER BY a.created_at DESC,a.id,l.posting,l.account`).all(userId,userId,cutoff,cutoff);
+      AND (? IS NULL OR a.sme_id=?)
+    ORDER BY a.created_at DESC,a.id,l.posting,l.account`).all(userId,userId,cutoff,cutoff,employerId,employerId);
   type Line = { journal_ref: string; account: string; debit_cents: number; credit_cents: number };
   const statements = new Map<string, {ledger: string; advance_no: string; status: string; lines: Line[]; [key:string]:unknown}>();
   for (const {posting,account,debit_cents,credit_cents,...source} of rows) {
