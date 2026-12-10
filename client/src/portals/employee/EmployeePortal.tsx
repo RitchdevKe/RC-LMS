@@ -651,6 +651,12 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
                         {h.disbursement_journal_no || (h.status === 'REQUESTED' ? 'Awaiting settlement' : 'No linked journal')}
                         {h.disbursement_journal_status === 'REVERSED' && <div>Reversed</div>}
                       </td>
+                      <td data-label="Repayment" className="px-3 py-2.5 [overflow-wrap:anywhere]">
+                        {h.recovery_statement_ref && <div>{h.recovery_statement_ref}</div>}
+                        {h.recovery_amount_cents != null && <div>{formatKes(h.recovery_amount_cents)}</div>}
+                        {h.recovery_batch_no && <div>{h.recovery_batch_no}</div>}
+                        {h.recovery_journal_no || h.payroll_netting_journal_no || (h.settlement_ref ? 'Journal unverified' : '—')}
+                      </td>
                       <td data-label="Status" className="px-3 py-2.5">
                         <Badge>{h.status}</Badge>
                       </td>
