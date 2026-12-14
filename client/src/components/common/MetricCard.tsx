@@ -72,7 +72,7 @@ export const MetricCard: React.FC<{
         }
       } : undefined}
       onClick={onClick}
-      className={`rc-metric group relative overflow-hidden rounded-2xl border-t-[5px] border-b-[2.5px] border-x bg-white px-4 pt-3 ${
+      className={`group relative overflow-hidden rounded-2xl border-t-[5px] border-b-[2.5px] border-x bg-white px-4 pt-3 ${
         hasSparkline ? 'pb-1' : 'pb-2'
       } shadow-xs transition-all duration-200 hover:shadow-md ${
         accent.borderClasses
