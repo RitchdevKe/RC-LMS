@@ -31,7 +31,7 @@ import {
   X,
 } from 'lucide-react';
 import { AuthUser, NotificationItem } from '../../types';
-import { ADMIN_NAV_MODULES, NavModule, PORTAL_NAVS } from './navConfig';
+import { ADMIN_NAV_MODULES, NavModule, PORTAL_NAVS, canOpenNav } from './navConfig';
 import { apiFetch } from '../../api/client';
 import { Badge } from '../common/Badge';
 
@@ -95,11 +95,11 @@ export const AppShell: React.FC<{
   const modules: NavModule[] =
     user.portal === 'ADMIN' && user.access?.allowedSubmodules?.length
       ? (() => {
-          const allowedSet = new Set(user.access.allowedSubmodules);
+          const allowed = user.access.allowedSubmodules;
           const filtered = allModules
             .map((m) => ({
               ...m,
-              children: m.children.filter((c) => allowedSet.has(c.id)),
+              children: m.children.filter((c) => canOpenNav(c.id, allowed)),
             }))
             .filter((m) => m.children.length > 0);
           return filtered.length > 0 ? filtered : [allModules[0]];
@@ -107,7 +107,7 @@ export const AppShell: React.FC<{
       : allModules;
 
   const activeParentId =
-    modules.find((m) => m.children.some((c) => c.id === activeNav))?.id || (['companies','transactions','sales','commission-payments'].includes(activeNav)?activeNav:modules[0]?.id);
+    modules.find((m) => m.children.some((c) => c.id === activeNav))?.id || modules[0]?.id;
 
   const [expandedModules, setExpandedModules] = useState<Record<string, boolean>>(() => ({
     [activeParentId]: true,
@@ -195,15 +195,6 @@ export const AppShell: React.FC<{
         aria-label="Portal Navigation"
         className="rc-sidebar-scroll flex-1 overflow-y-auto px-2 py-2.5 space-y-1"
       >
-        {user.portal==='ADMIN' && [
-          {id:'companies',label:'Companies',icon:Building2,permission:'registration:smes'},
-          {id:'transactions',label:'Transactions',icon:ArrowLeftRight,permission:'loans:salary-advance'},
-          {id:'sales',label:'Sales Team',icon:Users,permission:'affiliates:partners'},
-          {id:'commission-payments',label:'Commission Payments',icon:Wallet,permission:'payments:commissions'},
-        ].filter(link=>user.access?.allowedSubmodules.includes(link.permission)).map(link=>
-          <button key={link.id} type="button" aria-current={activeNav===link.id?'page':undefined}
-            className={'flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-semibold text-white '+(activeNav===link.id?'bg-[#0451c5]':'hover:bg-white/10')}
-            onClick={()=>{onSelectNav(link.id);if(isMobile)setMobileMenuOpen(false)}}><link.icon size={18}/>{link.label}</button>)}
         {modules.map((mod) => {
           const IconComp = ICON_MAP[mod.iconName] || LayoutDashboard;
           const isParentActive = mod.id === activeParentId;
@@ -214,7 +205,7 @@ export const AppShell: React.FC<{
               <button
                 type="button"
                 onClick={() => {
-                  if (mod.children.length === 1 && !isExpanded) {
+                  if (mod.children.length === 1 && (!isExpanded || activeNav !== mod.children[0].id)) {
                     onSelectNav(mod.children[0].id);
                     if (isMobile) setMobileMenuOpen(false);
                   }
@@ -256,6 +247,7 @@ export const AppShell: React.FC<{
                     return (
                       <button
                         key={child.id}
+                        aria-current={isChildActive ? 'page' : undefined}
                         type="button"
                         onClick={() => {
                           onSelectNav(child.id);
@@ -313,7 +305,7 @@ export const AppShell: React.FC<{
   );
 
   return (
-    <div className="rc-shell flex h-dvh w-full flex-col gap-2.5 overflow-hidden bg-[#F6F4FA] p-2.5">
+    <div data-portal={user.portal} className="rc-shell flex h-dvh w-full flex-col gap-2.5 overflow-hidden bg-[#F6F4FA] p-2.5">
       {/* Preserved Global Top Header — End-to-End above Sidebar & Content, Curved Corners, Uniform Primary Colour & Secondary Border */}
       <header className="relative z-40 flex h-16 w-full shrink-0 items-center justify-between rounded-2xl border-2 border-[#FE9A02] bg-[#310264] px-4 lg:px-6 text-white shadow-lg">
         {/* Left: Sidebar Toggle & Brand */}

@@ -901,9 +901,9 @@ export default function EmployerDesk({ user, page, navigate }: Props) {
       )}
       <fieldset className="min-w-0" disabled={busy}>
         <div className="bar spread">
-          <button className="link" onClick={() => navigate(tx ? 'loans:salary-advance' : 'registration:smes')}>
-            {tx ? 'Salary advance operations' : 'SME & Employer Directory'} ↗
-          </button>
+          {tx && <button className="link" onClick={() => navigate('loans:salary-advance')}>
+            Salary advance operations ↗
+          </button>}
           <button onClick={() => show(s?.id)}>{busy ? 'Loading…' : 'Refresh'}</button>
         </div>
         {tx ? (

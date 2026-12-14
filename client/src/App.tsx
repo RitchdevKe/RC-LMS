@@ -1,6 +1,7 @@
 import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { AuthUser, PersonaItem, PortalType } from './types';
 import { apiFetch, clearStoredAuth, getStoredToken, setStoredAuth } from './api/client';
+import { canOpenNav } from './components/layout/navConfig';
 import { LoginPage } from './pages/LoginPage';
 import { getPortalMode, isUserAllowedInMode, portalTitleForMode } from './portalMode';
 
@@ -36,7 +37,28 @@ const PortalLoader: React.FC = () => (
 
 const EmployerDesk=lazy(()=>import('./portals/admin/EmployerDesk'));
 const SalesDesk=lazy(()=>import('./portals/admin/SalesDesk'));
-const requiredNav=(id:string)=>id==='sales'?'affiliates:partners':id==='commission-payments'?'payments:commissions':id==='companies'?'registration:smes':id==='transactions'?'loans:salary-advance':id;
+
+function WorkspaceViews({ labels, children }: {
+  labels: [string, string];
+  children: [React.ReactNode, React.ReactNode];
+}) {
+  const [view, setView] = useState(0);
+  return (
+    <div className="min-w-0 space-y-3">
+      <div role="group" aria-label="Workspace views" className="inline-flex max-w-full gap-1 rounded-xl border border-[#E6E0F0] bg-white p-1">
+        {labels.map((label, index) => (
+          <button key={label} type="button" aria-pressed={view === index}
+            onClick={() => setView(index)}
+            className={'min-h-11 flex-1 rounded-lg px-3 py-2 text-sm font-semibold sm:flex-auto ' +
+              (view === index ? 'bg-[#310264] text-white' : 'text-[#5B4D72] hover:bg-purple-50')}>
+            {label}
+          </button>
+        ))}
+      </div>
+      {children[view]}
+    </div>
+  );
+}
 
 function defaultNavForPortal(portal: PortalType): string {
   switch (portal) {
@@ -143,7 +165,7 @@ export function App() {
 
   useEffect(() => {
     if (user?.portal !== 'ADMIN' || !user.access?.allowedSubmodules?.length) return;
-    if (!user.access.allowedSubmodules.includes(requiredNav(activeNav))) {
+    if (!canOpenNav(activeNav, user.access.allowedSubmodules)) {
       setActiveNav(user.access.allowedSubmodules[0]);
     }
   }, [user?.portal, user?.access, activeNav]);
@@ -187,7 +209,7 @@ export function App() {
   const renderAdminContent = () => {
     if (
       user.access?.allowedSubmodules?.length &&
-      !user.access.allowedSubmodules.includes(requiredNav(activeNav))
+      !canOpenNav(activeNav, user.access.allowedSubmodules)
     ) {
       return (
         <div className="rounded-2xl border border-amber-200 bg-amber-50 p-8 text-center text-xs text-amber-900">
@@ -199,9 +221,41 @@ export function App() {
         </div>
       );
     }
-    if(activeNav==='sales'||activeNav==='commission-payments')return <SalesDesk key={activeNav} user={user} commissions={activeNav==='commission-payments'}/>;
-    if(activeNav==='companies'||activeNav==='transactions')
-      return <EmployerDesk key={activeNav} user={user} page={activeNav} navigate={setActiveNav}/>;
+    if (activeNav === 'crm:sales-team') return <SalesDesk user={user} commissions={false} />;
+
+    if (activeNav === 'registration:smes') {
+      return (
+        <WorkspaceViews key={activeNav} labels={['Companies', 'SME Directory']}>
+          <EmployerDesk user={user} page="companies" navigate={setActiveNav} />
+          <AdminModulesPart1 activeNav={activeNav} user={user} onNavigate={setActiveNav} />
+        </WorkspaceViews>
+      );
+    }
+    const operations = (
+      <AdminModulesPart2 activeNav={activeNav} currentUser={user} personas={personas}
+        personaStatus={personaStatus} onSwitchPersona={handleSwitchPersona}
+        onRefreshAccess={refreshAuth} onNavigate={setActiveNav} />
+    );
+    if (activeNav === 'payments:outbound') {
+      const allowed = user.access?.allowedSubmodules;
+      if (!allowed?.includes('loans:salary-advance')) return operations;
+      const transactions = <EmployerDesk user={user} page="transactions" navigate={setActiveNav} />;
+      if (!allowed.includes('payments:outbound')) return transactions;
+      return (
+        <WorkspaceViews key={activeNav} labels={['Payout Queue', 'Transactions']}>
+          {operations}
+          {transactions}
+        </WorkspaceViews>
+      );
+    }
+    if (activeNav === 'payments:commissions') {
+      return (
+        <WorkspaceViews key={activeNav} labels={['Commission Payments', 'Accruals & Payouts']}>
+          <SalesDesk user={user} commissions />
+          {operations}
+        </WorkspaceViews>
+      );
+    }
     const mod = activeNav.split(':')[0];
     if (mod === 'dashboard') {
       return <DashboardOverview subTab={activeNav} user={user} onNavigate={setActiveNav} />;
@@ -209,17 +263,7 @@ export function App() {
     if (['marketing', 'crm', 'registration', 'kyc', 'credit', 'products', 'loans', 'payroll'].includes(mod)) {
       return <AdminModulesPart1 activeNav={activeNav} user={user} onNavigate={setActiveNav} />;
     }
-    return (
-      <AdminModulesPart2
-        activeNav={activeNav}
-        currentUser={user}
-        personas={personas}
-        personaStatus={personaStatus}
-        onSwitchPersona={handleSwitchPersona}
-        onRefreshAccess={refreshAuth}
-        onNavigate={setActiveNav}
-      />
-    );
+    return operations;
   };
 
   return (

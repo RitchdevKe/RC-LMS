@@ -13,6 +13,13 @@ export interface NavModule {
   children: NavChild[];
 }
 
+// Menu placement does not change the permissions enforced by the API.
+export function canOpenNav(id: string, allowed: readonly string[]) {
+  if (id === 'crm:sales-team') return allowed.includes('affiliates:partners');
+  if (id === 'payments:outbound' && allowed.includes('loans:salary-advance')) return true;
+  return allowed.includes(id);
+}
+
 export const ADMIN_NAV_MODULES: NavModule[] = [
   {
     id: 'dashboard',
@@ -44,6 +51,7 @@ export const ADMIN_NAV_MODULES: NavModule[] = [
     label: 'CRM',
     iconName: 'Handshake',
     children: [
+      { id: 'crm:sales-team', label: 'Sales Team' },
       { id: 'crm:leads', label: 'Leads' },
       { id: 'crm:campaigns', label: 'Campaigns' },
       { id: 'crm:opportunities', label: 'Opportunities' },
