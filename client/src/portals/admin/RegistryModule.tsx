@@ -394,15 +394,15 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
           </div>
 
           {viewMode === 'cards' ? (
-            <div className="grid gap-4 md:grid-cols-2">
+            <div className="grid gap-4 grid-cols-[repeat(auto-fit,minmax(min(100%,30rem),1fr))]">
               {filteredSmes.map((s) => (
                 <div
                   key={s.id}
-                  className="flex flex-col justify-between rounded-2xl border border-[#E6E0F0] bg-white p-5 transition hover:border-[#9403AC]/50 hover:shadow-md"
+                  className="flex min-w-0 flex-col justify-between [overflow-wrap:anywhere] rounded-2xl border border-[#E6E0F0] bg-white p-5 transition hover:border-[#9403AC]/50 hover:shadow-md"
                 >
                   <div>
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="flex items-center gap-3">
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div className="flex min-w-0 flex-1 basis-56 items-center gap-3">
                         <div
                           className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-sm font-extrabold text-white ${
                             s.is_isp_telecom ? 'bg-[#087F8C]' : 'bg-[#310264]'
@@ -433,7 +433,7 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
                       </div>
                     </div>
 
-                    <div className="mt-4 grid grid-cols-4 gap-2 rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-3 text-xs">
+                    <div className="mt-4 grid grid-cols-[repeat(auto-fit,minmax(min(100%,6.5rem),1fr))] gap-2 rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-3 text-xs">
                       <div>
                         <div className="text-[10px] text-[#5B4D72]">Exposure</div>
                         <div className="font-mono-num font-bold text-[#310264]">
@@ -480,7 +480,7 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
                   </div>
 
                   <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[#E6E0F0] pt-3">
-                    <div className="flex gap-1.5">
+                    <div className="flex flex-wrap gap-1.5">
                       {canEdit && (
                         <button
                           type="button"

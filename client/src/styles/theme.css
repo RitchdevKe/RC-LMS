@@ -153,3 +153,59 @@ h1, h2, h3, .font-display {
   white-space: normal;
   overflow-wrap: anywhere;
 }
+
+/* Keep compact tables legible without changing the drawer, other portals or print. */
+@media screen {
+  [data-portal="ADMIN"] .rc-workspace {
+    --page-label: .875rem;
+    --page-body: .9375rem;
+    --page-section: 1.125rem;
+    --text-xs: var(--page-label);
+    --text-sm: var(--page-body);
+    --text-xs--line-height: 1.45;
+    --text-sm--line-height: 1.5;
+    font-size: 1rem;
+    line-height: 1.5;
+  }
+  [data-portal="ADMIN"] .rc-workspace :is(
+    [class~="text-[9px]"], [class~="text-[10px]"], [class~="text-[10.5px]"],
+    [class~="text-[11px]"], [class~="text-[12px]"], small,
+    .employer-desk table, .employer-desk label, .employer-desk .pill
+  ) {
+    font-size: var(--page-label);
+    line-height: 1.4;
+  }
+  [data-portal="ADMIN"] .rc-workspace :is(.employer-desk, .employer-desk button, p.text-xs) {
+    font-size: var(--page-body);
+    line-height: 1.5;
+  }
+  [data-portal="ADMIN"] .rc-workspace :is(h2.text-sm, h2.text-base, .employer-desk h2) {
+    font-size: var(--page-section);
+    line-height: 1.35;
+  }
+  [data-portal="ADMIN"] .rc-workspace :is(input:not([type=checkbox],[type=radio],[type=range]),select,textarea) {
+    font-size: 1rem;
+    line-height: 1.4;
+  }
+  [data-portal="ADMIN"] .rc-workspace :is(th, .uppercase.tracking-wider) {
+    letter-spacing: .025em;
+  }
+  /* Keep the trend line below the amount, even when the title wraps. */
+  [data-portal="ADMIN"] .rc-workspace .rc-metric > .relative {
+    height: 100%;
+  }
+  [data-portal="ADMIN"] .rc-workspace .rc-metric > .absolute.bottom-0 {
+    height: 1.75rem;
+  }
+  [data-portal="ADMIN"] .rc-workspace .rc-metric > .absolute.bottom-0 + .relative {
+    padding-bottom: 1.75rem;
+  }
+  [data-portal="ADMIN"] .rc-workspace .rc-metric :is(.truncate, .font-mono-num) {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    line-height: 1.3;
+  }
+  [data-portal="ADMIN"] .rc-workspace .rc-metric .flex.items-center.justify-between {
+    flex-wrap: wrap;
+  }
+}
