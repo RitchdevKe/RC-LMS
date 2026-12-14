@@ -4,12 +4,12 @@ import cors from 'cors';
 import fs from 'node:fs';
 import path from 'node:path';
 import { apiRouter } from './routes/index.js';
-import { getDb } from './db/index.js';
+import { allowsDemoData, getDb } from './db/index.js';
 import { seedDatabase } from './db/seed.js';
 
 export function createApp(options?: { skipSeed?: boolean }) {
   const db = getDb();
-  if (!options?.skipSeed) {
+  if (!options?.skipSeed && allowsDemoData(db)) {
     withProvenanceActor('SYSTEM:seed', () => seedDatabase(db));
   }
 

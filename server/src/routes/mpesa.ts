@@ -2,7 +2,7 @@ import { drawdownPaymentError } from '../domain/drawdownSettlement.js';
 import { recoveryBalance } from '../domain/payrollEngine.js';
 import { payrollReservation } from '../domain/payrollEngine.js';
 import { Router } from 'express';
-import { getDb, newId } from '../db/index.js';
+import { allowsDemoData, getDb, newId } from '../db/index.js';
 import {
   requireAuth,
   requireCapability,
@@ -41,12 +41,16 @@ export const mpesaRouter = Router();
 
 function checkWebhookSecret(req: any, res: any, db: ReturnType<typeof getDb>, b2c = false): boolean {
   const cfg = b2c ? resolveB2cConfig(db) : resolveExtendedDarajaConfig(db);
+  if (!allowsDemoData(db) && (cfg.env !== 'production' || !cfg.webhookSecret)) {
+    res.status(503).json({error:'Production callback authentication is unavailable.'});
+    return false;
+  }
   const productionB2c = b2c && (cfg.env === 'production' || process.env.NODE_ENV === 'production');
   if (productionB2c && !cfg.webhookSecret) {
     res.status(503).json({ error: 'B2C callback authentication is unavailable.' });
     return false;
   }
-  if ((b2c || cfg.isOauthReady) && cfg.webhookSecret) {
+  if ((!allowsDemoData(db) || b2c || cfg.isOauthReady) && cfg.webhookSecret) {
     const provided = String(req.headers['x-daraja-secret'] || req.query.token || '');
     if (provided !== cfg.webhookSecret) {
       res.status(403).json({ error: 'Invalid Daraja callback token.' });
@@ -89,6 +93,10 @@ mpesaRouter.post('/stk/callback', (req, res) => {
   const db = getDb();
   const cfg = resolveDarajaConfig(db);
   const webhookSecret = cfg.webhookSecret;
+  if (!allowsDemoData(db) && (!cfg.isLiveConfigured || !webhookSecret || cfg.baseUrl !== 'https://api.safaricom.co.ke')) {
+    res.status(503).json({error:'STK callback authentication is unavailable.'});
+    return;
+  }
   if (cfg.isLiveConfigured && webhookSecret) {
     const provided = String(req.headers['x-daraja-secret'] || req.query.token || '');
     if (provided !== webhookSecret) {
@@ -318,6 +326,30 @@ mpesaRouter.post('/pull/callback', async (req, res) => {
 // Authenticated endpoints for Client Portal, Employer (SME) Portal & Admin
 mpesaRouter.use(requireAuth);
 
+// Explicit simulator routes are only available in isolated, in-memory sessions.
+mpesaRouter.post(['/c2b/simulate','/stk/:id/simulate-callback','/b2c/:id/simulate-callback'], (_req,res,next) => {
+  if (allowsDemoData(getDb())) return next();
+  res.status(403).json({error:'Payment simulation is disabled for persistent databases.'});
+});
+
+mpesaRouter.post(['/pull/query','/pull/register','/c2b/register-urls','/stk/initiate','/b2c/disburse'], (req,res,next) => {
+  const db = getDb();
+  if (allowsDemoData(db)) return next();
+  if (req.body?.simulatedTransactions !== undefined) {
+    res.status(403).json({error:'Only provider-sourced payments are accepted.'});
+    return;
+  }
+  const kind = req.path.split('/')[1].toLowerCase();
+  const cfg = kind === 'b2c' ? resolveB2cConfig(db) : resolveExtendedDarajaConfig(db);
+  const ready = kind === 'b2c' ? cfg.isB2cLiveConfigured : kind === 'pull' ? cfg.isPullLiveConfigured :
+    kind === 'stk' ? cfg.isStkLiveConfigured : cfg.isC2bLiveConfigured;
+  if (cfg.env !== 'production' || !cfg.webhookSecret || !ready) {
+    res.status(503).json({error:'Production M-PESA is not configured for this action.'});
+    return;
+  }
+  next();
+});
+
 mpesaRouter.get(
   '/status',
   requirePortal('ADMIN'),
@@ -327,16 +359,17 @@ mpesaRouter.get(
     const cfg = resolveExtendedDarajaConfig(db);
     const b2c = resolveB2cConfig(db);
     res.json({
+      simulationEnabled: allowsDemoData(db),
       b2cEnv: b2c.env,
       env: cfg.env,
       baseUrl: cfg.baseUrl,
       shortcode: cfg.shortcode,
       b2cShortcode: b2c.b2cShortcode,
       isOauthReady: cfg.isOauthReady,
-      isStkLiveConfigured: cfg.isStkLiveConfigured,
-      isB2cLiveConfigured: b2c.isB2cLiveConfigured,
-      isC2bLiveConfigured: cfg.isC2bLiveConfigured,
-      isPullLiveConfigured: cfg.isPullLiveConfigured,
+      isStkLiveConfigured: cfg.isStkLiveConfigured && (allowsDemoData(db) || (cfg.env === 'production' && Boolean(cfg.webhookSecret))),
+      isB2cLiveConfigured: b2c.isB2cLiveConfigured && (allowsDemoData(db) || b2c.env === 'production'),
+      isC2bLiveConfigured: cfg.isC2bLiveConfigured && (allowsDemoData(db) || (cfg.env === 'production' && Boolean(cfg.webhookSecret))),
+      isPullLiveConfigured: cfg.isPullLiveConfigured && (allowsDemoData(db) || (cfg.env === 'production' && Boolean(cfg.webhookSecret))),
       hasInitiatorName: Boolean(cfg.initiatorName),
       hasSecurityCredential: Boolean(cfg.securityCredential),
       hasNominatedNumber: Boolean(cfg.nominatedNumber),

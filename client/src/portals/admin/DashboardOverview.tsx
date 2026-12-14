@@ -22,6 +22,8 @@ import { DiversitySlice, ProductDiversityChart } from '../../components/charts/P
 import { OriginationFunnel, ParAgeingChart } from '../../components/charts/OriginationFunnel';
 
 interface OverviewPayload {
+  readiness?: { openOwnership: number; invalidPeriods: number; failedPayments: number; quarantined: number; seedMarkers: number; journalExceptions: number };
+  canViewLedger: boolean;
   coreMetrics: Array<{
     id: string;
     label: string;
@@ -80,9 +82,13 @@ export const DashboardOverview: React.FC<{
   onNavigate: (navId: string) => void;
 }> = ({ subTab, user, onNavigate }) => {
   const widgetSet = user?.access?.allowedWidgets ? new Set(user.access.allowedWidgets) : null;
-  const hasWidget = (key: string) => !widgetSet || widgetSet.has(key);
+  const hasWidget = (key: string) => (!widgetSet || widgetSet.has(key)) &&
+    (key !== 'wgt_4eyes_approvals' || user?.access?.allowedSubmodules.includes('operations:queues'));
   const [data, setData] = useState<OverviewPayload | null>(null);
   const [loading, setLoading] = useState(true);
+  const [overviewError, setOverviewError] = useState(false);
+  const [searchStatus, setSearchStatus] = useState('');
+  const [aiError, setAiError] = useState('');
   const [ledgerSearch, setLedgerSearch] = useState('');
   const [productFilter, setProductFilter] = useState('ALL');
   const [masked, setMasked] = useState(true);
@@ -100,14 +106,17 @@ export const DashboardOverview: React.FC<{
     try {
       const res = await apiFetch<OverviewPayload>('/dashboard/overview');
       setData(res);
+      setOverviewError(false);
+    } catch {
+      setOverviewError(true);
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
-    loadOverview();
-  }, []);
+    if (subTab === 'dashboard:overview' || subTab === 'dashboard:quick-stats') loadOverview();
+  }, [subTab]);
 
   const filteredLedger = useMemo(() => {
     if (!data) return [];
@@ -129,7 +138,7 @@ export const DashboardOverview: React.FC<{
     const lines = filteredLedger.map((r) =>
       [
         r.facility_no,
-        `"${r.obligor_name}"`,
+        r.obligor_name,
         r.product_family,
         r.structure,
         r.approved_limit_cents / 100,
@@ -137,7 +146,11 @@ export const DashboardOverview: React.FC<{
         r.effective_due_date || r.next_due_date || '',
         r.days_past_due,
         r.status,
-      ].join(',')
+      ].map(value => {
+        if (typeof value !== 'string') return value;
+        const text = /^\s*[=+@-]/.test(value) ? "'" + value : value;
+        return '"' + text.replace(/"/g, '""') + '"';
+      }).join(',')
     );
     const blob = new Blob([[headers.join(','), ...lines].join('\n')], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
@@ -151,22 +164,33 @@ export const DashboardOverview: React.FC<{
   const runGlobalSearch = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!globalQuery.trim()) return;
-    const res = await apiFetch<{ results: Array<{ id: string; title: string; subtitle: string; type: string }> }>(
+    setSearchResults([]);
+    setSearchStatus('Searching…');
+    try {
+      const res = await apiFetch<{ results: Array<{ id: string; title: string; subtitle: string; type: string }> }>(
       `/dashboard/quick-search?q=${encodeURIComponent(globalQuery)}`
     );
-    setSearchResults(res.results);
+      setSearchResults(res.results);
+      setSearchStatus(res.results.length ? '' : 'No matching records within your access.');
+    } catch {
+      setSearchStatus('Search failed. Please try again.');
+    }
   };
 
   const askSeerAI = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!aiPrompt.trim()) return;
     setAiLoading(true);
+    setAiError('');
+    setAiResponse(null);
     try {
       const res = await apiFetch<{ answer: string; basis: string; guardrail: string }>(
         '/dashboard/seer-ai',
         { method: 'POST', body: JSON.stringify({ prompt: aiPrompt }) }
       );
       setAiResponse(res);
+    } catch (e) {
+      setAiError(e instanceof Error ? e.message : 'Unable to answer. Please retry.');
     } finally {
       setAiLoading(false);
     }
@@ -180,21 +204,24 @@ export const DashboardOverview: React.FC<{
           <p className="mt-1 text-xs text-[#5B4D72]">
             Permission-filtered lookup across SMEs, facilities, masked customer IDs, and payroll batches (audited).
           </p>
-          <form onSubmit={runGlobalSearch} className="mt-4 flex gap-3">
+          <form onSubmit={runGlobalSearch} className="mt-4 flex flex-col gap-3 sm:flex-row">
             <div className="relative flex-1">
               <Search className="absolute left-3.5 top-3 h-4 w-4 text-[#5B4D72]" />
               <input
+                aria-label="Search customer, facility or payroll batch"
+                disabled={searchStatus === 'Searching…'}
                 value={globalQuery}
-                onChange={(e) => setGlobalQuery(e.target.value)}
+                onChange={(e) => {setGlobalQuery(e.target.value); setSearchResults([]); setSearchStatus('');}}
                 placeholder="Search by SME name, facility number (e.g. RC-PF), national ID, or batch ID (PB-00001)..."
                 className="w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] py-2.5 pl-10 pr-4 text-sm focus:border-[#9403AC] focus:outline-none"
               />
             </div>
-            <button type="submit" className="rc-btn-primary rounded-xl px-5 py-2.5 text-sm font-semibold">
+            <button type="submit" disabled={!globalQuery.trim() || searchStatus === 'Searching…'} className="rc-btn-primary disabled:opacity-50 rounded-xl px-5 py-2.5 text-sm font-semibold">
               Search
             </button>
           </form>
 
+          <p role="status" className="mt-3 text-sm">{searchStatus}</p>
           <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {searchResults.map((r) => (
               <div key={`${r.type}-${r.id}`} className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-4">
@@ -227,6 +254,7 @@ export const DashboardOverview: React.FC<{
 
           <form onSubmit={askSeerAI} className="mt-5 flex flex-col gap-3 sm:flex-row">
             <input
+              aria-label="Portfolio question"
               value={aiPrompt}
               onChange={(e) => setAiPrompt(e.target.value)}
               placeholder="Ask about overdue facilities, pending cheques, or product exposure..."
@@ -234,7 +262,7 @@ export const DashboardOverview: React.FC<{
             />
             <button
               type="submit"
-              disabled={aiLoading}
+              disabled={aiLoading || !aiPrompt.trim()}
               className="rc-btn-orange inline-flex items-center justify-center gap-2 rounded-xl px-5 py-2.5 text-sm font-semibold"
             >
               <Send className="h-4 w-4" />
@@ -260,6 +288,7 @@ export const DashboardOverview: React.FC<{
             ))}
           </div>
 
+          {aiError && <p role="alert" className="mt-4 text-sm text-rose-800">{aiError}</p>}
           {aiResponse && (
             <div className="mt-6 space-y-3 rounded-xl border border-[#9403AC]/25 bg-[#FAF5FD] p-5">
               <div className="text-sm font-medium text-[#1A0D2E] leading-relaxed">{aiResponse.answer}</div>
@@ -273,6 +302,13 @@ export const DashboardOverview: React.FC<{
       </div>
     );
   }
+
+  if (!loading && overviewError) return (
+    <section role="alert" className="space-y-3 rounded-2xl bg-white p-5 text-sm">
+      <p>Could not refresh the portfolio. Check your connection and try again.</p>
+      <button className="rc-btn-primary rounded-xl px-4 py-3" onClick={loadOverview}>Retry dashboard</button>
+    </section>
+  );
 
   if (loading || !data) {
     return (
@@ -310,6 +346,32 @@ export const DashboardOverview: React.FC<{
           )}
         </div>
       </div>
+
+      {data.readiness && (
+        <details className="rounded-2xl border border-[#E6E0F0] bg-white px-4 text-sm text-[#310264]">
+          <summary className="cursor-pointer py-4 font-bold">
+            Live data review · {Object.values(data.readiness).some(n => n > 0) ? 'Action required' : 'Manual sign-off required'}
+          </summary>
+          <dl className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            {[
+              ['Open ownership reviews', data.readiness.openOwnership],
+              ['Quarantined records', data.readiness.quarantined],
+              ['Nonstandard salary periods', data.readiness.invalidPeriods],
+              ['Failed payment instructions', data.readiness.failedPayments],
+              ['Incomplete or unbalanced journals', data.readiness.journalExceptions],
+              ['Financial records with seed IDs', data.readiness.seedMarkers],
+            ].map(([label,count]) => <div key={label} className="rounded-xl bg-[#FAF8FD] p-3">
+              <dt>{label}</dt><dd className="text-lg font-bold">{count}</dd>
+            </div>)}
+          </dl>
+          <p className="py-3 text-xs">Seed IDs cover invoices, advances, payment instructions and reconciliation entries. Review all opening balances and owners before cutover. These counts cannot certify live data.</p>
+          <div className="flex flex-wrap gap-2 pb-4">
+            <button className="rounded-xl border px-3 py-3" onClick={() => onNavigate('settings:audit-trail')}>Audit trail</button>
+            <button className="rounded-xl border px-3 py-3" onClick={() => onNavigate('payments:outbound')}>Outbound payments</button>
+            <button className="rounded-xl border px-3 py-3" onClick={() => onNavigate('payroll:rosters')}>Payroll rosters</button>
+          </div>
+        </details>
+      )}
 
       {/* Quick Stats Throughput Strip when viewing Quick Stats submodule */}
       {subTab === 'dashboard:quick-stats' && data.quickStats && (
@@ -441,7 +503,7 @@ export const DashboardOverview: React.FC<{
           </div>
         )}
 
-      {/* TIER 4: Live Portfolio Ledger */}
+      {data.canViewLedger && <>
       <section className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-xs">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-sm font-bold text-[#310264]">Portfolio Detail Ledger</h2>
@@ -449,6 +511,7 @@ export const DashboardOverview: React.FC<{
             <div className="relative">
               <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-[#5B4D72]" />
               <input
+                aria-label="Filter ledger"
                 value={ledgerSearch}
                 onChange={(e) => setLedgerSearch(e.target.value)}
                 placeholder="Search borrower or facility..."
@@ -457,7 +520,7 @@ export const DashboardOverview: React.FC<{
             </div>
             <div className="flex items-center gap-1 rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] px-2.5 py-1.5 text-xs">
               <Filter className="h-3.5 w-3.5 text-[#5B4D72]" />
-              <select
+              <select aria-label="Filter product family"
                 value={productFilter}
                 onChange={(e) => setProductFilter(e.target.value)}
                 className="bg-transparent text-xs font-medium text-[#310264] focus:outline-none"
@@ -478,6 +541,7 @@ export const DashboardOverview: React.FC<{
             </button>
             <button
               type="button"
+              disabled={!filteredLedger.length}
               onClick={exportCsv}
               className="inline-flex items-center gap-1.5 rounded-xl bg-[#310264] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#9403AC]"
             >
@@ -501,6 +565,7 @@ export const DashboardOverview: React.FC<{
               </tr>
             </thead>
             <tbody className="divide-y divide-[#E6E0F0]">
+              {!filteredLedger.length && <tr><td colSpan={8} className="p-4 text-sm">No facilities match the selected filters.</td></tr>}
               {filteredLedger.map((f) => (
                 <tr key={f.id} className="hover:bg-[#FAF8FD]">
                   <td className="px-3 py-3 font-mono-num font-semibold text-[#310264]">{f.facility_no}</td>
@@ -547,6 +612,7 @@ export const DashboardOverview: React.FC<{
           </table>
         </div>
       </section>
+      </>}
 
       <Modal
         open={!!selectedFacility}

@@ -15,6 +15,7 @@ import { Badge } from '../../components/common/Badge';
 import { Modal } from '../../components/common/Modal';
 
 interface DarajaStatusInfo {
+  simulationEnabled: boolean;
   env: string;
   shortcode: string;
   b2cShortcode: string;
@@ -129,7 +130,7 @@ export const MpesaOutboundB2cPanel: React.FC<{
             <Badge tone={statusInfo?.isB2cLiveConfigured ? 'teal' : 'orange'}>
               {statusInfo?.isB2cLiveConfigured
                 ? `${statusInfo.b2cEnv === 'production' ? 'PRODUCTION' : 'SANDBOX'} B2C (${statusInfo.b2cShortcode})`
-                : statusInfo?.b2cEnv === 'production' ? 'PRODUCTION · CONFIGURATION INCOMPLETE' : 'SANDBOX SIMULATION'}
+                : statusInfo?.simulationEnabled ? 'SANDBOX SIMULATION' : 'B2C UNAVAILABLE'}
             </Badge>
           </div>
           <p className="mt-0.5 text-xs text-[#5B4D72]">
@@ -144,7 +145,7 @@ export const MpesaOutboundB2cPanel: React.FC<{
           >
             <RefreshCw className="h-3.5 w-3.5" /> Refresh B2C
           </button>
-          {canPay && (
+          {canPay && (statusInfo?.simulationEnabled || statusInfo?.isB2cLiveConfigured) && (
             <button
               type="button"
               onClick={() => setOpenModal(true)}
@@ -196,7 +197,7 @@ export const MpesaOutboundB2cPanel: React.FC<{
                     <Badge tone={mpesaBadgeTone(row.status)}>{row.status}</Badge>
                   </td>
                   <td className="px-3 py-2.5 text-right whitespace-nowrap">
-                    {row.status === 'PENDING' && row.daraja_mode === 'SANDBOX_SIMULATED' && canPay ? (
+                    {row.status === 'PENDING' && row.daraja_mode === 'SANDBOX_SIMULATED' && statusInfo?.simulationEnabled && canPay ? (
                       <div className="inline-flex gap-1">
                         <button
                           type="button"
@@ -495,7 +496,7 @@ export const MpesaInboundPanel: React.FC<{
                 <Smartphone className="h-4 w-4 text-[#9403AC]" /> Lipa Na M-Pesa STK Push &amp; Query
               </h2>
               <Badge tone={statusInfo?.isStkLiveConfigured ? 'teal' : 'orange'}>
-                {statusInfo?.isStkLiveConfigured ? 'LIVE DARAJA STK' : 'SANDBOX STK'}
+                {statusInfo?.isStkLiveConfigured ? 'LIVE DARAJA STK' : statusInfo?.simulationEnabled ? 'SANDBOX STK' : 'STK UNAVAILABLE'}
               </Badge>
             </div>
             <p className="mt-0.5 text-xs text-[#5B4D72]">
@@ -510,7 +511,7 @@ export const MpesaInboundPanel: React.FC<{
             >
               <RefreshCw className="h-3.5 w-3.5" /> Refresh
             </button>
-            {canPay && (
+            {canPay && (statusInfo?.simulationEnabled || statusInfo?.isStkLiveConfigured) && (
               <button
                 type="button"
                 onClick={() => {
@@ -565,7 +566,7 @@ export const MpesaInboundPanel: React.FC<{
                         >
                           Query Status
                         </button>
-                        {r.daraja_mode === 'SANDBOX_SIMULATED' && canPay && (
+                        {r.daraja_mode === 'SANDBOX_SIMULATED' && statusInfo?.simulationEnabled && canPay && (
                           <button
                             type="button"
                             disabled={busyKey === `stk-sim-${r.id}`}
@@ -601,7 +602,7 @@ export const MpesaInboundPanel: React.FC<{
                 <ArrowDownLeft className="h-4 w-4 text-[#087F8C]" /> Live M-Pesa C2B Paybill Stream (Shortcode {statusInfo?.shortcode || '4092811'})
               </h2>
               <Badge tone={statusInfo?.isC2bLiveConfigured ? 'teal' : 'orange'}>
-                {statusInfo?.isC2bLiveConfigured ? 'LIVE C2B' : 'SANDBOX C2B'}
+                {statusInfo?.isC2bLiveConfigured ? 'LIVE C2B' : statusInfo?.simulationEnabled ? 'SANDBOX C2B' : 'C2B UNAVAILABLE'}
               </Badge>
             </div>
             <p className="mt-0.5 text-xs text-[#5B4D72]">
@@ -609,7 +610,7 @@ export const MpesaInboundPanel: React.FC<{
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            {canEdit && (
+            {canEdit && (statusInfo?.isC2bLiveConfigured || statusInfo?.simulationEnabled) && (
               <button
                 type="button"
                 disabled={busyKey === 'c2b-reg'}
@@ -619,7 +620,7 @@ export const MpesaInboundPanel: React.FC<{
                 Register C2B URLs
               </button>
             )}
-            {canPay && statusInfo && !(statusInfo.isC2bLiveConfigured && statusInfo.env === 'production') && (
+            {canPay && statusInfo?.simulationEnabled && !(statusInfo.isC2bLiveConfigured && statusInfo.env === 'production') && (
               <button
                 type="button"
                 onClick={() => setSimC2bOpen(true)}
@@ -982,7 +983,7 @@ export const MpesaReconcilePullPanel: React.FC<{
               <ShieldCheck className="h-4 w-4 text-[#087F8C]" /> M-Pesa Pull Recovery, Transaction Verification &amp; Auto-Reconcile
             </h2>
             <Badge tone={statusInfo?.isPullLiveConfigured ? 'teal' : 'orange'}>
-              {statusInfo?.isPullLiveConfigured ? 'LIVE PULL API' : 'SANDBOX PULL'}
+              {statusInfo?.isPullLiveConfigured ? 'LIVE PULL API' : statusInfo?.simulationEnabled ? 'SANDBOX PULL' : 'PULL UNAVAILABLE'}
             </Badge>
           </div>
           <p className="mt-0.5 text-xs text-[#5B4D72]">
@@ -995,7 +996,7 @@ export const MpesaReconcilePullPanel: React.FC<{
             <>
               <button
                 type="button"
-                disabled={busyKey === 'pull-reg'}
+                disabled={busyKey === 'pull-reg' || !(statusInfo?.isPullLiveConfigured || statusInfo?.simulationEnabled)}
                 onClick={registerPull}
                 className="rounded-xl border border-[#E6E0F0] px-3 py-1.5 text-xs font-semibold text-[#310264] hover:border-[#9403AC] disabled:opacity-50"
               >
@@ -1003,7 +1004,7 @@ export const MpesaReconcilePullPanel: React.FC<{
               </button>
               <button
                 type="button"
-                onClick={() => setPullOpen(true)}
+                disabled={!(statusInfo?.isPullLiveConfigured || statusInfo?.simulationEnabled)} onClick={() => setPullOpen(true)}
                 className="rounded-xl bg-[#310264] px-3.5 py-1.5 text-xs font-bold text-white hover:bg-[#9403AC]"
               >
                 Pull Missing Payments (48h)
@@ -1152,14 +1153,14 @@ export const MpesaReconcilePullPanel: React.FC<{
               />
             </div>
           </div>
-          <label className="flex items-center gap-2 text-[#310264] font-semibold">
+          {statusInfo?.simulationEnabled && <label className="flex items-center gap-2 text-[#310264] font-semibold">
             <input
               type="checkbox"
               checked={txForm.recordIfMissing}
               onChange={(e) => setTxForm({ ...txForm, recordIfMissing: e.target.checked })}
             />
             Record into ledger immediately if verified missing (Sandbox / verified recovery)
-          </label>
+          </label>}
           <div className="flex justify-end gap-2 pt-2">
             <button type="button" onClick={() => setTxOpen(false)} className="rounded-xl border border-[#E6E0F0] px-4 py-2 font-semibold">
               Cancel

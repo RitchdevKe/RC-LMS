@@ -17,7 +17,7 @@ export const ProductDiversityChart: React.FC<{ slices: DiversitySlice[] }> = ({ 
   let offset = 0;
 
   return (
-    <div className="flex flex-col items-center gap-4 sm:flex-row">
+    <div className="flex flex-wrap items-center justify-center gap-4">
       <div className="relative h-40 w-40 shrink-0">
         <svg viewBox="0 0 150 150" className="h-full w-full -rotate-90">
           <circle cx="75" cy="75" r={r} fill="none" stroke="#F1ECF8" strokeWidth="20" />
@@ -51,16 +51,16 @@ export const ProductDiversityChart: React.FC<{ slices: DiversitySlice[] }> = ({ 
         </div>
       </div>
 
-      <div className="w-full space-y-2.5">
+      <div className="min-w-0 basis-72 grow space-y-2.5">
         {slices.map((s) => {
           const pct = ((s.valueCents / total) * 100).toFixed(1);
           return (
-            <div key={s.name} className="flex items-center justify-between text-xs">
+            <div key={s.name} className="flex flex-wrap items-center justify-between gap-1 text-xs">
               <div className="flex items-center gap-2 min-w-0">
                 <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: s.color }} />
-                <span className="truncate font-medium text-[#1A0D2E]">{s.name}</span>
+                <span className="break-words font-medium text-[#1A0D2E]">{s.name}</span>
               </div>
-              <div className="ml-2 shrink-0 text-right">
+              <div className="ml-auto min-w-0 break-words text-right">
                 <span className="font-mono-num font-semibold text-[#310264]">{formatKes(s.valueCents)}</span>
                 <span className="ml-1.5 text-[11px] text-[#5B4D72]">({pct}%)</span>
               </div>

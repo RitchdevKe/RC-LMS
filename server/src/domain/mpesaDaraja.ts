@@ -1,6 +1,6 @@
 import { applyFacilityPayment, applyInvoicePayment, invoicePaymentError, receiptAllocation } from './invoiceSettlement.js';
 import type { DatabaseSync } from 'node:sqlite';
-import { newId, runInTx } from '../db/index.js';
+import { allowsDemoData, newId, runInTx } from '../db/index.js';
 import { postJournal } from './ledgerEngine.js';
 import { kesToCents, nowNairobiISO, todayNairobiISO } from './money.js';
 import {
@@ -1554,6 +1554,9 @@ export async function queryDarajaTransactionStatus(
     };
   }
 
+  if (!allowsDemoData(db) && (cfg.env !== 'production' || !cfg.isB2cLiveConfigured || !cfg.webhookSecret)) {
+    throw new Error('No matching ledger record. Production provider verification is unavailable.');
+  }
   if (cfg.isB2cLiveConfigured) {
     const token = await fetchDarajaAccessToken(cfg);
     const originatorConversationId = `TXST_${newId('tsq').toUpperCase()}`;

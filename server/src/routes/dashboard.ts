@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { getDb, newId } from '../db/index.js';
-import { requireAuth, requirePortal } from '../middleware/auth.js';
+import { isSubmoduleAllowed } from '../domain/rbac.js';
+import { requireAuth, requirePortal, requireSubmodule } from '../middleware/auth.js';
 import { formatKes, nowNairobiISO, todayNairobiISO } from '../domain/money.js';
 
 const MONTH_LABELS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -23,7 +24,10 @@ dashboardRouter.use(requireAuth, requirePortal('ADMIN'));
  * Live 4-Tier Dashboard > Overview (Section 4.3 & 12.1)
  * All KPIs, charts, funnel, PAR ageing and ledger rows are computed live from SQLite.
  */
-dashboardRouter.get('/overview', (_req, res) => {
+dashboardRouter.get('/overview', requireSubmodule('dashboard:overview', 'dashboard:quick-stats'), (req, res) => {
+  const auth = req.auth!;
+  const can = (id: string) => isSubmoduleAllowed(auth.access, id);
+  const widget = (key: string) => auth.access.allowedWidgets.includes(key);
   const db = getDb();
 
   const facilityTotals = db
@@ -425,55 +429,76 @@ dashboardRouter.get('/overview', (_req, res) => {
     .prepare(
       `SELECT f.*, d.controlling_constraint, d.effective_due_date
        FROM facilities f
-       LEFT JOIN facility_drawdowns d ON d.facility_id = f.id AND d.status IN ('ACTIVE','OVERDUE')
+       LEFT JOIN facility_drawdowns d ON d.id = (
+         SELECT draw.id FROM facility_drawdowns draw WHERE draw.facility_id=f.id AND draw.status IN ('ACTIVE','OVERDUE','PARTIALLY_PAID') AND draw.outstanding_cents>0
+         ORDER BY draw.effective_due_date IS NULL, draw.effective_due_date, draw.id LIMIT 1
+       )
        ORDER BY f.days_past_due DESC, f.outstanding_principal_cents DESC`
     )
     .all();
 
+  // Counts are review indicators, never instructions to delete records.
+  const readiness = auth.access.roleCode === 'SUPER_ADMIN' && !auth.isPreview ? db.prepare(`
+    SELECT (SELECT count(*) FROM ownership_review WHERE disposition='OPEN') AS openOwnership,
+      (SELECT count(*) FROM net_salary_snapshots WHERE period_label NOT GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]'
+         OR substr(period_label,6) NOT BETWEEN '01' AND '12') AS invalidPeriods,
+      (SELECT count(*) FROM payment_instructions WHERE status='FAILED') AS failedPayments,
+      (SELECT count(*) FROM verification_quarantine) AS quarantined,
+      (SELECT count(*) FROM invoices WHERE instr(lower(id),'seed')>0) +
+      (SELECT count(*) FROM salary_advances WHERE instr(lower(id),'seed')>0) +
+      (SELECT count(*) FROM payment_instructions WHERE instr(lower(id),'seed')>0) +
+      (SELECT count(*) FROM reconciliation_entries WHERE instr(lower(id),'seed')>0) AS seedMarkers,
+      (SELECT count(*) FROM (SELECT j.id FROM journals j LEFT JOIN journal_lines l ON j.id=l.journal_id
+        GROUP BY j.id HAVING count(l.journal_id)<2 OR sum(l.debit_cents)<>sum(l.credit_cents))) AS journalExceptions
+  `).get() : undefined;
+
   res.json({
-    coreMetrics,
-    monthlyPerformance,
-    productDiversity,
-    originationFunnel,
-    quickStats,
-    parAgeing: [
+    readiness,
+    canViewLedger: can('loans:register'),
+    coreMetrics: widget('wgt_core_kpis') ? coreMetrics : [],
+    monthlyPerformance: widget('wgt_disbursement_velocity') ? monthlyPerformance : [],
+    productDiversity: widget('wgt_product_mix') ? productDiversity : [],
+    originationFunnel: widget('wgt_par_funnel') ? originationFunnel : [],
+    quickStats: can('dashboard:quick-stats') ? quickStats : undefined,
+    parAgeing: widget('wgt_par_funnel') ? [
       { bucket: 'Current (0 DPD)', amountCents: parBuckets.current_cents + saExposure.sa_outstanding_cents, color: '#087F8C' },
       { bucket: 'PAR 1–30', amountCents: parBuckets.dpd_1_30_cents, color: '#9403AC' },
       { bucket: 'PAR 31–60', amountCents: parBuckets.dpd_31_60_cents, color: '#F86805' },
       { bucket: 'PAR 61–90', amountCents: parBuckets.dpd_61_90_cents, color: '#A30653' },
       { bucket: 'PAR 90+', amountCents: parBuckets.dpd_90_plus_cents, color: '#7F1D1D' },
-    ],
-    priorityActions,
-    portfolioLedger,
+    ] : [],
+    priorityActions: widget('wgt_4eyes_approvals') && can('operations:queues') ? priorityActions : [],
+    portfolioLedger: can('loans:register') ? portfolioLedger : [],
   });
 });
 
-dashboardRouter.get('/quick-search', (req, res) => {
+dashboardRouter.get('/quick-search', requireSubmodule('dashboard:quick-search'), (req, res) => {
   const q = String(req.query.q || '').trim();
   if (!q) {
     res.json({ results: [] });
     return;
   }
   const db = getDb();
+  const can = (id: string) => isSubmoduleAllowed(req.auth!.access, id);
   const like = `%${q}%`;
 
-  const smes = db
+  const smes = !can('registration:smes') ? [] : db
     .prepare(`SELECT id, trading_name AS title, registration_number AS subtitle, 'SME' AS type FROM smes WHERE trading_name LIKE ? OR legal_name LIKE ? OR registration_number LIKE ? LIMIT 8`)
     .all(like, like, like);
-  const facilities = db
+  const facilities = !can('loans:register') ? [] : db
     .prepare(`SELECT id, facility_no AS title, obligor_name || ' • ' || product_family AS subtitle, 'FACILITY' AS type FROM facilities WHERE facility_no LIKE ? OR obligor_name LIKE ? LIMIT 8`)
     .all(like, like);
-  const individuals = db
+  const individuals = !can('registration:individuals') ? [] : db
     .prepare(`SELECT id, full_name AS title, 'ID: ****' || SUBSTR(national_id, -4) AS subtitle, 'INDIVIDUAL' AS type FROM individual_customers WHERE full_name LIKE ? OR national_id LIKE ? LIMIT 8`)
     .all(like, like);
-  const batches = db
+  const batches = !can('payroll:batches') ? [] : db
     .prepare(`SELECT id, batch_no AS title, period_label || ' • ' || status AS subtitle, 'PAYROLL_BATCH' AS type FROM payroll_batches WHERE batch_no LIKE ? OR period_label LIKE ? LIMIT 8`)
     .all(like, like);
 
   db.prepare(
     `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, action, entity_type, entity_id, reason, created_at)
      VALUES (?, ?, ?, ?, 'ADMIN', 'QUICK_SEARCH_LOOKUP', 'SEARCH', ?, 'Admin Quick Search query', ?)`
-  ).run(newId('aud'), q, req.auth!.userId, req.auth!.role, q, nowNairobiISO());
+  ).run(newId('aud'), newId('search'), req.auth!.userId, req.auth!.role, 'quick-search', nowNairobiISO());
 
   res.json({ results: [...facilities, ...smes, ...individuals, ...batches] });
 });
@@ -483,9 +508,21 @@ dashboardRouter.get('/quick-search', (req, res) => {
  * Queries live permission-filtered SQLite records, returns transparent basis & source data.
  * Never approves, disburses, or alters ledger entries autonomously.
  */
-dashboardRouter.post('/seer-ai', (req, res) => {
+dashboardRouter.post('/seer-ai', requireSubmodule('dashboard:seer-ai'), (req, res) => {
   const { prompt } = req.body as { prompt?: string };
-  const text = (prompt || '').toLowerCase();
+  if (typeof prompt !== 'string' || !prompt.trim()) {
+    res.status(400).json({error:'Enter a question.'});
+    return;
+  }
+  const text = prompt.toLowerCase();
+  const can = (id: string) => isSubmoduleAllowed(req.auth!.access, id);
+  const wantsRisk = /overdue|par\b|arrears|risk/.test(text);
+  const wantsCheques = /cheque|pending|reconcil/.test(text);
+  if (((wantsRisk || !wantsCheques) && !can('loans:register')) ||
+      ((wantsCheques || !wantsRisk) && !can('payments:inbound'))) {
+    res.status(403).json({error:'Your role cannot view the records needed for this question.'});
+    return;
+  }
   const db = getDb();
 
   const facSummary = db
@@ -506,7 +543,7 @@ dashboardRouter.post('/seer-ai', (req, res) => {
   let answer = '';
   let basis = '';
 
-  if (text.includes('overdue') || text.includes('par') || text.includes('arrears') || text.includes('risk')) {
+  if (wantsRisk) {
     answer =
       overdue.length > 0
         ? `There ${overdue.length === 1 ? 'is' : 'are'} ${overdue.length} overdue facilit${overdue.length === 1 ? 'y' : 'ies'}: ${overdue
@@ -514,7 +551,11 @@ dashboardRouter.post('/seer-ai', (req, res) => {
             .join('; ')}.`
         : 'All facilities are currently 0 DPD (performing).';
     basis = 'Live facilities table (days_past_due > 0), Africa/Nairobi reporting date.';
-  } else if (text.includes('cheque') || text.includes('pending') || text.includes('reconcil')) {
+    if (wantsCheques) {
+      answer += ' Pending clearing cheques: ' + pendingCheques.length + '.';
+      basis += ' Also includes payment receipts pending clearing.';
+    }
+  } else if (wantsCheques) {
     answer =
       pendingCheques.length > 0
         ? `Pending clearing cheques: ${pendingCheques

@@ -37,6 +37,79 @@ function setupFreshDb() {
   return db;
 }
 
+test('Persistent startup and restart do not manufacture sample data', async () => {
+  const fs = await import('node:fs');
+  const path = await import('node:path');
+  const os = await import('node:os');
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'mkash-boot-'));
+  const file = path.join(folder, 'check.db');
+  try {
+    let db = resetDbForTests(file);
+    createApp();
+    assert.equal(db.prepare('SELECT count(*) n FROM users').get()?.n, 0);
+    db.exec("INSERT INTO users(id,email,full_name,password_hash,portal,role,created_at) VALUES('qa','qa@example.invalid','QA','disabled','ADMIN','SUPER_ADMIN',CURRENT_TIMESTAMP)");
+    db = resetDbForTests(file);
+    createApp();
+    const server = createApp().listen(0,'127.0.0.1');
+    try {
+      await new Promise(resolve => server.once('listening',resolve));
+      const base = 'http://127.0.0.1:' + (server.address() as {port:number}).port + '/api/mpesa/';
+      const headers = {Authorization:'Bearer '+createSessionForUser('qa'), 'Content-Type':'application/json'};
+      const status = await fetch(base+'status',{headers});
+      assert.equal(status.status,200);
+      assert.equal((await status.json() as any).simulationEnabled,false);
+      for (const route of ['c2b/simulate','stk/example/simulate-callback','b2c/example/simulate-callback','pull/query']) {
+        const response = await fetch(base+route,{headers,method:'POST',body:JSON.stringify({simulatedTransactions:[]})});
+        assert.equal(response.status,403,route);
+      }
+    } finally {server.close();}
+    for (const name of ['generated_reports','report_schedules','login_activity_logs','rate_overrides','invoices','payment_instructions','reconciliation_entries','support_tasks','support_communications','ops_runbook_runs','accounting_periods']) {
+      assert.equal(db.prepare('SELECT count(*) n FROM '+name).get()?.n, 0, name);
+    }
+  } finally {
+    resetDbForTests();
+    fs.rmSync(folder, {recursive:true, force:true});
+  }
+});
+
+test('Dashboard filters restricted records, redacts queries and lists each facility once', async () => {
+  const db = setupFreshDb();
+  db.exec(`INSERT INTO facility_drawdowns(id,drawdown_no,facility_id,principal_cents,outstanding_cents,disbursement_date,effective_due_date,status)
+    VALUES('review_a','REVIEW-A','fac_wc_1',100,100,'2026-01-01','2026-01-15','ACTIVE'),
+          ('review_b','REVIEW-B','fac_wc_1',100,100,'2026-01-01','2026-01-10','PARTIALLY_PAID')`);
+  for (const key of ['dashboard:overview','dashboard:quick-search','dashboard:seer-ai','loans:register','registration:smes','registration:individuals','payroll:batches']) {
+    db.prepare("INSERT INTO role_permissions VALUES (?, 'rol_credit_mgr','usr_credit_1',?,?,?,CURRENT_TIMESTAMP)")
+      .run('check-'+key, key.split(':')[0],key, Number(key.startsWith('dashboard:')));
+  }
+  const server = createApp({skipSeed:true}).listen(0,'127.0.0.1');
+  try {
+    await new Promise(resolve => server.once('listening',resolve));
+    const port = (server.address() as {port:number}).port;
+    const get = (user:string, route:string) => fetch('http://127.0.0.1:'+port+'/api/dashboard/'+route,
+      {headers:{Authorization:'Bearer '+createSessionForUser(user)}});
+    const admin = await (await get('usr_admin_1','overview')).json() as any;
+    assert.ok(admin.readiness.seedMarkers > 0);
+    const rows = admin.portfolioLedger.filter((r:any)=>r.id==='fac_wc_1');
+    assert.equal(rows.length,1);
+    assert.equal(rows[0].effective_due_date,'2026-01-10');
+    const staff = await (await get('usr_credit_1','overview')).json() as any;
+    assert.equal(staff.readiness,undefined);
+    assert.deepEqual(staff.portfolioLedger,[]);
+    assert.deepEqual(await (await get('usr_credit_1','quick-search?q=Savanna')).json(),{results:[]});
+    assert.equal(db.prepare("SELECT count(*) n FROM audit_events WHERE action='QUICK_SEARCH_LOOKUP' AND (correlation_id='Savanna' OR entity_id='Savanna')").get()?.n,0);
+    assert.equal((await get('usr_emp_1','overview')).status,403);
+  } finally {server.close();}
+});
+
+test('Non-calendar roster labels cannot override confirmed salary eligibility', () => {
+  const db = setupFreshDb();
+  const before = checkSalaryAdvanceEligibility(db,'emp_1',16);
+  db.exec(`INSERT INTO employee_roster_periods(id,sme_id,period_label,uploaded_by,status,total_employees,total_net_salary_cents,created_at)
+    VALUES('bad_period','sme_1','ZZTEST','QA','CONFIRMED',1,99999999,CURRENT_TIMESTAMP);
+    INSERT INTO net_salary_snapshots VALUES('bad_snapshot','sme_1','emp_1','bad_period','ZZTEST',99999999,'ACTIVE','2026-01-01','QA',CURRENT_TIMESTAMP)`);
+  assert.equal(checkSalaryAdvanceEligibility(db,'emp_1',16).snapshotId,before.snapshotId);
+});
+
 function seedFacilityStatement(db:ReturnType<typeof getDb>, facilityId:string, ref:string, direction:string, cents:number, channel = 'BANK_TRANSFER') {
   db.prepare(`INSERT INTO reconciliation_entries (id,statement_ref,channel,direction,value_date,counterparty,amount_cents,match_status,created_at)
     SELECT ?,?,?,?,?,obligor_name,?,'UNMATCHED',CURRENT_TIMESTAMP FROM facilities WHERE id=?`).run(ref,ref,channel,direction,todayNairobiISO(),cents,facilityId);

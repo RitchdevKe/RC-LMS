@@ -194,6 +194,8 @@ export function preparePayrollBatch(
       const snapshot = db.prepare(`SELECT ns.id, ns.employee_status FROM net_salary_snapshots ns
         JOIN employee_roster_periods rp ON rp.id = ns.roster_period_id AND rp.sme_id = ns.sme_id
         WHERE ns.sme_id = ? AND ns.employee_id = ? AND rp.status = 'CONFIRMED' AND ns.period_label <= ?
+          AND rp.period_label=ns.period_label
+          AND ns.period_label GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]' AND substr(ns.period_label,6) BETWEEN '01' AND '12'
         ORDER BY ns.period_label DESC, ns.created_at DESC, ns.rowid DESC LIMIT 1`)
         .get(params.smeId, emp.id, params.periodLabel);
       if (params.requireRoster && (!snapshot || snapshot.employee_status !== 'ACTIVE')) {

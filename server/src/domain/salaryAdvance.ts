@@ -105,6 +105,7 @@ export function checkSalaryAdvanceEligibility(
        JOIN employee_roster_periods r ON r.id = s.roster_period_id AND r.sme_id = s.sme_id
          AND r.period_label = s.period_label AND r.status = 'CONFIRMED'
        WHERE s.employee_id = ? AND s.sme_id = ?
+         AND s.period_label GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]' AND substr(s.period_label,6) BETWEEN '01' AND '12'
        ORDER BY s.period_label DESC, s.created_at DESC, s.rowid DESC LIMIT 1`
     )
     .get(employeeId, emp.sme_id) as
