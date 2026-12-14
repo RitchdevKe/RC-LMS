@@ -1,3 +1,4 @@
+import { tililUssd } from './tililUssd.js';
 import { Router } from 'express';
 import { getDb } from '../db/index.js';
 import { authRouter } from './auth.js';
@@ -66,6 +67,7 @@ apiRouter.get('/public/invoices/:token', (req, res) => {
   });
 });
 
+apiRouter.get('/ussd/tilil', tililUssd);
 apiRouter.use('/auth', authRouter);
 apiRouter.use('/dashboard', dashboardRouter);
 apiRouter.use('/crm', crmRouter);

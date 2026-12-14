@@ -329,6 +329,83 @@ test('SA-01: Employee net salary KES 60,000 yields max Salary Advance KES 20,000
   assert.equal(elig.availableLimitCents, kesToCents(20000));
 });
 
+test('Tilil USSD requires a verified caller, ordered inputs and one confirmation per quote', async () => {
+  const db=setupFreshDb();
+  const server=createApp({skipSeed:true}).listen(0,'127.0.0.1');
+  await new Promise<void>(resolve=>server.once('listening',resolve));
+  const port=(server.address() as {port:number}).port;
+  const old={...process.env};
+  const token='isolated-test-only'.repeat(3);
+  const day=(n:number)=>db.prepare("UPDATE config_register SET value=? WHERE key='SA_SIMULATED_DAY_OF_MONTH'").run(String(n));
+  const call=async(SESSIONID:string,INPUT:string,MSISDN='0714556677',auth=token,status=200)=>{
+    const q=new URLSearchParams({SESSIONID,INPUT,MSISDN,USSDCODE:'*658*3#',NETWORK:'saf'});
+    const r=await fetch('http://127.0.0.1:'+port+'/api/ussd/tilil?'+q,{headers:{authorization:'Bearer '+auth}});
+    assert.equal(r.status,status);
+    assert.equal(r.headers.get('cache-control'),'no-store');
+    return r.text();
+  };
+  try {
+    process.env.TILIL_USSD_ENABLED='false';
+    await call('off','',undefined,token,503);
+    Object.assign(process.env,{TILIL_USSD_ENABLED:'true',TILIL_USSD_TOKEN:token,TILIL_USSD_INPUT:'single',TILIL_USSD_RESPONSE:'plain'});
+    await call('bad','',undefined,'wrong',401);
+    const id='32445566';
+    const start=async(s:string)=>{
+      assert.match(await call(s,''),/^CON Welcome/);
+      assert.match(await call(s,id),/^CON MKASH/);
+    };
+    await call('id','');
+    assert.match(await call('id','00000000'),/^END Unable/);
+    await start('phone');
+    assert.match(await call('phone','2','0700000000'),/^END Session expired/);
+    assert.match(await call('phone','2'),/^END Recent Advances/);
+    await start('quit');
+    assert.match(await call('quit','0'),/^END Thank/);
+    day(14);
+    await start('window');
+    assert.match(await call('window','1'),/^END Unavailable/);
+    day(15);
+    await start('changed');
+    db.prepare("UPDATE sme_employees SET status='SUSPENDED' WHERE id='emp_1'").run();
+    assert.match(await call('changed','1'),/^END Unable/);
+    db.prepare("UPDATE sme_employees SET status='ACTIVE' WHERE id='emp_1'").run();
+    await start('cancel');
+    assert.match(await call('cancel','1'),/Enter amount/);
+    assert.match(await call('cancel','1000'),/Fee/);
+    assert.match(await call('cancel','2'),/cancelled/);
+    assert.match(await call('cancel','1'),/^END Session expired/);
+    const count=()=>Number(db.prepare("SELECT count(*) n FROM salary_advances WHERE employee_id='emp_1' AND channel='USSD'").get()!.n);
+    for(const mode of ['single','cumulative']){
+      process.env.TILIL_USSD_INPUT=mode;
+      await start(mode);
+      const before=count();
+      const step=(v:string)=>call(mode,mode==='single'?v.split('*').pop()!:id+'*'+v);
+      assert.match(await step('1'),/Enter amount/);
+      const quote=await step('1*1000');
+      assert.match(quote,/Net Payout/);
+      assert.equal(await step('1*1000'),quote);
+      const result=await step('1*1000*1');
+      assert.match(result,/^END REQUEST RECEIVED/);
+      assert.equal(await step('1*1000*1'),result);
+      assert.equal(count(),before+1);
+      const ref=result.split('Ref: ')[1].split('\n')[0];
+      const evidence=db.prepare(`SELECT p.status, p.amount_cents, a.net_payout_cents, e.actor_user_id
+        FROM salary_advances a JOIN payment_instructions p ON p.source_id=a.id
+        JOIN audit_events e ON e.entity_id=a.id AND e.action='SALARY_ADVANCE_REQUESTED'
+        WHERE a.advance_no=? AND a.employee_id='emp_1'`).all(ref);
+      assert.equal(evidence.length,1);
+      assert.equal(evidence[0].actor_user_id,'usr_emp_1');
+      assert.equal(evidence[0].status,'QUEUED');
+      assert.equal(evidence[0].amount_cents,evidence[0].net_payout_cents);
+    }
+  } finally {
+    for (const k of ['TILIL_USSD_ENABLED','TILIL_USSD_TOKEN','TILIL_USSD_RESPONSE','TILIL_USSD_INPUT']) {
+      if(old[k]===undefined) delete process.env[k]; else process.env[k]=old[k];
+    }
+    server.close();
+  }
+});
+
 test('USSD confirmation requires the disclosed quote and a replay returns the same request', async () => {
   const db = setupFreshDb();
   db.prepare("UPDATE config_register SET value='16' WHERE key='SA_SIMULATED_DAY_OF_MONTH'").run();
