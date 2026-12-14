@@ -1,3 +1,4 @@
+import { salesRouter } from './sales.js';
 import { approvalAccess } from '../middleware/approvalAccess.js';
 import { Router } from 'express';
 import { getDb, newId, runInTx } from '../db/index.js';
@@ -34,6 +35,8 @@ function syncAffiliateRateOverride(
     ).run(pctStr, affiliateName, actorName, now, existingOvr.id);
   }
 }
+
+affiliateRouter.use('/sales',salesRouter);
 
 affiliateRouter.get(
   '/overview',
@@ -366,6 +369,7 @@ affiliateRouter.patch('/partners/:id', requirePortal('ADMIN'), requireSubmodule(
       b.status || existing.status,
       affId
     );
+    if(nextRate!==existing.commission_rate_bps)db.prepare('UPDATE sales_profiles SET follow_default=0 WHERE affiliate_id=?').run(affId);
     syncAffiliateRateOverride(db, affId, nextName, nextRate, req.auth!.fullName, now);
 
     db.prepare(
@@ -549,6 +553,7 @@ affiliateRouter.patch('/:id/rate', requirePortal('ADMIN'), requireSubmodule('aff
   const now = nowNairobiISO();
   return runInTx(db, () => {
     db.prepare(`UPDATE affiliates SET commission_rate_bps = ? WHERE id = ?`).run(rounded, affId);
+    db.prepare('UPDATE sales_profiles SET follow_default=0 WHERE affiliate_id=?').run(affId);
     syncAffiliateRateOverride(db, affId, existing.full_name, rounded, req.auth!.fullName, now);
     db.prepare(
       `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, action, entity_type, entity_id, before_json, after_json, reason, created_at)

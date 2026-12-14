@@ -810,6 +810,11 @@ CREATE TABLE IF NOT EXISTS affiliates (
   created_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS sales_profiles (
+  affiliate_id TEXT PRIMARY KEY REFERENCES affiliates(id),
+  staff_number TEXT COLLATE NOCASE UNIQUE,
+  follow_default INTEGER NOT NULL DEFAULT 0 CHECK(follow_default IN (0,1))
+);
 CREATE TABLE IF NOT EXISTS affiliate_referrals (
   id TEXT PRIMARY KEY,
   affiliate_id TEXT NOT NULL REFERENCES affiliates(id),
@@ -1108,6 +1113,19 @@ CREATE TABLE IF NOT EXISTS config_register (
   updated_by TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
+
+CREATE TRIGGER IF NOT EXISTS sales_default_changed AFTER UPDATE OF value ON config_register
+WHEN NEW.key='AFF_YEAR1_DEFAULT_PCT' AND CAST(NEW.value AS REAL) BETWEEN 0.25 AND 1
+BEGIN
+  UPDATE affiliates SET commission_rate_bps=CAST(ROUND(100*CAST(NEW.value AS REAL)) AS INTEGER)
+  WHERE id IN (SELECT affiliate_id FROM sales_profiles WHERE follow_default=1)
+    AND status<>'TERMINATED';
+END;
+CREATE TRIGGER IF NOT EXISTS sales_custom_changed AFTER UPDATE OF commission_rate_bps ON affiliates
+WHEN NEW.commission_rate_bps<>CAST(ROUND(100*CAST((SELECT value FROM config_register WHERE key='AFF_YEAR1_DEFAULT_PCT') AS REAL)) AS INTEGER)
+BEGIN
+  UPDATE sales_profiles SET follow_default=0 WHERE affiliate_id=NEW.id AND follow_default=1;
+END;
 
 CREATE TABLE IF NOT EXISTS audit_events (
   id TEXT PRIMARY KEY,

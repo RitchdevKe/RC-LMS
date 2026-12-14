@@ -107,7 +107,7 @@ export const AppShell: React.FC<{
       : allModules;
 
   const activeParentId =
-    modules.find((m) => m.children.some((c) => c.id === activeNav))?.id || (['companies','transactions'].includes(activeNav)?activeNav:modules[0]?.id);
+    modules.find((m) => m.children.some((c) => c.id === activeNav))?.id || (['companies','transactions','sales','commission-payments'].includes(activeNav)?activeNav:modules[0]?.id);
 
   const [expandedModules, setExpandedModules] = useState<Record<string, boolean>>(() => ({
     [activeParentId]: true,
@@ -198,6 +198,8 @@ export const AppShell: React.FC<{
         {user.portal==='ADMIN' && [
           {id:'companies',label:'Companies',icon:Building2,permission:'registration:smes'},
           {id:'transactions',label:'Transactions',icon:ArrowLeftRight,permission:'loans:salary-advance'},
+          {id:'sales',label:'Sales Team',icon:Users,permission:'affiliates:partners'},
+          {id:'commission-payments',label:'Commission Payments',icon:Wallet,permission:'payments:commissions'},
         ].filter(link=>user.access?.allowedSubmodules.includes(link.permission)).map(link=>
           <button key={link.id} type="button" aria-current={activeNav===link.id?'page':undefined}
             className={'flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-semibold text-white '+(activeNav===link.id?'bg-[#0451c5]':'hover:bg-white/10')}

@@ -79,7 +79,7 @@ export function requireAuth(req: Request, res: Response, next: NextFunction): vo
     }
   }
 
-  if (!row || row.status !== 'ACTIVE') {
+  if (!row || row.status !== 'ACTIVE' || (row.portal==='AFFILIATE' && (!row.affiliate_id || !db.prepare("SELECT 1 FROM affiliates WHERE id=? AND status='ACTIVE'").get(row.affiliate_id)))) {
     res.status(401).json({ error: 'Invalid or expired session' });
     return;
   }

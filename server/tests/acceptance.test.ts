@@ -30,6 +30,54 @@ import {
   type AlternativeDataInputs,
 } from '../src/domain/creditScoringEngine.js';
 
+test('Sales accounts stay scoped and commission defaults preserve custom terms and booked amounts',async()=>{
+ const db=setupFreshDb(),server=http.createServer(createApp());
+ await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));
+ try{
+  const base='http://127.0.0.1:'+(server.address() as import('node:net').AddressInfo).port+'/api';
+  const admin=createSessionForUser('usr_admin_1');
+  const call=(path:string,method='GET',data?:object,token=admin)=>fetch(base+path,{method,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:data&&JSON.stringify(data)});
+  const input={name:'Test Seller',email:'test.sales@example.invalid',phone:'0700222345',staff:'QA-01',password:'TestSeller#987'};
+  const add=await call('/affiliate/sales','POST',input);
+  assert.equal(add.status,201);
+  const {id}=await add.json() as any;
+  assert.equal((await call('/affiliate/sales','POST',input)).status,409);
+  const u=db.prepare("SELECT id FROM users WHERE portal='AFFILIATE' AND affiliate_id=?").get(id)!;
+  const response=await verifiedLogin(base+'/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({identifier:input.email,password:input.password,portal:'AFFILIATE'})});
+  const {token,user}=await response.json() as any;
+  assert.equal(user.affiliateId,id);
+  assert.equal((await call('/affiliate/sales','GET',undefined,token)).status,403);
+  assert.equal((await call('/affiliate/sales/payments','GET',undefined,token)).status,403);
+  const own=await (await call('/affiliate/overview','GET',undefined,token)).json() as any;
+  assert.equal(own.affiliate.id,id);assert.equal(own.commissions.length,0);
+  const onboard=await call('/crm/smes','POST',{legalName:'Sales QA',registrationNumber:'QA-SALES-1',kraPin:'P000000002Q',
+    sector:'Services',county:'Nairobi',address:'QA Road',primaryContactName:'Company QA',primaryContactPhone:'0700222348',
+    primaryContactEmail:'qa-company@example.invalid',nextPayrollDate:'2027-01-28',referredByAffiliateId:id});
+  assert.equal(onboard.status,201);
+  const {sme}=await onboard.json() as any;
+  const directory=await (await call('/affiliate/sales')).json() as any;
+  assert.equal(directory.companies.find((s:any)=>s.id===sme.id).owner,id);
+  assert.ok(!directory.people.some((p:any)=>p.email==='qa-company@example.invalid'));
+  const linked=await (await call('/affiliate/overview','GET',undefined,token)).json() as any;
+  assert.equal(linked.referrals.length,1);assert.equal(linked.referrals[0].sme_id,sme.id);
+  assert.equal(linked.referrals[0].attribution_status,'APPROVED');
+  const rate=()=>db.prepare('SELECT commission_rate_bps FROM affiliates WHERE id=?').get(id)?.commission_rate_bps;
+  const setDefault=(value:string)=>call('/operations/settings/rates-rules','PUT',{updates:[{key:'AFF_YEAR1_DEFAULT_PCT',value}]});
+  assert.equal((await setDefault('4')).status,400);
+  assert.equal((await setDefault('0.65')).status,200);assert.equal(rate(),65);
+  assert.equal((await call('/affiliate/'+id+'/rate','PATCH',{commissionRateBps:80})).status,200);
+  await setDefault('0.7');assert.equal(rate(),80);
+  assert.equal((await call('/affiliate/sales/'+id+'/default','POST',{})).status,200);assert.equal(rate(),70);
+  assert.equal(db.prepare("SELECT commission_amount_cents FROM commission_accruals WHERE id='com_2'").get()?.commission_amount_cents,650000);
+  assert.equal((await call('/affiliate/sales/'+id+'/login','PATCH',{status:'SUSPENDED'})).status,200);
+  assert.equal((await call('/affiliate/overview','GET',undefined,token)).status,401);
+  assert.equal((await call('/affiliate/sales/'+id+'/login','PATCH',{status:'ACTIVE'})).status,200);
+  assert.equal((await call('/affiliate/sales/'+id,'DELETE')).status,200);
+  assert.equal(db.prepare('SELECT status FROM users WHERE id=?').get(u.id)?.status,'SUSPENDED');
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM audit_events WHERE entity_id=? AND after_json LIKE ?").get(id,'%'+input.password+'%')?.n,0);
+ }finally{server.close()}
+});
+
 test('Companies and Transactions trace one advance to the roster, journal and employer with role isolation',async()=>{
   const db=setupFreshDb();
   const server=http.createServer(createApp());
@@ -81,14 +129,9 @@ test('Login binds SMS and Authenticator challenges to one active account and rej
     const {item}=current(db,req)!;
     assert.equal(checkApp(db,item,'123456'),false);
     const qr=setupKey(db,item);
-    const before=totp(item.pending!,Math.floor(Date.now()/30000));
-    assert.equal(checkApp(db,item,before),false);
-    await sendCode(db,user.phone!,item,true);
     assert.equal(setupKey(db,item),qr);
-    assert.equal(checkApp(db,item,before),false);
-    assert.equal(checkSms(item,code==='000000'?'111111':'000000'),false);
-    assert.ok(checkSms(item,code));
-    assert.equal(checkSms(item,code),false);
+    assert.equal(code,'');
+    assert.equal(checkApp(db,item,'xxxxxx'),false);
     assert.equal(totp(Buffer.from('12345678901234567890'),1),'287082');
     assert.equal(setupKey(db,item).length,32);
     const step=Math.floor(now()/30000);
@@ -97,6 +140,10 @@ test('Login binds SMS and Authenticator challenges to one active account and rej
     req.body=begin(db,user);
     const next=current(db,req)!.item;
     assert.equal(checkApp(db,next,first),false);
+    await sendCode(db,user.phone!,next);
+    assert.equal(checkSms(next,code==='000000'?'111111':'000000'),false);
+    assert.ok(checkSms(next,code));
+    assert.equal(checkSms(next,code),false);
     Date.now=()=>now()+30000;
     assert.ok(checkApp(db,next,totp(item.pending!,step+1)));
     Date.now=()=>now()+301000;
@@ -1140,6 +1187,10 @@ test('PAY-01: Monthly Credit Pricing (Access/Maintenance Fees), Invoices, Reconc
     assert.equal(payoutData.paymentInstruction.direction, 'OUTBOUND');
     assert.equal(payoutData.paymentInstruction.source_type, 'AFFILIATE_COMMISSION');
     assert.equal(payoutData.paymentInstruction.status, 'SUCCESS');
+    assert.equal((await recordPayout(statementRef)).status,400);
+    const salesReport=await (await fetch(baseUrl+'/affiliate/sales/payments',{headers})).json() as any;
+    const matched=salesReport.items.find((r:any)=>r.id==='com_2');
+    assert.equal(matched.payment_ref,statementRef);assert.ok(matched.journal&&matched.paid_on);
 
     const tb = getTrialBalance(db);
     assert.equal(tb.isBalanced, true);

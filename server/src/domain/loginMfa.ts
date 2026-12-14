@@ -14,6 +14,7 @@ export function loginPortal(req:Request) {
     'sme.mkash.co.ke':'CLIENT','app.mkash.co.ke':'ADMIN'};
   const ports:Record<number,string> = {4001:'SME',4002:'EMPLOYEE',4003:'CLIENT'};
   const host = req.hostname?.toLowerCase();
+  if(req.body?.portal==='AFFILIATE' && (host==='app.mkash.co.ke'||(!Object.hasOwn(hosts,host)&&!ports[req.socket.localPort||0])))return 'AFFILIATE';
   return (Object.hasOwn(hosts,host) && hosts[host]) || ports[req.socket.localPort || 0] ||
     (['ADMIN','CLIENT','SME','EMPLOYEE'].includes(req.body?.portal) ? req.body.portal as string : '');
 }
@@ -35,15 +36,15 @@ export function mobile(user:LoginUser) {
 export function loginUser(db:DatabaseSync, identifier:string, portal:string) {
   const phone = validateKenyanPhone(identifier);
   if (!phone && !identifier.includes('@')) return;
-  const users = db.prepare("SELECT * FROM users WHERE status='ACTIVE' AND (?='' OR portal=?) AND (? OR lower(trim(email))=lower(?))")
+  const users = db.prepare("SELECT * FROM users WHERE status='ACTIVE' AND (portal<>'AFFILIATE' OR EXISTS(SELECT 1 FROM affiliates a WHERE a.id=users.affiliate_id AND a.status='ACTIVE')) AND (?='' OR portal=?) AND (? OR lower(trim(email))=lower(?))")
     .all(portal,portal,phone?1:0,identifier) as LoginUser[];
   const matches = phone ? users.filter(u => !qaRoute(u)?.emailOnly && mobile(u) === phone) : users;
   return matches.length === 1 ? matches[0] : undefined;
 }
 
 type Challenge = {
-  userId:string; fingerprint:string; expires:number; otp?:Buffer; pending?:Buffer; setupVerified?:boolean;
-  sending?:boolean; intent?:'sms'|'setup'; sentAt?:number; upgraded?:string;
+  userId:string; fingerprint:string; expires:number; otp?:Buffer; pending?:Buffer;
+  sending?:boolean; sentAt?:number; upgraded?:string;
 };
 const secret = randomBytes(32);
 const ephemeralKey = randomBytes(32);
@@ -76,7 +77,7 @@ export function limited(db:DatabaseSync, bucket:string, limit:number, ms:number,
 
 function fingerprint(u:LoginUser) {
   return createHmac('sha256',secret).update(JSON.stringify([u.id,u.email,u.phone,mobile(u),u.password_hash,
-    u.portal,u.role,u.role_id,u.sme_id,u.individual_id,u.employee_id])).digest('hex');
+    u.portal,u.role,u.role_id,u.sme_id,u.individual_id,u.employee_id,u.affiliate_id])).digest('hex');
 }
 
 export function begin(db:DatabaseSync,u:LoginUser,upgraded?:string) {
@@ -94,34 +95,32 @@ export function current(db:DatabaseSync,req:Request) {
   const id=req.body?.challenge;
   const item=store(db).challenges.get(id);
   if (!item || item.expires<=Date.now()) return;
-  const user=db.prepare("SELECT * FROM users WHERE id=? AND status='ACTIVE'").get(item.userId) as LoginUser|undefined;
+  const user=db.prepare("SELECT * FROM users WHERE id=? AND status='ACTIVE' AND (portal<>'AFFILIATE' OR EXISTS(SELECT 1 FROM affiliates a WHERE a.id=users.affiliate_id AND a.status='ACTIVE'))").get(item.userId) as LoginUser|undefined;
   const portal=loginPortal(req);
   if (!user || (portal && portal!==user.portal) || item.fingerprint!==fingerprint(user)) return;
   return {item,user,id};
 }
 export function end(db:DatabaseSync,id:string) {store(db).challenges.delete(id);}
 
-export async function sendCode(db:DatabaseSync,phone:string,item:Challenge,setup:boolean) {
+export async function sendCode(db:DatabaseSync,phone:string,item:Challenge) {
   const setting=(key:string)=>String(db.prepare('SELECT value FROM config_register WHERE key=?').get(key)?.value||'').trim();
   const apiKey=process.env.TILIL_API_KEY || setting('CONST_TILIL_API_KEY');
   if (!apiKey || apiKey.includes('••') || apiKey.includes('***')) throw Error('SMS unavailable');
   const code=String(randomInt(1000000)).padStart(6,'0');
   item.sending=true;
   item.otp=undefined;
-  item.setupVerified=false;
-  if (!setup) item.pending=undefined;
+
   try {
     const response=await fetch('https://api.tililtech.com/sms/v3/sendsms',{
       method:'POST',redirect:'error',signal:AbortSignal.timeout(12000),
       headers:{'Content-Type':'application/json'},
       body:JSON.stringify({api_key:apiKey,service_id:Number(process.env.TILIL_SERVICE_ID || setting('CONST_TILIL_SERVICE_ID') || 0),
         mobile:phone.slice(1),response_type:'json',shortcode:process.env.TILIL_SHORTCODE || setting('CONST_TILIL_SHORTCODE') || 'MKASH',
-        message:'MKASH '+(setup?'Authenticator setup':'login')+' code '+code+'. Valid for up to 5 minutes. Never share this code.'})
+        message:'MKASH login code '+code+'. Valid for up to 5 minutes. Never share this code.'})
     });
     const body=await response.json();
     const result=Array.isArray(body)?body[0]:body;
     if (!response.ok || String(result?.status_code)!=='1000') throw Error('SMS declined');
-    item.intent=setup?'setup':'sms';
     item.sentAt=Date.now();
     item.otp=createHmac('sha256',secret).update(code).digest();
   } finally {item.sending=false;}
@@ -130,7 +129,6 @@ export async function sendCode(db:DatabaseSync,phone:string,item:Challenge,setup
 export function checkSms(item:Challenge,code:string) {
   if (!item.otp || item.sending || !timingSafeEqual(item.otp,createHmac('sha256',secret).update(code).digest())) return false;
   item.otp=undefined;
-  item.setupVerified=item.intent==='setup';
   return true;
 }
 
@@ -159,7 +157,7 @@ export function totp(key:Buffer,step:number) {
 
 export function checkApp(db:DatabaseSync,item:Challenge,code:string) {
   const row=db.prepare('SELECT * FROM login_authenticators WHERE user_id=?').get(item.userId);
-  if ((!row && (!item.pending || !item.setupVerified)) || (row && item.pending)) return false;
+  if ((!row && !item.pending) || (row && item.pending)) return false;
   const key=encryptionKey(db);
   let seed=item.pending;
   if (row) {

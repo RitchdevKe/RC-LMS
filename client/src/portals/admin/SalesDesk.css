@@ -1,0 +1,85 @@
+.sales-desk {
+  padding: clamp(12px, 1.5vw, 22px);
+  border-radius: 10px;
+}
+.sales-desk .sales-person {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: #111827;
+  font-weight: 600;
+  text-align: left;
+}
+.sales-person small {
+  font-weight: 400;
+  color: #677584;
+  margin-top: 3px;
+}
+.sales-initials {
+  display: grid;
+  place-items: center;
+  background: #078ce5;
+  color: white;
+  font-weight: 650;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  flex: none;
+}
+.sales-desk .tiles > div {
+  min-height: 78px;
+  padding: 14px;
+  border-radius: 11px;
+  gap: 4px;
+}
+.sales-desk .tiles > div:is(:nth-child(2), :nth-child(4)) strong {
+  color: #087650;
+}
+.sales-desk .tiles > div:nth-child(3) strong {
+  color: #ae4709;
+}
+.sales-desk .gridbox {
+  box-shadow: 0 2px 4px #0a286414;
+  margin-top: 19px;
+}
+.sales-desk td {
+  padding: 9px 13px;
+  overflow-wrap: anywhere;
+}
+.sales-desk td:first-child {
+  min-width: 167px;
+}
+.sales-desk .pill.ok {
+  background: #0caa78;
+  color: white;
+}
+.sales-desk td button,
+.sales-desk td input {
+  font-size: 12px;
+  padding: 7px 9px;
+}
+.sales-desk .box {
+  margin: 0;
+  padding: 12px;
+  border-radius: 12px;
+}
+.sales-desk .box small {
+  margin-bottom: 7px;
+}
+.sales-desk .box + .box {
+  margin-top: 10px;
+}
+.sales-desk dialog {
+  overflow-wrap: anywhere;
+}
+@container (max-width:760px) {
+  .sales-desk .sales-person {
+    flex-wrap: wrap;
+  }
+  .sales-desk .sales-person span {
+    max-width: 100%;
+  }
+  .sales-desk td:first-child {
+    min-width: 0;
+  }
+}

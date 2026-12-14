@@ -96,15 +96,16 @@ function recordFactor(user:LoginUser,action:string,method:string) {
     VALUES(?,?,?,?,?,?,?,'USER',?,?,?)`).run(newId('aud'),newId('mfa'),user.id,user.role,user.portal,user.sme_id,action,user.id,method,nowNairobiISO());
 }
 
-// A scan alone never authorizes enrollment. The same challenge must prove phone ownership.
+// Enrollment requires a password challenge and proof of the pending TOTP key.
 authRouter.post('/mfa/qr',(req,res)=>{
   const db=getDb();
   const state=current(db,req);
   if (!state) return void res.status(401).json({error:'This sign-in expired. Start again.'});
   const {item,user}=state;
-  if (!mobile(user) || db.prepare('SELECT 1 FROM login_authenticators WHERE user_id=?').get(user.id))
+  if (db.prepare('SELECT 1 FROM login_authenticators WHERE user_id=?').get(user.id))
     return void res.status(409).json({error:'New Authenticator enrollment is unavailable.'});
   try {
+    if (!item.pending) recordFactor(user,'MFA_SETUP_STARTED','APP');
     res.json({setupSecret:setupKey(db,item)});
   } catch {
     res.status(503).json({error:'Authenticator setup unavailable. Try SMS sign-in.'});
@@ -117,15 +118,13 @@ authRouter.post('/mfa/send',async(req,res)=>{
   if (!state) return void res.status(401).json({error:'This sign-in expired. Start again.'});
   const {item,user}=state;
   const phone=mobile(user);
-  const setup=req.body.setup===true;
+  if(req.body.setup===true)return void res.status(409).json({error:'Refresh this page to finish setup with your Authenticator code.'});
   if (!phone) return void res.status(400).json({error:'Contact your administrator to register a valid mobile number.'});
-  if (setup && db.prepare('SELECT 1 FROM login_authenticators WHERE user_id=?').get(user.id))
-    return void res.status(409).json({error:'Authenticator is already linked.'});
   if (item.sending || limited(db,'resend:'+user.id,1,60000) || limited(db,'texts:'+phone,8,900000))
     return void res.status(429).json({error:'Please wait before requesting another SMS. Resends are limited to once a minute.'});
   try {
-    await sendCode(db,phone,item,setup);
-    recordFactor(user,'MFA_SMS_ACCEPTED',setup?'SETUP':'SMS');
+    await sendCode(db,phone,item);
+    recordFactor(user,'MFA_SMS_ACCEPTED','SMS');
     res.json({sent:true});
   } catch {
     recordFactor(user,'MFA_SMS_FAILED','SMS');
@@ -154,11 +153,6 @@ authRouter.post('/mfa/verify',(req,res)=>{
       limited(db,bucket,5,900000);
       recordFactor(user,'MFA_FAILED',method);
       return void res.status(401).json({error:'Invalid or already used code. Check it and try again.'});
-    }
-    if (method==='sms' && item.intent==='setup') {
-      const setupSecret=setupKey(db,item);
-      recordFactor(user,'MFA_SETUP_STARTED','SMS');
-      return void res.json({setupSecret});
     }
   } catch {
     return void res.status(503).json({error:'Authenticator unavailable. Start again and choose SMS.'});

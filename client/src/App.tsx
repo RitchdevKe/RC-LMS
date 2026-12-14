@@ -35,7 +35,8 @@ const PortalLoader: React.FC = () => (
 );
 
 const EmployerDesk=lazy(()=>import('./portals/admin/EmployerDesk'));
-const requiredNav=(id:string)=>id==='companies'?'registration:smes':id==='transactions'?'loans:salary-advance':id;
+const SalesDesk=lazy(()=>import('./portals/admin/SalesDesk'));
+const requiredNav=(id:string)=>id==='sales'?'affiliates:partners':id==='commission-payments'?'payments:commissions':id==='companies'?'registration:smes':id==='transactions'?'loans:salary-advance':id;
 
 function defaultNavForPortal(portal: PortalType): string {
   switch (portal) {
@@ -198,6 +199,7 @@ export function App() {
         </div>
       );
     }
+    if(activeNav==='sales'||activeNav==='commission-payments')return <SalesDesk key={activeNav} user={user} commissions={activeNav==='commission-payments'}/>;
     if(activeNav==='companies'||activeNav==='transactions')
       return <EmployerDesk key={activeNav} user={user} page={activeNav} navigate={setActiveNav}/>;
     const mod = activeNav.split(':')[0];
