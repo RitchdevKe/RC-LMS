@@ -1,0 +1,181 @@
+import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
+import type { DatabaseSync } from 'node:sqlite';
+import type { Request } from 'express';
+import { validateKenyanPhone } from './money.js';
+
+export type LoginUser = {
+  id:string; email:string; phone:string|null; full_name:string; password_hash:string;
+  portal:string; role:string; role_id:string|null; sme_id:string|null;
+  individual_id:string|null; employee_id:string|null; affiliate_id:string|null;
+};
+
+export function loginPortal(req:Request) {
+  const hosts:Record<string,string> = {'staff.mkash.co.ke':'EMPLOYEE','payroll.mkash.co.ke':'SME',
+    'sme.mkash.co.ke':'CLIENT','app.mkash.co.ke':'ADMIN'};
+  const ports:Record<number,string> = {4001:'SME',4002:'EMPLOYEE',4003:'CLIENT'};
+  const host = req.hostname?.toLowerCase();
+  return (Object.hasOwn(hosts,host) && hosts[host]) || ports[req.socket.localPort || 0] ||
+    (['ADMIN','CLIENT','SME','EMPLOYEE'].includes(req.body?.portal) ? req.body.portal as string : '');
+}
+
+// Temporary QA routing only for explicitly listed accounts. Never write to payroll or user contacts.
+function qaRoute(user:LoginUser) {
+  const ids = (process.env.MKASH_QA_LOGIN_USERS || '').split(',');
+  const alias = ids.includes(user.id);
+  const emailOnly = (process.env.MKASH_QA_EMAIL_USERS || '').split(',').includes(user.id);
+  if (!alias && !emailOnly) return null;
+  return {emailOnly, phone:validateKenyanPhone(process.env.MKASH_QA_LOGIN_PHONE || '')};
+}
+
+export function mobile(user:LoginUser) {
+  const qa = qaRoute(user);
+  return qa ? qa.phone : validateKenyanPhone(user.phone || '');
+}
+
+export function loginUser(db:DatabaseSync, identifier:string, portal:string) {
+  const phone = validateKenyanPhone(identifier);
+  if (!phone && !identifier.includes('@')) return;
+  const users = db.prepare("SELECT * FROM users WHERE status='ACTIVE' AND (?='' OR portal=?) AND (? OR lower(trim(email))=lower(?))")
+    .all(portal,portal,phone?1:0,identifier) as LoginUser[];
+  const matches = phone ? users.filter(u => !qaRoute(u)?.emailOnly && mobile(u) === phone) : users;
+  return matches.length === 1 ? matches[0] : undefined;
+}
+
+type Challenge = {
+  userId:string; fingerprint:string; expires:number; otp?:Buffer; pending?:Buffer;
+  sending?:boolean; intent?:'sms'|'setup'; sentAt?:number; upgraded?:string;
+};
+const secret = randomBytes(32);
+const ephemeralKey = randomBytes(32);
+const stores = new WeakMap<DatabaseSync, {challenges:Map<string,Challenge>; hits:Map<string,number[]>}>();
+
+function store(db:DatabaseSync) {
+  let s = stores.get(db);
+  if (!s) {
+    s = {challenges:new Map(),hits:new Map()};
+    stores.set(db,s);
+  }
+  return s;
+}
+
+export function limited(db:DatabaseSync, bucket:string, limit:number, ms:number, consume=true) {
+  const hits=store(db).hits;
+  const now=Date.now();
+  const key=createHash('sha256').update(bucket).digest('hex');
+  const recent=(hits.get(key)||[]).filter(t=>t>now-ms);
+  if (recent.length>=limit) return true;
+  if (consume) {
+    if (hits.size>5000) {
+      for (const [id,events] of hits) if (events[events.length-1]<now-900000) hits.delete(id);
+      if (hits.size>10000 && !hits.has(key)) return true;
+    }
+    hits.set(key,[...recent,now]);
+  }
+  return false;
+}
+
+function fingerprint(u:LoginUser) {
+  return createHmac('sha256',secret).update(JSON.stringify([u.id,u.email,u.phone,mobile(u),u.password_hash,
+    u.portal,u.role,u.role_id,u.sme_id,u.individual_id,u.employee_id])).digest('hex');
+}
+
+export function begin(db:DatabaseSync,u:LoginUser,upgraded?:string) {
+  const sessions=store(db).challenges;
+  const id=randomBytes(32).toString('hex');
+  const expires=Date.now()+300000;
+  for (const [k,v] of sessions) if (v.expires<=Date.now() || v.userId===u.id) sessions.delete(k);
+  sessions.set(id,{userId:u.id,fingerprint:fingerprint(u),expires,upgraded});
+  const phone=mobile(u);
+  const enrolled=!!db.prepare('SELECT 1 FROM login_authenticators WHERE user_id=?').get(u.id);
+  return {challenge:id,expires,phone:phone ? '••• '+phone.slice(-4) : null,enrolled};
+}
+
+export function current(db:DatabaseSync,req:Request) {
+  const id=req.body?.challenge;
+  const item=store(db).challenges.get(id);
+  if (!item || item.expires<=Date.now()) return;
+  const user=db.prepare("SELECT * FROM users WHERE id=? AND status='ACTIVE'").get(item.userId) as LoginUser|undefined;
+  const portal=loginPortal(req);
+  if (!user || (portal && portal!==user.portal) || item.fingerprint!==fingerprint(user)) return;
+  return {item,user,id};
+}
+export function end(db:DatabaseSync,id:string) {store(db).challenges.delete(id);}
+
+export async function sendCode(db:DatabaseSync,phone:string,item:Challenge,setup:boolean) {
+  const setting=(key:string)=>String(db.prepare('SELECT value FROM config_register WHERE key=?').get(key)?.value||'').trim();
+  const apiKey=process.env.TILIL_API_KEY || setting('CONST_TILIL_API_KEY');
+  if (!apiKey || apiKey.includes('••') || apiKey.includes('***')) throw Error('SMS unavailable');
+  const code=String(randomInt(1000000)).padStart(6,'0');
+  item.sending=true;
+  item.otp=undefined;
+  item.pending=undefined;
+  try {
+    const response=await fetch('https://api.tililtech.com/sms/v3/sendsms',{
+      method:'POST',redirect:'error',signal:AbortSignal.timeout(12000),
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({api_key:apiKey,service_id:Number(process.env.TILIL_SERVICE_ID || setting('CONST_TILIL_SERVICE_ID') || 0),
+        mobile:phone.slice(1),response_type:'json',shortcode:process.env.TILIL_SHORTCODE || setting('CONST_TILIL_SHORTCODE') || 'MKASH',
+        message:'MKASH '+(setup?'Authenticator setup':'login')+' code '+code+'. Valid for up to 5 minutes. Never share this code.'})
+    });
+    const body=await response.json();
+    const result=Array.isArray(body)?body[0]:body;
+    if (!response.ok || String(result?.status_code)!=='1000') throw Error('SMS declined');
+    item.intent=setup?'setup':'sms';
+    item.sentAt=Date.now();
+    item.otp=createHmac('sha256',secret).update(code).digest();
+  } finally {item.sending=false;}
+}
+
+export function checkSms(item:Challenge,code:string) {
+  if (!item.otp || item.sending || !timingSafeEqual(item.otp,createHmac('sha256',secret).update(code).digest())) return false;
+  item.otp=undefined;
+  return true;
+}
+
+function encryptionKey(db:DatabaseSync) {
+  const key=process.env.MFA_ENCRYPTION_KEY || '';
+  if (/^[0-9a-f]{64}$/i.test(key)) return Buffer.from(key,'hex');
+  if (db.prepare('PRAGMA database_list').get()?.file==='' && process.env.NODE_ENV!=='production') return ephemeralKey;
+  throw Error('Authenticator storage is unavailable.');
+}
+
+export function setupKey(db:DatabaseSync,item:Challenge) {
+  encryptionKey(db);
+  item.pending=randomBytes(20);
+  const bits=Array.from(item.pending,b=>b.toString(2).padStart(8,'0')).join('');
+  return bits.match(/.{5}/g)!.map(v=>'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'[parseInt(v,2)]).join('');
+}
+
+// RFC 6238, SHA-1, six digits, 30-second period for Google Authenticator.
+export function totp(key:Buffer,step:number) {
+  const counter=Buffer.alloc(8);
+  counter.writeBigUInt64BE(BigInt(step));
+  const mac=createHmac('sha1',key).update(counter).digest();
+  const value=mac.readUInt32BE(mac[19]&15)&0x7fffffff;
+  return String(value%1000000).padStart(6,'0');
+}
+
+export function checkApp(db:DatabaseSync,item:Challenge,code:string) {
+  const row=db.prepare('SELECT * FROM login_authenticators WHERE user_id=?').get(item.userId);
+  if ((!row && !item.pending) || (row && item.pending)) return false;
+  const key=encryptionKey(db);
+  let seed=item.pending;
+  if (row) {
+    const decipher=createDecipheriv('aes-256-gcm',key,row.iv as Uint8Array);
+    decipher.setAAD(Buffer.from(item.userId));
+    decipher.setAuthTag(row.tag as Uint8Array);
+    seed=Buffer.concat([decipher.update(row.ciphertext as Uint8Array),decipher.final()]);
+  }
+  const now=Math.floor(Date.now()/30000);
+  const step=[now,now-1,now+1].find(t=>timingSafeEqual(Buffer.from(code),Buffer.from(totp(seed!,t))));
+  if (step===undefined) return false;
+  if (row) return db.prepare('UPDATE login_authenticators SET last_step=? WHERE user_id=? AND last_step<?')
+    .run(step,item.userId,step).changes===1;
+  const iv=randomBytes(12);
+  const cipher=createCipheriv('aes-256-gcm',key,iv);
+  cipher.setAAD(Buffer.from(item.userId));
+  const ciphertext=Buffer.concat([cipher.update(seed!),cipher.final()]);
+  db.prepare('INSERT INTO login_authenticators(user_id,iv,ciphertext,tag,last_step) VALUES(?,?,?,?,?)')
+    .run(item.userId,iv,ciphertext,cipher.getAuthTag(),step);
+  return true;
+}

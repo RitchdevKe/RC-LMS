@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import { QRCodeSVG } from 'qrcode.react';
+import React, { useState, useEffect } from 'react';
 import { Eye, EyeOff, Lock, Mail } from 'lucide-react';
 import { AuthUser } from '../types';
 import { apiFetch } from '../api/client';
@@ -15,21 +16,69 @@ export const LoginPage: React.FC<{
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
+  type Challenge = { challenge:string; account:string; phone:string|null; enrolled:boolean; expires:number; portal:AuthUser['portal'] };
+  const [challenge,setChallenge] = useState<Challenge|null>(null);
+  const [step,setStep] = useState<'choose'|'sms'|'app'|'setup'>('choose');
+  const [secret,setSecret] = useState('');
+  const [code,setCode] = useState('');
+  const [settingUp,setSettingUp] = useState(false);
+  const [cooldown,setCooldown] = useState(0);
+  const [remaining,setRemaining] = useState(300);
+  const startOver = () => {
+    setChallenge(null); setStep('choose'); setCode(''); setSecret(''); setPassword('');
+    setShowPassword(false); setError(null); setInfoMsg(null); setSettingUp(false); setCooldown(0);
+  };
+  useEffect(() => {
+    if (!challenge) return;
+    const timer=window.setInterval(()=>{
+      const seconds=Math.max(0,Math.ceil((challenge.expires-Date.now())/1000));
+      setRemaining(seconds);
+      setCooldown(n=>Math.max(0,n-1));
+      if (!seconds) { startOver(); setError('This sign-in expired. Sign in again.'); }
+    },1000);
+    return ()=>window.clearInterval(timer);
+  },[challenge]);
+
+  const send = async (setup:boolean) => {
+    if (busy || !challenge) return;
+    setBusy(true); setError(null); setCode('');
+    try {
+      await apiFetch('/auth/mfa/send',{method:'POST',body:JSON.stringify({challenge:challenge.challenge,setup,portal:challenge.portal})});
+      setSettingUp(setup); setStep('sms'); setCooldown(60);
+    } catch (e) { setError(e instanceof Error?e.message:'Unable to send code.'); }
+    finally { setBusy(false); }
+  };
+
+  const verify = async (event:React.FormEvent) => {
+    event.preventDefault();
+    if (busy || !challenge || code.length!==6) return;
+    setBusy(true); setError(null);
+    try {
+      const result=await apiFetch<{setupSecret:string}|{token:string;user:AuthUser}>('/auth/mfa/verify',{
+        method:'POST',body:JSON.stringify({challenge:challenge.challenge,portal:challenge.portal,method:step==='sms'?'sms':'app',code})
+      });
+      if ('setupSecret' in result) { setSecret(result.setupSecret); setStep('setup'); }
+      else if (isUserAllowedInMode(result.user.portal,portalMode)) onAuthenticated(result.token,result.user);
+      else setError('Please use the portal assigned to this account.');
+    } catch (e) {setError(e instanceof Error?e.message:'Unable to verify code.');}
+    finally {setBusy(false);setCode('');}
+  };
+
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true);
     setError(null);
     setInfoMsg(null);
     try {
-      const res = await apiFetch<{ token: string; user: AuthUser }>('/auth/login', {
+      const res = await apiFetch<Challenge>('/auth/login', {
         method: 'POST',
-        body: JSON.stringify({ identifier, password }),
+        body: JSON.stringify({ identifier, password, portal:window.location.hostname==='app.mkash.co.ke'?'ADMIN':portalMode }),
       });
-      if (!isUserAllowedInMode(res.user.portal, portalMode)) {
+      if (!isUserAllowedInMode(res.portal, portalMode)) {
         setError(`Access restricted: this URL serves the ${portalMode} Portal only.`);
         return;
       }
-      onAuthenticated(res.token, res.user);
+      setPassword(''); setShowPassword(false); setRemaining(300); setChallenge(res);
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : 'Invalid email/phone or password');
     } finally {
@@ -72,16 +121,16 @@ export const LoginPage: React.FC<{
 
             {/* Inner Welcome Banner Card */}
             <div className="mt-3 rounded-2xl border border-white/12 bg-gradient-to-r from-[#3D0478] via-[#7A039E] to-[#A30653] px-4 py-3 text-center shadow-inner">
-              <div className="font-display text-lg font-extrabold text-white">Welcome Back</div>
+              <div className="font-display text-lg font-extrabold text-white">{challenge?'Verify your sign-in':'Welcome Back'}</div>
               <p className="mt-0.5 text-[11px] font-medium text-white/85">
-                {portalMode === 'ALL'
+                {challenge ? 'Step 2 of 2 · '+Math.floor(remaining/60)+':'+String(remaining%60).padStart(2,'0')+' left' : portalMode === 'ALL'
                   ? 'Sign in to your account'
                   : `Sign in to your ${portalMode} account`}
               </p>
             </div>
 
             {error && (
-              <div className="mt-4 rounded-xl border border-[#F86805]/50 bg-[#A30653]/30 px-3 py-2 text-center text-xs text-white">
+              <div role="alert" className="mt-4 rounded-xl border border-[#F86805]/50 bg-[#A30653]/30 px-3 py-2 text-center text-xs text-white">
                 {error}
               </div>
             )}
@@ -92,7 +141,49 @@ export const LoginPage: React.FC<{
             )}
 
             {/* Form */}
-            <form onSubmit={handleLogin} autoComplete="off" className="mt-5 space-y-4">
+            {challenge ? (
+              <section className="mt-4 space-y-3 text-sm">
+                {step==='choose' ? <>
+                  <p>Choose how to verify your identity.</p>
+                  <button type="button" disabled={busy||!challenge.phone||(settingUp&&cooldown>0)} onClick={()=>cooldown?setStep('sms'):send(false)}
+                    className="w-full rounded-xl border border-white/30 bg-white/10 p-3 text-left disabled:opacity-60">
+                    <strong className="block">SMS code</strong>
+                    {challenge.phone ? 'Send to '+challenge.phone+(cooldown?(settingUp?' · wait '+cooldown+'s':' · enter sent code'):'') : 'Contact support to register a mobile number.'}
+                  </button>
+                  <button type="button" disabled={busy||(!challenge.enrolled&&(!challenge.phone||(!settingUp&&cooldown>0)))}
+                    onClick={()=>{setError(null);if(challenge.enrolled)setStep('app');else if(cooldown)setStep('sms');else void send(true);}}
+                    className="w-full rounded-xl border border-white/30 bg-white/10 p-3 text-left disabled:opacity-60">
+                    <strong className="block">Google Authenticator</strong>
+                    {challenge.enrolled?'Use your six-digit app code.':'First setup requires an SMS code.'}
+                  </button>
+                  {busy && <p role="status">Requesting SMS…</p>}
+                </> : (
+                  <form onSubmit={verify} className="space-y-3">
+                    {step==='setup' && <>
+                      <p>In Google Authenticator, tap + and scan this QR code or enter the setup key on this phone. Choose time based.</p>
+                      <div className="mx-auto w-fit rounded-lg bg-white p-2">
+                        <QRCodeSVG size={174} marginSize={4} value={'otpauth://totp/MKASH:'+encodeURIComponent(challenge.account)+'?secret='+secret+'&issuer=MKASH&algorithm=SHA1&digits=6&period=30'} />
+                      </div>
+                      <details><summary className="cursor-pointer py-2">Show setup key</summary>
+                        <code className="block select-all break-all rounded-lg bg-black/30 p-2">{secret}</code>
+                      </details>
+                      <p className="text-xs text-orange-200">Keep the QR code and setup key private.</p>
+                    </>}
+                    <p role="status">{step==='sms'?'Enter the SMS code sent to '+challenge.phone+(settingUp?' to link Google Authenticator.':'.'):'Enter the current code from Google Authenticator.'}</p>
+                    <input key={step} autoFocus required inputMode="numeric" autoComplete="one-time-code" aria-label="Six-digit code"
+                      className="w-full rounded-xl border border-white/30 bg-white/10 px-2 py-3 text-center text-xl tracking-[0.25em]"
+                      value={code} onChange={e=>setCode(e.target.value.replace(/[^0-9]/g,'').slice(0,6))}/>
+                    <button type="submit" disabled={busy||code.length!==6} className="w-full rounded-xl bg-[#FE9A02] py-3 font-bold text-[#230249] disabled:opacity-60">
+                      {busy?'Please wait…':step==='sms'&&settingUp?'Continue setup':step==='setup'?'Link and sign in':'Verify and sign in'}
+                    </button>
+                    {step==='sms' && <button type="button" disabled={busy||cooldown>0} onClick={()=>send(settingUp)} className="min-h-11 w-full font-bold text-orange-200 disabled:opacity-60">
+                      {cooldown?'Resend in '+cooldown+'s':'Resend SMS'}</button>}
+                    {step!=='setup' && <button type="button" disabled={busy} className="min-h-11 w-full underline" onClick={()=>{setStep('choose');setCode('');setError(null);}}>Choose another method</button>}
+                  </form>
+                )}
+                <button type="button" disabled={busy} onClick={startOver} className="min-h-11 w-full text-white/80 underline">Back to sign in</button>
+              </section>
+            ) : <form onSubmit={handleLogin} autoComplete="off" className="mt-5 space-y-4">
               <div>
                 <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-white/90">
                   Email or Phone Number
@@ -100,7 +191,7 @@ export const LoginPage: React.FC<{
                 <div className="relative">
                   <Mail className="pointer-events-none absolute left-3.5 top-3.5 h-4 w-4 text-white/60" />
                   <input
-                    type="text"
+                    type="text" aria-label="Email or phone number" autoCapitalize="none" spellCheck={false}
                     required
                     value={identifier}
                     onChange={(e) => setIdentifier(e.target.value)}
@@ -119,7 +210,7 @@ export const LoginPage: React.FC<{
                   <button
                     type="button"
                     onClick={() =>
-                      setInfoMsg('Contact your SME Administrator or MKASH Support for MFA reset.')
+                      setInfoMsg('Contact your administrator or MKASH Support for account recovery. Never share a login code.')
                     }
                     className="text-xs font-semibold text-[#FE9A02] hover:underline"
                   >
@@ -155,7 +246,7 @@ export const LoginPage: React.FC<{
               >
                 {busy ? 'Signing In...' : 'Sign In'}
               </button>
-            </form>
+            </form>}
 
             {/* Clean Production Help Text */}
             <div className="mt-5 text-center text-xs text-white/80">

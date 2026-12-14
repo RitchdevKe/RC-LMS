@@ -30,6 +30,85 @@ import {
   type AlternativeDataInputs,
 } from '../src/domain/creditScoringEngine.js';
 
+test('Login binds SMS and Authenticator challenges to one active account and rejects replay',async()=>{
+  const {begin,current,checkSms,checkApp,sendCode,setupKey,totp,loginUser,limited}=await import('../src/domain/loginMfa.js');
+  const db=setupFreshDb();
+  const user=loginUser(db,'0700100100','ADMIN')!;
+  assert.equal(user.id,'usr_admin_1');
+  assert.equal(loginUser(db,'+254700100100','EMPLOYEE'),undefined);
+  assert.equal(loginUser(db,user.email.toUpperCase(),'ADMIN')?.id,user.id);
+  const original=globalThis.fetch,oldKey=process.env.TILIL_API_KEY,now=Date.now;
+  let code='';
+  try {
+    process.env.TILIL_API_KEY='test-only';
+    globalThis.fetch=async(_url,init)=>{
+      code=JSON.parse(String(init?.body)).message.match(/code (\d{6})/)[1];
+      return Response.json([{status_code:1000}]);
+    };
+    const challenge=begin(db,user);
+    const req={body:challenge,socket:{},hostname:'app.mkash.co.ke'} as unknown as import('express').Request;
+    const {item}=current(db,req)!;
+    assert.equal(checkApp(db,item,'123456'),false);
+    await sendCode(db,user.phone!,item,true);
+    assert.equal(checkSms(item,code==='000000'?'111111':'000000'),false);
+    assert.ok(checkSms(item,code));
+    assert.equal(checkSms(item,code),false);
+    assert.equal(totp(Buffer.from('12345678901234567890'),1),'287082');
+    assert.equal(setupKey(db,item).length,32);
+    const step=Math.floor(now()/30000);
+    const first=totp(item.pending!,step);
+    assert.ok(checkApp(db,item,first));
+    req.body=begin(db,user);
+    const next=current(db,req)!.item;
+    assert.equal(checkApp(db,next,first),false);
+    Date.now=()=>now()+30000;
+    assert.ok(checkApp(db,next,totp(item.pending!,step+1)));
+    Date.now=()=>now()+301000;
+    assert.equal(current(db,req),undefined);
+    Date.now=now;
+    db.prepare("UPDATE users SET status='SUSPENDED' WHERE id=?").run(user.id);
+    assert.equal(current(db,req),undefined);
+    for(let i=0;i<5;i++)assert.equal(limited(db,'bad',5,900000),false);
+    assert.ok(limited(db,'bad',5,900000));
+  } finally {
+    globalThis.fetch=original;Date.now=now;
+    if(oldKey===undefined)delete process.env.TILIL_API_KEY;else process.env.TILIL_API_KEY=oldKey;
+  }
+});
+
+async function verifiedLogin(url:string,options:RequestInit) {
+  const db=getDb();
+  assert.equal(db.prepare('pragma database_list').get()?.file,'');
+  const {identifier,email}=JSON.parse(String(options.body));
+  db.prepare("UPDATE users SET phone=coalesce(nullif(phone,''),'+254700123456') WHERE lower(email)=lower(?)").run(identifier||email);
+  const original=globalThis.fetch, now=Date.now, oldKey=process.env.TILIL_API_KEY;
+  let code='';
+  try {
+    // Allow a second login after a password reset without sleeping for the resend interval.
+    const count=Number(db.prepare("SELECT count(*) n FROM audit_events WHERE action='MFA_SMS_ACCEPTED'").get()?.n);
+    Date.now=()=>now()+61000*count;
+    process.env.TILIL_API_KEY='test-only';
+    globalThis.fetch=async (input,init)=>{
+      if(String(input)=== 'https://api.tililtech.com/sms/v3/sendsms'){
+        code=JSON.parse(String(init?.body)).message.match(/code (\d{6})/)[1];
+        return Response.json([{status_code:1000}]);
+      }
+      return original(input,init);
+    };
+    const response=await fetch(url,options);
+    if(!response.ok)return response;
+    const {challenge,token}=await response.json() as {challenge:string;token?:string};
+    assert.ok(challenge&&!token);
+    const post=(path:string,data:object)=>fetch(url.replace(/login$/,'mfa/'+path),{...options,body:JSON.stringify({challenge,...data})});
+    assert.equal((await post('send',{})).status,200);
+    assert.ok(code);
+    return await post('verify',{method:'sms',code});
+  } finally {
+    globalThis.fetch=original;Date.now=now;
+    if(oldKey===undefined)delete process.env.TILIL_API_KEY;else process.env.TILIL_API_KEY=oldKey;
+  }
+}
+
 function setupFreshDb() {
   process.env.RITCH_ALLOW_SIMULATED_FACILITY_STK = '1';
   const db = resetDbForTests(':memory:');
@@ -3318,7 +3397,7 @@ test('USR-01: Employer Portal & Client/SME Portal User Provisioning, Real Login 
     assert.equal(createdSmeUser.role, 'FINANCE_MANAGER');
 
     // New SME user logs in with real password -> 200
-    const smeLoginResp = await fetch(`${baseUrl}/auth/login`, {
+    const smeLoginResp = await verifiedLogin(`${baseUrl}/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ identifier: 'mercy.w@savannafiber.co.ke', password: 'Mercy@2027' }),
@@ -3335,7 +3414,7 @@ test('USR-01: Employer Portal & Client/SME Portal User Provisioning, Real Login 
     const patchedSme = (await patchSmeResp.json()) as { user: { role: string } };
     assert.equal(patchedSme.user.role, 'PAYROLL_APPROVER');
 
-    const smeReloginResp = await fetch(`${baseUrl}/auth/login`, {
+    const smeReloginResp = await verifiedLogin(`${baseUrl}/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ identifier: 'mercy.w@savannafiber.co.ke', password: 'MercyNew@2027' }),
@@ -3351,7 +3430,7 @@ test('USR-01: Employer Portal & Client/SME Portal User Provisioning, Real Login 
       headers: mainHeaders,
     });
     assert.equal(delSmeResp.status, 200);
-    const smeDeadLoginResp = await fetch(`${baseUrl}/auth/login`, {
+    const smeDeadLoginResp = await verifiedLogin(`${baseUrl}/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ identifier: 'mercy.w@savannafiber.co.ke', password: 'MercyNew@2027' }),
@@ -3376,7 +3455,7 @@ test('USR-01: Employer Portal & Client/SME Portal User Provisioning, Real Login 
     };
     assert.equal(createdClientUser.role, 'FINANCE_MANAGER');
 
-    const clientLoginResp = await fetch(`${baseUrl}/auth/login`, {
+    const clientLoginResp = await verifiedLogin(`${baseUrl}/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ identifier: 'daniel@mkash.co.ke', password: 'Daniel@2027' }),
@@ -3500,7 +3579,7 @@ test('RBAC-01: Live Settings Role Permissions, Widget Visibility & Backend Route
     assert.equal(dbUserRow.role_id, clerkRole.id);
 
     // 4. Clerk logs in -> receives resolved capabilities, allowedSubmodules & allowedWidgets
-    const loginResp = await fetch(`${baseUrl}/auth/login`, {
+    const loginResp = await verifiedLogin(`${baseUrl}/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ identifier: 'alice.clerk@mkash.co.ke', password: 'Clerk@2027' }),
@@ -3627,7 +3706,7 @@ test('REG-01: Full Registration & KYC Lifecycle Interlinked with Portal Users, B
     assert.equal(portalUser.role, 'PRIMARY_OWNER');
 
     // Linked SME portal user can log in immediately
-    const smeLogin = await fetch(`${baseUrl}/auth/login`, {
+    const smeLogin = await verifiedLogin(`${baseUrl}/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ identifier: 'peter.korir@riftfibre.co.ke', password: 'RiftUser@2027' }),
@@ -3788,7 +3867,7 @@ test('CRM-01: CRM & Affiliates RBAC, Interlinked Conversion (Lead -> Opp -> Regi
       body: JSON.stringify({ fullName: 'Phase2 Restricted', email: 'phase2.clerk@mkash.co.ke', portal: 'ADMIN', role: restrictedRole.code, password: 'Phase2@2027' }),
     });
     assert.equal(usrResp.status, 201);
-    const rLogin = await (await fetch(`${baseUrl}/auth/login`, {
+    const rLogin = await (await verifiedLogin(`${baseUrl}/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ identifier: 'phase2.clerk@mkash.co.ke', password: 'Phase2@2027' }),
@@ -3965,7 +4044,7 @@ test('CRD-01: Phase 3 Credit & Collateral RBAC, Product PII Isolation, State-Mac
     assert.equal(usrResp.status, 201);
 
     const obsLogin = (await (
-      await fetch(`${baseUrl}/auth/login`, {
+      await verifiedLogin(`${baseUrl}/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ identifier: 'obs_credit@mkash.co.ke', password: 'Phase3@2027' }),
@@ -4152,7 +4231,7 @@ test('FAC-01: Phase 4 Loans & Payroll Ops RBAC, Cross-Portal Isolation, 100%-Net
     assert.equal(usrResp.status, 201);
 
     const obsLogin = (await (
-      await fetch(`${baseUrl}/auth/login`, {
+      await verifiedLogin(`${baseUrl}/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ identifier: 'obs_phase4@mkash.co.ke', password: 'Phase4@2027' }),
@@ -4403,7 +4482,7 @@ test('PAYCOL-01: Phase 5 Payments & Collections RBAC, State-Machine, Custom-Invo
     assert.equal(usrResp.status, 201);
 
     const viewLogin = (await (
-      await fetch(`${baseUrl}/auth/login`, {
+      await verifiedLogin(`${baseUrl}/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ identifier: 'paycol.view@mkash.co.ke', password: 'Phase5@2027' }),
@@ -4775,7 +4854,7 @@ test('ACCHR-01: Phase 6 Accounting & Internal Payroll RBAC, GL Validation, Rever
     );
 
     const viewLogin = (await (
-      await fetch(`${baseUrl}/auth/login`, {
+      await verifiedLogin(`${baseUrl}/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ identifier: 'acchr.view@mkash.co.ke', password: 'Phase6@2027' }),
@@ -5171,7 +5250,7 @@ test('OPSSUP-01: Operations & Support RBAC, Notification Isolation, Validation, 
     );
 
     const viewLogin = (await (
-      await fetch(`${baseUrl}/auth/login`, {
+      await verifiedLogin(`${baseUrl}/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ identifier: 'opssup.view@mkash.co.ke', password: 'Phase7@2027' }),
@@ -5219,7 +5298,7 @@ test('OPSSUP-01: Operations & Support RBAC, Notification Isolation, Validation, 
       }),
     });
     const noOpsLogin = (await (
-      await fetch(`${baseUrl}/auth/login`, {
+      await verifiedLogin(`${baseUrl}/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ identifier: 'noops.view@mkash.co.ke', password: 'Phase7@2027' }),
@@ -5519,7 +5598,7 @@ test('RPTSET-01: Phase 8 Reports, Settings & Testing Hub security, validation, R
       201
     );
     const obsLogin = (await (
-      await fetch(`${baseUrl}/auth/login`, {
+      await verifiedLogin(`${baseUrl}/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ identifier: 'rpt.obs@mkash.co.ke', password: 'Phase8@2027' }),
@@ -5582,7 +5661,7 @@ test('RPTSET-01: Phase 8 Reports, Settings & Testing Hub security, validation, R
       201
     );
     const subLogin = (await (
-      await fetch(`${baseUrl}/auth/login`, {
+      await verifiedLogin(`${baseUrl}/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ identifier: 'sub.mgr@mkash.co.ke', password: 'Phase8@2027' }),
@@ -6206,7 +6285,7 @@ test('MPESA-FULL-01: Full M-Pesa Daraja Integration (B2C, C2B Auto-Match & Suspe
       body: JSON.stringify({ fullName: 'Mpesa Viewer', email: 'mpesa.view@mkash.co.ke', portal: 'ADMIN', role: mvRole.code, password: 'Phase8@2027' }),
     });
     const mvLogin = (await (
-      await fetch(`${baseUrl}/auth/login`, {
+      await verifiedLogin(`${baseUrl}/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ identifier: 'mpesa.view@mkash.co.ke', password: 'Phase8@2027' }),

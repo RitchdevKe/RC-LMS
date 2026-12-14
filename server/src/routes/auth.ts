@@ -1,10 +1,11 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { Router, type Request } from 'express';
 import { getDb, newId, runInTx } from '../db/index.js';
-import { hashPassword } from '../db/seed.js';
+import { begin, current, end, limited, loginPortal, loginUser, mobile, sendCode, checkSms, checkApp, setupKey, type LoginUser } from '../domain/loginMfa.js';
+import { checkPassword, hashPassword } from '../db/seed.js';
 import { resolveUserAccess } from '../domain/rbac.js';
 import { createSessionForUser, requireAuth, requirePortal, requireSubmodule } from '../middleware/auth.js';
-import { nowNairobiISO } from '../domain/money.js';
+import { nowNairobiISO, validateKenyanPhone } from '../domain/money.js';
 
 export const authRouter = Router();
 
@@ -40,14 +41,17 @@ function summarizeDevice(uaHeader: string | undefined): string {
   return `${os} (${browser})`;
 }
 
+authRouter.use(['/login','/mfa'],(_req,res,next)=>{res.set('Cache-Control','private, no-store');next();});
+
 authRouter.post('/login', (req, res) => {
-  const { email, identifier, password } = req.body as {
+  const { email, identifier, password } = (req.body || {}) as {
     email?: string;
     identifier?: string;
     password?: string;
   };
-  const loginId = (identifier || email || '').trim();
-  if (!loginId || !password) {
+  const input = identifier || email || req.body?.phone;
+  const loginId = typeof input==='string' ? input.trim() : '';
+  if (!loginId || loginId.length>254 || typeof password!=='string' || !password || password.length>1024) {
     res.status(400).json({ error: 'Email or phone number and password are required' });
     return;
   }
@@ -56,25 +60,14 @@ authRouter.post('/login', (req, res) => {
   const deviceLabel = summarizeDevice(typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'] : undefined);
   const now = nowNairobiISO();
 
-  const user = db
-    .prepare(`SELECT * FROM users WHERE (LOWER(email) = LOWER(?) OR phone = ?) AND status = 'ACTIVE'`)
-    .get(loginId, loginId) as
-    | {
-        id: string;
-        email: string;
-        full_name: string;
-        password_hash: string;
-        portal: string;
-        role: string;
-        role_id: string | null;
-        sme_id: string | null;
-        individual_id: string | null;
-        employee_id: string | null;
-        affiliate_id: string | null;
-      }
-    | undefined;
-
-  if (!user || user.password_hash !== hashPassword(password)) {
+  const portal=loginPortal(req);
+  const user=loginUser(db,loginId,portal);
+  const key='pw:'+(user?.id || validateKenyanPhone(loginId) || loginId.toLowerCase());
+  if (limited(db,key,10,900000,false) || limited(db,'ip:'+ipAddr,100,60000)) {
+    return void res.status(429).json({error:'Too many attempts. Please try again later.'});
+  }
+  if (!user || !checkPassword(password,user.password_hash)) {
+    limited(db,key,10,900000);
     db.prepare(
       `INSERT INTO login_activity_logs (id, user_id, full_name, email, role_name, portal, action, details, device, ip_address, status, created_at)
        VALUES (?, ?, ?, ?, ?, ?, 'Failed Login', ?, ?, ?, 'FAILED', ?)`
@@ -94,8 +87,72 @@ authRouter.post('/login', (req, res) => {
     return;
   }
 
+  const challenge=begin(db,user,user.password_hash.startsWith('scrypt:')?undefined:hashPassword(password));
+  res.json({...challenge,account:user.email,portal:user.portal});
+});
+
+function recordFactor(user:LoginUser,action:string,method:string) {
+  getDb().prepare(`INSERT INTO audit_events(id,correlation_id,actor_user_id,actor_role,portal,sme_id,action,entity_type,entity_id,reason,created_at)
+    VALUES(?,?,?,?,?,?,?,'USER',?,?,?)`).run(newId('aud'),newId('mfa'),user.id,user.role,user.portal,user.sme_id,action,user.id,method,nowNairobiISO());
+}
+
+authRouter.post('/mfa/send',async(req,res)=>{
+  const db=getDb();
+  const state=current(db,req);
+  if (!state) return void res.status(401).json({error:'This sign-in expired. Start again.'});
+  const {item,user}=state;
+  const phone=mobile(user);
+  const setup=req.body.setup===true;
+  if (!phone) return void res.status(400).json({error:'Contact your administrator to register a valid mobile number.'});
+  if (setup && db.prepare('SELECT 1 FROM login_authenticators WHERE user_id=?').get(user.id))
+    return void res.status(409).json({error:'Authenticator is already linked.'});
+  if (item.sending || limited(db,'resend:'+user.id,1,60000) || limited(db,'texts:'+phone,8,900000))
+    return void res.status(429).json({error:'Please wait before requesting another SMS. Resends are limited to once a minute.'});
+  try {
+    await sendCode(db,phone,item,setup);
+    recordFactor(user,'MFA_SMS_ACCEPTED',setup?'SETUP':'SMS');
+    res.json({sent:true});
+  } catch {
+    recordFactor(user,'MFA_SMS_FAILED','SMS');
+    res.status(503).json({error:'SMS delivery could not be confirmed. Try again later or use your linked Authenticator.'});
+  }
+});
+
+authRouter.post('/mfa/verify',(req,res)=>{
+  const db=getDb();
+  const state=current(db,req);
+  if (!state) return void res.status(401).json({error:'This sign-in expired. Start again.'});
+  const {user,item,id}=state;
+  const {code,method}=req.body;
+  if ((method!=='sms' && method!=='app') || typeof code!=='string' || !/^[0-9]{6}$/.test(code))
+    return void res.status(400).json({error:'Enter six digits.'});
+  const bucket='factor:'+user.id;
+  if (limited(db,bucket,5,900000,false))
+    return void res.status(429).json({error:'Too many incorrect codes. Try again in 15 minutes.'});
+  const now=nowNairobiISO();
+  const ipAddr=String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
+  const deviceLabel=summarizeDevice(req.headers['user-agent']);
+  const linking=!!item.pending && method==='app';
+  try {
+    const valid=method==='sms'?checkSms(item,code):checkApp(db,item,code);
+    if (!valid) {
+      limited(db,bucket,5,900000);
+      recordFactor(user,'MFA_FAILED',method);
+      return void res.status(401).json({error:'Invalid or already used code. Check it and try again.'});
+    }
+    if (method==='sms' && item.intent==='setup') {
+      const setupSecret=setupKey(db,item);
+      recordFactor(user,'MFA_SETUP_STARTED','SMS');
+      return void res.json({setupSecret});
+    }
+  } catch {
+    return void res.status(503).json({error:'Authenticator unavailable. Start again and choose SMS.'});
+  }
+  end(db,id);
   const activityId = newId('lgl');
   const token = runInTx(db, () => {
+    if (item.upgraded) db.prepare('UPDATE users SET password_hash=? WHERE id=?').run(item.upgraded,user.id);
+    if (linking) recordFactor(user,'MFA_AUTHENTICATOR_LINKED','APP');
     const sessionToken = createSessionForUser(user.id);
     const roleRow = db.prepare(`SELECT name FROM system_roles WHERE code = ?`).get(user.role) as { name?: string } | undefined;
     db.prepare(
@@ -114,9 +171,9 @@ authRouter.post('/login', (req, res) => {
       now
     );
     db.prepare(
-      `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, sme_id, action, entity_type, entity_id, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, 'USER_LOGIN', 'USER', ?, ?)`
-    ).run(newId('aud'), activityId, user.id, user.role, user.portal, user.sme_id, user.id, now);
+      `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, sme_id, action, entity_type, entity_id, reason, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, 'USER_LOGIN', 'USER', ?, ?, ?)`
+    ).run(newId('aud'), activityId, user.id, user.role, user.portal, user.sme_id, user.id, method==='sms'?'Password + SMS':'Password + Authenticator', now);
     return sessionToken;
   });
 
@@ -234,7 +291,7 @@ function returnCookie(req: Request) {
 authRouter.post('/return-persona', (req, res) => {
   const token = req.headers.authorization?.match(/^Bearer (.+)$/)?.[1];
   const proof = req.headers.cookie?.split(';').map(part => part.trim()).find(part => part.startsWith('mkash_preview_return='))?.split('=')[1];
-  if (!token || !proof) return void res.status(401).json({ error: 'Return from the browser that opened this preview.' });
+  if (!token || !/^rc_mfa_[a-f0-9]{64}$/.test(token) || !proof) return void res.status(401).json({ error: 'Return from the browser that opened this preview.' });
   const db = getDb();
   const result = runInTx(db, () => {
     const session = db.prepare('SELECT user_id,preview_owner_id,expires_at FROM sessions WHERE token=? AND preview_return_hash=?').get(token, hashProof(proof));

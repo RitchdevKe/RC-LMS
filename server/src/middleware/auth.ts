@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { withProvenanceActor } from '../db/provenance.js';
 import type { Request, Response, NextFunction } from 'express';
 import { getDb, newId } from '../db/index.js';
@@ -36,7 +37,7 @@ declare global {
 export function requireAuth(req: Request, res: Response, next: NextFunction): void {
   const header = req.headers.authorization || '';
   const token = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
-  if (!token) {
+  if (!/^rc_mfa_[a-f0-9]{64}$/.test(token)) {
     res.status(401).json({ error: 'Authentication required' });
     return;
   }
@@ -263,7 +264,7 @@ export function createSessionForUser(userId: string, options?: { expiresAt: stri
     | undefined;
   if (!user) throw new Error('User not found');
 
-  const token = `rc_tok_${newId('ses')}_${Date.now().toString(36)}`;
+  const token = 'rc_mfa_' + randomBytes(32).toString('hex');
   const now = nowNairobiISO();
   const expiresAt = options?.expiresAt || new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
   db.prepare(
