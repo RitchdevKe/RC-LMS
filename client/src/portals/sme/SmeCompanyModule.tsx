@@ -1011,7 +1011,7 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
                     Reg: {sme?.registration_number || '—'} &bull; KRA: {sme?.kra_pin || '—'}
                   </span>
                   <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-300/30 bg-emerald-400/20 px-3 py-1 text-[11px] font-bold text-emerald-200">
-                    KYB: {sme?.kyb_status || 'VERIFIED'}
+                    KYB: {sme?.kyb_status || 'UNKNOWN'}
                   </span>
                 </div>
                 <h1 className="font-display text-2xl font-extrabold tracking-tight">

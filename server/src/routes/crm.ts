@@ -1423,13 +1423,14 @@ crmRouter.get('/kyc', requirePortal('ADMIN', 'CLIENT', 'SME'), (req, res) => {
   res.json({ documents, checks, smes, individuals });
 });
 
-crmRouter.get('/kyc/documents/:id/original', requirePortal('ADMIN', 'CLIENT'), (req, res) => {
+crmRouter.get('/kyc/documents/:id/original', requirePortal('ADMIN', 'CLIENT', 'SME'), (req, res) => {
   const db = getDb();
   const doc = db.prepare('SELECT subject_type, subject_id FROM documents WHERE id=?').get(String(req.params.id));
   if (req.auth!.portal === 'ADMIN' && !isSubmoduleAllowed(req.auth!.access, 'kyc:documents', 'kyc:verification', 'registration:customer360')) {
     return void res.status(403).json({error: 'Document access denied.'});
   }
-  if (!doc || (req.auth!.portal === 'CLIENT' && (doc.subject_type !== 'INDIVIDUAL' || doc.subject_id !== req.auth!.individualId))) {
+  if (!doc || (req.auth!.portal === 'SME' && (!req.auth!.access.capabilities.canView || doc.subject_type !== 'SME' || doc.subject_id !== req.auth!.smeId)) ||
+      (req.auth!.portal === 'CLIENT' && (doc.subject_type !== 'INDIVIDUAL' || doc.subject_id !== req.auth!.individualId))) {
     return void res.status(404).json({error: 'Document unavailable.'});
   }
   const original = db.prepare('SELECT content, sha256 FROM kyc_document_files WHERE document_id=?').get(String(req.params.id));
@@ -1485,7 +1486,7 @@ crmRouter.post('/kyc/documents', requirePortal('ADMIN', 'CLIENT', 'SME'), requir
   const encoded = req.body.contentBase64;
   const maxBytes = 8 * 1024 * 1024;
   let bytes: Buffer | null = null;
-  if (encoded !== undefined || req.auth!.portal === 'CLIENT') {
+  if (encoded !== undefined || req.auth!.portal !== 'ADMIN') {
     if (typeof encoded !== 'string' || !encoded || encoded.length > 4 * Math.ceil(maxBytes / 3)) {
       return void res.status(400).json({error:'Select a non-empty original file of up to 8 MiB.'});
     }
@@ -1554,6 +1555,13 @@ crmRouter.post('/kyc/documents/:id/verify', requirePortal('ADMIN'), approvalAcce
   if (!existing) {
     res.status(404).json({ error: 'Document not found' });
     return;
+  }
+  if (existing.subject_type === 'SME' && status === 'VERIFIED' &&
+      db.prepare("SELECT 1 FROM audit_events WHERE entity_id=? AND action='KYC_DOCUMENT_UPLOADED' AND portal='SME'").get(docId)) {
+    const file = db.prepare('SELECT content, sha256 FROM kyc_document_files WHERE document_id=?').get(docId);
+    if (!file || createHash('sha256').update(file.content as Uint8Array).digest('hex') !== file.sha256) {
+      return void res.status(409).json({error:'Payroll must upload an intact original before verification.'});
+    }
   }
   if (existing.subject_type === 'COLLATERAL' && status === 'VERIFIED' &&
       !db.prepare('SELECT 1 FROM collateral_document_files WHERE document_id=?').get(docId)) {

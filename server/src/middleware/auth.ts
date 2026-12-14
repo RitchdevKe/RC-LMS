@@ -160,7 +160,7 @@ export function requireCapability(capability: keyof UserCapabilities) {
       res.status(401).json({ error: 'Unauthenticated' });
       return;
     }
-    if (req.auth.portal !== 'ADMIN') {
+    if (req.auth.portal !== 'ADMIN' && req.auth.portal !== 'SME') {
       next();
       return;
     }

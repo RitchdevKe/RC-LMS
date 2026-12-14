@@ -63,12 +63,20 @@ export const MetricCard: React.FC<{
 
   return (
     <div
+      role={onClick ? 'button' : undefined}
+      tabIndex={onClick ? 0 : undefined}
+      onKeyDown={onClick ? event => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          onClick();
+        }
+      } : undefined}
       onClick={onClick}
       className={`group relative overflow-hidden rounded-2xl border-t-[5px] border-b-[2.5px] border-x bg-white px-4 pt-3 ${
         hasSparkline ? 'pb-1' : 'pb-2'
       } shadow-xs transition-all duration-200 hover:shadow-md ${
         accent.borderClasses
-      } ${onClick ? 'cursor-pointer hover:-translate-y-0.5' : ''}`}
+      } ${onClick ? 'cursor-pointer focus-visible:ring-2 focus-visible:ring-purple-700 hover:-translate-y-0.5' : ''}`}
     >
       {/* Full-bleed background performance area chart */}
       {hasSparkline && (

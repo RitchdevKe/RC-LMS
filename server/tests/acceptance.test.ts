@@ -6449,6 +6449,54 @@ test('Operations exceptions trace payroll failures to their lines and keep close
     server.close();
   }
 });
+test('Payroll KYB stores the original for its employer and Main, rejects missing or damaged evidence', async () => {
+  const db = setupFreshDb();
+  const server = http.createServer(createApp({ skipSeed: true }));
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const base = 'http://127.0.0.1:' + (server.address() as { port:number }).port + '/api';
+    const headers = (id:string) => ({ Authorization: 'Bearer ' + createSessionForUser(id), 'Content-Type':'application/json' });
+    const employer = headers('usr_sme2_owner');
+    const upload = (contentBase64?: string) => fetch(base + '/crm/kyc/documents', {
+      method:'POST', headers:employer, body:JSON.stringify({ subjectId:'sme_1', docType:'BANK_STATEMENT', title:'Statement', fileName:'statement.csv', contentBase64 })
+    });
+    assert.equal((await upload()).status, 400);
+    assert.equal((await upload('invalid')).status, 400);
+    const bytes = Buffer.from('date,amount\n2026-12-01,1200');
+    const result = await upload(bytes.toString('base64'));
+    assert.equal(result.status, 201);
+    const { document } = await result.json() as {document:{id:string,subject_id:string,sha256:string}};
+    assert.equal(document.subject_id, 'sme_2');
+    const original = base + '/crm/kyc/documents/' + document.id + '/original';
+    for (const reader of [employer, headers('usr_admin_1')]) {
+      assert.deepEqual(Buffer.from(await (await fetch(original, {headers:reader})).arrayBuffer()), bytes);
+    }
+    for (const reader of [headers('usr_sme1_app'), headers('usr_client_1')]) {
+      assert.equal((await fetch(original, {headers:reader})).status, 404);
+    }
+    const overview = await (await fetch(base + '/sme/overview',{headers:employer})).json() as {documents:{id:string,sha256:string}[]};
+    assert.match(document.sha256, /^[a-f0-9]{64}$/);
+    assert.equal(overview.documents.find(d=>d.id===document.id)?.sha256, document.sha256);
+    db.prepare('UPDATE kyc_document_files SET content=? WHERE document_id=?').run(Buffer.from('changed'), document.id);
+    assert.equal((await fetch(original,{headers:employer})).status, 409);
+    const review = await fetch(base + '/crm/kyc/documents/' + document.id + '/verify', {
+      method:'POST', headers:headers('usr_admin_1'), body:JSON.stringify({status:'VERIFIED'})
+    });
+    assert.equal(review.status, 409);
+
+    db.exec("INSERT INTO system_roles(id,name,code,created_at,updated_at) VALUES('qa_read','QA read only','QA_READ',datetime('now'),datetime('now'))");
+    db.exec("UPDATE users SET role_id='qa_read' WHERE id='usr_sme2_owner'");
+    assert.equal((await upload(bytes.toString('base64'))).status, 403);
+    for (const route of ['/sme/roster/employees','/sme/roster/confirm-period','/sme/repayments/manual','/sme/salary-advances/remit']) {
+      const response = await fetch(base + route, {method:'POST',headers:employer,body:'{}'});
+      assert.equal(response.status, 403, route);
+    }
+    db.exec("UPDATE system_roles SET can_view=0 WHERE id='qa_read'");
+    assert.equal((await fetch(base + '/sme/overview', {headers:employer})).status, 403);
+    assert.equal((await fetch(original,{headers:employer})).status, 404);
+  } finally { server.close(); }
+});
+
 test('Operations checker decisions require an independent maker and matched settlement evidence', async () => {
   const db = setupFreshDb();
   const server = http.createServer(createApp({ skipSeed: true }));

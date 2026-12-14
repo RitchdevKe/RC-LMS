@@ -34,11 +34,7 @@ interface SmeWorkforceModuleProps {
   onError: (err: string) => void;
 }
 
-const DEFAULT_CSV =
-  'FullName,NationalID,Phone,NetSalaryKES,Channel,Account\nFaith Mutua,32445566,+254714556677,60000,MPESA,+254714556677\nKevin Otieno,33556677,+254725667788,48000,MPESA,+254725667788\nMercy Wambui,30112233,+254735778899,75000,BANK,011092837400';
-
-const CSV_TEMPLATE =
-  'FullName,NationalID,Phone,NetSalaryKES,Channel,Account\nJane Wanjiku,34112233,+254712345678,54000,MPESA,+254712345678\nPeter Kamau,29887766,0722987654,82000,BANK,011099887766';
+const CSV_TEMPLATE = 'FullName,NationalID,Phone,NetSalaryKES,Channel,Account\n';
 
 function downloadTextFile(filename: string, mime: string, text: string) {
   const blob = new Blob([text], { type: mime });
@@ -91,7 +87,7 @@ export const SmeWorkforceModule: React.FC<SmeWorkforceModuleProps> = ({
   const [selectedEmpId, setSelectedEmpId] = useState('');
 
   // Bulk CSV workspace state
-  const [periodLabel, setPeriodLabel] = useState(new Date().toISOString().slice(0, 7));
+  const [periodLabel, setPeriodLabel] = useState(new Intl.DateTimeFormat('sv-SE', {timeZone: 'Africa/Nairobi', year: 'numeric', month: '2-digit'}).format(new Date()));
   const [csvText, setCsvText] = useState('');
 
   // Snapshots / audit trail filters
@@ -380,6 +376,7 @@ export const SmeWorkforceModule: React.FC<SmeWorkforceModuleProps> = ({
           })),
         }),
       });
+      setCsvText('');
       onNotify(
         `Roster ${periodLabel} confirmed (${res.summary.totalEmployees} employees: ${res.summary.newCount} new, ${res.summary.amendedCount} amended). Immutable snapshots saved.`
       );
@@ -397,7 +394,9 @@ export const SmeWorkforceModule: React.FC<SmeWorkforceModuleProps> = ({
         onNotify(`Loaded ${file.name} into CSV Pre-Flight Validator.`);
       }
     };
+    reader.onerror = () => onError('Could not read this CSV. Choose the file again.');
     reader.readAsText(file);
+    e.target.value = '';
   };
 
   const exportRosterCsv = () => {
@@ -871,10 +870,10 @@ export const SmeWorkforceModule: React.FC<SmeWorkforceModuleProps> = ({
                 <h2 className="text-sm font-extrabold text-[#310264]">CSV Source Payload</h2>
                 <button
                   type="button"
-                  onClick={() => setCsvText(DEFAULT_CSV)}
+                  onClick={() => setCsvText(csvText ? '' : CSV_TEMPLATE)}
                   className="text-[11px] font-semibold text-[#9403AC] hover:underline"
                 >
-                  Load Sample CSV
+                  {csvText ? 'Clear CSV' : 'Insert headers'}
                 </button>
               </div>
               <div className="rounded-xl border border-[#9403AC]/20 bg-[#FAF5FF] p-3 text-[11px] text-[#310264]">

@@ -514,7 +514,7 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
                     Credit Lines &amp; Drawdown Maturity Dossier
                   </span>
                   <span className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-3 py-1 text-[11px] font-semibold text-purple-100">
-                    KYB: {sme?.kyb_status || 'VERIFIED'}
+                    KYB: {sme?.kyb_status || 'UNKNOWN'}
                   </span>
                   <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-300/30 bg-emerald-400/20 px-3 py-1 text-[11px] font-bold text-emerald-200">
                     {portfolioMetrics.activeCount} Active Credit Line

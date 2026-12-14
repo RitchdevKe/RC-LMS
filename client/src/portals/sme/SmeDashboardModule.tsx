@@ -108,8 +108,8 @@ export const SmeDashboardModule: React.FC<SmeDashboardModuleProps> = ({
       0
     );
 
-    const todayIso = new Date().toISOString().slice(0, 10);
-    const dayOfMonth = new Date().getDate();
+    const todayIso = new Intl.DateTimeFormat('sv-SE', {timeZone: 'Africa/Nairobi'}).format(new Date());
+    const dayOfMonth = Number(todayIso.slice(-2));
     const saWindowOpen = dayOfMonth >= 15 && dayOfMonth <= 20;
     const daysToPayroll = daysBetween(todayIso, sme.next_payroll_date);
 
@@ -247,7 +247,7 @@ export const SmeDashboardModule: React.FC<SmeDashboardModuleProps> = ({
                   <Building2 className="h-3.5 w-3.5" />
                   Employer Portal · {sme.legal_name || user.fullName}
                   <span className="rounded-full bg-white/15 px-2 py-0.5 text-[10px] font-bold text-white">
-                    KYB {sme.kyb_status || 'VERIFIED'}
+                    KYB {sme.kyb_status || 'UNKNOWN'}
                   </span>
                 </div>
                 <h1 className="mt-1 font-display text-xl font-extrabold tracking-tight">
@@ -312,10 +312,10 @@ export const SmeDashboardModule: React.FC<SmeDashboardModuleProps> = ({
                 <span className="text-white/80">15th–20th Employee SA Window:</span>
                 <span
                   className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold ${
-                    core.saWindowOpen ? 'bg-emerald-400 text-[#1A0D2E]' : 'bg-white/20 text-white'
+                    core.saWindowOpen && sme.status === 'ACTIVE' && data.saConfig?.enabled ? 'bg-emerald-400 text-[#1A0D2E]' : 'bg-white/20 text-white'
                   }`}
                 >
-                  {core.saWindowOpen ? 'OPEN NOW' : 'OUTSIDE WINDOW'}
+                  {sme.status !== 'ACTIVE' || !data.saConfig?.enabled ? 'EMPLOYER INACTIVE' : core.saWindowOpen ? 'OPEN NOW' : 'OUTSIDE WINDOW'}
                 </span>
               </div>
             </div>

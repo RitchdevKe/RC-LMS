@@ -18,7 +18,7 @@ import {
   Upload,
   UserCheck,
 } from 'lucide-react';
-import { apiFetch } from '../../api/client';
+import { apiFetch, downloadKycOriginal } from '../../api/client';
 import { AuthUser } from '../../types';
 import { Badge } from '../../components/common/Badge';
 
@@ -37,7 +37,7 @@ const DOC_TYPE_OPTIONS: Array<{ value: string; label: string; suggestedTitle: st
   {
     value: 'BANK_STATEMENT',
     label: 'Bank / M-Pesa Statements (6 Months)',
-    suggestedTitle: '6-Month KCB Bank & M-Pesa Paybill Statement',
+    suggestedTitle: 'Bank or M-Pesa statement',
   },
   {
     value: 'CR12_OWNERSHIP',
@@ -126,13 +126,18 @@ function isExpiringSoonOrExpired(expiryDate?: string | null): boolean {
   return target <= Date.now() + 60 * 86400_000;
 }
 
+function isCurrentOriginal(doc: any): boolean {
+  const today = new Intl.DateTimeFormat('sv-SE', {timeZone: 'Africa/Nairobi'}).format(new Date());
+  return !!doc.sha256 && doc.status === 'VERIFIED' && (!doc.expiry_date || doc.expiry_date.slice(0, 10) >= today);
+}
+
 function isDocAttention(doc: any): boolean {
-  if (['PENDING', 'REJECTED', 'EXPIRED'].includes(doc.status)) return true;
+  if (!doc.sha256 || ['PENDING', 'REJECTED', 'EXPIRED'].includes(doc.status)) return true;
   return isExpiringSoonOrExpired(doc.expiry_date);
 }
 
 function matchesPillar(doc: any, aliases: string[]): boolean {
-  const hay = `${doc.doc_type || ''} ${doc.title || ''}`.toUpperCase();
+  const hay = String(doc.doc_type || '').toUpperCase();
   return aliases.some((a) => hay.includes(a));
 }
 
@@ -191,29 +196,25 @@ export const SmeDocumentsModule: React.FC<SmeDocumentsModuleProps> = ({
 
   // Uploader state
   const [docType, setDocType] = useState<string>('BANK_STATEMENT');
-  const [title, setTitle] = useState<string>('6-Month KCB Bank Statement');
-  const [fileName, setFileName] = useState<string>('kcb_statement_nov2026.pdf');
+  const [title, setTitle] = useState<string>(DOC_TYPE_OPTIONS[0].suggestedTitle);
+  const [original, setOriginal] = useState<File | null>(null);
+  const canUpload = !user.isPreview && !!user.access?.capabilities.canAdd;
+  const fileName = original?.name || '';
   const [expiryDate, setExpiryDate] = useState<string>('');
-  const [pickedFileSize, setPickedFileSize] = useState<number>(0);
   const [dragOver, setDragOver] = useState<boolean>(false);
   const [uploading, setUploading] = useState<boolean>(false);
 
   // Compute 6-pillar checklist live status
   const pillarStatuses = useMemo(() => {
     return KYB_PILLARS.map((pillar) => {
-      const matching = documents
-        .filter((d) => matchesPillar(d, pillar.aliases))
-        .sort((a, b) => Number(b.version || 1) - Number(a.version || 1));
+      const matching = documents.filter((d) => matchesPillar(d, pillar.aliases));
 
-      const verified = matching.find((d) => d.status === 'VERIFIED');
-      const pending = matching.find((d) => d.status === 'PENDING');
-      const latest = verified || pending || matching[0] || null;
-
+      const latest = matching[0] || null;
       let state: 'VERIFIED' | 'PENDING' | 'MISSING' = 'MISSING';
-      if (verified) state = 'VERIFIED';
-      else if (pending || (latest && latest.status !== 'REJECTED')) state = 'PENDING';
+      if (latest && isCurrentOriginal(latest)) state = 'VERIFIED';
+      else if (latest?.status === 'PENDING' && latest.sha256) state = 'PENDING';
 
-      const maxVersion = matching.reduce((m, d) => Math.max(m, Number(d.version || 1)), 0);
+      const maxVersion = matching.filter(d => d.doc_type === pillar.docType).reduce((m, d) => Math.max(m, Number(d.version || 1)), 0);
 
       return {
         ...pillar,
@@ -225,9 +226,9 @@ export const SmeDocumentsModule: React.FC<SmeDocumentsModuleProps> = ({
   }, [documents]);
 
   const metrics = useMemo(() => {
-    const coveredPillars = pillarStatuses.filter((p) => p.state !== 'MISSING').length;
+    const coveredPillars = pillarStatuses.filter((p) => p.state === 'VERIFIED').length;
     const readinessPct = Math.round((coveredPillars / KYB_PILLARS.length) * 100);
-    const verifiedCount = documents.filter((d) => d.status === 'VERIFIED').length;
+    const verifiedCount = documents.filter(isCurrentOriginal).length;
     const attentionCount = documents.filter(isDocAttention).length;
     const matchedChecksCount = verificationChecks.filter(
       (c) => c.result_status === 'MATCHED'
@@ -246,7 +247,7 @@ export const SmeDocumentsModule: React.FC<SmeDocumentsModuleProps> = ({
   const filteredDocuments = useMemo(() => {
     const q = search.trim().toLowerCase();
     return documents.filter((d) => {
-      if (statusFilter === 'VERIFIED' && d.status !== 'VERIFIED') return false;
+      if (statusFilter === 'VERIFIED' && !isCurrentOriginal(d)) return false;
       if (statusFilter === 'PENDING' && d.status !== 'PENDING') return false;
       if (
         statusFilter === 'REJECTED_EXPIRED' &&
@@ -295,16 +296,19 @@ export const SmeDocumentsModule: React.FC<SmeDocumentsModuleProps> = ({
       const opt = DOC_TYPE_OPTIONS.find((o) => o.value === targetDocType);
       if (opt) setTitle(opt.suggestedTitle);
     }
-    const slug = targetDocType.toLowerCase();
-    setFileName(`${slug}_nov2026.pdf`);
-    setPickedFileSize(0);
+    setOriginal(null);
+    setExpiryDate('');
     titleInputRef.current?.focus();
   };
 
   const applyLocalFile = (file: File | undefined) => {
-    if (!file) return;
-    setFileName(file.name);
-    setPickedFileSize(file.size);
+    if (!file || !canUpload || uploading) return;
+    if (!file.size || file.size > 8 * 1024 * 1024 || !/\.(pdf|csv|png|jpe?g)$/i.test(file.name)) {
+      setOriginal(null);
+      onError('Choose a non-empty PDF, CSV, PNG or JPEG up to 8 MiB.');
+      return;
+    }
+    setOriginal(file);
     if (!title.trim()) {
       const stripped = file.name.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' ');
       setTitle(stripped);
@@ -313,28 +317,38 @@ export const SmeDocumentsModule: React.FC<SmeDocumentsModuleProps> = ({
 
   const handleUploadDocument = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!title.trim() || !fileName.trim()) {
-      onError('Document title and file name are required.');
+    if (!canUpload || uploading) return;
+    if (!original || !title.trim() || !fileName.trim()) {
+      onError('Enter a title and select the original file.');
       return;
     }
     setUploading(true);
     try {
+      const contentBase64 = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onerror = () => reject(new Error('Cannot read this file. Choose it again.'));
+        reader.onload = () => resolve(String(reader.result).split(',')[1]);
+        reader.readAsDataURL(original);
+      });
       const res = await apiFetch<{ document: any }>('/crm/kyc/documents', {
         method: 'POST',
         body: JSON.stringify({
           docType,
           title: title.trim(),
           fileName: fileName.trim(),
+          contentBase64,
           expiryDate: expiryDate.trim() || undefined,
         }),
       });
       onNotify(
         `Document "${res.document.title}" uploaded to KYB repository as v${res.document.version} (PENDING review).`
       );
+      await onReload();
       setSelectedDocId(res.document.id);
-      setPickedFileSize(0);
+      setOriginal(null);
+      setSearch('');
+      setStatusFilter('ALL');
       setExpiryDate('');
-      onReload();
     } catch (err: unknown) {
       onError(err instanceof Error ? err.message : 'Document upload failed');
     } finally {
@@ -384,7 +398,7 @@ export const SmeDocumentsModule: React.FC<SmeDocumentsModuleProps> = ({
                 KYB &amp; Compliance Vault
               </span>
               <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-300/30 bg-emerald-400/20 px-3 py-1 text-[11px] font-bold text-emerald-200">
-                KYB: {sme?.kyb_status || 'VERIFIED'}
+                KYB: {sme?.kyb_status || 'UNKNOWN'}
               </span>
               <span className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-3 py-1 text-[11px] font-semibold text-purple-100">
                 Reg: {sme?.registration_number || '—'} &bull; KRA: {sme?.kra_pin || '—'}
@@ -443,7 +457,7 @@ export const SmeDocumentsModule: React.FC<SmeDocumentsModuleProps> = ({
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-sm">
           <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[#5B4D72]">
-            <span>KYB Readiness Score</span>
+            <span>Verified KYB categories</span>
             <ShieldCheck className="h-4 w-4 text-[#5B06B8]" />
           </div>
           <div className="mt-2 flex items-baseline justify-between">
@@ -475,7 +489,7 @@ export const SmeDocumentsModule: React.FC<SmeDocumentsModuleProps> = ({
             </span>
           </div>
           <div className="mt-1 text-[11px] text-emerald-800/90">
-            Approved by MKASH Compliance
+            Verified originals within their validity period
           </div>
         </div>
 
@@ -529,7 +543,7 @@ export const SmeDocumentsModule: React.FC<SmeDocumentsModuleProps> = ({
             Mandatory 6-Pillar SME KYB Checklist
           </div>
           <div className="text-[11px] text-[#5B4D72]">
-            Click Upload on any pillar to prefill and submit the next version
+            Choose a category to upload an original. Only the latest version counts. It must be verified and current.
           </div>
         </div>
         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
@@ -553,14 +567,15 @@ export const SmeDocumentsModule: React.FC<SmeDocumentsModuleProps> = ({
                   </Badge>
                   {p.maxVersion > 0 && (
                     <span className="rounded bg-purple-50 px-1.5 py-0.5 text-[10px] font-bold text-[#310264]">
-                      v{p.maxVersion}
+                      v{p.latestDoc?.version}
                     </span>
                   )}
                 </div>
-                <div className="mt-1 truncate font-bold text-[#310264]">{p.label}</div>
+                <div className="mt-1 break-words font-bold text-[#310264]">{p.label}</div>
               </div>
               <button
                 type="button"
+                disabled={!canUpload || uploading}
                 onClick={() => handlePrefillUploader(p.docType)}
                 className="shrink-0 rounded-lg border border-[#E6E0F0] bg-white px-2.5 py-1.5 text-[11px] font-bold text-[#310264] hover:border-[#5B06B8] hover:bg-[#F6F2FB]"
               >
@@ -662,7 +677,7 @@ export const SmeDocumentsModule: React.FC<SmeDocumentsModuleProps> = ({
                             {expiring && <Badge tone="gold">Expiring / Expired</Badge>}
                           </div>
                           <div className="mt-0.5 text-[11px] text-[#5B4D72]">
-                            <code>{d.file_name}</code> &bull; {docTypeLabel(d.doc_type)}
+                            <code className="break-all">{d.file_name}</code> &bull; {docTypeLabel(d.doc_type)}
                           </div>
                           <div className="mt-0.5 text-[10px] text-[#5B4D72]">
                             Uploaded {formatDateShort(d.created_at)}
@@ -707,7 +722,7 @@ export const SmeDocumentsModule: React.FC<SmeDocumentsModuleProps> = ({
                         <Badge>{f.status}</Badge>
                       </div>
                       <div className="mt-1 text-[11px] text-[#5B4D72]">
-                        Agreement: <code>{f.agreement_ref || 'Pending'}</code>
+                        Agreement: <code className="break-all">{f.agreement_ref || 'Pending'}</code>
                       </div>
                       <div className="text-[10px] text-[#5B4D72]">
                         {f.product_family} &bull; {f.repayment_mode}
@@ -738,7 +753,7 @@ export const SmeDocumentsModule: React.FC<SmeDocumentsModuleProps> = ({
                           {dir.capacity} &bull; {dir.ownership_pct}% stake
                         </div>
                       </div>
-                      <Badge tone="teal">VERIFIED</Badge>
+                      <Badge tone={dir.verified === 1 ? 'teal' : 'orange'}>{dir.verified === 1 ? 'VERIFIED' : 'UNVERIFIED'}</Badge>
                     </div>
                   ))
                 )}
@@ -768,7 +783,7 @@ export const SmeDocumentsModule: React.FC<SmeDocumentsModuleProps> = ({
                         {selectedDoc.title}
                       </h3>
                       <div className="text-[11px] text-[#5B4D72]">
-                        <code>{selectedDoc.file_name}</code>
+                        <code className="break-all">{selectedDoc.file_name}</code>
                       </div>
                     </div>
                     <div className="flex items-center gap-1.5">
@@ -777,6 +792,14 @@ export const SmeDocumentsModule: React.FC<SmeDocumentsModuleProps> = ({
                     </div>
                   </div>
 
+                  {selectedDoc.sha256 ? (
+                    <div className="rounded-xl bg-teal-50 p-3 text-xs text-teal-900">
+                      <button type="button" className="min-h-11 font-bold underline" onClick={() =>
+                        downloadKycOriginal(selectedDoc.id, selectedDoc.file_name).catch(error => onError(error.message))
+                      }>Download original</button>
+                      <p className="break-all">SHA-256 · {selectedDoc.sha256}</p>
+                    </div>
+                  ) : <p className="text-xs text-amber-800">Original unavailable. Upload a new version for review.</p>}
                   {selectedDoc.status === 'REJECTED' && (
                     <div className="flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 p-2.5 text-[11px] text-rose-800">
                       <AlertTriangle className="h-4 w-4 shrink-0" />
@@ -815,6 +838,7 @@ export const SmeDocumentsModule: React.FC<SmeDocumentsModuleProps> = ({
 
                   <button
                     type="button"
+                    disabled={!canUpload || uploading}
                     onClick={() =>
                       handlePrefillUploader(selectedDoc.doc_type, selectedDoc.title)
                     }
@@ -844,6 +868,8 @@ export const SmeDocumentsModule: React.FC<SmeDocumentsModuleProps> = ({
                 <Badge tone="teal">Will upload as v{nextVersionForSelectedDocType}</Badge>
               </div>
 
+              {!canUpload && <p>Read only. An authorised team member can upload evidence.</p>}
+              <fieldset disabled={!canUpload || uploading} className="min-w-0 space-y-3 disabled:opacity-60">
               {/* Interactive Dropzone */}
               <label
                 onDragOver={(e) => {
@@ -867,15 +893,15 @@ export const SmeDocumentsModule: React.FC<SmeDocumentsModuleProps> = ({
                   Drop PDF / CSV / Image here or click to browse
                 </div>
                 <div className="mt-0.5 text-[11px] text-[#5B4D72]">
-                  {pickedFileSize > 0
-                    ? `Selected ${fileName} (${formatBytes(pickedFileSize)})`
-                    : 'Auto-populates file name & version metadata'}
+                  {original
+                    ? `Selected ${fileName} (${formatBytes(original.size)})`
+                    : 'Up to 8 MiB · Original saved for Main review'}
                 </div>
                 <input
                   type="file"
                   accept=".pdf,.csv,.png,.jpg,.jpeg"
-                  className="hidden"
-                  onChange={(e) => applyLocalFile(e.target.files?.[0])}
+                  className="sr-only"
+                  onChange={(e) => { applyLocalFile(e.target.files?.[0]); e.target.value = ''; }}
                 />
               </label>
 
@@ -919,7 +945,7 @@ export const SmeDocumentsModule: React.FC<SmeDocumentsModuleProps> = ({
                     type="text"
                     required
                     value={fileName}
-                    onChange={(e) => setFileName(e.target.value)}
+                    readOnly
                     placeholder="document.pdf"
                     className="w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FC] px-3 py-2 text-[#310264]"
                   />
@@ -940,12 +966,13 @@ export const SmeDocumentsModule: React.FC<SmeDocumentsModuleProps> = ({
 
               <button
                 type="submit"
-                disabled={uploading}
+                disabled={uploading || !original}
                 className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#310264] px-4 py-3 text-xs font-bold text-white shadow-sm transition hover:bg-[#45078A] disabled:opacity-50"
               >
                 <CheckCircle2 className="h-3.5 w-3.5" />
                 {uploading ? 'Uploading Evidence...' : 'Upload Evidence to KYB Repository'}
               </button>
+              </fieldset>
             </form>
 
             {/* Card 3: External Verification Checks */}
@@ -978,7 +1005,7 @@ export const SmeDocumentsModule: React.FC<SmeDocumentsModuleProps> = ({
                         <Badge>{chk.result_status}</Badge>
                       </div>
                       <div className="mt-1 text-[#310264]">
-                        Ref: <code>{chk.reference_no}</code> &bull;{' '}
+                        Ref: <code className="break-all">{chk.reference_no}</code> &bull;{' '}
                         {formatDateShort(chk.checked_at)}
                       </div>
                       <div className="mt-0.5 text-[#5B4D72]">{chk.summary}</div>

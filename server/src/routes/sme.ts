@@ -35,7 +35,7 @@ smeRouter.use(requireAuth);
 /**
  * SME Business Dashboard & Tenant-Isolated Overview (TEN-01)
  */
-smeRouter.get('/overview', requirePortal('SME', 'ADMIN'), (req, res) => {
+smeRouter.get('/overview', requirePortal('SME', 'ADMIN'), requireCapability('canView'), (req, res) => {
   const smeId = resolveScopedSmeId(req, res, req.query.smeId as string | undefined);
   if (!smeId) return;
 
@@ -100,7 +100,7 @@ smeRouter.get('/overview', requirePortal('SME', 'ADMIN'), (req, res) => {
     )
     .all(smeId);
   const documents = db
-    .prepare(`SELECT * FROM documents WHERE subject_type = 'SME' AND subject_id = ? ORDER BY created_at DESC`)
+    .prepare(`SELECT d.*, f.sha256 FROM documents d LEFT JOIN kyc_document_files f ON f.document_id=d.id WHERE d.subject_type = 'SME' AND d.subject_id = ? ORDER BY d.created_at DESC, d.version DESC`)
     .all(smeId);
   const verificationChecks = db
     .prepare(
