@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Banknote,
@@ -20,12 +20,9 @@ import {
   TrendingUp,
   Wallet,
 } from 'lucide-react';
-import { apiFetch } from '../../api/client';
 import { AuthUser, formatKes } from '../../types';
 import { Badge } from '../../components/common/Badge';
 import { MetricCard } from '../../components/common/MetricCard';
-import { MpesaStkPushModal, StkPushSession } from '../../components/common/MpesaStkPushModal';
-
 interface ClientDashboardModuleProps {
   user: AuthUser;
   activeNav: string;
@@ -35,16 +32,11 @@ interface ClientDashboardModuleProps {
   kyc: { profile: any; documents: any[]; checks: any[] };
   cases: any[];
   onReload: () => void;
-  onNotify: (msg: string) => void;
-  onError: (err: string) => void;
+  repayment: React.ReactNode;
+  onPay?: (id: string) => void;
 }
 
 type PayChannel = 'MPESA' | 'BANK_TRANSFER' | 'CHEQUE';
-
-function makeClientPayRef(channel: PayChannel): string {
-  const prefix = channel === 'MPESA' ? 'MP' : channel === 'CHEQUE' ? 'CHQ' : 'EFT';
-  return `${prefix}-${Date.now().toString().slice(-6)}`;
-}
 
 function formatBpsPct(bps: unknown): string {
   return `${(Number(bps || 0) / 100).toFixed(2)}%`;
@@ -84,37 +76,12 @@ export const ClientDashboardModule: React.FC<ClientDashboardModuleProps> = ({
   kyc,
   cases,
   onReload,
-  onNotify,
-  onError,
+  repayment,
+  onPay,
 }) => {
-  // Quick Repayment Desk state (Overview)
-  const [facilityId, setFacilityId] = useState<string>(() => facilities[0]?.id || '');
-  const [channel, setChannel] = useState<PayChannel>('MPESA');
-  const [externalRef, setExternalRef] = useState<string>(() => makeClientPayRef('MPESA'));
-  const [amountKes, setAmountKes] = useState<number>(0);
-  const [mpesaPhone, setMpesaPhone] = useState<string>(kyc.profile?.phone || '');
-  const [stkSession, setStkSession] = useState<StkPushSession | null>(null);
-  const [submittingPay, setSubmittingPay] = useState<boolean>(false);
-
-  useEffect(() => {
-    if (kyc.profile?.phone) {
-      setMpesaPhone((prev) => (!prev ? kyc.profile.phone : prev));
-    }
-  }, [kyc.profile?.phone]);
-
   // Early-Payoff Simulator state (Analytics)
   const [monthlyPlanKes, setMonthlyPlanKes] = useState<number>(50000);
   const [lumpSumKes, setLumpSumKes] = useState<number>(0);
-
-  useEffect(() => {
-    if (facilities.length === 0) {
-      if (facilityId) setFacilityId('');
-      return;
-    }
-    if (!facilityId || !facilities.some((f) => f.id === facilityId)) {
-      setFacilityId(facilities[0].id);
-    }
-  }, [facilities, facilityId]);
 
   const metrics = useMemo(() => {
     const totalLimit = facilities.reduce(
@@ -213,23 +180,6 @@ export const ClientDashboardModule: React.FC<ClientDashboardModuleProps> = ({
     };
   }, [facilities, receipts, apps, kyc, cases]);
 
-  const selectedFacility = useMemo(
-    () => facilities.find((f) => f.id === facilityId) || null,
-    [facilities, facilityId]
-  );
-
-  const paymentPreview = useMemo(() => {
-    const payCents = Math.max(0, Math.round((Number(amountKes) || 0) * 100));
-    const currentCents = Number(selectedFacility?.outstanding_principal_cents || 0);
-    const isCheque = channel === 'CHEQUE';
-    return {
-      payCents,
-      currentCents,
-      projectedCents: isCheque ? currentCents : Math.max(0, currentCents - payCents),
-      isCheque,
-    };
-  }, [amountKes, channel, selectedFacility]);
-
   const recentActivity = useMemo(() => {
     const recItems = receipts.map((r) => ({
       id: `rcp_${r.id}`,
@@ -313,70 +263,6 @@ export const ClientDashboardModule: React.FC<ClientDashboardModuleProps> = ({
     };
   }, [receipts, metrics.totalOut, metrics.totalDisbursed, metrics.totalPaid, lumpSumKes, monthlyPlanKes]);
 
-  const handleChannelChange = (ch: PayChannel) => {
-    setChannel(ch);
-    setExternalRef(makeClientPayRef(ch));
-  };
-
-  const handleQuickPaySubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!facilityId) {
-      onError('Select a facility before submitting repayment.');
-      return;
-    }
-    if (!amountKes || amountKes <= 0) {
-      onError('Enter a positive payment amount in KES.');
-      return;
-    }
-    if (channel === 'MPESA') {
-      setSubmittingPay(true);
-      try {
-        const res = await apiFetch<{ stkRequest: StkPushSession }>('/mpesa/stk/initiate', {
-          method: 'POST',
-          body: JSON.stringify({
-            paymentPurpose: 'FACILITY_REPAYMENT',
-            facilityId,
-            amountKes,
-            phone: mpesaPhone,
-          }),
-        });
-        setStkSession(res.stkRequest);
-        onNotify(`M-Pesa STK Push sent to ${mpesaPhone}. Enter your M-Pesa PIN to confirm.`);
-      } catch (err: unknown) {
-        onError(err instanceof Error ? err.message : 'M-Pesa STK Push failed');
-      } finally {
-        setSubmittingPay(false);
-      }
-      return;
-    }
-    if (!externalRef.trim()) {
-      onError('Enter a Bank Transfer or Cheque reference.');
-      return;
-    }
-    setSubmittingPay(true);
-    try {
-      const res = await apiFetch<{ receipt: any }>('/sme/repayments/manual', {
-        method: 'POST',
-        body: JSON.stringify({
-          facilityId,
-          channel,
-          externalRef: externalRef.trim(),
-          amountKes,
-          proofNotes: 'Quick repayment from Client Dashboard',
-        }),
-      });
-      onNotify(
-        `Repayment ${res.receipt.receipt_no} recorded (${res.receipt.clearing_status}).`
-      );
-      setExternalRef(makeClientPayRef(channel));
-      onReload();
-    } catch (err: unknown) {
-      onError(err instanceof Error ? err.message : 'Payment failed');
-    } finally {
-      setSubmittingPay(false);
-    }
-  };
-
   const handleExportAnalyticsCsv = () => {
     downloadCsv(
       `client-credit-analytics-${user.userId}.csv`,
@@ -386,8 +272,8 @@ export const ClientDashboardModule: React.FC<ClientDashboardModuleProps> = ({
       ],
       [
         ['Borrower', user.fullName],
-        ['KYC Status', kyc.profile?.kyc_status || 'VERIFIED'],
-        ['Risk Rating', kyc.profile?.risk_rating || 'LOW'],
+        ['KYC Status', kyc.profile?.kyc_status || 'Not verified'],
+        ['Risk Rating', kyc.profile?.risk_rating || 'Not assessed'],
         ['Approved Credit Limit', formatKes(metrics.totalLimit)],
         ['Disbursed Principal', formatKes(metrics.totalDisbursed)],
         ['Outstanding Principal', formatKes(metrics.totalOut)],
@@ -419,7 +305,7 @@ export const ClientDashboardModule: React.FC<ClientDashboardModuleProps> = ({
                   </span>
                   <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-300/30 bg-emerald-400/20 px-3 py-1 text-[11px] font-bold text-emerald-200">
                     <ShieldCheck className="h-3.5 w-3.5" />
-                    KYC: {kyc.profile?.kyc_status || 'VERIFIED'}
+                    KYC: {kyc.profile?.kyc_status || 'Not verified'}
                   </span>
                   <span className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-3 py-1 text-[11px] font-semibold text-purple-100">
                     KRA: {kyc.profile?.kra_pin || '—'}
@@ -481,7 +367,7 @@ export const ClientDashboardModule: React.FC<ClientDashboardModuleProps> = ({
             />
             <MetricCard
               label="Risk Rating"
-              value={kyc.profile?.risk_rating || 'LOW'}
+              value={kyc.profile?.risk_rating || 'Not assessed'}
               tone="teal"
             />
           </div>
@@ -548,15 +434,10 @@ export const ClientDashboardModule: React.FC<ClientDashboardModuleProps> = ({
                             100
                         )
                       );
-                      const isPicked = f.id === facilityId;
                       return (
                         <div
                           key={f.id}
-                          className={`rounded-2xl border p-4 text-xs transition ${
-                            isPicked
-                              ? 'border-[#5B06B8] bg-[#F6F2FB]/50 ring-1 ring-[#5B06B8]/20'
-                              : 'border-[#E6E0F0] bg-[#FAF8FD]'
-                          }`}
+                          className="rounded-2xl border border-[#E6E0F0] bg-[#FAF8FD] p-4 text-xs"
                         >
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <div>
@@ -609,19 +490,8 @@ export const ClientDashboardModule: React.FC<ClientDashboardModuleProps> = ({
                               Mode: <strong>{f.repayment_mode}</strong>
                             </span>
                             <div className="flex items-center gap-2">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setFacilityId(f.id);
-                                  const outKes = Math.round(
-                                    Number(f.outstanding_principal_cents || 0) / 100
-                                  );
-                                  if (outKes > 0) setAmountKes(Math.min(50000, outKes));
-                                }}
-                                className="rounded-lg bg-[#310264] px-2.5 py-1 font-bold text-white hover:bg-[#45078A]"
-                              >
-                                Select for Quick Pay
-                              </button>
+                              {onPay && f.outstanding_principal_cents > 0 && !['SETTLED','WRITTEN_OFF'].includes(f.status) &&
+                                <button type="button" className="rounded-lg bg-[#310264] px-3 py-3 font-bold text-white" onClick={() => onPay(f.id)}>Select for Quick Pay</button>}
                             </div>
                           </div>
                         </div>
@@ -676,218 +546,7 @@ export const ClientDashboardModule: React.FC<ClientDashboardModuleProps> = ({
               </div>
             </div>
 
-            {/* Right Sticky Pane: Quick Facility Repayment Desk */}
-            <div className="lg:col-span-5">
-              <form
-                onSubmit={handleQuickPaySubmit}
-                className="sticky top-4 rounded-2xl border border-[#E6E0F0] bg-white p-5 shadow-sm space-y-4 text-xs"
-              >
-                <div className="flex items-center justify-between">
-                  <div>
-                    <h2 className="font-display text-base font-extrabold text-[#310264]">
-                      Quick Facility Repayment
-                    </h2>
-                    <p className="text-[11px] text-[#5B4D72]">
-                      Instant balance update for M-Pesa &amp; Bank EFT
-                    </p>
-                  </div>
-                  <Badge tone={channel === 'CHEQUE' ? 'gold' : 'green'}>
-                    {channel === 'CHEQUE' ? 'PF-06 Pending' : 'Instant Clear'}
-                  </Badge>
-                </div>
-
-                <div>
-                  <label className="mb-1 block font-bold text-[#310264]">Target Facility</label>
-                  <select
-                    value={facilityId}
-                    onChange={(e) => setFacilityId(e.target.value)}
-                    className="w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FC] px-3 py-2 font-semibold text-[#310264]"
-                  >
-                    {facilities.map((f) => (
-                      <option key={f.id} value={f.id}>
-                        {f.facility_no} ({formatKes(f.outstanding_principal_cents)} due)
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                {/* 3-Channel Tiles */}
-                <div>
-                  <div className="mb-1.5 font-bold text-[#310264]">Payment Channel</div>
-                  <div className="grid grid-cols-3 gap-2">
-                    {(
-                      [
-                        ['MPESA', 'M-Pesa STK Push', Smartphone],
-                        ['BANK_TRANSFER', 'Bank Transfer', Building2],
-                        ['CHEQUE', 'Cheque', Banknote],
-                      ] as [PayChannel, string, React.FC<{ className?: string }>][]
-                    ).map(([key, label, Icon]) => {
-                      const active = channel === key;
-                      return (
-                        <button
-                          key={key}
-                          type="button"
-                          onClick={() => handleChannelChange(key)}
-                          className={`rounded-xl border p-2.5 text-left transition ${
-                            active
-                              ? 'border-[#310264] bg-[#F6F2FB] ring-2 ring-[#5B06B8]/15'
-                              : 'border-[#E6E0F0] bg-white hover:bg-[#FAF8FC]'
-                          }`}
-                        >
-                          <div className="flex items-center gap-1 font-bold text-[#310264]">
-                            <Icon className="h-3.5 w-3.5" />
-                            <span className="truncate text-[11px]">{label}</span>
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Amount + Quick-Fill Chips */}
-                <div>
-                  <div className="mb-1 flex flex-wrap items-center justify-between gap-1.5">
-                    <label className="font-bold text-[#310264]">Amount (KES)</label>
-                    <div className="flex flex-wrap gap-1">
-                      {selectedFacility &&
-                        Number(selectedFacility.outstanding_principal_cents || 0) > 0 && (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setAmountKes(
-                                  Math.max(
-                                    100,
-                                    Math.round(
-                                      Number(selectedFacility.outstanding_principal_cents || 0) /
-                                        400
-                                    )
-                                  )
-                                )
-                              }
-                              className="rounded bg-[#F6F2FB] px-2 py-0.5 text-[10px] font-bold text-[#310264]"
-                            >
-                              25%
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setAmountKes(
-                                  Math.max(
-                                    100,
-                                    Math.round(
-                                      Number(selectedFacility.outstanding_principal_cents || 0) /
-                                        200
-                                    )
-                                  )
-                                )
-                              }
-                              className="rounded bg-[#F6F2FB] px-2 py-0.5 text-[10px] font-bold text-[#310264]"
-                            >
-                              50%
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setAmountKes(
-                                  Math.round(
-                                    Number(selectedFacility.outstanding_principal_cents || 0) / 100
-                                  )
-                                )
-                              }
-                              className="rounded bg-[#310264] px-2 py-0.5 text-[10px] font-bold text-white"
-                            >
-                              Full Balance
-                            </button>
-                          </>
-                        )}
-                      <button
-                        type="button"
-                        onClick={() => setAmountKes(50000)}
-                        className="rounded border border-[#E6E0F0] bg-[#FAF8FC] px-2 py-0.5 text-[10px] font-semibold text-[#5B4D72]"
-                      >
-                        KES 50k
-                      </button>
-                    </div>
-                  </div>
-                  <input
-                    type="number"
-                    min={100}
-                    step={100}
-                    required
-                    value={amountKes || ''}
-                    onChange={(e) => setAmountKes(Number(e.target.value))}
-                    className="w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FC] px-3 py-2 font-bold tabular-nums text-[#310264]"
-                  />
-                </div>
-
-                {channel === 'MPESA' ? (
-                  <div>
-                    <label className="mb-1 block font-bold text-[#310264]">
-                      M-Pesa Phone Number (STK Push)
-                    </label>
-                    <input
-                      required
-                      value={mpesaPhone}
-                      onChange={(e) => setMpesaPhone(e.target.value)}
-                      placeholder="0712345678 or +254712345678"
-                      className="w-full rounded-xl border border-emerald-300 bg-emerald-50/40 px-3 py-2 font-mono font-semibold text-[#065f46]"
-                    />
-                  </div>
-                ) : (
-                  <div>
-                    <label className="mb-1 block font-bold text-[#310264]">
-                      Bank / Cheque Reference
-                    </label>
-                    <input
-                      required
-                      value={externalRef}
-                      onChange={(e) => setExternalRef(e.target.value)}
-                      placeholder="Bank / Cheque Reference"
-                      className="w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FC] px-3 py-2 font-semibold text-[#310264]"
-                    />
-                  </div>
-                )}
-
-                {/* Live Impact Preview */}
-                {paymentPreview.isCheque ? (
-                  <div className="rounded-xl border border-amber-300 bg-amber-50/70 p-3 text-[11px] text-amber-900">
-                    <strong>PF-06 Cheque Clearing Control:</strong> Balance stays at{' '}
-                    <strong>{formatKes(paymentPreview.currentCents)}</strong> until Finance clears
-                    the cheque.
-                  </div>
-                ) : (
-                  <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-3 text-[11px] text-emerald-900">
-                    <div className="flex justify-between font-bold">
-                      <span>Projected Balance After Payment:</span>
-                      <span className="tabular-nums">
-                        {formatKes(paymentPreview.currentCents)} &rarr;{' '}
-                        {formatKes(paymentPreview.projectedCents)}
-                      </span>
-                    </div>
-                  </div>
-                )}
-
-                <button
-                  type="submit"
-                  disabled={submittingPay || !facilityId}
-                  className={`inline-flex w-full items-center justify-center gap-2 rounded-xl px-4 py-3 text-xs font-bold text-white shadow-sm transition disabled:opacity-50 ${
-                    channel === 'MPESA'
-                      ? 'bg-[#047857] hover:bg-[#065f46]'
-                      : 'bg-[#310264] hover:bg-[#45078A]'
-                  }`}
-                >
-                  <Send className="h-3.5 w-3.5" />
-                  {channel === 'MPESA'
-                    ? submittingPay
-                      ? 'Sending STK Push...'
-                      : 'Push M-Pesa STK Prompt'
-                    : submittingPay
-                    ? 'Submitting Repayment...'
-                    : 'Submit Repayment'}
-                </button>
-              </form>
-            </div>
+            {repayment}
           </div>
         </>
       ) : (
@@ -1218,7 +877,7 @@ export const ClientDashboardModule: React.FC<ClientDashboardModuleProps> = ({
                 <div className="rounded-xl bg-[#FAF8FC] p-2.5">
                   <div className="text-[#5B4D72]">Risk Rating</div>
                   <div className="mt-0.5 font-bold text-[#310264]">
-                    {kyc.profile?.risk_rating || 'LOW'}
+                    {kyc.profile?.risk_rating || 'Not assessed'}
                   </div>
                 </div>
                 <div className="rounded-xl bg-[#FAF8FC] p-2.5">
@@ -1263,16 +922,6 @@ export const ClientDashboardModule: React.FC<ClientDashboardModuleProps> = ({
         </>
       )}
 
-      <MpesaStkPushModal
-        session={stkSession}
-        onClose={() => setStkSession(null)}
-        onCompleted={(completed) => {
-          onNotify(
-            `M-Pesa payment confirmed (${completed.mpesa_receipt_no}) — facility balance updated.`
-          );
-          onReload();
-        }}
-      />
     </div>
   );
 };

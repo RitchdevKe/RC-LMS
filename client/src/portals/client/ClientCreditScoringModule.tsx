@@ -113,9 +113,7 @@ function effectiveNumericScore(run: any): number {
   if (run.policy_score !== null && run.policy_score !== undefined) {
     return Number(run.policy_score);
   }
-  const max = Number(run.assessed_max || 0);
-  if (max <= 0) return 0;
-  return Math.round((Number(run.assessed_points || 0) / max) * 100);
+  return Number(run.assessed_points || 0);
 }
 
 function gradeStrokeColor(grade?: string | null): string {
@@ -188,7 +186,7 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
   // Optional context hints for AI
   const [declaredMonthlyRevKes, setDeclaredMonthlyRevKes] = useState<string>('');
   const [declaredMonthlyExpKes, setDeclaredMonthlyExpKes] = useState<string>('');
-  const [yearsOperating, setYearsOperating] = useState<string>('4');
+  const [yearsOperating, setYearsOperating] = useState<string>('');
 
   // Score History view state
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
@@ -198,9 +196,12 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
   const [compareRunAId, setCompareRunAId] = useState<string>('');
   const [compareRunBId, setCompareRunBId] = useState<string>('');
 
+  const readOnly = user.role === 'VIEWER' || user.isPreview;
+  const [failed, setFailed] = useState(false);
   const loadScoring = async () => {
     try {
       const res = await apiFetch<any>('/client-smart/scoring');
+      setFailed(false);
       setScoringData({
         documents: res.documents || [],
         runs: res.runs || [],
@@ -215,7 +216,7 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
         },
       });
     } catch (e: unknown) {
-      onError(e instanceof Error ? e.message : 'Failed to load AI Credit Scoring workspace');
+      setFailed(true);
     } finally {
       setLoading(false);
     }
@@ -435,6 +436,7 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
   };
 
   const handleDeleteDoc = async (docId: string) => {
+    if (!window.confirm('Remove this document from the evidence vault?')) return;
     setDeletingId(docId);
     try {
       await apiFetch(`/client-smart/scoring/documents/${docId}`, { method: 'DELETE' });
@@ -453,7 +455,7 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
     setPipelineStageIdx(0);
     try {
       const body: Record<string, unknown> = {
-        yearsOperating: Number(yearsOperating || 3),
+        yearsOperating: yearsOperating.trim() ? Number(yearsOperating) : undefined,
       };
       if (declaredMonthlyRevKes.trim()) {
         body.declaredMonthlyRevenueKes = Number(declaredMonthlyRevKes);
@@ -483,6 +485,9 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
   const latestNumeric = effectiveNumericScore(latest);
   const isAiView = activeNav === 'client:ai-scoring';
 
+  if (failed) return <div role="alert" className="rounded-xl bg-amber-50 p-4 text-sm">Could not load your assessments.
+    <button type="button" className="ml-2 rounded-xl border px-3 py-3" onClick={loadScoring}>Retry scoring</button>
+  </div>;
   return (
     <div className="space-y-6">
       {isAiView ? (
@@ -507,15 +512,14 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
                 </h1>
                 <p className="text-xs sm:text-sm text-purple-100/90 leading-relaxed">
                   Drop M-Pesa &amp; Bank CSV statements, CR12, KRA TCC, financials, and CRB reports into the pillar
-                  vault. Our autonomous engine extracts cash-flow windows, computes your Policy v1.0 grade, and unlocks
-                  your maximum borrowing limit.
+                  vault. Review cash flow, missing evidence and an indicative borrowing limit before applying.
                 </p>
               </div>
 
               <div className="flex max-w-full flex-wrap items-center gap-2 sm:shrink-0">
                 <button
                   type="button"
-                  disabled={runningAssess || (scoringData.documents.length === 0 && !declaredMonthlyRevKes)}
+                  disabled={readOnly || failed || runningAssess || (scoringData.documents.length === 0 && !declaredMonthlyRevKes)}
                   onClick={handleRunAutonomousAiAssessment}
                   className="inline-flex items-center gap-1.5 rounded-xl bg-[#F86805] hover:bg-[#e05b00] px-4 py-2.5 text-xs font-bold text-white shadow-md transition disabled:cursor-not-allowed disabled:opacity-50"
                 >
@@ -531,7 +535,7 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
                 </button>
                 <button
                   type="button"
-                  onClick={loadScoring}
+                  aria-label="Refresh scoring" onClick={loadScoring}
                   className="inline-flex items-center gap-1.5 rounded-xl border border-white/25 bg-white/10 px-3 py-2.5 text-xs font-semibold text-white transition hover:bg-white/20"
                 >
                   <RefreshCw className="h-3.5 w-3.5" />
@@ -570,6 +574,7 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
                     Qualified Offer ({latest.assessment_no})
                   </span>
                   <div className="flex items-center gap-1.5">
+                    {latest.is_provisional && <p className="text-xs">Missing evidence is unscored. Any limit is indicative and requires credit review.</p>}
                     {latest.is_provisional ? <Badge tone="gold">Provisional</Badge> : <Badge tone="teal">Full Score</Badge>}
                     <Badge tone={gradeBadgeTone(latest.risk_grade)}>Grade {latest.risk_grade}</Badge>
                   </div>
@@ -599,7 +604,7 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
                         {latestNumeric}
                       </text>
                       <text x="90" y="90" textAnchor="middle" className="fill-[#5B4D72] text-[10px] font-semibold">
-                        Policy Score / 100
+                        {latest.is_provisional ? 'Points / ' + latest.assessed_max : 'Policy Score / 100'}
                       </text>
                     </svg>
                   </div>
@@ -637,7 +642,7 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
                     {[
                       { label: '70% ARR Policy Cap', val: Number(latest.arr_70_cap_cents || 0), color: 'bg-purple-500' },
                       { label: '1.25x DSCR Cashflow Cap', val: Number(latest.dscr_cap_cents || 0), color: 'bg-[#087F8C]' },
-                      { label: 'Final Qualified Offer', val: Number(latest.qualifying_limit_cents || 0), color: 'bg-emerald-600' },
+                      { label: 'Indicative limit', val: Number(latest.qualifying_limit_cents || 0), color: 'bg-emerald-600' },
                     ].map((row) => {
                       const maxCap = Math.max(
                         1,
@@ -687,12 +692,12 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
                     className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#0B5C5F] px-3.5 py-2.5 text-xs font-bold text-white hover:bg-[#0F766E]"
                   >
                     <Award className="h-3.5 w-3.5" />
-                    Pre-Qualification Certificate
+                    Assessment Summary
                   </button>
                   <button
                     type="button"
                     onClick={async () => {
-                      const summary = `AI Pre-Qualified Limit: ${formatKes(
+                      const summary = `Indicative limit: ${formatKes(
                         latest.qualifying_limit_cents
                       )} | Recommended Tenor: ${Number(latest.recommended_tenor_days || 180)} days | Assessment: ${
                         latest.assessment_no
@@ -878,7 +883,7 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
                       docCategory === slot.cat ||
                       (slot.cat === 'MPESA_STATEMENT' && docCategory === 'BANK_STATEMENT');
                     return (
-                      <div
+                      <div role="button" tabIndex={0} onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();e.currentTarget.click();}}}
                         key={slot.label}
                         onClick={() => {
                           setDocCategory(slot.cat);
@@ -940,13 +945,13 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
                     multiple
                     accept=".csv,.pdf,.txt,.png,.jpg,.jpeg"
                     className="hidden"
-                    onChange={(e) => queueFiles(e.target.files)}
+                    onChange={(e) => {queueFiles(e.target.files); e.target.value='';}}
                   />
                 </label>
 
                 {queuedFiles.length > 0 && (
                   <div className="space-y-1.5 rounded-xl border border-purple-200 bg-purple-50/40 p-3">
-                    <div className="flex items-center justify-between text-[11px] font-bold text-[#310264]">
+                    <div className="flex flex-wrap items-center justify-between text-[11px] font-bold text-[#310264]">
                       <span>Staged Upload Queue ({queuedFiles.length})</span>
                       <button
                         type="button"
@@ -966,7 +971,7 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
                         </span>
                         <button
                           type="button"
-                          onClick={() => setQueuedFiles((prev) => prev.filter((item) => item.id !== qf.id))}
+                          aria-label={'Remove ' + qf.name} onClick={() => setQueuedFiles((prev) => prev.filter((item) => item.id !== qf.id))}
                           className="text-slate-400 hover:text-rose-600"
                         >
                           <X className="w-3.5 h-3.5" />
@@ -984,6 +989,7 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
                       onChange={(e) => {
                         const val = e.target.value;
                         setDocCategory(val);
+                        if (queuedFiles.length===1) setQueuedFiles(files=>files.map(file=>({...file,category:val})));
                         setTitle(docCategoryLabel(val));
                       }}
                       className="w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FC] px-3 py-2 font-semibold text-[#310264]"
@@ -1021,7 +1027,7 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
 
                 <button
                   type="submit"
-                  disabled={uploadingDoc || queuedFiles.length === 0}
+                  disabled={readOnly || failed || uploadingDoc || queuedFiles.length === 0}
                   className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#310264] px-4 py-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-[#45078A] disabled:opacity-50"
                 >
                   <FileCheck2 className="h-3.5 w-3.5" />
@@ -1082,7 +1088,7 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
                           </button>
                           <button
                             type="button"
-                            disabled={deletingId === d.id}
+                            disabled={readOnly || failed || deletingId === d.id}
                             onClick={() => handleDeleteDoc(d.id)}
                             className="rounded-lg border border-rose-200 bg-white p-1.5 text-rose-600 hover:bg-rose-50"
                             title="Delete document"
@@ -1132,12 +1138,12 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
                       />
                     </div>
                     <div>
-                      <label className="mb-1 block font-bold text-[#310264]">Years Operating</label>
+                      <label className="mb-1 block font-bold text-[#310264]">Years operating (declared)</label>
                       <input
                         type="number"
                         min={0}
                         max={50}
-                        value={yearsOperating}
+                        aria-label="Years operating" value={yearsOperating}
                         onChange={(e) => setYearsOperating(e.target.value)}
                         className="w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FC] px-2.5 py-2 text-[#310264]"
                       />
@@ -1146,7 +1152,7 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
 
                   <button
                     type="button"
-                    disabled={runningAssess || (scoringData.documents.length === 0 && !declaredMonthlyRevKes)}
+                    disabled={readOnly || failed || runningAssess || (scoringData.documents.length === 0 && !declaredMonthlyRevKes)}
                     onClick={handleRunAutonomousAiAssessment}
                     className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#0B5C5F] px-4 py-3 text-xs font-bold text-white shadow-sm transition hover:bg-[#0F766E] disabled:opacity-50"
                   >
@@ -1339,7 +1345,7 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
                 <div>
                   <h3 className="font-bold text-[#0f172a]">Score &amp; Qualifying Limit Progression</h3>
                   <p className="text-[11px] text-[#5B4D72]">
-                    Bars represent Qualifying Limit (KES); line tracks Policy v1.0 Score (0–100). Click any point to
+                    Bars represent Qualifying Limit (KES); line tracks assessed points. Click any point to
                     inspect.
                   </p>
                 </div>
@@ -1393,7 +1399,7 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
                             className="cursor-pointer"
                           >
                             <title>
-                              {`${p.r.assessment_no} (v${p.r.version}): Score ${p.score}/100 | Limit ${formatKes(
+                              {`${p.r.assessment_no} (v${p.r.version}): Points ${p.score}/${p.r.assessed_max} | Limit ${formatKes(
                                 p.r.qualifying_limit_cents
                               )}`}
                             </title>
@@ -1470,7 +1476,7 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
                 return (
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <div className="rounded-xl bg-white p-3 border border-purple-100">
-                      <span className="text-[11px] text-[#5B4D72]">Score Change</span>
+                      <span className="text-[11px] text-[#5B4D72]">Assessed points</span>
                       <p className="font-mono font-bold text-base text-[#310264] mt-0.5">
                         {aScore} &rarr; {bScore} ({diffScore >= 0 ? `+${diffScore}` : diffScore} pts)
                       </p>
@@ -1571,7 +1577,7 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
                       <div>
                         <div className="text-[#5B4D72]">Policy Score</div>
                         <div className="font-bold text-[#310264]">
-                          {r.policy_score ?? `${r.assessed_points}/${r.assessed_max}`}/100
+                          {r.policy_score !== null ? r.policy_score + '/100' : r.assessed_points + '/' + r.assessed_max}
                         </div>
                       </div>
                       <div>
@@ -1670,7 +1676,7 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
                         className="inline-flex items-center gap-1.5 rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] hover:bg-purple-50 px-3.5 py-2 font-semibold text-[#310264]"
                       >
                         <Award className="w-3.5 h-3.5" />
-                        Pre-Qualification Certificate
+                        Assessment Summary
                       </button>
                     </div>
                   </div>
@@ -1696,7 +1702,7 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
                 </div>
                 <button
                   type="button"
-                  onClick={() => setInspectedDoc(null)}
+                  aria-label="Dismiss document" onClick={() => setInspectedDoc(null)}
                   className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
                 >
                   <X className="w-5 h-5" />
@@ -1800,29 +1806,29 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
       {/* PRE-QUALIFICATION CERTIFICATE MODAL */}
       {certificateRun && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-2xl rounded-3xl bg-white border-2 border-[#310264]/20 p-6 sm:p-8 shadow-2xl space-y-5 text-xs">
+          <div role="dialog" aria-label="Assessment summary" className="print-document max-h-[90dvh] overflow-y-auto overscroll-contain [overflow-wrap:anywhere] print:max-h-none print:overflow-visible w-full max-w-2xl rounded-3xl bg-white border-2 border-[#310264]/20 p-6 sm:p-8 shadow-2xl space-y-5 text-xs">
             <div className="flex items-start justify-between gap-4 border-b border-slate-200 pb-4">
               <div>
                 <p className="text-[11px] font-bold uppercase tracking-widest text-[#087F8C]">
-                  MKASH Limited &bull; Pre-Qualification Certificate
+                  MKASH Limited &bull; Assessment Summary
                 </p>
                 <h3 className="font-display text-xl font-extrabold text-[#310264] mt-1">
                   Autonomous AI Credit Assessment — {certificateRun.assessment_no}
                 </h3>
                 <p className="text-[#5B4D72] mt-0.5">
-                  Issued to <strong>{user.fullName}</strong> on {formatDateShort(certificateRun.created_at)}
+                  Indicative only. Credit approval is separate. Borrower {certificateRun.owner_id} on {formatDateShort(certificateRun.created_at)}
                 </p>
               </div>
               <button
                 type="button"
-                onClick={() => setCertificateRun(null)}
+                aria-label="Dismiss assessment" onClick={() => setCertificateRun(null)}
                 className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <div className="rounded-2xl bg-gradient-to-br from-[#FAF8FD] to-emerald-50/40 border border-[#E6E0F0] p-5 grid grid-cols-2 sm:grid-cols-3 gap-4">
+            <div className="rounded-2xl bg-gradient-to-br from-[#FAF8FD] to-emerald-50/40 border border-[#E6E0F0] p-5 grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div>
                 <span className="text-[#5B4D72]">Qualified Limit</span>
                 <p className="font-display text-xl font-extrabold text-[#0B5C5F] mt-0.5">
@@ -1832,7 +1838,7 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
               <div>
                 <span className="text-[#5B4D72]">Policy Score &amp; Grade</span>
                 <p className="font-mono font-bold text-base text-[#310264] mt-0.5">
-                  {effectiveNumericScore(certificateRun)}/100 (Grade {certificateRun.risk_grade})
+                  {effectiveNumericScore(certificateRun)}/{certificateRun.assessed_max} ({certificateRun.is_provisional ? 'Provisional' : certificateRun.risk_grade})
                 </p>
               </div>
               <div>
@@ -1865,7 +1871,7 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
 
             <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100">
               <span className="text-[11px] text-[#5B4D72]">
-                Verified under MKASH Policy v1.0 &bull; Subject to final KYC &amp; facility execution.
+                Policy v1.0 · Subject to evidence review, KYC and approval.
               </span>
               <div className="flex items-center gap-2">
                 <button

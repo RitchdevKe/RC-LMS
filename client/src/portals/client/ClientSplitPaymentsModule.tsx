@@ -177,6 +177,7 @@ export const ClientSplitPaymentsModule: React.FC<ClientSplitPaymentsModuleProps>
   const [testing, setTesting] = useState(false);
   const [togglingPause, setTogglingPause] = useState(false);
   const [syncingFacility, setSyncingFacility] = useState(false);
+  const restricted = user.isPreview || ['VIEWER','OPERATIONS_OFFICER'].includes(user.role);
   const [simulating, setSimulating] = useState(false);
   const [sweeping, setSweeping] = useState(false);
   const [runningScenario, setRunningScenario] = useState<string | null>(null);
@@ -187,13 +188,13 @@ export const ClientSplitPaymentsModule: React.FC<ClientSplitPaymentsModuleProps>
   const [facilityId, setFacilityId] = useState('');
   const [companyPaybillNo, setCompanyPaybillNo] = useState('');
   const [companyAccountName, setCompanyAccountName] = useState('');
-  const [ritchWhitelisted, setRitchWhitelisted] = useState(true);
+  const [ritchWhitelisted, setRitchWhitelisted] = useState(false);
   const [darajaConsumerKey, setDarajaConsumerKey] = useState('');
   const [darajaConsumerSecret, setDarajaConsumerSecret] = useState('');
   const [darajaPasskey, setDarajaPasskey] = useState('');
-  const [darajaInitiatorName, setDarajaInitiatorName] = useState('ritch_split_api');
-  const [webhookUrl, setWebhookUrl] = useState('https://api.ritchcapital.co.ke/webhooks/daraja/c2b-split');
-  const [monthlyInstalmentKes, setMonthlyInstalmentKes] = useState(90000);
+  const [darajaInitiatorName, setDarajaInitiatorName] = useState('');
+  const [webhookUrl, setWebhookUrl] = useState('');
+  const [monthlyInstalmentKes, setMonthlyInstalmentKes] = useState(0);
   const [billingCycleDays, setBillingCycleDays] = useState(30);
   const [mpesaChargeKes, setMpesaChargeKes] = useState(55);
   const [uploadedCredFileName, setUploadedCredFileName] = useState<string | null>(null);
@@ -228,12 +229,16 @@ export const ClientSplitPaymentsModule: React.FC<ClientSplitPaymentsModuleProps>
       setDarajaConsumerKey(m.daraja_consumer_key || '');
       setDarajaConsumerSecret('');
       setDarajaPasskey('');
-      setDarajaInitiatorName(m.daraja_initiator_name || 'ritch_split_api');
-      setWebhookUrl(m.webhook_url || 'https://api.ritchcapital.co.ke/webhooks/daraja/c2b-split');
-      setMonthlyInstalmentKes(Math.round((m.monthly_instalment_cents || 9000000) / 100));
+      setDarajaInitiatorName(m.daraja_initiator_name || '');
+      setWebhookUrl(m.webhook_url || '');
+      setMonthlyInstalmentKes((m.monthly_instalment_cents ?? 0) / 100);
       setBillingCycleDays(m.billing_cycle_days || 30);
       setMpesaChargeKes(Math.round((m.mpesa_charge_cents ?? 5500) / 100));
     } else {
+      setRitchWhitelisted(data.simulationEnabled);
+      setWebhookUrl(data.simulationEnabled ? 'https://example.invalid/callback' : '');
+      setDarajaInitiatorName(data.simulationEnabled ? 'ritch_split_api' : '');
+      setMonthlyInstalmentKes(data.simulationEnabled ? 90000 : 0);
       setFacilityId(data.facilities?.[0]?.id || '');
       setCompanyAccountName(data.owner?.companyName || user.fullName || '');
     }
@@ -306,7 +311,7 @@ export const ClientSplitPaymentsModule: React.FC<ClientSplitPaymentsModuleProps>
     const hasDaraja =
       Boolean(darajaConsumerKey.trim()) &&
       (Boolean(darajaConsumerSecret.trim()) || Boolean(m?.daraja_consumer_secret));
-    const isVerified = m?.status === 'ACTIVE' && Boolean(m?.last_tested_at);
+    const isVerified = payload?.simulationEnabled && m?.status === 'ACTIVE' && Boolean(m?.last_tested_at);
     return {
       score: [hasPaybill, isWhitelisted, hasDaraja, isVerified].filter(Boolean).length,
       checks: [
@@ -552,7 +557,7 @@ export const ClientSplitPaymentsModule: React.FC<ClientSplitPaymentsModuleProps>
     darajaConsumerKey: darajaConsumerKey.trim() || undefined,
     darajaConsumerSecret: darajaConsumerSecret.trim() || undefined,
     darajaPasskey: darajaPasskey.trim() || undefined,
-    darajaInitiatorName: darajaInitiatorName.trim() || 'ritch_split_api',
+    darajaInitiatorName: darajaInitiatorName.trim() || undefined,
     webhookUrl: webhookUrl.trim(),
     monthlyInstalmentKes: Number(monthlyInstalmentKes),
     billingCycleDays: Number(billingCycleDays),
@@ -792,6 +797,9 @@ export const ClientSplitPaymentsModule: React.FC<ClientSplitPaymentsModuleProps>
 
   return (
     <div className="space-y-6">
+      {payload && !payload.simulationEnabled && <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
+        Automatic splits are unavailable. The ledger shows historical records. A saved mandate does not confirm a live Daraja connection.
+      </p>}
       {isSetupView ? (
         <>
           {/* COMPACT EXECUTIVE STATUS BAR */}
@@ -820,13 +828,13 @@ export const ClientSplitPaymentsModule: React.FC<ClientSplitPaymentsModuleProps>
                     ) : (
                       <Clock className="w-3.5 h-3.5 text-amber-300" />
                     )}
-                    {mandateStatus}
+                    {mandateStatus === 'ACTIVE' && !payload?.simulationEnabled ? 'Activation unverified' : mandateStatus}
                   </span>
                 </div>
                 {payload?.mandate && (mandateStatus === 'ACTIVE' || mandateStatus === 'PAUSED') && (
                   <button
                     type="button"
-                    disabled={togglingPause || (mandateStatus === 'PAUSED' && !payload?.simulationEnabled)}
+                    disabled={restricted || togglingPause || (mandateStatus === 'PAUSED' && !payload?.simulationEnabled)}
                     onClick={handleTogglePauseResume}
                     className="inline-flex items-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 px-3.5 py-2.5 text-xs font-bold text-white"
                   >
@@ -1108,13 +1116,13 @@ export const ClientSplitPaymentsModule: React.FC<ClientSplitPaymentsModuleProps>
                         Step 3 — Daraja API Keys, Diagnostics &amp; Alerts
                       </h3>
                       <p className="text-[#5B4D72] mt-0.5">
-                        {payload?.simulationEnabled ? 'Load seed credentials to simulate activation.' : 'Save configuration here. Live activation requires verified Daraja integration.'}
+                        {payload?.simulationEnabled ? 'Load seed credentials to simulate activation.' : 'Save configuration only. Secret entry is disabled until secure live onboarding is available.'}
                       </p>
                     </div>
-                    <div className="flex flex-wrap gap-1.5">
+                    {payload?.simulationEnabled && <div className="flex flex-wrap gap-1.5">
                       <button
                         type="button"
-                        disabled={!payload?.simulationEnabled}
+                        disabled={restricted || !payload?.simulationEnabled}
                         onClick={handleLoadSandboxCreds}
                         className="rounded-xl border border-teal-200 bg-teal-50 hover:bg-teal-100 px-2.5 py-1.5 font-semibold text-teal-900"
                       >
@@ -1136,7 +1144,7 @@ export const ClientSplitPaymentsModule: React.FC<ClientSplitPaymentsModuleProps>
                           onChange={(e) => handleCredentialFile(e.target.files?.[0])}
                         />
                       </label>
-                    </div>
+                    </div>}
                   </div>
 
                   {uploadedCredFileName && (
@@ -1163,7 +1171,7 @@ export const ClientSplitPaymentsModule: React.FC<ClientSplitPaymentsModuleProps>
                       </label>
                       <input
                         type="password"
-                        value={darajaConsumerSecret}
+                        disabled={!payload?.simulationEnabled} value={darajaConsumerSecret}
                         onChange={(e) => setDarajaConsumerSecret(e.target.value)}
                         placeholder={payload?.mandate?.daraja_consumer_secret || 'Enter secret'}
                         className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono"
@@ -1175,7 +1183,7 @@ export const ClientSplitPaymentsModule: React.FC<ClientSplitPaymentsModuleProps>
                       </label>
                       <input
                         type="password"
-                        value={darajaPasskey}
+                        disabled={!payload?.simulationEnabled} value={darajaPasskey}
                         onChange={(e) => setDarajaPasskey(e.target.value)}
                         placeholder={payload?.mandate?.daraja_passkey || 'Enter passkey'}
                         className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono"
@@ -1274,7 +1282,7 @@ export const ClientSplitPaymentsModule: React.FC<ClientSplitPaymentsModuleProps>
                     <div className="flex flex-wrap gap-2">
                       <button
                         type="submit"
-                        disabled={saving}
+                        disabled={restricted || saving}
                         className="inline-flex items-center gap-1.5 rounded-xl border border-[#E6E0F0] bg-white hover:bg-[#FAF8FD] px-4 py-2.5 font-bold text-[#310264]"
                       >
                         {saving ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle2 className="w-3.5 h-3.5 text-[#087F8C]" />}
@@ -1283,7 +1291,7 @@ export const ClientSplitPaymentsModule: React.FC<ClientSplitPaymentsModuleProps>
                       <button
                         type="button"
                         onClick={handleTestAndActivate}
-                        disabled={!payload?.simulationEnabled || testing || !ritchWhitelisted}
+                        disabled={restricted || !payload?.simulationEnabled || testing || !ritchWhitelisted}
                         className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#310264] to-[#5B06B8] hover:from-[#230347] hover:to-[#45078A] px-5 py-2.5 font-bold text-white shadow-sm disabled:opacity-50"
                       >
                         {testing ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Zap className="w-3.5 h-3.5 text-amber-300" />}
@@ -1457,7 +1465,7 @@ export const ClientSplitPaymentsModule: React.FC<ClientSplitPaymentsModuleProps>
               {payload?.mandate && mandateStatus === 'PAUSED' && (
                 <button
                   type="button"
-                  disabled={togglingPause || (mandateStatus === 'PAUSED' && !payload?.simulationEnabled)}
+                  disabled={restricted || togglingPause || (mandateStatus === 'PAUSED' && !payload?.simulationEnabled)}
                   onClick={handleTogglePauseResume}
                   className="inline-flex items-center gap-1.5 rounded-xl bg-[#F86805] hover:bg-[#e05b00] px-4 py-2 font-bold text-white shrink-0 disabled:opacity-50"
                 >
@@ -1468,7 +1476,7 @@ export const ClientSplitPaymentsModule: React.FC<ClientSplitPaymentsModuleProps>
               {payload?.mandate && mandateStatus !== 'PAUSED' && (
                 <button
                   type="button"
-                  disabled={!payload?.simulationEnabled || testing || saving}
+                  disabled={restricted || !payload?.simulationEnabled || testing || saving}
                   onClick={handleTestAndActivate}
                   className="inline-flex items-center gap-1.5 rounded-xl bg-[#F86805] hover:bg-[#e05b00] px-4 py-2 font-bold text-white shrink-0 disabled:opacity-50"
                 >
@@ -1639,7 +1647,7 @@ export const ClientSplitPaymentsModule: React.FC<ClientSplitPaymentsModuleProps>
               </div>
             </div>
 
-            <div className="lg:col-span-6 rounded-2xl border border-[#E6E0F0] bg-white p-5 shadow-sm space-y-4 text-xs">
+            {payload?.simulationEnabled && <div className="lg:col-span-6 rounded-2xl border border-[#E6E0F0] bg-white p-5 shadow-sm space-y-4 text-xs">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h3 className="font-bold text-sm text-[#310264] flex items-center gap-1.5">
@@ -1662,7 +1670,7 @@ export const ClientSplitPaymentsModule: React.FC<ClientSplitPaymentsModuleProps>
               <div className="grid sm:grid-cols-3 gap-2">
                 <button
                   type="button"
-                  disabled={!payload?.simulationEnabled || runningScenario !== null || mandateStatus !== 'ACTIVE'}
+                  disabled={restricted || !payload?.simulationEnabled || runningScenario !== null || mandateStatus !== 'ACTIVE'}
                   onClick={() => handleRunScenario('GOOD_DAY')}
                   className="rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 p-2.5 text-left disabled:opacity-40"
                 >
@@ -1671,7 +1679,7 @@ export const ClientSplitPaymentsModule: React.FC<ClientSplitPaymentsModuleProps>
                 </button>
                 <button
                   type="button"
-                  disabled={!payload?.simulationEnabled || runningScenario !== null || mandateStatus !== 'ACTIVE'}
+                  disabled={restricted || !payload?.simulationEnabled || runningScenario !== null || mandateStatus !== 'ACTIVE'}
                   onClick={() => handleRunScenario('SLOW_SWEEP')}
                   className="rounded-xl border border-amber-200 bg-amber-50 hover:bg-amber-100 p-2.5 text-left disabled:opacity-40"
                 >
@@ -1680,7 +1688,7 @@ export const ClientSplitPaymentsModule: React.FC<ClientSplitPaymentsModuleProps>
                 </button>
                 <button
                   type="button"
-                  disabled={!payload?.simulationEnabled || runningScenario !== null || mandateStatus !== 'ACTIVE'}
+                  disabled={restricted || !payload?.simulationEnabled || runningScenario !== null || mandateStatus !== 'ACTIVE'}
                   onClick={() => handleRunScenario('SHIELD_EXCESS')}
                   className="rounded-xl border border-purple-200 bg-purple-50 hover:bg-purple-100 p-2.5 text-left disabled:opacity-40"
                 >
@@ -1712,7 +1720,7 @@ export const ClientSplitPaymentsModule: React.FC<ClientSplitPaymentsModuleProps>
                 <div className="flex items-end">
                   <button
                     type="button"
-                    disabled={!payload?.simulationEnabled || simulating || mandateStatus !== 'ACTIVE'}
+                    disabled={restricted || !payload?.simulationEnabled || simulating || mandateStatus !== 'ACTIVE'}
                     onClick={() => handleSimulateInflow()}
                     className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#087F8C] hover:bg-[#06636D] py-2 font-bold text-white disabled:opacity-40"
                   >
@@ -1732,14 +1740,14 @@ export const ClientSplitPaymentsModule: React.FC<ClientSplitPaymentsModuleProps>
                 </div>
                 <button
                   type="button"
-                  disabled={!payload?.simulationEnabled || sweeping || mandateStatus !== 'ACTIVE'}
+                  disabled={restricted || !payload?.simulationEnabled || sweeping || mandateStatus !== 'ACTIVE'}
                   onClick={handleRun11pmSweep}
                   className="rounded-xl bg-[#F86805] hover:bg-[#e05b00] px-3.5 py-2 text-[11px] font-bold text-white shrink-0 disabled:opacity-40"
                 >
                   Run 11PM Sweep
                 </button>
               </div>
-            </div>
+            </div>}
           </div>
 
           {/* TABBED BOTTOM WORKSPACE (LEDGER / WEBHOOK STREAM / RETENTION CHART) */}

@@ -126,6 +126,8 @@ interface ClientFacilitiesModuleProps {
   receipts: ReceiptRow[];
   drawdowns: Array<{id:string; drawdown_no:string; facility_id:string; outstanding_cents:number}>;
   defaultPhone?: string;
+  canPay: boolean;
+  stkAvailable: boolean;
   onReload: () => Promise<void> | void;
   onNotify: (msg: string) => void;
   onError: (err: string) => void;
@@ -173,6 +175,8 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
   facilities,
   receipts,
   defaultPhone,
+  canPay,
+  stkAvailable,
   drawdowns,
   onReload,
   onNotify,
@@ -258,7 +262,7 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
       facilityId: facId,
       facilityNo: fac?.facility_no || 'Facility',
       amountKes: Math.min(amountKes,(target?.outstanding_cents ?? unassigned)/100),
-      channel: 'MPESA',
+      channel: stkAvailable ? 'MPESA' : 'BANK_TRANSFER',
       externalRef: '',
       phone: defaultPhone || '',
       label,
@@ -394,7 +398,7 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
           facilityId: sched.facility.id,
           facilityNo: sched.facility.facility_no,
           productFamily: sched.facility.product_family,
-          rateBps: sched.facility.interest_rate_bps || 300,
+          rateBps: sched.facility.interest_rate_bps ?? 0,
         });
       }
     }
@@ -850,7 +854,7 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
                           </div>
                           <button
                             type="button"
-                            disabled={outstanding <= 0 || f.status === 'WRITTEN_OFF'}
+                            disabled={!canPay || outstanding <= 0 || f.status === 'WRITTEN_OFF'}
                             onClick={() =>
                               openInPlacePayModal(
                                 f.id,
@@ -898,7 +902,7 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
                           </button>
                           {outstanding > 0 && !['SETTLED','WRITTEN_OFF'].includes(f.status) && (
                             <button
-                              type="button"
+                              disabled={!canPay} type="button"
                               onClick={() =>
                                 openInPlacePayModal(f.id, suggestedPayKes, 'Instalment Repayment')
                               }
@@ -1079,7 +1083,7 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
                 <div className="lg:col-span-2 flex justify-end">
                   <button
                     type="button"
-                    disabled={whatIfImpact.clampedPrepay <= 0 || !activeScheduleTargetFac}
+                    disabled={!canPay || whatIfImpact.clampedPrepay <= 0 || !activeScheduleTargetFac}
                     onClick={() =>
                       activeScheduleTargetFac &&
                       openInPlacePayModal(
@@ -1195,7 +1199,7 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
                           <td className="py-3 px-4 text-right">
                             {r.status !== 'PAID' ? (
                               <button
-                                type="button"
+                                disabled={!canPay} type="button"
                                 onClick={() =>
                                   openInPlacePayModal(
                                     r.facilityId,
@@ -1471,7 +1475,7 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
                               <td className="py-2.5 px-3 text-right">
                                 {inst.status !== 'PAID' ? (
                                   <button
-                                    type="button"
+                                    disabled={!canPay} type="button"
                                     onClick={() =>
                                       openInPlacePayModal(
                                         drawerSched.facility.id,
@@ -1554,7 +1558,7 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
                 }
                 className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-semibold"
               >
-                <option value="MPESA">M-Pesa STK Push</option>
+                {stkAvailable && <option value="MPESA">M-Pesa STK Push</option>}
                 <option value="BANK_TRANSFER">Bank Transfer</option>
                 <option value="CHEQUE">Cheque</option>
               </select>

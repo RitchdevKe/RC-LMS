@@ -13,7 +13,7 @@ interface HelpCase {
   messages: Array<{ id: string; sender_name: string; sender_portal: string | null; body: string; created_at: string }>;
 }
 
-export function ClientHelpDesk({ onCreated, category = 'CLIENT_SUPPORT' }: { onCreated?: () => Promise<void>; category?: 'CLIENT_SUPPORT' | 'SALARY_ADVANCE' }) {
+export function ClientHelpDesk({ readOnly=false, onCreated, category = 'CLIENT_SUPPORT' }: { readOnly?: boolean; onCreated?: () => Promise<void>; category?: 'CLIENT_SUPPORT' | 'SALARY_ADVANCE' }) {
   const [cases, setCases] = useState<HelpCase[]>([]);
   const [subject, setSubject] = useState('');
   const [description, setDescription] = useState('');
@@ -73,11 +73,11 @@ export function ClientHelpDesk({ onCreated, category = 'CLIENT_SUPPORT' }: { onC
       <button type="button" disabled={loading} onClick={() => void refresh()} className="rounded-xl border px-3 py-2">Refresh cases</button>
     </div>
     <form onSubmit={submit} className="grid gap-2 sm:grid-cols-3">
-      <input required aria-label="Case subject" placeholder="Case Subject" value={subject} disabled={sending}
+      <input required aria-label="Case subject" placeholder="Case Subject" value={subject} disabled={readOnly || sending}
         onChange={e => setSubject(e.target.value)} className="min-w-0 rounded-xl border border-[#E6E0F0] px-3 py-2"/>
-      <textarea required aria-label="Description" placeholder="Description" value={description} disabled={sending}
+      <textarea required aria-label="Description" placeholder="Description" value={description} disabled={readOnly || sending}
         onChange={e => setDescription(e.target.value)} className="min-w-0 rounded-xl border border-[#E6E0F0] px-3 py-2"/>
-      <button type="submit" disabled={sending || !subject.trim() || !description.trim()} className="rc-btn-primary rounded-xl px-4 py-2 font-semibold disabled:opacity-50">Open Support Case</button>
+      <button type="submit" disabled={readOnly || sending || !subject.trim() || !description.trim()} className="rc-btn-primary rounded-xl px-4 py-2 font-semibold disabled:opacity-50">Open Support Case</button>
     </form>
     {notice && <p role="status">{notice}</p>}
     {error && <p role="alert">{error}</p>}

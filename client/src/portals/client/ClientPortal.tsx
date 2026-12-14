@@ -32,7 +32,7 @@ export const ClientPortal: React.FC<{
   user,
   activeNav,
 }) => {
-  const [facData, setFacData] = useState<{ facilities: any[]; receipts: any[]; drawdowns: any[] }>({
+  const [facData, setFacData] = useState<{ facilities: any[]; receipts: any[]; drawdowns: any[]; stkAvailable?: boolean }>({
     facilities: [],
     drawdowns: [],
     receipts: [],
@@ -80,6 +80,10 @@ export const ClientPortal: React.FC<{
   const [receiptChannelFilter, setReceiptChannelFilter] = useState<'ALL' | 'MPESA' | 'BANK_TRANSFER' | 'CHEQUE'>('ALL');
   const [receiptSearch, setReceiptSearch] = useState('');
 
+  const readOnly = user.isPreview || user.role === 'VIEWER';
+  const canPay = !readOnly && user.role !== 'OPERATIONS_OFFICER';
+  const [loaded, setLoaded] = useState(false);
+  const [loadFailure, setLoadFailure] = useState('');
   const [agreementsReady, setAgreementsReady] = useState(false);
   const [agreementsFailed, setAgreementsFailed] = useState(false);
   const loadRequest = React.useRef(0);
@@ -89,14 +93,17 @@ export const ClientPortal: React.FC<{
     setAgreementsFailed(false);
     try {
       const [f, p, a, k, c] = await Promise.all([
-        apiFetch<{ facilities: any[]; receipts: any[]; drawdowns: any[] }>('/credit/facilities'),
+        apiFetch<{ facilities: any[]; receipts: any[]; drawdowns: any[]; stkAvailable?: boolean }>('/credit/facilities'),
         apiFetch<{ products: any[] }>('/credit/products'),
         apiFetch<{ applications: any[] }>('/credit/applications'),
         apiFetch<{ profile: any; documents: any[]; checks: any[] }>('/crm/kyc'),
         apiFetch<{ cases: any[] }>('/operations/support-cases'),
       ]);
       if (request !== loadRequest.current) return;
+      setLoaded(true);
+      setLoadFailure('');
       setFacData(f);
+      if (!f.stkAvailable) setPayForm(prev => prev.channel === 'MPESA' ? {...prev, channel:'BANK_TRANSFER'} : prev);
       setProducts(p.products || []);
       setApps(a.applications || []);
       setAgreementsReady(true);
@@ -109,14 +116,16 @@ export const ClientPortal: React.FC<{
     } catch (e: unknown) {
       if (request === loadRequest.current) {
         setAgreementsFailed(true);
-        setErr(e instanceof Error ? e.message : 'Failed to load client portal');
+        setLoadFailure(e instanceof Error ? e.message : 'Unable to refresh your account.');
       }
     }
   };
 
   useEffect(() => {
+    setErr(null);
+    setMsg(null);
     loadAll();
-  }, [user.userId, ['client:documents','client:kyc','client:contracts'].includes(activeNav) ? activeNav : null]);
+  }, [user.userId, activeNav]);
 
   const payableFacilities = facData.facilities.filter(f => f.outstanding_principal_cents > 0 && !['SETTLED', 'WRITTEN_OFF'].includes(f.status));
   const facility = payForm.facilityId ? payableFacilities.find(f => f.id === payForm.facilityId) : payableFacilities[0];
@@ -141,7 +150,7 @@ export const ClientPortal: React.FC<{
 
   const submitRepayment = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (submittingPayment || !facility || !allocation) return;
+    if (!canPay || !agreementsReady || submittingPayment || !facility || !allocation) return;
     setErr(null);
     setMsg(null);
     setSubmittingPayment(true);
@@ -174,8 +183,132 @@ export const ClientPortal: React.FC<{
     }
   };
 
+  const repayment = (
+          <div id="repayment-desk" tabIndex={-1} className="min-w-0 scroll-mt-24 lg:col-span-5 rounded-2xl border border-[#E6E0F0] bg-white p-5">
+            <h2 className="mb-3 flex items-center gap-2 text-sm font-bold text-[#310264]">
+              <CreditCard className="h-4 w-4 text-[#F86805]" /> Make Facility Repayment
+            </h2>
+            {!canPay ? <p className="text-sm">Your access is read-only for payments.</p> : !facility && !payableFacilities.length ?
+              <p className="text-sm">No outstanding balances to pay.</p> :
+            <form onSubmit={submitRepayment} className="space-y-3 text-xs">
+              <div>
+                <label className="mb-1 block font-semibold text-[#5B4D72]">Facility</label>
+                <select
+                  required
+                  aria-label="Facility"
+                  value={facility?.id ?? ''}
+                  onChange={(e) => chooseFacility(e.target.value)}
+                  className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+                >
+                  {!facility && <option value="" disabled>Select a payable facility</option>}
+                  {payableFacilities.map((f) => (
+                    <option key={f.id} value={f.id}>
+                      {f.facility_no} ({formatKes(f.outstanding_principal_cents)})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              {allocations.some(a => a.id !== 'facility') && (
+                <label className="block font-semibold">Apply payment to
+                  <select required className="block w-full rounded-xl border p-2" value={allocation?.id ?? ''} onChange={e=>setPayForm({...payForm, allocation:e.target.value, amountKes:''})}>
+                    <option value="" disabled>Select balance</option>
+                    {allocations.map(a=><option key={a.id} value={a.id}>{a.label} · {formatKes(a.cents)}</option>)}
+                  </select>
+                </label>
+              )}
+              <div>
+                <label className="mb-1 block font-semibold text-[#5B4D72]">Channel</label>
+                <select
+                  aria-label="Payment channel"
+                  value={payForm.channel}
+                  onChange={(e) => setPayForm({ ...payForm, channel: e.target.value, externalRef:'', valueDate:'' })}
+                  className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+                >
+                  {facData.stkAvailable && <option value="MPESA">M-Pesa STK Push</option>}
+                  <option value="BANK_TRANSFER">Bank Transfer</option>
+                  <option value="CHEQUE">Cheque</option>
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block font-semibold text-[#5B4D72]">Amount (KES)</label>
+                <input
+                  type="number"
+                  required
+                  min={0.01}
+                  step={0.01}
+                  max={allocation ? allocation.cents / 100 : undefined}
+                  aria-label="Amount in KES"
+                  value={payForm.amountKes}
+                  onChange={(e) => setPayForm({ ...payForm, amountKes: e.target.value })}
+                  className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono font-bold"
+                />
+              </div>
+              {activeNav === 'client:dashboard' && allocation && <div className="flex flex-wrap gap-2">
+                {[25,50,100].map(pct=><button type="button" key={pct} className="rounded-xl border px-3 py-3" onClick={()=>chooseFacility(facility.id,pct/100)}>{pct===100?'Full Balance':pct+'%'}</button>)}
+                {allocation.cents>=5000000 && <button type="button" className="rounded-xl border px-3 py-3" onClick={()=>setPayForm({...payForm,amountKes:'50000'})}>KES 50k</button>}
+              </div>}
+              {!facData.stkAvailable && <p>M-PESA prompts are unavailable. Use a bank reference or cheque.</p>}
+              {payForm.channel === 'MPESA' ? (
+                <div>
+                  <label className="mb-1 block font-semibold text-[#5B4D72]">M-Pesa Phone Number</label>
+                  <input
+                    required
+                    aria-label="M-PESA phone" value={mpesaPhone}
+                    onChange={(e) => setMpesaPhone(e.target.value)}
+                    placeholder="0712345678 or +254712345678"
+                    className="w-full rounded-xl border border-emerald-300 bg-emerald-50/40 px-3 py-2 font-mono font-semibold text-[#065f46]"
+                  />
+                  <p className="mt-1 text-[11px] text-[#047857]">
+                    An STK Push prompt will be sent to this phone.
+                  </p>
+                </div>
+              ) : (
+                <div>
+                  <label className="mb-1 block font-semibold text-[#5B4D72]">External Reference</label>
+                  <input
+                    required
+                    aria-label="Payment reference" value={payForm.externalRef}
+                    onChange={(e) => setPayForm({ ...payForm, externalRef: e.target.value })}
+                    className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono"
+                  />
+                </div>
+              )}
+              {payForm.channel !== 'MPESA' && <label className="block font-semibold">Value date (defaults to today)
+                <input type="date" className="block w-full rounded-xl border p-2" value={payForm.valueDate}
+                  onChange={e=>setPayForm({...payForm,valueDate:e.target.value})} />
+              </label>}
+              {allocation && Number(payForm.amountKes)>0 && Number(payForm.amountKes)*100 <= allocation.cents && <p className="rounded-xl bg-[#FAF5FD] p-3">
+                Balance after clearing · <strong>{formatKes(allocation.cents - Math.round(Number(payForm.amountKes)*100))}</strong>
+              </p>}
+              <p>Bank transfers require matching statement evidence. Cheques remain pending until cleared.</p>
+              <button
+                type="submit"
+                disabled={submittingPayment || !allocation || !agreementsReady || (payForm.channel==='MPESA' && !facData.stkAvailable)}
+                className={`w-full rounded-xl py-2.5 font-semibold text-white disabled:opacity-50 ${
+                  payForm.channel === 'MPESA'
+                    ? 'bg-[#047857] hover:bg-[#065f46]'
+                    : 'rc-btn-primary'
+                }`}
+              >
+                {payForm.channel === 'MPESA'
+                  ? submittingPayment
+                    ? 'Sending STK Push...'
+                    : 'Push M-Pesa STK Prompt'
+                  : 'Submit Payment'}
+              </button>
+            </form>}
+          </div>
+  );
+
+  const needsAccount = !['client:team','client:support','client:ai-scoring','client:scoring-history','client:split-setup','client:split-ledger'].includes(activeNav);
+  if (!loaded && !loadFailure && needsAccount) return <p role="status" className="p-4">Loading account…</p>;
   return (
     <div className="space-y-5">
+      {loadFailure && <div role="alert" className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm">
+        {loadFailure} {loaded && 'Showing the last successful update.'}
+        <button type="button" onClick={loadAll} className="ml-2 rounded-xl border px-3 py-3">Retry account</button>
+      </div>}
+      {!loaded && needsAccount && activeNav !== 'client:contracts' ? null : <>
       {![
         'client:dashboard',
         'client:analytics',
@@ -205,8 +338,9 @@ export const ClientPortal: React.FC<{
         </div>
       )}
 
+      {readOnly && <p role="status" className="rounded-xl bg-amber-50 p-3 text-sm">Read-only access. You can view records and download reports.</p>}
       {msg && (
-        <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-800">
+        <div role="status" className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-800">
           <CheckCircle2 className="h-4 w-4 shrink-0" /> {msg}
         </div>
       )}
@@ -227,14 +361,13 @@ export const ClientPortal: React.FC<{
           kyc={kyc}
           cases={cases}
           onReload={loadAll}
-          onNotify={(m) => {
-            setErr(null);
-            setMsg(m);
-          }}
-          onError={(e) => {
-            setMsg(null);
-            setErr(e);
-          }}
+          repayment={repayment}
+          onPay={canPay ? id => {
+            chooseFacility(id);
+            const desk = document.getElementById('repayment-desk');
+            desk?.focus({preventScroll:true});
+            desk?.scrollIntoView({block:'start'});
+          } : undefined}
         />
       )}
 
@@ -269,6 +402,8 @@ export const ClientPortal: React.FC<{
           activeNav={activeNav}
           facilities={facData.facilities}
           receipts={facData.receipts}
+          canPay={Boolean(canPay)}
+          stkAvailable={Boolean(facData.stkAvailable)}
           defaultPhone={kyc.profile?.phone}
           drawdowns={facData.drawdowns}
           onReload={loadAll}
@@ -338,7 +473,7 @@ export const ClientPortal: React.FC<{
                         <button
                           key={preset.label}
                           type="button"
-                          onClick={() => chooseFacility(f.id, preset.pct)}
+                          disabled={!canPay} onClick={() => chooseFacility(f.id, preset.pct)}
                           className="rounded-lg border border-[#E6E0F0] bg-white px-2.5 py-1 font-semibold text-[#310264] hover:bg-purple-50"
                         >
                           Pay {preset.label}
@@ -351,106 +486,7 @@ export const ClientPortal: React.FC<{
             )}
           </div>
 
-          <div className="lg:col-span-5 rounded-2xl border border-[#E6E0F0] bg-white p-5">
-            <h2 className="mb-3 flex items-center gap-2 text-sm font-bold text-[#310264]">
-              <CreditCard className="h-4 w-4 text-[#F86805]" /> Make Facility Repayment
-            </h2>
-            <form onSubmit={submitRepayment} className="space-y-3 text-xs">
-              <div>
-                <label className="mb-1 block font-semibold text-[#5B4D72]">Facility</label>
-                <select
-                  required
-                  value={facility?.id ?? ''}
-                  onChange={(e) => chooseFacility(e.target.value)}
-                  className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
-                >
-                  {!facility && <option value="" disabled>Select a payable facility</option>}
-                  {payableFacilities.map((f) => (
-                    <option key={f.id} value={f.id}>
-                      {f.facility_no} ({formatKes(f.outstanding_principal_cents)})
-                    </option>
-                  ))}
-                </select>
-              </div>
-              {allocations.some(a => a.id !== 'facility') && (
-                <label className="block font-semibold">Apply payment to
-                  <select required className="block w-full rounded-xl border p-2" value={allocation?.id ?? ''} onChange={e=>setPayForm({...payForm, allocation:e.target.value, amountKes:''})}>
-                    <option value="" disabled>Select balance</option>
-                    {allocations.map(a=><option key={a.id} value={a.id}>{a.label} · {formatKes(a.cents)}</option>)}
-                  </select>
-                </label>
-              )}
-              <div>
-                <label className="mb-1 block font-semibold text-[#5B4D72]">Channel</label>
-                <select
-                  value={payForm.channel}
-                  onChange={(e) => setPayForm({ ...payForm, channel: e.target.value })}
-                  className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
-                >
-                  <option value="MPESA">M-Pesa STK Push</option>
-                  <option value="BANK_TRANSFER">Bank Transfer</option>
-                  <option value="CHEQUE">Cheque</option>
-                </select>
-              </div>
-              <div>
-                <label className="mb-1 block font-semibold text-[#5B4D72]">Amount (KES)</label>
-                <input
-                  type="number"
-                  required
-                  min={0.01}
-                  step={0.01}
-                  max={allocation ? allocation.cents / 100 : undefined}
-                  value={payForm.amountKes}
-                  onChange={(e) => setPayForm({ ...payForm, amountKes: e.target.value })}
-                  className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono font-bold"
-                />
-              </div>
-              {payForm.channel === 'MPESA' ? (
-                <div>
-                  <label className="mb-1 block font-semibold text-[#5B4D72]">M-Pesa Phone Number</label>
-                  <input
-                    required
-                    value={mpesaPhone}
-                    onChange={(e) => setMpesaPhone(e.target.value)}
-                    placeholder="0712345678 or +254712345678"
-                    className="w-full rounded-xl border border-emerald-300 bg-emerald-50/40 px-3 py-2 font-mono font-semibold text-[#065f46]"
-                  />
-                  <p className="mt-1 text-[11px] text-[#047857]">
-                    An STK Push prompt will be sent to this phone.
-                  </p>
-                </div>
-              ) : (
-                <div>
-                  <label className="mb-1 block font-semibold text-[#5B4D72]">External Reference</label>
-                  <input
-                    required
-                    value={payForm.externalRef}
-                    onChange={(e) => setPayForm({ ...payForm, externalRef: e.target.value })}
-                    className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono"
-                  />
-                </div>
-              )}
-              {payForm.channel !== 'MPESA' && <label className="block font-semibold">Value date (defaults to today)
-                <input type="date" className="block w-full rounded-xl border p-2" value={payForm.valueDate}
-                  onChange={e=>setPayForm({...payForm,valueDate:e.target.value})} />
-              </label>}
-              <button
-                type="submit"
-                disabled={submittingPayment || !allocation}
-                className={`w-full rounded-xl py-2.5 font-semibold text-white disabled:opacity-50 ${
-                  payForm.channel === 'MPESA'
-                    ? 'bg-[#047857] hover:bg-[#065f46]'
-                    : 'rc-btn-primary'
-                }`}
-              >
-                {payForm.channel === 'MPESA'
-                  ? submittingPayment
-                    ? 'Sending STK Push...'
-                    : 'Push M-Pesa STK Prompt'
-                  : 'Submit Payment'}
-              </button>
-            </form>
-          </div>
+          {repayment}
         </div>
       )}
 
@@ -708,7 +744,7 @@ export const ClientPortal: React.FC<{
               />
               <button
                 type="submit"
-                disabled={uploadingDoc}
+                disabled={uploadingDoc || Boolean(readOnly)}
                 className="rc-btn-primary w-full rounded-xl py-2.5 font-semibold"
               >
                 {uploadingDoc ? 'Uploading…' : 'Upload Document'}
@@ -751,7 +787,7 @@ export const ClientPortal: React.FC<{
         </section>
       )}
 
-      {activeNav === 'client:support' && <ClientHelpDesk key={user.userId} onCreated={loadAll} />}
+      {activeNav === 'client:support' && <ClientHelpDesk readOnly={Boolean(readOnly)} key={user.userId} onCreated={loadAll} />}
 
       {/* 7. AUTONOMOUS AI CREDIT SCORING */}
       {(activeNav === 'client:ai-scoring' || activeNav === 'client:scoring-history') && (
@@ -810,6 +846,7 @@ export const ClientPortal: React.FC<{
           loadAll();
         }}
       />
+      </>}
     </div>
   );
 };

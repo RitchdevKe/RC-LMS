@@ -245,6 +245,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
   onError,
 }) => {
   const lastDraftForm = React.useRef(applyForm);
+  const readOnly = user.role === 'VIEWER' || user.isPreview;
   const draftStorageKey = `ritch_client_apply_draft_${user.userId}`;
 
   const [aiRun, setAiRun] = useState<ScoringRunLite | null>(null);
@@ -360,7 +361,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
   );
 
   const clientProducts = useMemo(
-    () => products.filter((p) => ['WORKING_CAPITAL', 'DIGITAL_INFRASTRUCTURE'].includes(p.family)),
+    () => products.filter((p) => p.status === 'ACTIVE' && p.interest_rate_bps != null && p.fee_bps != null && ['WORKING_CAPITAL', 'DIGITAL_INFRASTRUCTURE'].includes(p.family)),
     [products]
   );
 
@@ -379,14 +380,20 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
     return found ? found.family : null;
   }, [selectedUseCase]);
 
+  useEffect(() => {
+    if (!clientProducts.length) return;
+    const first = clientProducts[0].family as ClientApplyFormState['productFamily'];
+    if (!clientProducts.some(p=>p.family===simFamily)) setSimFamily(first);
+  }, [clientProducts,simFamily]);
+
   const simProduct = useMemo(
     () => clientProducts.find((p) => p.family === simFamily) || clientProducts[0],
     [clientProducts, simFamily]
   );
 
   const simMetrics = useMemo(() => {
-    const rateBps = simProduct?.interest_rate_bps ?? 300;
-    const feeBps = simProduct?.fee_bps ?? 200;
+    const rateBps = simProduct?.interest_rate_bps ?? 0;
+    const feeBps = simProduct?.fee_bps ?? 0;
     const months = Math.max(1, Math.round(simTenorDays / 30));
     const feeKes = Math.round((simAmountKes * feeBps) / 10000);
     const totalInterestKes = Math.round(simAmountKes * (rateBps / 10000) * months);
@@ -441,8 +448,8 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
   );
 
   const applyMetrics = useMemo(() => {
-    const rateBps = applyProduct?.interest_rate_bps ?? 300;
-    const feeBps = applyProduct?.fee_bps ?? 200;
+    const rateBps = applyProduct?.interest_rate_bps ?? 0;
+    const feeBps = applyProduct?.fee_bps ?? 0;
     const minKes = applyProduct ? Math.round(applyProduct.min_amount_cents / 100) : 100000;
     const maxKes = applyProduct ? Math.round(applyProduct.max_amount_cents / 100) : 50000000;
     const months = Math.max(1, Math.round((applyForm.tenorDays || 180) / 30));
@@ -570,8 +577,9 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
     tenorDays?: number;
   }) => {
     const prod = clientProducts.find((p) => p.family === opts.family);
-    const minKes = prod ? Math.round(prod.min_amount_cents / 100) : 250000;
-    const maxKes = prod ? Math.round(prod.max_amount_cents / 100) : 50000000;
+    if (!prod) return onError('This product is not currently available. Refresh the catalogue.');
+    const minKes = prod.min_amount_cents / 100;
+    const maxKes = prod.max_amount_cents / 100;
     const fallbackAmt = aiLimitKes > 0 ? Math.min(maxKes, Math.max(minKes, aiLimitKes)) : Math.max(minKes, 350000);
     const nextAmt = opts.amountKes !== undefined ? Math.min(maxKes, Math.max(minKes, opts.amountKes)) : fallbackAmt;
     setQuickApplyModal({
@@ -827,6 +835,20 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
 
   const isCatalogueView = activeNav === 'client:products';
   const isApplyView = activeNav === 'client:apply';
+  if ((isCatalogueView || isApplyView) && !clientProducts.length) return (
+    <section className="space-y-3 rounded-2xl bg-white p-5 text-sm">
+      <h2 className="font-bold">No active financing products</h2>
+      <p>Rates and applications will appear when a product is published. Existing applications remain available under Applications.</p>
+      <button type="button" onClick={onReload} className="rounded-xl border px-4 py-3">Refresh catalogue</button>
+    </section>
+  );
+  if (isApplyView && !applyProduct) return (
+    <section className="space-y-3 rounded-2xl bg-white p-5 text-sm">
+      <p>The selected product is unavailable. Select an active product to review its terms.</p>
+      {clientProducts.map(p=><button key={p.id} className="rounded-xl border px-4 py-3" type="button"
+        onClick={()=>{setDeclaredTruth(false);setApplyForm(prev=>({...prev,productFamily:p.family as ClientApplyFormState['productFamily']}));}}>{p.name}</button>)}
+    </section>
+  );
 
   return (
     <div className="space-y-6">
@@ -1122,8 +1144,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                       }
                       className="w-full rounded-xl border border-[#E6E0F0] bg-white px-3 py-2.5 font-medium text-[#0f172a]"
                     >
-                      <option value="WORKING_CAPITAL">Working Capital</option>
-                      <option value="DIGITAL_INFRASTRUCTURE">Digital Infrastructure</option>
+                      {clientProducts.map(p=><option key={p.id} value={p.family}>{p.name}</option>)}
                     </select>
                   </div>
                   <div>
@@ -1593,7 +1614,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                       const Icon = card.icon;
                       return (
                         <button
-                          key={card.family}
+                          key={card.family} disabled={!clientProducts.some(p=>p.family===card.family)}
                           type="button"
                           onClick={() => setApplyForm((prev) => ({ ...prev, productFamily: card.family }))}
                           className={`text-left rounded-2xl border p-4 transition-all ${
@@ -1943,7 +1964,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                     </button>
                     <button
                       type="submit"
-                      disabled={submitting || !declaredTruth}
+                      disabled={readOnly || submitting || !declaredTruth}
                       className="inline-flex items-center gap-2 rounded-xl bg-[#F86805] hover:bg-[#e05b00] px-6 py-2.5 font-bold text-white shadow-sm disabled:opacity-50"
                     >
                       <CheckCircle2 className="w-4 h-4" />
@@ -2234,7 +2255,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                         <div className="flex items-center gap-2 shrink-0">
                           <button
                             type="button"
-                            disabled={withdrawing}
+                            disabled={readOnly || withdrawing}
                             onClick={() => handleWithdrawApp(app.id)}
                             className="rounded-lg bg-rose-700 hover:bg-rose-800 px-3 py-1.5 font-semibold text-white"
                           >
@@ -2720,7 +2741,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
               </button>
               <button
                 type="submit"
-                disabled={quickApplySubmitting}
+                disabled={readOnly || quickApplySubmitting}
                 className="rounded-xl bg-[#F86805] hover:bg-[#e05b00] px-5 py-2 font-bold text-white disabled:opacity-50"
               >
                 {quickApplySubmitting ? 'Submitting...' : 'Submit Application'}
@@ -2855,7 +2876,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
               </button>
               <button
                 type="submit"
-                disabled={cloneSubmitting}
+                disabled={readOnly || cloneSubmitting}
                 className="rounded-xl bg-[#310264] hover:bg-[#46078d] px-5 py-2 font-bold text-white disabled:opacity-50"
               >
                 {cloneSubmitting ? 'Submitting...' : 'Submit Cloned Application'}

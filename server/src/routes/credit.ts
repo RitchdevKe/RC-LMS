@@ -13,7 +13,8 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { getDb, newId, runInTx } from '../db/index.js';
+import { canSettleStk, resolveDarajaConfig } from '../domain/mpesaStk.js';
+import { allowsDemoData, getDb, newId, runInTx } from '../db/index.js';
 import { requireAuth, requireCapability, requirePortal, requireSubmodule } from '../middleware/auth.js';
 import { hasCapability } from '../domain/rbac.js';
 import { addCalendarDaysISO, kesToCents, nowNairobiISO, todayNairobiISO } from '../domain/money.js';
@@ -109,7 +110,11 @@ creditRouter.get(
       .all();
 
     if (!isAdmin) {
-      res.json({ products });
+      // Catalogue users need the current product version, not other borrowers' exposure.
+      const catalogue = db.prepare(`SELECT p.* FROM products p
+        WHERE p.id = (SELECT v.id FROM products v WHERE v.family=p.family ORDER BY v.version DESC,v.id LIMIT 1)
+        ORDER BY p.family`).all();
+      res.json({ products: catalogue });
       return;
     }
 
@@ -1788,7 +1793,9 @@ creditRouter.get(
       const drawdowns = db.prepare(
         "SELECT d.* FROM facility_drawdowns d JOIN facilities f ON f.id=d.facility_id WHERE f.obligor_type='INDIVIDUAL' AND f.obligor_id=? ORDER BY d.disbursement_date, d.drawdown_no"
       ).all(req.auth!.individualId || '');
-      res.json({ facilities, receipts, drawdowns });
+      const gateway = resolveDarajaConfig(db);
+      const stkAvailable = allowsDemoData(db) || (gateway.baseUrl === 'https://api.safaricom.co.ke' && canSettleStk(gateway, 'FACILITY_REPAYMENT'));
+      res.json({ facilities, receipts, drawdowns, stkAvailable });
       return;
     }
     if (req.auth!.portal === 'SME') {

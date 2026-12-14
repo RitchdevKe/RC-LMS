@@ -1866,6 +1866,16 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
                 </div>
               </div>
             </div>
+            {profile360.assessments && <details className="rounded-xl border p-3 text-xs">
+              <summary className="cursor-pointer py-2 font-bold">Borrower assessments ({profile360.assessments.length})</summary>
+              {profile360.assessments.map((r:any)=><article key={r.id} className="space-y-1 border-t py-3 [overflow-wrap:anywhere]">
+                <strong>{r.assessment_no} · {r.is_provisional ? 'Provisional' : r.decision_status}</strong>
+                <p>Created {r.created_at} · Actor {r.actor_id || 'unconfirmed'}</p>
+                <p>CRB evidence · {r.bureau_id || 'unconfirmed'}</p>
+                {r.sources ? JSON.parse(r.sources).map((d:any)=><p key={d.id}>{d.category} · {d.id} · SHA-256 {d.sha256}</p>) :
+                  <p>Historical record without a document manifest.</p>}
+              </article>)}
+            </details>}
             {(profile360.portalUsers || []).length > 0 && (
               <div className="space-y-1.5">
                 <div className="font-bold text-[#310264]">Linked Portal Accounts</div>

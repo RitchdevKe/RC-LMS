@@ -941,7 +941,13 @@ crmRouter.get('/individuals/:id/360', requirePortal('ADMIN'), requireSubmodule('
       ORDER BY created_at DESC, rowid DESC LIMIT 30`)
     .all(indId, indId, indId, indId);
 
-  res.json({ individual, facilities, applications, documents, checks, cases, activities, portalUsers, receipts, auditTrail });
+  const assessments = isSubmoduleAllowed(req.auth!.access,'credit:affordability','credit:applications') ?
+    db.prepare(`SELECT id,assessment_no,version,decision_status,is_provisional,qualifying_limit_cents,created_at,
+      json_extract(reason_codes_json,'$.source.actorId') AS actor_id,
+      json_extract(reason_codes_json,'$.source.bureauId') AS bureau_id,
+      json_extract(reason_codes_json,'$.source.documents') AS sources
+      FROM client_ai_scoring_runs WHERE owner_type='CLIENT' AND owner_id=? ORDER BY version DESC`).all(indId) : undefined;
+  res.json({ individual, facilities, applications, documents, checks, cases, activities, portalUsers, receipts, auditTrail, assessments });
 });
 
 crmRouter.patch('/smes/:id', requirePortal('ADMIN'), requireSubmodule('registration:smes', 'registration:customer360', 'kyc:verification'), requireCapability('canEdit'), (req, res) => {

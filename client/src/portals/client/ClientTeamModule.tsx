@@ -127,7 +127,7 @@ export const ClientTeamModule: React.FC<{
     try {
       const res = await apiFetch<{ users: any[]; canManageTeam: boolean }>('/client-team');
       setTeamUsers(res.users || []);
-      setCanManageTeam(Boolean(res.canManageTeam));
+      setCanManageTeam(Boolean(res.canManageTeam && !user.isPreview));
     } catch (e: unknown) {
       setCanManageTeam(false);
       onError(e instanceof Error ? e.message : 'Failed to load portal users');

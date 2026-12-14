@@ -67,8 +67,12 @@ function resolveSmartOwner(req: Request, res: Response): SmartOwner | null {
 
   const requestedType = String(req.query.ownerType || req.body?.ownerType || 'CLIENT').toUpperCase();
   const ownerType: 'CLIENT' | 'SME' = requestedType === 'SME' ? 'SME' : 'CLIENT';
-  const defaultId = ownerType === 'SME' ? 'sme_1' : 'ind_1';
-  const ownerId = String(req.query.ownerId || req.body?.ownerId || defaultId);
+  const ownerId = String(req.query.ownerId || req.body?.ownerId || '').trim();
+  const table = ownerType === 'SME' ? 'smes' : 'individual_customers';
+  if (!ownerId || !getDb().prepare('SELECT 1 FROM ' + table + ' WHERE id=?').get(ownerId)) {
+    res.status(400).json({error:'Select an existing borrower explicitly.'});
+    return null;
+  }
   return { ownerType, ownerId };
 }
 
@@ -284,6 +288,13 @@ clientSmartRouter.delete('/scoring/documents/:docId', (req, res) => {
     return;
   }
 
+  const used = db.prepare(`SELECT assessment_no FROM client_ai_scoring_runs r
+    JOIN json_each(r.reason_codes_json, '$.source.documents') d
+    WHERE r.owner_type=? AND r.owner_id=? AND json_extract(d.value,'$.id')=? LIMIT 1`).get(owner.ownerType,owner.ownerId,docId);
+  if (used) {
+    res.status(409).json({error:'Retained as evidence for assessment ' + used.assessment_no + '.'});
+    return;
+  }
   db.prepare(`DELETE FROM client_ai_scoring_docs WHERE id = ?`).run(docId);
   res.json({ deleted: true });
 });
@@ -314,6 +325,13 @@ clientSmartRouter.post('/scoring/assess', async (req, res) => {
     .all(owner.ownerType, owner.ownerId)
     .map(formatScoringDoc);
 
+  const numbers = [declaredMonthlyRevenueKes, declaredMonthlyExpenseKes, yearsOperating, requestedAmountKes];
+  if (numbers.some(n=>n !== undefined && (typeof n !== 'number' || !Number.isFinite(n) || n < 0 || !Number.isSafeInteger(Math.round(n*100)))) ||
+      (yearsOperating !== undefined && yearsOperating > 50)) {
+    res.status(400).json({error:'Enter non-negative financial amounts and up to 50 years of operation.'});
+    return;
+  }
+
   if (docs.length === 0 && !declaredMonthlyRevenueKes) {
     res.status(400).json({
       error: 'Upload at least one supporting document (e.g. M-Pesa/Bank Statement or CR12) before running AI Credit Assessment.',
@@ -327,9 +345,13 @@ clientSmartRouter.post('/scoring/assess', async (req, res) => {
       ? db.prepare(`SELECT * FROM smes WHERE id = ?`).get(owner.ownerId)
       : db.prepare(`SELECT * FROM individual_customers WHERE id = ?`).get(owner.ownerId);
 
+  if (!profile || profile.status !== 'ACTIVE') {
+    res.status(409).json({error:'An active borrower profile is required.'});
+    return;
+  }
   const activeFacs = db
     .prepare(
-      `SELECT outstanding_principal_cents
+      `SELECT id, outstanding_principal_cents
        FROM facilities
        WHERE obligor_type = ? AND obligor_id = ? AND status IN ('ACTIVE','OVERDUE')`
     )
@@ -358,13 +380,13 @@ clientSmartRouter.post('/scoring/assess', async (req, res) => {
   const hasBankStmt = statementDocs.some((d: any) => d.doc_category === 'BANK_STATEMENT');
   const hasStatements = statementDocs.length > 0;
   const hasFinancialDocs = docs.some((d: any) => d.policy_pillar === 'CAT2_FINANCIALS');
-  const hasMrrContracts = docs.some((d: any) => d.doc_category === 'MRR_CONTRACTS');
+
 
   const hasCr12 = docs.some((d: any) => d.doc_category === 'COMPANY_CR12');
   const hasIncorp = docs.some((d: any) => d.doc_category === 'CERT_INCORPORATION');
   const hasKraTcc = docs.some((d: any) => d.doc_category === 'KRA_PIN_TCC');
-  const hasLicence = docs.some((d: any) => d.doc_category === 'ISP_CAK_LICENCE');
-  const hasCompanyDocs = hasCr12 || hasIncorp || hasKraTcc || hasLicence;
+
+
 
   const bureau = latestCrbEvidence(db, owner.ownerType === 'SME' ? 'SME' : 'INDIVIDUAL', owner.ownerId);
   const kraCheckMatched = checks.some(
@@ -423,17 +445,12 @@ clientSmartRouter.post('/scoring/assess', async (req, res) => {
   const proposedMonthlyInstalmentKes = Math.max(1000, Math.round((targetReqKes * 1.15) / 6));
 
   // Build Policy v1.0 AlternativeDataInputs from uploaded documents
-  const verifiedOperatingInflowsPct = parsedStatements.length > 0 ? 91 : hasStatements ? 84 : null;
-  const repeatableReceiptsPct =
-    parsedStatements.length > 0 ? (hasMrrContracts ? 78 : 66) : hasMrrContracts ? 70 : hasStatements ? 58 : null;
-  const peakWindowRepeatPct = parsedStatements.length > 0 ? 72 : hasStatements ? 60 : null;
-  const liquidityBufferDays =
-    monthlyOperatingExpenseKes > 0
-      ? Math.max(8, Math.round(((monthlyOperatingRevenueKes - monthlyOperatingExpenseKes) / monthlyOperatingExpenseKes) * 35))
-      : 14;
+  // Missing evidence remains unscored. A declaration or file category is not verification.
+  const cash = parsedStatements.length === 1 && reconciledWithinTolerance ? parsedStatements[0].cashMetrics : null;
+  const mrr = cash?.mrrKes ?? null;
+  const repeatableReceiptsPct = mrr !== null && monthlyOperatingRevenueKes > 0
+    ? Math.min(100, 100 * mrr / monthlyOperatingRevenueKes) : null;
 
-  const companyCompliancePoints =
-    (hasCr12 ? 1 : 0) + (hasIncorp ? 1 : 0) + (hasKraTcc || kraCheckMatched ? 1 : 0);
 
   const inputs: AlternativeDataInputs = {
     statementCoverageMonths: coverageMonths,
@@ -443,36 +460,36 @@ clientSmartRouter.post('/scoring/assess', async (req, res) => {
     excludedFinancingKes: 0,
 
     // Cat 1: Bank & M-Pesa (40 pts)
-    verifiedOperatingInflowsPct,
+    verifiedOperatingInflowsPct: null,
     repeatableReceiptsPct,
-    credibleBusinessCycleEvidence: hasStatements,
+    credibleBusinessCycleEvidence: reconciledWithinTolerance,
     recentRevenueTrendPct,
     monthlyReceiptCvPct,
-    peakWindowRepeatPct,
-    shortfallMonthsCount: monthlyFreeCash > 0 ? 0 : 2,
-    topCustomerSharePct: hasStatements ? 24 : null,
-    liquidityBufferDays: hasStatements ? liquidityBufferDays : null,
-    debtPaymentConduct: hasStatements ? 'CURRENT_TIMELY' : null,
+    peakWindowRepeatPct: null,
+    shortfallMonthsCount: 0, // No override without evidence. Peak repeat data is unscored above.
+    topCustomerSharePct: null,
+    liquidityBufferDays: null,
+    debtPaymentConduct: null,
 
     // Cat 2: Revenue vs Expenses (25 pts)
     ttmOperatingReceiptsKes,
-    recurringRevenueEvidenced: hasMrrContracts || parsedStatements.length > 0 || Boolean(profile?.is_isp_telecom),
-    mrrVerifiedKes: hasMrrContracts || parsedStatements.length > 0 ? Math.round(monthlyOperatingRevenueKes * 0.8) : null,
+    recurringRevenueEvidenced: mrr !== null && mrr > 0,
+    mrrVerifiedKes: mrr,
     monthlyOperatingRevenueKes,
     monthlyOperatingExpenseKes,
     existingMonthlyDebtServiceKes,
     proposedMonthlyInstalmentKes,
-    expenseCvPct: hasStatements ? 14 : null,
+    expenseCvPct: null,
     materialUnexplainedExpenseSpikes: false,
     positiveCashFlowMonths6m,
-    expenseVerifiedPct: hasFinancialDocs ? 88 : hasStatements ? 76 : null,
+    expenseVerifiedPct: null,
 
     // Cat 3: Company Structure & Resilience (20 pts)
-    keyPersonContinuityScore: hasCompanyDocs ? (hasCr12 ? 5 : 4) : null,
-    managementDelegationScore: hasCompanyDocs ? (hasFinancialDocs ? 3 : 2) : null,
-    financialControlsScore: hasFinancialDocs ? 4 : hasStatements ? 3 : null,
-    supplierResilienceScore: hasLicence ? 3 : hasCompanyDocs ? 2 : null,
-    registrationComplianceScore: hasCompanyDocs ? Math.min(3, Math.max(1, companyCompliancePoints)) : null,
+    keyPersonContinuityScore: null,
+    managementDelegationScore: null,
+    financialControlsScore: null,
+    supplierResilienceScore: null,
+    registrationComplianceScore: null,
     legalEligibilityBreach: false,
 
     // Cat 4: CRB Status (10 pts)
@@ -484,12 +501,7 @@ clientSmartRouter.post('/scoring/assess', async (req, res) => {
     crbUnderActiveDispute: bureau?.findings.crbUnderActiveDispute ?? false,
 
     // Cat 5: Years Operating (5 pts)
-    verifiedYearsOperating:
-      yearsOperating !== undefined
-        ? Number(yearsOperating)
-        : hasIncorp || hasCr12
-        ? 4
-        : 2,
+    verifiedYearsOperating: null,
 
     paymentWindows,
 
@@ -514,12 +526,8 @@ clientSmartRouter.post('/scoring/assess', async (req, res) => {
   }
 
   // Compute Qualifying Credit Limit (KES)
-  const effectiveScore =
-    result.policy_score !== null
-      ? result.policy_score
-      : result.assessed_max > 0
-      ? Math.round((result.assessed_points / result.assessed_max) * 100)
-      : 45;
+  // Missing evidence must never be scaled up into a full policy score.
+  const effectiveScore = result.policy_score ?? result.assessed_points;
 
   const arr70CapKes: number =
     (result.financial_metrics.arr_70pct_cap_kes ?? 0) > 0
@@ -531,7 +539,7 @@ clientSmartRouter.post('/scoring/assess', async (req, res) => {
     effectiveScore >= 80 ? 1.0 : effectiveScore >= 65 ? 0.85 : effectiveScore >= 50 ? 0.6 : 0.35;
 
   let qualifyingLimitKes = 0;
-  if (bureau && bureau.findings.crbHistoryBand !== 'CURRENT_90_PLUS_DEFAULT'
+  if (reconciledWithinTolerance && bureau && bureau.findings.crbHistoryBand !== 'CURRENT_90_PLUS_DEFAULT'
       && bureau.findings.crbCurrentArrearsBand !== 'ACTIVE_30_PLUS_OR_DEFAULT'
       && bureau.findings.crbDirectorsBand !== 'ACTIVE_ADVERSE' && coverageMonths >= 6 && result.reason_codes.hard_stop_flags.length === 0 && dscrCapKes > 0 && arr70CapKes > 0) {
     const bindingCap = Math.min(arr70CapKes, dscrCapKes);
@@ -548,6 +556,20 @@ clientSmartRouter.post('/scoring/assess', async (req, res) => {
 
   const explanation = await explainCredit(result, 'borrower', qualifyingLimitKes);
 
+  const source = {
+    actorId:req.auth!.userId, ownerId:owner.ownerId, ownerType:owner.ownerType,
+    documents:docs.map(d=>({id:d.id,sha256:d.sha256_hash,category:d.doc_category})),
+    bureauId:bureau?.id ?? null, declared:{yearsOperating,declaredMonthlyRevenueKes,declaredMonthlyExpenseKes,requestedAmountKes},
+    existingMonthlyDebtServiceEstimateKes:existingMonthlyDebtServiceKes, facilities:activeFacs,
+  };
+  // The explanation provider can yield while evidence changes in another session.
+  const current = db.prepare('SELECT id,sha256_hash FROM client_ai_scoring_docs WHERE owner_type=? AND owner_id=?')
+    .all(owner.ownerType,owner.ownerId);
+  if (current.length!==docs.length || !current.every(row=>docs.some(d=>d.id===row.id && d.sha256_hash===row.sha256_hash)) ||
+      latestCrbEvidence(db,owner.ownerType==='SME'?'SME':'INDIVIDUAL',owner.ownerId)?.id !== bureau?.id) {
+    res.status(409).json({error:'Evidence changed during assessment. Refresh and run again.'});
+    return;
+  }
   const prevVer = db
     .prepare(
       `SELECT COALESCE(MAX(version), 0) AS max_ver
@@ -562,6 +584,7 @@ clientSmartRouter.post('/scoring/assess', async (req, res) => {
   const assessmentNo = `SCORE-AI-${String(totalRunsCnt + 101).padStart(4, '0')}`;
   const now = nowNairobiISO();
 
+  runInTx(db, () => {
   db.prepare(
     `INSERT INTO client_ai_scoring_runs (
       id, assessment_no, owner_type, owner_id, version, policy_score, assessed_points, assessed_max,
@@ -594,12 +617,17 @@ clientSmartRouter.post('/scoring/assess', async (req, res) => {
     explanation.text,
     JSON.stringify(result.category_scores),
     JSON.stringify(result.payment_timing),
-    JSON.stringify(result.reason_codes),
+    JSON.stringify({...result.reason_codes,source}),
     docs.length,
     req.auth!.fullName,
     now
   );
 
+  db.prepare(`INSERT INTO audit_events (id,correlation_id,actor_user_id,actor_role,portal,action,entity_type,entity_id,after_json,created_at)
+    VALUES (?,?,?,?,?,'BORROWER_ASSESSED','CREDIT_ASSESSMENT',?,?,?)`)
+    .run(newId('aud'),assessmentNo,req.auth!.userId,req.auth!.role,req.auth!.portal,id,
+      JSON.stringify({ownerId:owner.ownerId,ownerType:owner.ownerType,assessmentNo,documentIds:docs.map(d=>d.id),bureauId:source.bureauId}),now);
+  });
   const saved = db.prepare(`SELECT * FROM client_ai_scoring_runs WHERE id = ?`).get(id);
   res.status(201).json({ run: formatScoringRun(saved), scorecard: result });
 });
@@ -783,7 +811,7 @@ clientSmartRouter.get('/split-payments', (req, res) => {
   let events: any[] = [];
 
   if (mandateRow) {
-    if (mandateRow.status === 'ACTIVE') {
+    if (splitSimulationEnabled() && mandateRow.status === 'ACTIVE') {
       todayCycle = ensureDailyCycle(db, mandateRow, todayNairobiISO());
     } else {
       todayCycle = db
@@ -844,12 +872,16 @@ clientSmartRouter.put('/split-payments/mandate', (req, res) => {
     res.status(400).json({ error: 'companyPaybillNo and companyAccountName are required.' });
     return;
   }
+  if (!splitSimulationEnabled() && (b.darajaConsumerSecret || b.darajaPasskey)) {
+    res.status(409).json({error:'Secret entry is disabled until secure live onboarding is available.'});
+    return;
+  }
   if (b.status === 'ACTIVE' && !splitSimulationEnabled()) {
     res.status(409).json({ error: 'Activation requires verified Daraja integration.' });
     return;
   }
   const monthlyKes = Number(b.monthlyInstalmentKes || 0);
-  if (monthlyKes <= 0) {
+  if (!Number.isFinite(monthlyKes) || monthlyKes <= 0) {
     res.status(400).json({ error: 'Positive monthlyInstalmentKes is required.' });
     return;
   }
@@ -893,7 +925,7 @@ clientSmartRouter.put('/split-payments/mandate', (req, res) => {
       ? b.status === 'ACTIVE' && !whitelistedInt
         ? 'DRAFT'
         : b.status
-      : existing?.status || 'DRAFT';
+      : splitSimulationEnabled() ? existing?.status || 'DRAFT' : 'DRAFT';
   const now = nowNairobiISO();
 
   const saved = runInTx(db, () => {

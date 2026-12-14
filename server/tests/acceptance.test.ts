@@ -2671,7 +2671,25 @@ test('CS-AI & SPL-01: Autonomous AI Credit Scoring Qualification & Automated Pay
       };
     };
     assert.ok(assessData.run.assessed_points > 0);
-    assert.ok(assessData.run.assessed_max >= 90);
+    // Upload categories and declared years do not verify management or business age.
+    const scored = assessData.run as any;
+    assert.equal(scored.policy_score,null);
+    assert.equal(scored.is_provisional,1);
+    assert.equal(scored.assessed_max,scored.pillars.reduce((sum:number,p:any)=>sum+p.assessedMax,0));
+    for (const category of [3,5]) assert.equal(scored.pillars.find((p:any)=>p.category===category).assessedMax,0);
+    assert.equal(scored.reasonCodes.source.actorId,'usr_client_1');
+    assert.equal(scored.reasonCodes.source.documents.length,4);
+    assert.ok(scored.reasonCodes.source.bureauId);
+    assert.ok(scored.reasonCodes.source.documents.some((d:any)=>d.id===statement.id && d.sha256===statement.sha256_hash));
+    const evidence = await fetch(baseUrl+'/client-smart/scoring/documents/'+statement.id,{method:'DELETE',headers:authHeader});
+    assert.equal(evidence.status,409);
+    const mainHeaders = {...authHeader,Authorization:'Bearer '+createSessionForUser('usr_admin_1')};
+    assert.equal((await fetch(baseUrl+'/client-smart/scoring',{headers:mainHeaders})).status,400);
+    const customer = await (await fetch(baseUrl+'/crm/individuals/ind_1/360',{headers:mainHeaders})).json();
+    const match = customer.assessments.find((r:any)=>r.id===scored.id);
+    assert.equal(match.actor_id,'usr_client_1');
+    assert.deepEqual(JSON.parse(match.sources),scored.reasonCodes.source.documents);
+    assert.equal(db.prepare("SELECT actor_user_id FROM audit_events WHERE action='BORROWER_ASSESSED' AND entity_id=?").get(scored.id)?.actor_user_id,'usr_client_1');
     if (assessData.run.policy_score !== null) {
       assert.ok(assessData.run.policy_score > 0);
     }
@@ -2680,6 +2698,9 @@ test('CS-AI & SPL-01: Autonomous AI Credit Scoring Qualification & Automated Pay
     assert.equal(assessData.run.documents_used_count, 4);
     assert.ok(assessData.run.ai_narrative.length > 20);
 
+    const catalogue = await (await fetch(baseUrl+'/credit/products',{headers:authHeader})).json();
+    assert.ok(catalogue.products.length>0);
+    assert.ok(catalogue.products.every((p:any)=>p.active_facility_count===undefined && p.active_exposure_cents===undefined));
     const scoringGet = await fetch(`${baseUrl}/client-smart/scoring`, { headers: authHeader });
     assert.equal(scoringGet.status, 200);
     const scoringPayload = (await scoringGet.json()) as { documents: any[]; runs: any[] };
