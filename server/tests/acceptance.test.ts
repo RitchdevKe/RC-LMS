@@ -168,6 +168,24 @@ test('Staff statement links only its employee advance to outbound evidence and t
   } finally { server.close(); }
 });
 
+test('Staff confirmation rejects stale terms and replays a submitted request only once', () => {
+  const db = setupFreshDb();
+  const elig = checkSalaryAdvanceEligibility(db, 'emp_1', 16);
+  const emp = db.prepare("SELECT payout_channel, payout_account FROM sme_employees WHERE id='emp_1'").get()!;
+  const quote = {snapshotId: elig.snapshotId!, feeBps: elig.feeBps, payoutDestination: emp.payout_channel + ':' + emp.payout_account};
+  const submit = (override: Partial<typeof quote>) => requestSalaryAdvance(db, {
+    employeeId: 'emp_1', actorUserId: 'usr_emp_1', channel: 'EMPLOYEE_PORTAL',
+    overrideDayOfMonth: 16, requestedAmountCents: 240000, idempotencyKey: 'staff-review-test',
+    quote: {...quote, ...override},
+  });
+  for (const change of [{snapshotId:'old'}, {feeBps:quote.feeBps+1}, {payoutDestination:'changed'}]) {
+    assert.throws(() => submit(change), /review again/);
+  }
+  const advance = submit({});
+  assert.equal(submit({}).id, advance.id);
+  assert.equal(db.prepare('SELECT id FROM payment_instructions WHERE source_id=?').all(advance.id).length, 1);
+});
+
 test('Staff advance requests respect the configured product range and salary cap', () => {
   const db = setupFreshDb();
   db.prepare("UPDATE products SET min_amount_cents=120000, max_amount_cents=500000 WHERE family='SALARY_ADVANCE'").run();

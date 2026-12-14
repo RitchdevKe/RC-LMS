@@ -135,6 +135,7 @@ export function checkSalaryAdvanceEligibility(
   const minimumRequestCents = Number(product?.min_amount_cents ?? 0);
   const maximumRequestCents = Math.min(availableLimitCents, Number(product?.max_amount_cents ?? 0));
   const reasons: string[] = [];
+  if (!emp.payout_channel || !emp.payout_account?.trim()) reasons.push('Ask Payroll to confirm your payout details.');
   if (product?.status !== 'ACTIVE') reasons.push('Salary Advance programme is currently PAUSED or unavailable.');
   if (maximumRequestCents > 0 && maximumRequestCents < minimumRequestCents) reasons.push('Available balance is below the product minimum.');
   if (emp.sme_status !== 'ACTIVE' || emp.salary_advance_enabled !== 1) {
@@ -193,6 +194,7 @@ export function requestSalaryAdvance(
     actorUserId: string;
     overrideDayOfMonth?: number;
     idempotencyKey?: string;
+    quote?: {snapshotId: string; feeBps: number; payoutDestination: string};
   }
 ) {
   if (!Number.isFinite(params.requestedAmountCents) || params.requestedAmountCents <= 0) {
@@ -240,6 +242,11 @@ export function requestSalaryAdvance(
       payout_account: string;
     };
 
+    const quote = params.quote;
+    if (quote !== undefined && (!quote || quote.snapshotId !== elig.snapshotId ||
+        quote.feeBps !== elig.feeBps || quote.payoutDestination !== emp.payout_channel + ':' + emp.payout_account)) {
+      throw Object.assign(new Error('Payroll, fees or payout details changed. Please review again.'), {statusCode: 409});
+    }
     const processingFeeCents = percentOfCents(params.requestedAmountCents, elig.feeBps);
     const netPayoutCents = params.requestedAmountCents - processingFeeCents;
     const now = nowNairobiISO();

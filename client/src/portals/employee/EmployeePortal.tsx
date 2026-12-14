@@ -45,7 +45,15 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
   const latestLoad = useRef(0);
   const [simDay, setSimDay] = useState<string>('LIVE');
   const [masked, setMasked] = useState(true);
-  const [msg, setMsg] = useState<string | null>(null);
+  const [review, setReview] = useState<string | null>(null);
+  const [receipt, setReceipt] = useState<string | null>(null);
+  const [requestError, setRequestError] = useState('');
+  useEffect(() => {
+    setRequestNationalId('');
+    setReview(null);
+    setReceipt(null);
+    setRequestError('');
+  }, [activeNav, user.userId]);
   const [err, setErr] = useState<string | null>(null);
 
   // USSD *658*3# interactive session state
@@ -90,17 +98,17 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
 
   useVisibleRefresh(() => loadData(undefined, true));
   useEffect(() => { setMasked(true); }, [activeNav, user.userId]);
-  const historyView = activeNav === 'employee:history' || activeNav === 'employee:statements' || activeNav === 'employee:profile' || activeNav === 'employee:snapshots' || activeNav === 'employee:security' ? activeNav : '';
+  const historyView = activeNav === 'employee:eligibility' || activeNav === 'employee:history' || activeNav === 'employee:statements' || activeNav === 'employee:profile' || activeNav === 'employee:snapshots' || activeNav === 'employee:security' ? activeNav : '';
   useEffect(() => {
     loadData();
   }, [user.userId, historyView]);
 
   const submitAdvance = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (submitting) return;
+    if (requestDisabled || !review || review !== terms) return;
     setSubmitting(true);
     if (pendingKey.current?.amount !== amountKes) pendingKey.current = {amount: amountKes, key: crypto.randomUUID()};
-    setMsg(null);
+    setRequestError('');
     setErr(null);
     try {
       const res = await apiFetch<{ advance: any; eligibility: any }>(
@@ -109,6 +117,7 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
           method: 'POST',
           body: JSON.stringify({
             amountKes,
+            quote,
             idempotencyKey: pendingKey.current.key,
             nationalId: requestNationalId.trim(),
             channel: 'EMPLOYEE_PORTAL',
@@ -116,16 +125,18 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
           }),
         }
       );
-      setMsg(
-        `Request ${res.advance.advance_no} received. Net payout of ${formatKes(res.advance.net_payout_cents)} to ${res.advance.payout_destination} is pending settlement.`
-      );
+      setReceipt(res.advance.advance_no);
+      setReview(null);
       pendingKey.current = null;
       setRequestNationalId('');
       setAmountKes(0);
       setElig(res.eligibility);
       await loadData();
     } catch (e: unknown) {
-      setErr(e instanceof Error ? e.message : 'Request declined');
+      setReview(null);
+      setRequestNationalId('');
+      setRequestError(e instanceof Error ? e.message : 'Check My Advances before retrying.');
+      await loadData(undefined, true);
     } finally { setSubmitting(false); }
   };
 
@@ -199,16 +210,69 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
 
   const minimumKes = elig.minimumRequestCents / 100;
   const maximumKes = elig.maximumRequestCents / 100;
-  const requestDisabled = submitting || !elig.eligible || amountKes < minimumKes || amountKes > maximumKes;
-  const identityField = <label className="block font-semibold text-[#310264]">National ID number
-    <input className="mt-1 w-full rounded-xl border px-3 py-2" type="password" inputMode="numeric" autoComplete="off"
-      pattern="[0-9]{1,20}" required maxLength={20} value={requestNationalId} onChange={e=>setRequestNationalId(e.target.value)} />
-  </label>;
-  const estFeeKes = Math.round(amountKes * 100 * elig.feeBps / 10000) / 100;
+  const cents = Math.round(amountKes * 100);
+  const fee = Math.round(cents * elig.feeBps / 10000);
+  const validAmount = amountKes > 0 && cents / 100 === amountKes && amountKes >= minimumKes && amountKes <= maximumKes;
+  const requestDisabled = submitting || !elig.eligible || !validAmount || !/^[0-9]{1,20}$/.test(requestNationalId);
+  const quote = {
+    snapshotId: elig.snapshotId,
+    feeBps: elig.feeBps,
+    payoutDestination: profile?.payout_channel + ':' + profile?.payout_account,
+  };
+  const terms = JSON.stringify({quote, cents});
+  const reviewing = review === terms && elig.eligible;
+  const requestPanel = (
+    <section className="min-w-0 space-y-3 break-words text-sm text-[#310264]">
+      <h2 className="text-lg font-bold">{receipt ? 'Request received' : reviewing ? 'Review your advance' : 'Request salary advance'}</h2>
+      {receipt ? (
+        <div role="status" className="space-y-3 rounded-xl bg-emerald-50 p-4 text-emerald-900">
+          <p><CheckCircle2 className="inline h-4 w-4" /> Reference <strong>{receipt}</strong></p>
+          <p>Check the payout status in My Advances. A request receipt does not confirm payment.</p>
+          <button type="button" className="w-full rounded-xl border border-current font-semibold" onClick={() => onNavigate('employee:history')}>Track in My Advances</button>
+        </div>
+      ) : (
+        <>
+          <p>{elig.smeName} · Payroll {elig.periodLabel || 'unavailable'}</p>
+          {!elig.eligible && <p role="status" className="rounded-xl bg-amber-50 p-3 text-amber-900">{elig.reasons.join(' ')}</p>}
+          {requestError && <p role="alert" className="text-rose-800">{requestError}</p>}
+          {review && !reviewing && <p role="alert">Eligibility or payout details changed. Please review again.</p>}
+          {!reviewing && (
+            <div className="space-y-3">
+              {maximumKes >= minimumKes && <p>Request range: {formatKes(elig.minimumRequestCents)} to {formatKes(elig.maximumRequestCents)}</p>}
+              <label className="block font-semibold">Amount (KES)
+                <input type="number" inputMode="decimal" min={minimumKes} max={maximumKes} step="0.01" required aria-label="Requested advance in KES"
+                  className="mt-1 w-full rounded-xl border px-3 py-3 text-base" value={amountKes || ''}
+                  onChange={e => {setAmountKes(Number(e.target.value)); setReview(null);}} />
+              </label>
+              {!!amountKes && !validAmount && <p role="alert">Enter an amount within your limit with up to two decimal places.</p>}
+              <label className="block font-semibold">National ID number
+                <input className="mt-1 w-full rounded-xl border px-3 py-3 text-base" type="password" inputMode="numeric" autoComplete="off"
+                  disabled={!elig.eligible} required maxLength={20} value={requestNationalId}
+                  onChange={e => setRequestNationalId(e.target.value.replace(/[^0-9]/g, ''))} />
+              </label>
+            </div>
+          )}
+          {validAmount && <dl className="space-y-2 rounded-xl bg-[#FAF5FD] p-3">
+            {[
+              ['Advance to repay', formatKes(cents)],
+              ['Processing fee (' + elig.feeBps / 100 + '%)', formatKes(fee)],
+              ['You receive', formatKes(cents - fee)],
+              ['Payout to', quote.payoutDestination],
+            ].map(([label,value]) => <div key={label} className="flex flex-wrap justify-between gap-1"><dt>{label}</dt><dd className="min-w-0 font-bold">{value}</dd></div>)}
+          </dl>}
+          {reviewing ? <form onSubmit={submitAdvance} className="space-y-3">
+            <p>By confirming, you accept the fee and recovery of {formatKes(cents)} through your employer. Payout is subject to settlement.</p>
+            <button type="submit" disabled={requestDisabled} className="rc-btn-orange w-full rounded-xl py-3 font-semibold disabled:opacity-50">{submitting ? 'Submitting…' : 'Confirm and request advance'}</button>
+            <button type="button" disabled={submitting} className="w-full rounded-xl border" onClick={() => setReview(null)}>Edit request</button>
+          </form> : <button type="button" disabled={requestDisabled} className="rc-btn-orange w-full rounded-xl py-3 font-semibold disabled:opacity-50"
+            onClick={() => {setRequestError(''); setReview(terms);}}>Review request</button>}
+        </>
+      )}
+    </section>
+  );
   const salaryKes = Math.max(0, calcSalaryKes ?? elig.netSalaryCents / 100);
   const capKes = Math.floor(salaryKes / 3);
   const calculatorFeeKes = Math.round(capKes * 100 * elig.feeBps / 10000) / 100;
-  const estNetKes = Math.max(0, amountKes - estFeeKes);
   const totalReceivedCents = history.filter(h => ['DISBURSED','EMPLOYER_OVERDUE','SETTLED_BY_PAYROLL_NETTING','SETTLED_BY_EMPLOYER_REMITTANCE'].includes(h.status)).reduce((s, h) => s + (h.net_payout_cents || 0), 0);
 
   return (
@@ -256,11 +320,6 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
         {elig.employerObligorNotice}
       </div>
 
-      {msg && (
-        <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs font-medium text-emerald-800">
-          <CheckCircle2 className="h-4 w-4 shrink-0" /> {msg}
-        </div>
-      )}
       {err && (
         <div className="flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs font-medium text-rose-800">
           <AlertCircle className="h-4 w-4 shrink-0" /> {err}
@@ -270,6 +329,7 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
       {/* 1. DASHBOARD > OVERVIEW */}
       {activeNav === 'employee:dashboard' && (
         <div className="space-y-5">
+          <button type="button" className="rc-btn-orange w-full rounded-xl py-3 font-semibold" onClick={() => onNavigate('employee:eligibility')}>Request salary advance</button>
           <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
             <MetricCard
               label="Confirmed Net Salary"
@@ -282,7 +342,7 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
               tone="magenta"
             />
             <MetricCard
-              label="Available Now"
+              label="Remaining limit"
               value={formatKes(elig.availableLimitCents)}
               tone="teal"
             />
@@ -355,50 +415,7 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
 
             {/* Quick Request Card on Dashboard */}
             <div className="lg:col-span-6 rounded-2xl border border-[#E6E0F0] bg-white p-5">
-              <h2 className="mb-1 text-sm font-bold text-[#310264]">
-                Quick Salary Advance Request (Auto-Approved)
-              </h2>
-              <p className="mb-3 text-[11px] text-[#5B4D72]">
-                Pre-approved by {elig.smeName}. A confirmed request is sent for settlement.
-              </p>
-              <form onSubmit={submitAdvance} className="space-y-3 text-xs">
-                {identityField}
-                <p>Request range: {formatKes(elig.minimumRequestCents)} to {formatKes(elig.maximumRequestCents)}.</p>
-                <input
-                  type="number"
-                  min={minimumKes}
-                  max={maximumKes}
-                  step="0.01" required aria-label="Requested advance in KES" value={amountKes || ''}
-                  onChange={(e) => setAmountKes(Number(e.target.value))}
-                  className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2.5 font-mono-num text-base font-bold text-[#310264]"
-                />
-                <div className="grid grid-cols-3 gap-2 rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-3">
-                  <div>
-                    <div className="text-[#5B4D72]">Requested</div>
-                    <div className="font-mono-num font-bold text-[#310264]">
-                      KES {amountKes.toLocaleString()}
-                    </div>
-                  </div>
-                  <div>
-                    <div className="text-[#5B4D72]">Fee ({elig.feeBps / 100}%)</div>
-                    <div className="font-mono-num font-bold text-[#A30653]">
-                      KES {estFeeKes.toLocaleString()}
-                    </div>
-                  </div>
-                  <div>
-                    <div className="text-[#5B4D72]">Net Payout</div>
-                    <div className="font-mono-num font-bold text-[#087F8C]">
-                      KES {estNetKes.toLocaleString()}
-                    </div>
-                  </div>
-                </div>
-                <button
-                  type="submit" disabled={requestDisabled || !requestNationalId.trim()}
-                  className="rc-btn-orange disabled:opacity-50 w-full rounded-xl py-2.5 font-semibold"
-                >
-                  Confirm fee and request advance
-                </button>
-              </form>
+              {requestPanel}
             </div>
           </div>
         </div>
@@ -408,64 +425,7 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
       {(activeNav === 'employee:eligibility' || activeNav === 'employee:calculator') && (
         <div className="grid gap-5 lg:grid-cols-12">
           {activeNav === 'employee:eligibility' && <div className="lg:col-span-12 rounded-2xl border border-[#E6E0F0] bg-white p-5">
-            <h2 className="mb-1 text-sm font-bold text-[#310264]">
-              Request Salary Advance (Auto-Approved Within Rules)
-            </h2>
-            <p className="mb-4 text-[11px] text-[#5B4D72]">
-              Pre-approved by {elig.smeName}. Eligible requests within the 15th–20th window are processed
-              through the employer programme after settlement confirmation.
-            </p>
-
-            {!elig.eligible && (
-              <div className="mb-4 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800">
-                <strong>Currently Ineligible:</strong> {elig.reasons.join(' ')}
-              </div>
-            )}
-
-            <form onSubmit={submitAdvance} className="space-y-4 text-xs">
-              {identityField}
-              <div>
-                <label className="mb-1 block font-bold text-[#310264]">
-                  Requested Advance Amount (KES)
-                </label>
-                <input
-                  type="number"
-                  min={minimumKes}
-                  max={maximumKes}
-                  value={amountKes || ''} required step="0.01"
-                  onChange={(e) => setAmountKes(Number(e.target.value))}
-                  className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2.5 font-mono-num text-sm font-bold text-[#310264]"
-                />
-              </div>
-
-              <div className="grid grid-cols-3 gap-3 rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-3.5">
-                <div>
-                  <div className="text-[#5B4D72]">Requested</div>
-                  <div className="font-mono-num font-bold text-[#310264]">
-                    KES {amountKes.toLocaleString()}
-                  </div>
-                </div>
-                <div>
-                  <div className="text-[#5B4D72]">Processing Fee ({elig.feeBps / 100}%)</div>
-                  <div className="font-mono-num font-bold text-[#A30653]">
-                    KES {estFeeKes.toLocaleString()}
-                  </div>
-                </div>
-                <div>
-                  <div className="text-[#5B4D72]">Net Payout to {profile?.payout_channel}</div>
-                  <div className="font-mono-num font-bold text-[#F86805]">
-                    KES {estNetKes.toLocaleString()}
-                  </div>
-                </div>
-              </div>
-
-              <button
-                type="submit" disabled={requestDisabled || !requestNationalId.trim()}
-                className="rc-btn-orange disabled:opacity-50 w-full rounded-xl py-2.5 font-semibold"
-              >
-                Confirm Fee Disclosure & Request Advance
-              </button>
-            </form>
+            {requestPanel}
             <button type="button" className="mt-3 rounded-lg border px-3 py-2" onClick={() => onNavigate('employee:calculator')}>Open calculator</button>
           </div>}
 

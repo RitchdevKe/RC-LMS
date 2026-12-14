@@ -145,8 +145,8 @@ employeeRouter.post('/salary-advance/request', (req, res) => {
     res.status(400).json({error:'Use the USSD menu to request an advance through USSD.'});
     return;
   }
-  if (typeof amountKes !== 'number' || !Number.isFinite(amountKes) || amountKes <= 0) {
-    res.status(400).json({ error: 'Positive finite amountKes is required.' });
+  if (typeof amountKes !== 'number' || !Number.isFinite(amountKes) || amountKes <= 0 || kesToCents(amountKes) / 100 !== amountKes) {
+    res.status(400).json({ error: 'Enter a positive amount in KES with up to two decimal places.' });
     return;
   }
 
@@ -160,6 +160,7 @@ employeeRouter.post('/salary-advance/request', (req, res) => {
       actorUserId: req.auth!.userId,
       overrideDayOfMonth: parsedOverrideDay,
       idempotencyKey,
+      quote: req.body.quote,
     });
     res.status(201).json({
       advance,
