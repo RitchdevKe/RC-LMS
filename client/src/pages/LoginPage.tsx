@@ -101,7 +101,7 @@ export const LoginPage: React.FC<{
   };
 
   return (
-    <div data-portal={portalMode === 'ALL' ? 'ADMIN' : undefined} className="relative flex min-h-screen w-full flex-col items-center justify-center overflow-hidden bg-[#1A0436] px-4 py-6">
+    <div data-portal={portalMode === 'ALL' ? 'ADMIN' : portalMode} className="relative flex min-h-screen w-full flex-col items-center justify-center overflow-hidden bg-[#1A0436] px-4 py-6">
       {/* Crisp MKASH background image in natural orientation */}
       <img
         src="/images/mkash-login-bg.jpg"

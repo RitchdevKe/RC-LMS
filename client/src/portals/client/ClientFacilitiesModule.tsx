@@ -1127,7 +1127,7 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
               </button>
             </div>
             <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse text-xs">
+              <table data-instalments className="w-full text-left border-collapse text-xs">
                 <thead>
                   <tr className="bg-[#FAF8FD] border-b border-[#E6E0F0] text-[#5B4D72] uppercase tracking-wider">
                     <th className="py-3 px-4 font-semibold">#</th>
@@ -1165,38 +1165,38 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
                       const dailyFee = dailySlice <= 50000 ? 1500 : dailySlice <= 250000 ? 3500 : 7500;
                       return (
                         <tr key={`${r.facilityId}-${r.instalmentNo}`} className="hover:bg-slate-50/70">
-                          <td className="py-3 px-4 font-mono font-bold text-[#310264]">#{r.instalmentNo}</td>
-                          <td className="py-3 px-4 font-mono font-semibold">{r.facilityNo}</td>
-                          <td className="py-3 px-4 font-mono">{r.dueDate}</td>
+                          <td data-label="Instalment" className="py-3 px-4 font-mono font-bold text-[#310264]">#{r.instalmentNo}</td>
+                          <td data-label="Facility" className="py-3 px-4 font-mono font-semibold">{r.facilityNo}</td>
+                          <td data-label="Due date" className="py-3 px-4 font-mono">{r.dueDate}</td>
                           {scheduleMode === 'MONTHLY' ? (
                             <>
-                              <td className="py-3 px-4 text-right font-mono">{formatKes(r.principalCents)}</td>
-                              <td className="py-3 px-4 text-right font-mono text-[#5B4D72]">
+                              <td data-label="Principal" className="py-3 px-4 text-right font-mono">{formatKes(r.principalCents)}</td>
+                              <td data-label="Interest" className="py-3 px-4 text-right font-mono text-[#5B4D72]">
                                 {formatKes(r.interestCents)}
                               </td>
-                              <td className="py-3 px-4 text-right font-mono font-bold text-[#0f172a]">
+                              <td data-label="Total due" className="py-3 px-4 text-right font-mono font-bold text-[#0f172a]">
                                 {formatKes(r.totalDueCents)}
                               </td>
-                              <td className="py-3 px-4 text-right font-mono text-slate-600">
+                              <td data-label="Ending balance" className="py-3 px-4 text-right font-mono text-slate-600">
                                 {formatKes(r.closingBalanceCents)}
                               </td>
                             </>
                           ) : (
                             <>
-                              <td className="py-3 px-4 text-right font-mono">{formatKes(r.totalDueCents)}</td>
-                              <td className="py-3 px-4 text-right font-mono font-bold text-[#087F8C]">
+                              <td data-label="Monthly total" className="py-3 px-4 text-right font-mono">{formatKes(r.totalDueCents)}</td>
+                              <td data-label="Daily target (÷30)" className="py-3 px-4 text-right font-mono font-bold text-[#087F8C]">
                                 {formatKes(dailySlice)}
                               </td>
-                              <td className="py-3 px-4 text-right font-mono text-slate-500">{formatKes(dailyFee)}</td>
-                              <td className="py-3 px-4 text-right font-mono font-bold text-[#310264]">
+                              <td data-label="Est. M-Pesa fee" className="py-3 px-4 text-right font-mono text-slate-500">{formatKes(dailyFee)}</td>
+                              <td data-label="Daily trigger" className="py-3 px-4 text-right font-mono font-bold text-[#310264]">
                                 {formatKes(dailySlice + dailyFee)}
                               </td>
                             </>
                           )}
-                          <td className="py-3 px-4">
+                          <td data-label="Status" className="py-3 px-4">
                             <Badge tone={instalmentTone(r.status)}>{r.status.replace(/_/g, ' ')}</Badge>
                           </td>
-                          <td className="py-3 px-4 text-right">
+                          <td data-label="Action" className="py-3 px-4 text-right">
                             {r.status !== 'PAID' ? (
                               <button
                                 disabled={!canPay} type="button"
@@ -1445,7 +1445,7 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
                     </div>
 
                     <div className="overflow-x-auto rounded-xl border border-[#E6E0F0]">
-                      <table className="w-full text-left border-collapse text-xs">
+                      <table data-instalments className="w-full text-left border-collapse text-xs">
                         <thead>
                           <tr className="bg-[#FAF8FD] border-b border-[#E6E0F0] text-[#5B4D72] uppercase">
                             <th className="py-2.5 px-3 font-semibold">#</th>
@@ -1460,19 +1460,19 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
                         <tbody className="divide-y divide-[#E6E0F0]/70">
                           {drawerSched.instalments.map((inst) => (
                             <tr key={inst.instalmentNo} className="hover:bg-slate-50/70">
-                              <td className="py-2.5 px-3 font-mono font-bold text-[#310264]">#{inst.instalmentNo}</td>
-                              <td className="py-2.5 px-3 font-mono">{inst.dueDate}</td>
-                              <td className="py-2.5 px-3 text-right font-mono">{formatKes(inst.principalCents)}</td>
-                              <td className="py-2.5 px-3 text-right font-mono text-[#5B4D72]">
+                              <td data-label="Instalment" className="py-2.5 px-3 font-mono font-bold text-[#310264]">#{inst.instalmentNo}</td>
+                              <td data-label="Due date" className="py-2.5 px-3 font-mono">{inst.dueDate}</td>
+                              <td data-label="Principal" className="py-2.5 px-3 text-right font-mono">{formatKes(inst.principalCents)}</td>
+                              <td data-label="Interest" className="py-2.5 px-3 text-right font-mono text-[#5B4D72]">
                                 {formatKes(inst.interestCents)}
                               </td>
-                              <td className="py-2.5 px-3 text-right font-mono font-bold">
+                              <td data-label="Total due" className="py-2.5 px-3 text-right font-mono font-bold">
                                 {formatKes(inst.totalDueCents)}
                               </td>
-                              <td className="py-2.5 px-3">
+                              <td data-label="Status" className="py-2.5 px-3">
                                 <Badge tone={instalmentTone(inst.status)}>{inst.status.replace(/_/g, ' ')}</Badge>
                               </td>
-                              <td className="py-2.5 px-3 text-right">
+                              <td data-label="Action" className="py-2.5 px-3 text-right">
                                 {inst.status !== 'PAID' ? (
                                   <button
                                     disabled={!canPay} type="button"

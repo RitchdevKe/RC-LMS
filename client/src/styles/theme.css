@@ -136,42 +136,91 @@ h1, h2, h3, .font-display {
   .staff-workspace [data-staff-history] td::before { content: attr(data-label); font-weight: 600; color: var(--rc-text-secondary); }
 }
 
-/* Main portal navigation and workspaces share the former shortcut typography. */
-[data-portal="ADMIN"] {
+/* Shared typography for Main, SME, Payroll and Staff. */
+[data-portal]:not(:where([data-portal="AFFILIATE"])) {
   --main-type: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
   font-family: var(--main-type);
 }
-[data-portal="ADMIN"] :is(h1,h2,h3,h4,.font-display,.font-mono-num,.font-mono,.employer-desk,button,input,select,textarea) {
+[data-portal]:not(:where([data-portal="AFFILIATE"])) :is(h1,h2,h3,h4,.font-display,.font-mono-num,.font-mono,.employer-desk,button,input,select,textarea) {
   font-family: var(--main-type);
 }
-[data-portal="ADMIN"] .rc-sidebar-scroll button {
+[data-portal]:not(:where([data-portal="AFFILIATE"])) .rc-sidebar-scroll button {
   font-size: .875rem;
   font-weight: 600;
   line-height: 1.25rem;
 }
-[data-portal="ADMIN"] .rc-sidebar-scroll .truncate {
+[data-portal]:not(:where([data-portal="AFFILIATE"])) .rc-sidebar-scroll .truncate {
   white-space: normal;
   overflow-wrap: anywhere;
 }
-/* Main page copy only: one step up, without resizing the sidebar or headings. */
+/* Workspace copy only: one step up, without resizing the sidebar or headings. */
 @media screen {
-  [data-portal="ADMIN"] .rc-workspace {
+  [data-portal]:not(:where([data-portal="AFFILIATE"])) .rc-workspace {
     --text-xs: .8125rem;
     --text-sm: .9375rem;
   }
-  [data-portal="ADMIN"] .rc-workspace [class~="text-[9px]"] { font-size: 10px; }
-  [data-portal="ADMIN"] .rc-workspace [class~="text-[10px]"] { font-size: 11px; }
-  [data-portal="ADMIN"] .rc-workspace [class~="text-[10.5px]"] { font-size: 11.5px; }
-  [data-portal="ADMIN"] .rc-workspace :is([class~="text-[11px]"], .employer-desk .pill) { font-size: 12px; }
-  [data-portal="ADMIN"] .rc-workspace :is([class~="text-[12px]"], .employer-desk table) { font-size: 13px; }
-  [data-portal="ADMIN"] .rc-workspace :is([class~="text-[13px]"], .employer-desk label, .employer-desk button) { font-size: 14px; }
-  [data-portal="ADMIN"] .rc-workspace .sales-desk td button { font-size: 13px; }
-  [data-portal="ADMIN"] .rc-workspace :is([class~="text-[14px]"], .employer-desk) { font-size: 15px; }
+  [data-portal]:not(:where([data-portal="AFFILIATE"])) .rc-workspace [class~="text-[9px]"] { font-size: 10px; }
+  [data-portal]:not(:where([data-portal="AFFILIATE"])) .rc-workspace [class~="text-[10px]"] { font-size: 11px; }
+  [data-portal]:not(:where([data-portal="AFFILIATE"])) .rc-workspace [class~="text-[10.5px]"] { font-size: 11.5px; }
+  [data-portal]:not(:where([data-portal="AFFILIATE"])) .rc-workspace :is([class~="text-[11px]"], .employer-desk .pill) { font-size: 12px; }
+  [data-portal]:not(:where([data-portal="AFFILIATE"])) .rc-workspace :is([class~="text-[12px]"], .employer-desk table) { font-size: 13px; }
+  [data-portal]:not(:where([data-portal="AFFILIATE"])) .rc-workspace :is([class~="text-[13px]"], .employer-desk label, .employer-desk button) { font-size: 14px; }
+  [data-portal]:not(:where([data-portal="AFFILIATE"])) .rc-workspace .sales-desk td button { font-size: 13px; }
+  [data-portal]:not(:where([data-portal="AFFILIATE"])) .rc-workspace :is([class~="text-[14px]"], .employer-desk) { font-size: 15px; }
 }
 @media screen and (max-width: 767px) {
-  [data-portal="ADMIN"] .rc-workspace :is(input:not([type=checkbox],[type=radio],[type=range]),select,textarea) { font-size: 1rem; }
+  [data-portal]:not(:where([data-portal="AFFILIATE"])) .rc-workspace :is(input:not([type=checkbox],[type=radio],[type=range]),select,textarea) { font-size: 1rem; }
 }
 @media screen and (min-width: 768px) {
-  [data-portal="ADMIN"] .rc-workspace .employer-desk :is(input, select) { font-size: 14px; }
-  [data-portal="ADMIN"] .rc-workspace .sales-desk td input { font-size: 13px; }
+  [data-portal]:not(:where([data-portal="AFFILIATE"])) .rc-workspace .employer-desk :is(input, select) { font-size: 14px; }
+  [data-portal]:not(:where([data-portal="AFFILIATE"])) .rc-workspace .sales-desk td input { font-size: 13px; }
+}
+
+@media screen and (max-width: 767px) {
+  :is([data-portal="CLIENT"], [data-portal="SME"], [data-portal="EMPLOYEE"]) .rc-workspace
+    :where(section, article, form, fieldset, button, .rounded-xl, .rounded-2xl, .rounded-3xl) {
+    min-width: 0;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+  :is([data-portal="CLIENT"], [data-portal="SME"], [data-portal="EMPLOYEE"]) .rc-workspace button {
+    white-space: normal;
+  }
+}
+
+@media screen and (max-width: 767px) {
+  .rc-shell [aria-label="Open notifications"] > span { right: 0; }
+  .rc-workspace [data-instalments],
+  .rc-workspace [data-instalments] tbody { display: block; }
+  .rc-workspace [data-instalments] thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .rc-workspace [data-instalments] tbody tr {
+    display: block;
+    margin-block: .75rem;
+    padding: .5rem;
+    border: 1px solid var(--rc-border);
+    border-radius: .75rem;
+  }
+  .rc-workspace [data-instalments] td[data-label] {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    align-items: center;
+    gap: .5rem;
+    padding: .375rem;
+    text-align: right;
+    white-space: normal;
+  }
+  .rc-workspace [data-instalments] td[data-label]::before {
+    content: attr(data-label);
+    text-align: left;
+    color: var(--rc-text-secondary);
+    font-weight: 500;
+  }
+  .rc-workspace [data-instalments] td > :is(span,button) { justify-self: end; max-width: 100%; }
+  .rc-workspace [data-instalments] td button { min-height: 44px; padding-inline: 1rem; }
 }
