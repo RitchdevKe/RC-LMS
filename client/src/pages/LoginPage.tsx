@@ -17,7 +17,7 @@ export const LoginPage: React.FC<{
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  type Challenge = { challenge:string; account:string; phone:string|null; enrolled:boolean; expires:number; portal:AuthUser['portal'] };
+  type Challenge = { challenge:string; account:string; phone:string|null; appEnabled:boolean; enrolled:boolean; expires:number; portal:AuthUser['portal'] };
   const [challenge,setChallenge] = useState<Challenge|null>(null);
   const [step,setStep] = useState<'choose'|'sms'|'app'|'scan'>('choose');
   const [secret,setSecret] = useState('');
@@ -92,7 +92,7 @@ export const LoginPage: React.FC<{
         setError(`Access restricted: this URL serves the ${portalMode} Portal only.`);
         return;
       }
-      setPassword(''); setShowPassword(false); setRemaining(300); setStep(res.enrolled?'app':'choose'); setChallenge({...res,expires:Date.now()+300000});
+      setPassword(''); setShowPassword(false); setRemaining(300); setStep(res.appEnabled && res.enrolled?'app':'choose'); setChallenge({...res,expires:Date.now()+300000});
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : 'Invalid email/phone or password');
     } finally {
@@ -158,17 +158,17 @@ export const LoginPage: React.FC<{
             {challenge ? (
               <section className="mt-4 space-y-3 text-sm">
                 {step==='choose' ? <>
-                  <p>Choose how to verify your identity.</p>
+                  <p>{challenge.appEnabled?'Choose how to verify your identity.':'Verify your sign-in with a six-digit SMS code.'}</p>
                   <button type="button" disabled={busy||!challenge.phone} onClick={()=>cooldown?setStep('sms'):send()}
                     className="w-full rounded-xl border border-white/30 bg-white/10 p-3 text-left disabled:opacity-60">
                     <strong className="block">SMS code</strong>
                     {challenge.phone ? 'Send to '+challenge.phone+(cooldown?' · enter sent code':'') : 'Contact support to register a mobile number.'}
                   </button>
-                  <button type="button" disabled={busy} onClick={openAuthenticator}
+                  {challenge.appEnabled && <button type="button" disabled={busy} onClick={openAuthenticator}
                     className="w-full rounded-xl border border-white/30 bg-white/10 p-3 text-left disabled:opacity-60">
                     <strong className="block">Google Authenticator</strong>
                     {challenge.enrolled?'Use your six-digit app code.':<span className="inline-block pt-1 text-sm font-medium text-teal-200 underline underline-offset-4">Activate Authenticator here</span>}
-                  </button>
+                  </button>}
                   {busy && <p role="status">Please wait…</p>}
                 </> : (
                   <form onSubmit={verify} className="space-y-3">
@@ -210,8 +210,8 @@ export const LoginPage: React.FC<{
                       {cooldown?'Resend in '+cooldown+'s':'Resend SMS'}</button>}
                     </>}
                     {step==='app' && challenge.phone && <button type="button" disabled={busy} className="min-h-11 w-full font-semibold text-teal-200" onClick={()=>{setError(null);setCode('');if(cooldown)setStep('sms');else void send()}}>Use SMS instead</button>}
-                    {step==='sms' && challenge.enrolled && <button type="button" disabled={busy} className="min-h-11 w-full underline" onClick={openAuthenticator}>Use Google Authenticator</button>}
-                    {!challenge.enrolled && <button type="button" disabled={busy} className="min-h-11 w-full underline" onClick={()=>{setStep('choose');setCode('');setSecret('');setError(null);}}>Choose another method</button>}
+                    {step==='sms' && challenge.appEnabled && challenge.enrolled && <button type="button" disabled={busy} className="min-h-11 w-full underline" onClick={openAuthenticator}>Use Google Authenticator</button>}
+                    {challenge.appEnabled && !challenge.enrolled && <button type="button" disabled={busy} className="min-h-11 w-full underline" onClick={()=>{setStep('choose');setCode('');setSecret('');setError(null);}}>Choose another method</button>}
                   </form>
                 )}
                 <button type="button" disabled={busy} onClick={()=>{startOver();setIdentifier('')}} className="min-h-11 w-full text-white/80 underline">{challenge.enrolled?'Use a different account':'Back to sign in'}</button>

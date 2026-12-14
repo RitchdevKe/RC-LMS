@@ -767,7 +767,7 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
       {activeNav === 'employee:security' && (
         <section className="rounded-2xl border border-[#E6E0F0] bg-white p-5 text-xs">
           <h2 className="font-display text-sm font-bold">Recent sign-in activity</h2>
-          <p className="my-2">Sign in with your password and an SMS code or Google Authenticator. To link the app, choose Google Authenticator at sign-in.</p>
+          <p className="my-2">Enter your password, then verify your sign-in with a six-digit code. Never share your code.</p>
           <button type="button" className="rounded-lg border px-3 py-2" onClick={() => loadData()}>Refresh sign-in activity</button>
           {!historyReady ? <p role="status">{err ? 'Unable to load sign-ins. Refresh to retry.' : 'Loading sign-ins…'}</p> :
             signIns.length === 0 ? <p>No sign-ins recorded.</p> : signIns.map(event => (

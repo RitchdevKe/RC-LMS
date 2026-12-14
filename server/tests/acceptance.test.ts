@@ -109,6 +109,42 @@ test('Companies and Transactions trace one advance to the roster, journal and em
   } finally { server.close(); }
 });
 
+test('SMS-only login blocks setup and valid app codes while preserving linked devices',async()=>{
+  const {begin,current,checkApp,setupKey,totp,loginUser}=await import('../src/domain/loginMfa.js');
+  const db=setupFreshDb();
+  const server=createApp({skipSeed:true}).listen(0,'127.0.0.1');
+  await new Promise<void>(resolve=>server.once('listening',resolve));
+  const port=(server.address() as {port:number}).port;
+  const old=process.env.MKASH_AUTHENTICATOR_ENABLED;
+  const post=(path:string,body:object)=>fetch('http://127.0.0.1:'+port+'/api/auth/'+path,{
+    method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,portal:'ADMIN'})
+  });
+  try {
+    delete process.env.MKASH_AUTHENTICATOR_ENABLED;
+    const user=loginUser(db,'admin@ritchcapital.co.ke','ADMIN')!;
+    const req={body:begin(db,user),socket:{},hostname:'app.mkash.co.ke'} as unknown as import('express').Request;
+    const {item}=current(db,req)!;
+    assert.equal((await post('mfa/qr',req.body)).status,403);
+    setupKey(db,item);
+    const step=Math.floor(Date.now()/30000);
+    assert.ok(checkApp(db,item,totp(item.pending!,step)));
+    const login=async()=>await (await post('login',{identifier:user.email,password:'Ritch@2026!'})).json() as {challenge:string;appEnabled:boolean;enrolled:boolean};
+    const paused=await login();
+    assert.equal(paused.appEnabled,false);
+    assert.equal(paused.enrolled,false);
+    const verify=(challenge:string)=>post('mfa/verify',{challenge,method:'app',code:totp(item.pending!,step+1)});
+    assert.equal((await verify(paused.challenge)).status,403);
+    process.env.MKASH_AUTHENTICATOR_ENABLED='true';
+    const restored=await login();
+    assert.ok(restored.appEnabled && restored.enrolled);
+    assert.equal((await verify(restored.challenge)).status,200);
+  } finally {
+    if(old===undefined) delete process.env.MKASH_AUTHENTICATOR_ENABLED;
+    else process.env.MKASH_AUTHENTICATOR_ENABLED=old;
+    server.close();
+  }
+});
+
 test('Login binds SMS and Authenticator challenges to one active account and rejects replay',async()=>{
   const {begin,current,checkSms,checkApp,sendCode,setupKey,totp,loginUser,limited}=await import('../src/domain/loginMfa.js');
   const db=setupFreshDb();

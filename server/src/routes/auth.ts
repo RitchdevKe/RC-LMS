@@ -9,6 +9,10 @@ import { nowNairobiISO, validateKenyanPhone } from '../domain/money.js';
 
 export const authRouter = Router();
 
+// Pause setup and sign-in together without changing stored device keys.
+const authenticatorEnabled = () => process.env.MKASH_AUTHENTICATOR_ENABLED === 'true';
+const smsOnlyMessage = 'Please refresh and sign in with an SMS code.';
+
 authRouter.get(
   '/personas',
   requireAuth,
@@ -88,7 +92,8 @@ authRouter.post('/login', (req, res) => {
   }
 
   const challenge=begin(db,user,user.password_hash.startsWith('scrypt:')?undefined:hashPassword(password));
-  res.json({...challenge,account:user.email,portal:user.portal});
+  const appEnabled=authenticatorEnabled();
+  res.json({...challenge,appEnabled,enrolled:appEnabled && challenge.enrolled,account:user.email,portal:user.portal});
 });
 
 function recordFactor(user:LoginUser,action:string,method:string) {
@@ -98,6 +103,7 @@ function recordFactor(user:LoginUser,action:string,method:string) {
 
 // Enrollment requires a password challenge and proof of the pending TOTP key.
 authRouter.post('/mfa/qr',(req,res)=>{
+  if (!authenticatorEnabled()) return void res.status(403).json({error:smsOnlyMessage});
   const db=getDb();
   const state=current(db,req);
   if (!state) return void res.status(401).json({error:'This sign-in expired. Start again.'});
@@ -118,7 +124,7 @@ authRouter.post('/mfa/send',async(req,res)=>{
   if (!state) return void res.status(401).json({error:'This sign-in expired. Start again.'});
   const {item,user}=state;
   const phone=mobile(user);
-  if(req.body.setup===true)return void res.status(409).json({error:'Refresh this page to finish setup with your Authenticator code.'});
+  if(req.body.setup===true)return void res.status(409).json({error:authenticatorEnabled()?'Refresh this page to finish setup with your Authenticator code.':smsOnlyMessage});
   if (!phone) return void res.status(400).json({error:'Contact your administrator to register a valid mobile number.'});
   if (item.sending || limited(db,'resend:'+user.id,1,60000) || limited(db,'texts:'+phone,8,900000))
     return void res.status(429).json({error:'Please wait before requesting another SMS. Resends are limited to once a minute.'});
@@ -128,7 +134,7 @@ authRouter.post('/mfa/send',async(req,res)=>{
     res.json({sent:true});
   } catch {
     recordFactor(user,'MFA_SMS_FAILED','SMS');
-    res.status(503).json({error:'SMS delivery could not be confirmed. Try again later or use your linked Authenticator.'});
+    res.status(503).json({error:'SMS delivery could not be confirmed. Please try again later.'});
   }
 });
 
@@ -138,6 +144,7 @@ authRouter.post('/mfa/verify',(req,res)=>{
   if (!state) return void res.status(401).json({error:'This sign-in expired. Start again.'});
   const {user,item,id}=state;
   const {code,method}=req.body;
+  if (method==='app' && !authenticatorEnabled()) return void res.status(403).json({error:smsOnlyMessage});
   if ((method!=='sms' && method!=='app') || typeof code!=='string' || !/^[0-9]{6}$/.test(code))
     return void res.status(400).json({error:'Enter six digits.'});
   const bucket='factor:'+user.id;
