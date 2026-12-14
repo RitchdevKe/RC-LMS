@@ -201,6 +201,13 @@ CREATE TABLE IF NOT EXISTS directors_signatories (
 );
 
 -- 4. Employee Roster & Immutable Net Salary Snapshots
+CREATE TABLE IF NOT EXISTS director_tax_pins (
+  director_id TEXT PRIMARY KEY REFERENCES directors_signatories(id) ON DELETE CASCADE,
+  kra_pin TEXT NOT NULL,
+  recorded_by TEXT NOT NULL REFERENCES users(id),
+  recorded_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS sme_employees (
   id TEXT PRIMARY KEY,
   sme_id TEXT NOT NULL REFERENCES smes(id),

@@ -30,6 +30,37 @@ import {
   type AlternativeDataInputs,
 } from '../src/domain/creditScoringEngine.js';
 
+test('Companies and Transactions trace one advance to the roster, journal and employer with role isolation',async()=>{
+  const db=setupFreshDb();
+  const server=http.createServer(createApp());
+  await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));
+  try {
+    const base='http://127.0.0.1:'+(server.address() as import('node:net').AddressInfo).port+'/api';
+    const admin=createSessionForUser('usr_admin_1'),employee=createSessionForUser('usr_emp_1');
+    const call=(path:string,token=admin,body?:object)=>fetch(base+path,{method:body?'PATCH':'GET',
+      headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:body&&JSON.stringify(body)});
+    assert.equal((await call('/crm/advance-transactions',employee)).status,403);
+    const {rows}=await (await call('/crm/advance-transactions')).json() as any;
+    const tx=rows.filter((r:any)=>r.id==='sa_seed_1');
+    assert.equal(tx.length,1);
+    const a=tx[0];
+    assert.equal(a.requested_amount_cents,a.processing_fee_cents+a.net_payout_cents);
+    assert.equal(db.prepare('SELECT source_event_id FROM journals WHERE id=?').get(a.journal_id)?.source_event_id,a.id);
+    const profile=await (await call('/crm/smes/'+a.sme_id+'/360')).json() as any;
+    assert.equal(profile.sme.legal_name,a.legal_name);
+    assert.equal(profile.employees.find((e:any)=>e.id===a.employee_id).national_id,a.national_id);
+    assert.equal(profile.salaryAdvances.find((e:any)=>e.id===a.id).remaining_cents,a.requested_amount_cents);
+    assert.equal((await call('/crm/smes/'+a.sme_id,admin,{status:'CLOSED'})).status,409);
+    const director=profile.directors.find((d:any)=>d.capacity==='DIRECTOR');
+    assert.ok(director);
+    const path='/crm/directors/'+director.id+'/pin';
+    assert.equal((await call(path,employee,{kraPin:'A000000001B'})).status,403);
+    assert.equal((await call(path,admin,{kraPin:'invalid'})).status,400);
+    assert.equal((await call(path,admin,{kraPin:'A000000001B'})).status,200);
+    assert.equal(db.prepare('SELECT recorded_by FROM director_tax_pins WHERE director_id=?').get(director.id)?.recorded_by,'usr_admin_1');
+  } finally { server.close(); }
+});
+
 test('Login binds SMS and Authenticator challenges to one active account and rejects replay',async()=>{
   const {begin,current,checkSms,checkApp,sendCode,setupKey,totp,loginUser,limited}=await import('../src/domain/loginMfa.js');
   const db=setupFreshDb();

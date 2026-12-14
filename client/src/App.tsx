@@ -34,6 +34,9 @@ const PortalLoader: React.FC = () => (
   </div>
 );
 
+const EmployerDesk=lazy(()=>import('./portals/admin/EmployerDesk'));
+const requiredNav=(id:string)=>id==='companies'?'registration:smes':id==='transactions'?'loans:salary-advance':id;
+
 function defaultNavForPortal(portal: PortalType): string {
   switch (portal) {
     case 'ADMIN':
@@ -139,7 +142,7 @@ export function App() {
 
   useEffect(() => {
     if (user?.portal !== 'ADMIN' || !user.access?.allowedSubmodules?.length) return;
-    if (!user.access.allowedSubmodules.includes(activeNav)) {
+    if (!user.access.allowedSubmodules.includes(requiredNav(activeNav))) {
       setActiveNav(user.access.allowedSubmodules[0]);
     }
   }, [user?.portal, user?.access, activeNav]);
@@ -183,7 +186,7 @@ export function App() {
   const renderAdminContent = () => {
     if (
       user.access?.allowedSubmodules?.length &&
-      !user.access.allowedSubmodules.includes(activeNav)
+      !user.access.allowedSubmodules.includes(requiredNav(activeNav))
     ) {
       return (
         <div className="rounded-2xl border border-amber-200 bg-amber-50 p-8 text-center text-xs text-amber-900">
@@ -195,6 +198,8 @@ export function App() {
         </div>
       );
     }
+    if(activeNav==='companies'||activeNav==='transactions')
+      return <EmployerDesk key={activeNav} user={user} page={activeNav} navigate={setActiveNav}/>;
     const mod = activeNav.split(':')[0];
     if (mod === 'dashboard') {
       return <DashboardOverview subTab={activeNav} user={user} onNavigate={setActiveNav} />;

@@ -370,18 +370,21 @@ smeRouter.patch('/team/:userId', requirePortal('SME', 'ADMIN'), requireSubmodule
   const nextHash = password !== undefined ? hashPassword(password.trim()) : target.password_hash;
   const nextName = fullName?.trim() || target.full_name;
   const nextPhone = phone !== undefined ? phone.trim() : target.phone;
+  const nextEmail = req.auth!.portal==='ADMIN' && typeof req.body.email==='string' ? req.body.email.trim().toLowerCase() : target.email;
+  if(nextEmail!==target.email && (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(nextEmail) || db.prepare('SELECT 1 FROM users WHERE lower(email)=? AND id<>?').get(nextEmail,userId)))
+    return void res.status(409).json({error:'Enter a valid, unique login email.'});
   runInTx(db, () => {
 
     db.prepare(
-      `UPDATE users SET role = ?, role_id = ?, status = ?, password_hash = ?, full_name = ?, phone = ? WHERE id = ?`
-    ).run(nextRole, nextRoleId, nextStatus, nextHash, nextName, nextPhone, userId);
+      `UPDATE users SET role = ?, role_id = ?, status = ?, password_hash = ?, full_name = ?, phone = ?, email = ? WHERE id = ?`
+    ).run(nextRole, nextRoleId, nextStatus, nextHash, nextName, nextPhone, nextEmail, userId);
 
-    if (nextStatus === 'SUSPENDED' || password !== undefined || nextRole !== target.role) {
+    if (nextStatus === 'SUSPENDED' || password !== undefined || nextRole !== target.role || nextEmail!==target.email || nextPhone!==target.phone) {
       db.prepare('DELETE FROM sessions WHERE user_id=? OR preview_owner_id=?').run(userId,userId);
     }
     db.prepare(`INSERT INTO audit_events(id,correlation_id,actor_user_id,actor_role,portal,sme_id,action,entity_type,entity_id,before_json,after_json,reason,created_at)
       VALUES (?,?,?,?,?,?,'USER_ROLE_UPDATED','USER',?,?,?,'Updated employer team account',?)`).run(newId('aud'),target.email,req.auth!.userId,req.auth!.role,req.auth!.portal,smeId,userId,
-        JSON.stringify({role:target.role,status:target.status}),JSON.stringify({role:nextRole,status:nextStatus,passwordChanged:password!==undefined}),nowNairobiISO());
+        JSON.stringify({role:target.role,status:target.status,email:target.email,phone:target.phone}),JSON.stringify({role:nextRole,status:nextStatus,email:nextEmail,phone:nextPhone,passwordChanged:password!==undefined}),nowNairobiISO());
   });
 
   res.json({

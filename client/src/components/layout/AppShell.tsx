@@ -107,7 +107,7 @@ export const AppShell: React.FC<{
       : allModules;
 
   const activeParentId =
-    modules.find((m) => m.children.some((c) => c.id === activeNav))?.id || modules[0]?.id;
+    modules.find((m) => m.children.some((c) => c.id === activeNav))?.id || (['companies','transactions'].includes(activeNav)?activeNav:modules[0]?.id);
 
   const [expandedModules, setExpandedModules] = useState<Record<string, boolean>>(() => ({
     [activeParentId]: true,
@@ -195,6 +195,13 @@ export const AppShell: React.FC<{
         aria-label="Portal Navigation"
         className="rc-sidebar-scroll flex-1 overflow-y-auto px-2 py-2.5 space-y-1"
       >
+        {user.portal==='ADMIN' && [
+          {id:'companies',label:'Companies',icon:Building2,permission:'registration:smes'},
+          {id:'transactions',label:'Transactions',icon:ArrowLeftRight,permission:'loans:salary-advance'},
+        ].filter(link=>user.access?.allowedSubmodules.includes(link.permission)).map(link=>
+          <button key={link.id} type="button" aria-current={activeNav===link.id?'page':undefined}
+            className={'flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-semibold text-white '+(activeNav===link.id?'bg-[#0451c5]':'hover:bg-white/10')}
+            onClick={()=>{onSelectNav(link.id);if(isMobile)setMobileMenuOpen(false)}}><link.icon size={18}/>{link.label}</button>)}
         {modules.map((mod) => {
           const IconComp = ICON_MAP[mod.iconName] || LayoutDashboard;
           const isParentActive = mod.id === activeParentId;

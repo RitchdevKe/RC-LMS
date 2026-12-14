@@ -1,3 +1,4 @@
+import { ADVANCE_REMAINING_CENTS_SQL } from '../domain/payrollEngine.js';
 import { createHash } from 'node:crypto';
 import { validCrbFindings } from '../domain/crbEvidence.js';
 import { BRANCH_SELECT, TEAM_SELECT } from '../domain/employerOrganisation.js';
@@ -8,10 +9,27 @@ import { getDb, newId, runInTx } from '../db/index.js';
 import { hashPassword } from '../db/seed.js';
 import { hasCapability, isSubmoduleAllowed, resolveRoleIdForCode } from '../domain/rbac.js';
 import { requireAuth, requireCapability, requirePortal, requireSubmodule } from '../middleware/auth.js';
-import { kesToCents, nowNairobiISO } from '../domain/money.js';
+import { kesToCents, nowNairobiISO, todayNairobiISO } from '../domain/money.js';
 
 export const crmRouter = Router();
 crmRouter.use(requireAuth);
+
+// One row per request, even after a failed payout or a provider retry.
+crmRouter.get('/advance-transactions',requirePortal('ADMIN'),requireSubmodule('loans:salary-advance'),(req,res)=>{
+  const db=getDb();
+  const rows=db.prepare(`SELECT a.*,s.legal_name,e.national_id,p.channel AS rail,p.id AS instruction,
+    p.status AS payment_status,p.provider_ref AS instruction_ref,
+    (SELECT t.mpesa_receipt_no FROM mpesa_b2c_transactions t WHERE t.instruction_id=p.id AND t.status='COMPLETED'
+      ORDER BY t.completed_at DESC LIMIT 1) AS receipt,
+    (SELECT j.id FROM journals j WHERE j.source_module='SALARY_ADVANCE' AND j.source_event_id=a.id LIMIT 1) AS journal_id
+    FROM salary_advances a JOIN smes s ON s.id=a.sme_id
+    LEFT JOIN sme_employees e ON e.id=a.employee_id AND e.sme_id=a.sme_id
+    LEFT JOIN payment_instructions p ON p.id=(SELECT i.id FROM payment_instructions i
+      WHERE i.source_type='SALARY_ADVANCE' AND i.source_id=a.id AND i.direction='OUTBOUND'
+      ORDER BY (i.status='SUCCESS') DESC,i.created_at DESC,i.rowid DESC LIMIT 1)
+    ORDER BY a.requested_at DESC,a.id`).all();
+  res.set('Cache-Control','private, no-store').json({rows});
+});
 
 // Marketing Leads & Campaigns (Admin)
 crmRouter.get(
@@ -595,6 +613,7 @@ crmRouter.get(
     .prepare(
       `SELECT s.*,
          a.full_name AS affiliate_name,
+         (SELECT COALESCE(SUM(sa.requested_amount_cents),0) FROM salary_advances sa WHERE sa.sme_id=s.id AND sa.status IN ('DISBURSED','EMPLOYER_OVERDUE','SETTLED_BY_PAYROLL_NETTING','SETTLED_BY_EMPLOYER_REMITTANCE')) AS disbursed_cents,
          (SELECT COUNT(*) FROM users u WHERE u.sme_id = s.id AND u.portal = 'SME') AS portal_user_count,
          (SELECT COUNT(*) FROM facilities f WHERE f.obligor_id = s.id) AS facility_count,
          (SELECT COALESCE(SUM(f.approved_limit_cents), 0) FROM facilities f WHERE f.obligor_id = s.id) AS approved_limit_cents,
@@ -747,6 +766,8 @@ crmRouter.post('/smes', requirePortal('ADMIN'), requireSubmodule('registration:s
     }
   }
   const db = getDb();
+  if(db.prepare('SELECT 1 FROM smes WHERE lower(registration_number)=lower(?)').get(b.registrationNumber.trim()))
+    return void res.status(409).json({error:'Registration number already in use.'});
   const contactEmail = b.primaryContactEmail?.trim().toLowerCase();
   if (b.createPortalUser && contactEmail && db.prepare(`SELECT id FROM users WHERE LOWER(email) = ?`).get(contactEmail)) {
     res.status(409).json({ error: 'A portal user with this email already exists.' });
@@ -838,20 +859,22 @@ crmRouter.get('/smes/:id/360', requirePortal('ADMIN'), requireSubmodule('registr
     return;
   }
   const branches = db.prepare(`${BRANCH_SELECT} WHERE b.sme_id=?`).all(smeId);
-  const directors = db.prepare(`SELECT * FROM directors_signatories WHERE sme_id = ?`).all(smeId);
+  const directors = db.prepare(`SELECT d.*,p.kra_pin FROM directors_signatories d LEFT JOIN director_tax_pins p ON p.director_id=d.id WHERE d.sme_id = ?`).all(smeId);
   const facilities = db.prepare(`SELECT * FROM facilities WHERE obligor_id = ? ORDER BY created_at DESC`).all(smeId);
   const applications = db
     .prepare(`SELECT * FROM credit_applications WHERE borrower_type = 'SME' AND borrower_id = ? ORDER BY created_at DESC`)
     .all(smeId);
   const documents = db
-    .prepare(`SELECT * FROM documents WHERE subject_type = 'SME' AND subject_id = ? ORDER BY created_at DESC`)
+    .prepare(`SELECT d.*,EXISTS(SELECT 1 FROM kyc_document_files f WHERE f.document_id=d.id) AS has_original FROM documents d WHERE subject_type = 'SME' AND subject_id = ? ORDER BY created_at DESC,d.rowid DESC`)
     .all(smeId);
   const checks = db
     .prepare(`SELECT * FROM verification_checks WHERE subject_type = 'SME' AND subject_id = ? ORDER BY checked_at DESC`)
     .all(smeId);
   const employees = db.prepare(`SELECT * FROM sme_employees WHERE sme_id = ? ORDER BY full_name ASC`).all(smeId);
   const salaryAdvances = db
-    .prepare(`SELECT * FROM salary_advances WHERE sme_id = ? ORDER BY requested_at DESC`)
+    .prepare(`SELECT a.*,${ADVANCE_REMAINING_CENTS_SQL} AS remaining_cents,
+       (SELECT MIN(i.due_date) FROM invoices i WHERE i.salary_advance_id=a.id AND i.status<>'VOID') AS due_date
+       FROM salary_advances a WHERE a.sme_id = ? ORDER BY a.requested_at DESC`)
     .all(smeId);
   const assets = db.prepare(`SELECT * FROM assets_collateral WHERE sme_id = ? ORDER BY created_at DESC`).all(smeId);
   const cases = db
@@ -983,11 +1006,30 @@ crmRouter.patch('/smes/:id', requirePortal('ADMIN'), requireSubmodule('registrat
     res.status(403).json({ error: 'Permission denied: your role lacks Approve capability to update KYB verification status.' });
     return;
   }
-  const verifiedBy = nextKyb === 'VERIFIED' ? req.auth!.userId : existing.verified_by || null;
-  const verifiedAt = nextKyb === 'VERIFIED' && !existing.verified_at ? now : existing.verified_at || null;
+  const approving=nextKyb==='VERIFIED' && existing.kyb_status!=='VERIFIED';
+  if(approving) {
+    const today=todayNairobiISO();
+    for(const kind of ['BUSINESS_CERTIFICATE','CR12_OWNERSHIP','OWNER_ID']) {
+      const doc=db.prepare(`SELECT d.status,d.expiry_date,f.content,f.sha256 FROM documents d
+        LEFT JOIN kyc_document_files f ON f.document_id=d.id
+        WHERE d.subject_type='SME' AND d.subject_id=? AND d.doc_type=? ORDER BY d.version DESC,d.rowid DESC LIMIT 1`).get(smeId,kind);
+      if(!doc?.content || doc.status!=='VERIFIED' || (doc.expiry_date && String(doc.expiry_date)<today)
+         || (kind==='CR12_OWNERSHIP' && !doc.expiry_date)
+         || createHash('sha256').update(doc.content as Uint8Array).digest('hex')!==doc.sha256)
+        return void res.status(409).json({error:'Company approval requires a current verified original for '+kind.replaceAll('_',' ')+'.'});
+    }
+  }
+  const verifiedBy = approving ? req.auth!.userId : existing.verified_by || null;
+  const verifiedAt = approving ? now : existing.verified_at || null;
   const nextEmail = b.primaryContactEmail !== undefined ? b.primaryContactEmail.trim().toLowerCase() : existing.primary_contact_email;
   const nextPhone = b.primaryContactPhone ?? existing.primary_contact_phone;
   const nextStatus = b.status ?? existing.status;
+  if (nextStatus==='CLOSED' && existing.status!=='CLOSED') {
+    if(!hasCapability(req.auth!.access,'canDelete'))return void res.status(403).json({error:'Company closure requires delete permission.'});
+    if(db.prepare("SELECT 1 FROM facilities WHERE obligor_id=? AND outstanding_principal_cents>0").get(smeId) ||
+       db.prepare("SELECT 1 FROM salary_advances WHERE sme_id=? AND status IN ('REQUESTED','APPROVED','DISBURSED','EMPLOYER_OVERDUE')").get(smeId))
+      return void res.status(409).json({error:'Settle outstanding facilities and salary advances before closing.'});
+  }
 
   db.prepare(
     `UPDATE smes SET
@@ -1034,12 +1076,7 @@ crmRouter.patch('/smes/:id', requirePortal('ADMIN'), requireSubmodule('registrat
     smeId
   );
 
-  // Sync primary contact / lifecycle status to linked Employer Portal owner login(s)
-  if (nextEmail && nextEmail !== existing.primary_contact_email && !db.prepare(`SELECT id FROM users WHERE LOWER(email) = ? AND (sme_id IS NULL OR sme_id != ?)`).get(nextEmail, smeId)) {
-    db.prepare(`UPDATE users SET email = ?, phone = COALESCE(?, phone) WHERE sme_id = ? AND portal = 'SME' AND role = 'PRIMARY_OWNER'`).run(nextEmail, nextPhone, smeId);
-  } else if (nextPhone !== existing.primary_contact_phone) {
-    db.prepare(`UPDATE users SET phone = ? WHERE sme_id = ? AND portal = 'SME' AND role = 'PRIMARY_OWNER'`).run(nextPhone, smeId);
-  }
+  // The employer login and OTP destination are maintained separately via the protected team routes.
   if (nextStatus === 'SUSPENDED' || nextStatus === 'CLOSED') {
     db.prepare(`UPDATE users SET status = 'SUSPENDED' WHERE sme_id = ? AND portal = 'SME'`).run(smeId);
     db.prepare(`DELETE FROM sessions WHERE user_id IN (SELECT id FROM users WHERE sme_id = ? AND portal = 'SME')`).run(smeId);
@@ -1057,8 +1094,8 @@ crmRouter.patch('/smes/:id', requirePortal('ADMIN'), requireSubmodule('registrat
     req.auth!.role,
     smeId,
     smeId,
-    JSON.stringify({ kybStatus: existing.kyb_status, status: existing.status, riskGrade: existing.risk_grade }),
-    JSON.stringify({ kybStatus: nextKyb, status: nextStatus, riskGrade: b.riskGrade ?? existing.risk_grade }),
+    JSON.stringify({ kybStatus: existing.kyb_status, status: existing.status, riskGrade: existing.risk_grade, name:existing.legal_name,contact:existing.primary_contact_name,email:existing.primary_contact_email,phone:existing.primary_contact_phone,address:existing.address,manager:existing.relationship_manager }),
+    JSON.stringify({ kybStatus: nextKyb, status: nextStatus, riskGrade: b.riskGrade ?? existing.risk_grade,name:b.legalName??existing.legal_name,contact:b.primaryContactName??existing.primary_contact_name,email:nextEmail,phone:nextPhone,address:b.address??existing.address,manager:b.relationshipManager??existing.relationship_manager }),
     now
   );
 
@@ -1298,6 +1335,22 @@ crmRouter.post('/smes/:id/directors', requirePortal('ADMIN'), requireSubmodule('
      VALUES (?, ?, ?, ?, 'ADMIN', ?, 'DIRECTOR_ADDED', 'DIRECTOR_SIGNATORY', ?, ?, 'Added SME director / signatory', ?)`
   ).run(newId('aud'), smeId, req.auth!.userId, req.auth!.role, smeId, id, JSON.stringify({ fullName: b.fullName, capacity: b.capacity }), nowNairobiISO());
   res.status(201).json({ director: db.prepare(`SELECT * FROM directors_signatories WHERE id = ?`).get(id) });
+});
+
+crmRouter.patch('/directors/:directorId/pin', requirePortal('ADMIN'), requireSubmodule('registration:smes'), requireCapability('canEdit'),(req,res)=>{
+  const db=getDb(),id=String(req.params.directorId);
+  const director=db.prepare("SELECT sme_id FROM directors_signatories WHERE id=? AND capacity='DIRECTOR'").get(id);
+  if(!director)return void res.status(404).json({error:'Director not found.'});
+  const pin=String(req.body.kraPin||'').trim().toUpperCase();
+  if(!/^[A-Z][0-9]{9}[A-Z]$/.test(pin))return void res.status(400).json({error:'Check the director KRA PIN.'});
+  const actor=req.auth!,now=nowNairobiISO();
+  runInTx(db,()=>{
+    db.prepare('INSERT OR REPLACE INTO director_tax_pins(director_id,kra_pin,recorded_by,recorded_at) VALUES(?,?,?,?)').run(id,pin,actor.userId,now);
+    db.prepare(`INSERT INTO audit_events(id,correlation_id,actor_user_id,actor_role,portal,sme_id,action,entity_type,entity_id,reason,created_at)
+      VALUES(?,?,?,?,'ADMIN',?,'DIRECTOR_PIN_UPDATED','DIRECTOR_SIGNATORY',?,'Recorded director tax identifier',?)`)
+      .run(newId('aud'),director.sme_id,actor.userId,actor.role,director.sme_id,id,now);
+  });
+  res.json({saved:true});
 });
 
 crmRouter.patch('/directors/:directorId', requirePortal('ADMIN'), requireSubmodule('registration:branches', 'registration:smes'), requireCapability('canEdit'), (req, res) => {
