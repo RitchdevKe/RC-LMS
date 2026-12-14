@@ -110,6 +110,41 @@ test('Non-calendar roster labels cannot override confirmed salary eligibility', 
   assert.equal(checkSalaryAdvanceEligibility(db,'emp_1',16).snapshotId,before.snapshotId);
 });
 
+test('Staff eligibility uses an effective confirmed salary and real programme flags', () => {
+  const db = setupFreshDb();
+  const check = () => checkSalaryAdvanceEligibility(db, 'emp_1', 16);
+  assert.equal(check().employerActive,true);
+  db.exec("UPDATE smes SET salary_advance_enabled=0 WHERE id='sme_1'");
+  assert.equal(check().employerActive,false);
+  assert.equal(check().eligible,false);
+  db.exec("UPDATE smes SET salary_advance_enabled=1 WHERE id='sme_1'");
+  db.exec("UPDATE net_salary_snapshots SET period_label='9999-12' WHERE employee_id='emp_1'");
+  db.exec("UPDATE employee_roster_periods SET period_label='9999-12' WHERE sme_id='sme_1'");
+  const absent = check();
+  assert.equal(absent.snapshotId,null);
+  assert.equal(absent.periodLabel,null);
+  assert.equal(absent.netSalaryCents,0);
+  assert.equal(absent.maximumRequestCents,0);
+  assert.equal(absent.eligible,false);
+  assert.equal(absent.rosterApproved,false);
+});
+
+test('Staff requires matching account, employer and employee before serving any advance screen', async () => {
+  const db = setupFreshDb();
+  const server = createApp({skipSeed:true}).listen(0,'127.0.0.1');
+  await new Promise<void>(resolve => server.once('listening',resolve));
+  try {
+    const base = 'http://127.0.0.1:' + (server.address() as {port:number}).port + '/api/employee';
+    const headers = {Authorization:'Bearer ' + createSessionForUser('usr_emp_1'), 'Content-Type':'application/json'};
+    assert.equal((await fetch(base+'/me',{headers})).status,200);
+    db.exec("UPDATE users SET sme_id='sme_2' WHERE id='usr_emp_1'");
+    assert.equal((await fetch(base+'/me',{headers})).status,403);
+    for (const route of ['/ussd','/salary-advance/request']) {
+      assert.equal((await fetch(base+route,{headers,method:'POST',body:'{}'})).status,403);
+    }
+  } finally {server.close();}
+});
+
 function seedFacilityStatement(db:ReturnType<typeof getDb>, facilityId:string, ref:string, direction:string, cents:number, channel = 'BANK_TRANSFER') {
   db.prepare(`INSERT INTO reconciliation_entries (id,statement_ref,channel,direction,value_date,counterparty,amount_cents,match_status,created_at)
     SELECT ?,?,?,?,?,obligor_name,?,'UNMATCHED',CURRENT_TIMESTAMP FROM facilities WHERE id=?`).run(ref,ref,channel,direction,todayNairobiISO(),cents,facilityId);

@@ -18,6 +18,11 @@ export interface SalaryAdvanceEligibility {
   employeeId: string;
   employeeName: string;
   employeeStatus: string;
+  employerActive: boolean;
+  rosterApproved: boolean;
+  productActive: boolean;
+  payoutReady: boolean;
+  currentPeriod: string;
   smeId: string;
   smeName: string;
   snapshotId: string | null;
@@ -98,7 +103,8 @@ export function checkSalaryAdvanceEligibility(
 
   const withinWindow = nairobiDay >= windowStartDay && nairobiDay <= windowEndDay;
 
-  // Fetch latest net salary snapshot for this employee
+  // A confirmed future roster stays visible in Salary Log until its Nairobi month begins.
+  const currentPeriod = todayNairobiISO().slice(0, 7);
   const snapshot = db
     .prepare(
       `SELECT s.* FROM net_salary_snapshots s
@@ -106,9 +112,10 @@ export function checkSalaryAdvanceEligibility(
          AND r.period_label = s.period_label AND r.status = 'CONFIRMED'
        WHERE s.employee_id = ? AND s.sme_id = ?
          AND s.period_label GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]' AND substr(s.period_label,6) BETWEEN '01' AND '12'
+         AND s.period_label <= ?
        ORDER BY s.period_label DESC, s.created_at DESC, s.rowid DESC LIMIT 1`
     )
-    .get(employeeId, emp.sme_id) as
+    .get(employeeId, emp.sme_id, currentPeriod) as
     | {
         id: string;
         period_label: string;
@@ -117,7 +124,7 @@ export function checkSalaryAdvanceEligibility(
       }
     | undefined;
 
-  const netSalaryCents = snapshot ? snapshot.net_salary_cents : emp.net_salary_cents;
+  const netSalaryCents = snapshot?.net_salary_cents ?? 0;
   const oneThirdLimitCents = oneThirdCapCents(netSalaryCents, 'WHOLE_SHILLING_FLOOR');
 
   const activeUsedRow = db
@@ -136,10 +143,14 @@ export function checkSalaryAdvanceEligibility(
   const minimumRequestCents = Number(product?.min_amount_cents ?? 0);
   const maximumRequestCents = Math.min(availableLimitCents, Number(product?.max_amount_cents ?? 0));
   const reasons: string[] = [];
-  if (!emp.payout_channel || !emp.payout_account?.trim()) reasons.push('Ask Payroll to confirm your payout details.');
-  if (product?.status !== 'ACTIVE') reasons.push('Salary Advance programme is currently PAUSED or unavailable.');
+  const employerActive = emp.sme_status === 'ACTIVE' && emp.salary_advance_enabled === 1;
+  const rosterApproved = emp.pre_approved_salary_advance === 1 && snapshot?.employee_status === 'ACTIVE';
+  const productActive = product?.status === 'ACTIVE';
+  const payoutReady = Boolean(emp.payout_channel && emp.payout_account?.trim());
+  if (!payoutReady) reasons.push('Ask Payroll to confirm your payout details.');
+  if (!productActive) reasons.push('Salary Advance programme is currently PAUSED or unavailable.');
   if (maximumRequestCents > 0 && maximumRequestCents < minimumRequestCents) reasons.push('Available balance is below the product minimum.');
-  if (emp.sme_status !== 'ACTIVE' || emp.salary_advance_enabled !== 1) {
+  if (!employerActive) {
     reasons.push('Employer Salary Advance programme is currently inactive or suspended.');
   }
   if (emp.status !== 'ACTIVE') {
@@ -157,7 +168,7 @@ export function checkSalaryAdvanceEligibility(
       `Salary Advance window is open from the ${windowStartDay}th to the ${windowEndDay}th of each month (current Nairobi day: ${nairobiDay}).`
     );
   }
-  if (availableLimitCents <= 0) {
+  if (snapshot && availableLimitCents <= 0) {
     reasons.push('One-third net salary eligibility limit has been fully utilised for this cycle.');
   }
 
@@ -167,10 +178,11 @@ export function checkSalaryAdvanceEligibility(
     employeeId: emp.id,
     employeeName: emp.full_name,
     employeeStatus: emp.status,
+    employerActive, rosterApproved, productActive, payoutReady, currentPeriod,
     smeId: emp.sme_id,
     smeName: emp.sme_name,
     snapshotId: snapshot ? snapshot.id : null,
-    periodLabel: snapshot ? snapshot.period_label : emp.effective_period,
+    periodLabel: snapshot?.period_label ?? null,
     netSalaryCents,
     oneThirdLimitCents,
     usedThisCycleCents,

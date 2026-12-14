@@ -10,6 +10,16 @@ import { formatKes, kesToCents } from '../domain/money.js';
 export const employeeRouter = Router();
 employeeRouter.use(requireAuth, requirePortal('EMPLOYEE', 'ADMIN'), requireSubmodule('loans:salary-advance'));
 
+employeeRouter.use((req, res, next) => {
+  const actor = req.auth!;
+  if (actor.portal === 'EMPLOYEE' && (!actor.employeeId || !actor.smeId ||
+      !getDb().prepare('SELECT 1 FROM sme_employees WHERE id=? AND sme_id=?').get(actor.employeeId, actor.smeId))) {
+    res.status(403).json({error:'Ask Payroll to confirm your employee and employer link.'});
+    return;
+  }
+  next();
+});
+
 function matchesRosterIdentity(employeeId: string, nationalId: unknown): boolean {
   return typeof nationalId === 'string' && /^\d{1,20}$/.test(nationalId) &&
     Boolean(getDb().prepare('SELECT id FROM sme_employees WHERE id=? AND national_id=?').get(employeeId, nationalId));
@@ -75,7 +85,7 @@ employeeRouter.get('/me', (req, res) => {
                                          AND EXISTS (SELECT 1 FROM journal_lines l WHERE l.journal_id=journals.id
                                            AND l.account_code='1210' AND l.debit_cents=a.requested_amount_cents
                                            AND l.subledger_ref='SME:'||a.sme_id||'|EMP:'||a.employee_id))))
-         WHERE a.employee_id = ?
+         WHERE a.employee_id = ? AND EXISTS (SELECT 1 FROM sme_employees owner WHERE owner.id=a.employee_id AND owner.sme_id=a.sme_id)
          ORDER BY a.requested_at DESC, a.rowid DESC`
       )
       .all(employeeId);
@@ -113,6 +123,7 @@ employeeRouter.get('/me', (req, res) => {
        WHERE l.user_id=? AND l.portal='EMPLOYEE'
        ORDER BY l.created_at DESC,l.rowid DESC LIMIT 10`
     ).all(req.auth!.userId) : [];
+    res.set('Cache-Control', 'private, no-store');
     res.json({ qaStatements:req.auth!.portal === 'EMPLOYEE' ? qaAdvanceStatements(db,req.auth!.userId) : [], signIns, windowSimulatorEnabled: process.env.ENABLE_EMPLOYEE_WINDOW_SIMULATOR === 'true' && process.env.NODE_ENV !== 'production' && db.prepare("SELECT file FROM pragma_database_list WHERE name='main'").get()?.file === '', eligibility, history, employeeProfile, snapshots, supportCases });
   } catch (err: unknown) {
     res.status(404).json({ error: err instanceof Error ? err.message : 'Employee not found' });

@@ -66,6 +66,15 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
   const [ussdScreen, setUssdScreen] = useState<string | null>(null);
   const [ussdType, setUssdType] = useState<'CON' | 'END'>('CON');
 
+  useEffect(() => {
+    setUssdScreen(null);
+    setUssdInput('');
+    setUssdSeq('');
+    setUssdQuote(null);
+    setUssdSession(null);
+    setIdentityPrompt(false);
+  }, [activeNav, user.userId]);
+
   const loadData = async (dayOverride?: string, background = false) => {
     const version = ++latestLoad.current;
     if (!background) setHistoryReady(false);
@@ -213,7 +222,7 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
   const cents = Math.round(amountKes * 100);
   const fee = Math.round(cents * elig.feeBps / 10000);
   const validAmount = amountKes > 0 && cents / 100 === amountKes && amountKes >= minimumKes && amountKes <= maximumKes;
-  const requestDisabled = submitting || !elig.eligible || !validAmount || !/^[0-9]{1,20}$/.test(requestNationalId);
+  const requestDisabled = submitting || !historyReady || !!err || !elig.eligible || !validAmount || !/^[0-9]{1,20}$/.test(requestNationalId);
   const quote = {
     snapshotId: elig.snapshotId,
     feeBps: elig.feeBps,
@@ -221,6 +230,11 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
   };
   const terms = JSON.stringify({quote, cents});
   const reviewing = review === terms && elig.eligible;
+  const sourceLabel = (s: any) => {
+    if (s.id === elig.snapshotId) return 'Used for your advance limit';
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(s.period_label)) return 'Non-calendar period · excluded from limit';
+    return s.period_label > elig.currentPeriod ? 'Future payroll · excluded from limit' : 'Previous payroll';
+  };
   const requestPanel = (
     <section className="min-w-0 space-y-3 break-words text-sm text-[#310264]">
       <h2 className="text-lg font-bold">{receipt ? 'Request received' : reviewing ? 'Review your advance' : 'Request salary advance'}</h2>
@@ -272,6 +286,7 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
   );
   const salaryKes = Math.max(0, calcSalaryKes ?? elig.netSalaryCents / 100);
   const capKes = Math.floor(salaryKes / 3);
+  const transferKes = Math.min(capKes, maximumKes);
   const calculatorFeeKes = Math.round(capKes * 100 * elig.feeBps / 10000) / 100;
   const totalReceivedCents = history.filter(h => ['DISBURSED','EMPLOYER_OVERDUE','SETTLED_BY_PAYROLL_NETTING','SETTLED_BY_EMPLOYER_REMITTANCE'].includes(h.status)).reduce((s, h) => s + (h.net_payout_cents || 0), 0);
 
@@ -281,14 +296,12 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="font-display text-xl font-extrabold text-[#310264]">
-            Employee Salary Advance — {elig.employeeName}
+            Salary advance · {elig.employeeName}
           </h1>
           <p className="text-xs text-[#5B4D72]">
-            Employer Programme: <strong>{elig.smeName}</strong> • Roster Period:{' '}
-            <strong>{elig.periodLabel}</strong> • Payout:{' '}
-            <strong>
-              {profile?.payout_channel}: {profile?.payout_account}
-            </strong>
+            <strong>{elig.smeName}</strong> · {elig.snapshotId ? 'Payroll ' + elig.periodLabel : 'Awaiting confirmed payroll'}
+            {profile?.payout_account && <> · {profile.payout_channel} ending in {String(profile.payout_account).slice(-4)}</>}
+
           </p>
         </div>
 
@@ -316,24 +329,33 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
       {/* Product Boundary Banner (Section 6.3) */}
       <div className="rounded-xl border border-[#310264]/20 bg-[#FAF5FD] p-3.5 text-xs text-[#310264]">
         <ShieldCheck className="mr-1.5 inline h-4 w-4 text-[#9403AC]" />
-        <strong>Employer-Backed Salary Advance (Product Boundary):</strong>{' '}
-        {elig.employerObligorNotice}
+        Your employer handles repayment through payroll. Requests open from the 15th to the 20th, Nairobi time.
       </div>
 
       {err && (
         <div className="flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs font-medium text-rose-800">
           <AlertCircle className="h-4 w-4 shrink-0" /> {err}
+          <button type="button" className="ml-auto underline" onClick={() => loadData()}>Retry</button>
         </div>
       )}
 
       {/* 1. DASHBOARD > OVERVIEW */}
       {activeNav === 'employee:dashboard' && (
         <div className="space-y-5">
-          <button type="button" className="rc-btn-orange w-full rounded-xl py-3 font-semibold" onClick={() => onNavigate('employee:eligibility')}>Request salary advance</button>
+          <section className="space-y-3 rounded-2xl bg-[#310264] p-4 text-white">
+            <p className="text-xs font-semibold text-purple-100">{elig.eligible ? 'Available to request' : 'Requests unavailable'}</p>
+            {elig.eligible
+              ? <p className="text-2xl font-bold">{formatKes(elig.maximumRequestCents)}</p>
+              : <p className="text-sm">{elig.reasons[0]}</p>}
+            <div className="grid gap-2 sm:grid-cols-2">
+              <button type="button" className="rounded-xl bg-white px-3 py-3 font-bold text-[#310264]" onClick={() => onNavigate('employee:eligibility')}>Request salary advance</button>
+              <button type="button" className="rounded-xl border border-white/60 px-3 py-3 font-semibold" onClick={() => onNavigate('employee:snapshots')}>View salary source</button>
+            </div>
+          </section>
           <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
             <MetricCard
               label="Confirmed Net Salary"
-              value={formatKes(elig.netSalaryCents)}
+              value={elig.snapshotId ? formatKes(elig.netSalaryCents) : 'Awaiting payroll'}
               tone="purple"
             />
             <MetricCard
@@ -367,24 +389,34 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
             {/* Live Rule Checklist */}
             <div className="lg:col-span-6 rounded-2xl border border-[#E6E0F0] bg-white p-5">
               <h2 className="mb-3 text-sm font-bold text-[#310264]">
-                Automated Eligibility Rule Verification
+                Eligibility checks
               </h2>
               <div className="space-y-2.5 text-xs">
                 {[
                   {
                     rule: 'Employer Programme Active',
-                    pass: true,
-                    detail: `${elig.smeName} is active & enrolled`,
+                    pass: elig.employerActive,
+                    detail: elig.employerActive ? 'Enrolled and active' : 'Contact your employer about enrolment.',
+                  },
+                  {
+                    rule: 'Salary advance product',
+                    pass: elig.productActive,
+                    detail: elig.productActive ? 'Active' : 'Currently unavailable',
+                  },
+                  {
+                    rule: 'Payout details',
+                    pass: elig.payoutReady,
+                    detail: elig.payoutReady ? 'Recorded by Payroll' : 'Ask Payroll to update your payout details.',
                   },
                   {
                     rule: 'Employee Roster Status',
-                    pass: elig.employeeStatus === 'ACTIVE',
-                    detail: `Current status: ${elig.employeeStatus}`,
+                    pass: elig.employeeStatus === 'ACTIVE' && elig.rosterApproved,
+                    detail: elig.employeeStatus + (elig.rosterApproved ? ' · Approved' : ' · Requires payroll approval'),
                   },
                   {
                     rule: 'Monthly Net Salary Snapshot Confirmed',
                     pass: !!elig.snapshotId,
-                    detail: `${formatKes(elig.netSalaryCents)} (${elig.periodLabel})`,
+                    detail: elig.snapshotId ? formatKes(elig.netSalaryCents) + ' · ' + elig.periodLabel : 'No applicable confirmed payroll',
                   },
                   {
                     rule: '15th–20th Monthly Request Window',
@@ -393,7 +425,7 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
                   },
                   {
                     rule: 'Available 1/3 Net Salary Limit',
-                    pass: elig.availableLimitCents > 0,
+                    pass: maximumKes > 0 && maximumKes >= minimumKes,
                     detail: `${formatKes(elig.availableLimitCents)} remaining of ${formatKes(
                       elig.oneThirdLimitCents
                     )}`,
@@ -445,7 +477,7 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
                 </label>
                 <input
                   type="number"
-                  min={3000}
+                  aria-label="Simulated monthly net salary in KES" inputMode="decimal" step="0.01" min={0}
                   value={salaryKes || ''}
                   onChange={(e) => setCalcSalaryKes(Number(e.target.value))}
                   className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num font-bold"
@@ -477,7 +509,12 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
                 </div>
               </div>
             </div>
-            <button type="button" className="mt-3 rounded-lg border px-3 py-2" onClick={() => {setAmountKes(Math.min(capKes, maximumKes)); onNavigate('employee:eligibility');}}>Use amount in request</button>
+            <p aria-live="polite" className="mt-3 text-sm font-semibold">
+              {transferKes > 0 && transferKes >= minimumKes
+                ? 'Amount to carry into the request after applying your limit: ' + formatKes(Math.round(transferKes * 100))
+                : 'No amount within your permitted request range.'}
+            </p>
+            <button type="button" disabled={!transferKes || transferKes < minimumKes} className="mt-3 rounded-lg border px-3 py-2 disabled:opacity-50" onClick={() => {setAmountKes(transferKes); onNavigate('employee:eligibility');}}>Use amount in request</button>
           </div>}
         </div>
       )}
@@ -489,7 +526,7 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
             <div className="mb-4 flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <PhoneCall className="h-5 w-5 text-[#FE9A02]" />
-                <span className="text-base font-bold">USSD Channel Simulator (*658*3#)</span>
+                <span className="text-base font-bold">USSD · *658*3#</span>
               </div>
               <button
                 type="button"
@@ -535,6 +572,7 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
               <Smartphone className="h-4 w-4 text-[#087F8C]" /> How USSD *658*3# Works
             </h2>
             <div className="rounded-xl bg-[#FAF8FD] p-3.5 border border-[#E6E0F0] space-y-2">
+              <p className="font-bold">This menu can submit an advance. Confirm only if you intend to request one.</p>
               <div>
                 <strong>1. Identity Binding:</strong> This portal uses the employee profile for your signed-in account (
                 {profile?.phone}) at {elig.smeName}.
@@ -662,7 +700,7 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
                 {masked ? 'Unmask ID' : 'Mask ID'}
               </button>
             </div>
-            <div className="grid grid-cols-2 gap-3 rounded-xl bg-[#FAF8FD] p-4 border border-[#E6E0F0]">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-xl bg-[#FAF8FD] p-4 border border-[#E6E0F0]">
               <div>
                 <div className="text-[#5B4D72]">Full Name</div>
                 <div className="font-bold text-[#310264]">{profile?.full_name}</div>
@@ -697,15 +735,16 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
 
           {activeNav === 'employee:snapshots' && <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5 space-y-2.5">
             <h2 className="text-sm font-bold text-[#310264]">
-              Immutable Monthly Net Salary Snapshots
+              Confirmed salary history
             </h2>
             {snapshots.length === 0 && <p>No confirmed salary snapshots yet.</p>}
             {snapshots.map((s) => (
               <div
                 key={s.id}
-                className="flex items-center justify-between rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-3"
+                className="grid min-w-0 gap-2 rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-3 sm:grid-cols-[1fr_auto]"
               >
-                <div>
+                <div className="min-w-0">
+                  <p className={s.id === elig.snapshotId ? 'font-bold text-teal-800' : 'text-[#5B4D72]'}>{sourceLabel(s)}</p>
                   <div className="font-bold text-[#310264]">Period {s.period_label}</div>
                   <div className="text-[#5B4D72]">Effective: {s.effective_date}</div>
                   <details className="mt-2"><summary className="cursor-pointer py-2 font-semibold">Confirmed roster source</summary>
@@ -713,7 +752,7 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
                     <div>Confirmed by: {s.approved_by || 'Unrecorded'}</div><div>Confirmed at: {s.confirmed_at || 'Unrecorded'}</div>
                   </details>
                 </div>
-                <div className="text-right">
+                <div className="flex items-center justify-between gap-2 sm:block sm:text-right">
                   <div className="font-mono-num font-bold text-[#310264]">
                     {formatKes(s.net_salary_cents)}
                   </div>
