@@ -96,6 +96,21 @@ function recordFactor(user:LoginUser,action:string,method:string) {
     VALUES(?,?,?,?,?,?,?,'USER',?,?,?)`).run(newId('aud'),newId('mfa'),user.id,user.role,user.portal,user.sme_id,action,user.id,method,nowNairobiISO());
 }
 
+// A scan alone never authorizes enrollment. The same challenge must prove phone ownership.
+authRouter.post('/mfa/qr',(req,res)=>{
+  const db=getDb();
+  const state=current(db,req);
+  if (!state) return void res.status(401).json({error:'This sign-in expired. Start again.'});
+  const {item,user}=state;
+  if (!mobile(user) || db.prepare('SELECT 1 FROM login_authenticators WHERE user_id=?').get(user.id))
+    return void res.status(409).json({error:'New Authenticator enrollment is unavailable.'});
+  try {
+    res.json({setupSecret:setupKey(db,item)});
+  } catch {
+    res.status(503).json({error:'Authenticator setup unavailable. Try SMS sign-in.'});
+  }
+});
+
 authRouter.post('/mfa/send',async(req,res)=>{
   const db=getDb();
   const state=current(db,req);

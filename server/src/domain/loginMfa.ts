@@ -42,7 +42,7 @@ export function loginUser(db:DatabaseSync, identifier:string, portal:string) {
 }
 
 type Challenge = {
-  userId:string; fingerprint:string; expires:number; otp?:Buffer; pending?:Buffer;
+  userId:string; fingerprint:string; expires:number; otp?:Buffer; pending?:Buffer; setupVerified?:boolean;
   sending?:boolean; intent?:'sms'|'setup'; sentAt?:number; upgraded?:string;
 };
 const secret = randomBytes(32);
@@ -108,7 +108,8 @@ export async function sendCode(db:DatabaseSync,phone:string,item:Challenge,setup
   const code=String(randomInt(1000000)).padStart(6,'0');
   item.sending=true;
   item.otp=undefined;
-  item.pending=undefined;
+  item.setupVerified=false;
+  if (!setup) item.pending=undefined;
   try {
     const response=await fetch('https://api.tililtech.com/sms/v3/sendsms',{
       method:'POST',redirect:'error',signal:AbortSignal.timeout(12000),
@@ -129,6 +130,7 @@ export async function sendCode(db:DatabaseSync,phone:string,item:Challenge,setup
 export function checkSms(item:Challenge,code:string) {
   if (!item.otp || item.sending || !timingSafeEqual(item.otp,createHmac('sha256',secret).update(code).digest())) return false;
   item.otp=undefined;
+  item.setupVerified=item.intent==='setup';
   return true;
 }
 
@@ -141,7 +143,7 @@ function encryptionKey(db:DatabaseSync) {
 
 export function setupKey(db:DatabaseSync,item:Challenge) {
   encryptionKey(db);
-  item.pending=randomBytes(20);
+  item.pending??=randomBytes(20);
   const bits=Array.from(item.pending,b=>b.toString(2).padStart(8,'0')).join('');
   return bits.match(/.{5}/g)!.map(v=>'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'[parseInt(v,2)]).join('');
 }
@@ -157,7 +159,7 @@ export function totp(key:Buffer,step:number) {
 
 export function checkApp(db:DatabaseSync,item:Challenge,code:string) {
   const row=db.prepare('SELECT * FROM login_authenticators WHERE user_id=?').get(item.userId);
-  if ((!row && !item.pending) || (row && item.pending)) return false;
+  if ((!row && (!item.pending || !item.setupVerified)) || (row && item.pending)) return false;
   const key=encryptionKey(db);
   let seed=item.pending;
   if (row) {

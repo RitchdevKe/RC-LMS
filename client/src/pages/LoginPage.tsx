@@ -18,7 +18,7 @@ export const LoginPage: React.FC<{
 
   type Challenge = { challenge:string; account:string; phone:string|null; enrolled:boolean; expires:number; portal:AuthUser['portal'] };
   const [challenge,setChallenge] = useState<Challenge|null>(null);
-  const [step,setStep] = useState<'choose'|'sms'|'app'|'setup'>('choose');
+  const [step,setStep] = useState<'choose'|'sms'|'app'|'setup'|'scan'>('choose');
   const [secret,setSecret] = useState('');
   const [code,setCode] = useState('');
   const [settingUp,setSettingUp] = useState(false);
@@ -39,12 +39,26 @@ export const LoginPage: React.FC<{
     return ()=>window.clearInterval(timer);
   },[challenge]);
 
+  const openAuthenticator = async () => {
+    if (!challenge || busy) return;
+    setError(null); setCode('');
+    if (challenge.enrolled) { setStep('app'); return; }
+    setBusy(true);
+    try {
+      const {setupSecret}=await apiFetch<{setupSecret:string}>('/auth/mfa/qr',{
+        method:'POST',body:JSON.stringify({challenge:challenge.challenge,portal:challenge.portal})
+      });
+      setSecret(setupSecret); setStep('scan');
+    } catch(e) { setError(e instanceof Error?e.message:'Unable to start setup.'); }
+    finally { setBusy(false); }
+  };
+
   const send = async (setup:boolean) => {
     if (busy || !challenge) return;
     setBusy(true); setError(null); setCode('');
     try {
       await apiFetch('/auth/mfa/send',{method:'POST',body:JSON.stringify({challenge:challenge.challenge,setup,portal:challenge.portal})});
-      setSettingUp(setup); setStep('sms'); setCooldown(60);
+      if(!setup)setSecret(''); setSettingUp(setup); setStep('sms'); setCooldown(60);
     } catch (e) { setError(e instanceof Error?e.message:'Unable to send code.'); }
     finally { setBusy(false); }
   };
@@ -78,7 +92,7 @@ export const LoginPage: React.FC<{
         setError(`Access restricted: this URL serves the ${portalMode} Portal only.`);
         return;
       }
-      setPassword(''); setShowPassword(false); setRemaining(300); setChallenge(res);
+      setPassword(''); setShowPassword(false); setRemaining(300); setChallenge({...res,expires:Date.now()+300000});
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : 'Invalid email/phone or password');
     } finally {
@@ -150,25 +164,32 @@ export const LoginPage: React.FC<{
                     <strong className="block">SMS code</strong>
                     {challenge.phone ? 'Send to '+challenge.phone+(cooldown?(settingUp?' · wait '+cooldown+'s':' · enter sent code'):'') : 'Contact support to register a mobile number.'}
                   </button>
-                  <button type="button" disabled={busy||(!challenge.enrolled&&(!challenge.phone||(!settingUp&&cooldown>0)))}
-                    onClick={()=>{setError(null);if(challenge.enrolled)setStep('app');else if(cooldown)setStep('sms');else void send(true);}}
+                  <button type="button" disabled={busy||(!challenge.enrolled&&!challenge.phone)} onClick={openAuthenticator}
                     className="w-full rounded-xl border border-white/30 bg-white/10 p-3 text-left disabled:opacity-60">
                     <strong className="block">Google Authenticator</strong>
-                    {challenge.enrolled?'Use your six-digit app code.':'First setup requires an SMS code.'}
+                    {challenge.enrolled?'Use your six-digit app code.':'Scan a QR code to set up. Confirm once by SMS.'}
                   </button>
-                  {busy && <p role="status">Requesting SMS…</p>}
+                  {busy && <p role="status">Please wait…</p>}
                 </> : (
-                  <form onSubmit={verify} className="space-y-3">
-                    {step==='setup' && <>
+                  <form onSubmit={step==='scan'?e=>e.preventDefault():verify} className="space-y-3">
+                    {step==='scan' && <>
+                      <h2 className="font-bold text-center">Set up Google Authenticator</h2>
                       <p>In Google Authenticator, tap + and scan this QR code or enter the setup key on this phone. Choose time based.</p>
                       <div className="mx-auto w-fit rounded-lg bg-white p-2">
-                        <QRCodeSVG size={174} marginSize={4} value={'otpauth://totp/MKASH:'+encodeURIComponent(challenge.account)+'?secret='+secret+'&issuer=MKASH&algorithm=SHA1&digits=6&period=30'} />
+                        <QRCodeSVG size={194} title="Google Authenticator setup QR code" marginSize={4} value={'otpauth://totp/MKASH:'+encodeURIComponent(challenge.account)+'?secret='+secret+'&issuer=MKASH&algorithm=SHA1&digits=6&period=30'} />
                       </div>
                       <details><summary className="cursor-pointer py-2">Show setup key</summary>
                         <code className="block select-all break-all rounded-lg bg-black/30 p-2">{secret}</code>
                       </details>
                       <p className="text-xs text-orange-200">Keep the QR code and setup key private.</p>
+                      <p>After scanning, confirm your phone once to activate this device. Future app sign-ins work without SMS.</p>
+                      <button type="button" disabled={busy||(!settingUp&&cooldown>0)}
+                        className="w-full rounded-xl bg-[#FE9A02] py-3 font-bold text-[#230249] disabled:opacity-60"
+                        onClick={()=>settingUp&&cooldown?setStep('sms'):send(true)}>
+                        {busy?'Sending…':cooldown?(settingUp?'Enter sent code':'Wait '+cooldown+'s to send'):'Send setup SMS to '+challenge.phone}
+                      </button>
                     </>}
+                    {step!=='scan' && <>
                     <p role="status">{step==='sms'?'Enter the SMS code sent to '+challenge.phone+(settingUp?' to link Google Authenticator.':'.'):'Enter the current code from Google Authenticator.'}</p>
                     <input key={step} autoFocus required inputMode="numeric" autoComplete="one-time-code" aria-label="Six-digit code"
                       className="w-full rounded-xl border border-white/30 bg-white/10 px-2 py-3 text-center text-xl tracking-[0.25em]"
@@ -178,6 +199,8 @@ export const LoginPage: React.FC<{
                     </button>
                     {step==='sms' && <button type="button" disabled={busy||cooldown>0} onClick={()=>send(settingUp)} className="min-h-11 w-full font-bold text-orange-200 disabled:opacity-60">
                       {cooldown?'Resend in '+cooldown+'s':'Resend SMS'}</button>}
+                    </>}
+                    {step==='sms' && settingUp && secret && <button type="button" disabled={busy} className="min-h-11 w-full underline" onClick={()=>{setStep('scan');setCode('');}}>Show QR code again</button>}
                     {step!=='setup' && <button type="button" disabled={busy} className="min-h-11 w-full underline" onClick={()=>{setStep('choose');setCode('');setError(null);}}>Choose another method</button>}
                   </form>
                 )}

@@ -49,7 +49,12 @@ test('Login binds SMS and Authenticator challenges to one active account and rej
     const req={body:challenge,socket:{},hostname:'app.mkash.co.ke'} as unknown as import('express').Request;
     const {item}=current(db,req)!;
     assert.equal(checkApp(db,item,'123456'),false);
+    const qr=setupKey(db,item);
+    const before=totp(item.pending!,Math.floor(Date.now()/30000));
+    assert.equal(checkApp(db,item,before),false);
     await sendCode(db,user.phone!,item,true);
+    assert.equal(setupKey(db,item),qr);
+    assert.equal(checkApp(db,item,before),false);
     assert.equal(checkSms(item,code==='000000'?'111111':'000000'),false);
     assert.ok(checkSms(item,code));
     assert.equal(checkSms(item,code),false);
