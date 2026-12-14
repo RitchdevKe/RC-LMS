@@ -337,17 +337,26 @@ test('Tilil USSD requires a verified caller, ordered inputs and one confirmation
   const old={...process.env};
   const token='isolated-test-only'.repeat(3);
   const day=(n:number)=>db.prepare("UPDATE config_register SET value=? WHERE key='SA_SIMULATED_DAY_OF_MONTH'").run(String(n));
-  const call=async(SESSIONID:string,INPUT:string,MSISDN='0714556677',auth=token,status=200)=>{
+  const {get}=await import('node:http');
+  const call=async(SESSIONID:string,INPUT:string,MSISDN='0714556677',auth=token,status=200,host='app.mkash.co.ke')=>{
     const q=new URLSearchParams({SESSIONID,INPUT,MSISDN,USSDCODE:'*658*3#',NETWORK:'saf'});
-    const r=await fetch('http://127.0.0.1:'+port+'/api/ussd/tilil?'+q,{headers:{authorization:'Bearer '+auth}});
-    assert.equal(r.status,status);
-    assert.equal(r.headers.get('cache-control'),'no-store');
-    return r.text();
+    const r=await new Promise<import('node:http').IncomingMessage>((resolve,reject)=>{
+      get({hostname:'127.0.0.1',port,path:'/api/ussd/tilil?'+q,
+        headers:{host,authorization:'Bearer '+auth}},resolve).on('error',reject);
+    });
+    assert.equal(r.statusCode,status);
+    assert.equal(r.headers['cache-control'],'no-store');
+    let text='';
+    for await (const chunk of r) text+=chunk;
+    return text;
   };
   try {
     process.env.TILIL_USSD_ENABLED='false';
     await call('off','',undefined,token,503);
     Object.assign(process.env,{TILIL_USSD_ENABLED:'true',TILIL_USSD_TOKEN:token,TILIL_USSD_INPUT:'single',TILIL_USSD_RESPONSE:'plain'});
+    for (const portal of ['staff','payroll','sme']) {
+      await call('other','',undefined,token,404,portal+'.mkash.co.ke');
+    }
     await call('bad','',undefined,'wrong',401);
     const id='32445566';
     const start=async(s:string)=>{

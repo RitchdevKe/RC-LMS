@@ -27,6 +27,11 @@ function roster(phone: string) {
 
 export const tililUssd: RequestHandler = (req,res) => {
   res.type('text/plain').set('Cache-Control','no-store');
+  // All portals share the API router. Only Main receives Tilil callbacks.
+  if (req.hostname?.toLowerCase() !== 'app.mkash.co.ke') {
+    res.status(404).send('END Service unavailable.');
+    return;
+  }
   const token = process.env.TILIL_USSD_TOKEN;
   const mode = process.env.TILIL_USSD_INPUT;
   if (process.env.TILIL_USSD_ENABLED !== 'true' || !token || token.trim().length < 32 ||
