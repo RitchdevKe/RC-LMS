@@ -628,6 +628,19 @@ test('Tilil USSD requires a verified caller, ordered inputs and one confirmation
     for (const source of ['185.240.51.122','185.240.51.50','197.248.122.31']) {
       assert.match(await call('ok','3',undefined,'',200,'app.mkash.co.ke','*658#',source),/Enter your National ID/);
     }
+    const {registeredCaller}=await import('../src/domain/ussdServices.js');
+    assert.equal(registeredCaller(db,'+254712345678','29884512'),undefined);
+    assert.equal(registeredCaller(db,'+254714556677','32445566'),undefined);
+    const {withProvenanceActor}=await import('../src/db/provenance.js');
+    withProvenanceActor('usr_admin_1',()=>db.exec(`
+      INSERT INTO individual_customers (id, full_name, national_id, phone, email, kra_pin, address, business_activity, kyc_status, risk_rating, relationship_manager, status, created_at)
+        VALUES ('ind_aabbccddeeff','Example Customer','88001122','+254700000023','check@example.invalid','P000000023Z','Example','Trade','VERIFIED','LOW','Support','ACTIVE',CURRENT_TIMESTAMP);
+      INSERT INTO users (id,email,phone,full_name,password_hash,portal,role,individual_id,status,created_at)
+        VALUES ('usr_regcheck','check@example.invalid','+254700000023','Example Customer','disabled','CLIENT','INDIVIDUAL_BORROWER','ind_aabbccddeeff','ACTIVE',CURRENT_TIMESTAMP);
+    `));
+    assert.equal(registeredCaller(db,'+254700000023','88001122')?.owner,'ind_aabbccddeeff');
+    // The remaining simulated requests use in-memory fixtures only.
+    process.env.NODE_ENV='test';
     const funds=()=>['mpesa_b2c_transactions','payment_instructions','salary_advances','payment_receipts','journals','credit_applications']
       .map(name=>db.prepare('SELECT count(*) n FROM '+name).get()?.n);
     const before=funds();

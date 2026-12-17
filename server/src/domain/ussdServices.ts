@@ -1,6 +1,6 @@
 import { createHmac, randomBytes } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
-import { newId, runInTx } from '../db/index.js';
+import { allowsDemoData, newId, runInTx } from '../db/index.js';
 import { formatKes, nowNairobiISO, todayNairobiISO, validateKenyanPhone } from './money.js';
 
 export type MenuReply = {
@@ -57,7 +57,27 @@ export function registeredCaller(db:DatabaseSync,phone:string,nationalId?:string
     .filter(row=>validateKenyanPhone(String(row.phone))===phone &&
       (row.portal==='EMPLOYEE'||validateKenyanPhone(String(row.login_phone))===phone));
   if (rows.length!==1) return;
-  return rows[0] as unknown as Caller & {national_id:string};
+  const caller=rows[0] as unknown as Caller & {national_id:string};
+  if (!allowsDemoData(db) && !hasLiveRegistration(db,caller)) return;
+  return caller;
+}
+
+// Historical demo records can be marked VERIFIED and linked to a new login.
+// Require the underlying profile to originate in an attributable registration.
+function hasLiveRegistration(db:DatabaseSync,caller:Caller) {
+  const inserted=db.prepare(`SELECT p.actor, u.portal FROM record_provenance p
+    LEFT JOIN users u ON u.id=p.actor
+    WHERE p.record_table=? AND p.record_key=? AND p.operation='insert'
+    ORDER BY p.sequence DESC LIMIT 1`);
+  function registered(table:string,id:string) {
+    if (/^(?:sme|ind|dir|emp)_\d+$|(?:^|_)(?:qa|demo|test|seed|training)(?:_|$)/i.test(id)) return false;
+    const creator=inserted.get(table,id);
+    return creator?.portal==='ADMIN' || creator?.portal==='SME';
+  }
+  if (caller.portal==='CLIENT') return registered('individual_customers',caller.owner);
+  if (!caller.sme || !registered('smes',caller.sme)) return false;
+  if (caller.portal==='SME') return registered('directors_signatories',caller.source);
+  return registered('sme_employees',caller.owner) && registered('net_salary_snapshots',caller.source);
 }
 
 const secret=randomBytes(32);
