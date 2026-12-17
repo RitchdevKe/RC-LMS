@@ -47,6 +47,8 @@ export const MpesaOutboundB2cPanel: React.FC<{
   const [queue,setQueue] = useState<Array<{id:string;advance_no:string;counterparty_name:string;account_ref:string;amount_cents:number}>>([]);
   const [salaryEnabled,setSalaryEnabled] = useState(false);
   const [b2cRows, setB2cRows] = useState<any[]>([]);
+  const [latestId, setLatestId] = useState('');
+  const latest = b2cRows.find(row => row.id === latestId);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [requestId,setRequestId] = useState(() => crypto.randomUUID());
   const [openModal, setOpenModal] = useState(false);
@@ -79,6 +81,45 @@ export const MpesaOutboundB2cPanel: React.FC<{
     loadB2c();
   }, []);
 
+  // Refresh the payout only by reading the queue. Never resubmit from a timer.
+  const pending = b2cRows.some(row => row.status === 'PENDING' && row.daraja_mode === 'LIVE_DARAJA');
+  useEffect(() => {
+    if (!pending) return;
+    let active = true;
+    let reading = false;
+    const refresh = async () => {
+      if (document.hidden || reading) return;
+      reading = true;
+      try {
+        const {transactions} = await apiFetch<{transactions: typeof b2cRows}>('/mpesa/b2c', {cache:'no-store'});
+        if (!active) return;
+        const changed = b2cRows.some(old => old.status === 'PENDING' &&
+          transactions.some(row => row.id === old.id && row.status !== 'PENDING'));
+        if (changed) {
+          setB2cRows(transactions);
+          onReload();
+        }
+      } catch {
+        // A network interruption is not proof of failure. Keep the pending status.
+      } finally {
+        reading = false;
+      }
+    };
+    const timer = window.setInterval(refresh,5000);
+    document.addEventListener('visibilitychange',refresh);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange',refresh);
+    };
+  },[pending,b2cRows]);
+
+  const trackPayout = (row: any) => {
+    setLatestId(row.id);
+    setB2cRows(rows => [row,...rows.filter(item => item.id !== row.id)]);
+    onNotify('');
+  };
+
   const submitB2c = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!statusInfo?.isB2cLiveConfigured && statusInfo?.b2cEnv==='production') return onError('B2C is unavailable.');
@@ -102,7 +143,7 @@ export const MpesaOutboundB2cPanel: React.FC<{
       setTestExpense(false);
       setRequestId(crypto.randomUUID());
       setForm({ recipientName: '', phone: '', amountKes: '', commandId: 'BusinessPayment', occasion: 'PAYOUT', remarks: '' });
-      onNotify(`M-Pesa B2C (${res.transaction.conversation_id}) — ${res.responseMessage}`);
+      trackPayout(res.transaction);
       await loadB2c();
       onReload();
     } catch (err: any) {
@@ -117,11 +158,11 @@ export const MpesaOutboundB2cPanel: React.FC<{
     if (!window.confirm(label+' for '+a.advance_no+' of '+formatKes(a.amount_cents)+' to '+a.counterparty_name+' ('+a.account_ref+')?')) return;
     setBusyKey(a.id);
     try {
-      const res=await apiFetch<{responseMessage:string}>('/mpesa/b2c/disburse',{method:'POST',body:JSON.stringify({
+      const res=await apiFetch<{transaction: any}>('/mpesa/b2c/disburse',{method:'POST',body:JSON.stringify({
         requestId:crypto.randomUUID(),sourceType:'SALARY_ADVANCE',sourceId:a.id,amountKes:a.amount_cents/100,
         recipientName:a.counterparty_name,phone:a.account_ref,commandId:'SalaryPayment',remarks:a.advance_no
       })});
-      onNotify(a.advance_no+' — '+res.responseMessage);
+      trackPayout(res.transaction);
     } catch (err) {
       onError(err instanceof Error ? err.message : 'Check payout status before retrying.');
     } finally {
@@ -185,6 +226,18 @@ export const MpesaOutboundB2cPanel: React.FC<{
           )}
         </div>
       </div>
+
+      {latest && (
+        <div role="status" className={'rounded-xl p-3 text-xs break-words ' + (latest.status === 'COMPLETED'
+          ? 'bg-emerald-50 text-emerald-900' : latest.status === 'FAILED' ? 'bg-rose-50 text-rose-900' : 'bg-amber-50 text-amber-900')}>
+          <strong>{formatKes(latest.amount_cents)} to +{latest.phone_msisdn} · {latest.status}</strong>
+          <p>{latest.status === 'PENDING' ? 'Waiting for the M-Pesa result. Do not send again.'
+            : latest.status === 'COMPLETED' ? 'Receipt ' + latest.mpesa_receipt_no
+            : latest.status === 'TIMEOUT' ? 'No final result. Reconcile before retrying.'
+            : 'M-Pesa ' + latest.result_code + ' · ' + latest.result_desc}</p>
+          <p>Reference {latest.conversation_id}</p>
+        </div>
+      )}
 
       {queue.length>0 && <section className="space-y-2 text-sm">
         <h3 className="font-bold">Approved salary advances</h3>
@@ -255,7 +308,9 @@ export const MpesaOutboundB2cPanel: React.FC<{
                         </button>
                       </div>
                     ) : (
-                      <span className="text-[11px] text-[#5B4D72]">{row.result_desc || 'Settled'}</span>
+                      <span className="text-[11px] text-[#5B4D72]">{row.status === 'PENDING'
+                        ? 'Awaiting confirmation' : row.status === 'FAILED' ? row.result_code + ' · ' + row.result_desc
+                        : row.result_desc || row.status}</span>
                     )}
                   </td>
                 </tr>
