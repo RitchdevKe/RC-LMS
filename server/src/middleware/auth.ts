@@ -1,5 +1,5 @@
-import { portalGrant } from '../domain/loginMfa.js';
-import { randomBytes } from 'node:crypto';
+import { portalGrant, portalHost } from '../domain/loginMfa.js';
+import { randomBytes, createHash } from 'node:crypto';
 import { withProvenanceActor } from '../db/provenance.js';
 import type { Request, Response, NextFunction } from 'express';
 import { getDb, newId, runInTx } from '../db/index.js';
@@ -37,14 +37,19 @@ declare global {
   }
 }
 
+export function sessionKey(token:string) {
+  return createHash('sha256').update(token).digest('hex');
+}
+
 export function requireAuth(req: Request, res: Response, next: NextFunction): void {
   const header = req.headers.authorization || '';
-  const token = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
-  if (!/^rc_mfa_[a-f0-9]{64}$/.test(token)) {
+  const bearer = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
+  if (!/^rc_mfa_[a-f0-9]{64}$/.test(bearer)) {
     res.status(401).json({ error: 'Authentication required' });
     return;
   }
 
+  const token = sessionKey(bearer);
   const db = getDb();
   const row = db
     .prepare(
@@ -52,7 +57,7 @@ export function requireAuth(req: Request, res: Response, next: NextFunction): vo
               u.sme_id, u.individual_id, u.employee_id, u.affiliate_id, u.status
        FROM sessions s
        JOIN users u ON u.id = s.user_id
-       WHERE s.token = ?`
+       WHERE s.token = ? AND EXISTS (SELECT 1 FROM users owner WHERE owner.id=COALESCE(s.preview_owner_id,s.user_id) AND owner.must_change_password=0)`
     )
     .get(token) as
     | {
@@ -92,22 +97,24 @@ export function requireAuth(req: Request, res: Response, next: NextFunction): vo
     return;
   }
 
+  const host = portalHost(req);
+  const expected = row.preview_owner_id || row.session_portal==='AFFILIATE' ? 'ADMIN' : row.session_portal;
+  if (host && host!==expected) {
+    res.status(403).json({error:'Use the portal where you signed in.'});
+    return;
+  }
+  if (!row.portal_grant_id && row.portal !== row.session_portal) {
+    db.prepare('DELETE FROM sessions WHERE token=?').run(token);
+    res.status(401).json({error:'Portal access has changed. Sign in again.'});
+    return;
+  }
   const grant = row.portal_grant_id ? portalGrant(db,row.user_id,row.session_portal) : undefined;
   if (row.portal_grant_id && (row.preview_owner_id || grant?.grant_id!==row.portal_grant_id)) {
     db.prepare('DELETE FROM sessions WHERE token=?').run(token);
     res.status(401).json({error:'Portal access has changed. Sign in again.'});
     return;
   }
-  if (grant) {
-    const hosts:Record<string,string>={'app.mkash.co.ke':'ADMIN','sme.mkash.co.ke':'CLIENT',
-      'payroll.mkash.co.ke':'SME','staff.mkash.co.ke':'EMPLOYEE'};
-    const host=req.hostname?.toLowerCase();
-    if (Object.hasOwn(hosts,host) && hosts[host]!==grant.portal) {
-      res.status(403).json({error:'Use the portal where you signed in.'});
-      return;
-    }
-    Object.assign(row,grant);
-  }
+  if (grant) Object.assign(row,grant);
 
   if (row.preview_owner_id) {
     const owner = db.prepare("SELECT id,role,role_id,portal FROM users WHERE id=? AND status='ACTIVE' AND portal='ADMIN'").get(row.preview_owner_id) as
@@ -145,7 +152,18 @@ export function requireAuth(req: Request, res: Response, next: NextFunction): vo
       role_id: row.role_id,
     }),
   };
+  if (req.auth.access.roleCode==='INVALID' || (row.portal==='ADMIN' && !req.auth.access.roleId)) {
+    logSecurityDenial(req,'Unrecognized portal role');
+    res.status(403).json({error:'Ask your administrator to review your assigned role.'});
+    return;
+  }
   const writes = !['GET','HEAD','OPTIONS'].includes(req.method);
+  if (row.portal==='ADMIN' && writes && req.auth.access.roleCode!=='SUPER_ADMIN' &&
+      /^\/api\/(sme\/team|client-team)(\/|$)/i.test(req.baseUrl+req.path)) {
+    logSecurityDenial(req,'Team administration requires a Super Admin in Main');
+    res.status(403).json({error:'Only a Super Admin may administer portal logins in Main.'});
+    return;
+  }
   if (row.portal === 'CLIENT' && writes && req.baseUrl.toLowerCase() !== '/api/auth') {
     const route = (req.baseUrl + req.path).toLowerCase();
     const payment = /^\/api\/(mpesa|sme\/repayments|client-smart\/split-payments)(\/|$)/.test(route);
@@ -212,7 +230,7 @@ export function requirePortal(...allowedPortals: AuthContext['portal'][]) {
       return;
     }
     if (!allowedPortals.includes(req.auth.portal)) {
-      logSecurityDenial(req, `Portal ${req.auth.portal} denied access to ${req.originalUrl}`);
+      logSecurityDenial(req, `Portal ${req.auth.portal} denied access to ${req.originalUrl.split('?')[0]}`);
       res.status(403).json({
         error: `Access denied: ${req.auth.portal} portal cannot access this resource.`,
       });
@@ -269,12 +287,12 @@ export function logSecurityDenial(req: Request, reason: string): void {
        VALUES (?, ?, ?, ?, ?, ?, 'ACCESS_DENIED', 'SECURITY', ?, ?, ?)`
     ).run(
       newId('aud'),
-      req.originalUrl,
+      req.originalUrl.split('?')[0],
       req.auth?.userId || 'anonymous',
       req.auth?.role || 'UNKNOWN',
       req.auth?.portal || 'UNKNOWN',
       req.auth?.smeId || null,
-      req.originalUrl,
+      req.originalUrl.split('?')[0],
       reason,
       nowNairobiISO()
     );
@@ -304,7 +322,7 @@ export function createSessionForUser(userId: string, options?: { expiresAt: stri
     db.prepare(
       `INSERT INTO sessions (token, user_id, portal, role, sme_id, created_at, expires_at, preview_owner_id, preview_return_hash, portal_grant_id, last_activity_ms)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    ).run(token, userId, user.portal, user.role, user.sme_id, now, expiresAt, options?.ownerId || null, options?.returnHash || null, linked?.id || null, Date.now());
+    ).run(sessionKey(token), userId, user.portal, user.role, user.sme_id, now, expiresAt, options?.ownerId || null, options?.returnHash || null, linked?.id || null, Date.now());
     return token;
   });
 }

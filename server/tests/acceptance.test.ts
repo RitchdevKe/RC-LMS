@@ -7,7 +7,7 @@ import http from 'node:http';
 import { getDb, resetDbForTests } from '../src/db/index.js';
 import { seedDatabase } from '../src/db/seed.js';
 import { createApp } from '../src/app.js';
-import { createSessionForUser } from '../src/middleware/auth.js';
+import { sessionKey, createSessionForUser } from '../src/middleware/auth.js';
 import { addCalendarDaysISO, kesToCents, todayNairobiISO } from '../src/domain/money.js';
 import {
   checkSalaryAdvanceEligibility,
@@ -29,6 +29,92 @@ import {
   SCORING_POLICY_VERSION,
   type AlternativeDataInputs,
 } from '../src/domain/creditScoringEngine.js';
+
+test('A verified OTP grants a one-use password change before any portal session',async()=>{
+  const db=setupFreshDb();
+  const {createHash}=await import('node:crypto');
+  const {hashPassword,checkPassword}=await import('../src/domain/passwords.js');
+  const previous=crypto.randomUUID(), next=crypto.randomUUID();
+  const digest=createHash('sha256').update('ritch_salt_'+previous).digest('hex');
+  db.prepare("UPDATE users SET must_change_password=1,password_hash=? WHERE id='usr_admin_1'")
+    .run('legacy-'+hashPassword(digest));
+  const server=http.createServer(createApp());
+  await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));
+  const base='http://127.0.0.1:'+(server.address() as import('node:net').AddressInfo).port+'/api/auth/';
+  const original=globalThis.fetch, oldKey=process.env.TILIL_API_KEY;
+  let code='';
+  try {
+    process.env.TILIL_API_KEY='test-only';
+    globalThis.fetch=async(input,init)=>{
+      assert.equal(String(input),'https://api.tililtech.com/sms/v3/sendsms');
+      code=JSON.parse(String(init!.body)).message.match(/code (\d{6})/)[1];
+      return Response.json([{status_code:1000}]);
+    };
+    const post=(path:string,data:object)=>original(base+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
+    const {challenge}=await (await post('login',{identifier:'admin@ritchcapital.co.ke',password:previous})).json() as any;
+    assert.ok(challenge);
+    assert.equal((await post('mfa/password',{challenge,newPassword:next})).status,401);
+    assert.equal((await post('mfa/send',{challenge})).status,200);
+    const proof=await (await post('mfa/verify',{challenge,method:'sms',code})).json() as any;
+    assert.ok(proof.passwordRequired && proof.challenge!==challenge && !proof.token);
+    assert.equal(db.prepare('SELECT count(*) n FROM sessions').get()?.n,0);
+    assert.equal((await post('mfa/verify',{challenge,method:'sms',code})).status,401);
+    assert.equal((await post('mfa/send',proof)).status,401);
+    assert.equal((await post('mfa/password',{...proof,newPassword:next,portal:'EMPLOYEE'})).status,401);
+    for (const newPassword of [previous,'short']) assert.equal((await post('mfa/password',{...proof,newPassword})).status,400);
+    const result=await (await post('mfa/password',{...proof,newPassword:next})).json() as any;
+    assert.ok(result.token);
+    assert.equal((await post('mfa/password',{...proof,newPassword:next})).status,401);
+    const stored=db.prepare("SELECT password_hash,must_change_password FROM users WHERE id='usr_admin_1'").get()!;
+    assert.equal(stored.must_change_password,0);
+    assert.ok(checkPassword(next,String(stored.password_hash)) && !checkPassword(previous,String(stored.password_hash)));
+    assert.equal(db.prepare('SELECT token FROM sessions').get()?.token,sessionKey(result.token));
+    assert.equal(db.prepare("SELECT actor_user_id FROM audit_events WHERE action='USER_PASSWORD_CHANGED'").get()?.actor_user_id,'usr_admin_1');
+  } finally {
+    globalThis.fetch=original;
+    if(oldKey===undefined) delete process.env.TILIL_API_KEY; else process.env.TILIL_API_KEY=oldKey;
+    server.close();
+  }
+});
+
+test('Every portal checks the host, and session revocation is scoped, audited and safe across re-login',async()=>{
+  const db=setupFreshDb(),server=http.createServer(createApp());
+  await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));
+  const port=(server.address() as import('node:net').AddressInfo).port;
+  const call=(token:string,host:string,path='/auth/me',method='GET')=>new Promise<{status:number;body:any}>((resolve,reject)=>{
+    const r=http.request({hostname:'127.0.0.1',port,path:'/api'+path,method,headers:{Host:host+'.mkash.co.ke',Authorization:'Bearer '+token}},res=>{
+      let body='';res.setEncoding('utf8');res.on('data',chunk=>body+=chunk);
+      res.on('end',()=>resolve({status:res.statusCode!,body:JSON.parse(body)}));
+    });
+    r.on('error',reject);r.end();
+  });
+  try {
+    const owners={app:'usr_admin_1',sme:'usr_client_1',payroll:'usr_sme1_app',staff:'usr_emp_1'};
+    const tokens:Record<string,string>={};
+    for(const [host,id] of Object.entries(owners)){
+      const token=tokens[host]=createSessionForUser(id);
+      for(const other of Object.keys(owners))assert.equal((await call(token,other)).status,other===host?200:403);
+      if(host!=='app')assert.equal((await call(token,host,'/auth/sessions')).status,403);
+    }
+    const manage=(path='',method='GET')=>call(tokens.app,'app','/auth/sessions'+path,method);
+    const rows=(await manage()).body.sessions;
+    assert.equal(rows.length,4);
+    for(const token of Object.values(tokens)) {
+      assert.ok(!JSON.stringify(rows).includes(token));
+      assert.ok(!JSON.stringify(rows).includes(sessionKey(token)));
+    }
+    const end=(row:any)=>manage('/'+row.ref,'DELETE');
+    assert.equal((await end(rows.find((x:any)=>x.current))).status,409);
+    const staffRow=rows.find((x:any)=>x.portal==='EMPLOYEE');
+    assert.equal((await end(staffRow)).status,200);
+    assert.equal((await call(tokens.staff,'staff')).status,401);
+    const fresh=createSessionForUser(owners.staff);
+    assert.equal((await end(staffRow)).status,404);
+    assert.equal((await call(fresh,'staff')).status,200);
+    assert.equal(db.prepare("SELECT entity_id FROM audit_events WHERE action='SESSION_REVOKED'").get()?.entity_id,owners.staff);
+    assert.equal((await call(createSessionForUser('usr_credit_1'),'app','/auth/sessions')).status,403);
+  } finally {server.close();}
+});
 
 test('Sales accounts stay scoped and commission defaults preserve custom terms and booked amounts',async()=>{
  const db=setupFreshDb(),server=http.createServer(createApp());
@@ -373,6 +459,11 @@ test('Persistent startup and restart do not manufacture sample data', async () =
     try {
       await new Promise(resolve => server.once('listening',resolve));
       const base = 'http://127.0.0.1:' + (server.address() as {port:number}).port + '/api/mpesa/';
+      assert.equal(db.prepare("SELECT must_change_password FROM users WHERE id='qa'").get()?.must_change_password,1);
+      const locked = {Authorization:'Bearer '+createSessionForUser('qa')};
+      assert.equal((await fetch(base+'status',{headers:locked})).status,401);
+      // Complete the persistent fixture's setup before testing its payment permissions.
+      db.exec("UPDATE users SET must_change_password=0,password_hash='fixture-complete' WHERE id='qa'");
       const headers = {Authorization:'Bearer '+createSessionForUser('qa'), 'Content-Type':'application/json'};
       const status = await fetch(base+'status',{headers});
       assert.equal(status.status,200);
@@ -2920,6 +3011,7 @@ test('SET-01: Role-Based Governance, Permissions, Widgets, Rate Overrides (0.25%
       headers: authHeader,
       body: JSON.stringify({
         fullName: 'Daniel Mwema',
+        password: crypto.randomUUID(),
         email: 'dmwema@ritchcapital.co.ke',
         phone: '+254722901122',
         portal: 'ADMIN',
@@ -6171,9 +6263,9 @@ test('RPTSET-01: Phase 8 Reports, Settings & Testing Hub security, validation, R
 
     // 2. Expired session enforcement + deletion
     const expiredTok = createSessionForUser('usr_admin_1');
-    db.prepare(`UPDATE sessions SET expires_at = '2020-01-01T00:00:00Z' WHERE token = ?`).run(expiredTok);
+    db.prepare(`UPDATE sessions SET expires_at = '2020-01-01T00:00:00Z' WHERE token = ?`).run(sessionKey(expiredTok));
     assert.equal((await fetch(`${baseUrl}/auth/me`, { headers: { Authorization: `Bearer ${expiredTok}` } })).status, 401);
-    const remainingSess = db.prepare(`SELECT token FROM sessions WHERE token = ?`).get(expiredTok);
+    const remainingSess = db.prepare(`SELECT token FROM sessions WHERE token = ?`).get(sessionKey(expiredTok));
     assert.equal(remainingSess, undefined);
     // The preview and expiry checks replaced the administrator's original login.
     assert.equal((await fetch(`${baseUrl}/auth/me`, {headers:adminHeaders})).status,401);

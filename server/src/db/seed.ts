@@ -1,23 +1,9 @@
 import type { DatabaseSync } from 'node:sqlite';
-import crypto from 'node:crypto';
+import { hashPassword } from '../domain/passwords.js';
+export { hashPassword, checkPassword } from '../domain/passwords.js';
 import { ensureChartOfAccounts, postJournal } from '../domain/ledgerEngine.js';
 import { kesToCents, nowNairobiISO } from '../domain/money.js';
 import { calculatePayrollMaturity } from '../domain/payrollEngine.js';
-
-export function hashPassword(password: string): string {
-  const salt = crypto.randomBytes(16).toString('hex');
-  return 'scrypt:' + salt + ':' + crypto.scryptSync(password, salt, 32, {N:32768,r:8,p:3,maxmem:67108864}).toString('hex');
-}
-
-export function checkPassword(password: string, stored: string): boolean {
-  if (/^[0-9a-f]{64}$/.test(stored)) {
-    const legacy = crypto.createHash('sha256').update('ritch_salt_' + password).digest();
-    return crypto.timingSafeEqual(legacy,Buffer.from(stored,'hex'));
-  }
-  if (!/^scrypt:[a-f0-9]{32}:[a-f0-9]{64}$/.test(stored)) return false;
-  const [,salt,digest] = stored.split(':');
-  return crypto.timingSafeEqual(crypto.scryptSync(password,salt,32,{N:32768,r:8,p:3,maxmem:67108864}),Buffer.from(digest,'hex'));
-}
 
 interface SeedAuditInput {
   id: string;

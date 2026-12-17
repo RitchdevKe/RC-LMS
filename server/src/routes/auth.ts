@@ -1,10 +1,12 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { Router, type Request } from 'express';
+import { withProvenanceActor } from '../db/provenance.js';
+import { isIP } from 'node:net';
+import { Router, type Response, type Request } from 'express';
 import { getDb, newId, runInTx } from '../db/index.js';
-import { begin, current, end, limited, loginPortal, loginUser, mobile, emailEnabled, sendEmailCode, validMailbox, sendCode, checkSms, checkApp, setupKey, type LoginUser } from '../domain/loginMfa.js';
+import { passwordProof, portalHost, begin, current, end, limited, loginPortal, loginUser, mobile, emailEnabled, sendEmailCode, validMailbox, sendCode, checkSms, checkApp, setupKey, type LoginUser } from '../domain/loginMfa.js';
 import { checkPassword, hashPassword } from '../db/seed.js';
 import { resolveUserAccess } from '../domain/rbac.js';
-import { IDLE_LIMIT_MS, createSessionForUser, requireAuth, requirePortal, requireSubmodule } from '../middleware/auth.js';
+import { sessionKey, IDLE_LIMIT_MS, createSessionForUser, requireAuth, requirePortal, requireSubmodule } from '../middleware/auth.js';
 import { nowNairobiISO, validateKenyanPhone } from '../domain/money.js';
 
 export const authRouter = Router();
@@ -38,6 +40,12 @@ authRouter.get(
   }
 );
 
+function clientIp(req:Request) {
+  const peer=req.socket.remoteAddress || '';
+  const forwarded=req.get('x-real-ip') || '';
+  return ['127.0.0.1','::1','::ffff:127.0.0.1'].includes(peer) && isIP(forwarded) ? forwarded : peer;
+}
+
 function summarizeDevice(uaHeader: string | undefined): string {
   const ua = uaHeader || '';
   const os = ua.includes('Windows') ? 'Windows' : ua.includes('iPhone') ? 'iPhone' : ua.includes('iPad') ? 'iPad' : ua.includes('Android') ? 'Android' : ua.includes('Mac') ? 'macOS' : ua.includes('Linux') ? 'Linux' : 'API Client';
@@ -65,7 +73,7 @@ authRouter.post('/login', (req, res) => {
     return;
   }
   const db = getDb();
-  const ipAddr = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '127.0.0.1').split(',')[0].trim();
+  const ipAddr = clientIp(req);
   const deviceLabel = summarizeDevice(typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'] : undefined);
   const now = nowNairobiISO();
 
@@ -96,9 +104,9 @@ authRouter.post('/login', (req, res) => {
     return;
   }
 
-  const challenge=begin(db,user,user.password_hash.startsWith('scrypt:')?undefined:hashPassword(password));
+  const challenge=begin(db,user,user.must_change_password || user.password_hash.startsWith('scrypt:')?undefined:hashPassword(password));
   const appEnabled=authenticatorEnabled();
-  res.json({...challenge,appEnabled,enrolled:appEnabled && challenge.enrolled,account:user.email,portal:user.portal});
+  res.json({...challenge,passwordRequired:!!user.must_change_password,appEnabled,enrolled:appEnabled && challenge.enrolled,account:user.email,portal:user.portal});
 });
 
 function recordFactor(user:LoginUser,action:string,method:string) {
@@ -173,9 +181,6 @@ authRouter.post('/mfa/verify',(req,res)=>{
   const bucket='factor:'+user.id;
   if (limited(db,bucket,5,900000,false))
     return void res.status(429).json({error:'Too many incorrect codes. Try again in 15 minutes.'});
-  const now=nowNairobiISO();
-  const ipAddr=String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
-  const deviceLabel=summarizeDevice(req.headers['user-agent']);
   const linking=!!item.pending && method==='app';
   try {
     const valid=method==='app'?checkApp(db,item,code):checkSms(item,code,method);
@@ -187,11 +192,42 @@ authRouter.post('/mfa/verify',(req,res)=>{
   } catch {
     return void res.status(503).json({error:'Authenticator unavailable. Start again and choose SMS.'});
   }
+  if (linking) recordFactor(user,'MFA_AUTHENTICATOR_LINKED','APP');
+  if (user.must_change_password) {
+    recordFactor(user,'MFA_PASSWORD_CHANGE_REQUIRED',method);
+    return void res.json(passwordProof(db,id,item,method));
+  }
   end(db,id);
+  completeLogin(req,res,user,method,item.upgraded);
+});
+
+authRouter.post('/mfa/password',(req,res)=>{
+  const db=getDb();
+  const state=current(db,req,true);
+  if (!state?.user.must_change_password) return void res.status(401).json({error:'Sign in again to set your password.'});
+  const {item,user,id}=state;
+  const value=req.body.newPassword;
+  if (typeof value!=='string' || value.trim().length<12 || value.length>128 ||
+      value.trim().toLowerCase()===user.email.toLowerCase() || new Set(value).size<5)
+    return void res.status(400).json({error:'Use 12 to 128 characters with at least five different characters.'});
+  if (limited(db,'reset:'+user.id,10,300000)) return void res.status(429).json({error:'Too many attempts. Please try later.'});
+  if (checkPassword(value,user.password_hash))
+    return void res.status(400).json({error:'Choose a different password from your previous one.'});
+  end(db,id);
+  completeLogin(req,res,user,item.verifiedMethod!,hashPassword(value));
+});
+
+function completeLogin(req:Request,res:Response,user:LoginUser,method:string,updatedHash?:string) {
+  const db=getDb();
+  const now=nowNairobiISO();
+  const ipAddr=clientIp(req);
+  const deviceLabel=summarizeDevice(req.headers['user-agent']);
   const activityId = newId('lgl');
-  const token = runInTx(db, () => {
-    if (item.upgraded) db.prepare('UPDATE users SET password_hash=? WHERE id=?').run(item.upgraded,user.id);
-    if (linking) recordFactor(user,'MFA_AUTHENTICATOR_LINKED','APP');
+  const token = withProvenanceActor(user.id,()=>runInTx(db, () => {
+    if (updatedHash) {
+      db.prepare('UPDATE users SET password_hash=?,must_change_password=0 WHERE id=?').run(updatedHash,user.id);
+      recordFactor(user,user.must_change_password?'USER_PASSWORD_CHANGED':'PASSWORD_HASH_UPGRADED',method);
+    }
     const sessionToken = createSessionForUser(user.id,undefined,user.grant_id ? {id:user.grant_id,portal:user.portal} : undefined);
     const roleRow = db.prepare(`SELECT name FROM system_roles WHERE code = ?`).get(user.role) as { name?: string } | undefined;
     db.prepare(
@@ -214,8 +250,9 @@ authRouter.post('/mfa/verify',(req,res)=>{
        VALUES (?, ?, ?, ?, ?, ?, 'USER_LOGIN', 'USER', ?, ?, ?)`
     ).run(newId('aud'), activityId, user.id, user.role, user.portal, user.sme_id, user.id, (method==='sms'?'Password + SMS':method==='email'?'Password + Email':'Password + Authenticator') +
         (user.grant_id ? ' via '+user.grant_id+' for profile '+user.profile_id : ''), now);
+    db.prepare('UPDATE sessions SET login_activity_id=? WHERE token=?').run(activityId,sessionKey(sessionToken));
     return sessionToken;
-  });
+  }));
 
   const access = resolveUserAccess(db, user);
   res.json({
@@ -234,7 +271,7 @@ authRouter.post('/mfa/verify',(req,res)=>{
       access,
     },
   });
-});
+}
 
 authRouter.post(
   '/switch-persona',
@@ -273,7 +310,7 @@ authRouter.post(
       res.status(403).json({ error: 'Only SUPER_ADMIN may switch into a SUPER_ADMIN persona.' });
       return;
     }
-    const sourceToken = req.headers.authorization!.slice(7).trim();
+    const sourceToken = sessionKey(req.headers.authorization!.slice(7).trim());
     const proof = randomBytes(32).toString('hex');
     const session = db.prepare('SELECT expires_at FROM sessions WHERE token=? AND preview_owner_id IS NULL').get(sourceToken);
     if (!session) return void res.status(401).json({ error: 'Administrative session has ended.' });
@@ -287,7 +324,7 @@ authRouter.post(
          VALUES (?, ?, ?, ?, 'ADMIN', ?, 'PERSONA_SWITCHED', 'USER', ?, ?, ?, ?)`
       ).run(
         newId('aud'),
-        preview.slice(-8),
+        newId('prv'),
         req.auth!.userId,
         req.auth!.role,
         user.sme_id,
@@ -329,29 +366,76 @@ function returnCookie(req: Request) {
 }
 
 authRouter.post('/return-persona', (req, res) => {
+  const host=portalHost(req);
+  if (host && host!=='ADMIN') return void res.status(403).json({error:'Return to Main to end preview.'});
   const token = req.headers.authorization?.match(/^Bearer (.+)$/)?.[1];
   const proof = req.headers.cookie?.split(';').map(part => part.trim()).find(part => part.startsWith('mkash_preview_return='))?.split('=')[1];
   if (!token || !/^rc_mfa_[a-f0-9]{64}$/.test(token) || !proof) return void res.status(401).json({ error: 'Return from the browser that opened this preview.' });
   const db = getDb();
   const result = runInTx(db, () => {
-    const session = db.prepare('SELECT user_id,preview_owner_id,expires_at,last_activity_ms FROM sessions WHERE token=? AND preview_return_hash=?').get(token, hashProof(proof));
+    const session = db.prepare('SELECT user_id,preview_owner_id,expires_at,last_activity_ms FROM sessions WHERE token=? AND preview_return_hash=?').get(sessionKey(token), hashProof(proof));
     if (!session || !(Date.parse(String(session.expires_at)) > Date.now()) ||
         !(Number(session.last_activity_ms) + IDLE_LIMIT_MS > Date.now())) return null;
-    const owner = db.prepare("SELECT id,email,full_name,portal,role,role_id,sme_id,individual_id,employee_id,affiliate_id FROM users WHERE id=? AND portal='ADMIN' AND status='ACTIVE'")
+    const owner = db.prepare("SELECT id,email,full_name,portal,role,role_id,sme_id,individual_id,employee_id,affiliate_id FROM users WHERE id=? AND portal='ADMIN' AND status='ACTIVE' AND must_change_password=0")
       .get(session.preview_owner_id) as { id:string;email:string;full_name:string;portal:string;role:string;role_id:string|null;sme_id:string|null;individual_id:string|null;employee_id:string|null;affiliate_id:string|null } | undefined;
-    db.prepare('DELETE FROM sessions WHERE token=?').run(token);
+    db.prepare('DELETE FROM sessions WHERE token=?').run(sessionKey(token));
     if (!owner) return null;
     const access = resolveUserAccess(db, owner);
     const restored = createSessionForUser(owner.id, { expiresAt: String(session.expires_at) });
     db.prepare(`INSERT INTO audit_events(id,correlation_id,actor_user_id,actor_role,portal,action,entity_type,entity_id,reason,created_at)
       VALUES(?,?,?,?,'ADMIN','PERSONA_RETURNED','USER',?,'Returned to authenticated administrative workspace',?)`)
-      .run(newId('aud'),token.slice(-8),owner.id,owner.role,session.user_id,nowNairobiISO());
+      .run(newId('aud'),newId('prv'),owner.id,owner.role,session.user_id,nowNairobiISO());
     return { token: restored, user: { userId: owner.id,email: owner.email,fullName: owner.full_name,portal: owner.portal,role: owner.role,
       roleId:access.roleId,smeId:owner.sme_id,individualId:owner.individual_id,employeeId:owner.employee_id,affiliateId:owner.affiliate_id,isPreview:false,access } };
   });
   if (!result) return void res.status(401).json({ error: 'Preview has ended. Sign in again.' });
   res.clearCookie('mkash_preview_return', returnCookie(req));
   res.json(result);
+});
+
+authRouter.use('/sessions',requireAuth,requirePortal('ADMIN'),requireSubmodule('settings:audit-trail'),(req,res,next)=>{
+  if (req.auth!.isPreview || req.auth!.access.roleCode!=='SUPER_ADMIN')
+    return void res.status(403).json({error:'Only a signed-in Super Admin can manage sessions.'});
+  next();
+});
+
+function activeSessions() {
+  const now=Date.now();
+  const rows=getDb().prepare(`SELECT s.token,s.portal,s.role,s.last_activity_ms,s.expires_at,
+    s.preview_owner_id,s.portal_grant_id,owner.id,owner.full_name,l.device
+    FROM sessions s JOIN users owner ON owner.id=coalesce(s.preview_owner_id,s.user_id)
+    LEFT JOIN login_activity_logs l ON l.id=s.login_activity_id
+    WHERE owner.status='ACTIVE' AND owner.must_change_password=0 AND s.last_activity_ms>?
+    ORDER BY s.last_activity_ms DESC`).all(now-IDLE_LIMIT_MS) as Array<{
+      token:string;portal:string;role:string;last_activity_ms:number;expires_at:string;
+      preview_owner_id:string|null;portal_grant_id:string|null;id:string;full_name:string;device:string|null;
+    }>;
+  return rows.filter(row=>Date.parse(String(row.expires_at))>now).map(row=>({
+    ...row,ref:hashProof('manage-session:'+row.token)
+  }));
+}
+
+authRouter.get('/sessions',(req,res)=>{
+  const own=sessionKey(req.headers.authorization!.slice(7).trim());
+  res.json({sessions:activeSessions().map(row=>({
+    ref:row.ref, name:row.full_name,portal:row.portal,role:row.role,device:row.device,
+    lastActivity:row.last_activity_ms,current:own===row.token,
+    mode:row.preview_owner_id?'Preview':row.portal_grant_id?'Linked':'Direct'
+  }))});
+});
+
+authRouter.delete('/sessions/:ref',(req,res)=>{
+  const db=getDb();
+  const session=activeSessions().find(row=>row.ref===req.params.ref);
+  if (!session) return void res.status(404).json({error:'That session has already ended.'});
+  if (session.id===req.auth!.userId) return void res.status(409).json({error:'Use Sign out to end your own session.'});
+  runInTx(db,()=>{
+    db.prepare('DELETE FROM sessions WHERE token=?').run(session.token);
+    db.prepare(`INSERT INTO audit_events(id,correlation_id,actor_user_id,actor_role,portal,action,entity_type,entity_id,reason,created_at)
+      VALUES(?,?,?,?,'ADMIN','SESSION_REVOKED','USER',?,?,?)`)
+      .run(newId('aud'),session.ref,req.auth!.userId,req.auth!.role,session.id,'Ended '+session.portal+' session',nowNairobiISO());
+  });
+  res.json({revoked:true});
 });
 
 authRouter.get('/me', requireAuth, (req, res) => {
@@ -368,7 +452,7 @@ authRouter.post('/activity', requireAuth, (req, res) => {
   // A coalesced event can only move the reported activity back in time.
   const age = Number.isSafeInteger(req.body?.ageMs) ? Math.max(0, req.body.ageMs) : 0;
   const result = getDb().prepare('UPDATE sessions SET last_activity_ms=max(last_activity_ms,?) WHERE token=? AND last_activity_ms>?')
-    .run(now-age, req.headers.authorization!.slice(7).trim(), now - IDLE_LIMIT_MS);
+    .run(now-age, sessionKey(req.headers.authorization!.slice(7).trim()), now - IDLE_LIMIT_MS);
   if (!result.changes) return void res.status(401).json({ error: 'Session ended. Please sign in again.' });
   res.status(204).end();
 });
@@ -377,7 +461,7 @@ authRouter.post('/logout', requireAuth, (req, res) => {
   const header = req.headers.authorization || '';
   const token = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
   if (token) {
-    getDb().prepare(`DELETE FROM sessions WHERE token = ?`).run(token);
+    getDb().prepare(`DELETE FROM sessions WHERE token = ?`).run(sessionKey(token));
   }
   if (req.auth?.isPreview) res.clearCookie('mkash_preview_return', returnCookie(req));
   res.json({ ok: true });

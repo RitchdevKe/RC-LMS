@@ -1,11 +1,19 @@
 import { withProvenanceActor } from './db/provenance.js';
-import express from 'express';
+import express, {type RequestHandler} from 'express';
 import cors from 'cors';
 import fs from 'node:fs';
 import path from 'node:path';
 import { apiRouter } from './routes/index.js';
 import { allowsDemoData, getDb } from './db/index.js';
 import { seedDatabase } from './db/seed.js';
+
+export const securityHeaders:RequestHandler=(req,res,next)=>{
+  res.set('X-Content-Type-Options','nosniff');
+  res.set('Referrer-Policy','no-referrer');
+  res.set('Content-Security-Policy',"frame-ancestors 'self'; base-uri 'self'; object-src 'none'");
+  if (req.path.startsWith('/api/')) res.set('Cache-Control','private, no-store');
+  next();
+};
 
 export function createApp(options?: { skipSeed?: boolean }) {
   const db = getDb();
@@ -14,7 +22,11 @@ export function createApp(options?: { skipSeed?: boolean }) {
   }
 
   const app = express();
-  app.use(cors());
+  app.disable('x-powered-by');
+  if (process.env.NODE_ENV !== 'production') {
+    app.use(cors({origin:/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/}));
+  }
+  app.use(securityHeaders);
   app.use(express.json({ limit: '20mb' }));
 
   app.use('/api', (_req, _res, next) => withProvenanceActor('SERVICE:unauthenticated-request', next), apiRouter);

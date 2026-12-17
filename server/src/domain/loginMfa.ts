@@ -4,19 +4,26 @@ import type { Request } from 'express';
 import { validateKenyanPhone } from './money.js';
 
 export type LoginUser = {
+  must_change_password?:number;
   grant_id?:string; profile_id?:string;
   id:string; email:string; phone:string|null; full_name:string; password_hash:string;
   portal:string; role:string; role_id:string|null; sme_id:string|null;
   individual_id:string|null; employee_id:string|null; affiliate_id:string|null;
 };
 
-export function loginPortal(req:Request) {
+export function portalHost(req:Request) {
   const hosts:Record<string,string> = {'staff.mkash.co.ke':'EMPLOYEE','payroll.mkash.co.ke':'SME',
     'sme.mkash.co.ke':'CLIENT','app.mkash.co.ke':'ADMIN'};
   const ports:Record<number,string> = {4001:'SME',4002:'EMPLOYEE',4003:'CLIENT'};
   const host = req.hostname?.toLowerCase();
-  if(req.body?.portal==='AFFILIATE' && (host==='app.mkash.co.ke'||(!Object.hasOwn(hosts,host)&&!ports[req.socket.localPort||0])))return 'AFFILIATE';
   return (Object.hasOwn(hosts,host) && hosts[host]) || ports[req.socket.localPort || 0] ||
+    (req.socket.localPort===4000 && process.env.NODE_ENV==='production' ? 'ADMIN' : '');
+}
+
+export function loginPortal(req:Request) {
+  const host=portalHost(req);
+  if (req.body?.portal==='AFFILIATE' && (!host || host==='ADMIN')) return 'AFFILIATE';
+  return host ||
     (['ADMIN','CLIENT','SME','EMPLOYEE'].includes(req.body?.portal) ? req.body.portal as string : '');
 }
 
@@ -75,7 +82,7 @@ export function loginUser(db:DatabaseSync, identifier:string, portal:string) {
 
 type Challenge = {
   userId:string; portal:string; fingerprint:string; expires:number; otp?:Buffer; pending?:Buffer;
-  sending?:boolean; sentAt?:number; upgraded?:string;
+  verifiedMethod?:string; sending?:boolean; sentAt?:number; upgraded?:string;
 };
 const secret = randomBytes(32);
 const ephemeralKey = randomBytes(32);
@@ -107,7 +114,7 @@ export function limited(db:DatabaseSync, bucket:string, limit:number, ms:number,
 }
 
 function fingerprint(u:LoginUser) {
-  return createHmac('sha256',secret).update(JSON.stringify([u.id,u.email,u.phone,mobile(u),u.password_hash,
+  return createHmac('sha256',secret).update(JSON.stringify([u.id,u.must_change_password,u.email,u.phone,mobile(u),u.password_hash,
     u.portal,u.role,u.role_id,u.sme_id,u.individual_id,u.employee_id,u.affiliate_id,u.grant_id,u.profile_id])).digest('hex');
 }
 
@@ -122,10 +129,21 @@ export function begin(db:DatabaseSync,u:LoginUser,upgraded?:string) {
   return {challenge:id,expires,phone:phone ? '••• '+phone.slice(-4) : null,enrolled};
 }
 
-export function current(db:DatabaseSync,req:Request) {
+// Rotate the challenge after OTP. The old challenge and its OTP can never
+// authorize a password change. The new proof cannot access any app route.
+export function passwordProof(db:DatabaseSync,id:string,item:Challenge,method:string) {
+  end(db,id);
+  const challenge=randomBytes(32).toString('hex');
+  const expires=Date.now()+300000;
+  const {userId,portal,fingerprint}=item;
+  store(db).challenges.set(challenge,{userId,portal,fingerprint,expires,verifiedMethod:method});
+  return {challenge,expires,passwordRequired:true};
+}
+
+export function current(db:DatabaseSync,req:Request,verified=false) {
   const id=req.body?.challenge;
   const item=store(db).challenges.get(id);
-  if (!item || item.expires<=Date.now()) return;
+  if (!item || Boolean(item.verifiedMethod)!==verified || item.expires<=Date.now()) return;
   const base=db.prepare("SELECT * FROM users WHERE id=? AND status='ACTIVE' AND (portal<>'AFFILIATE' OR EXISTS(SELECT 1 FROM affiliates a WHERE a.id=users.affiliate_id AND a.status='ACTIVE'))").get(item.userId) as LoginUser|undefined;
   const portal=loginPortal(req);
   const user=base && scopedLogin(db,base,item.portal);

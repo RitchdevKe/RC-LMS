@@ -1,3 +1,4 @@
+import { hashPassword } from '../domain/passwords.js';
 import { installRecordProvenance } from './provenance.js';
 import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
@@ -34,6 +35,36 @@ function applyIdempotentMigrations(db: DatabaseSync): void {
   if (!hasColumn(db, 'sessions', 'portal_grant_id')) db.exec('ALTER TABLE sessions ADD COLUMN portal_grant_id TEXT');
   if (!hasColumn(db, 'sessions', 'preview_owner_id')) db.exec('ALTER TABLE sessions ADD COLUMN preview_owner_id TEXT REFERENCES users(id)');
   if (!hasColumn(db, 'sessions', 'preview_return_hash')) db.exec('ALTER TABLE sessions ADD COLUMN preview_return_hash TEXT');
+  if (!hasColumn(db, 'users', 'must_change_password')) {
+    runInTx(db, () => {
+      db.exec(`ALTER TABLE users ADD COLUMN must_change_password INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE sessions ADD COLUMN login_activity_id TEXT;
+        DELETE FROM sessions;
+        UPDATE users SET must_change_password=1 WHERE status='ACTIVE';
+        INSERT INTO audit_events(id,correlation_id,actor_user_id,actor_role,portal,action,entity_type,entity_id,reason,created_at)
+          SELECT 'aud_'||lower(hex(randomblob(12))),'access-phase-1','SYSTEM:access-migration','SYSTEM',portal,
+            'PASSWORD_CHANGE_REQUIRED','USER',id,'Private password required after next OTP',strftime('%Y-%m-%dT%H:%M:%fZ','now')
+          FROM users WHERE status='ACTIVE';`);
+      const legacy = db.prepare("SELECT id,password_hash FROM users WHERE length(password_hash)=64 AND password_hash NOT GLOB '*[^a-f0-9]*'").all();
+      for (const row of legacy) {
+        db.prepare('UPDATE users SET password_hash=? WHERE id=?')
+          .run('legacy-' + hashPassword(String(row.password_hash)),row.id);
+      }
+    });
+  }
+  // Credentials assigned on persistent installations are temporary. A
+  // verified owner change clears the flag in the same UPDATE as the new hash.
+  if (db.prepare("SELECT file FROM pragma_database_list WHERE name='main'").get()?.file) {
+    db.exec(`CREATE TRIGGER IF NOT EXISTS private_password_on_create AFTER INSERT ON users
+      WHEN NEW.must_change_password=0
+      BEGIN UPDATE users SET must_change_password=1 WHERE id=NEW.id; END;
+      CREATE TRIGGER IF NOT EXISTS private_password_on_reset AFTER UPDATE OF password_hash ON users
+      WHEN NEW.password_hash<>OLD.password_hash AND OLD.must_change_password=0
+      BEGIN
+        UPDATE users SET must_change_password=1 WHERE id=NEW.id;
+        DELETE FROM sessions WHERE user_id=NEW.id OR preview_owner_id=NEW.id;
+      END;`);
+  }
   // Old browser-wide tokens have no reliable activity time or per-tab owner.
   if (!hasColumn(db, 'sessions', 'last_activity_ms')) {
     runInTx(db, () => {

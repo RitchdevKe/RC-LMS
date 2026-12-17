@@ -2789,6 +2789,7 @@ operationsRouter.post(
 );
 
 const MASKED_CONST_KEYS = new Set([
+  'CONST_TILIL_API_KEY',
   'CONST_EMAIL_PASSWORD',
   'CONST_BOT_KEY',
   'CONST_FIREBASE_KEY',
@@ -2988,16 +2989,25 @@ operationsRouter.get(
     failedAttempts: Number(portalCounts?.failedAttempts || 0),
   };
 
+  const canManageAccess=req.auth!.access.roleCode==='SUPER_ADMIN' && !req.auth!.isPreview;
+  const visible=(...ids:string[])=>isSubmoduleAllowed(req.auth!.access,...ids.map(id=>'settings:'+id));
+  const profileChoices=canManageAccess ? db.prepare(`
+    SELECT 'EMPLOYEE' AS portal,e.id,e.full_name||' / '||s.trading_name||' / '||e.employee_code AS name
+      FROM sme_employees e JOIN smes s ON s.id=e.sme_id WHERE e.status='ACTIVE'
+    UNION ALL SELECT 'CLIENT',id,full_name||' / '||id FROM individual_customers WHERE status='ACTIVE'
+    UNION ALL SELECT 'AFFILIATE',id,full_name||' / '||affiliate_code FROM affiliates WHERE status='ACTIVE'
+    ORDER BY name`).all() : [];
   res.json({
-    config: rawConfig.map(sanitizeConfigRow),
+    profileChoices,
+    config: rawConfig.filter(row=>visible(row.key.startsWith('PROFILE_')?'profile':row.key.startsWith('CONST_')?'constants':'rates-rules')).map(sanitizeConfigRow),
     profile,
-    constants,
-    roles,
-    users,
-    permissions,
-    widgets,
-    rateOverrides,
-    overrideTargets: [...affTargets, ...smeTargets],
+    constants:visible('constants')?constants:{},
+    roles:visible('roles','permissions','widgets')?roles:[],
+    users:visible('roles','permissions')?users:[],
+    permissions:visible('permissions')?permissions:[],
+    widgets:visible('widgets')?widgets:[],
+    rateOverrides:visible('rates-rules')?rateOverrides:[],
+    overrideTargets:visible('rates-rules','roles')?[...affTargets, ...smeTargets]:[],
     loginActivity,
     auditEvents,
     analytics: {
@@ -3041,7 +3051,10 @@ operationsRouter.put('/settings/profile', requirePortal('ADMIN'), requireSubmodu
   res.json({ ok: true });
 });
 
-operationsRouter.put('/settings/constants', requirePortal('ADMIN'), requireSubmodule('settings:constants'), requireCapability('canEdit'), (req, res) => {
+operationsRouter.put('/settings/constants', requirePortal('ADMIN'), (req,res,next)=>{
+  if (req.auth!.access.roleCode!=='SUPER_ADMIN') return void res.status(403).json({error:'Only a Super Admin can change service credentials.'});
+  next();
+}, requireSubmodule('settings:constants'), requireCapability('canEdit'), (req, res) => {
   const body = req.body as Record<string, string>;
   const db = getDb();
   const now = nowNairobiISO();
@@ -3137,6 +3150,13 @@ function validatePolicyUpdate(key: string, value: string): string | null {
   }
   return null;
 }
+
+// Delegated settings editors cannot give themselves additional rights.
+operationsRouter.use(['/settings/roles','/settings/users','/settings/permissions','/settings/widgets'],(req,res,next)=>{
+  if (!['GET','HEAD','OPTIONS'].includes(req.method) && req.auth?.access.roleCode!=='SUPER_ADMIN')
+    return void res.status(403).json({error:'Only a Super Admin can change access or service credentials.'});
+  next();
+});
 
 operationsRouter.post('/settings/roles', requirePortal('ADMIN'), requireSubmodule('settings:roles'), requireCapability('canAdd'), (req, res) => {
   const { name, description, capabilities } = req.body as {
@@ -3354,12 +3374,13 @@ operationsRouter.post('/settings/users', requirePortal('ADMIN'), requireSubmodul
     res.status(400).json({ error: `Invalid portal: ${userPortal}` });
     return;
   }
-  const cleanPassword = (password !== undefined ? String(password) : 'Mkash@2027').trim();
+  const cleanPassword = typeof password==='string' ? password.trim() : '';
   if (cleanPassword.length < 6) {
     res.status(400).json({ error: 'Password must be at least 6 characters long' });
     return;
   }
-  const roleCode = role.trim();
+  const assigned=resolveRoleIdForCode(getDb(),role.trim());
+  const roleCode = assigned ? String(getDb().prepare('SELECT code FROM system_roles WHERE id=?').get(assigned)?.code) : role.trim();
   if (roleCode.toUpperCase() === 'SUPER_ADMIN' && req.auth!.access.roleCode !== 'SUPER_ADMIN') {
     res.status(403).json({ error: 'Only SUPER_ADMIN may provision another SUPER_ADMIN user.' });
     return;
@@ -3371,7 +3392,7 @@ operationsRouter.post('/settings/users', requirePortal('ADMIN'), requireSubmodul
     return;
   }
   const roleId = resolveRoleIdForCode(db, roleCode);
-  if (userPortal === 'ADMIN' && !roleId) {
+  if (userPortal === 'ADMIN' && (!roleId || !db.prepare('SELECT 1 FROM system_roles WHERE id=? AND code=?').get(roleId,roleCode))) {
     res.status(400).json({ error: `Unknown ADMIN role: ${roleCode}` });
     return;
   }
@@ -3388,21 +3409,21 @@ operationsRouter.post('/settings/users', requirePortal('ADMIN'), requireSubmodul
     if (!ALLOWED_SME_ROLES.has(roleCode)) return void res.status(400).json({error:'Select a valid employer role.'});
     if (typeof password !== 'string' || !password.trim()) return void res.status(400).json({error:'An explicit password is required for an employer login.'});
   }
-  if (userPortal === 'CLIENT' && !resolvedIndId) {
-    resolvedIndId = ((db.prepare(`SELECT id FROM individual_customers WHERE status = 'ACTIVE' ORDER BY created_at ASC LIMIT 1`).get() as any)?.id) || null;
+  if (userPortal==='CLIENT' && (!resolvedIndId || !db.prepare("SELECT 1 FROM individual_customers WHERE id=? AND status='ACTIVE'").get(resolvedIndId)
+      || !['CLIENT_ADMIN','INDIVIDUAL_BORROWER','FINANCE_MANAGER','OPERATIONS_OFFICER','VIEWER'].includes(roleCode)))
+    return void res.status(400).json({error:'Select an active borrower and a valid SME role.'});
+  if (userPortal==='EMPLOYEE') {
+    const employee=resolvedEmpId && db.prepare("SELECT sme_id FROM sme_employees WHERE id=? AND status='ACTIVE'").get(resolvedEmpId);
+    if (!employee || roleCode!=='EMPLOYEE_BENEFICIARY' || (resolvedSmeId && employee.sme_id!==resolvedSmeId))
+      return void res.status(400).json({error:'Select an active employee from this employer.'});
+    resolvedSmeId=String(employee.sme_id);
   }
-  if (userPortal === 'EMPLOYEE') {
-    if (!resolvedEmpId) {
-      const emp = db.prepare(`SELECT id, sme_id FROM sme_employees WHERE status = 'ACTIVE' ORDER BY created_at ASC LIMIT 1`).get() as any;
-      resolvedEmpId = emp?.id || null;
-      if (!resolvedSmeId) resolvedSmeId = emp?.sme_id || null;
-    } else if (!resolvedSmeId) {
-      resolvedSmeId = ((db.prepare(`SELECT sme_id FROM sme_employees WHERE id = ?`).get(resolvedEmpId) as any)?.sme_id) || null;
-    }
-  }
-  if (userPortal === 'AFFILIATE' && !resolvedAffId) {
-    resolvedAffId = ((db.prepare(`SELECT id FROM affiliates WHERE status = 'ACTIVE' ORDER BY created_at ASC LIMIT 1`).get() as any)?.id) || null;
-  }
+  if (userPortal==='AFFILIATE' && (!resolvedAffId || !db.prepare("SELECT 1 FROM affiliates WHERE id=? AND status='ACTIVE'").get(resolvedAffId) || roleCode!=='AFFILIATE_PARTNER'))
+    return void res.status(400).json({error:'Select an active sales profile.'});
+  if (userPortal!=='EMPLOYEE') resolvedEmpId=null;
+  if (userPortal!=='SME' && userPortal!=='EMPLOYEE') resolvedSmeId=null;
+  if (userPortal!=='CLIENT') resolvedIndId=null;
+  if (userPortal!=='AFFILIATE') resolvedAffId=null;
 
   runInTx(db, () => {
     db.prepare(
@@ -3456,7 +3477,7 @@ operationsRouter.patch('/settings/users/:id', requirePortal('ADMIN'), requireSub
     res.status(400).json({ error: `Invalid status: ${status}` });
     return;
   }
-  if (password !== undefined && password.trim().length < 6) {
+  if (password !== undefined && (typeof password!=='string' || password.trim().length < 6)) {
     res.status(400).json({ error: 'Password must be at least 6 characters long' });
     return;
   }
@@ -3477,6 +3498,10 @@ operationsRouter.patch('/settings/users/:id', requirePortal('ADMIN'), requireSub
   }
 
   const nextPortal = portal !== undefined ? portal : existing.portal;
+  if (nextPortal!==existing.portal) return void res.status(400).json({error:'Provision a separate login linked to the correct portal profile.'});
+  if (nextPortal==='ADMIN' && !db.prepare('SELECT 1 FROM system_roles WHERE code=?').get(nextRole)) return void res.status(400).json({error:'Select an existing administrator role.'});
+  if (nextPortal!=='ADMIN' && nextPortal!=='SME' && nextRole!==existing.role)
+    return void res.status(400).json({error:'Assign this role from its own portal.'});
   if (nextPortal === 'SME' && (!existing.sme_id || !ALLOWED_SME_ROLES.has(nextRole))) return void res.status(400).json({error:'An employer account requires an employer and valid employer role.'});
   const nextStatus = status !== undefined ? status : existing.status;
 
@@ -3523,7 +3548,8 @@ operationsRouter.patch('/settings/users/:id', requirePortal('ADMIN'), requireSub
       userId
     );
 
-    if (nextStatus === 'SUSPENDED' || nextStatus === 'LOCKED' || password !== undefined || nextRole !== existing.role || nextPortal !== existing.portal) {
+    if (password !== undefined) db.prepare('UPDATE users SET must_change_password=1 WHERE id=?').run(userId);
+    if (phone!==undefined || nextStatus === 'SUSPENDED' || nextStatus === 'LOCKED' || password !== undefined || nextRole !== existing.role || nextPortal !== existing.portal) {
       db.prepare(`DELETE FROM sessions WHERE user_id = ? OR preview_owner_id = ?`).run(userId, userId);
     }
 
@@ -3599,7 +3625,7 @@ operationsRouter.put('/settings/permissions', requirePortal('ADMIN'), requireSub
     return;
   }
   for (const item of items) {
-    if (!ALLOWED_SUBMODULE_IDS.has(item?.submoduleId)) {
+    if (!ALLOWED_SUBMODULE_IDS.has(item?.submoduleId) || typeof item.allowed!=='boolean') {
       res.status(400).json({ error: `Unknown submoduleId: ${item?.submoduleId}` });
       return;
     }
@@ -3615,7 +3641,7 @@ operationsRouter.put('/settings/permissions', requirePortal('ADMIN'), requireSub
     return;
   }
   const targetUserId = userId || null;
-  if (targetUserId && !db.prepare(`SELECT id FROM users WHERE id = ?`).get(targetUserId)) {
+  if (targetUserId && !db.prepare(`SELECT id FROM users WHERE id=? AND (role_id=? OR (role_id IS NULL AND role=?))`).get(targetUserId,roleId,roleRow.code)) {
     res.status(404).json({ error: 'Target user not found' });
     return;
   }
@@ -3884,6 +3910,12 @@ operationsRouter.delete('/settings/rate-overrides/:id', requirePortal('ADMIN'), 
 
 operationsRouter.patch('/settings/:key', requirePortal('ADMIN'), requireSubmodule('settings:constants', 'settings:rates-rules', 'settings:profile'), requireCapability('canEdit'), (req, res) => {
   const configKey = String(req.params.key);
+  const section=configKey.startsWith('PROFILE_')?'settings:profile':
+    Object.hasOwn(POLICY_RULE_BOUNDS,configKey)?'settings:rates-rules':configKey.startsWith('CONST_')?'settings:constants':'';
+  if (!section) return void res.status(403).json({error:'This setting is managed by the system.'});
+  if (!isSubmoduleAllowed(req.auth!.access,section) ||
+      (section==='settings:constants' && req.auth!.access.roleCode!=='SUPER_ADMIN'))
+    return void res.status(403).json({error:'Permission denied for this setting.'});
   const { value, reason } = req.body as { value: string; reason?: string };
   if (value === undefined) {
     res.status(400).json({ error: 'value is required' });
@@ -4593,7 +4625,7 @@ export function runDueReportSchedules(db: ReturnType<typeof getDb>, clock = new 
 operationsRouter.get(
   '/reports-hub',
   requirePortal('ADMIN'),
-  requireSubmodule('reports:portfolio', 'reports:risk-payroll', 'reports:treasury-compliance', 'reports:archive', 'reports:suite'),
+  requireSubmodule('reports:portfolio', 'reports:risk-payroll', 'reports:treasury-compliance', 'reports:archive'),
   requireCapability('canView'),
   (req, res) => {
     const asOf = typeof req.query.asOf === 'string' && req.query.asOf.trim() ? req.query.asOf.trim() : undefined;
@@ -4609,20 +4641,20 @@ operationsRouter.get(
     }
     const db = getDb();
     const access = req.auth!.access;
-    const archive = isSubmoduleAllowed(access, 'reports:archive', 'reports:suite');
+    const archive = isSubmoduleAllowed(access, 'reports:archive');
     const hub = buildReportsHubPayload(db, asOf, productFamily, archive);
     res.json({
       ...hub,
-      portfolio: archive || isSubmoduleAllowed(access, 'reports:portfolio') ? hub.portfolio : undefined,
-      riskPayroll: archive || isSubmoduleAllowed(access, 'reports:risk-payroll') ? hub.riskPayroll : undefined,
-      treasuryCompliance: archive || isSubmoduleAllowed(access, 'reports:treasury-compliance') ? hub.treasuryCompliance : undefined,
+      portfolio: isSubmoduleAllowed(access, 'reports:portfolio') ? hub.portfolio : undefined,
+      riskPayroll: isSubmoduleAllowed(access, 'reports:risk-payroll') ? hub.riskPayroll : undefined,
+      treasuryCompliance: isSubmoduleAllowed(access, 'reports:treasury-compliance') ? hub.treasuryCompliance : undefined,
       generatedReports: archive ? hub.generatedReports : [],
       schedules: archive ? hub.schedules : [],
     });
   }
 );
 
-operationsRouter.get('/reports/archive/:id', requirePortal('ADMIN'), requireSubmodule('reports:archive','reports:suite'),
+operationsRouter.get('/reports/archive/:id', requirePortal('ADMIN'), requireSubmodule('reports:archive'),
   requireCapability('canView'), (req, res) => {
     const report = readReportSnapshot(getDb(), String(req.params.id));
     if (!report) return void res.status(404).json({ error: 'Archived report not found.' });
@@ -4632,7 +4664,7 @@ operationsRouter.get('/reports/archive/:id', requirePortal('ADMIN'), requireSubm
 operationsRouter.post(
   '/reports/generate',
   requirePortal('ADMIN'),
-  requireSubmodule('reports:portfolio', 'reports:risk-payroll', 'reports:treasury-compliance', 'reports:archive', 'reports:suite'),
+  requireSubmodule('reports:portfolio', 'reports:risk-payroll', 'reports:treasury-compliance', 'reports:archive'),
   requireCapability('canAdd'),
   (req, res) => {
     const { reportKey, title, asOfDate, productFamily, columns } = req.body as {
@@ -4648,7 +4680,7 @@ operationsRouter.post(
       return;
     }
     const domain = key === 'PORTFOLIO' ? 'portfolio' : ['RISK_PAR','PAYROLL_NETTING'].includes(key) ? 'risk-payroll' : 'treasury-compliance';
-    if (!isSubmoduleAllowed(req.auth!.access, 'reports:archive', 'reports:suite', 'reports:' + domain)) {
+    if (!isSubmoduleAllowed(req.auth!.access, 'reports:' + domain)) {
       return void res.status(403).json({ error: 'Report domain access is required.' });
     }
     if ((title !== undefined && typeof title !== 'string') || (productFamily !== undefined && typeof productFamily !== 'string') ||
@@ -4683,7 +4715,7 @@ operationsRouter.post(
 operationsRouter.post(
   '/reports/schedules',
   requirePortal('ADMIN'),
-  requireSubmodule('reports:archive', 'reports:suite'),
+  requireSubmodule('reports:archive'),
   requireCapability('canAdd'),
   (req, res) => {
     const { reportKey, title, cadence, format, recipients } = req.body as {
@@ -4750,7 +4782,7 @@ operationsRouter.post(
 operationsRouter.patch(
   '/reports/schedules/:id',
   requirePortal('ADMIN'),
-  requireSubmodule('reports:archive', 'reports:suite'),
+  requireSubmodule('reports:archive'),
   requireCapability('canEdit'),
   (req, res) => {
     const id = String(req.params.id);
@@ -4806,7 +4838,7 @@ operationsRouter.patch(
 operationsRouter.post(
   '/reports/schedules/:id/run-now',
   requirePortal('ADMIN'),
-  requireSubmodule('reports:archive', 'reports:suite'),
+  requireSubmodule('reports:archive'),
   requireCapability('canEdit'),
   (req, res) => {
     const id = String(req.params.id);

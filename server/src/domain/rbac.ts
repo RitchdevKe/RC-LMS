@@ -158,6 +158,10 @@ export function resolveUserAccess(
   const roleName = String(roleRow?.name || user.role || '');
   const roleId = roleRow?.id ? String(roleRow.id) : null;
 
+  if (roleCode === 'SUPER_ADMIN' && (user.portal !== 'ADMIN' || user.role.toUpperCase() !== 'SUPER_ADMIN' || !roleRow)) {
+    return { roleId:null,roleCode:'INVALID',roleName:'Invalid role',allowedSubmodules:[],allowedWidgets:[],
+      capabilities:Object.fromEntries(Object.keys(FULL_CAPABILITIES).map(k=>[k,false])) as unknown as UserCapabilities };
+  }
   if (roleCode === 'SUPER_ADMIN') {
     return {
       roleId,
@@ -234,11 +238,11 @@ export function resolveUserAccess(
     // Keep sibling sub-tabs aligned with legacy `reports:suite` row when Reports parent is granted
     if (allowedSubmodules.includes('reports:suite')) {
       for (const rSub of ['reports:portfolio', 'reports:risk-payroll', 'reports:treasury-compliance', 'reports:archive']) {
-        if (!allowedSubmodules.includes(rSub)) allowedSubmodules.push(rSub);
+        if (!map.has(rSub)) allowedSubmodules.push(rSub);
       }
     }
 
-    if (allowedSubmodules.length === 0 && capabilities.canView) {
+    if (!map.size && capabilities.canView) {
       allowedSubmodules = ['dashboard:overview'];
     }
   } else if (user.portal === 'ADMIN') {

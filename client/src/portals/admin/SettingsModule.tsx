@@ -26,6 +26,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { SessionPanel } from './SessionPanel';
 import { TrainingTraces } from './TrainingTraces';
 import { apiFetch } from '../../api/client';
 import { AuthUser } from '../../types';
@@ -33,6 +34,7 @@ import { Badge } from '../../components/common/Badge';
 import { ADMIN_NAV_MODULES } from '../../components/layout/navConfig';
 
 export interface SettingsHubPayload {
+  profileChoices?:Array<{portal:string;id:string;name:string}>;
   config: Array<{
     key: string;
     value: string;
@@ -265,9 +267,11 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
       : 'profile';
 
   const caps = currentUser?.access?.capabilities;
-  const canAdd = caps ? caps.canAdd : true;
-  const canEdit = caps ? caps.canEdit : true;
-  const canDelete = caps ? caps.canDelete : true;
+  const superAdmin=currentUser?.access?.roleCode==='SUPER_ADMIN' && !currentUser.isPreview;
+  const writable=!currentUser?.isPreview && (superAdmin || !['roles','permissions','widgets','constants'].includes(navSub));
+  const canAdd = writable && !!caps?.canAdd;
+  const canEdit = writable && !!caps?.canEdit;
+  const canDelete = writable && !!caps?.canDelete;
 
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const runAction = async (key: string, fn: () => Promise<void>) => {
@@ -335,6 +339,7 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
     description: string;
     caps: Record<string, boolean>;
   } | null>(null);
+  const [profileId,setProfileId]=useState('');
   const [newUserOpen, setNewUserOpen] = useState(false);
   const [pwModal, setPwModal] = useState<{ userId: string; fullName: string; email: string; password: string } | null>(null);
   const [newUserForm, setNewUserForm] = useState({
@@ -869,10 +874,14 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
           method: 'POST',
           body: JSON.stringify({
             ...newUserForm,
+            employeeId:newUserForm.portal==='EMPLOYEE'?profileId:undefined,
+            individualId:newUserForm.portal==='CLIENT'?profileId:undefined,
+            affiliateId:newUserForm.portal==='AFFILIATE'?profileId:undefined,
             password: cleanPwd || undefined,
           }),
         });
         setNewUserOpen(false);
+        setProfileId('');
         setNewUserForm({
           fullName: '',
           email: '',
@@ -1303,14 +1312,14 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
                     <label className="mb-1 block font-bold text-[#310264]">Portal</label>
                     <select
                       value={newUserForm.portal}
-                      onChange={(e) => setNewUserForm({ ...newUserForm, portal: e.target.value as typeof newUserForm.portal, smeId: '', role: e.target.value === 'SME' ? 'PAYROLL_PREPARER' : '' })}
+                      onChange={(e) => {setProfileId('');setNewUserForm({ ...newUserForm, portal: e.target.value as typeof newUserForm.portal, smeId: '', role: e.target.value === 'SME' ? 'PAYROLL_PREPARER' : '' });}}
                       className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
                     >
                       <option value="ADMIN">ADMIN</option>
-                      <option value="SME">SME</option>
+                      <option value="SME">Payroll</option>
                       <option value="AFFILIATE">AFFILIATE</option>
                       <option value="EMPLOYEE">EMPLOYEE</option>
-                      <option value="CLIENT">CLIENT</option>
+                      <option value="CLIENT">SME</option>
                     </select>
                   </div>
                 </div>
@@ -1323,7 +1332,9 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
                       className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
                     >
                       <option value="" disabled>Select role</option>
-                      {(newUserForm.portal === 'SME' ? payrollRoles : roles).map((r) => (
+                      {(newUserForm.portal === 'SME' ? payrollRoles : newUserForm.portal==='ADMIN'?roles:
+                        (newUserForm.portal==='EMPLOYEE'?['EMPLOYEE_BENEFICIARY']:newUserForm.portal==='AFFILIATE'?['AFFILIATE_PARTNER']:
+                        ['CLIENT_ADMIN','INDIVIDUAL_BORROWER','FINANCE_MANAGER','OPERATIONS_OFFICER','VIEWER']).map(code=>({code,id:code,name:code.replaceAll('_',' ')}))).map((r) => (
                         <option key={r.id} value={r.code}>
                           {r.name}
                         </option>
@@ -1339,6 +1350,15 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
                     />
                   </div>
                 </div>
+                {['EMPLOYEE','CLIENT','AFFILIATE'].includes(newUserForm.portal) && (
+                  <label className="block font-bold text-[#310264]">Linked profile
+                    <select required value={profileId} onChange={e=>setProfileId(e.target.value)} className="mt-1 w-full rounded-xl border px-3 py-2">
+                      <option value="">Select the account owner's profile</option>
+                      {settingsData.profileChoices?.filter(row=>row.portal===newUserForm.portal).map(row=>
+                        <option key={row.id} value={row.id}>{row.name}</option>)}
+                    </select>
+                  </label>
+                )}
                 {newUserForm.portal === 'SME' && (
                   <label className="block font-bold text-[#310264]">Employer
                     <select required value={newUserForm.smeId} onChange={e => setNewUserForm({ ...newUserForm, smeId: e.target.value })}
@@ -2739,6 +2759,7 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
         </div>
       </div>
 
+      {superAdmin && <SessionPanel />}
       {/* 4 Portal Login KPI Cards */}
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {[

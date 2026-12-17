@@ -9,6 +9,7 @@ import './LoginPage.css';
 type Method = 'sms' | 'app' | 'email';
 type Challenge = {
   challenge: string;
+  passwordRequired?: boolean;
   account: string;
   phone: string | null;
   appEnabled: boolean;
@@ -38,6 +39,9 @@ export const LoginPage: React.FC<{
   const [method, setMethod] = useState<Method>('sms');
   const [challenge, setChallenge] = useState<Challenge | null>(null);
   const [enteringCode, setEnteringCode] = useState(false);
+  const [changing,setChanging] = useState(false);
+  const [nextPassword,setNextPassword] = useState('');
+  const [repeat,setRepeat] = useState('');
   const [secret, setSecret] = useState('');
   const [code, setCode] = useState('');
   const [retryAt, setRetryAt] = useState(0);
@@ -57,6 +61,9 @@ export const LoginPage: React.FC<{
 
   const reset = () => {
     setChallenge(null);
+    setChanging(false);
+    setNextPassword('');
+    setRepeat('');
     setEnteringCode(false);
     setSecret('');
     setCode('');
@@ -148,9 +155,15 @@ export const LoginPage: React.FC<{
     setBusy(true);
     setError('');
     try {
-      const result = await post<{token: string; user: AuthUser}>('mfa/verify', {
+      const result = await post<{token: string; user: AuthUser} | {challenge:string;passwordRequired:true}>('mfa/verify', {
         ...reference(challenge), method, code,
       });
+      if ('challenge' in result) {
+        setSecret('');
+        setChallenge({...challenge,challenge:result.challenge,expires:Date.now()+300000});
+        setChanging(true);
+        return;
+      }
       if (isUserAllowedInMode(result.user.portal, portalMode)) onAuthenticated(result.token, result.user);
       else setError('Please use the portal assigned to this account.');
     } catch (e) {
@@ -160,6 +173,23 @@ export const LoginPage: React.FC<{
       setBusy(false);
       setCode('');
     }
+  };
+
+  const changePassword = async (event:React.FormEvent) => {
+    event.preventDefault();
+    if (!challenge || !changing || busy) return;
+    if (nextPassword!==repeat) return setError('The passwords do not match.');
+    setBusy(true);
+    setError('');
+    try {
+      const result=await post<{token:string;user:AuthUser}>('mfa/password',{
+        ...reference(challenge),newPassword:nextPassword
+      });
+      if (isUserAllowedInMode(result.user.portal,portalMode)) onAuthenticated(result.token,result.user);
+      else setError('Please use the portal assigned to this account.');
+    } catch(e) {
+      setError(e instanceof Error?e.message:'Unable to set password.');
+    } finally { setBusy(false); }
   };
 
   return (
@@ -197,15 +227,34 @@ export const LoginPage: React.FC<{
 
             {/* Inner Welcome Banner Card */}
             <div className="mt-2 rounded-2xl border border-white/12 bg-gradient-to-r from-[#3D0478] via-[#7A039E] to-[#A30653] px-4 py-3 text-center shadow-inner">
-              <div className="font-display text-lg font-extrabold text-white">{verifying?'Verify your sign-in':'Welcome Back'}</div>
+              <div className="font-display text-lg font-extrabold text-white">{changing?'Set your private password':verifying?'Verify your sign-in':'Welcome Back'}</div>
               <p className="mt-0.5 text-[11px] font-medium text-white/85">
-                {verifying ? 'Step 2 of 2 · ' + account + ' portal' : portalMode === 'ALL'
+                {changing ? 'Code verified. One last step.' : verifying ? (verifying.passwordRequired?'Step 2 of 3 · ':'Step 2 of 2 · ') + account + ' portal' : portalMode === 'ALL'
                   ? 'Sign in to your account'
                   : `Sign in to your ${portalMode} account`}
               </p>
             </div>
 
-            {verifying ? (
+            {changing ? (
+              <form key="new-password" onSubmit={changePassword} className="mt-5 space-y-4 text-sm">
+                <p>Use 12 to 128 characters with at least five different characters. Choose a new password you only use for MKASH.</p>
+                <label className="block font-semibold">New password
+                  <input id="new-password" type="password" minLength={12} maxLength={128} required autoFocus autoComplete="new-password"
+                    className="mt-1 w-full rounded-xl bg-[#e8f0fe] p-3 text-base text-[#132a47]" value={nextPassword} readOnly={busy}
+                    onChange={e=>setNextPassword(e.target.value)}/>
+                </label>
+                <label className="block font-semibold">Confirm new password
+                  <input id="confirm-password" type="password" minLength={12} maxLength={128} required autoComplete="new-password"
+                    className="mt-1 w-full rounded-xl bg-[#e8f0fe] p-3 text-base text-[#132a47]" value={repeat} readOnly={busy}
+                    onChange={e=>setRepeat(e.target.value)}/>
+                </label>
+                {error && <p className="mk-error" role="alert">{error}</p>}
+                <button type="submit" disabled={busy} className="w-full rounded-xl bg-gradient-to-r from-[#9403AC] via-[#A30653] to-[#F86805] py-3 font-bold text-white">
+                  {busy?'Saving...':'Save password and sign in'}
+                </button>
+                <button type="button" disabled={busy} className="min-h-11 font-semibold text-[#FE9A02]" onClick={reset}>Cancel and start over</button>
+              </form>
+            ) : verifying ? (
               <form key="verify" onSubmit={verify} className="mt-5 space-y-4 text-sm">
                 {secret && (
                   <div className="mk-setup">
@@ -225,7 +274,7 @@ export const LoginPage: React.FC<{
                   onChange={e => setCode(e.target.value.replace(/[^0-9]/g, '').slice(0, 6))} />
                 {error && <p className="mk-error" role="alert">{error}</p>}
                 <button className="w-full rounded-xl bg-gradient-to-r from-[#9403AC] via-[#A30653] to-[#F86805] py-3 text-sm font-bold text-white shadow-lg transition hover:brightness-110 disabled:opacity-60" disabled={busy || code.length !== 6} type="submit">
-                  {busy ? 'Please wait…' : secret ? 'Link and sign in' : 'Verify and sign in'}
+                  {busy ? 'Please wait…' : verifying.passwordRequired ? 'Verify and continue' : secret ? 'Link and sign in' : 'Verify and sign in'}
                 </button>
                 <div className="flex flex-wrap items-center justify-between gap-x-2">
                   <button type="button" className="inline-flex min-h-11 items-center gap-1 font-semibold text-[#FE9A02] disabled:text-white/65" disabled={busy} onClick={() => {

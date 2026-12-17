@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { getDb } from './db/index.js';
 import { runDueReportSchedules } from './routes/operations.js';
-import { createApp } from './app.js';
+import { createApp,securityHeaders } from './app.js';
 
 const PORT = Number(process.env.PORT || 4000);
 const app = createApp();
@@ -38,6 +38,8 @@ if (process.env.ENABLE_PORTAL_PORTS === 'true') {
 
   for (const cfg of portalPorts) {
     const portalApp = express();
+    portalApp.disable('x-powered-by');
+    portalApp.use(securityHeaders);
     // Forward /api to the same Express API router via app
     portalApp.use('/api', (req, res, next) => {
       req.url = `/api${req.url}`;
