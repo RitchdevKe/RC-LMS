@@ -139,6 +139,13 @@ export const tililUssd: RequestHandler = async (req,res) => {
       s.sequence=s.sequence?s.sequence+'*'+input:input;
     }
     const reply=withProvenanceActor(row.user,():MenuReply=>{
+      if(row.internal) {
+        if(first) return services(row.name,randomUUID());
+        if(s.sequence==='0')return {type:'END',screen:'Thank you for using MKASH.'};
+        if(s.sequence==='1')return {type:'END',screen:'Salary advance unavailable. Your employee access is approved. Employer enrolment and approved monthly payroll are required. Call 0722 592 592.'};
+        if(reviewOnly)return reviewMenu(db,row,s.sessionId!,s.sequence,s.quoteId);
+        return {type:'END',screen:'Contact MKASH Customer Care on 0722 592 592.'};
+      }
       if (row.portal==='EMPLOYEE') {
         return advanceMenu(row.owner,row.user,{inputSequence:s.sequence,nationalId:first?row.national_id:undefined,
           sessionId:s.sessionId,quoteId:s.quoteId},db,true,reviewOnly?row:undefined);

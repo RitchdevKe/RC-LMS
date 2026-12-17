@@ -1073,6 +1073,15 @@ CREATE TABLE IF NOT EXISTS staff_registrations (
 );
 
 -- Verified internal staff do not create an external payroll roster.
+-- Employee consent/approval is separate from employer verification and monthly payroll sign-off.
+CREATE TABLE IF NOT EXISTS internal_staff_ussd_clearances (
+  staff_id TEXT PRIMARY KEY REFERENCES internal_staff(id),
+  registration_id TEXT UNIQUE NOT NULL REFERENCES staff_registrations(id),
+  approved_at TEXT NOT NULL,
+  approval_event_id TEXT NOT NULL UNIQUE REFERENCES audit_events(id),
+  revoked_at TEXT
+);
+
 CREATE TABLE IF NOT EXISTS staff_portal_access (
   registration_id TEXT PRIMARY KEY REFERENCES staff_registrations(id),
   user_id TEXT UNIQUE NOT NULL REFERENCES users(id),

@@ -9,7 +9,7 @@ export type MenuReply = {
 
 export type Caller = {
   portal:'EMPLOYEE'|'CLIENT'|'SME'; owner:string; user:string; role:string; name:string;
-  sme:string|null; source:string;
+  sme:string|null; source:string; internal?:boolean;
 };
 
 export const welcomeScreen = ():MenuReply=>({
@@ -56,6 +56,19 @@ export function registeredCaller(db:DatabaseSync,phone:string,nationalId?:string
     .all(month,nationalId??null,userId??null,nationalId??null,userId??null,nationalId??null,userId??null)
     .filter(row=>validateKenyanPhone(String(row.phone))===phone &&
       (row.portal==='EMPLOYEE'||validateKenyanPhone(String(row.login_phone))===phone));
+  if (!rows.length && nationalId) {
+    // Only an independently verified internal profile with explicit clearance can
+    // see the menu while waiting for payroll. Never rely on a login or SMS alias.
+    const internal=db.prepare(`SELECT 'EMPLOYEE' portal,i.id owner,u.id user,u.role,i.full_name name,
+        i.national_id,c.sme_id sme,cl.approval_event_id source
+      FROM internal_staff i JOIN verified_staff_contacts c ON c.staff_id=i.id
+      JOIN users u ON u.id=c.user_id AND u.status='ACTIVE'
+      JOIN staff_portal_access a ON a.user_id=u.id
+      JOIN internal_staff_ussd_clearances cl ON cl.staff_id=i.id AND cl.registration_id=a.registration_id AND cl.revoked_at IS NULL
+      JOIN smes s ON s.id=c.sme_id AND s.status IN ('ONBOARDING','ACTIVE')
+      WHERE i.national_id=? AND c.phone=? AND i.status IN ('ONBOARDING','ACTIVE')`).all(nationalId,phone);
+    if (internal.length===1) return {...internal[0],internal:true} as unknown as Caller & {national_id:string};
+  }
   if (rows.length!==1) return;
   const caller=rows[0] as unknown as Caller & {national_id:string};
   if (!allowsDemoData(db) && !hasLiveRegistration(db,caller)) return;

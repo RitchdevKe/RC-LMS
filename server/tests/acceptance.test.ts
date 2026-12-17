@@ -7963,6 +7963,14 @@ test('Staff invitation verifies one new registration, preserving shared logins a
     const staff=loginUser(db,hire.email,'EMPLOYEE')!;
     assert.ok(staff && checkPassword(password,staff.password_hash));
     assert.equal(staff.employee_id,verified.staff_id);
+    const {registeredCaller}=await import('../src/domain/ussdServices.js');
+    assert.equal(registeredCaller(db,staff.phone!,hire.nationalId),undefined);
+    db.prepare(`INSERT INTO internal_staff_ussd_clearances(staff_id,registration_id,approved_at,approval_event_id)
+      SELECT ?,?,CURRENT_TIMESTAMP,id FROM audit_events WHERE action='STAFF_ACCESS_ACTIVATED' AND entity_id=?`).run(verified.staff_id,one.id,staff.id);
+    assert.equal(registeredCaller(db,staff.phone!,hire.nationalId)?.internal,true);
+    assert.equal(registeredCaller(db,'+254700000013',hire.nationalId),undefined);
+    db.prepare('UPDATE internal_staff_ussd_clearances SET revoked_at=CURRENT_TIMESTAMP WHERE staff_id=?').run(verified.staff_id);
+    assert.equal(registeredCaller(db,staff.phone!,hire.nationalId),undefined);
     assert.equal(staff.email,hire.email);
     assert.equal(staff.must_change_password,0);
     assert.equal(loginUser(db,hire.phone,'EMPLOYEE')?.id,staff.id);
