@@ -6175,6 +6175,9 @@ test('RPTSET-01: Phase 8 Reports, Settings & Testing Hub security, validation, R
     assert.equal((await fetch(`${baseUrl}/auth/me`, { headers: { Authorization: `Bearer ${expiredTok}` } })).status, 401);
     const remainingSess = db.prepare(`SELECT token FROM sessions WHERE token = ?`).get(expiredTok);
     assert.equal(remainingSess, undefined);
+    // The preview and expiry checks replaced the administrator's original login.
+    assert.equal((await fetch(`${baseUrl}/auth/me`, {headers:adminHeaders})).status,401);
+    adminHeaders.Authorization = 'Bearer ' + createSessionForUser('usr_admin_1');
 
     // Notification /read isolation: client cannot mark ADMIN-targeted notification read
     db.prepare(
@@ -6386,6 +6389,38 @@ test('RPTSET-01: Phase 8 Reports, Settings & Testing Hub security, validation, R
   }
 });
 
+test('One session per owner, independent previews, idle boundary and real activity', async t => {
+  const db = setupFreshDb();
+  const server = createApp({skipSeed:true}).listen(0,'127.0.0.1');
+  await new Promise<void>(resolve => server.once('listening',resolve));
+  const base='http://127.0.0.1:'+(server.address() as import('node:net').AddressInfo).port+'/api';
+  const call=(token:string,path='/auth/session',method='GET') => fetch(base+path,{
+    method,headers:{authorization:'Bearer '+token}
+  });
+  try {
+    t.mock.timers.enable({apis:['Date'],now:Date.now()});
+    const first=createSessionForUser('usr_admin_1');
+    const employee=createSessionForUser('usr_emp_1');
+    const preview=createSessionForUser('usr_emp_1',{ownerId:'usr_admin_1',expiresAt:new Date(Date.now()+3600000).toISOString()});
+    assert.equal((await call(first)).status,401);
+    assert.equal((await call(employee)).status,200);
+    assert.equal((await call(preview,'/auth/activity','POST')).status,204);
+    const second=createSessionForUser('usr_admin_1');
+    assert.equal((await call(preview)).status,401);
+    t.mock.timers.tick(599999);
+    assert.equal((await call(employee,'/auth/activity','POST')).status,204);
+    assert.equal((await call(second,'/dashboard/overview')).status,200);
+    assert.equal((await (await call(second)).json() as any).remainingMs,1);
+    t.mock.timers.tick(1);
+    assert.equal((await call(second,'/auth/activity','POST')).status,401);
+    assert.equal((await call(second,'/dashboard/overview')).status,401);
+    assert.equal((await call(employee)).status,200);
+    t.mock.timers.tick(599999);
+    assert.equal((await call(employee,'/auth/me')).status,401);
+    assert.equal(db.prepare('SELECT count(*) n FROM sessions').get()!.n,0);
+  } finally { t.mock.timers.reset(); server.close(); }
+});
+
 test('DATA-01: Zero hardcoded metrics on Dashboard Overview & end-to-end traceable chronological seed lineage', async () => {
   const db = setupFreshDb();
   const app = createApp({ skipSeed: true });
@@ -6478,7 +6513,8 @@ test('DATA-01: Zero hardcoded metrics on Dashboard Overview & end-to-end traceab
     const funnelMap = new Map(ov.originationFunnel.map((s) => [s.stage, s.count]));
     assert.equal(funnelMap.get('Leads Captured'), dbLeadCnt);
     assert.equal(funnelMap.get('Credit Applications'), dbAppCnt);
-    assert.equal(funnelMap.get('Disbursed Facilities'), facSum.cnt);
+    assert.equal(funnelMap.get('Disbursed Facilities'), db.prepare('SELECT count(*) n FROM facilities WHERE disbursed_principal_cents > 0').get()!.n);
+    assert.equal(ovResp.headers.get('cache-control'),'no-store');
 
     assert.equal(ov.quickStats.pendingClearingCount, 1);
     assert.equal(ov.quickStats.avgBatchTurnaroundMins, 15);

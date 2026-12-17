@@ -153,29 +153,9 @@ h1, h2, h3, .font-display {
   white-space: normal;
   overflow-wrap: anywhere;
 }
-/* Workspace copy only: one step up, without resizing the sidebar or headings. */
-@media screen {
-  [data-portal]:not(:where([data-portal="AFFILIATE"])) .rc-workspace {
-    --text-xs: .8125rem;
-    --text-sm: .9375rem;
-  }
-  [data-portal]:not(:where([data-portal="AFFILIATE"])) .rc-workspace [class~="text-[9px]"] { font-size: 10px; }
-  [data-portal]:not(:where([data-portal="AFFILIATE"])) .rc-workspace [class~="text-[10px]"] { font-size: 11px; }
-  [data-portal]:not(:where([data-portal="AFFILIATE"])) .rc-workspace [class~="text-[10.5px]"] { font-size: 11.5px; }
-  [data-portal]:not(:where([data-portal="AFFILIATE"])) .rc-workspace :is([class~="text-[11px]"], .employer-desk .pill) { font-size: 12px; }
-  [data-portal]:not(:where([data-portal="AFFILIATE"])) .rc-workspace :is([class~="text-[12px]"], .employer-desk table) { font-size: 13px; }
-  [data-portal]:not(:where([data-portal="AFFILIATE"])) .rc-workspace :is([class~="text-[13px]"], .employer-desk label, .employer-desk button) { font-size: 14px; }
-  [data-portal]:not(:where([data-portal="AFFILIATE"])) .rc-workspace .sales-desk td button { font-size: 13px; }
-  [data-portal]:not(:where([data-portal="AFFILIATE"])) .rc-workspace :is([class~="text-[14px]"], .employer-desk) { font-size: 15px; }
-}
 @media screen and (max-width: 767px) {
   [data-portal]:not(:where([data-portal="AFFILIATE"])) .rc-workspace :is(input:not([type=checkbox],[type=radio],[type=range]),select,textarea) { font-size: 1rem; }
 }
-@media screen and (min-width: 768px) {
-  [data-portal]:not(:where([data-portal="AFFILIATE"])) .rc-workspace .employer-desk :is(input, select) { font-size: 14px; }
-  [data-portal]:not(:where([data-portal="AFFILIATE"])) .rc-workspace .sales-desk td input { font-size: 13px; }
-}
-
 @media screen and (max-width: 767px) {
   :is([data-portal="CLIENT"], [data-portal="SME"], [data-portal="EMPLOYEE"]) .rc-workspace
     :where(section, article, form, fieldset, button, .rounded-xl, .rounded-2xl, .rounded-3xl) {

@@ -1,6 +1,7 @@
 import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { AuthUser, PersonaItem, PortalType } from './types';
-import { apiFetch, clearStoredAuth, getStoredToken, setStoredAuth } from './api/client';
+import { apiFetch, clearStoredAuth, endSession, getDeadline, getStoredToken, setStoredAuth } from './api/client';
+import { useSessionActivity } from './api/useSessionActivity';
 import { canOpenNav } from './components/layout/navConfig';
 import { LoginPage } from './pages/LoginPage';
 import { getPortalMode, isUserAllowedInMode, portalTitleForMode } from './portalMode';
@@ -92,15 +93,23 @@ export function App() {
   const [activeNav, setActiveNav] = useState<string>('dashboard:overview');
   const [booting, setBooting] = useState(() => Boolean(getStoredToken()));
 
+  useSessionActivity(user ? getStoredToken() : null);
+
   useEffect(() => {
     document.title = portalTitleForMode(portalMode);
-    if (!getStoredToken()) {
+    const token = getStoredToken();
+    if (!token) {
       setBooting(false);
+      return;
+    }
+    if (getDeadline() <= Date.now()) {
+      endSession(token, true);
       return;
     }
     const init = async () => {
       try {
         const me = await apiFetch<{ user: AuthUser }>('/auth/me');
+        if (getStoredToken() !== token) return;
         if (isUserAllowedInMode(me.user.portal, portalMode)) {
           setUser(me.user);
           setActiveNav(defaultNavForPortal(me.user.portal));
@@ -137,7 +146,7 @@ export function App() {
   }, [showPreviewDirectory, user?.userId, portalMode]);
 
   const handleAuthenticated = (token: string, nextUser: AuthUser) => {
-    setStoredAuth(token, nextUser);
+    setStoredAuth(token);
     const defaultNav = defaultNavForPortal(nextUser.portal);
     if (
       nextUser.portal === 'ADMIN' &&
@@ -156,7 +165,7 @@ export function App() {
     if (!token) return;
     try {
       const me = await apiFetch<{ user: AuthUser }>('/auth/me');
-      setStoredAuth(token, me.user);
+      if (token !== getStoredToken()) return;
       setUser(me.user);
     } catch {
       // ignore transient errors

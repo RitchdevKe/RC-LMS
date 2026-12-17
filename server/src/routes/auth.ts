@@ -4,7 +4,7 @@ import { getDb, newId, runInTx } from '../db/index.js';
 import { begin, current, end, limited, loginPortal, loginUser, mobile, emailEnabled, sendEmailCode, validMailbox, sendCode, checkSms, checkApp, setupKey, type LoginUser } from '../domain/loginMfa.js';
 import { checkPassword, hashPassword } from '../db/seed.js';
 import { resolveUserAccess } from '../domain/rbac.js';
-import { createSessionForUser, requireAuth, requirePortal, requireSubmodule } from '../middleware/auth.js';
+import { IDLE_LIMIT_MS, createSessionForUser, requireAuth, requirePortal, requireSubmodule } from '../middleware/auth.js';
 import { nowNairobiISO, validateKenyanPhone } from '../domain/money.js';
 
 export const authRouter = Router();
@@ -334,8 +334,9 @@ authRouter.post('/return-persona', (req, res) => {
   if (!token || !/^rc_mfa_[a-f0-9]{64}$/.test(token) || !proof) return void res.status(401).json({ error: 'Return from the browser that opened this preview.' });
   const db = getDb();
   const result = runInTx(db, () => {
-    const session = db.prepare('SELECT user_id,preview_owner_id,expires_at FROM sessions WHERE token=? AND preview_return_hash=?').get(token, hashProof(proof));
-    if (!session || Date.parse(String(session.expires_at)) <= Date.now()) return null;
+    const session = db.prepare('SELECT user_id,preview_owner_id,expires_at,last_activity_ms FROM sessions WHERE token=? AND preview_return_hash=?').get(token, hashProof(proof));
+    if (!session || !(Date.parse(String(session.expires_at)) > Date.now()) ||
+        !(Number(session.last_activity_ms) + IDLE_LIMIT_MS > Date.now())) return null;
     const owner = db.prepare("SELECT id,email,full_name,portal,role,role_id,sme_id,individual_id,employee_id,affiliate_id FROM users WHERE id=? AND portal='ADMIN' AND status='ACTIVE'")
       .get(session.preview_owner_id) as { id:string;email:string;full_name:string;portal:string;role:string;role_id:string|null;sme_id:string|null;individual_id:string|null;employee_id:string|null;affiliate_id:string|null } | undefined;
     db.prepare('DELETE FROM sessions WHERE token=?').run(token);
@@ -354,7 +355,22 @@ authRouter.post('/return-persona', (req, res) => {
 });
 
 authRouter.get('/me', requireAuth, (req, res) => {
-  res.json({ user: req.auth });
+  res.set('Cache-Control','no-store').json({ user: req.auth, remainingMs: res.locals.sessionRemainingMs });
+});
+
+// Polling, dashboards and other API requests must never extend a session.
+authRouter.get('/session', requireAuth, (_req, res) => {
+  res.set('Cache-Control','no-store').json({ remainingMs: res.locals.sessionRemainingMs });
+});
+
+authRouter.post('/activity', requireAuth, (req, res) => {
+  const now = Date.now();
+  // A coalesced event can only move the reported activity back in time.
+  const age = Number.isSafeInteger(req.body?.ageMs) ? Math.max(0, req.body.ageMs) : 0;
+  const result = getDb().prepare('UPDATE sessions SET last_activity_ms=max(last_activity_ms,?) WHERE token=? AND last_activity_ms>?')
+    .run(now-age, req.headers.authorization!.slice(7).trim(), now - IDLE_LIMIT_MS);
+  if (!result.changes) return void res.status(401).json({ error: 'Session ended. Please sign in again.' });
+  res.status(204).end();
 });
 
 authRouter.post('/logout', requireAuth, (req, res) => {

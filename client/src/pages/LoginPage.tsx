@@ -30,7 +30,7 @@ export const LoginPage: React.FC<{
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState(() => sessionStorage.getItem('mkash:sign-out') ?? '');
   const [help, setHelp] = useState(false);
   const [busy, setBusy] = useState(false);
   const [emailEnabled,setEmailEnabled] = useState(false);

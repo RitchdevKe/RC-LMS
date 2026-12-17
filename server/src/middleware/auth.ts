@@ -2,7 +2,7 @@ import { portalGrant } from '../domain/loginMfa.js';
 import { randomBytes } from 'node:crypto';
 import { withProvenanceActor } from '../db/provenance.js';
 import type { Request, Response, NextFunction } from 'express';
-import { getDb, newId } from '../db/index.js';
+import { getDb, newId, runInTx } from '../db/index.js';
 import { nowNairobiISO } from '../domain/money.js';
 import {
   hasCapability,
@@ -12,6 +12,7 @@ import {
   type UserCapabilities,
 } from '../domain/rbac.js';
 
+export const IDLE_LIMIT_MS = 10 * 60 * 1000;
 export interface AuthContext {
   userId: string;
   email: string;
@@ -47,7 +48,7 @@ export function requireAuth(req: Request, res: Response, next: NextFunction): vo
   const db = getDb();
   const row = db
     .prepare(
-      `SELECT s.token, s.expires_at, s.preview_owner_id, s.portal_grant_id, s.portal AS session_portal, u.id AS user_id, u.email, u.full_name, u.portal, u.role, u.role_id,
+      `SELECT s.token, s.last_activity_ms, s.expires_at, s.preview_owner_id, s.portal_grant_id, s.portal AS session_portal, u.id AS user_id, u.email, u.full_name, u.portal, u.role, u.role_id,
               u.sme_id, u.individual_id, u.employee_id, u.affiliate_id, u.status
        FROM sessions s
        JOIN users u ON u.id = s.user_id
@@ -57,6 +58,7 @@ export function requireAuth(req: Request, res: Response, next: NextFunction): vo
     | {
         token: string;
         portal_grant_id: string | null;
+        last_activity_ms: number;
         session_portal: string;
         preview_owner_id: string | null;
         expires_at: string | null;
@@ -74,9 +76,11 @@ export function requireAuth(req: Request, res: Response, next: NextFunction): vo
       }
     | undefined;
 
-  if (row?.expires_at) {
-    const expMs = new Date(row.expires_at).getTime();
-    if (!Number.isNaN(expMs) && expMs <= Date.now()) {
+  if (row) {
+    const now = Date.now();
+    const deadline = Math.min(Date.parse(row.expires_at || ''), row.last_activity_ms + IDLE_LIMIT_MS);
+    res.locals.sessionRemainingMs = deadline - now;
+    if (!Number.isFinite(deadline) || deadline <= now) {
       db.prepare(`DELETE FROM sessions WHERE token = ?`).run(token);
       res.status(401).json({ error: 'Invalid or expired session' });
       return;
@@ -116,7 +120,7 @@ export function requireAuth(req: Request, res: Response, next: NextFunction): vo
       res.status(401).json({ error: 'Preview authorization has ended. Please sign in.' });
       return;
     }
-    if (!['GET','HEAD','OPTIONS'].includes(req.method) && !(req.method === 'POST' && req.baseUrl === '/api/auth' && req.path === '/logout')) {
+    if (!['GET','HEAD','OPTIONS'].includes(req.method) && !(req.method === 'POST' && req.baseUrl === '/api/auth' && ['/logout','/activity'].includes(req.path))) {
       res.status(403).json({ error: 'Persona preview is read-only.' });
       return;
     }
@@ -294,9 +298,13 @@ export function createSessionForUser(userId: string, options?: { expiresAt: stri
   const token = 'rc_mfa_' + randomBytes(32).toString('hex');
   const now = nowNairobiISO();
   const expiresAt = options?.expiresAt || new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
-  db.prepare(
-    `INSERT INTO sessions (token, user_id, portal, role, sme_id, created_at, expires_at, preview_owner_id, preview_return_hash, portal_grant_id)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-  ).run(token, user.id, user.portal, user.role, user.sme_id, now, expiresAt, options?.ownerId || null, options?.returnHash || null, linked?.id || null);
-  return token;
+  // A preview belongs to the administrator. Leave the target's own session intact.
+  return runInTx(db, () => {
+    db.prepare('DELETE FROM sessions WHERE COALESCE(preview_owner_id,user_id)=?').run(options?.ownerId || userId);
+    db.prepare(
+      `INSERT INTO sessions (token, user_id, portal, role, sme_id, created_at, expires_at, preview_owner_id, preview_return_hash, portal_grant_id, last_activity_ms)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(token, userId, user.portal, user.role, user.sme_id, now, expiresAt, options?.ownerId || null, options?.returnHash || null, linked?.id || null, Date.now());
+    return token;
+  });
 }

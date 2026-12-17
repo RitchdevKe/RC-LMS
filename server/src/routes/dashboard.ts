@@ -25,6 +25,7 @@ dashboardRouter.use(requireAuth, requirePortal('ADMIN'));
  * All KPIs, charts, funnel, PAR ageing and ledger rows are computed live from SQLite.
  */
 dashboardRouter.get('/overview', requireSubmodule('dashboard:overview', 'dashboard:quick-stats'), (req, res) => {
+  res.set('Cache-Control','no-store');
   const auth = req.auth!;
   const can = (id: string) => isSubmoduleAllowed(auth.access, id);
   const widget = (key: string) => auth.access.allowedWidgets.includes(key);
@@ -34,7 +35,9 @@ dashboardRouter.get('/overview', requireSubmodule('dashboard:overview', 'dashboa
     .prepare(
       `SELECT
          COUNT(*) AS total_facilities,
-         SUM(CASE WHEN status IN ('ACTIVE','OVERDUE','RESTRUCTURED') THEN 1 ELSE 0 END) AS active_facilities,
+         COUNT(CASE WHEN status IN ('ACTIVE','OVERDUE','RESTRUCTURED') THEN 1 END) AS active_facilities,
+         COUNT(DISTINCT CASE WHEN status IN ('ACTIVE','OVERDUE','RESTRUCTURED') THEN product_family END) AS active_families,
+         COUNT(CASE WHEN disbursed_principal_cents > 0 THEN 1 END) AS funded_facilities,
          COALESCE(SUM(approved_limit_cents), 0) AS approved_limit_cents,
          COALESCE(SUM(disbursed_principal_cents), 0) AS disbursed_principal_cents,
          COALESCE(SUM(outstanding_principal_cents), 0) AS outstanding_principal_cents,
@@ -256,7 +259,7 @@ dashboardRouter.get('/overview', requireSubmodule('dashboard:overview', 'dashboa
       label: 'Active Facilities',
       valueCents: facilityTotals.active_facilities,
       formattedValue: String(facilityTotals.active_facilities),
-      context: `Across 4 confirmed product families`,
+      context: `Active product families: ${facilityTotals.active_families}`,
       tone: 'purple',
       sparkline: activeCountSpark,
     },
@@ -358,7 +361,7 @@ dashboardRouter.get('/overview', requireSubmodule('dashboard:overview', 'dashboa
       )
       .get() as { c: number }
   ).c;
-  const disbursedCount = facilityTotals.total_facilities;
+  const disbursedCount = facilityTotals.funded_facilities;
   const funnelMax = Math.max(1, leadCount, appCount, disbursedCount);
 
   const originationFunnel = [
@@ -453,6 +456,7 @@ dashboardRouter.get('/overview', requireSubmodule('dashboard:overview', 'dashboa
   `).get() : undefined;
 
   res.json({
+    asOf: new Date().toISOString(),
     readiness,
     canViewLedger: can('loans:register'),
     coreMetrics: widget('wgt_core_kpis') ? coreMetrics : [],

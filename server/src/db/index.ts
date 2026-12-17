@@ -34,6 +34,14 @@ function applyIdempotentMigrations(db: DatabaseSync): void {
   if (!hasColumn(db, 'sessions', 'portal_grant_id')) db.exec('ALTER TABLE sessions ADD COLUMN portal_grant_id TEXT');
   if (!hasColumn(db, 'sessions', 'preview_owner_id')) db.exec('ALTER TABLE sessions ADD COLUMN preview_owner_id TEXT REFERENCES users(id)');
   if (!hasColumn(db, 'sessions', 'preview_return_hash')) db.exec('ALTER TABLE sessions ADD COLUMN preview_return_hash TEXT');
+  // Old browser-wide tokens have no reliable activity time or per-tab owner.
+  if (!hasColumn(db, 'sessions', 'last_activity_ms')) {
+    runInTx(db, () => {
+      db.exec('ALTER TABLE sessions ADD COLUMN last_activity_ms INTEGER NOT NULL DEFAULT 0');
+      db.exec('DELETE FROM sessions WHERE last_activity_ms=0');
+    });
+  }
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS session_per_owner ON sessions(COALESCE(preview_owner_id,user_id))');
   if (!hasColumn(db, 'report_schedules', 'next_due_at')) {
     db.exec('ALTER TABLE report_schedules ADD COLUMN next_due_at TEXT');
     db.exec("UPDATE report_schedules SET status='PAUSED' WHERE id IN ('sch_seed_1','sch_seed_2','sch_seed_3')");

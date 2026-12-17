@@ -79,6 +79,7 @@ CREATE TABLE IF NOT EXISTS sessions (
   expires_at TEXT NOT NULL,
   preview_owner_id TEXT REFERENCES users(id),
   preview_return_hash TEXT,
+  last_activity_ms INTEGER NOT NULL,
   portal_grant_id TEXT
 );
 

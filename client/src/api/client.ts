@@ -1,18 +1,45 @@
 const TOKEN_KEY = 'ritch_capital_token';
 const USER_KEY = 'ritch_capital_user';
+const DEADLINE_KEY = 'mkash:idle-deadline';
+export const IDLE_MS = 600_000;
+export const NOTICE_KEY = 'mkash:sign-out';
+
+// Drop the previous release's shared credentials, including the cached profile.
+localStorage.removeItem(TOKEN_KEY);
+localStorage.removeItem(USER_KEY);
 
 export function getStoredToken(): string | null {
-  return localStorage.getItem(TOKEN_KEY);
+  return sessionStorage.getItem(TOKEN_KEY);
 }
 
-export function setStoredAuth(token: string, user: unknown): void {
-  localStorage.setItem(TOKEN_KEY, token);
-  localStorage.setItem(USER_KEY, JSON.stringify(user));
+export function getDeadline() {
+  return Number(sessionStorage.getItem(DEADLINE_KEY) || 0);
+}
+
+export function setDeadline(deadline: number) {
+  sessionStorage.setItem(DEADLINE_KEY, String(deadline));
+}
+
+export function setStoredAuth(token: string): void {
+  sessionStorage.setItem(TOKEN_KEY, token);
+  setDeadline(Date.now() + IDLE_MS);
+  sessionStorage.removeItem(NOTICE_KEY);
 }
 
 export function clearStoredAuth(): void {
-  localStorage.removeItem(TOKEN_KEY);
-  localStorage.removeItem(USER_KEY);
+  sessionStorage.removeItem(TOKEN_KEY);
+  sessionStorage.removeItem(USER_KEY);
+  sessionStorage.removeItem(DEADLINE_KEY);
+}
+
+export function endSession(token: string, idle = false) {
+  if (token !== getStoredToken()) return;
+  clearStoredAuth();
+  sessionStorage.setItem(NOTICE_KEY, idle ? 'Signed out after 10 minutes of inactivity.' : 'Your session ended. Please sign in again.');
+  if (idle) {
+    void fetch('/api/auth/logout', {method:'POST',keepalive:true,headers:{Authorization:'Bearer '+token}}).catch(() => {});
+  }
+  window.location.reload();
 }
 
 export async function apiFetch<T = unknown>(
@@ -33,6 +60,9 @@ export async function apiFetch<T = unknown>(
     headers,
   });
 
+  if (res.status === 401 && token && path !== '/auth/logout') {
+    endSession(token, Date.now() >= getDeadline());
+  }
   const text = await res.text();
   let data: unknown = {};
   try {

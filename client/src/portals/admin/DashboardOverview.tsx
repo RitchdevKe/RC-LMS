@@ -9,6 +9,7 @@ import {
   Send,
   Sparkles,
 } from 'lucide-react';
+import { useVisibleRefresh } from '../../api/useVisibleRefresh';
 import { apiFetch } from '../../api/client';
 import { AuthUser, formatKes, maskId } from '../../types';
 import { MetricCard } from '../../components/common/MetricCard';
@@ -22,6 +23,7 @@ import { DiversitySlice, ProductDiversityChart } from '../../components/charts/P
 import { OriginationFunnel, ParAgeingChart } from '../../components/charts/OriginationFunnel';
 
 interface OverviewPayload {
+  asOf: string;
   readiness?: { openOwnership: number; invalidPeriods: number; failedPayments: number; quarantined: number; seedMarkers: number; journalExceptions: number };
   canViewLedger: boolean;
   coreMetrics: Array<{
@@ -101,21 +103,28 @@ export const DashboardOverview: React.FC<{
   const [aiResponse, setAiResponse] = useState<{ answer: string; basis: string; guardrail: string } | null>(null);
   const [aiLoading, setAiLoading] = useState(false);
 
+  const fetching = React.useRef(false);
   const loadOverview = async () => {
-    setLoading(true);
+    if (fetching.current) return;
+    fetching.current = true;
+    if (!data) setLoading(true);
     try {
-      const res = await apiFetch<OverviewPayload>('/dashboard/overview');
+      const res = await apiFetch<OverviewPayload>('/dashboard/overview', {cache:'no-store'});
       setData(res);
+      setSelectedFacility(current => current && (res.portfolioLedger.find(f => f.id === current.id) ?? null));
       setOverviewError(false);
     } catch {
       setOverviewError(true);
     } finally {
+      fetching.current = false;
       setLoading(false);
     }
   };
 
+  const showMetrics = subTab === 'dashboard:overview' || subTab === 'dashboard:quick-stats';
+  useVisibleRefresh(loadOverview, showMetrics);
   useEffect(() => {
-    if (subTab === 'dashboard:overview' || subTab === 'dashboard:quick-stats') loadOverview();
+    if (showMetrics) loadOverview();
   }, [subTab]);
 
   const filteredLedger = useMemo(() => {
@@ -326,8 +335,14 @@ export const DashboardOverview: React.FC<{
           <h1 className="font-display text-lg font-extrabold text-[#310264]">
             {subTab === 'dashboard:quick-stats' ? 'Dashboard — Quick Stats' : 'Dashboard — Portfolio Overview'}
           </h1>
+          {data.asOf && <p className="mt-1 text-xs text-[#5B4D72]">
+            Updated <time dateTime={data.asOf}>{new Date(data.asOf).toLocaleTimeString('en-GB',{timeZone:'Africa/Nairobi'})}</time> EAT · Refreshes every 15 seconds
+          </p>}
+          {!!data.readiness?.seedMarkers && <p className="mt-1 text-xs font-semibold text-amber-800">
+            This database still contains seed records. Review balances before using these figures for reporting.
+          </p>}
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={loadOverview}
@@ -427,7 +442,7 @@ export const DashboardOverview: React.FC<{
             <div className={`${hasWidget('wgt_product_mix') ? 'lg:col-span-7' : 'lg:col-span-12'} rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-xs`}>
               <div className="mb-2.5 flex items-center justify-between">
                 <h2 className="text-sm font-bold text-[#310264]">Disbursement vs. Collection Performance</h2>
-                <Badge tone="purple">Live Ledger</Badge>
+                <Badge tone="purple">Portfolio data</Badge>
               </div>
               <DisbursementCollectionChart data={data.monthlyPerformance} />
             </div>
