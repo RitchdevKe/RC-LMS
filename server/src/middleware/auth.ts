@@ -1,3 +1,4 @@
+import { portalGrant } from '../domain/loginMfa.js';
 import { randomBytes } from 'node:crypto';
 import { withProvenanceActor } from '../db/provenance.js';
 import type { Request, Response, NextFunction } from 'express';
@@ -23,6 +24,7 @@ export interface AuthContext {
   employeeId: string | null;
   affiliateId: string | null;
   isPreview?: boolean;
+  profileUserId?: string;
   access: UserAccessContext;
 }
 
@@ -45,7 +47,7 @@ export function requireAuth(req: Request, res: Response, next: NextFunction): vo
   const db = getDb();
   const row = db
     .prepare(
-      `SELECT s.token, s.expires_at, s.preview_owner_id, u.id AS user_id, u.email, u.full_name, u.portal, u.role, u.role_id,
+      `SELECT s.token, s.expires_at, s.preview_owner_id, s.portal_grant_id, s.portal AS session_portal, u.id AS user_id, u.email, u.full_name, u.portal, u.role, u.role_id,
               u.sme_id, u.individual_id, u.employee_id, u.affiliate_id, u.status
        FROM sessions s
        JOIN users u ON u.id = s.user_id
@@ -54,6 +56,8 @@ export function requireAuth(req: Request, res: Response, next: NextFunction): vo
     .get(token) as
     | {
         token: string;
+        portal_grant_id: string | null;
+        session_portal: string;
         preview_owner_id: string | null;
         expires_at: string | null;
         user_id: string;
@@ -84,6 +88,23 @@ export function requireAuth(req: Request, res: Response, next: NextFunction): vo
     return;
   }
 
+  const grant = row.portal_grant_id ? portalGrant(db,row.user_id,row.session_portal) : undefined;
+  if (row.portal_grant_id && (row.preview_owner_id || grant?.grant_id!==row.portal_grant_id)) {
+    db.prepare('DELETE FROM sessions WHERE token=?').run(token);
+    res.status(401).json({error:'Portal access has changed. Sign in again.'});
+    return;
+  }
+  if (grant) {
+    const hosts:Record<string,string>={'app.mkash.co.ke':'ADMIN','sme.mkash.co.ke':'CLIENT',
+      'payroll.mkash.co.ke':'SME','staff.mkash.co.ke':'EMPLOYEE'};
+    const host=req.hostname?.toLowerCase();
+    if (Object.hasOwn(hosts,host) && hosts[host]!==grant.portal) {
+      res.status(403).json({error:'Use the portal where you signed in.'});
+      return;
+    }
+    Object.assign(row,grant);
+  }
+
   if (row.preview_owner_id) {
     const owner = db.prepare("SELECT id,role,role_id,portal FROM users WHERE id=? AND status='ACTIVE' AND portal='ADMIN'").get(row.preview_owner_id) as
       {id:string;role:string;role_id:string|null;portal:string} | undefined;
@@ -102,6 +123,7 @@ export function requireAuth(req: Request, res: Response, next: NextFunction): vo
   }
   req.auth = {
     isPreview: Boolean(row.preview_owner_id),
+    profileUserId: grant?.profile_id,
     userId: row.user_id,
     email: row.email,
     fullName: row.full_name,
@@ -257,19 +279,24 @@ export function logSecurityDenial(req: Request, reason: string): void {
   }
 }
 
-export function createSessionForUser(userId: string, options?: { expiresAt: string; ownerId?: string; returnHash?: string }): string {
+export function createSessionForUser(userId: string, options?: { expiresAt: string; ownerId?: string; returnHash?: string }, linked?: {id:string;portal:string}): string {
   const db = getDb();
   const user = db.prepare(`SELECT * FROM users WHERE id = ?`).get(userId) as
     | { id: string; portal: string; role: string; sme_id: string | null }
     | undefined;
   if (!user) throw new Error('User not found');
 
+  if (linked) {
+    const grant=portalGrant(db,userId,linked.portal);
+    if (!grant || grant.grant_id!==linked.id || options?.ownerId) throw new Error('Portal authorization expired.');
+    Object.assign(user, grant);
+  }
   const token = 'rc_mfa_' + randomBytes(32).toString('hex');
   const now = nowNairobiISO();
   const expiresAt = options?.expiresAt || new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
   db.prepare(
-    `INSERT INTO sessions (token, user_id, portal, role, sme_id, created_at, expires_at, preview_owner_id, preview_return_hash)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
-  ).run(token, user.id, user.portal, user.role, user.sme_id, now, expiresAt, options?.ownerId || null, options?.returnHash || null);
+    `INSERT INTO sessions (token, user_id, portal, role, sme_id, created_at, expires_at, preview_owner_id, preview_return_hash, portal_grant_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+  ).run(token, user.id, user.portal, user.role, user.sme_id, now, expiresAt, options?.ownerId || null, options?.returnHash || null, linked?.id || null);
   return token;
 }

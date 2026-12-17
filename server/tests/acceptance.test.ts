@@ -155,6 +155,76 @@ test('SMS-only login blocks setup and valid app codes while preserving linked de
   }
 });
 
+test('One administrator signs in under explicit portal grants with separate audit identity and revocable sessions',async()=>{
+  const db=setupFreshDb();
+  const {loginUser,mobile}=await import('../src/domain/loginMfa.js');
+  const {hashPassword}=await import('../src/db/seed.js');
+  const password='test-only-'+crypto.randomUUID();
+  const email='operator@example.invalid';
+  const id='usr_cross_portal';
+  db.prepare(`INSERT INTO users(id,email,phone,full_name,password_hash,portal,role,status,created_at)
+    VALUES (?,?,?,'Test Operator',?,'ADMIN','SUPER_ADMIN','LOCKED',CURRENT_TIMESTAMP)`)
+    .run(id,email,'+254711111111',hashPassword(password));
+  const cases=[
+    ['ADMIN',id,'/dashboard/overview'],['SME','usr_sme1_app','/sme/overview'],
+    ['EMPLOYEE','usr_emp_1','/employee/me'],['CLIENT','usr_client_1','/client-smart/scoring']
+  ];
+  for(const [portal,profile] of cases.slice(1)) {
+    db.prepare(`INSERT INTO portal_access_grants(id,owner_id,profile_id,portal,role,role_id,sme_id,individual_id,employee_id,created_at)
+      SELECT ?,?,id,portal,role,role_id,sme_id,individual_id,employee_id,CURRENT_TIMESTAMP FROM users WHERE id=?`)
+      .run('grant_'+portal,id,profile);
+  }
+  const old={...process.env};
+  const server=createApp({skipSeed:true}).listen(0,'127.0.0.1');
+  await new Promise<void>(resolve=>server.once('listening',resolve));
+  const base='http://127.0.0.1:'+(server.address() as {port:number}).port+'/api';
+  try {
+    Object.assign(process.env,{MKASH_QA_LOGIN_USERS:'usr_sme1_app,usr_emp_1,usr_client_1,usr_admin_1',
+      MKASH_QA_EMAIL_USERS:'usr_finance_1',MKASH_QA_LOGIN_PHONE:'0712222222'});
+    for(const [portal] of cases) assert.equal(loginUser(db,email,portal),undefined);
+    db.prepare("UPDATE users SET status='ACTIVE' WHERE id=?").run(id);
+    assert.equal(loginUser(db,email,'AFFILIATE'),undefined);
+    assert.equal(loginUser(db,'0712222222','ADMIN')?.id,'usr_admin_1');
+    for(const [portal,profile,path] of cases) {
+      const target=db.prepare('SELECT * FROM users WHERE id=?').get(profile)!;
+      const acct=loginUser(db,'0711111111',portal)!;
+      assert.equal(acct.id,id);
+      assert.equal(mobile(acct),'+254711111111');
+      if(portal!=='ADMIN')assert.equal(loginUser(db,'0712222222',portal)?.id,profile);
+      const response=await verifiedLogin(base+'/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({identifier:email,password,portal})});
+      assert.equal(response.status,200);
+      const {token,user}=await response.json() as any;
+      const get=(route:string)=>fetch(base+route,{headers:{Authorization:'Bearer '+token}});
+      const me=(await (await get('/auth/me')).json() as any).user;
+      assert.equal(user.portal,portal);
+      assert.equal(me.userId,id);
+      assert.equal(me.email,email);
+      assert.equal(me.role,target.role);
+      assert.equal(me.portal,portal);
+      assert.equal(me.isPreview,false);
+      assert.equal(me.employeeId,target.employee_id);
+      assert.equal(me.individualId,target.individual_id);
+      assert.equal(me.smeId,target.sme_id);
+      assert.equal((await get(path)).status,200,portal);
+      assert.equal(db.prepare("SELECT count(*) n FROM audit_events WHERE actor_user_id=? AND portal=? AND action='USER_LOGIN'").get(id,portal)!.n,1);
+      if (portal==='ADMIN') continue;
+      assert.notEqual(me.access.roleCode,'SUPER_ADMIN');
+      assert.equal((await get('/dashboard/overview')).status,403);
+      if(portal==='SME')assert.equal((await get('/sme/overview?smeId=sme_2')).status,403);
+      if(portal==='CLIENT')db.prepare("UPDATE users SET individual_id=NULL WHERE id=?").run(profile);
+      else if(portal==='SME')db.prepare("UPDATE users SET status='SUSPENDED' WHERE id=?").run(profile);
+      else db.prepare('DELETE FROM portal_access_grants WHERE profile_id=?').run(profile);
+      assert.equal((await get('/auth/me')).status,401);
+      assert.equal(loginUser(db,email,portal),undefined);
+    }
+  } finally {
+    for(const k of ['MKASH_QA_LOGIN_USERS','MKASH_QA_EMAIL_USERS','MKASH_QA_LOGIN_PHONE'])
+      if(old[k]===undefined) delete process.env[k]; else process.env[k]=old[k];
+    server.close();
+  }
+});
+
 test('Resend sign-in sends only to the account and binds the email code to one challenge and portal',async()=>{
   const {begin,loginUser}=await import('../src/domain/loginMfa.js');
   const db=setupFreshDb();

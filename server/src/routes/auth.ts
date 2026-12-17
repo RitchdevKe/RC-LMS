@@ -192,7 +192,7 @@ authRouter.post('/mfa/verify',(req,res)=>{
   const token = runInTx(db, () => {
     if (item.upgraded) db.prepare('UPDATE users SET password_hash=? WHERE id=?').run(item.upgraded,user.id);
     if (linking) recordFactor(user,'MFA_AUTHENTICATOR_LINKED','APP');
-    const sessionToken = createSessionForUser(user.id);
+    const sessionToken = createSessionForUser(user.id,undefined,user.grant_id ? {id:user.grant_id,portal:user.portal} : undefined);
     const roleRow = db.prepare(`SELECT name FROM system_roles WHERE code = ?`).get(user.role) as { name?: string } | undefined;
     db.prepare(
       `INSERT INTO login_activity_logs (id, user_id, full_name, email, role_name, portal, action, details, device, ip_address, status, created_at)
@@ -212,7 +212,8 @@ authRouter.post('/mfa/verify',(req,res)=>{
     db.prepare(
       `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, sme_id, action, entity_type, entity_id, reason, created_at)
        VALUES (?, ?, ?, ?, ?, ?, 'USER_LOGIN', 'USER', ?, ?, ?)`
-    ).run(newId('aud'), activityId, user.id, user.role, user.portal, user.sme_id, user.id, method==='sms'?'Password + SMS':method==='email'?'Password + Email':'Password + Authenticator', now);
+    ).run(newId('aud'), activityId, user.id, user.role, user.portal, user.sme_id, user.id, (method==='sms'?'Password + SMS':method==='email'?'Password + Email':'Password + Authenticator') +
+        (user.grant_id ? ' via '+user.grant_id+' for profile '+user.profile_id : ''), now);
     return sessionToken;
   });
 

@@ -31,6 +31,7 @@ function applyIdempotentMigrations(db: DatabaseSync): void {
     db.exec("ALTER TABLE split_payment_mandates ADD COLUMN setup_preferences TEXT");
   }
   if (!hasColumn(db, 'verification_checks', 'findings_json')) db.exec('ALTER TABLE verification_checks ADD COLUMN findings_json TEXT');
+  if (!hasColumn(db, 'sessions', 'portal_grant_id')) db.exec('ALTER TABLE sessions ADD COLUMN portal_grant_id TEXT');
   if (!hasColumn(db, 'sessions', 'preview_owner_id')) db.exec('ALTER TABLE sessions ADD COLUMN preview_owner_id TEXT REFERENCES users(id)');
   if (!hasColumn(db, 'sessions', 'preview_return_hash')) db.exec('ALTER TABLE sessions ADD COLUMN preview_return_hash TEXT');
   if (!hasColumn(db, 'report_schedules', 'next_due_at')) {

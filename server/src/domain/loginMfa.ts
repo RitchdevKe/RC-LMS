@@ -4,6 +4,7 @@ import type { Request } from 'express';
 import { validateKenyanPhone } from './money.js';
 
 export type LoginUser = {
+  grant_id?:string; profile_id?:string;
   id:string; email:string; phone:string|null; full_name:string; password_hash:string;
   portal:string; role:string; role_id:string|null; sme_id:string|null;
   individual_id:string|null; employee_id:string|null; affiliate_id:string|null;
@@ -33,17 +34,47 @@ export function mobile(user:LoginUser) {
   return qa ? qa.phone : validateKenyanPhone(user.phone || '');
 }
 
+type Grant = Pick<LoginUser,'role'|'role_id'|'sme_id'|'employee_id'|'individual_id'> & {
+  grant_id:string; profile_id:string; portal:'SME'|'CLIENT'|'EMPLOYEE'; affiliate_id:null;
+};
+
+// Never inherit an administrator's capabilities on a linked portal or authenticate
+// using the profile's credentials. A changed role, employer or beneficiary needs a new grant.
+export function portalGrant(db: DatabaseSync, ownerId: string, portal: string) {
+  return db.prepare(`SELECT g.id AS grant_id,g.profile_id,g.portal,g.role,g.role_id,
+      g.sme_id,g.individual_id,g.employee_id,NULL AS affiliate_id
+    FROM portal_access_grants g
+    JOIN users a ON a.id=g.owner_id AND a.status='ACTIVE' AND a.portal='ADMIN' AND a.role='SUPER_ADMIN'
+    JOIN users p ON p.id=g.profile_id AND p.status='ACTIVE' AND p.portal=g.portal
+      AND p.role=g.role AND p.role_id IS g.role_id AND p.sme_id IS g.sme_id
+      AND p.individual_id IS g.individual_id AND p.employee_id IS g.employee_id
+    WHERE g.owner_id=? AND g.portal=? AND g.role<>'SUPER_ADMIN'
+      AND (g.role_id IS NULL OR EXISTS (SELECT 1 FROM system_roles r WHERE r.id=g.role_id AND r.code=g.role))
+      AND ((g.portal='SME' AND EXISTS(SELECT 1 FROM smes WHERE id=g.sme_id))
+        OR (g.portal='CLIENT' AND (EXISTS(SELECT 1 FROM individual_customers WHERE id=g.individual_id)
+          OR EXISTS(SELECT 1 FROM smes WHERE id=g.sme_id)))
+        OR (g.portal='EMPLOYEE' AND EXISTS(SELECT 1 FROM sme_employees WHERE id=g.employee_id AND sme_id=g.sme_id)))`)
+    .get(ownerId,portal) as Grant | undefined;
+}
+
+function scopedLogin(db:DatabaseSync, user:LoginUser, portal:string) {
+  if (!portal || portal===user.portal) return user;
+  const grant=portalGrant(db,user.id,portal);
+  return grant ? {...user,...grant} : undefined;
+}
+
 export function loginUser(db:DatabaseSync, identifier:string, portal:string) {
   const phone = validateKenyanPhone(identifier);
   if (!phone && !identifier.includes('@')) return;
-  const users = db.prepare("SELECT * FROM users WHERE status='ACTIVE' AND (portal<>'AFFILIATE' OR EXISTS(SELECT 1 FROM affiliates a WHERE a.id=users.affiliate_id AND a.status='ACTIVE')) AND (?='' OR portal=?) AND (? OR lower(trim(email))=lower(?))")
-    .all(portal,portal,phone?1:0,identifier) as LoginUser[];
+  const users = db.prepare("SELECT * FROM users WHERE status='ACTIVE' AND (portal<>'AFFILIATE' OR EXISTS(SELECT 1 FROM affiliates a WHERE a.id=users.affiliate_id AND a.status='ACTIVE')) AND (?='' OR portal=? OR (portal='ADMIN' AND EXISTS (SELECT 1 FROM portal_access_grants g WHERE g.owner_id=users.id AND g.portal=?))) AND (? OR lower(trim(email))=lower(?))")
+    .all(portal,portal,portal,phone?1:0,identifier) as LoginUser[];
   const matches = phone ? users.filter(u => !qaRoute(u)?.emailOnly && mobile(u) === phone) : users;
-  return matches.length === 1 ? matches[0] : undefined;
+  const scoped = matches.map(user=>scopedLogin(db,user,portal)).filter((u): u is LoginUser=>!!u);
+  return scoped.length === 1 ? scoped[0] : undefined;
 }
 
 type Challenge = {
-  userId:string; fingerprint:string; expires:number; otp?:Buffer; pending?:Buffer;
+  userId:string; portal:string; fingerprint:string; expires:number; otp?:Buffer; pending?:Buffer;
   sending?:boolean; sentAt?:number; upgraded?:string;
 };
 const secret = randomBytes(32);
@@ -77,7 +108,7 @@ export function limited(db:DatabaseSync, bucket:string, limit:number, ms:number,
 
 function fingerprint(u:LoginUser) {
   return createHmac('sha256',secret).update(JSON.stringify([u.id,u.email,u.phone,mobile(u),u.password_hash,
-    u.portal,u.role,u.role_id,u.sme_id,u.individual_id,u.employee_id,u.affiliate_id])).digest('hex');
+    u.portal,u.role,u.role_id,u.sme_id,u.individual_id,u.employee_id,u.affiliate_id,u.grant_id,u.profile_id])).digest('hex');
 }
 
 export function begin(db:DatabaseSync,u:LoginUser,upgraded?:string) {
@@ -85,7 +116,7 @@ export function begin(db:DatabaseSync,u:LoginUser,upgraded?:string) {
   const id=randomBytes(32).toString('hex');
   const expires=Date.now()+300000;
   for (const [k,v] of sessions) if (v.expires<=Date.now() || v.userId===u.id) sessions.delete(k);
-  sessions.set(id,{userId:u.id,fingerprint:fingerprint(u),expires,upgraded});
+  sessions.set(id,{userId:u.id,portal:u.portal,fingerprint:fingerprint(u),expires,upgraded});
   const phone=mobile(u);
   const enrolled=!!db.prepare('SELECT 1 FROM login_authenticators WHERE user_id=?').get(u.id);
   return {challenge:id,expires,phone:phone ? '••• '+phone.slice(-4) : null,enrolled};
@@ -95,8 +126,9 @@ export function current(db:DatabaseSync,req:Request) {
   const id=req.body?.challenge;
   const item=store(db).challenges.get(id);
   if (!item || item.expires<=Date.now()) return;
-  const user=db.prepare("SELECT * FROM users WHERE id=? AND status='ACTIVE' AND (portal<>'AFFILIATE' OR EXISTS(SELECT 1 FROM affiliates a WHERE a.id=users.affiliate_id AND a.status='ACTIVE'))").get(item.userId) as LoginUser|undefined;
+  const base=db.prepare("SELECT * FROM users WHERE id=? AND status='ACTIVE' AND (portal<>'AFFILIATE' OR EXISTS(SELECT 1 FROM affiliates a WHERE a.id=users.affiliate_id AND a.status='ACTIVE'))").get(item.userId) as LoginUser|undefined;
   const portal=loginPortal(req);
+  const user=base && scopedLogin(db,base,item.portal);
   if (!user || (portal && portal!==user.portal) || item.fingerprint!==fingerprint(user)) return;
   return {item,user,id};
 }

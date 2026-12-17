@@ -44,6 +44,23 @@ CREATE TABLE IF NOT EXISTS users (
   created_at TEXT NOT NULL
 );
 
+-- An additional portal shares the administrator's credentials, never the profile's password.
+-- Pin both the role and tenant, so a moved profile cannot silently change the grant.
+CREATE TABLE IF NOT EXISTS portal_access_grants (
+  id TEXT PRIMARY KEY,
+  owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  profile_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  portal TEXT NOT NULL CHECK(portal IN ('CLIENT','SME','EMPLOYEE')),
+  role TEXT NOT NULL,
+  role_id TEXT,
+  sme_id TEXT,
+  individual_id TEXT,
+  employee_id TEXT,
+  created_at TEXT NOT NULL,
+  CHECK(owner_id<>profile_id),
+  UNIQUE(owner_id,portal)
+);
+
 CREATE TABLE IF NOT EXISTS login_authenticators (
   user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
   iv BLOB NOT NULL,
@@ -61,7 +78,8 @@ CREATE TABLE IF NOT EXISTS sessions (
   created_at TEXT NOT NULL,
   expires_at TEXT NOT NULL,
   preview_owner_id TEXT REFERENCES users(id),
-  preview_return_hash TEXT
+  preview_return_hash TEXT,
+  portal_grant_id TEXT
 );
 
 -- 2. Marketing & CRM
