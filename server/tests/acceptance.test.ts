@@ -618,53 +618,84 @@ test('Tilil USSD requires a verified caller, ordered inputs and one confirmation
     assert.match(await shared('check','3'),/^CON MKASH/);
     assert.match(await shared('check','0'),/^END MKASH/);
     assert.match(await shared('check','3*0'),/^END MKASH/);
-    assert.match(await shared('check','32445566'),/^END Service unavailable/);
     assert.equal(db.prepare('SELECT count(*) n FROM ussd_identity_sessions').get()!.n,0);
-    // The public handset rehearsal must work with production protections on,
-    // and must never share a handle, instruction or session with the app.
-    const snapshot=()=>['mpesa_b2c_transactions','payment_instructions','salary_advances','ussd_identity_sessions','ussd_advance_quotes','journals','audit_events']
-      .map(name=>db.prepare('SELECT * FROM '+name).all());
-    const baseline=snapshot();
     t.mock.timers.enable({apis:['Date'],now:Date.parse('2026-12-17T09:00:00Z')});
     Object.assign(process.env,{NODE_ENV:'production',TILIL_USSD_INPUT:'cumulative',TILIL_USSD_QA_PHONE:'0700000000',
-      TILIL_USSD_QA_UNTIL:'2026-12-20T21:00:00Z'});
+      TILIL_USSD_QA_UNTIL:'2026-12-20T21:00:00Z',TILIL_USSD_REVIEW_ONLY:'true'});
     for (const source of ['', '192.0.2.44', '185.240.51.122, 192.0.2.44']) {
       await call('blocked','3','254700000000','',403,'app.mkash.co.ke','*658#',source);
     }
     for (const source of ['185.240.51.122','185.240.51.50','197.248.122.31']) {
-      assert.match(await call('ok','3',undefined,'',200,'app.mkash.co.ke','*658#',source),/Connection test only/);
+      assert.match(await call('ok','3',undefined,'',200,'app.mkash.co.ke','*658#',source),/Enter your National ID/);
     }
-    const qa=(s:string,input:string)=>call('qa-'+s,input,'254700000000','',200,'app.mkash.co.ke','*658#');
-    assert.match(await shared('other','3'),/Connection test only/);
-    assert.match(await qa('skip','3*90000001'),/expired/);
-    const testStart=async(s:string)=>{
-      assert.match(await qa(s,'3'),/TEST.*\nMKASH.*\nEnter test ID 90000001/);
-      assert.match(await qa(s,'3*90000001'),/Check limit/);
+    const funds=()=>['mpesa_b2c_transactions','payment_instructions','salary_advances','payment_receipts','journals','credit_applications']
+      .map(name=>db.prepare('SELECT count(*) n FROM '+name).get()?.n);
+    const before=funds();
+    const review=(sid:string,answer:string,phone='0714556677')=>call('rev'+sid,answer,phone,'',200,'app.mkash.co.ke','*658#');
+    db.exec("UPDATE users SET phone='0700000000' WHERE id='usr_emp_1'");
+    for (const id of ['32445566','90000001']){
+      await review(id,'3','0700000000');
+      assert.match(await review(id,'3*'+id,'0700000000'),/^END Unable/);
+    }
+    const employee=async(s:string)=>{
+      assert.match(await review(s,'3'),/^CON Welcome to MKASH/);
+      const menu=await review(s,'3*32445566','254714556677');
+      assert.match(menu,/Welcome, Faith!\n1. Access salary advance\n2. Repay Working Capital\n3. Request payroll overdraft/);
+      assert.ok(menu.length<=160);
     };
-    await qa('exit','3');
-    assert.match(await qa('exit','3*0'),/^END Session ended/);
-    await qa('id','3');
-    assert.match(await qa('id','3*32445566'),/^END Unable/);
-    await testStart('order');
-    assert.match(await qa('order','3*90000001*1*1000*1'),/expired/);
-    await testStart('advance');
-    assert.match(await qa('advance','3*90000001*1'),/20,000/);
-    const qaQuote=await qa('advance','3*90000001*1*1000');
-    assert.match(qaQuote,/Fee .*KES 75\nNet Payout: KES 925/);
-    assert.ok(qaQuote.length<=160);
-    const confirmed=await qa('advance','3*90000001*1*1000*1');
-    assert.match(confirmed,/Simulated B2C: TEST/);
-    assert.match(confirmed,/TEST - no funds\nREQUEST RECEIVED/);
-    assert.equal(await qa('advance','3*90000001*1*1000*1'),confirmed);
-    await testStart('history');
-    assert.ok((await qa('history','3*90000001*2')).includes(confirmed.split('Ref: ')[1].split('\n')[0]));
-    await testStart('limit');
-    assert.match(await qa('limit','3*90000001*1'),/Available: KES 19,000/);
-    assert.match(await qa('limit','3*90000001*1*20000'),/exceeds/);
-    assert.deepEqual(snapshot(),baseline);
-    assert.equal(getDb(),db);
-    t.mock.timers.tick(4*86400000);
-    assert.match(await qa('expired','3'),/Connection test only/);
+    await employee('changed');
+    db.exec("UPDATE sme_employees SET phone='0700000000' WHERE id='emp_1'");
+    assert.match(await review('changed','3*32445566*2'),/^END Unable/);
+    await review('edit','3','0700000000');
+    assert.match(await review('edit','3*32445566','0700000000'),/^END Unable/);
+    db.exec("UPDATE sme_employees SET phone='+254714556677' WHERE id='emp_1'");
+    await employee('cancel');
+    const cancel=(v:string)=>review('cancel','3*32445566*3'+v);
+    await cancel('');await cancel('*8000');
+    assert.match(await cancel('*8000*2'),/cancelled/);
+    await employee('skip');
+    assert.match(await review('skip','3*32445566*2*500*1'),/expired/);
+    const admin=createSessionForUser('usr_admin_1');
+    for (const option of ['1','2','3']){
+      await employee(option);
+      const step=(v:string)=>review(option,'3*32445566*'+option+v);
+      const prefix=option==='1'?'*1':'';
+      if (option==='1') assert.match(await step(''),/Employer: Savanna/);
+      const amount=option==='1'?'*3':'*1000';
+      assert.match(await step(prefix),option==='1'?/3. KES 7,500/:/Enter amount/);
+      const prompt=await step(prefix+amount);
+      assert.match(prompt,/review/i);
+      if (option==='1') assert.match(prompt,/Processing fee: KES 750\nNet amount: KES 6,750\nTotal repayment: KES 7,500/);
+      const result=await step(prefix+amount+'*1');
+      assert.match(result,/Submitted for review/);
+      assert.equal(await step(prefix+amount+'*1'),result);
+      const cases=await fetch('http://127.0.0.1:'+port+'/api/operations/support-cases',{headers:{Authorization:'Bearer '+admin}});
+      const items=(await cases.json() as any).cases.filter((c:any)=>result.includes(c.case_no));
+      assert.equal(items.length,1);
+      assert.equal(items[0].requester_id,'emp_1');
+      assert.equal(items[0].status,'OPEN');
+      const event=db.prepare("SELECT * FROM audit_events WHERE entity_id=? AND action='SUPPORT_CASE_CREATED'").get(items[0].id)!;
+      assert.equal(event.actor_user_id,'usr_emp_1');
+      assert.equal(JSON.parse(String(event.after_json)).amountCents,option==='1'?750000:100000);
+      assert.equal(JSON.parse(String(event.after_json)).option,Number(option));
+      assert.ok(!JSON.stringify([event,items]).includes('32445566'));
+    }
+    assert.equal(db.prepare("SELECT count(*) n FROM support_cases WHERE case_no LIKE 'CASE-USSD-%'").get()?.n,3);
+    await employee('status');
+    await review('status','3*32445566*1');
+    assert.match(await review('status','3*32445566*1*2'),/CASE-USSD-.*KES 7,500 \(IN REVIEW\)/);
+    const client=(value:string)=>review('client',value,'0712345678');
+    await client('3');assert.match(await client('3*29884512'),/Welcome, Amina!/);
+    assert.match(await client('3*29884512*1'),/require an active employee/);
+    db.exec("UPDATE directors_signatories SET phone='+254722889900' WHERE id='dir_1'");
+    const employer=(value:string)=>review('director',value,'0722889900');
+    await employer('3');assert.match(await employer('3*24551109'),/Welcome, David!/);
+    await employer('3*24551109*3');await employer('3*24551109*3*10000');
+    assert.match(await employer('3*24551109*3*10000*1'),/Submitted for review/);
+    assert.equal(db.prepare("SELECT requester_id FROM support_cases WHERE portal='SME' AND case_no LIKE 'CASE-USSD-%'").get()?.requester_id,'sme_1');
+    assert.deepEqual(funds(),before);
+    delete process.env.TILIL_USSD_REVIEW_ONLY;
+    t.mock.timers.tick(301000);
     t.mock.timers.reset();
     if(old.NODE_ENV===undefined) delete process.env.NODE_ENV; else process.env.NODE_ENV=old.NODE_ENV;
     delete process.env.TILIL_USSD_QA_PHONE;
@@ -679,35 +710,36 @@ test('Tilil USSD requires a verified caller, ordered inputs and one confirmation
     const id='32445566';
     const start=async(s:string)=>{
       assert.match(await call(s,''),/^CON Welcome/);
-      assert.match(await call(s,id),/^CON MKASH/);
+      assert.match(await call(s,id),/^CON Welcome, Faith/);
     };
     assert.match(await shared('wrong','4'),/^END Session expired/);
     assert.match(await shared('split','3'),/^CON Welcome/);
-    assert.match(await shared('split',id),/^CON MKASH/);
+    assert.match(await shared('split',id),/^CON Welcome, Faith/);
     assert.match(await shared('split','0'),/^END Thank/);
     process.env.TILIL_USSD_INPUT='cumulative';
     assert.match(await shared('combined','3'),/^CON Welcome/);
-    assert.match(await shared('combined','3*'+id),/^CON MKASH/);
+    assert.match(await shared('combined','3*'+id),/^CON Welcome, Faith/);
     assert.match(await shared('combined','3*'+id+'*0'),/^END Thank/);
     process.env.TILIL_USSD_INPUT='single';
     await call('id','');
     assert.match(await call('id','00000000'),/^END Unable/);
     await start('phone');
     assert.match(await call('phone','2','0700000000'),/^END Session expired/);
+    await call('phone','1');
     assert.match(await call('phone','2'),/^END Recent Advances/);
     await start('quit');
     assert.match(await call('quit','0'),/^END Thank/);
     day(14);
-    await start('window');
+    await start('window');await call('window','1');
     assert.match(await call('window','1'),/^END Unavailable/);
     day(15);
     await start('changed');
     db.prepare("UPDATE sme_employees SET status='SUSPENDED' WHERE id='emp_1'").run();
     assert.match(await call('changed','1'),/^END Unable/);
     db.prepare("UPDATE sme_employees SET status='ACTIVE' WHERE id='emp_1'").run();
-    await start('cancel');
-    assert.match(await call('cancel','1'),/Enter amount/);
-    assert.match(await call('cancel','1000'),/Fee/);
+    await start('cancel');await call('cancel','1');
+    assert.match(await call('cancel','1'),/Choose an advance/);
+    assert.match(await call('cancel','3'),/Processing fee/);
     assert.match(await call('cancel','2'),/cancelled/);
     assert.match(await call('cancel','1'),/^END Session expired/);
     const count=()=>Number(db.prepare("SELECT count(*) n FROM salary_advances WHERE employee_id='emp_1' AND channel='USSD'").get()!.n);
@@ -715,17 +747,18 @@ test('Tilil USSD requires a verified caller, ordered inputs and one confirmation
       process.env.TILIL_USSD_INPUT=mode;
       if(mode==='cumulative'){
         assert.match(await shared(mode,'3'),/^CON Welcome/);
-        assert.match(await shared(mode,'3*'+id),/^CON MKASH/);
+        assert.match(await shared(mode,'3*'+id),/^CON Welcome, Faith/);
       } else await start(mode);
+      if(mode==='cumulative')await shared(mode,'3*'+id+'*1');else await call(mode,'1');
       const before=count();
-      const step=(v:string)=>mode==='single'?call(mode,v.split('*').pop()!):shared(mode,'3*'+id+'*'+v);
-      assert.match(await step('1'),/Enter amount/);
-      const quote=await step('1*1000');
-      assert.match(quote,/Net Payout/);
-      assert.equal(await step('1*1000'),quote);
-      const result=await step('1*1000*1');
+      const step=(v:string)=>mode==='single'?call(mode,v.split('*').pop()!):shared(mode,'3*'+id+'*1*'+v);
+      assert.match(await step('1'),/Choose an advance/);
+      const quote=await step('1*2');
+      assert.match(quote,/Net amount/);
+      assert.equal(await step('1*2'),quote);
+      const result=await step('1*2*1');
       assert.match(result,/^END REQUEST RECEIVED/);
-      assert.equal(await step('1*1000*1'),result);
+      assert.equal(await step('1*2*1'),result);
       assert.equal(count(),before+1);
       const ref=result.split('Ref: ')[1].split('\n')[0];
       const evidence=db.prepare(`SELECT p.status, p.amount_cents, a.net_payout_cents, e.actor_user_id
@@ -742,11 +775,11 @@ test('Tilil USSD requires a verified caller, ordered inputs and one confirmation
           JOIN employee_roster_periods r ON r.id=s.roster_period_id AND r.sme_id=s.sme_id WHERE a.advance_no=?`).get(ref)!;
         assert.equal(advance.roster_status,'CONFIRMED');
         assert.equal(advance.approved_by,'usr_sme1_app');
-        assert.equal(advance.processing_fee_cents,7500);
-        assert.equal(advance.net_payout_cents,92500);
+        assert.equal(advance.processing_fee_cents,50000);
+        assert.equal(advance.net_payout_cents,450000);
         const {initiateB2cDisbursement,applyB2cCallback}=await import('../src/domain/mpesaDaraja.js');
         const payout={sourceType:'SALARY_ADVANCE',sourceId:String(advance.id),commandId:'SalaryPayment' as const,
-          phone:'0714556677',amountKes:925,recipientName:String(advance.employee_name),
+          phone:'0714556677',amountKes:4500,recipientName:String(advance.employee_name),
           actorUserId:'usr_finance_1',actorRole:'FINANCE_TREASURY'};
         const n=()=>db.prepare("SELECT count(*) AS n FROM payment_instructions WHERE source_id=?").get(advance.id)!.n;
         await assert.rejects(initiateB2cDisbursement(db,{...payout,amountKes:1000}),/No matching/);
@@ -755,7 +788,7 @@ test('Tilil USSD requires a verified caller, ordered inputs and one confirmation
         await assert.rejects(initiateB2cDisbursement(db,payout),/No matching/);
         assert.equal(n(),1);
         const cb={conversationId:tx.conversation_id,originatorConversationId:tx.originator_conversation_id,
-          resultCode:0,resultDesc:'QA only',mpesaReceiptNo:'TESTSA0925',amountKes:925};
+          resultCode:0,resultDesc:'QA only',mpesaReceiptNo:'TESTSA0925',amountKes:4500};
         applyB2cCallback(db,{...cb,timedOut:true,resultCode:-1});
         assert.throws(()=>applyB2cCallback(db,{...cb,amountKes:924}),/amount mismatch/);
         assert.equal(applyB2cCallback(db,cb).transaction.status,'COMPLETED');
@@ -764,11 +797,11 @@ test('Tilil USSD requires a verified caller, ordered inputs and one confirmation
         const matched=db.prepare("SELECT * FROM reconciliation_entries WHERE statement_ref=?").get(cb.mpesaReceiptNo)!;
         assert.equal(matched.matched_entity_id,tx.instruction_id);
         assert.equal(matched.match_status,'MATCHED');
-        assert.equal(matched.amount_cents,92500);
+        assert.equal(matched.amount_cents,450000);
         const {batch,lines}=preparePayrollBatch(db,{smeId:'sme_1',facilityId:'fac_pf_1',periodLabel:'2026-11',
           preparedBy:'usr_sme1_prep',lines:[{employeeId:'emp_1',netSalaryCents:kesToCents(60000)}]});
         assert.deepEqual(JSON.parse(String(lines[0].linked_advance_ids)),[advance.id]);
-        assert.equal(lines[0].net_payout_cents,kesToCents(59000));
+        assert.equal(lines[0].net_payout_cents,kesToCents(55000));
         const batchId=String(batch!.id);
         approvePayrollBatchBySme(db,{smeId:'sme_1',batchId,approverUserId:'usr_sme1_app'});
         releasePayrollBatch(db,{batchId,siscomApproverUserId:'usr_admin_1',disbursementDateISO:'2026-11-16'});
@@ -781,8 +814,8 @@ test('Tilil USSD requires a verified caller, ordered inputs and one confirmation
           WHERE j.source_event_id IN (?,?) AND j.status='POSTED' GROUP BY j.id ORDER BY j.rowid`).all(advance.id,batchId);
         assert.equal(entries.length,2);
         for(const e of entries) assert.equal(e.dr,e.cr);
-        assert.deepEqual(entries.map(e=>e.receivable),[100000,-100000]);
-        assert.equal(await step('1*1000*1'),result);
+        assert.deepEqual(entries.map(e=>e.receivable),[500000,-500000]);
+        assert.equal(await step('1*2*1'),result);
         assert.equal(count(),before+1);
         const single=db.prepare("SELECT * FROM salary_advances WHERE employee_id='emp_1' AND status='REQUESTED' AND channel='USSD'").get()!;
         const failed=await initiateB2cDisbursement(db,{...payout,sourceId:String(single.id)});
@@ -793,7 +826,7 @@ test('Tilil USSD requires a verified caller, ordered inputs and one confirmation
       }
     }
   } finally {
-    for (const k of ['NODE_ENV','TILIL_USSD_QA_PHONE','TILIL_USSD_QA_UNTIL','TILIL_USSD_CHECK_ONLY','TILIL_USSD_ENABLED','TILIL_USSD_TOKEN','TILIL_USSD_RESPONSE','TILIL_USSD_INPUT']) {
+    for (const k of ['NODE_ENV','TILIL_USSD_REVIEW_ONLY','TILIL_USSD_QA_PHONE','TILIL_USSD_QA_UNTIL','TILIL_USSD_CHECK_ONLY','TILIL_USSD_ENABLED','TILIL_USSD_TOKEN','TILIL_USSD_RESPONSE','TILIL_USSD_INPUT']) {
       if(old[k]===undefined) delete process.env[k]; else process.env[k]=old[k];
     }
     server.close();
@@ -818,12 +851,12 @@ test('USSD confirmation requires the disclosed quote and a replay returns the sa
   }
   try {
     assert.match((await step('')).screen, /Enter your National ID Number/);
-    assert.match((await step('1')).screen, /verify your National ID/);
+    assert.match((await step('1*1')).screen, /verify your National ID/);
     assert.match((await step('', undefined, '00000000')).screen, /Unable to verify/);
     const employee = db.prepare("SELECT national_id FROM sme_employees WHERE id='emp_1'").get()!;
     const webRequest = async (nationalId: string, channel: string) => fetch(`http://127.0.0.1:${port}/api/employee/salary-advance/request`, {
       method:'POST', headers:{Authorization:`Bearer ${token}`, 'Content-Type':'application/json'},
-      body:JSON.stringify({amountKes:1000, nationalId, channel})
+      body:JSON.stringify({amountKes:3000, nationalId, channel})
     });
     assert.equal((await webRequest('00000000','EMPLOYEE_PORTAL')).status,403);
     assert.equal((await webRequest(String(employee.national_id),'USSD')).status,400);
@@ -832,18 +865,18 @@ test('USSD confirmation requires the disclosed quote and a replay returns the sa
     assert.ok(sessionId);
     for (const day of [14, 15, 20, 21]) {
       db.prepare("UPDATE config_register SET value=? WHERE key='SA_SIMULATED_DAY_OF_MONTH'").run(String(day));
-      assert.match((await step('1')).screen, day === 15 || day === 20 ? /Enter amount/ : /Unavailable/);
+      assert.match((await step('1*1')).screen, day === 15 || day === 20 ? /Choose an advance/ : /Unavailable/);
     }
     db.prepare("UPDATE config_register SET value='16' WHERE key='SA_SIMULATED_DAY_OF_MONTH'").run();
-    assert.match((await step('1*999')).screen, /product limits/);
-    const cancelled = await step('1*1000');
-    assert.match((await step('1*1000*2', cancelled.quoteId)).screen, /cancelled/);
-    assert.match((await step('1*1000*1', cancelled.quoteId)).screen, /review/);
-    const quote = await step('1*1000');
+    assert.match((await step('1*1*999')).screen, /listed amount/);
+    const cancelled = await step('1*1*3');
+    assert.match((await step('1*1*3*2', cancelled.quoteId)).screen, /cancelled/);
+    assert.match((await step('1*1*3*1', cancelled.quoteId)).screen, /review/);
+    const quote = await step('1*1*3');
     assert.ok(quote.quoteId);
-    assert.match((await step('1*1001*1', quote.quoteId)).screen, /review/);
-    assert.match((await step('1*1000*1', quote.quoteId)).screen, /REQUEST RECEIVED/);
-    assert.match((await step('1*1000*1', quote.quoteId)).screen, /already received/);
+    assert.match((await step('1*1*2*1', quote.quoteId)).screen, /review/);
+    assert.match((await step('1*1*3*1', quote.quoteId)).screen, /REQUEST RECEIVED/);
+    assert.match((await step('1*1*3*1', quote.quoteId)).screen, /already received/);
     assert.equal(db.prepare('SELECT COUNT(*) AS n FROM payment_instructions WHERE idempotency_key=?').get(quote.quoteId)?.n, 1);
   } finally {
     server.close();
@@ -878,7 +911,7 @@ test('Staff statement links only its employee advance to outbound evidence and t
   await new Promise<void>(resolve => server.once('listening', resolve));
   try {
     const advance = requestSalaryAdvance(db, { employeeId:'emp_1', channel:'EMPLOYEE_PORTAL',
-      actorUserId:'usr_emp_1', requestedAmountCents:240000, overrideDayOfMonth:16 });
+      actorUserId:'usr_emp_1', requestedAmountCents:300000, overrideDayOfMonth:16 });
     const token = createSessionForUser('usr_emp_1');
     const port = (server.address() as {port:number}).port;
     async function readHistory() {
@@ -916,7 +949,7 @@ test('Staff confirmation rejects stale terms and replays a submitted request onl
   const quote = {snapshotId: elig.snapshotId!, feeBps: elig.feeBps, payoutDestination: emp.payout_channel + ':' + emp.payout_account};
   const submit = (override: Partial<typeof quote>) => requestSalaryAdvance(db, {
     employeeId: 'emp_1', actorUserId: 'usr_emp_1', channel: 'EMPLOYEE_PORTAL',
-    overrideDayOfMonth: 16, requestedAmountCents: 240000, idempotencyKey: 'staff-review-test',
+    overrideDayOfMonth: 16, requestedAmountCents: 300000, idempotencyKey: 'staff-review-test',
     quote: {...quote, ...override},
   });
   for (const change of [{snapshotId:'old'}, {feeBps:quote.feeBps+1}, {payoutDestination:'changed'}]) {
@@ -939,7 +972,9 @@ test('Staff advance requests respect the configured product range and salary cap
   });
   assert.throws(() => request(119999), /product limits/);
   assert.throws(() => request(500001), /product limits/);
-  assert.equal(request(120000).requested_amount_cents, 120000);
+  assert.throws(()=>request(120000),/tier/);
+  assert.deepEqual(eligibility.tierCents,[300000,500000]);
+  assert.equal(request(300000).requested_amount_cents, 300000);
 });
 
 test('SA-02 & SA-03: Window 15th-20th auto-approves eligible requests and blocks outside window', () => {
@@ -947,15 +982,15 @@ test('SA-02 & SA-03: Window 15th-20th auto-approves eligible requests and blocks
   // Inside window (16th)
   const adv = requestSalaryAdvance(db, {
     employeeId: 'emp_1',
-    requestedAmountCents: kesToCents(15000),
+    requestedAmountCents: kesToCents(7500),
     channel: 'EMPLOYEE_PORTAL',
     actorUserId: 'usr_emp_1',
     overrideDayOfMonth: 16,
   }) as { auto_approved: number; processing_fee_cents: number; net_payout_cents: number; status: string };
 
   assert.equal(adv.auto_approved, 1);
-  assert.equal(adv.processing_fee_cents, kesToCents(1125)); // 7.50% of 15,000
-  assert.equal(adv.net_payout_cents, kesToCents(13875));
+  assert.equal(adv.processing_fee_cents, kesToCents(750)); // 10% of 7,500
+  assert.equal(adv.net_payout_cents, kesToCents(6750));
   assert.equal(adv.status, 'REQUESTED');
   assert.equal(adv.provider_ref,null);
   const pi=db.prepare("SELECT * FROM payment_instructions WHERE source_id=?").get(adv.id)!;
@@ -1214,7 +1249,7 @@ test('ACC-01: Double-entry General Ledger remains balanced across all operations
   const db = setupFreshDb();
   requestSalaryAdvance(db, {
     employeeId: 'emp_1',
-    requestedAmountCents: kesToCents(12000),
+    requestedAmountCents: kesToCents(10000),
     channel: 'EMPLOYEE_PORTAL',
     actorUserId: 'usr_emp_1',
     overrideDayOfMonth: 16,
@@ -1566,7 +1601,7 @@ test('PAY-01: Monthly Credit Pricing (Access/Maintenance Fees), Invoices, Reconc
     assert.equal(byFam.get('DIGITAL_INFRASTRUCTURE')?.interest_rate_bps, 300);
     assert.equal(byFam.get('PAYROLL_FINANCING')?.interest_rate_bps, 350);
     assert.equal(byFam.get('SALARY_ADVANCE')?.interest_rate_bps, 0);
-    assert.equal(byFam.get('SALARY_ADVANCE')?.fee_bps, 750);
+    assert.equal(byFam.get('SALARY_ADVANCE')?.fee_bps, 1000);
     for (const p of products) {
       assert.equal(p.interest_period, 'MONTHLY');
       assert.equal(p.access_fee_bps, 0);
@@ -6999,7 +7034,7 @@ test('Employee advance traces to a confirmed employer roster and settles exactly
   const db = setupFreshDb();
   const elig = checkSalaryAdvanceEligibility(db, 'emp_1', 16);
   const advance = requestSalaryAdvance(db, {
-    employeeId: 'emp_1', requestedAmountCents: kesToCents(1000), channel: 'EMPLOYEE_PORTAL',
+    employeeId: 'emp_1', requestedAmountCents: kesToCents(3000), channel: 'EMPLOYEE_PORTAL',
     actorUserId: 'usr_emp_1', overrideDayOfMonth: 16,
   })!;
   seedAdvanceSettlement(db,String(advance.id));
@@ -7010,11 +7045,11 @@ test('Employee advance traces to a confirmed employer roster and settles exactly
   assert.equal(source.status, 'CONFIRMED');
   assert.equal(source.approved_by, 'usr_sme1_app');
   assert.equal(source.net_salary_cents, kesToCents(60000));
-  assert.equal(advance.net_payout_cents, kesToCents(925));
+  assert.equal(advance.net_payout_cents, kesToCents(2700));
   const { batch, lines } = preparePayrollBatch(db, {smeId:'sme_1', facilityId:'fac_pf_1', periodLabel:'2026-11',
     preparedBy:'usr_sme1_prep', lines:[{employeeId:'emp_1',netSalaryCents:kesToCents(60000)}]});
   assert.deepEqual(JSON.parse(String(lines[0].linked_advance_ids)), [advance.id]);
-  assert.equal(lines[0].net_payout_cents, kesToCents(59000));
+  assert.equal(lines[0].net_payout_cents, kesToCents(57000));
   const remittance = processEmployerSalaryAdvanceRemittance(db, {smeId:'sme_1',advanceIds:[String(advance.id)],
     channel:'BANK_TRANSFER',externalRef:'QA-RESERVED',actorUserId:'usr_sme1_app'});
   assert.equal(remittance[0].status, 'DUPLICATE_REJECTED');
@@ -7596,7 +7631,7 @@ test('Employer batch lifecycle shares paid amounts and traceable owners across p
 test('Employer remittance links one exact inbound payment to each advance and its remaining principal', async () => {
   const db = setupFreshDb();
   const extra = requestSalaryAdvance(db, {
-    employeeId:'emp_1', requestedAmountCents:kesToCents(2000), channel:'EMPLOYEE_PORTAL',
+    employeeId:'emp_1', requestedAmountCents:kesToCents(3000), channel:'EMPLOYEE_PORTAL',
     actorUserId:'usr_emp_1', overrideDayOfMonth:16,
   }) as { id:string };
   seedAdvanceSettlement(db,extra.id);
@@ -7627,25 +7662,25 @@ test('Employer remittance links one exact inbound payment to each advance and it
       });
       assert.equal(imported.status,201);
     };
-    await statement('QA-OTHER-OWNER','Another Employer',11874.75);
+    await statement('QA-OTHER-OWNER','Another Employer',12874.75);
     await statement('QA-WRONG-AMOUNT','Savanna Fiber Ltd',12000);
     for (const externalRef of ['QA-OTHER-OWNER','QA-WRONG-AMOUNT']) {
       const rejected = await (await remit({ externalRef })).json() as { allocatedCount:number };
       assert.equal(rejected.allocatedCount,0);
     }
-    await statement(remittance.externalRef,'Savanna Fiber Ltd',11874.75);
+    await statement(remittance.externalRef,'Savanna Fiber Ltd',12874.75);
     const mixed = await (await remit({ advanceIds:[...advances,'invalid-id'] })).json() as { allocatedCount:number };
     assert.equal(mixed.allocatedCount,0);
     const allocated = await (await remit({ advanceIds:[...advances,extra.id] })).json() as {
       totalSettledCents:number; results:Array<{ amountCents:number }>;
     };
-    assert.equal(allocated.totalSettledCents,1187475);
-    assert.deepEqual(allocated.results.map(r => r.amountCents),[987475,200000]);
+    assert.equal(allocated.totalSettledCents,1287475);
+    assert.deepEqual(allocated.results.map(r => r.amountCents),[987475,300000]);
     const matched = db.prepare('SELECT id,matched_entity_id,match_status FROM reconciliation_entries WHERE statement_ref=?').get(remittance.externalRef)!;
     assert.equal(matched.match_status,'MATCHED');
     const lines = db.prepare('SELECT account_code,debit_cents,credit_cents FROM journal_lines WHERE journal_id=? ORDER BY rowid').all(matched.matched_entity_id);
     assert.deepEqual(lines.map(l => [l.account_code,l.debit_cents,l.credit_cents]),[
-      ['1010',1187475,0],['1210',0,987475],['1210',0,200000],
+      ['1010',1287475,0],['1210',0,987475],['1210',0,300000],
     ]);
     for (const id of advances) {
       const audit = db.prepare("SELECT actor_user_id,after_json FROM audit_events WHERE entity_id=? AND action='SALARY_ADVANCE_REMITTANCE_ALLOCATED'").get(id)!;

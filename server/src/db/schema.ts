@@ -274,6 +274,13 @@ CREATE TABLE IF NOT EXISTS net_salary_snapshots (
   created_at TEXT NOT NULL
 );
 
+-- Retain the roster contact at confirmation. A later change to the current
+-- employee or a login cannot silently replace a confirmed handset number.
+CREATE TABLE IF NOT EXISTS ussd_roster_contacts (
+  snapshot_id TEXT PRIMARY KEY REFERENCES net_salary_snapshots(id) ON DELETE CASCADE,
+  phone TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS employee_status_history (
   id TEXT PRIMARY KEY,
   sme_id TEXT NOT NULL,

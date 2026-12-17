@@ -217,11 +217,12 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
     );
   }
 
+  const tiers:number[]=(elig.tierCents ?? []).map((v:number)=>v/100);
   const minimumKes = elig.minimumRequestCents / 100;
   const maximumKes = elig.maximumRequestCents / 100;
   const cents = Math.round(amountKes * 100);
   const fee = Math.round(cents * elig.feeBps / 10000);
-  const validAmount = amountKes > 0 && cents / 100 === amountKes && amountKes >= minimumKes && amountKes <= maximumKes;
+  const validAmount = tiers.includes(amountKes) && cents / 100 === amountKes && amountKes >= minimumKes && amountKes <= maximumKes;
   const requestDisabled = submitting || !historyReady || !!err || !elig.eligible || !validAmount || !/^[0-9]{1,20}$/.test(requestNationalId);
   const quote = {
     snapshotId: elig.snapshotId,
@@ -252,13 +253,15 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
           {review && !reviewing && <p role="alert">Eligibility or payout details changed. Please review again.</p>}
           {!reviewing && (
             <div className="space-y-3">
-              {maximumKes >= minimumKes && <p>Request range: {formatKes(elig.minimumRequestCents)} to {formatKes(elig.maximumRequestCents)}</p>}
-              <label className="block font-semibold">Amount (KES)
-                <input type="number" inputMode="decimal" min={minimumKes} max={maximumKes} step="0.01" required aria-label="Requested advance in KES"
-                  className="mt-1 w-full rounded-xl border px-3 py-3 text-base" value={amountKes || ''}
-                  onChange={e => {setAmountKes(Number(e.target.value)); setReview(null);}} />
+              <label className="block font-semibold">Choose an advance amount
+                <select required aria-label="Requested advance in KES" disabled={!elig.eligible || !tiers.length}
+                  className="mt-1 w-full rounded-xl border bg-white px-3 py-3 text-base" value={validAmount ? amountKes : ''}
+                  onChange={e=>{setAmountKes(Number(e.target.value)); setReview(null);}}>
+                  <option value="">Select amount</option>
+                  {tiers.map(tier=><option key={tier} value={tier}>{formatKes(tier*100)}</option>)}
+                </select>
               </label>
-              {!!amountKes && !validAmount && <p role="alert">Enter an amount within your limit with up to two decimal places.</p>}
+              {!tiers.length && <p role="status">No available tier fits your current limit.</p>}
               <label className="block font-semibold">National ID number
                 <input className="mt-1 w-full rounded-xl border px-3 py-3 text-base" type="password" inputMode="numeric" autoComplete="off"
                   disabled={!elig.eligible} required maxLength={20} value={requestNationalId}
@@ -286,7 +289,7 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
   );
   const salaryKes = Math.max(0, calcSalaryKes ?? elig.netSalaryCents / 100);
   const capKes = Math.floor(salaryKes / 3);
-  const transferKes = Math.min(capKes, maximumKes);
+  const transferKes = tiers.filter(tier=>tier<=capKes).at(-1) ?? 0;
   const calculatorFeeKes = Math.round(capKes * 100 * elig.feeBps / 10000) / 100;
   const totalReceivedCents = history.filter(h => ['DISBURSED','EMPLOYER_OVERDUE','SETTLED_BY_PAYROLL_NETTING','SETTLED_BY_EMPLOYER_REMITTANCE'].includes(h.status)).reduce((s, h) => s + (h.net_payout_cents || 0), 0);
 
@@ -523,7 +526,7 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
       {activeNav === 'employee:ussd' && (
         <div className="grid gap-5 lg:grid-cols-12">
           <div className="lg:col-span-6 rounded-2xl border-2 border-[#FE9A02] bg-[#310264] p-6 text-white shadow-xl">
-            <div className="mb-4 flex items-center justify-between">
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <PhoneCall className="h-5 w-5 text-[#FE9A02]" />
                 <span className="text-base font-bold">USSD · *658*3#</span>
@@ -537,13 +540,13 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
               </button>
             </div>
 
-            <div className="min-h-48 rounded-2xl border border-white/15 bg-[#1A0D2E] p-4 font-mono-num text-xs text-emerald-300 whitespace-pre-wrap">
+            <div role="status" aria-live="polite" className="min-h-48 break-words rounded-2xl border border-white/15 bg-[#1A0D2E] p-4 font-mono-num text-xs text-emerald-300 whitespace-pre-wrap">
               {ussdScreen ||
-                'Press "Dial *658*3#" to launch an interactive USSD session bound to your mobile number...'}
+                'Press "Dial *658*3#" to start with your signed-in Staff profile.'}
             </div>
 
             {ussdScreen && ussdType === 'CON' && (
-              <form onSubmit={sendUssdStep} className="mt-4 flex gap-2">
+              <form onSubmit={sendUssdStep} className="mt-4 flex flex-wrap gap-2">
                 <input
                   aria-label={identityPrompt ? 'National ID number' : 'USSD reply'} type={identityPrompt ? 'password' : 'text'} autoComplete="off" inputMode={identityPrompt ? 'numeric' : 'decimal'} maxLength={identityPrompt ? 20 : 18} disabled={ussdBusy} value={ussdInput}
                   onChange={(e) => setUssdInput(e.target.value)}
@@ -572,20 +575,10 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
               <Smartphone className="h-4 w-4 text-[#087F8C]" /> How USSD *658*3# Works
             </h2>
             <div className="rounded-xl bg-[#FAF8FD] p-3.5 border border-[#E6E0F0] space-y-2">
-              <p className="font-bold">This menu can submit an advance. Confirm only if you intend to request one.</p>
-              <div>
-                <strong>1. Identity Binding:</strong> This portal uses the employee profile for your signed-in account (
-                {profile?.phone}) at {elig.smeName}.
-              </div>
-              <div>
-                <strong>2. Real-Time Rule Check:</strong> Checks the 15th–20th window, active
-                status, and 1/3 net salary limit from the same canonical backend engine as the web
-                portal.
-              </div>
-              <div>
-                <strong>3. Transparent Disclosure:</strong> Displays the exact processing fee and
-                net payout before you press <code>1</code> to accept.
-              </div>
+              <p>When dialing from your phone, use your confirmed payroll roster number and enter your National ID. This portal uses your signed-in Staff profile.</p>
+              <p><strong>1. Access salary advance</strong> to check your limit, request an advance or view recent advances. Requests are open from the 15th to the 20th.</p>
+              <p><strong>2. Repay Working Capital</strong> or <strong>3. Request payroll overdraft</strong> to send an amount for manual review. Keep the case reference for follow-up in Support.</p>
+              <p className="font-bold">Review the amount before confirming. A salary advance requested here can create a payment instruction.</p>
             </div>
           </div>
         </div>

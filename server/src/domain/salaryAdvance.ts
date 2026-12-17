@@ -12,7 +12,9 @@ import {
 import { postJournal } from './ledgerEngine.js';
 import { accrueCommissionForDisbursement } from './affiliateEngine.js';
 
+export const ADVANCE_TIERS_CENTS = [300000,500000,750000,1000000];
 export interface SalaryAdvanceEligibility {
+  tierCents:number[];
   eligible: boolean;
   reasons: string[];
   employeeId: string;
@@ -93,7 +95,7 @@ export function checkSalaryAdvanceEligibility(
 
   const windowStartDay = 15;
   const windowEndDay = 20;
-  const feeBps = getConfigNumber(db, 'SA_PROCESSING_FEE_BPS', 750);
+  const feeBps = getConfigNumber(db, 'SA_PROCESSING_FEE_BPS', 1000);
   const simDayRaw = getConfigString(db, 'SA_SIMULATED_DAY_OF_MONTH', 'LIVE');
 
   const ephemeral = db.prepare("SELECT file FROM pragma_database_list WHERE name='main'").get()?.file === '' && process.env.NODE_ENV !== 'production';
@@ -143,11 +145,13 @@ export function checkSalaryAdvanceEligibility(
   const product = db.prepare("SELECT status, min_amount_cents, max_amount_cents FROM products WHERE family = 'SALARY_ADVANCE' ORDER BY version DESC LIMIT 1").get();
   const minimumRequestCents = Number(product?.min_amount_cents ?? 0);
   const maximumRequestCents = Math.min(availableLimitCents, Number(product?.max_amount_cents ?? 0));
+  const tierCents=ADVANCE_TIERS_CENTS.filter(cents=>cents>=minimumRequestCents && cents<=maximumRequestCents);
   const reasons: string[] = [];
   const employerActive = emp.sme_status === 'ACTIVE' && emp.salary_advance_enabled === 1;
   const rosterApproved = emp.pre_approved_salary_advance === 1 && snapshot?.employee_status === 'ACTIVE';
   const productActive = product?.status === 'ACTIVE';
   const payoutReady = Boolean(emp.payout_channel && emp.payout_account?.trim());
+  if (!tierCents.length && maximumRequestCents>0) reasons.push('No advance tier fits the available limit.');
   if (!payoutReady) reasons.push('Ask Payroll to confirm your payout details.');
   if (!productActive) reasons.push('Salary Advance programme is currently PAUSED or unavailable.');
   if (maximumRequestCents > 0 && maximumRequestCents < minimumRequestCents) reasons.push('Available balance is below the product minimum.');
@@ -190,6 +194,7 @@ export function checkSalaryAdvanceEligibility(
     availableLimitCents,
     minimumRequestCents,
     maximumRequestCents,
+    tierCents,
     feeBps,
     windowStartDay,
     windowEndDay,
@@ -246,6 +251,7 @@ export function requestSalaryAdvance(
     if (params.requestedAmountCents < elig.minimumRequestCents || params.requestedAmountCents > elig.maximumRequestCents) {
       throw Object.assign(new Error('Requested amount is outside the salary advance product limits.'), {statusCode: 400});
     }
+    if (!elig.tierCents.includes(params.requestedAmountCents)) throw new Error("Select an available salary advance tier.");
     const emp = db
       .prepare(`SELECT * FROM sme_employees WHERE id = ?`)
       .get(params.employeeId) as {

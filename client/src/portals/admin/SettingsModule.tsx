@@ -381,7 +381,7 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
     AFF_YEAR1_DEFAULT_PCT: '0.50',
     AFF_YEAR1_MIN_BPS: '25',
     AFF_YEAR1_MAX_BPS: '100',
-    SA_PROCESSING_FEE_BPS: '750',
+    SA_PROCESSING_FEE_BPS: '1000',
     SA_ONE_THIRD_DIVISOR: '3',
     SA_WINDOW_START_DAY: '15',
     SA_WINDOW_END_DAY: '20',
@@ -2110,7 +2110,7 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block font-bold text-[#310264]">SA Processing Fee (bps · 750 = 7.5%)</label>
+                  <label className="mb-1 block font-bold text-[#310264]">SA Processing Fee (bps · 1000 = 10%)</label>
                   <input
                     type="number"
                     value={ratesForm.SA_PROCESSING_FEE_BPS}

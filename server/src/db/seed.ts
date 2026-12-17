@@ -139,7 +139,7 @@ export function seedDatabase(db: DatabaseSync): void {
   const configs = [
     ['SA_WINDOW_START_DAY', '15', 'SALARY_ADVANCE', 'Monthly start day (inclusive) for employee Salary Advance requests', 'Head of Product'],
     ['SA_WINDOW_END_DAY', '20', 'SALARY_ADVANCE', 'Monthly end day (inclusive) for employee Salary Advance requests', 'Head of Product'],
-    ['SA_PROCESSING_FEE_BPS', '750', 'SALARY_ADVANCE', 'Salary Advance processing fee in basis points (750 = 7.50%)', 'Finance & Pricing'],
+    ['SA_PROCESSING_FEE_BPS', '1000', 'SALARY_ADVANCE', 'Salary Advance processing fee in basis points (1000 = 10%)', 'Finance & Pricing'],
     ['SA_ONE_THIRD_DIVISOR', '3', 'SALARY_ADVANCE', 'Confirmed one-third net salary eligibility cap divisor', 'Credit Policy'],
     ['SA_SIMULATED_DAY_OF_MONTH', 'LIVE', 'TESTING', 'Override day-of-month (1-31) or LIVE for Africa/Nairobi system clock', 'QA / Admin'],
     ['PF_MAX_CALENDAR_DAYS', '30', 'PAYROLL_FINANCING', 'Maximum calendar days to Payroll Financing maturity', 'Credit Policy'],
@@ -164,7 +164,7 @@ export function seedDatabase(db: DatabaseSync): void {
   prodStmt.run(
     'prd_sa', 'SA-STD-V1', 'SALARY_ADVANCE', 'Salary Advance (Employer-Backed)',
     'SME Employees (Pre-Approved Roster)', 'ADVANCE',
-    kesToCents(1000), kesToCents(200000), 750, 0, 0, 0,
+    kesToCents(1000), kesToCents(200000), 1000, 0, 0, 0,
     JSON.stringify({ capRule: 'ONE_THIRD_NET_SALARY', windowDays: [15, 20], obligor: 'EMPLOYER', autoApprove: true })
   );
   prodStmt.run(
@@ -395,6 +395,8 @@ export function seedDatabase(db: DatabaseSync): void {
     const cents = kesToCents(salKes);
     empStmt.run(id, smeId, code, name, nid, phone, ch, acc, bank, cents, st, T.rosterNov);
     snapStmt.run(`snap_${id}_202611`, smeId, id, rstId, cents, st, '2026-11-01', T.rosterNov);
+    if (db.prepare("SELECT file FROM pragma_database_list WHERE name='main'").get()?.file === '')
+      db.prepare("INSERT INTO ussd_roster_contacts(snapshot_id,phone) VALUES (?,?)").run(`snap_${id}_202611`,phone);
   }
   usrStmt.run('usr_emp_1', 'faith@savannafiber.co.ke', '+254714556677', 'Faith Mutua', pwHash, 'EMPLOYEE', 'EMPLOYEE_BENEFICIARY', 'sme_1', null, 'emp_1', null, T.rosterInit);
   logSeedAudit(db, {

@@ -1653,7 +1653,7 @@ creditRouter.post(
       | undefined;
 
     const facRateBps = prodCfg?.interest_rate_bps ?? (app.product_family === 'PAYROLL_FINANCING' ? 350 : app.product_family === 'SALARY_ADVANCE' ? 0 : 300);
-    const facFeeBps = prodCfg?.fee_bps ?? (app.product_family === 'SALARY_ADVANCE' ? 750 : 200);
+    const facFeeBps = prodCfg?.fee_bps ?? (app.product_family === 'SALARY_ADVANCE' ? 1000 : 200);
     const facAccessFeeBps = prodCfg?.access_fee_bps ?? 0;
     const facMaintFeeBps = prodCfg?.maintenance_fee_bps ?? 0;
     const prodVersion = prodCfg?.version ?? 1;

@@ -65,6 +65,24 @@ function applyIdempotentMigrations(db: DatabaseSync): void {
         DELETE FROM sessions WHERE user_id=NEW.id OR preview_owner_id=NEW.id;
       END;`);
   }
+  // Version only the active policy. Historical advances retain their booked fees.
+  if (db.prepare("SELECT 1 FROM products WHERE family='SALARY_ADVANCE' AND status='ACTIVE'").get() &&
+      !db.prepare("SELECT 1 FROM audit_events WHERE correlation_id='sa-tiers-20261217'").get()) {
+    runInTx(db,()=>{
+      const now=new Date().toISOString();
+      const products=db.prepare("SELECT id,fee_bps,version FROM products WHERE family='SALARY_ADVANCE' AND status='ACTIVE'").all();
+      for (const product of products) {
+        db.prepare('UPDATE products SET fee_bps=1000,version=version+1 WHERE id=?').run(product.id);
+        db.prepare(`INSERT INTO audit_events(id,correlation_id,actor_user_id,actor_role,portal,action,entity_type,entity_id,before_json,after_json,reason,created_at)
+          VALUES(?,'sa-tiers-20261217','SYSTEM:pricing-migration','SYSTEM','ADMIN','PRODUCT_PRICING_VERSIONED','PRODUCT',?,?,?,?,?)`)
+          .run(newId('aud'),product.id,JSON.stringify({version:product.version,feeBps:product.fee_bps}),
+            JSON.stringify({version:Number(product.version)+1,feeBps:1000,tiersKes:[3000,5000,7500,10000]}),
+            'Apply ten percent processing fee to new salary advances',now);
+      }
+      db.prepare(`UPDATE config_register SET value='1000',description='Salary advance processing fee in basis points',version=version+1,
+        updated_by='SYSTEM:pricing-migration',updated_at=? WHERE key='SA_PROCESSING_FEE_BPS'`).run(now);
+    });
+  }
   // Old browser-wide tokens have no reliable activity time or per-tab owner.
   if (!hasColumn(db, 'sessions', 'last_activity_ms')) {
     runInTx(db, () => {
@@ -170,10 +188,10 @@ function applyIdempotentMigrations(db: DatabaseSync): void {
     if (legacyAnnual.cnt > 0) {
       db.prepare(`UPDATE products SET interest_rate_bps = 300, interest_period = 'MONTHLY', access_fee_bps = 0, maintenance_fee_bps = 0 WHERE family IN ('WORKING_CAPITAL','DIGITAL_INFRASTRUCTURE') AND interest_rate_bps >= 1000`).run();
       db.prepare(`UPDATE products SET interest_rate_bps = 350, interest_period = 'MONTHLY', access_fee_bps = 0, maintenance_fee_bps = 0 WHERE family = 'PAYROLL_FINANCING' AND interest_rate_bps >= 1000`).run();
-      db.prepare(`UPDATE products SET interest_rate_bps = 0, fee_bps = 750, interest_period = 'MONTHLY', access_fee_bps = 0, maintenance_fee_bps = 0 WHERE family = 'SALARY_ADVANCE' AND fee_bps = 500`).run();
+      db.prepare(`UPDATE products SET interest_rate_bps = 0, fee_bps = 1000, interest_period = 'MONTHLY', access_fee_bps = 0, maintenance_fee_bps = 0 WHERE family = 'SALARY_ADVANCE' AND fee_bps = 500`).run();
       db.prepare(`UPDATE facilities SET interest_rate_bps = 350, interest_period = 'MONTHLY' WHERE product_family = 'PAYROLL_FINANCING' AND interest_rate_bps >= 1000`).run();
       db.prepare(`UPDATE facilities SET interest_rate_bps = 300, interest_period = 'MONTHLY' WHERE product_family IN ('WORKING_CAPITAL','DIGITAL_INFRASTRUCTURE') AND interest_rate_bps >= 1000`).run();
-      db.prepare(`UPDATE config_register SET value = '750', description = 'Salary Advance processing fee in basis points (750 = 7.50%)' WHERE key = 'SA_PROCESSING_FEE_BPS' AND value = '500'`).run();
+      db.prepare(`UPDATE config_register SET value = '1000', description = 'Salary Advance processing fee in basis points (1000 = 10%)' WHERE key = 'SA_PROCESSING_FEE_BPS' AND value = '500'`).run();
       db.prepare(`UPDATE config_register SET description = 'Year 1 affiliate commission ceiling (1.00% max; range 0.25%–1.00% on Payroll Overdraft & Salary Advances only)' WHERE key = 'AFF_YEAR1_BPS'`).run();
     }
 

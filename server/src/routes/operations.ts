@@ -4041,7 +4041,7 @@ function buildReportsHubPayload(
     return principal ? rows.reduce((n, f) => n + Number(f.interest_rate_bps || f.fee_bps || 0) / 100 * f.disbursed_principal_cents, 0) / principal : 0;
   };
 
-  const saFeePct = Number((Number(cfg.get('SA_PROCESSING_FEE_BPS') || 750) / 100).toFixed(2));
+  const saFeePct = Number((Number(cfg.get('SA_PROCESSING_FEE_BPS') || 1000) / 100).toFixed(2));
   const rawProductMix = [
     {
       family: 'PAYROLL_FINANCING',

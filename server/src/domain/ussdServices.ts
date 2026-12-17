@@ -1,0 +1,111 @@
+import { createHmac, randomBytes } from 'node:crypto';
+import type { DatabaseSync } from 'node:sqlite';
+import { newId, runInTx } from '../db/index.js';
+import { formatKes, nowNairobiISO, todayNairobiISO, validateKenyanPhone } from './money.js';
+
+export type MenuReply = {
+  type: 'CON' | 'END'; screen: string; stage?: string; status?: number; sessionId?: string; quoteId?: string;
+};
+
+export type Caller = {
+  portal:'EMPLOYEE'|'CLIENT'|'SME'; owner:string; user:string; role:string; name:string;
+  sme:string|null; source:string;
+};
+
+export const welcomeScreen = ():MenuReply=>({
+  type:'CON',stage:'IDENTITY',screen:'Welcome to MKASH\nEnter your National ID Number:'
+});
+
+export function services(name:string,sessionId:string):MenuReply {
+  const first=name.trim().split(/\s+/)[0].replace(/[^\p{L}\p{M}'-]/gu,'').slice(0,22);
+  return {type:'CON',stage:'SERVICES',sessionId,
+    screen:`Welcome, ${first || 'MKASH customer'}!\n1. Access salary advance\n2. Repay Working Capital\n3. Request payroll overdraft\n0. Exit`};
+}
+
+// Match the caller supplied by the gateway, never an OTP alias, payout
+// destination, linked admin grant or number typed into the menu.
+export function registeredCaller(db:DatabaseSync,phone:string,nationalId?:string,userId?:string) {
+  if (!nationalId && !userId) return;
+  const month=todayNairobiISO().slice(0,7);
+  const rows=db.prepare(`
+    SELECT 'EMPLOYEE' portal,e.id owner,u.id user,u.role,e.full_name name,e.sme_id sme,
+      e.phone,e.national_id,n.id source,NULL login_phone
+    FROM sme_employees e JOIN users u ON u.employee_id=e.id AND u.sme_id=e.sme_id
+    JOIN smes s ON s.id=e.sme_id AND s.status='ACTIVE'
+    JOIN net_salary_snapshots n ON n.id=(
+      SELECT ns.id FROM net_salary_snapshots ns JOIN employee_roster_periods r
+        ON r.id=ns.roster_period_id AND r.sme_id=ns.sme_id AND r.period_label=ns.period_label
+        AND r.status='CONFIRMED' AND r.confirmed_at IS NOT NULL AND r.approved_by IS NOT NULL
+      WHERE ns.employee_id=e.id AND ns.sme_id=e.sme_id AND ns.period_label<=?
+        AND ns.period_label GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]' AND substr(ns.period_label,6) BETWEEN '01' AND '12'
+      ORDER BY ns.period_label DESC,ns.created_at DESC,ns.rowid DESC LIMIT 1)
+    JOIN ussd_roster_contacts contact ON contact.snapshot_id=n.id AND contact.phone=e.phone
+    WHERE u.portal='EMPLOYEE' AND u.status='ACTIVE' AND e.status='ACTIVE' AND n.employee_status='ACTIVE'
+      AND e.effective_period=n.period_label AND (e.national_id=? OR u.id=?)
+    UNION ALL
+    SELECT 'CLIENT',i.id,u.id,u.role,i.full_name,NULL,i.phone,i.national_id,i.id,u.phone
+    FROM individual_customers i JOIN users u ON u.individual_id=i.id
+    WHERE u.portal='CLIENT' AND u.status='ACTIVE' AND i.status='ACTIVE' AND i.kyc_status='VERIFIED'
+      AND (i.national_id=? OR u.id=?)
+    UNION ALL
+    SELECT 'SME',s.id,u.id,u.role,d.full_name,s.id,d.phone,d.national_id,d.id,u.phone
+    FROM directors_signatories d JOIN smes s ON s.id=d.sme_id JOIN users u ON u.sme_id=s.id
+    WHERE u.portal='SME' AND u.status='ACTIVE' AND d.verified=1 AND d.status='ACTIVE'
+      AND s.status='ACTIVE' AND s.kyb_status='VERIFIED' AND d.capacity IN ('DIRECTOR','SIGNATORY')
+      AND (d.national_id=? OR u.id=?)`)
+    .all(month,nationalId??null,userId??null,nationalId??null,userId??null,nationalId??null,userId??null)
+    .filter(row=>validateKenyanPhone(String(row.phone))===phone &&
+      (row.portal==='EMPLOYEE'||validateKenyanPhone(String(row.login_phone))===phone));
+  if (rows.length!==1) return;
+  return rows[0] as unknown as Caller & {national_id:string};
+}
+
+const secret=randomBytes(32);
+const sign=(...values:unknown[])=>createHmac('sha256',secret).update(JSON.stringify(values)).digest('hex');
+const titles=['','Salary advance','Working capital repayment','Payroll overdraft'];
+
+export function submitReview(db:DatabaseSync,actor:Caller,session:string,option:1|2|3,cents:number,
+    channel:'USSD'|'STAFF_PORTAL',terms?:{feeBps:number;snapshotId:string}):MenuReply {
+  // One case per verified session. Neither phone nor ID belongs in the case or audit payload.
+  const id='cas_ussd_'+sign('case',session).slice(0,24);
+  const subject='USSD - '+titles[option];
+  const now=nowNairobiISO();
+  return runInTx(db,()=>{
+    const previous=db.prepare('SELECT case_no FROM support_cases WHERE id=?').get(id);
+    if (previous) return {type:'END',screen:'Already submitted for review. Ref: '+previous.case_no};
+    const caseNo='CASE-USSD-'+newId('r').slice(2).toUpperCase();
+    const messageId=newId('cmsg');
+    const description=titles[option]+' request for '+formatKes(cents)+'. Verify eligibility, authority and account details before taking action. No money moved or credit approved.';
+    const category=option===2?'REPAYMENT':'CREDIT';
+    const ownerType=actor.portal==='CLIENT'?'INDIVIDUAL':actor.portal;
+    db.prepare(`INSERT INTO support_cases (id,case_no,portal,requester_type,requester_id,requester_name,category,
+      subject,description,priority,status,assigned_to,updated_at,created_at)
+      VALUES(?,?,?,?,?,?,?,?,?,'MEDIUM','OPEN','Support Desk',?,?)`)
+      .run(id,caseNo,actor.portal,ownerType,actor.owner,actor.name,category,subject,description,now,now);
+    db.prepare(`INSERT INTO support_case_messages(id,case_id,sender_name,sender_role,is_internal,channel,body,created_at)
+      VALUES(?,?,?,?,0,?,?,?)`).run(messageId,id,actor.name,actor.role,channel,description,now);
+    db.prepare(`INSERT INTO audit_events(id,correlation_id,actor_user_id,actor_role,portal,sme_id,action,entity_type,entity_id,after_json,reason,created_at)
+      VALUES(?,?,?,?,?,?,'SUPPORT_CASE_CREATED','SUPPORT_CASE',?,?,?,?)`)
+      .run(newId('aud'),caseNo,actor.user,actor.role,actor.portal,actor.sme,id,
+        JSON.stringify({caseNo,channel,requesterType:ownerType,requesterId:actor.owner,sourceId:actor.source,
+          messageId,option,amountCents:cents,terms,status:'OPEN',reviewOnly:true}),subject,now);
+    return {type:'END',screen:`Submitted for review.\nRef: ${caseNo}\nNo payment or approval has been made.`};
+  });
+}
+
+export function reviewMenu(db:DatabaseSync,actor:Caller,session:string,sequence:string,quoteId?:string,
+    channel:'USSD'|'STAFF_PORTAL'='USSD'):MenuReply {
+  const [choice,amount,decision,...extra]=sequence.split('*');
+  const invalid:MenuReply={type:'END',screen:'Invalid menu selection. Please dial again.'};
+  if ((choice!=='2' && choice!=='3') || extra.length) return invalid;
+  const option=choice==='2'?2:3;
+  if (amount===undefined) return {type:'CON',screen:titles[option]+'\nEnter amount in whole KES for review:\n0. Cancel'};
+  if (amount==='0'||decision==='2') return {type:'END',screen:'Request cancelled.'};
+  if (!/^[1-9]\d{0,8}$/.test(amount)) return {type:'END',screen:'Invalid amount. Enter whole shillings above zero.'};
+  const cents=Number(amount)*100;
+  const proof=sign('review',session,actor.user,actor.owner,actor.source,option,cents,channel);
+  if (decision===undefined) return {type:'CON',quoteId:proof,
+    screen:`${titles[option]}\n${formatKes(cents)}\nSubmit for manual review only?\n1. Confirm\n2. Cancel`};
+  if (decision!=='1' || proof!==quoteId) return invalid;
+  return submitReview(db,actor,session,option,cents,channel);
+}

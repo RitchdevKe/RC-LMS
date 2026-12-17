@@ -1,9 +1,10 @@
+import { welcomeScreen, services, reviewMenu, submitReview, type Caller, type MenuReply } from '../domain/ussdServices.js';
 import { qaAdvanceStatements } from '../domain/qaAdvanceStatements.js';
 import { randomUUID } from 'node:crypto';
 import { Router } from 'express';
 import { getDb, newId, runInTx } from '../db/index.js';
 import { requireAuth, requirePortal, requireSubmodule } from '../middleware/auth.js';
-import { checkSalaryAdvanceEligibility, requestSalaryAdvance } from '../domain/salaryAdvance.js';
+import { ADVANCE_TIERS_CENTS, checkSalaryAdvanceEligibility, requestSalaryAdvance } from '../domain/salaryAdvance.js';
 import { ADVANCE_REMITTANCE_EVIDENCE_SQL } from '../domain/payrollEngine.js';
 import { formatKes, kesToCents } from '../domain/money.js';
 
@@ -212,18 +213,12 @@ employeeRouter.post('/ussd', (req, res) => {
   res.status(status).json(reply);
 });
 
-export const welcomeScreen = (): MenuReply => ({type:'CON',stage:'IDENTITY',screen:'Welcome to Mkash Salary Advance\nEnter your National ID Number:'});
-
-export type MenuReply = {
-  type: 'CON' | 'END'; screen: string; stage?: string; status?: number; sessionId?: string; quoteId?: string;
-};
-
 export function advanceMenu(employeeId: string, userId: string, {
   inputSequence, nationalId, sessionId, quoteId, parsedOverrideDay, cancelSession
 }: {
   inputSequence: string; nationalId?: string; sessionId?: string; quoteId?: string;
   parsedOverrideDay?: number; cancelSession?: boolean;
-}, db = getDb(), compact = false): MenuReply {
+}, db = getDb(), compact = false, reviewCaller?:Caller): MenuReply {
   if (cancelSession === true) {
     if (typeof sessionId === 'string') db.prepare('DELETE FROM ussd_identity_sessions WHERE id=? AND user_id=? AND employee_id=?').run(sessionId, userId, employeeId);
     return {type:'END', screen:'Session cancelled.'};
@@ -249,14 +244,25 @@ export function advanceMenu(employeeId: string, userId: string, {
     }
     verifiedSession = String(session.id);
   }
+  if (typeof inputSequence!=='string' || inputSequence.length>40) return {type:'END',screen:'Invalid menu selection.'};
+  const employee=db.prepare("SELECT full_name,sme_id FROM sme_employees WHERE id=? AND status='ACTIVE'").get(employeeId);
+  if (!employee) return {type:'END',screen:'Unable to verify your identity. Please dial again.'};
+  if (!inputSequence) return services(String(employee.full_name),verifiedSession);
+  if (inputSequence==='0') return {type:'END',screen:'Thank you for using MKASH.'};
+  if (/^[23](?:\*|$)/.test(inputSequence)) {
+    const user=db.prepare("SELECT role FROM users WHERE id=? AND status='ACTIVE'").get(userId);
+    if (!user) return {type:'END',screen:'Please sign in again.'};
+    return reviewMenu(db,reviewCaller ?? {user:userId,role:String(user.role),portal:'EMPLOYEE',owner:employeeId,
+      name:String(employee.full_name),source:employeeId,sme:String(employee.sme_id)},
+      verifiedSession,inputSequence,quoteId,compact?'USSD':'STAFF_PORTAL');
+  }
+  if (inputSequence!=='1' && !inputSequence.startsWith('1*')) return {type:'END',screen:'Invalid menu selection.'};
+  inputSequence=inputSequence.slice(2);
   let elig;
   try {
     elig = checkSalaryAdvanceEligibility(db, employeeId, parsedOverrideDay);
   } catch (err: unknown) {
     return {type:'END',status:404,screen:err instanceof Error ? err.message : 'Employee not found'};
-  }
-  if (typeof inputSequence !== 'string' || inputSequence.length > 40) {
-    return { type: 'END', screen: 'Invalid menu selection.' };
   }
   const parts = inputSequence ? inputSequence.split('*') : [];
   if (parts.some(p => !p) || parts.length > 3 || (parts[0] !== '1' && parts.length > 1)) {
@@ -267,18 +273,24 @@ export function advanceMenu(employeeId: string, userId: string, {
     return {
       type: 'CON',
       sessionId: verifiedSession,
-      screen: compact ? `MKASH Salary Advance\n1. Check limit and request\n2. My advances\n0. Exit` : `MKASH Salary Advance (*658*3#)\nEmployer: ${elig.smeName}\n1. Check 1/3 Limit & Request Advance\n2. My Advance Status & History\n0. Exit`,
+      screen: `Welcome ${elig.employeeName.trim().replace(/\s+/g,' ').slice(0,22)}\nEmployer: ${elig.smeName.replace(/\s+/g,' ').slice(0,22)}\nAvailable limit: ${formatKes(elig.availableLimitCents)}\n1. Request Salary Advance\n2. View Loan Status\n3. Exit`,
     };
   }
 
-  if (parts[0] === '0') {
+  if (parts[0] === '0' || parts[0] === '3') {
     return { type: 'END', screen: 'Thank you for using MKASH Salary Advance.' };
   }
 
   if (parts[0] === '2') {
     const latest = db
-      .prepare(`SELECT advance_no, requested_amount_cents, status FROM salary_advances WHERE employee_id = ? ORDER BY requested_at DESC, rowid DESC LIMIT 2`)
-      .all(employeeId) as Array<{ advance_no: string; requested_amount_cents: number; status: string }>;
+      .prepare(`SELECT advance_no, requested_amount_cents, status, requested_at, rowid AS seq FROM salary_advances WHERE employee_id = ?
+        UNION ALL
+        SELECT c.case_no, json_extract(a.after_json,'$.amountCents'), 'IN REVIEW', c.created_at, c.rowid
+        FROM support_cases c JOIN audit_events a ON a.entity_id=c.id AND a.action='SUPPORT_CASE_CREATED'
+        WHERE c.portal='EMPLOYEE' AND c.requester_id=? AND c.status IN ('OPEN','IN_PROGRESS','ESCALATED')
+          AND c.case_no LIKE 'CASE-USSD-%' AND json_extract(a.after_json,'$.option')=1
+        ORDER BY requested_at DESC,seq DESC LIMIT 2`)
+      .all(employeeId,employeeId) as Array<{ advance_no: string; requested_amount_cents: number; status: string }>;
     const summary =
       latest.length > 0
         ? latest.map((a) => `${a.advance_no}: ${formatKes(a.requested_amount_cents)} (${a.status})`).join('\n')
@@ -290,11 +302,12 @@ export function advanceMenu(employeeId: string, userId: string, {
   }
 
   if (parts[0] === '1') {
+    const reqCents = /^[1-4]$/.test(parts[1] || '') ? ADVANCE_TIERS_CENTS[Number(parts[1])-1] : 0;
     const quote = parts.length === 3 && typeof quoteId === 'string'
       ? db.prepare('SELECT * FROM ussd_advance_quotes WHERE id=? AND employee_id=?').get(quoteId, employeeId)
       : undefined;
     if (parts.length === 3) {
-      if (!quote || !/^\d+(?:\.\d{1,2})?$/.test(parts[1]) || quote.amount_cents !== kesToCents(Number(parts[1]))) {
+      if (!quote || !reqCents || quote.amount_cents !== reqCents) {
         return {type:'END', screen:'Please dial again to review the amount and fee.'};
       }
       if (parts[2] === '1' && quote.advance_id) {
@@ -310,32 +323,18 @@ export function advanceMenu(employeeId: string, userId: string, {
       }
     }
     if (!elig.eligible) {
-      return {
-        type: 'END',
-        screen: `Unavailable:\n${elig.reasons.join(' ')}`,
-      };
+      const reason=!elig.employerActive?'Your employer is not enrolled in salary advances. Contact HR.':
+        !elig.withinWindow?'Salary advances are available from the 15th to the 20th.':elig.reasons[0];
+      return {type:'END',screen:'Unavailable: '+reason};
     }
-
-    if (parts.length === 1) {
-      return {
-        type: 'CON',
-        screen: compact ? `1/3 limit: ${formatKes(elig.oneThirdLimitCents)}\nAvailable: ${formatKes(elig.availableLimitCents)}\nEnter amount in KES (${elig.minimumRequestCents/100} to ${elig.maximumRequestCents/100}):` : `Net Salary: ${formatKes(elig.netSalaryCents)}\n1/3 Max Limit: ${formatKes(elig.oneThirdLimitCents)}\nAvailable Now: ${formatKes(elig.availableLimitCents)}\nEnter amount in KES (${formatKes(elig.minimumRequestCents)} to ${formatKes(elig.maximumRequestCents)}):`,
-      };
+    if (parts.length===1) {
+      const choices=ADVANCE_TIERS_CENTS.flatMap((tier,index)=>
+        elig.tierCents.includes(tier)?[(index+1)+'. '+formatKes(tier)]:[]);
+      return {type:'CON',screen:['Choose an advance amount:',...choices,'0. Exit'].join('\n')};
     }
-
-    const reqKes = Number(parts[1]);
-    if (!/^\d+(?:\.\d{1,2})?$/.test(parts[1]) || !Number.isSafeInteger(kesToCents(reqKes)) || reqKes <= 0) {
-      return { type: 'END', screen: 'Invalid amount entered. Session ended.' };
-    }
-    const reqCents = kesToCents(reqKes);
-    if (reqCents > elig.availableLimitCents) {
-      return {
-        type: 'END',
-        screen: `Amount ${formatKes(reqCents)} exceeds your 1/3 net salary limit of ${formatKes(elig.availableLimitCents)}.`,
-      };
-    }
-    if (reqCents < elig.minimumRequestCents || reqCents > elig.maximumRequestCents) {
-      return {type:'END', screen:'Amount outside the salary advance product limits.'};
+    if (parts[1]==='0') return {type:'END',screen:'Thank you for using MKASH.'};
+    if (!elig.tierCents.includes(reqCents)) {
+      return {type:'END',screen:'Choose a listed amount within your available limit. Please dial again.'};
     }
     const feeCents = Math.round((reqCents * elig.feeBps) / 10000);
     const netPayoutCents = reqCents - feeCents;
@@ -350,11 +349,16 @@ export function advanceMenu(employeeId: string, userId: string, {
         .run(id, employeeId, elig.snapshotId, reqCents, elig.feeBps, Date.now()+300000);
       return {quoteId:id,
         type: 'CON',
-        screen: compact ? `Request: ${formatKes(reqCents)}\nFee (${elig.feeBps/100}%): ${formatKes(feeCents)}\nNet Payout: ${formatKes(netPayoutCents)}\n1. Confirm\n2. Cancel` : `Confirm Salary Advance:\nRequested: ${formatKes(reqCents)}\nFee (${elig.feeBps / 100}%): ${formatKes(feeCents)}\nNet Payout: ${formatKes(netPayoutCents)}\n1. Confirm request\n2. Cancel`,
+        screen: `Requested: ${formatKes(reqCents)}\nProcessing fee: ${formatKes(feeCents)}\nNet amount: ${formatKes(netPayoutCents)}\nTotal repayment: ${formatKes(reqCents)}\n1. Confirm${reviewCaller?' for review':''}\n2. Cancel`,
       };
     }
 
     if (parts[2] === '1' && quote) {
+      if (reviewCaller) {
+        if (reqCents>elig.maximumRequestCents || reqCents<elig.minimumRequestCents || !elig.snapshotId)
+          return {type:'END',screen:'Limit changed. Dial again.'};
+        return submitReview(db,reviewCaller,verifiedSession,1,reqCents,'USSD',{feeBps:elig.feeBps,snapshotId:elig.snapshotId});
+      }
       try {
         const adv = runInTx(db, () => {
           const current = db.prepare('SELECT * FROM ussd_advance_quotes WHERE id=? AND employee_id=?').get(quote.id, employeeId);

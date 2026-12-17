@@ -198,7 +198,7 @@ smeRouter.get('/overview', requirePortal('SME', 'ADMIN'), requireCapability('can
     enabled: Boolean((sme as any)?.salary_advance_enabled ?? 1),
     windowStartDay: getConfigNumber(db, 'SA_WINDOW_START_DAY', 15),
     windowEndDay: getConfigNumber(db, 'SA_WINDOW_END_DAY', 20),
-    feeBps: getConfigNumber(db, 'SA_PROCESSING_FEE_BPS', 750),
+    feeBps: getConfigNumber(db, 'SA_PROCESSING_FEE_BPS', 1000),
   };
 
   res.json({
@@ -559,9 +559,10 @@ smeRouter.post(
     // forward without changing its snapshots or implicitly approving other salary edits.
     const previous = db.prepare(`SELECT id FROM employee_roster_periods WHERE sme_id=? AND period_label=?
       AND status='CONFIRMED' ORDER BY created_at DESC,rowid DESC LIMIT 1`).get(smeId,periodLabel);
-    const prior = previous ? db.prepare(`SELECT employee_id,net_salary_cents,employee_status FROM net_salary_snapshots
+    const prior = previous ? db.prepare(`SELECT employee_id,net_salary_cents,employee_status,
+      (SELECT phone FROM ussd_roster_contacts WHERE snapshot_id=net_salary_snapshots.id) AS confirmed_phone FROM net_salary_snapshots
       WHERE roster_period_id=? AND sme_id=? ORDER BY rowid`).all(previous.id,smeId) : [];
-    const members = [...prior,{employee_id:empId,net_salary_cents:salaryCents,employee_status:'ACTIVE'}];
+    const members = [...prior,{employee_id:empId,net_salary_cents:salaryCents,employee_status:'ACTIVE',confirmed_phone:normalizedPhone}];
     const active = members.filter(member => member.employee_status === 'ACTIVE');
     const periodId = newId('rst');
     db.prepare(`INSERT INTO employee_roster_periods(id,sme_id,period_label,uploaded_by,approved_by,status,total_employees,
@@ -571,8 +572,12 @@ smeRouter.post(
     const insertSnapshot = db.prepare(`INSERT INTO net_salary_snapshots(id,sme_id,employee_id,roster_period_id,
       period_label,net_salary_cents,employee_status,effective_date,created_by,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)`);
     for (const member of members) {
-      insertSnapshot.run(newId('snp'),smeId,member.employee_id,periodId,periodLabel,member.net_salary_cents,
+      const snapshotId=newId('snp');
+      insertSnapshot.run(snapshotId,smeId,member.employee_id,periodId,periodLabel,member.net_salary_cents,
         member.employee_status,today,req.auth!.userId,now);
+      // A copied monthly snapshot must never verify a profile edit.
+      if (member.employee_status==='ACTIVE' && member.confirmed_phone)
+        db.prepare('INSERT INTO ussd_roster_contacts(snapshot_id,phone) VALUES (?,?)').run(snapshotId,member.confirmed_phone);
     }
 
     db.prepare(
@@ -758,8 +763,10 @@ smeRouter.post(
     let amendedCount = 0;
     let inactiveCount = 0;
 
+    const confirmedIds=new Set<string>();
     if (csvRows && csvRows.length > 0) {
       for (const row of csvRows) {
+        confirmedIds.add(row.nationalId.trim());
         const phone = validateKenyanPhone(row.phone)!;
         const salCents = kesToCents(row.netSalaryKes);
         const existing = db
@@ -816,6 +823,8 @@ smeRouter.post(
 
     const allEmps = db.prepare(`SELECT * FROM sme_employees WHERE sme_id = ?`).all(smeId) as Array<{
       id: string;
+      national_id: string;
+      phone: string;
       net_salary_cents: number;
       status: string;
     }>;
@@ -850,8 +859,17 @@ smeRouter.post(
       `INSERT INTO net_salary_snapshots (id, sme_id, employee_id, roster_period_id, period_label, net_salary_cents, employee_status, effective_date, created_by, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     );
+    const recordContact=db.prepare('INSERT INTO ussd_roster_contacts(snapshot_id,phone) VALUES (?,?)');
+    const priorContact=db.prepare(`SELECT c.phone FROM net_salary_snapshots n
+      LEFT JOIN ussd_roster_contacts c ON c.snapshot_id=n.id
+      JOIN employee_roster_periods r ON r.id=n.roster_period_id AND r.status='CONFIRMED'
+      WHERE n.employee_id=? AND n.sme_id=? AND n.period_label=? ORDER BY n.created_at DESC,n.rowid DESC LIMIT 1`);
     for (const e of allEmps) {
-      snapStmt.run(newId('snp'), smeId, e.id, periodId, period, e.net_salary_cents, e.status, today, req.auth!.userId, now);
+      const snapshotId=newId('snp');
+      // A partial CSV confirms only the employees named in it.
+      const phone=confirmedIds.has(e.national_id) ? e.phone : priorContact.get(e.id,smeId,period)?.phone;
+      snapStmt.run(snapshotId, smeId, e.id, periodId, period, e.net_salary_cents, e.status, today, req.auth!.userId, now);
+      if (e.status==='ACTIVE' && phone) recordContact.run(snapshotId,phone);
     }
 
     db.prepare(
