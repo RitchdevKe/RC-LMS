@@ -129,12 +129,22 @@ test('SMS-only login blocks setup and valid app codes while preserving linked de
     const step=Math.floor(Date.now()/30000);
     assert.ok(checkApp(db,item,totp(item.pending!,step)));
     const login=async()=>await (await post('login',{identifier:user.email,password:'Ritch@2026!'})).json() as {challenge:string;appEnabled:boolean;enrolled:boolean};
+    const methods = async () => {
+      const response=await fetch('http://127.0.0.1:'+port+'/api/auth/mfa/methods');
+      assert.match(response.headers.get('cache-control')||'',/no-store/);
+      return response.json();
+    };
+    assert.deepEqual(await methods(), {sms:true,app:false,email:false});
     const paused=await login();
+    for (const method of ['email','app']) {
+      assert.equal((await post('mfa/send',{challenge:paused.challenge,method})).status,400);
+    }
     assert.equal(paused.appEnabled,false);
     assert.equal(paused.enrolled,false);
     const verify=(challenge:string)=>post('mfa/verify',{challenge,method:'app',code:totp(item.pending!,step+1)});
     assert.equal((await verify(paused.challenge)).status,403);
     process.env.MKASH_AUTHENTICATOR_ENABLED='true';
+    assert.deepEqual(await methods(), {sms:true,app:true,email:false});
     const restored=await login();
     assert.ok(restored.appEnabled && restored.enrolled);
     assert.equal((await verify(restored.challenge)).status,200);

@@ -47,6 +47,11 @@ function summarizeDevice(uaHeader: string | undefined): string {
 
 authRouter.use(['/login','/mfa'],(_req,res,next)=>{res.set('Cache-Control','private, no-store');next();});
 
+// Public capabilities only. Do not disclose which accounts are enrolled.
+authRouter.get('/mfa/methods', (_req, res) => {
+  res.json({ sms: true, app: authenticatorEnabled(), email: false });
+});
+
 authRouter.post('/login', (req, res) => {
   const { email, identifier, password } = (req.body || {}) as {
     email?: string;
@@ -123,6 +128,9 @@ authRouter.post('/mfa/send',async(req,res)=>{
   const state=current(db,req);
   if (!state) return void res.status(401).json({error:'This sign-in expired. Start again.'});
   const {item,user}=state;
+  // Legacy clients omit method. An unavailable method must never trigger a paid SMS.
+  if (req.body.method !== undefined && req.body.method !== 'sms')
+    return void res.status(400).json({error:'That delivery method is unavailable. Please choose SMS.'});
   const phone=mobile(user);
   if(req.body.setup===true)return void res.status(409).json({error:authenticatorEnabled()?'Refresh this page to finish setup with your Authenticator code.':smsOnlyMessage});
   if (!phone) return void res.status(400).json({error:'Contact your administrator to register a valid mobile number.'});

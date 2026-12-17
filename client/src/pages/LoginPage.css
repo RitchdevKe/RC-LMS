@@ -1,0 +1,150 @@
+.mk-login {
+  min-height: 100vh;
+  min-height: 100svh;
+  display: grid;
+  place-items: center;
+  padding: 24px 16px;
+  background: linear-gradient(150deg, #09152866, #16062044), url('/images/mkash-login-bg.jpg') center / cover;
+  color: #fff;
+  line-height: 1.4;
+  font-size: 16px;
+  --accent: #ff4096;
+}
+.mk-login-card {
+  width: min(100%, 480px);
+  min-width: 0;
+  padding: 34px 30px 30px;
+  background: linear-gradient(165deg, rgba(15,31,48,.94), rgba(15,13,21,.91) 60%, rgba(32,17,21,.91));
+  backdrop-filter: blur(16px);
+  border: 1px solid #ffffff30;
+  border-radius: 22px;
+  box-shadow: 0 16px 54px #06041266;
+}
+.mk-login-card[data-verify="true"] {
+  border-color: #ee388a99;
+  box-shadow: 0 16px 54px #06041260, 0 0 34px #ea288344;
+  padding-bottom: 16px;
+}
+.mk-brand { width: 156px; height: 49px; object-fit: contain; margin: 0 auto 24px; }
+.mk-login h1 { font-size: 1.75rem; font-weight: 700; letter-spacing: -.035em; line-height: 1.2; }
+.mk-intro, .mk-actions, .mk-password-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  column-gap: 10px;
+}
+.mk-intro { margin: 5px 0 21px; color: #c4c9d3; }
+.mk-login button { cursor: pointer; }
+.mk-login button:disabled { cursor: default; }
+.mk-login button:focus-visible, .mk-options input:focus-visible {
+  outline: 2px solid #ff86c1;
+  outline-offset: 3px;
+}
+.mk-label { display: block; font-weight: 600; }
+.mk-input {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  font-size: 16px;
+  height: 54px;
+  margin-top: 7px;
+  background: #eaf1fe;
+  color: #101621;
+  padding: 0 15px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+}
+.mk-input::placeholder { color: #586579; }
+.mk-input:focus { outline: 2px solid var(--accent); outline-offset: 2px; }
+.mk-password-row { margin-top: 18px; }
+.mk-password { position: relative; }
+.mk-password input { padding-right: 50px; }
+.mk-password button {
+  position: absolute;
+  top: 0;
+  right: 0;
+  height: 100%;
+  width: 48px;
+  display: grid;
+  place-items: center;
+  color: #566379;
+}
+.mk-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: .9rem;
+  font-weight: 600;
+  color: #d3d3d8;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  min-height: 26px;
+}
+.mk-link:not(:disabled):hover { color: white; }
+.mk-link:disabled { color: #b8b5bd; text-decoration: none; }
+.mk-methods { margin-top: 20px; min-width: 0; }
+.mk-methods legend { font-size: .9375rem; font-weight: 500; }
+.mk-options { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 8px; margin-top: 8px; }
+.mk-options label {
+  display: grid;
+  grid-template-columns: auto auto;
+  align-content: center;
+  align-items: center;
+  justify-content: center;
+  gap: 1px 7px;
+  background: #ffffff08;
+  border: 1px solid #ffffff35;
+  border-radius: 9px;
+  cursor: pointer;
+  padding: 6px 2px;
+  font-size: .9375rem;
+  font-weight: 600;
+  min-height: 57px;
+}
+.mk-options label:has(input:checked) { border-color: #ff589f; background: #d6176e26; }
+.mk-options label:has(input:disabled) { color: #c1c2ca; cursor: default; }
+.mk-options input { width: 15px; height: 15px; accent-color: #ee287e; cursor: inherit; }
+.mk-options small { grid-column: 1 / -1; text-align: center; font-size: .75rem; font-weight: 400; }
+.mk-primary {
+  margin-top: 21px;
+  min-height: 54px;
+  width: 100%;
+  border-radius: 8px;
+  font-weight: 700;
+  background: linear-gradient(108deg, #c50f71, #e31c75);
+  box-shadow: 0 5px 20px #ba115629;
+}
+.mk-primary:not(:disabled):hover { filter: brightness(1.1); }
+.mk-primary:disabled { opacity: .82; }
+.mk-code {
+  color: #fff;
+  background: #ffffff0d;
+  border-color: #ffffff45;
+  text-align: center;
+  letter-spacing: .32em;
+  font-size: 1.45rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  margin-top: 10px;
+}
+.mk-actions { margin-top: 13px; }
+.mk-actions .mk-link { min-height: 44px; }
+.mk-error, .mk-notice, .mk-return { margin-top: 14px; font-size: .875rem; }
+.mk-error { color: #ffc5d7; }
+.mk-notice { color: #e9e7f0; }
+.mk-setup { display: grid; gap: 10px; justify-items: center; text-align: center; margin-bottom: 18px; }
+.mk-setup svg { max-width: 100%; height: auto; }
+.mk-setup details { max-width: 100%; overflow-wrap: anywhere; }
+.mk-setup summary { cursor: pointer; text-decoration: underline; }
+@media (max-width: 480px) {
+  .mk-login { padding: 14px 12px; }
+  .mk-login-card { padding: 26px clamp(15px, 5vw, 24px) 22px; border-radius: 18px; }
+  .mk-brand { width: 142px; height: 44px; margin-bottom: 20px; }
+  .mk-intro { font-size: .875rem; }
+  .mk-login h1 { font-size: 1.55rem; }
+  .mk-options { gap: 6px; }
+  .mk-options label { font-size: .875rem; gap: 2px 5px; }
+  .mk-options small { font-size: .6875rem; }
+  .mk-link { font-size: .8125rem; }
+}
