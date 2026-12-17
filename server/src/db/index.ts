@@ -1110,13 +1110,29 @@ export function getDb(dbPath?: string): DatabaseSync {
   if (resolved !== ':memory:') {
     fs.mkdirSync(path.dirname(resolved), { recursive: true });
   }
+  dbInstance = openDatabase(resolved);
+  return dbInstance;
+}
+
+// Never replace the application singleton or open a file for a handset rehearsal.
+const isolatedHandles = new WeakSet<DatabaseSync>();
+export function openIsolatedDatabase(): DatabaseSync {
+  const db = openDatabase(':memory:');
+  isolatedHandles.add(db);
+  return db;
+}
+
+export function isIsolatedDatabase(db: DatabaseSync) {
+  return isolatedHandles.has(db);
+}
+
+function openDatabase(resolved: string): DatabaseSync {
   const db = new DatabaseSync(resolved);
   db.exec(SCHEMA_SQL);
   applyIdempotentMigrations(db);
   followUpOwnershipReview(db);
   db.exec(APPLICATION_SOURCE_TRIGGER);
   installRecordProvenance(db);
-  dbInstance = db;
   return db;
 }
 

@@ -1,5 +1,6 @@
 import { qaAdvanceStatements } from '../domain/qaAdvanceStatements.js';
 import { RECEIPT_EVIDENCE_SELECT } from '../domain/receiptEvidence.js';
+import { resolveDarajaConfig } from '../domain/mpesaStk.js';
 import { settleSalaryAdvance } from '../domain/salaryAdvance.js';
 import { FACILITY_COUNTERPARTY_SQL, applyDrawdownPayment, drawdownPaymentError, facilityStatement, matchFacilityStatement } from '../domain/drawdownSettlement.js';
 import { approvalAccess } from '../middleware/approvalAccess.js';
@@ -119,7 +120,9 @@ financeRouter.get(
     .prepare(`SELECT * FROM invoice_share_logs ORDER BY created_at DESC, id DESC`)
     .all() as any[];
 
+  const paybill = resolveDarajaConfig(db).shortcode;
   const invoices = rawInvoices.map((inv) => ({
+    mpesaPaybill: paybill,
     ...inv,
     line_items: inv.line_items_json ? JSON.parse(inv.line_items_json) : [],
     share_logs: shareLogs.filter((l) => l.invoice_id === inv.id),
@@ -743,8 +746,8 @@ financeRouter.post(
   const emailSubject = `MKASH Invoice ${inv.invoice_no} — KES ${displayAmt} (Due ${inv.due_date})`;
   const defaultBody = inv.status === 'PAID' ? `MKASH Invoice ${inv.invoice_no} has been paid in full. View: ${shareUrl}` :
     channel === 'SMS'
-      ? `MKASH Invoice ${inv.invoice_no}: KES ${displayAmt} due ${inv.due_date}. Paybill 4092811 Acct ${inv.invoice_no}. View: ${shareUrl}`
-      : `Hello ${inv.obligor_name},\n\nYour MKASH invoice ${inv.invoice_no} for KES ${displayAmt} (Due: ${inv.due_date}) is ready.\n\nView & download invoice: ${shareUrl}\n\nPayment Details:\n• M-Pesa Paybill: 4092811 | Account: ${inv.invoice_no}\n• Bank EFT: KCB Bank A/C 1102998811 (MKASH Settlement)\n\nThank you,\nMKASH Treasury`;
+      ? `MKASH Invoice ${inv.invoice_no}: KES ${displayAmt} due ${inv.due_date}. Paybill ${resolveDarajaConfig(db).shortcode} Acct ${inv.invoice_no}. View: ${shareUrl}`
+      : `Hello ${inv.obligor_name},\n\nYour MKASH invoice ${inv.invoice_no} for KES ${displayAmt} (Due: ${inv.due_date}) is ready.\n\nView & download invoice: ${shareUrl}\n\nPayment Details:\n• M-Pesa Paybill: ${resolveDarajaConfig(db).shortcode} | Account: ${inv.invoice_no}\n• Bank EFT: KCB Bank A/C 1102998811 (MKASH Settlement)\n\nThank you,\nMKASH Treasury`;
 
   const messageText = customMessage?.trim() || defaultBody;
   const mailtoUrl = `mailto:${encodeURIComponent(channel === 'EMAIL' ? resolvedRecipient : inv.recipient_email || '')}?subject=${encodeURIComponent(emailSubject)}&body=${encodeURIComponent(messageText)}`;

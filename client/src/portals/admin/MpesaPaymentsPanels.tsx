@@ -24,6 +24,7 @@ interface DarajaStatusInfo {
   isB2cLiveConfigured: boolean;
   b2cEnv: 'sandbox' | 'production';
   isC2bLiveConfigured: boolean;
+  c2bRegistered: boolean;
   isPullLiveConfigured: boolean;
 }
 
@@ -43,6 +44,8 @@ export const MpesaOutboundB2cPanel: React.FC<{
   onError: (err: string) => void;
 }> = ({ canPay, onReload, onNotify, onError }) => {
   const [statusInfo, setStatusInfo] = useState<DarajaStatusInfo | null>(null);
+  const [queue,setQueue] = useState<Array<{id:string;advance_no:string;counterparty_name:string;account_ref:string;amount_cents:number}>>([]);
+  const [salaryEnabled,setSalaryEnabled] = useState(false);
   const [b2cRows, setB2cRows] = useState<any[]>([]);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [requestId,setRequestId] = useState(() => crypto.randomUUID());
@@ -60,10 +63,12 @@ export const MpesaOutboundB2cPanel: React.FC<{
     try {
       const [st, list] = await Promise.all([
         apiFetch<DarajaStatusInfo>('/mpesa/status'),
-        apiFetch<{ transactions: any[] }>('/mpesa/b2c'),
+        apiFetch<{ transactions: any[]; advances: typeof queue; salaryPayoutsEnabled:boolean }>('/mpesa/b2c'),
       ]);
       setStatusInfo(st);
       setB2cRows(list.transactions || []);
+      setQueue(list.advances || []);
+      setSalaryEnabled(list.salaryPayoutsEnabled);
     } catch (error) {
       onError(error instanceof Error ? error.message : 'Unable to load M-Pesa payouts.');
     }
@@ -75,6 +80,7 @@ export const MpesaOutboundB2cPanel: React.FC<{
 
   const submitB2c = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (statusInfo?.b2cEnv==='production' && !window.confirm('Send a REAL payment of KES '+form.amountKes+' to '+form.recipientName+' ('+form.phone+') from '+statusInfo.b2cShortcode+'?')) return;
     setBusyKey('b2c-send');
     try {
       const res = await apiFetch<{ transaction: any; responseMessage: string }>('/mpesa/b2c/disburse', {
@@ -98,6 +104,25 @@ export const MpesaOutboundB2cPanel: React.FC<{
     } catch (err: any) {
       onError(err?.message || 'Failed to initiate M-Pesa B2C payout');
     } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const payAdvance = async (a:typeof queue[number]) => {
+    const label=statusInfo?.b2cEnv==='production'?'Send REAL M-Pesa payment':'Simulate payment';
+    if (!window.confirm(label+' for '+a.advance_no+' of '+formatKes(a.amount_cents)+' to '+a.counterparty_name+' ('+a.account_ref+')?')) return;
+    setBusyKey(a.id);
+    try {
+      const res=await apiFetch<{responseMessage:string}>('/mpesa/b2c/disburse',{method:'POST',body:JSON.stringify({
+        requestId:crypto.randomUUID(),sourceType:'SALARY_ADVANCE',sourceId:a.id,amountKes:a.amount_cents/100,
+        recipientName:a.counterparty_name,phone:a.account_ref,commandId:'SalaryPayment',remarks:a.advance_no
+      })});
+      onNotify(a.advance_no+' — '+res.responseMessage);
+    } catch (err) {
+      onError(err instanceof Error ? err.message : 'Check payout status before retrying.');
+    } finally {
+      await loadB2c();
+      onReload();
       setBusyKey(null);
     }
   };
@@ -157,6 +182,15 @@ export const MpesaOutboundB2cPanel: React.FC<{
         </div>
       </div>
 
+      {queue.length>0 && <section className="space-y-2 text-sm">
+        <h3 className="font-bold">Approved salary advances</h3>
+        {!salaryEnabled && <p>Live salary payouts are paused.</p>}
+        {queue.map(a=><div key={a.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-violet-50 p-3">
+          <span className="break-all">{a.advance_no} · {a.counterparty_name} · {a.account_ref} · {formatKes(a.amount_cents)}</span>
+          {canPay && salaryEnabled && (statusInfo?.simulationEnabled || statusInfo?.isB2cLiveConfigured) &&
+            <button className="rc-btn-orange" type="button" disabled={!!busyKey} onClick={()=>payAdvance(a)}>Review salary payout</button>}
+        </div>)}
+      </section>}
       <div className="overflow-x-auto rounded-xl border border-[#E6E0F0]">
         <table className="w-full text-left text-xs">
           <thead className="border-b border-[#E6E0F0] bg-[#FAF8FD] text-[10px] font-bold uppercase text-[#5B4D72]">
@@ -599,14 +633,14 @@ export const MpesaInboundPanel: React.FC<{
           <div>
             <div className="flex items-center gap-2">
               <h2 className="font-display text-sm font-extrabold text-[#310264] inline-flex items-center gap-2">
-                <ArrowDownLeft className="h-4 w-4 text-[#087F8C]" /> Live M-Pesa C2B Paybill Stream (Shortcode {statusInfo?.shortcode || '4092811'})
+                <ArrowDownLeft className="h-4 w-4 text-[#087F8C]" /> M-Pesa C2B Paybill {statusInfo?.shortcode}
               </h2>
               <Badge tone={statusInfo?.isC2bLiveConfigured ? 'teal' : 'orange'}>
-                {statusInfo?.isC2bLiveConfigured ? 'LIVE C2B' : statusInfo?.simulationEnabled ? 'SANDBOX C2B' : 'C2B UNAVAILABLE'}
+                {statusInfo?.isC2bLiveConfigured ? (statusInfo.c2bRegistered ? 'URLS REGISTERED' : 'REGISTRATION UNVERIFIED') : statusInfo?.simulationEnabled ? 'SANDBOX C2B' : 'C2B UNAVAILABLE'}
               </Badge>
             </div>
             <p className="mt-0.5 text-xs text-[#5B4D72]">
-              Paybill inflows auto-match BillRefNumber to facilities/invoices; unmatched payments park safely in Suspense GL 2200 for allocation.
+              Review payments in suspense (GL 2200) against the original receipt before allocating to a facility.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">

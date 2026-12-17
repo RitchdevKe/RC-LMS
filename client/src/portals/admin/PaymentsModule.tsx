@@ -1742,7 +1742,7 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
                 <span>{formatKes(Math.max(0, viewInvoice.total_amount_cents - viewInvoice.paid_amount_cents))}</span>
               </div>
               <div className="rounded-xl bg-white p-2.5 text-[11px] text-[#5B4D72] border border-[#E6E0F0]">
-                <strong>Remittance Instructions:</strong> KCB Bank Kenya (A/C 1102998811 — MKASH Settlement) or M-Pesa Paybill <strong>4092811</strong> (Account: <strong>{viewInvoice.invoice_no}</strong>).
+                <strong>Remittance Instructions:</strong> KCB Bank Kenya (A/C 1102998811 — MKASH Settlement) or M-Pesa Paybill <strong>{viewInvoice.mpesaPaybill || 'See invoice link'}</strong> (Account: <strong>{viewInvoice.invoice_no}</strong>).
               </div>
             </div>
             <div className="flex flex-wrap justify-end gap-2">

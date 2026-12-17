@@ -1428,7 +1428,7 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
             className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
           >
             <option value="BANK_TRANSFER">Bank EFT / RTGS</option>
-            <option value="MPESA">M-Pesa Paybill 4092811</option>
+            <option value="MPESA">M-Pesa Paybill</option>
             <option value="CHEQUE">Cheque</option>
           </select>
           <textarea

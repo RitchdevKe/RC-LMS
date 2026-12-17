@@ -1,3 +1,4 @@
+import { resolveDarajaConfig } from '../domain/mpesaStk.js';
 import { tililUssd } from './tililUssd.js';
 import { Router } from 'express';
 import { getDb } from '../db/index.js';
@@ -56,7 +57,7 @@ apiRouter.get('/public/invoices/:token', (req, res) => {
     },
     paymentInstructions: {
       companyName: 'MKASH Limited',
-      mpesaPaybill: '4092811',
+      mpesaPaybill: resolveDarajaConfig(db).shortcode,
       mpesaAccount: inv.invoice_no,
       bankName: 'KCB Bank Kenya',
       bankAccountName: 'MKASH Settlement Account',

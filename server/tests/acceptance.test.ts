@@ -375,7 +375,7 @@ test('SA-01: Employee net salary KES 60,000 yields max Salary Advance KES 20,000
   assert.equal(elig.availableLimitCents, kesToCents(20000));
 });
 
-test('Tilil USSD requires a verified caller, ordered inputs and one confirmation per quote', async () => {
+test('Tilil USSD requires a verified caller, ordered inputs and one confirmation per quote', async (t) => {
   const db=setupFreshDb();
   const server=createApp({skipSeed:true}).listen(0,'127.0.0.1');
   await new Promise<void>(resolve=>server.once('listening',resolve));
@@ -405,6 +405,49 @@ test('Tilil USSD requires a verified caller, ordered inputs and one confirmation
     assert.match(await shared('check','3*0'),/^END MKASH/);
     assert.match(await shared('check','32445566'),/^END Service unavailable/);
     assert.equal(db.prepare('SELECT count(*) n FROM ussd_identity_sessions').get()!.n,0);
+    // The public handset rehearsal must work with production protections on,
+    // and must never share a handle, instruction or session with the app.
+    const snapshot=()=>['mpesa_b2c_transactions','payment_instructions','salary_advances','ussd_identity_sessions','ussd_advance_quotes','journals','audit_events']
+      .map(name=>db.prepare('SELECT * FROM '+name).all());
+    const baseline=snapshot();
+    t.mock.timers.enable({apis:['Date'],now:Date.parse('2026-12-17T09:00:00Z')});
+    Object.assign(process.env,{NODE_ENV:'production',TILIL_USSD_INPUT:'cumulative',TILIL_USSD_QA_PHONE:'0700000000',
+      TILIL_USSD_QA_UNTIL:'2026-12-20T21:00:00Z'});
+    const qa=(s:string,input:string)=>call('qa-'+s,input,'254700000000','',200,'app.mkash.co.ke','*658#');
+    assert.match(await shared('other','3'),/Connection test only/);
+    assert.match(await qa('skip','3*90000001'),/expired/);
+    const testStart=async(s:string)=>{
+      assert.match(await qa(s,'3'),/TEST.*\nMKASH.*\nEnter test ID 90000001/);
+      assert.match(await qa(s,'3*90000001'),/Check limit/);
+    };
+    await qa('exit','3');
+    assert.match(await qa('exit','3*0'),/^END Session ended/);
+    await qa('id','3');
+    assert.match(await qa('id','3*32445566'),/^END Unable/);
+    await testStart('order');
+    assert.match(await qa('order','3*90000001*1*1000*1'),/expired/);
+    await testStart('advance');
+    assert.match(await qa('advance','3*90000001*1'),/20,000/);
+    const qaQuote=await qa('advance','3*90000001*1*1000');
+    assert.match(qaQuote,/Fee .*KES 75\nNet Payout: KES 925/);
+    assert.ok(qaQuote.length<=160);
+    const confirmed=await qa('advance','3*90000001*1*1000*1');
+    assert.match(confirmed,/Simulated B2C: TEST/);
+    assert.match(confirmed,/TEST - no funds\nREQUEST RECEIVED/);
+    assert.equal(await qa('advance','3*90000001*1*1000*1'),confirmed);
+    await testStart('history');
+    assert.ok((await qa('history','3*90000001*2')).includes(confirmed.split('Ref: ')[1].split('\n')[0]));
+    await testStart('limit');
+    assert.match(await qa('limit','3*90000001*1'),/Available: KES 19,000/);
+    assert.match(await qa('limit','3*90000001*1*20000'),/exceeds/);
+    assert.deepEqual(snapshot(),baseline);
+    assert.equal(getDb(),db);
+    t.mock.timers.tick(4*86400000);
+    assert.match(await qa('expired','3'),/Connection test only/);
+    t.mock.timers.reset();
+    if(old.NODE_ENV===undefined) delete process.env.NODE_ENV; else process.env.NODE_ENV=old.NODE_ENV;
+    delete process.env.TILIL_USSD_QA_PHONE;
+    delete process.env.TILIL_USSD_QA_UNTIL;
     delete process.env.TILIL_USSD_CHECK_ONLY;
     await call('off','',undefined,token,503);
     Object.assign(process.env,{TILIL_USSD_ENABLED:'true',TILIL_USSD_TOKEN:token,TILIL_USSD_INPUT:'single',TILIL_USSD_RESPONSE:'plain'});
@@ -449,9 +492,12 @@ test('Tilil USSD requires a verified caller, ordered inputs and one confirmation
     const count=()=>Number(db.prepare("SELECT count(*) n FROM salary_advances WHERE employee_id='emp_1' AND channel='USSD'").get()!.n);
     for(const mode of ['single','cumulative']){
       process.env.TILIL_USSD_INPUT=mode;
-      await start(mode);
+      if(mode==='cumulative'){
+        assert.match(await shared(mode,'3'),/^CON Welcome/);
+        assert.match(await shared(mode,'3*'+id),/^CON MKASH/);
+      } else await start(mode);
       const before=count();
-      const step=(v:string)=>call(mode,mode==='single'?v.split('*').pop()!:id+'*'+v);
+      const step=(v:string)=>mode==='single'?call(mode,v.split('*').pop()!):shared(mode,'3*'+id+'*'+v);
       assert.match(await step('1'),/Enter amount/);
       const quote=await step('1*1000');
       assert.match(quote,/Net Payout/);
@@ -469,9 +515,64 @@ test('Tilil USSD requires a verified caller, ordered inputs and one confirmation
       assert.equal(evidence[0].actor_user_id,'usr_emp_1');
       assert.equal(evidence[0].status,'QUEUED');
       assert.equal(evidence[0].amount_cents,evidence[0].net_payout_cents);
+      if(mode==='cumulative'){
+        const advance=db.prepare(`SELECT a.*,r.id AS roster,r.status AS roster_status,r.approved_by FROM salary_advances a
+          JOIN net_salary_snapshots s ON s.id=a.snapshot_id AND a.employee_id=s.employee_id AND a.sme_id=s.sme_id
+          JOIN employee_roster_periods r ON r.id=s.roster_period_id AND r.sme_id=s.sme_id WHERE a.advance_no=?`).get(ref)!;
+        assert.equal(advance.roster_status,'CONFIRMED');
+        assert.equal(advance.approved_by,'usr_sme1_app');
+        assert.equal(advance.processing_fee_cents,7500);
+        assert.equal(advance.net_payout_cents,92500);
+        const {initiateB2cDisbursement,applyB2cCallback}=await import('../src/domain/mpesaDaraja.js');
+        const payout={sourceType:'SALARY_ADVANCE',sourceId:String(advance.id),commandId:'SalaryPayment' as const,
+          phone:'0714556677',amountKes:925,recipientName:String(advance.employee_name),
+          actorUserId:'usr_finance_1',actorRole:'FINANCE_TREASURY'};
+        const n=()=>db.prepare("SELECT count(*) AS n FROM payment_instructions WHERE source_id=?").get(advance.id)!.n;
+        await assert.rejects(initiateB2cDisbursement(db,{...payout,amountKes:1000}),/No matching/);
+        await assert.rejects(initiateB2cDisbursement(db,{...payout,phone:'0700000000'}),/No matching/);
+        const {transaction:tx}=await initiateB2cDisbursement(db,payout);
+        await assert.rejects(initiateB2cDisbursement(db,payout),/No matching/);
+        assert.equal(n(),1);
+        const cb={conversationId:tx.conversation_id,originatorConversationId:tx.originator_conversation_id,
+          resultCode:0,resultDesc:'QA only',mpesaReceiptNo:'TESTSA0925',amountKes:925};
+        applyB2cCallback(db,{...cb,timedOut:true,resultCode:-1});
+        assert.throws(()=>applyB2cCallback(db,{...cb,amountKes:924}),/amount mismatch/);
+        assert.equal(applyB2cCallback(db,cb).transaction.status,'COMPLETED');
+        assert.equal(applyB2cCallback(db,cb).alreadyProcessed,true);
+        assert.equal(n(),1);
+        const matched=db.prepare("SELECT * FROM reconciliation_entries WHERE statement_ref=?").get(cb.mpesaReceiptNo)!;
+        assert.equal(matched.matched_entity_id,tx.instruction_id);
+        assert.equal(matched.match_status,'MATCHED');
+        assert.equal(matched.amount_cents,92500);
+        const {batch,lines}=preparePayrollBatch(db,{smeId:'sme_1',facilityId:'fac_pf_1',periodLabel:'2026-11',
+          preparedBy:'usr_sme1_prep',lines:[{employeeId:'emp_1',netSalaryCents:kesToCents(60000)}]});
+        assert.deepEqual(JSON.parse(String(lines[0].linked_advance_ids)),[advance.id]);
+        assert.equal(lines[0].net_payout_cents,kesToCents(59000));
+        const batchId=String(batch!.id);
+        approvePayrollBatchBySme(db,{smeId:'sme_1',batchId,approverUserId:'usr_sme1_app'});
+        releasePayrollBatch(db,{batchId,siscomApproverUserId:'usr_admin_1',disbursementDateISO:'2026-11-16'});
+        const settled=db.prepare('SELECT * FROM salary_advances WHERE id=?').get(advance.id)!;
+        assert.equal(settled.settled_via_batch_id,batchId);
+        assert.equal(settled.status,'SETTLED_BY_PAYROLL_NETTING');
+        const entries=db.prepare(`SELECT j.journal_no,j.source_event_id,sum(l.debit_cents) dr,sum(l.credit_cents) cr,
+          sum(CASE WHEN account_code='1210' THEN debit_cents-credit_cents ELSE 0 END) receivable
+          FROM journals j JOIN journal_lines l ON l.journal_id=j.id
+          WHERE j.source_event_id IN (?,?) AND j.status='POSTED' GROUP BY j.id ORDER BY j.rowid`).all(advance.id,batchId);
+        assert.equal(entries.length,2);
+        for(const e of entries) assert.equal(e.dr,e.cr);
+        assert.deepEqual(entries.map(e=>e.receivable),[100000,-100000]);
+        assert.equal(await step('1*1000*1'),result);
+        assert.equal(count(),before+1);
+        const single=db.prepare("SELECT * FROM salary_advances WHERE employee_id='emp_1' AND status='REQUESTED' AND channel='USSD'").get()!;
+        const failed=await initiateB2cDisbursement(db,{...payout,sourceId:String(single.id)});
+        applyB2cCallback(db,{conversationId:failed.transaction.conversation_id,resultCode:2001,resultDesc:'Test rejection'});
+        assert.equal(db.prepare("SELECT status FROM salary_advances WHERE id=?").get(single.id)!.status,'FAILED');
+        assert.equal(db.prepare('SELECT count(*) n FROM journals WHERE source_event_id=?').get(single.id)!.n,0);
+        console.log('Tilil test trace',advance.roster,advance.snapshot_id,ref,entries[0].journal_no,batch!.batch_no,entries[1].journal_no,settled.status);
+      }
     }
   } finally {
-    for (const k of ['TILIL_USSD_CHECK_ONLY','TILIL_USSD_ENABLED','TILIL_USSD_TOKEN','TILIL_USSD_RESPONSE','TILIL_USSD_INPUT']) {
+    for (const k of ['NODE_ENV','TILIL_USSD_QA_PHONE','TILIL_USSD_QA_UNTIL','TILIL_USSD_CHECK_ONLY','TILIL_USSD_ENABLED','TILIL_USSD_TOKEN','TILIL_USSD_RESPONSE','TILIL_USSD_INPUT']) {
       if(old[k]===undefined) delete process.env[k]; else process.env[k]=old[k];
     }
     server.close();
@@ -6270,6 +6371,49 @@ test('DATA-01: Zero hardcoded metrics on Dashboard Overview & end-to-end traceab
     const ovAfter = (await (await fetch(`${baseUrl}/dashboard/overview`, { headers: adminHeaders })).json()) as typeof ov;
     assert.equal(ovAfter.monthlyPerformance[5].collectedKes, beforeCleared + 25000);
   } finally {
+    server.close();
+  }
+});
+
+test('Production C2B accepts only the configured paybill and secret and redacts registration URLs', async (t)=>{
+  const db=setupFreshDb();
+  const {registerDarajaC2bUrls}=await import('../src/domain/mpesaDaraja.js');
+  const values={DARAJA_C2B_USE_B2C_OAUTH:'true',DARAJA_B2C_ENV:'production',DARAJA_SHORTCODE:'4201785',
+    DARAJA_B2C_SHORTCODE:'4201785',DARAJA_B2C_CONSUMER_KEY:'test',DARAJA_B2C_CONSUMER_SECRET:'test',
+    DARAJA_C2B_WEBHOOK_SECRET:'test-only-'.repeat(5),NODE_ENV:'production'};
+  const old={...process.env};
+  const server=createApp({skipSeed:true}).listen(0,'127.0.0.1');
+  await new Promise<void>(resolve=>server.once('listening',resolve));
+  const base='http://127.0.0.1:'+(server.address() as {port:number}).port+'/api/mpesa/c2b/';
+  try {
+    Object.assign(process.env,values);
+    const post=(sc:string,secret=values.DARAJA_C2B_WEBHOOK_SECRET,path='confirmation')=>fetch(base+path,{
+      method:'POST',headers:{'content-type':'application/json','x-daraja-secret':secret},
+      body:JSON.stringify({TransID:'QAONLY1000',TransAmount:'25.00',BusinessShortCode:sc,MSISDN:'masked',BillRefNumber:'RC-WC-2026-002'})});
+    assert.equal((await post('4201785','wrong')).status,403);
+    assert.equal((await post('4092811')).status,400);
+    assert.equal((await post('')).status,400);
+    assert.equal((await post('4201785',undefined,'validation')).status,200);
+    assert.equal((await post('4201785')).status,200);
+    assert.equal((await post('4201785')).status,200);
+    assert.equal(db.prepare("SELECT count(*) n FROM mpesa_c2b_transactions WHERE trans_id='QAONLY1000' AND allocation_status='SUSPENSE'").get()!.n,1);
+    let ok=false;
+    t.mock.method(globalThis,'fetch',async (url:string,init:any)=>{
+      if (url.startsWith('https://api.safaricom.co.ke/oauth/')) return Response.json({access_token:'mock'});
+      assert.equal(url,'https://api.safaricom.co.ke/mpesa/c2b/v2/registerurl');
+      const req=JSON.parse(init.body);
+      assert.equal(req.ShortCode,'4201785');
+      for(const key of ['ValidationURL','ConfirmationURL']) assert.equal(new URL(req[key]).searchParams.get('token'),values.DARAJA_C2B_WEBHOOK_SECRET);
+      return Response.json({ResponseCode:ok?'0':'1'});
+    });
+    await assert.rejects(registerDarajaC2bUrls(db,'usr_admin_1','SUPER_ADMIN'),/not confirmed/);
+    ok=true;
+    const result=await registerDarajaC2bUrls(db,'usr_admin_1','SUPER_ADMIN');
+    const rows=db.prepare("SELECT * FROM audit_events WHERE action='MPESA_C2B_URLS_REGISTERED'").all();
+    assert.equal(rows.length,1);
+    assert.equal(JSON.stringify([result,rows]).includes(values.DARAJA_C2B_WEBHOOK_SECRET),false);
+  } finally {
+    for(const k of Object.keys(values)) if(old[k]===undefined) delete process.env[k]; else process.env[k]=old[k];
     server.close();
   }
 });

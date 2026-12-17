@@ -22,6 +22,7 @@ export interface SalaryAdvanceEligibility {
   rosterApproved: boolean;
   productActive: boolean;
   payoutReady: boolean;
+  payoutChannel: string;
   currentPeriod: string;
   smeId: string;
   smeName: string;
@@ -177,7 +178,7 @@ export function checkSalaryAdvanceEligibility(
     reasons,
     employeeId: emp.id,
     employeeName: emp.full_name,
-    employeeStatus: emp.status,
+    employeeStatus: emp.status, payoutChannel: emp.payout_channel,
     employerActive, rosterApproved, productActive, payoutReady, currentPeriod,
     smeId: emp.sme_id,
     smeName: emp.sme_name,
@@ -344,13 +345,16 @@ export function requestSalaryAdvance(
   });
 }
 
-export function settleSalaryAdvance(db: DatabaseSync, instructionId: string, statementRef: string, operatorId: string) {
+export function settleSalaryAdvance(db: DatabaseSync, instructionId: string, statementRef: string, operatorId: string, b2cId?: string) {
   return runInTx(db, () => {
     const advance = db.prepare(`SELECT sa.*, p.amount_cents AS instruction_amount, p.channel AS rail,
         p.counterparty_name, p.account_ref, p.status AS instruction_status
       FROM payment_instructions p JOIN salary_advances sa ON sa.id=p.source_id
       WHERE p.id=? AND p.direction='OUTBOUND' AND p.source_type='SALARY_ADVANCE'`).get(instructionId) as any;
-    if (!advance || advance.status !== 'REQUESTED' || advance.instruction_status !== 'QUEUED' ||
+    const settledByProvider = b2cId && db.prepare(`SELECT 1 FROM mpesa_b2c_transactions WHERE id=? AND instruction_id=?
+      AND status='COMPLETED' AND mpesa_receipt_no=? AND source_type='SALARY_ADVANCE'`).get(b2cId,instructionId,statementRef);
+    const expectedStatus = settledByProvider ? ['SUBMITTED','UNKNOWN'] : ['QUEUED'];
+    if (!advance || advance.status !== 'REQUESTED' || !expectedStatus.includes(advance.instruction_status) ||
         advance.net_payout_cents !== advance.instruction_amount || advance.requested_amount_cents !== advance.net_payout_cents + advance.processing_fee_cents) {
       throw new Error('No matching queued salary advance is available for settlement.');
     }
@@ -378,7 +382,7 @@ export function settleSalaryAdvance(db: DatabaseSync, instructionId: string, sta
     db.prepare(`INSERT INTO audit_events(id,correlation_id,actor_user_id,actor_role,portal,sme_id,action,entity_type,entity_id,after_json,reason,created_at)
       VALUES (?,?,?,?,?,?,'SALARY_ADVANCE_DISBURSED','SALARY_ADVANCE',?,?,?,?)`).run(newId('aud'),advance.advance_no,operatorId,actor.role,actor.portal,
         advance.sme_id,advance.id,JSON.stringify({instructionId,statementId:evidence.id,providerRef:evidence.statement_ref,journalId,
-        snapshotId:advance.snapshot_id,valueDate}), 'Matched imported outbound statement',now);
+        snapshotId:advance.snapshot_id,valueDate}), settledByProvider ? 'Matched M-Pesa B2C result' : 'Matched imported outbound statement',now);
     return db.prepare('SELECT * FROM payment_instructions WHERE id=?').get(instructionId);
   });
 }

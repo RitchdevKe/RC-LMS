@@ -1,6 +1,7 @@
 import { applyFacilityPayment, applyInvoicePayment, invoicePaymentError, receiptAllocation } from './invoiceSettlement.js';
 import type { DatabaseSync } from 'node:sqlite';
-import { allowsDemoData, newId, runInTx } from '../db/index.js';
+import { settleSalaryAdvance } from './salaryAdvance.js';
+import { allowsDemoData, isIsolatedDatabase, newId, runInTx } from '../db/index.js';
 import { postJournal } from './ledgerEngine.js';
 import { kesToCents, nowNairobiISO, todayNairobiISO } from './money.js';
 import {
@@ -169,6 +170,19 @@ export function resolveB2cConfig(db: DatabaseSync): ExtendedDarajaConfig {
     consumerKey,consumerSecret,isOauthReady,initiatorName,b2cShortcode,webhookSecret,securityCredential,
     isB2cLiveConfigured:Boolean((production || mode === 'sandbox') && isOauthReady && /^\d{5,9}$/.test(b2cShortcode)
       && initiatorName && securityCredential && webhookSecret && shared.callbackBaseUrl.startsWith('https://'))};
+}
+
+// Sharing a shortcode does not grant STK, status or pull access.
+export function resolveC2bConfig(db: DatabaseSync): ExtendedDarajaConfig {
+  const shared = resolveExtendedDarajaConfig(db);
+  if (process.env.DARAJA_C2B_USE_B2C_OAUTH!=='true') return shared;
+  const payout = resolveB2cConfig(db);
+  const webhookSecret = cleanSecret(process.env.DARAJA_C2B_WEBHOOK_SECRET);
+  const enabled = payout.env==='production' && payout.isOauthReady && shared.shortcode===payout.b2cShortcode &&
+    /^\d{5,9}$/.test(shared.shortcode) && webhookSecret.length>=32 &&
+    shared.callbackBaseUrl==='https://app.mkash.co.ke/api/mpesa';
+  return {...shared, env:'production',baseUrl:payout.baseUrl,consumerKey:payout.consumerKey,
+    consumerSecret:payout.consumerSecret,webhookSecret,isOauthReady:enabled,isC2bLiveConfigured:enabled};
 }
 
 function nextUniqueReceiptNo(db: DatabaseSync, dateStr = todayNairobiISO()): string {
@@ -374,9 +388,10 @@ export async function initiateB2cDisbursement(
     throw new Error('recipientName is required for M-Pesa B2C disbursement.');
   }
 
-  const cfg = resolveB2cConfig(db);
+  // A rehearsal can exercise the same instruction and callback logic without resolving any credentials.
+  const cfg = isIsolatedDatabase(db) ? null : resolveB2cConfig(db);
   const amountCents = kesToCents(amountKes);
-  if ((cfg.env === 'production' || process.env.NODE_ENV === 'production') && (cfg.env !== 'production' || !cfg.isB2cLiveConfigured)) {
+  if (cfg && (cfg.env === 'production' || process.env.NODE_ENV === 'production') && (cfg.env !== 'production' || !cfg.isB2cLiveConfigured)) {
     throw new Error('Production B2C requires a dedicated payout shortcode, OAuth credentials, an initiator, an encrypted security credential and a protected HTTPS callback.');
   }
   const remarks = (params.remarks || `MKASH B2C payout to ${recipientName}`).slice(0, 100);
@@ -388,12 +403,13 @@ export async function initiateB2cDisbursement(
   let conversationId = `AG_B2C_${Date.now().toString(36).toUpperCase()}_${newId('cv').slice(-5).toUpperCase()}`;
   let responseMessage = 'Sandbox B2C disbursement queued — await result webhook or simulate completion.';
 
-  if (cfg.isB2cLiveConfigured) {
+  if (cfg?.isB2cLiveConfigured) {
     if (!params.requestId || !/^[a-f0-9-]{36}$/i.test(params.requestId)) throw new Error('A payout request ID is required.');
     originatorConversationId = params.requestId;
     const prior = db.prepare('SELECT * FROM mpesa_b2c_transactions WHERE originator_conversation_id=?').get(originatorConversationId) as unknown as B2cRecord | undefined;
     if (prior) {
-      if (prior.initiated_by !== params.actorUserId || prior.phone_msisdn !== msisdn || prior.amount_cents !== amountCents || prior.command_id !== commandId)
+      if (prior.initiated_by !== params.actorUserId || prior.phone_msisdn !== msisdn || prior.amount_cents !== amountCents || prior.command_id !== commandId ||
+          prior.source_type !== (params.sourceType || 'DIRECT_DISBURSEMENT') || (params.sourceId && prior.source_id!==params.sourceId))
         throw new Error('Payout request ID already used for different details.');
       return {transaction:prior,responseMessage:'Existing payout request. Check its status before taking further action.'};
     }
@@ -403,12 +419,36 @@ export async function initiateB2cDisbursement(
   }
 
   const b2cId = newId('b2c');
-  const instrId = newId('pay');
   const sourceType = (params.sourceType || 'DIRECT_DISBURSEMENT').trim();
+  if (sourceType==='SALARY_ADVANCE' && cfg?.env==='production' && process.env.DARAJA_SALARY_B2C_ENABLED!=='true') {
+    throw new Error('Live salary payouts are paused.');
+  }
   const sourceId = params.sourceId || b2cId;
+  let instrId = newId('pay');
 
   runInTx(db, () => {
-    db.prepare(
+    if (sourceType === 'SALARY_ADVANCE') {
+      const queued = db.prepare(`SELECT p.id,p.account_ref,p.counterparty_name,p.amount_cents
+        FROM payment_instructions p JOIN salary_advances a ON a.id=p.source_id
+        JOIN sme_employees e ON e.id=a.employee_id AND e.sme_id=a.sme_id
+        JOIN smes s ON s.id=a.sme_id
+        JOIN net_salary_snapshots n ON n.id=a.snapshot_id AND n.employee_id=e.id AND n.sme_id=s.id
+        JOIN employee_roster_periods r ON r.id=n.roster_period_id AND r.sme_id=s.id AND r.period_label=n.period_label
+        WHERE a.id=? AND a.status='REQUESTED' AND a.auto_approved=1 AND p.source_type='SALARY_ADVANCE'
+          AND e.status='ACTIVE' AND e.pre_approved_salary_advance=1 AND s.status='ACTIVE' AND s.salary_advance_enabled=1
+          AND r.status='CONFIRMED' AND n.employee_status='ACTIVE'
+          AND p.direction='OUTBOUND' AND p.channel='MPESA_B2C' AND p.status='QUEUED'
+          AND p.amount_cents=a.net_payout_cents AND a.requested_amount_cents=a.processing_fee_cents+a.net_payout_cents
+          AND e.payout_channel='MPESA' AND e.payout_account=p.account_ref AND a.payout_destination='MPESA:'||p.account_ref
+          AND NOT EXISTS(SELECT 1 FROM mpesa_b2c_transactions t WHERE t.source_type=p.source_type AND t.source_id=a.id)`).all(sourceId);
+      if (queued.length!==1 || queued[0].amount_cents!==amountCents || queued[0].counterparty_name!==recipientName ||
+          normalizeKenyanMsisdn(String(queued[0].account_ref))!==msisdn || commandId!=='SalaryPayment') {
+        throw new Error('No matching approved, unpaid salary advance. Check the original instruction and roster.');
+      }
+      instrId = String(queued[0].id);
+      db.prepare("UPDATE payment_instructions SET status='SUBMITTED',provider_ref=?,updated_at=? WHERE id=?")
+        .run(conversationId,now,instrId);
+    } else db.prepare(
       `INSERT INTO payment_instructions (
         id, idempotency_key, direction, channel, source_type, source_id, counterparty_name, account_ref,
         amount_cents, provider_ref, status, created_by, created_at, updated_at
@@ -464,7 +504,7 @@ export async function initiateB2cDisbursement(
     });
   });
 
-  if (cfg.isB2cLiveConfigured) {
+  if (cfg?.isB2cLiveConfigured) {
     try {
     const token = await fetchDarajaAccessToken(cfg);
     const b2cRes = await fetch(`${cfg.baseUrl}/mpesa/b2c/v3/paymentrequest`, {
@@ -520,6 +560,7 @@ export function applyB2cCallback(
     resultCode: number;
     resultDesc: string;
     mpesaReceiptNo?: string;
+    amountKes?: number;
     utilityBalanceKes?: number;
     workingBalanceKes?: number;
     timedOut?: boolean;
@@ -591,6 +632,11 @@ export function applyB2cCallback(
           row.instruction_id
         );
       }
+      if (row.source_type==='SALARY_ADVANCE' && row.instruction_id) {
+        db.prepare(`UPDATE salary_advances SET status='FAILED' WHERE id=? AND status='REQUESTED'
+          AND EXISTS (SELECT 1 FROM payment_instructions WHERE id=? AND source_type='SALARY_ADVANCE'
+            AND source_id=salary_advances.id AND status='FAILED')`).run(row.source_id,row.instruction_id);
+      }
       insertAudit(db, {
         corr: row.id,
         actorId: actor,
@@ -606,6 +652,11 @@ export function applyB2cCallback(
     }
 
     if (row.daraja_mode === 'LIVE_DARAJA' && !params.mpesaReceiptNo?.trim()) throw new Error('A successful live B2C result requires a provider receipt.');
+    if (params.amountKes!==undefined && params.amountKes!==row.amount_cents/100) throw new Error('B2C amount mismatch.');
+    if (row.daraja_mode==='LIVE_DARAJA' && row.source_type==='SALARY_ADVANCE' &&
+        (!params.conversationId || !params.originatorConversationId || params.amountKes===undefined)) {
+      throw new Error('Salary payout requires both provider references and the amount.');
+    }
     const receiptCode = (params.mpesaReceiptNo?.trim() || generateMpesaReceiptCode()).toUpperCase();
     const utilCents = params.utilityBalanceKes !== undefined ? kesToCents(params.utilityBalanceKes) : null;
     const workCents = params.workingBalanceKes !== undefined ? kesToCents(params.workingBalanceKes) : null;
@@ -617,55 +668,75 @@ export function applyB2cCallback(
        WHERE id = ?`
     ).run(params.resultDesc, receiptCode, utilCents, workCents, now, row.id);
 
-    if (row.instruction_id) {
+    if (db.prepare("SELECT 1 FROM mpesa_b2c_transactions WHERE mpesa_receipt_no=? COLLATE NOCASE AND id<>?").get(receiptCode,row.id)) {
+      throw new Error('Provider receipt already used for another payout.');
+    }
+    if (row.source_type==='SALARY_ADVANCE') {
+      const instruction = db.prepare(`SELECT * FROM payment_instructions WHERE id=? AND source_type='SALARY_ADVANCE'
+        AND source_id=? AND channel='MPESA_B2C' AND status IN ('SUBMITTED','UNKNOWN')`).get(row.instruction_id,row.source_id);
+      if (!instruction || instruction.amount_cents!==row.amount_cents ||
+          normalizeKenyanMsisdn(String(instruction.account_ref))!==row.phone_msisdn) {
+        throw new Error('Salary advance instruction does not match this payout.');
+      }
+      const existing = db.prepare("SELECT 1 FROM reconciliation_entries WHERE channel='MPESA' AND direction='OUTBOUND' AND statement_ref=? COLLATE NOCASE").get(receiptCode);
+      if (!existing) {
+        db.prepare(`INSERT INTO reconciliation_entries(id,statement_ref,channel,direction,value_date,counterparty,
+          amount_cents,match_status,notes,created_at) VALUES (?,?,'MPESA','OUTBOUND',?,?,?,'UNMATCHED',?,?)`)
+          .run(newId('rec'),receiptCode,todayNairobiISO(),instruction.account_ref,row.amount_cents,'B2C callback '+row.id,now);
+      }
+      settleSalaryAdvance(db,String(row.instruction_id),receiptCode,actor,row.id);
+    } else {
+      if (row.instruction_id) {
+        db.prepare(
+          `UPDATE payment_instructions SET status = 'SUCCESS', provider_ref = ?, updated_at = ? WHERE id = ?`
+        ).run(receiptCode, now, row.instruction_id);
+      }
+
+      // Post balanced GL disbursement unless an upstream source (commission/batch) already posted GL on creation
+      if (!['AFFILIATE_COMMISSION', 'AFFILIATE_RETAINER'].includes(row.source_type)) {
+        const drAcct = row.source_type === 'STAFF_ADVANCE' ? '1260' : '1230';
+        postJournal(db, {
+          sourceModule: 'PAYMENTS',
+          sourceEventId: `B2C_${row.id}`,
+          description: `M-Pesa B2C payout ${receiptCode} to ${row.recipient_name || row.phone_msisdn}`,
+          postedBy: actor,
+          postingDate: todayNairobiISO(),
+          lines: [
+            {
+              accountCode: drAcct,
+              debitCents: row.amount_cents,
+              subledgerRef: receiptCode,
+              memo: `B2C disbursement (+${row.phone_msisdn})`,
+            },
+            {
+              accountCode: '1020',
+              creditCents: row.amount_cents,
+              subledgerRef: receiptCode,
+              memo: `M-Pesa B2C float outflow (${row.conversation_id})`,
+            },
+          ],
+        });
+      }
+
       db.prepare(
-        `UPDATE payment_instructions SET status = 'SUCCESS', provider_ref = ?, updated_at = ? WHERE id = ?`
-      ).run(receiptCode, now, row.instruction_id);
-    }
+        `INSERT INTO reconciliation_entries (
+          id, statement_ref, channel, direction, value_date, counterparty, amount_cents,
+          matched_entity_type, matched_entity_id, matched_ref, variance_cents, match_status, notes, reconciled_by, created_at
+        ) VALUES (?, ?, 'MPESA', 'OUTBOUND', ?, ?, ?, 'PAYMENT_INSTRUCTION', ?, ?, 0, 'MATCHED', ?, ?, ?)`
+      ).run(
+        newId('rec'),
+        receiptCode,
+        todayNairobiISO(),
+        row.recipient_name || `+${row.phone_msisdn}`,
+        row.amount_cents,
+        row.instruction_id || row.id,
+        receiptCode,
+        `Settled M-Pesa B2C ${row.command_id} (${row.conversation_id})`,
+        actor,
+        now
+      );
 
-    // Post balanced GL disbursement unless an upstream source (commission/batch) already posted GL on creation
-    if (!['AFFILIATE_COMMISSION', 'AFFILIATE_RETAINER'].includes(row.source_type)) {
-      const drAcct = row.source_type === 'STAFF_ADVANCE' ? '1260' : row.source_type === 'SALARY_ADVANCE' ? '1210' : '1230';
-      postJournal(db, {
-        sourceModule: 'PAYMENTS',
-        sourceEventId: `B2C_${row.id}`,
-        description: `M-Pesa B2C payout ${receiptCode} to ${row.recipient_name || row.phone_msisdn}`,
-        postedBy: actor,
-        postingDate: todayNairobiISO(),
-        lines: [
-          {
-            accountCode: drAcct,
-            debitCents: row.amount_cents,
-            subledgerRef: receiptCode,
-            memo: `B2C disbursement (+${row.phone_msisdn})`,
-          },
-          {
-            accountCode: '1020',
-            creditCents: row.amount_cents,
-            subledgerRef: receiptCode,
-            memo: `M-Pesa B2C float outflow (${row.conversation_id})`,
-          },
-        ],
-      });
     }
-
-    db.prepare(
-      `INSERT INTO reconciliation_entries (
-        id, statement_ref, channel, direction, value_date, counterparty, amount_cents,
-        matched_entity_type, matched_entity_id, matched_ref, variance_cents, match_status, notes, reconciled_by, created_at
-      ) VALUES (?, ?, 'MPESA', 'OUTBOUND', ?, ?, ?, 'PAYMENT_INSTRUCTION', ?, ?, 0, 'MATCHED', ?, ?, ?)`
-    ).run(
-      newId('rec'),
-      receiptCode,
-      todayNairobiISO(),
-      row.recipient_name || `+${row.phone_msisdn}`,
-      row.amount_cents,
-      row.instruction_id || row.id,
-      receiptCode,
-      `Settled M-Pesa B2C ${row.command_id} (${row.conversation_id})`,
-      actor,
-      now
-    );
 
     insertAudit(db, {
       corr: row.id,
@@ -712,7 +783,11 @@ export async function registerDarajaC2bUrls(
   actorUserId: string,
   actorRole: string
 ): Promise<{ darajaMode: 'LIVE_DARAJA' | 'SANDBOX_SIMULATED'; responseDescription: string; validationUrl: string; confirmationUrl: string }> {
-  const cfg = resolveExtendedDarajaConfig(db);
+  const cfg = resolveC2bConfig(db);
+  if (!allowsDemoData(db) && (!cfg.isC2bLiveConfigured || cfg.env!=='production' || !cfg.webhookSecret)) {
+    throw new Error('C2B registration requires production credentials and protected callbacks.');
+  }
+  const {c2bValidation,c2bConfirmation}=cfg.callbacks;
   const validationUrl = withToken(cfg.callbacks.c2bValidation, cfg.webhookSecret);
   const confirmationUrl = withToken(cfg.callbacks.c2bConfirmation, cfg.webhookSecret);
 
@@ -751,8 +826,9 @@ export async function registerDarajaC2bUrls(
     ResponseCode?: string;
     errorMessage?: string;
   };
-  if (!regRes.ok) {
-    throw new Error(regJson.errorMessage || regJson.ResponseDescription || `Daraja C2B RegisterURL failed (${regRes.status})`);
+  if (!regRes.ok || String(regJson.ResponseCode)!=='0') {
+    throw new Error('Daraja C2B registration not confirmed (HTTP '+regRes.status+', code '+
+      String(regJson.ResponseCode ?? (regJson as {errorCode?:string}).errorCode ?? 'missing').replace(/[^\d.]/g,'').slice(0,20)+').');
   }
 
   insertAudit(db, {
@@ -762,15 +838,15 @@ export async function registerDarajaC2bUrls(
     action: 'MPESA_C2B_URLS_REGISTERED',
     entityType: 'MPESA_C2B',
     entityId: cfg.shortcode,
-    after: { mode: 'LIVE_DARAJA', validationUrl, confirmationUrl },
+    after: { mode: 'LIVE_DARAJA', validationUrl:c2bValidation, confirmationUrl:c2bConfirmation },
     reason: `Registered C2B v2 URLs with Safaricom for ShortCode ${cfg.shortcode}`,
   });
 
   return {
     darajaMode: 'LIVE_DARAJA',
-    responseDescription: regJson.ResponseDescription || 'Success',
-    validationUrl,
-    confirmationUrl,
+    responseDescription: 'Safaricom accepted the C2B URL registration.',
+    validationUrl:c2bValidation,
+    confirmationUrl:c2bConfirmation,
   };
 }
 
@@ -778,13 +854,13 @@ export function validateC2bPayload(
   db: DatabaseSync,
   payload: { TransAmount?: unknown; BusinessShortCode?: unknown; TransID?: unknown }
 ): { ResultCode: string | number; ResultDesc: string } {
-  const cfg = resolveExtendedDarajaConfig(db);
+  const cfg = resolveC2bConfig(db);
   const amt = Number(payload?.TransAmount || 0);
-  if (!Number.isFinite(amt) || amt <= 0) {
+  if (!Number.isFinite(amt) || amt <= 0 || !Number.isSafeInteger(kesToCents(amt)) || kesToCents(amt)/100!==amt) {
     return { ResultCode: 'C2B00013', ResultDesc: 'Rejected: Invalid Amount' };
   }
   const sc = String(payload?.BusinessShortCode || '').trim();
-  if (sc && cfg.shortcode && sc !== cfg.shortcode && cfg.env === 'production') {
+  if (cfg.env === 'production' && (!sc || sc !== cfg.shortcode)) {
     return { ResultCode: 'C2B00015', ResultDesc: 'Rejected: Invalid Shortcode' };
   }
   return { ResultCode: 0, ResultDesc: 'Accepted' };
@@ -862,7 +938,7 @@ function resolveFacilityMatchForC2b(
   }
 
   // 5. Fallback match by last 9 digits of payer MSISDN to an individual borrower's single active facility
-  const tail9 = params.msisdn.replace(/\D/g, '').slice(-9);
+  const tail9 = normalizeKenyanMsisdn(params.msisdn)?.slice(-9) || '';
   if ((!ref || ref === 'UNSPECIFIED') && !invRef && tail9.length === 9) {
     const ind = db
       .prepare(`SELECT id FROM individual_customers WHERE REPLACE(phone, '+', '') LIKE ?`)
@@ -911,6 +987,9 @@ export function ingestC2bTransaction(
     .prepare(`SELECT * FROM mpesa_c2b_transactions WHERE UPPER(trans_id) = ?`)
     .get(transId) as unknown as C2bRecord | undefined;
   if (existing) {
+    if (existing.amount_cents!==kesToCents(amountKes) || (params.businessShortCode && existing.business_short_code!==params.businessShortCode)) {
+      throw new Error('Conflicting C2B receipt details. Reconcile the original transaction.');
+    }
     return { alreadyRecorded: true, transaction: existing };
   }
 
@@ -922,17 +1001,20 @@ export function ingestC2bTransaction(
       return { alreadyRecorded: true, transaction: recheck };
     }
 
-    const cfg = resolveExtendedDarajaConfig(db);
+    const cfg = resolveC2bConfig(db);
     const amountCents = kesToCents(amountKes);
     const now = nowNairobiISO();
     const vDate = todayNairobiISO();
     const actor = params.actorUserId || 'SYSTEM';
-    const cleanMsisdn = String(params.msisdn || '254700000000').replace(/^\+/, '').trim();
+    const cleanMsisdn = String(params.msisdn || 'UNKNOWN').replace(/^\+/, '').trim();
     const billRef = String(params.billRefNumber || '').trim() || 'UNSPECIFIED';
     const payerName = String(params.payerName || '').trim() || `M-Pesa (+${cleanMsisdn})`;
     const shortcode = String(params.businessShortCode || cfg.shortcode || '4092811');
 
-    const { facility, invoice } = resolveFacilityMatchForC2b(db, {
+    // During seed-to-live cutover, hold real payments for operator matching.
+    const hold = cfg.env==='production' && process.env.DARAJA_C2B_USE_B2C_OAUTH==='true' &&
+      process.env.DARAJA_C2B_AUTO_ALLOCATE!=='true';
+    const { facility, invoice } = hold ? {facility:null,invoice:null} : resolveFacilityMatchForC2b(db, {
       billRefNumber: billRef,
       invoiceNumber: params.invoiceNumber,
       msisdn: cleanMsisdn,
@@ -1557,7 +1639,7 @@ export async function queryDarajaTransactionStatus(
   if (!allowsDemoData(db) && (cfg.env !== 'production' || !cfg.isB2cLiveConfigured || !cfg.webhookSecret)) {
     throw new Error('No matching ledger record. Production provider verification is unavailable.');
   }
-  if (cfg.isB2cLiveConfigured) {
+  if (cfg?.isB2cLiveConfigured) {
     const token = await fetchDarajaAccessToken(cfg);
     const originatorConversationId = `TXST_${newId('tsq').toUpperCase()}`;
     const qRes = await fetch(`${cfg.baseUrl}/mpesa/transactionstatus/v1/query`, {

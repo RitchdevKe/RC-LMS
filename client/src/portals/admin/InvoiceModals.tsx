@@ -583,9 +583,9 @@ export const ShareInvoiceModal: React.FC<ShareInvoiceModalProps> = ({
     if (!invoice) return '';
     if (invoice.status === 'PAID') return `MKASH Invoice ${invoice.invoice_no} has been paid in full. View: ${shareUrl}`;
     if (ch === 'SMS') {
-      return `MKASH Invoice ${invoice.invoice_no}: KES ${displayAmt} due ${invoice.due_date}. Paybill 4092811 Acct ${invoice.invoice_no}. View: ${shareUrl}`;
+      return `MKASH Invoice ${invoice.invoice_no}: KES ${displayAmt} due ${invoice.due_date}. Paybill ${invoice.mpesaPaybill || 'See invoice link'} Acct ${invoice.invoice_no}. View: ${shareUrl}`;
     }
-    return `Hello ${invoice.obligor_name},\n\nYour MKASH invoice ${invoice.invoice_no} for KES ${displayAmt} (Due: ${invoice.due_date}) is ready.\n\nView & download invoice: ${shareUrl}\n\nPayment Details:\n• M-Pesa Paybill: 4092811 | Account: ${invoice.invoice_no}\n• Bank EFT: KCB Bank A/C 1102998811 (MKASH Settlement)\n\nThank you,\nMKASH Treasury`;
+    return `Hello ${invoice.obligor_name},\n\nYour MKASH invoice ${invoice.invoice_no} for KES ${displayAmt} (Due: ${invoice.due_date}) is ready.\n\nView & download invoice: ${shareUrl}\n\nPayment Details:\n• M-Pesa Paybill: ${invoice.mpesaPaybill || 'See invoice link'} | Account: ${invoice.invoice_no}\n• Bank EFT: KCB Bank A/C 1102998811 (MKASH Settlement)\n\nThank you,\nMKASH Treasury`;
   };
 
   useEffect(() => {

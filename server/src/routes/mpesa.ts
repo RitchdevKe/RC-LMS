@@ -32,6 +32,7 @@ import {
   registerDarajaPullApi,
   resolveExtendedDarajaConfig,
   resolveB2cConfig,
+  resolveC2bConfig,
   runMpesaAutoReconciliation,
   validateC2bPayload,
   type PullRawTransaction,
@@ -40,7 +41,12 @@ import {
 export const mpesaRouter = Router();
 
 function checkWebhookSecret(req: any, res: any, db: ReturnType<typeof getDb>, b2c = false): boolean {
-  const cfg = b2c ? resolveB2cConfig(db) : resolveExtendedDarajaConfig(db);
+  const c2b = req.path.startsWith('/c2b/');
+  const cfg = b2c ? resolveB2cConfig(db) : c2b ? resolveC2bConfig(db) : resolveExtendedDarajaConfig(db);
+  if (c2b && !allowsDemoData(db) && !cfg.isC2bLiveConfigured) {
+    res.status(503).json({error:'C2B unavailable.'});
+    return false;
+  }
   if (!allowsDemoData(db) && (cfg.env !== 'production' || !cfg.webhookSecret)) {
     res.status(503).json({error:'Production callback authentication is unavailable.'});
     return false;
@@ -194,6 +200,7 @@ mpesaRouter.post('/b2c/result', (req, res) => {
       resultCode,
       resultDesc,
       mpesaReceiptNo: receiptNo ? String(receiptNo) : undefined,
+      amountKes: pMap.has('TransactionAmount') ? Number(pMap.get('TransactionAmount')) : undefined,
       utilityBalanceKes: Number.isFinite(utilRaw) ? utilRaw : undefined,
       workingBalanceKes: Number.isFinite(workRaw) ? workRaw : undefined,
     });
@@ -242,6 +249,8 @@ mpesaRouter.post('/c2b/confirmation', (req, res) => {
   const b = req.body || {};
   const transId = String(b.TransID || '').trim();
   const amount = Number(b.TransAmount);
+  const verdict=validateC2bPayload(db,b);
+  if (verdict.ResultCode!==0) { res.status(400).json(verdict); return; }
   if (!transId || !Number.isFinite(amount) || amount <= 0) {
     res.status(400).json({ error: 'Invalid C2B confirmation payload: TransID and positive TransAmount required.' });
     return;
@@ -258,7 +267,7 @@ mpesaRouter.post('/c2b/confirmation', (req, res) => {
       billRefNumber: String(b.BillRefNumber || ''),
       invoiceNumber: b.InvoiceNumber ? String(b.InvoiceNumber) : null,
       orgAccountBalance: b.OrgAccountBalance ? String(b.OrgAccountBalance) : null,
-      msisdn: String(b.MSISDN || '254700000000'),
+      msisdn: String(b.MSISDN || 'UNKNOWN'),
       payerName: payerName || undefined,
       sourceChannel: 'C2B_CALLBACK',
       rawPayload: b,
@@ -340,7 +349,7 @@ mpesaRouter.post(['/pull/query','/pull/register','/c2b/register-urls','/stk/init
     return;
   }
   const kind = req.path.split('/')[1].toLowerCase();
-  const cfg = kind === 'b2c' ? resolveB2cConfig(db) : resolveExtendedDarajaConfig(db);
+  const cfg = kind === 'b2c' ? resolveB2cConfig(db) : kind==='c2b' ? resolveC2bConfig(db) : resolveExtendedDarajaConfig(db);
   const ready = kind === 'b2c' ? cfg.isB2cLiveConfigured : kind === 'pull' ? cfg.isPullLiveConfigured :
     kind === 'stk' ? cfg.isStkLiveConfigured : cfg.isC2bLiveConfigured;
   if (cfg.env !== 'production' || !cfg.webhookSecret || !ready) {
@@ -358,6 +367,7 @@ mpesaRouter.get(
     const db = getDb();
     const cfg = resolveExtendedDarajaConfig(db);
     const b2c = resolveB2cConfig(db);
+    const c2b = resolveC2bConfig(db);
     res.json({
       simulationEnabled: allowsDemoData(db),
       b2cEnv: b2c.env,
@@ -368,7 +378,8 @@ mpesaRouter.get(
       isOauthReady: cfg.isOauthReady,
       isStkLiveConfigured: cfg.isStkLiveConfigured && (allowsDemoData(db) || (cfg.env === 'production' && Boolean(cfg.webhookSecret))),
       isB2cLiveConfigured: b2c.isB2cLiveConfigured && (allowsDemoData(db) || b2c.env === 'production'),
-      isC2bLiveConfigured: cfg.isC2bLiveConfigured && (allowsDemoData(db) || (cfg.env === 'production' && Boolean(cfg.webhookSecret))),
+      isC2bLiveConfigured: c2b.isC2bLiveConfigured && (allowsDemoData(db) || (c2b.env === 'production' && Boolean(c2b.webhookSecret))),
+      c2bRegistered: Boolean(db.prepare("SELECT 1 FROM audit_events WHERE action='MPESA_C2B_URLS_REGISTERED' AND entity_id=? AND json_extract(after_json,'$.mode')='LIVE_DARAJA'").get(c2b.shortcode)),
       isPullLiveConfigured: cfg.isPullLiveConfigured && (allowsDemoData(db) || (cfg.env === 'production' && Boolean(cfg.webhookSecret))),
       hasInitiatorName: Boolean(cfg.initiatorName),
       hasSecurityCredential: Boolean(cfg.securityCredential),
@@ -454,7 +465,7 @@ mpesaRouter.post(
     let targetFacilityId: string | null = null;
     let targetDrawdownId: string | null = null;
     let targetAdvanceIdsJson: string | null = null;
-    let accountReference = '4092811';
+    let accountReference = cfg.shortcode;
     let transactionDesc = 'MKASH Repayment';
     let amountCents = 0;
 
@@ -775,7 +786,12 @@ mpesaRouter.get(
     const transactions = db
       .prepare(`SELECT * FROM mpesa_b2c_transactions ORDER BY created_at DESC LIMIT 100`)
       .all();
-    res.json({ transactions });
+    const advances = db.prepare(`SELECT a.id,a.advance_no,p.counterparty_name,p.account_ref,p.amount_cents
+      FROM payment_instructions p JOIN salary_advances a ON a.id=p.source_id
+      WHERE p.source_type='SALARY_ADVANCE' AND p.channel='MPESA_B2C' AND p.status='QUEUED'
+        AND a.status='REQUESTED' AND a.auto_approved=1 AND p.amount_cents=a.net_payout_cents
+      ORDER BY a.requested_at LIMIT 100`).all();
+    res.json({ transactions, advances, salaryPayoutsEnabled: allowsDemoData(db) || process.env.DARAJA_SALARY_B2C_ENABLED==='true' });
   }
 );
 
@@ -788,6 +804,13 @@ mpesaRouter.post(
     const db = getDb();
     const b = req.body || {};
     try {
+      if (b.sourceType && !['SALARY_ADVANCE','DIRECT_DISBURSEMENT'].includes(b.sourceType)) {
+        throw new Error('Use the originating payment workflow.');
+      }
+      if (b.sourceType==='SALARY_ADVANCE' && !allowsDemoData(db) && process.env.DARAJA_SALARY_B2C_ENABLED!=='true') {
+        throw new Error('Live salary payouts are paused.');
+      }
+      if (b.sourceType==='SALARY_ADVANCE' && !b.sourceId) throw new Error('Select a salary advance.');
       const result = await initiateB2cDisbursement(db, {
         requestId: typeof b.requestId === 'string' ? b.requestId : undefined,
         phone: String(b.phone || ''),
@@ -894,7 +917,7 @@ mpesaRouter.post(
   requireCapability('canPay'),
   (req, res) => {
     const db = getDb();
-    const cfg = resolveExtendedDarajaConfig(db);
+    const cfg = resolveC2bConfig(db);
     if (cfg.isC2bLiveConfigured && cfg.env === 'production') {
       res.status(400).json({ error: 'C2B simulation is disabled in live production mode.' });
       return;

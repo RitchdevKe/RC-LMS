@@ -20,9 +20,9 @@ employeeRouter.use((req, res, next) => {
   next();
 });
 
-function matchesRosterIdentity(employeeId: string, nationalId: unknown): boolean {
+function matchesRosterIdentity(employeeId: string, nationalId: unknown, db = getDb()): boolean {
   return typeof nationalId === 'string' && /^\d{1,20}$/.test(nationalId) &&
-    Boolean(getDb().prepare('SELECT id FROM sme_employees WHERE id=? AND national_id=?').get(employeeId, nationalId));
+    Boolean(db.prepare('SELECT id FROM sme_employees WHERE id=? AND national_id=?').get(employeeId, nationalId));
 }
 
 function parseOverrideDay(raw: unknown): number | undefined {
@@ -223,8 +223,7 @@ export function advanceMenu(employeeId: string, userId: string, {
 }: {
   inputSequence: string; nationalId?: string; sessionId?: string; quoteId?: string;
   parsedOverrideDay?: number; cancelSession?: boolean;
-}): MenuReply {
-  const db = getDb();
+}, db = getDb(), compact = false): MenuReply {
   if (cancelSession === true) {
     if (typeof sessionId === 'string') db.prepare('DELETE FROM ussd_identity_sessions WHERE id=? AND user_id=? AND employee_id=?').run(sessionId, userId, employeeId);
     return {type:'END', screen:'Session cancelled.'};
@@ -234,7 +233,7 @@ export function advanceMenu(employeeId: string, userId: string, {
   }
   let verifiedSession: string;
   if (inputSequence === '' && nationalId !== undefined) {
-    if (!matchesRosterIdentity(employeeId, nationalId)) {
+    if (!matchesRosterIdentity(employeeId, nationalId, db)) {
       return { type: 'END', screen: 'Unable to verify your identity. Please dial again.' };
     }
     verifiedSession = randomUUID();
@@ -268,7 +267,7 @@ export function advanceMenu(employeeId: string, userId: string, {
     return {
       type: 'CON',
       sessionId: verifiedSession,
-      screen: `MKASH Salary Advance (*658*3#)\nEmployer: ${elig.smeName}\n1. Check 1/3 Limit & Request Advance\n2. My Advance Status & History\n0. Exit`,
+      screen: compact ? `MKASH Salary Advance\n1. Check limit and request\n2. My advances\n0. Exit` : `MKASH Salary Advance (*658*3#)\nEmployer: ${elig.smeName}\n1. Check 1/3 Limit & Request Advance\n2. My Advance Status & History\n0. Exit`,
     };
   }
 
@@ -286,7 +285,7 @@ export function advanceMenu(employeeId: string, userId: string, {
         : 'No advances recorded yet.';
     return {
       type: 'END',
-      screen: `Recent Advances:\n${summary}\nNote: Employer is repayment obligor.`,
+      screen: compact ? `Recent Advances:\n${summary}` : `Recent Advances:\n${summary}\nNote: Employer is repayment obligor.`,
     };
   }
 
@@ -320,7 +319,7 @@ export function advanceMenu(employeeId: string, userId: string, {
     if (parts.length === 1) {
       return {
         type: 'CON',
-        screen: `Net Salary: ${formatKes(elig.netSalaryCents)}\n1/3 Max Limit: ${formatKes(elig.oneThirdLimitCents)}\nAvailable Now: ${formatKes(elig.availableLimitCents)}\nEnter amount in KES (${formatKes(elig.minimumRequestCents)} to ${formatKes(elig.maximumRequestCents)}):`,
+        screen: compact ? `1/3 limit: ${formatKes(elig.oneThirdLimitCents)}\nAvailable: ${formatKes(elig.availableLimitCents)}\nEnter amount in KES (${elig.minimumRequestCents/100} to ${elig.maximumRequestCents/100}):` : `Net Salary: ${formatKes(elig.netSalaryCents)}\n1/3 Max Limit: ${formatKes(elig.oneThirdLimitCents)}\nAvailable Now: ${formatKes(elig.availableLimitCents)}\nEnter amount in KES (${formatKes(elig.minimumRequestCents)} to ${formatKes(elig.maximumRequestCents)}):`,
       };
     }
 
@@ -341,6 +340,9 @@ export function advanceMenu(employeeId: string, userId: string, {
     const feeCents = Math.round((reqCents * elig.feeBps) / 10000);
     const netPayoutCents = reqCents - feeCents;
 
+    if (elig.payoutChannel==='MPESA' && (netPayoutCents%100!==0 || netPayoutCents<1000)) {
+      return {type:'END',screen:'M-Pesa requires a whole-shilling net payout of at least KES 10. Dial again with a different amount.'};
+    }
     if (parts.length === 2) {
       const id = newId('ussdq');
       db.prepare('DELETE FROM ussd_advance_quotes WHERE advance_id IS NULL AND expires_at <= ?').run(Date.now());
@@ -348,7 +350,7 @@ export function advanceMenu(employeeId: string, userId: string, {
         .run(id, employeeId, elig.snapshotId, reqCents, elig.feeBps, Date.now()+300000);
       return {quoteId:id,
         type: 'CON',
-        screen: `Confirm Salary Advance:\nRequested: ${formatKes(reqCents)}\nFee (${elig.feeBps / 100}%): ${formatKes(feeCents)}\nNet Payout: ${formatKes(netPayoutCents)}\n1. Confirm request\n2. Cancel`,
+        screen: compact ? `Request: ${formatKes(reqCents)}\nFee (${elig.feeBps/100}%): ${formatKes(feeCents)}\nNet Payout: ${formatKes(netPayoutCents)}\n1. Confirm\n2. Cancel` : `Confirm Salary Advance:\nRequested: ${formatKes(reqCents)}\nFee (${elig.feeBps / 100}%): ${formatKes(feeCents)}\nNet Payout: ${formatKes(netPayoutCents)}\n1. Confirm request\n2. Cancel`,
       };
     }
 
