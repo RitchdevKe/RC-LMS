@@ -3,9 +3,15 @@
 The designated callback is GET `https://app.mkash.co.ke/api/ussd/tilil`. Only the Main hostname accepts this route.
 Tilil has routed the shared code here. Observed initial calls use USSDCODE=*658# and INPUT=3. The full-code form with an empty INPUT remains supported. Valid requests return HTTP 503 until configured.
 
+## Gateway ingress
+
+The production handler accepts only a loopback proxy connection with an exact X-Real-IP from the configured Tilil list. The labels tilil-1, tilil-2 and tilil-3 refer to 185.240.51.122, 185.240.51.50 and 197.248.122.31 respectively. Other sources receive 403 before session or account lookup. Keep the list in server/src/routes/tililUssd.ts in sync with Tilil.
+
+On Main, match the callback with `location ~* ^/api/ussd/tilil/?$` and overwrite `X-Real-IP` with `$remote_addr`. Never derive it from client headers. Use `proxy_hide_header X-Mkash-Gateway` and include only `$upstream_http_x_mkash_gateway` alongside the existing redacted fields in the private log. Reject direct public access to the Node ports. Confirm a real dial logs an allowed label and HTTP 200 after deployment.
+
 ## Connection test
 
-TILIL_USSD_CHECK_ONLY=true takes precedence over live configuration. This returns a public test screen and accepts 0 or 3*0 to finish. No account lookup or financial operation is performed. On Lightsail this flag is in /etc/systemd/system/mkash-lms.service.d/ussd-check.conf. The callback has a dedicated Nginx log at /var/log/nginx/mkash-ussd.log. Keep request targets, credentials and subscriber identifiers out of access and error logs. Never use an observed source address alone as proof of gateway identity.
+TILIL_USSD_CHECK_ONLY=true takes precedence over live configuration. This returns a test screen to allowed gateways and accepts 0 or 3*0 to finish. No account lookup or financial operation is performed. On Lightsail this flag is in /etc/systemd/system/mkash-lms.service.d/ussd-check.conf. The callback has a dedicated Nginx log at /var/log/nginx/mkash-ussd.log. Keep request targets, credentials and subscriber identifiers out of access and error logs. The source filter also applies to connection checks and isolated rehearsals. Production advances still require the dedicated bearer token.
 
 Before enabling advances, verify the provider authentication contract and confirm the response framing with a handset. Disable the check flag, reload systemd and restart the service only after testing on isolated data.
 

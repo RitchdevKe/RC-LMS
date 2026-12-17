@@ -65,12 +65,33 @@ async function simulatePayout(db: ReturnType<typeof openIsolatedDatabase>, quote
   return receipt;
 }
 
+// Main's Nginx replaces X-Real-IP with the connection peer. Do not
+// trust any forwarded address on direct connections to the Node ports.
+const gateways = new Map([
+  ['185.240.51.122', 'tilil-1'],
+  ['185.240.51.50', 'tilil-2'],
+  ['197.248.122.31', 'tilil-3'],
+]);
+export function tililGateway(peer?: string, realIp?: string) {
+  if (peer !== '127.0.0.1' && peer !== '::ffff:127.0.0.1' && peer !== '::1') return;
+  return gateways.get(realIp ?? '');
+}
+
 export const tililUssd: RequestHandler = async (req,res) => {
   res.type('text/plain').set('Cache-Control','no-store');
   // All portals share the API router. Only Main receives Tilil callbacks.
   if (req.hostname?.toLowerCase() !== 'app.mkash.co.ke') {
     res.status(404).send('END Service unavailable.');
     return;
+  }
+  if (process.env.NODE_ENV === 'production' || process.env.ENABLE_PORTAL_PORTS === 'true') {
+    const gateway = tililGateway(req.socket.remoteAddress, req.get('X-Real-IP'));
+    // Hidden by Nginx and recorded only as a label in the private callback log.
+    res.set('X-Mkash-Gateway', gateway ?? 'blocked');
+    if (!gateway) {
+      res.status(403).send('END Service unavailable.');
+      return;
+    }
   }
   const {SESSIONID, USSDCODE, NETWORK, MSISDN, INPUT: raw} = req.query;
   const shared = USSDCODE === '*658#';

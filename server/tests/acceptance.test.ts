@@ -486,6 +486,19 @@ test('SA-01: Employee net salary KES 60,000 yields max Salary Advance KES 20,000
   assert.equal(elig.availableLimitCents, kesToCents(20000));
 });
 
+test('Tilil accepts only exact gateway addresses from the local proxy', async () => {
+  const {tililGateway}=await import('../src/routes/tililUssd.js');
+  const ips=['185.240.51.122','185.240.51.50','197.248.122.31'];
+  for (const [i,ip] of ips.entries()) {
+    assert.equal(tililGateway('::ffff:127.0.0.1',ip),'tilil-'+(i+1));
+    assert.equal(tililGateway('127.0.0.1',ip),'tilil-'+(i+1));
+    assert.equal(tililGateway('192.0.2.2',ip),undefined);
+  }
+  for (const ip of [undefined,'185.240.51.51',ips.join(', '),'::ffff:'+ips[0]]) {
+    assert.equal(tililGateway('127.0.0.1',ip),undefined);
+  }
+});
+
 test('Tilil USSD requires a verified caller, ordered inputs and one confirmation per quote', async (t) => {
   const db=setupFreshDb();
   const server=createApp({skipSeed:true}).listen(0,'127.0.0.1');
@@ -495,11 +508,11 @@ test('Tilil USSD requires a verified caller, ordered inputs and one confirmation
   const token='isolated-test-only'.repeat(3);
   const day=(n:number)=>db.prepare("UPDATE config_register SET value=? WHERE key='SA_SIMULATED_DAY_OF_MONTH'").run(String(n));
   const {get}=await import('node:http');
-  const call=async(SESSIONID:string,INPUT:string,MSISDN='0714556677',auth=token,status=200,host='app.mkash.co.ke',USSDCODE='*658*3#')=>{
+  const call=async(SESSIONID:string,INPUT:string,MSISDN='0714556677',auth=token,status=200,host='app.mkash.co.ke',USSDCODE='*658*3#',realIp='185.240.51.122')=>{
     const q=new URLSearchParams({SESSIONID,INPUT,MSISDN,USSDCODE,NETWORK:'saf'});
     const r=await new Promise<import('node:http').IncomingMessage>((resolve,reject)=>{
       get({hostname:'127.0.0.1',port,path:'/api/ussd/tilil?'+q,
-        headers:{host,authorization:'Bearer '+auth}},resolve).on('error',reject);
+        headers:{host,authorization:'Bearer '+auth,'X-Real-IP':realIp,'X-Forwarded-For':'185.240.51.122'}},resolve).on('error',reject);
     });
     assert.equal(r.statusCode,status);
     assert.equal(r.headers['cache-control'],'no-store');
@@ -524,6 +537,12 @@ test('Tilil USSD requires a verified caller, ordered inputs and one confirmation
     t.mock.timers.enable({apis:['Date'],now:Date.parse('2026-12-17T09:00:00Z')});
     Object.assign(process.env,{NODE_ENV:'production',TILIL_USSD_INPUT:'cumulative',TILIL_USSD_QA_PHONE:'0700000000',
       TILIL_USSD_QA_UNTIL:'2026-12-20T21:00:00Z'});
+    for (const source of ['', '192.0.2.44', '185.240.51.122, 192.0.2.44']) {
+      await call('blocked','3','254700000000','',403,'app.mkash.co.ke','*658#',source);
+    }
+    for (const source of ['185.240.51.122','185.240.51.50','197.248.122.31']) {
+      assert.match(await call('ok','3',undefined,'',200,'app.mkash.co.ke','*658#',source),/Connection test only/);
+    }
     const qa=(s:string,input:string)=>call('qa-'+s,input,'254700000000','',200,'app.mkash.co.ke','*658#');
     assert.match(await shared('other','3'),/Connection test only/);
     assert.match(await qa('skip','3*90000001'),/expired/);
