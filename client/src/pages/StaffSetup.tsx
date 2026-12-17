@@ -1,4 +1,26 @@
 import React, { useState } from 'react';
+import { Eye, EyeOff } from 'lucide-react';
+
+const field='mt-1 block w-full min-w-0 rounded-xl bg-[#e8f0fe] px-3 py-3 text-base text-[#132a47]';
+
+function SetupPassword({label,value,onChange}:{label:string;value:string;onChange:(value:string)=>void}) {
+  const id=React.useId();
+  const [visible,setVisible]=useState(false);
+  const Icon=visible ? EyeOff : Eye;
+  return <div>
+    <label htmlFor={id} className="block">{label}</label>
+    <div className="relative">
+      <input id={id} className={field+' pr-12 [&::-ms-reveal]:hidden'} type={visible?'text':'password'}
+        required minLength={12} maxLength={128} autoComplete="new-password" autoCapitalize="none"
+        spellCheck={false} value={value} onChange={e=>onChange(e.target.value)}/>
+      <button type="button" aria-controls={id} aria-label={(visible?'Hide ':'Show ')+label.toLowerCase()}
+        className="absolute inset-y-0 right-0 flex w-12 items-center justify-center rounded-xl text-[#415675] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-purple-700"
+        onMouseDown={e=>e.preventDefault()} onClick={()=>setVisible(v=>!v)}>
+        <Icon aria-hidden="true" className="h-5 w-5"/>
+      </button>
+    </div>
+  </div>;
+}
 
 export function StaffSetup({token}:{token:string}) {
   const [busy,setBusy]=useState(false);
@@ -33,7 +55,6 @@ export function StaffSetup({token}:{token:string}) {
     finally {setBusy(false);}
   }
 
-  const field='mt-1 block w-full min-w-0 rounded-xl bg-[#e8f0fe] px-3 py-3 text-base text-[#132a47]';
   const button='w-full rounded-xl bg-gradient-to-r from-[#9604a4] to-[#e75010] px-3 py-3 font-bold text-white disabled:opacity-60';
   return <main className="flex min-h-screen items-center justify-center bg-[#230249] px-4 py-6 text-white"
     style={{backgroundImage:'linear-gradient(#17002977,#17002988),url(/images/mkash-login-bg.jpg)',backgroundSize:'cover',backgroundPosition:'center'}}>
@@ -51,11 +72,9 @@ export function StaffSetup({token}:{token:string}) {
               <input required className={field} inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} value={code} onChange={e=>setCode(e.target.value)}/></label>
             <button type="button" className="text-xs font-semibold text-amber-300 disabled:text-white/70" disabled={busy||cooldown>0} onClick={()=>send('code')}>
               {cooldown?'Resend code in '+cooldown+'s':'Resend code'}</button>
-            <label className="block">New password
-              <input className={field} type="password" required minLength={12} maxLength={128} autoComplete="new-password" value={password} onChange={e=>setPassword(e.target.value)}/></label>
+            <SetupPassword label="New password" value={password} onChange={setPassword}/>
             <p className="text-xs text-white/80">Use 12 to 128 characters with at least five different characters.</p>
-            <label className="block">Confirm password
-              <input className={field} type="password" required minLength={12} maxLength={128} autoComplete="new-password" value={confirm} onChange={e=>setConfirm(e.target.value)}/></label>
+            <SetupPassword label="Confirm password" value={confirm} onChange={setConfirm}/>
             <button className={button} disabled={busy} type="submit">{busy?'Verifying…':'Verify and set password'}</button>
           </form>}
         {error && <p className="text-amber-200" role="alert">{error}</p>}
