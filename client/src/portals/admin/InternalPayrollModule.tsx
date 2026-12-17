@@ -759,6 +759,7 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
               className="rounded-xl border border-[#E6E0F0] px-3 py-2 text-xs"
             >
               <option value="ALL">All Statuses</option>
+              <option value="ONBOARDING">Onboarding</option>
               <option value="ACTIVE">Active</option>
               <option value="ON_LEAVE">On Leave</option>
               <option value="SUSPENDED">Suspended</option>
@@ -771,7 +772,7 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
             <div className="lg:col-span-7 space-y-2.5">
               {filteredStaff.map((s) => {
                 const isSel = selectedStaff?.id === s.id;
-                const cap = Number(s.one_third_limit_cents || Math.floor(s.net_salary_cents / 3));
+                const cap = Number(s.one_third_limit_cents ?? Math.floor(s.net_salary_cents / 3));
                 const used = Number(s.active_advance_cents || 0);
                 const utilPct = cap > 0 ? Math.min(100, Math.round((used / cap) * 100)) : 0;
                 return (
@@ -799,6 +800,7 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
 
                     <div className="mt-1 flex flex-wrap items-center gap-3 text-[11px] text-[#5B4D72]">
                       <span className="inline-flex items-center gap-1"><Building2 className="h-3 w-3" /> {s.department} · {s.job_title}</span>
+                      {s.registration_status && <span className="font-bold text-[#720872]">{s.registration_status} · Payroll pending</span>}
                       <span>Leave: <strong className="text-[#310264]">{s.leave_balance_days} days</strong></span>
                     </div>
 
@@ -849,7 +851,7 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
                       <h2 className="mt-1 text-base font-extrabold text-[#310264]">{selectedStaff.full_name}</h2>
                       <div className="text-[11px] text-[#5B4D72]">{selectedStaff.department} · {selectedStaff.job_title}</div>
                     </div>
-                    {canEdit && <button
+                    {canEdit && !selectedStaff.registration_status && <button
                       type="button"
                       onClick={() => openEditStaff(selectedStaff)}
                       className="inline-flex items-center gap-1 rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] px-3 py-1.5 font-semibold text-[#310264] hover:border-[#9403AC]"
@@ -898,12 +900,12 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
                     <div>
                       <div className="text-[10px] uppercase text-[#5B4D72]">Payout Channel</div>
                       <div className="font-semibold text-[#1A0D2E]">
-                        {selectedStaff.payout_channel || 'BANK'} ({selectedStaff.bank_name || 'KCB'})
+                        {selectedStaff.payout_channel==='PENDING'?'Pending confirmation':[selectedStaff.payout_channel,selectedStaff.bank_name].filter(Boolean).join(' · ')}
                       </div>
                     </div>
                     <div>
                       <div className="text-[10px] uppercase text-[#5B4D72]">Account / Phone</div>
-                      <div className="font-mono-num text-[#1A0D2E]">{selectedStaff.payout_account || selectedStaff.phone || '—'}</div>
+                      <div className="font-mono-num text-[#1A0D2E]">{selectedStaff.payout_channel==='PENDING'?'—':selectedStaff.payout_account || selectedStaff.phone || '—'}</div>
                     </div>
                     <div>
                       <div className="text-[10px] uppercase text-[#5B4D72]">Leave Balance</div>

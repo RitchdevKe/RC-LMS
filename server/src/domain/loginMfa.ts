@@ -80,7 +80,7 @@ export function loginUser(db:DatabaseSync, identifier:string, portal:string) {
   return scoped.length === 1 ? scoped[0] : undefined;
 }
 
-type Challenge = {
+export type Challenge = {
   userId:string; portal:string; fingerprint:string; expires:number; otp?:Buffer; pending?:Buffer;
   verifiedMethod?:string; sending?:boolean; sentAt?:number; upgraded?:string;
 };

@@ -1894,6 +1894,10 @@ operationsRouter.get(
     const staff = db
       .prepare(
         `SELECT st.*,
+           (SELECT CASE WHEN r.verified_at IS NOT NULL THEN 'Password set'
+               WHEN r.expires_ms<=? THEN 'Invitation expired'
+               WHEN r.delivery_id IS NOT NULL THEN 'Invitation sent' ELSE 'Awaiting invitation' END
+            FROM staff_registrations r WHERE r.staff_id=st.id) AS registration_status,
            (SELECT MIN(created_at) FROM audit_events WHERE entity_id=st.id AND action='INTERNAL_STAFF_CREATED') AS registered_at,
            (SELECT COALESCE(SUM(a.requested_amount_cents), 0)
               FROM internal_salary_advances a
@@ -1901,10 +1905,10 @@ operationsRouter.get(
          FROM internal_staff st
          ORDER BY CASE st.status WHEN 'ACTIVE' THEN 0 WHEN 'ON_LEAVE' THEN 1 ELSE 2 END, st.staff_no`
       )
-      .all()
+      .all(Date.now())
       .map((s: any) => {
         const calc = calculateKenyaPayroll(Number(s.gross_salary_cents));
-        const advanceLimit = Math.floor(calc.netSalaryCents / 3);
+        const advanceLimit = s.status==='ONBOARDING' ? 0 : Math.floor(calc.netSalaryCents / 3);
         return {
           ...s,
           paye_cents: calc.payeCents,
@@ -2143,6 +2147,8 @@ operationsRouter.patch(
       res.status(404).json({ error: 'Internal staff member not found' });
       return;
     }
+    if (existing.status==='ONBOARDING' && db.prepare('SELECT 1 FROM staff_registrations WHERE staff_id=?').get(staffId))
+      return void res.status(409).json({error:'Finish onboarding before changing this payroll profile.'});
     if (duplicateStaffIdentity(db, staffId, b.email, b.nationalId, b.kraPin)) return void res.status(409).json({ error: 'An employee already uses this email, national ID or KRA PIN.' });
     if ([b.fullName, b.department, b.jobTitle].some(value => value !== undefined && !value.trim())) return void res.status(400).json({ error: 'Name, department and job title cannot be blank.' });
     if (b.payoutChannel !== undefined && !['BANK', 'MPESA'].includes(b.payoutChannel)) {

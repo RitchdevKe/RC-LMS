@@ -1054,6 +1054,24 @@ CREATE TABLE IF NOT EXISTS internal_staff (
   status TEXT NOT NULL DEFAULT 'ACTIVE'
 );
 
+-- A pending Staff registration has no portal grants, even when a login
+-- already uses the same mailbox. Never join the two identities by email.
+CREATE TABLE IF NOT EXISTS staff_registrations (
+  id TEXT PRIMARY KEY,
+  staff_id TEXT NOT NULL UNIQUE REFERENCES internal_staff(id),
+  sme_id TEXT NOT NULL REFERENCES smes(id),
+  email TEXT NOT NULL COLLATE NOCASE UNIQUE,
+  phone TEXT NOT NULL UNIQUE,
+  token_hash TEXT UNIQUE,
+  expires_ms INTEGER,
+  delivery_id TEXT,
+  password_hash TEXT,
+  verified_at TEXT,
+  created_at TEXT NOT NULL,
+  CHECK ((password_hash IS NULL AND verified_at IS NULL) OR
+         (password_hash IS NOT NULL AND verified_at IS NOT NULL AND token_hash IS NULL))
+);
+
 CREATE TABLE IF NOT EXISTS internal_salary_advances (
   id TEXT PRIMARY KEY,
   advance_no TEXT UNIQUE NOT NULL,

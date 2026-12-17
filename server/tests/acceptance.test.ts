@@ -7899,6 +7899,88 @@ test('Statement cash estimates trace recurring inflows, spend, transfers and unk
   assert.equal(ambiguous.cashMetrics.netMonthlyBurnKes,null);
   assert.equal(ambiguous.cashMetrics.unclassifiedDebitsKes,100);
 });
+test('Staff invitation verifies one new registration, preserving shared logins and excluding onboarding staff from pay runs', async () => {
+  const db=setupFreshDb();
+  const {stageEmployer,inviteStaff}=await import('../src/domain/staffRegistration.js');
+  const {checkPassword}=await import('../src/domain/passwords.js');
+  const {request}=await import('node:http');
+  const server=createApp({skipSeed:true}).listen(0,'127.0.0.1');
+  await new Promise<void>(resolve=>server.once('listening',resolve));
+  const port=(server.address() as {port:number}).port;
+  const old={...process.env}, original=globalThis.fetch;
+  const userRows=()=>db.prepare('SELECT * FROM users ORDER BY id').all();
+  const users=userRows();
+  const counts=()=>['internal_payroll_runs','salary_advances','internal_salary_advances','journals','payment_instructions','sessions','portal_access_grants']
+    .map(table=>db.prepare('SELECT COUNT(*) n FROM '+table).get()!.n);
+  const tokenAdmin=createSessionForUser('usr_admin_1');
+  const before=counts();
+  const call=async(step:string,body:object,host='staff.mkash.co.ke')=>{
+    const r=await new Promise<import('node:http').IncomingMessage>((resolve,reject)=>{
+      const q=request({hostname:'127.0.0.1',port,path:'/api/staff-setup/'+step,method:'POST',headers:{host,'Content-Type':'application/json'}},resolve);
+      q.on('error',reject);q.end(JSON.stringify(body));
+    });
+    r.resume();
+    return r.statusCode;
+  };
+  try {
+    const hire={name:'Staff Applicant',nationalId:'81001003',phone:'0700000012',department:'Training',title:'Trainer',
+      email:'faith@savannafiber.co.ke',grossCents:3500000};
+    assert.throws(()=>stageEmployer(db,'Test Draft','Draft',[hire,hire]));
+    assert.ok(!db.prepare("SELECT 1 FROM smes WHERE legal_name='Test Draft'").get());
+    const {sme,registrations:[one,two]}=stageEmployer(db,'Test Draft','Draft',[hire,
+      {...hire,nationalId:'81001004',phone:'0700000013',email:'client@ritchcapital.co.ke'}]);
+    assert.deepEqual({...db.prepare('SELECT status,kyb_status,salary_advance_enabled FROM smes WHERE id=?').get(sme)},
+      {status:'ONBOARDING',kyb_status:'PENDING',salary_advance_enabled:0});
+    Object.assign(process.env,{MKASH_EMAIL_OTP_ENABLED:'true',RESEND_API_KEY:'re_onlyForLocalTests00000000',TILIL_API_KEY:'mock'});
+    let token='',code='',sent='';
+    globalThis.fetch=async(url,init)=>{
+      const body=JSON.parse(String(init?.body));
+      if(url==='https://api.resend.com/emails'){
+        token=body.text.split('staff-setup#')[1].slice(0,64);
+        assert.ok(!body.text.includes(hire.nationalId));
+        return Response.json({id:'local-receipt'});
+      }
+      assert.equal(url,'https://api.tililtech.com/sms/v3/sendsms');
+      sent=body.mobile;
+      code=body.message.match(/[0-9]{6}/)[0];
+      return Response.json({status_code:1000});
+    };
+    await inviteStaff(db,one.id);
+    await assert.rejects(inviteStaff(db,one.id));
+    assert.equal(await call('code',{token},'app.mkash.co.ke'),404);
+    assert.equal(await call('code',{token}),200);
+    assert.equal(sent,'254700000012');
+    assert.equal(await call('code',{token}),429);
+    const password='testOnly-Password-'+Date.now();
+    const details={token,code,password,confirm:password};
+    assert.equal(await call('complete',{...details,confirm:'mismatch'}),400);
+    assert.equal(await call('complete',{...details,code:code==='000001'?'000002':'000001'}),400);
+    assert.equal(await call('complete',details),200);
+    assert.equal(await call('complete',details),410);
+    const verified=db.prepare('SELECT * FROM staff_registrations WHERE id=?').get(one.id)!;
+    assert.ok(verified.verified_at && checkPassword(password,String(verified.password_hash)));
+    assert.equal(verified.token_hash,null);
+    await inviteStaff(db,two.id);
+    db.prepare('UPDATE staff_registrations SET expires_ms=0 WHERE id=?').run(two.id);
+    assert.equal(await call('code',{token}),410);
+    const response=await original('http://127.0.0.1:'+port+'/api/operations/internal-hr',{headers:{Authorization:'Bearer '+tokenAdmin}});
+    const data=await response.json() as any;
+    const added=data.staff.filter((s:any)=>s.status==='ONBOARDING');
+    assert.equal(added.length,2);
+    assert.ok(added.every((s:any)=>s.available_advance_cents===0 && !s.password_hash && !s.token_hash && !s.payout_account));
+    assert.equal(added.find((s:any)=>s.staff_no===one.staffNo).registration_status,'Password set');
+    assert.ok(!JSON.stringify(db.prepare("SELECT * FROM audit_events WHERE entity_type='STAFF_REGISTRATION'").all()).includes(password));
+    assert.deepEqual(users,userRows());
+    assert.deepEqual(counts(),before);
+  }finally{
+    globalThis.fetch=original;
+    for(const key of ['MKASH_EMAIL_OTP_ENABLED','RESEND_API_KEY','TILIL_API_KEY']){
+      if(old[key]===undefined) delete process.env[key];else process.env[key]=old[key];
+    }
+    await new Promise<void>(ok=>server.close(()=>ok()));
+  }
+});
+
 test('Labelled date conflicts survive model omissions and every finding cites actual source text', async () => {
   const previous = process.env.GROQ_API_KEY;
   const originalFetch = globalThis.fetch;

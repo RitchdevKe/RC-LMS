@@ -1,3 +1,4 @@
+import { staffSetup } from './staffSetup.js';
 import { resolveDarajaConfig } from '../domain/mpesaStk.js';
 import { tililUssd } from './tililUssd.js';
 import { Router } from 'express';
@@ -69,6 +70,7 @@ apiRouter.get('/public/invoices/:token', (req, res) => {
 });
 
 apiRouter.get('/ussd/tilil', tililUssd);
+apiRouter.use('/staff-setup', staffSetup);
 apiRouter.use('/auth', authRouter);
 apiRouter.use('/dashboard', dashboardRouter);
 apiRouter.use('/crm', crmRouter);
