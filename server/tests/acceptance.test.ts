@@ -6584,6 +6584,30 @@ test('Production C2B accepts only the configured paybill and secret and redacts 
   }
 });
 
+test('B2C test payments expense only confirmed amounts once, without loans or salary deductions',async()=>{
+  const db=setupFreshDb();
+  const {initiateB2cDisbursement,applyB2cCallback}=await import('../src/domain/mpesaDaraja.js');
+  const balances=()=>['salary_advances','facilities','internal_salary_advances'].map(t=>db.prepare('SELECT * FROM '+t).all());
+  const before=balances();
+  const payment={sourceType:'B2C_TEST_EXPENSE',phone:'0700000000',amountKes:300,recipientName:'Isolated test',actorUserId:'usr_admin_1',actorRole:'SUPER_ADMIN'};
+  await assert.rejects(initiateB2cDisbursement(db,{...payment,commandId:'SalaryPayment'}),/BusinessPayment/);
+  for (const amountKes of [300,10,20]) {
+    const {transaction:tx}=await initiateB2cDisbursement(db,{...payment,amountKes});
+    assert.equal(tx.daraja_mode,'SANDBOX_SIMULATED');
+    const fail=amountKes===20;
+    const result={conversationId:tx.conversation_id,originatorConversationId:tx.originator_conversation_id,
+      amountKes,mpesaReceiptNo:'TESTEXP'+amountKes,resultCode:fail?2001:0,resultDesc:'Isolated test'};
+    if (!fail) assert.throws(()=>applyB2cCallback(db,{...result,amountKes:amountKes+1}),/amount mismatch/);
+    assert.equal(applyB2cCallback(db,result).transaction.status,fail?'FAILED':'COMPLETED');
+    assert.equal(applyB2cCallback(db,result).alreadyProcessed,true);
+    const lines=db.prepare(`SELECT account_code,debit_cents,credit_cents FROM journal_lines l JOIN journals j ON j.id=l.journal_id
+      WHERE j.source_event_id=? ORDER BY account_code`).all('B2C_'+tx.id);
+    assert.deepEqual(lines.map(l=>[l.account_code,l.debit_cents,l.credit_cents]),fail?[]:[['1020',0,amountKes*100],['5050',amountKes*100,0]]);
+    assert.equal(db.prepare("SELECT count(*) n FROM reconciliation_entries WHERE matched_entity_id=? AND statement_ref=? AND match_status='MATCHED' AND variance_cents=0").get(tx.instruction_id,result.mpesaReceiptNo)!.n,fail?0:1);
+  }
+  assert.deepEqual(balances(),before);
+});
+
 test('MPESA-FULL-01: Full M-Pesa Daraja Integration (B2C, C2B Auto-Match & Suspense, STK Query, Pull API, TxStatus & Auto-Reconcile)', async () => {
   const db = setupFreshDb();
   const app = createApp({ skipSeed: true });

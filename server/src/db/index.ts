@@ -41,6 +41,7 @@ function applyIdempotentMigrations(db: DatabaseSync): void {
       db.exec('DELETE FROM sessions WHERE last_activity_ms=0');
     });
   }
+  db.exec("INSERT OR IGNORE INTO ledger_accounts (code,name,account_type,normal_balance) VALUES ('5050','M-Pesa B2C Test Expense','EXPENSE','DEBIT')");
   db.exec('CREATE UNIQUE INDEX IF NOT EXISTS session_per_owner ON sessions(COALESCE(preview_owner_id,user_id))');
   if (!hasColumn(db, 'report_schedules', 'next_due_at')) {
     db.exec('ALTER TABLE report_schedules ADD COLUMN next_due_at TEXT');

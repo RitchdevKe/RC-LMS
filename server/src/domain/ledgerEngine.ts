@@ -31,6 +31,7 @@ export const CHART_OF_ACCOUNTS = [
   { code: '4020', name: 'Facility Interest & Service Fee Income', accountType: 'INCOME', normalBalance: 'CREDIT' },
   { code: '5010', name: 'Affiliate Commission Expense', accountType: 'EXPENSE', normalBalance: 'DEBIT' },
   { code: '5020', name: 'Internal Staff Salaries & Wages Expense', accountType: 'EXPENSE', normalBalance: 'DEBIT' },
+  { code: '5050', name: 'M-Pesa B2C Test Expense', accountType: 'EXPENSE', normalBalance: 'DEBIT' },
   { code: '5030', name: 'Impairment & Credit Loss Provision Expense', accountType: 'EXPENSE', normalBalance: 'DEBIT' },
 ] as const;
 

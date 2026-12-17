@@ -355,6 +355,14 @@ export interface B2cRecord {
   completed_at: string | null;
 }
 
+function checkTestExpense(db: DatabaseSync) {
+  const account = db.prepare("SELECT 1 FROM ledger_accounts WHERE code='5050' AND name='M-Pesa B2C Test Expense' AND account_type='EXPENSE' AND normal_balance='DEBIT'").get();
+  if (!account) throw new Error('Check B2C test expense account 5050 before sending.');
+  if (db.prepare("SELECT 1 FROM accounting_periods WHERE period_key=? AND status='CLOSED'").get(todayNairobiISO().slice(0,7))) {
+    throw new Error('Cannot post a B2C test in a closed accounting period.');
+  }
+}
+
 export async function initiateB2cDisbursement(
   db: DatabaseSync,
   params: {
@@ -422,6 +430,10 @@ export async function initiateB2cDisbursement(
   const sourceType = (params.sourceType || 'DIRECT_DISBURSEMENT').trim();
   if (sourceType==='SALARY_ADVANCE' && cfg?.env==='production' && process.env.DARAJA_SALARY_B2C_ENABLED!=='true') {
     throw new Error('Live salary payouts are paused.');
+  }
+  if (sourceType === 'B2C_TEST_EXPENSE') {
+    if (commandId !== 'BusinessPayment' || params.sourceId) throw new Error('Test expenses require an independent BusinessPayment.');
+    checkTestExpense(db);
   }
   const sourceId = params.sourceId || b2cId;
   let instrId = newId('pay');
@@ -657,6 +669,21 @@ export function applyB2cCallback(
         (!params.conversationId || !params.originatorConversationId || params.amountKes===undefined)) {
       throw new Error('Salary payout requires both provider references and the amount.');
     }
+    if (row.source_type === 'B2C_TEST_EXPENSE') {
+      checkTestExpense(db);
+      if (row.daraja_mode === 'LIVE_DARAJA' && (!params.conversationId || !params.originatorConversationId || params.amountKes === undefined)) {
+        throw new Error('The B2C test result must include both references and the amount.');
+      }
+      const instruction = db.prepare(`SELECT account_ref FROM payment_instructions WHERE id=? AND source_type='B2C_TEST_EXPENSE'
+        AND source_id=? AND channel='MPESA_B2C' AND direction='OUTBOUND' AND amount_cents=? AND status IN ('SUBMITTED','UNKNOWN')`)
+        .get(row.instruction_id,row.id,row.amount_cents);
+      if (!instruction || normalizeKenyanMsisdn(String(instruction.account_ref)) !== row.phone_msisdn) {
+        throw new Error('No matching B2C test expense instruction.');
+      }
+      if (db.prepare("SELECT 1 FROM reconciliation_entries WHERE channel='MPESA' AND direction='OUTBOUND' AND statement_ref=? COLLATE NOCASE").get(params.mpesaReceiptNo?.trim() || '')) {
+        throw new Error('B2C receipt already present in reconciliation. Review before posting.');
+      }
+    }
     const receiptCode = (params.mpesaReceiptNo?.trim() || generateMpesaReceiptCode()).toUpperCase();
     const utilCents = params.utilityBalanceKes !== undefined ? kesToCents(params.utilityBalanceKes) : null;
     const workCents = params.workingBalanceKes !== undefined ? kesToCents(params.workingBalanceKes) : null;
@@ -694,7 +721,7 @@ export function applyB2cCallback(
 
       // Post balanced GL disbursement unless an upstream source (commission/batch) already posted GL on creation
       if (!['AFFILIATE_COMMISSION', 'AFFILIATE_RETAINER'].includes(row.source_type)) {
-        const drAcct = row.source_type === 'STAFF_ADVANCE' ? '1260' : '1230';
+        const drAcct = row.source_type === 'B2C_TEST_EXPENSE' ? '5050' : row.source_type === 'STAFF_ADVANCE' ? '1260' : '1230';
         postJournal(db, {
           sourceModule: 'PAYMENTS',
           sourceEventId: `B2C_${row.id}`,

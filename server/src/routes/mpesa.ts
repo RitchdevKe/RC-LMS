@@ -804,7 +804,7 @@ mpesaRouter.post(
     const db = getDb();
     const b = req.body || {};
     try {
-      if (b.sourceType && !['SALARY_ADVANCE','DIRECT_DISBURSEMENT'].includes(b.sourceType)) {
+      if (b.sourceType && !['SALARY_ADVANCE','DIRECT_DISBURSEMENT','B2C_TEST_EXPENSE'].includes(b.sourceType)) {
         throw new Error('Use the originating payment workflow.');
       }
       if (b.sourceType==='SALARY_ADVANCE' && !allowsDemoData(db) && process.env.DARAJA_SALARY_B2C_ENABLED!=='true') {
