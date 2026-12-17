@@ -32,6 +32,25 @@ export const tililUssd: RequestHandler = (req,res) => {
     res.status(404).send('END Service unavailable.');
     return;
   }
+  const {SESSIONID, USSDCODE, NETWORK, MSISDN, INPUT: raw} = req.query;
+  const shared = USSDCODE === '*658#';
+  const phone = typeof MSISDN==='string' && validateKenyanPhone(MSISDN);
+  if (req.method!=='GET' || (!shared && USSDCODE!=='*658*3#') || !phone ||
+      typeof SESSIONID!=='string' || !/^[\w.:-]{1,128}$/.test(SESSIONID) ||
+      typeof NETWORK!=='string' || !/^[\w-]{1,32}$/.test(NETWORK) ||
+      typeof raw!=='string' || !/^[\d.*]{0,66}$/.test(raw)) {
+    res.status(400).send('END Invalid request.');
+    return;
+  }
+  // Tilil sends the shared root and service selection separately.
+  const start = shared ? raw === '3' : raw === '';
+  // Connection checks never access payroll, start identity sessions or create instructions.
+  if (process.env.TILIL_USSD_CHECK_ONLY === 'true') {
+    if (start) res.send('CON MKASH Salary Advance\nConnection test only. Advances unavailable.\n0. Exit');
+    else if (raw==='0' || (shared && raw==='3*0')) res.send('END MKASH connection test complete.');
+    else res.send('END Service unavailable.');
+    return;
+  }
   const token = process.env.TILIL_USSD_TOKEN;
   const mode = process.env.TILIL_USSD_INPUT;
   if (process.env.TILIL_USSD_ENABLED !== 'true' || !token || token.trim().length < 32 ||
@@ -45,17 +64,9 @@ export const tililUssd: RequestHandler = (req,res) => {
     res.status(401).send('END Unauthorized.');
     return;
   }
-  const {SESSIONID,USSDCODE,NETWORK,MSISDN,INPUT} = req.query;
-  const phone = typeof MSISDN==='string' && validateKenyanPhone(MSISDN);
-  if (req.method!=='GET' || USSDCODE!=='*658*3#' || !phone ||
-      typeof SESSIONID!=='string' || !/^[\w.:-]{1,128}$/.test(SESSIONID) ||
-      typeof NETWORK!=='string' || !/^[\w-]{1,32}$/.test(NETWORK) ||
-      typeof INPUT!=='string' || !/^[\d.*]{0,64}$/.test(INPUT)) {
-    res.status(400).send('END Invalid request.');
-    return;
-  }
+  const INPUT = start ? '' : shared && mode==='cumulative' && raw.startsWith('3*') ? raw.slice(2) : raw;
   const hash = (v:string) => createHmac('sha256',token).update(v).digest('hex');
-  const key = hash('session:'+SESSIONID);
+  const key = hash('session:'+USSDCODE+':'+SESSIONID);
   const caller = hash(NETWORK+':'+phone);
   const last = hash('input:'+INPUT);
   const now = Date.now();
@@ -64,7 +75,7 @@ export const tililUssd: RequestHandler = (req,res) => {
     for (const [id,s] of sessions) if (s.expires<=now) sessions.delete(id);
     const s = sessions.get(key);
     if (!s) {
-      if (INPUT!=='' || sessions.size>=5000 || limited(getDb(),'ussd:'+phone,10,300000)) {
+      if (!start || sessions.size>=5000 || limited(getDb(),'ussd:'+phone,10,300000)) {
         res.send(expired);
         return;
       }

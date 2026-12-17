@@ -384,8 +384,8 @@ test('Tilil USSD requires a verified caller, ordered inputs and one confirmation
   const token='isolated-test-only'.repeat(3);
   const day=(n:number)=>db.prepare("UPDATE config_register SET value=? WHERE key='SA_SIMULATED_DAY_OF_MONTH'").run(String(n));
   const {get}=await import('node:http');
-  const call=async(SESSIONID:string,INPUT:string,MSISDN='0714556677',auth=token,status=200,host='app.mkash.co.ke')=>{
-    const q=new URLSearchParams({SESSIONID,INPUT,MSISDN,USSDCODE:'*658*3#',NETWORK:'saf'});
+  const call=async(SESSIONID:string,INPUT:string,MSISDN='0714556677',auth=token,status=200,host='app.mkash.co.ke',USSDCODE='*658*3#')=>{
+    const q=new URLSearchParams({SESSIONID,INPUT,MSISDN,USSDCODE,NETWORK:'saf'});
     const r=await new Promise<import('node:http').IncomingMessage>((resolve,reject)=>{
       get({hostname:'127.0.0.1',port,path:'/api/ussd/tilil?'+q,
         headers:{host,authorization:'Bearer '+auth}},resolve).on('error',reject);
@@ -397,7 +397,15 @@ test('Tilil USSD requires a verified caller, ordered inputs and one confirmation
     return text;
   };
   try {
+    const shared=(id:string,answer:string)=>call(id,answer,undefined,token,200,'app.mkash.co.ke','*658#');
     process.env.TILIL_USSD_ENABLED='false';
+    process.env.TILIL_USSD_CHECK_ONLY='true';
+    assert.match(await shared('check','3'),/^CON MKASH/);
+    assert.match(await shared('check','0'),/^END MKASH/);
+    assert.match(await shared('check','3*0'),/^END MKASH/);
+    assert.match(await shared('check','32445566'),/^END Service unavailable/);
+    assert.equal(db.prepare('SELECT count(*) n FROM ussd_identity_sessions').get()!.n,0);
+    delete process.env.TILIL_USSD_CHECK_ONLY;
     await call('off','',undefined,token,503);
     Object.assign(process.env,{TILIL_USSD_ENABLED:'true',TILIL_USSD_TOKEN:token,TILIL_USSD_INPUT:'single',TILIL_USSD_RESPONSE:'plain'});
     for (const portal of ['staff','payroll','sme']) {
@@ -409,6 +417,15 @@ test('Tilil USSD requires a verified caller, ordered inputs and one confirmation
       assert.match(await call(s,''),/^CON Welcome/);
       assert.match(await call(s,id),/^CON MKASH/);
     };
+    assert.match(await shared('wrong','4'),/^END Session expired/);
+    assert.match(await shared('split','3'),/^CON Welcome/);
+    assert.match(await shared('split',id),/^CON MKASH/);
+    assert.match(await shared('split','0'),/^END Thank/);
+    process.env.TILIL_USSD_INPUT='cumulative';
+    assert.match(await shared('combined','3'),/^CON Welcome/);
+    assert.match(await shared('combined','3*'+id),/^CON MKASH/);
+    assert.match(await shared('combined','3*'+id+'*0'),/^END Thank/);
+    process.env.TILIL_USSD_INPUT='single';
     await call('id','');
     assert.match(await call('id','00000000'),/^END Unable/);
     await start('phone');
@@ -454,7 +471,7 @@ test('Tilil USSD requires a verified caller, ordered inputs and one confirmation
       assert.equal(evidence[0].amount_cents,evidence[0].net_payout_cents);
     }
   } finally {
-    for (const k of ['TILIL_USSD_ENABLED','TILIL_USSD_TOKEN','TILIL_USSD_RESPONSE','TILIL_USSD_INPUT']) {
+    for (const k of ['TILIL_USSD_CHECK_ONLY','TILIL_USSD_ENABLED','TILIL_USSD_TOKEN','TILIL_USSD_RESPONSE','TILIL_USSD_INPUT']) {
       if(old[k]===undefined) delete process.env[k]; else process.env[k]=old[k];
     }
     server.close();

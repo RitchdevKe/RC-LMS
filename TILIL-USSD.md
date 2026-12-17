@@ -1,13 +1,19 @@
 # Tilil USSD for *658*3#
 
 The designated callback is GET `https://app.mkash.co.ke/api/ussd/tilil`. Only the Main hostname accepts this route.
-It returns HTTP 503 until deliberately configured. Keep the current provider route unchanged during preparation.
+Tilil has routed the shared code here. Observed initial calls use USSDCODE=*658# and INPUT=3. The full-code form with an empty INPUT remains supported. Valid requests return HTTP 503 until configured.
+
+## Connection test
+
+TILIL_USSD_CHECK_ONLY=true takes precedence over live configuration. This returns a public test screen and accepts 0 or 3*0 to finish. No account lookup or financial operation is performed. On Lightsail this flag is in /etc/systemd/system/mkash-lms.service.d/ussd-check.conf. The callback has a dedicated Nginx log at /var/log/nginx/mkash-ussd.log. Keep request targets, credentials and subscriber identifiers out of access and error logs. Never use an observed source address alone as proof of gateway identity.
+
+Before enabling advances, verify the provider authentication contract and confirm the response framing with a handset. Disable the check flag, reload systemd and restart the service only after testing on isolated data.
 
 [Gateway request guide](https://tilil-v3-docs.vercel.app/docs/ussd-api-guide)
 
-## Before routing a code
+## Before enabling advances
 
-1. Obtain a redacted initial request, a reply, a confirmation, a retry and the required continue/end responses from Tilil. Confirm the exact shared code and network values, maximum characters, timeout and whether INPUT is empty on dial. The implementation expects SESSIONID, USSDCODE (URL encoded *658*3#), NETWORK, MSISDN and INPUT. The guide does not specify response framing or authentication.
+1. Obtain a redacted initial request, a reply, a confirmation, a retry and the required continue/end responses from Tilil. Confirm the exact shared code and network values, maximum characters, timeout and the format of subsequent inputs. The implementation expects SESSIONID, USSDCODE (URL encoded *658# or *658*3#), NETWORK, MSISDN and INPUT. The guide does not specify response framing or authentication.
 2. Confirm that Tilil can supply a dedicated Authorization Bearer header and authenticate the caller number. If unsupported, agree a verified alternative and change the adapter first. Do not send an SMS key or secret in the URL.
 3. Restrict ingress to the Main callback, suppress request targets and query strings in proxy, monitoring and error logs, and check redaction with synthetic identifiers. GET carries the caller number and national ID. Use HTTPS. Keep one serving process or implement shared session storage before scaling. Restarts expire active sessions.
 4. Test on a provider test code against isolated payroll records with payout dispatch off. Verify duplicate input handling, identity failure, dates, fee disclosure, cancellation, confirmation, history and ledger ownership. Confirmed requests queue an outbound payment instruction. Do not test confirmation against production accounts.
