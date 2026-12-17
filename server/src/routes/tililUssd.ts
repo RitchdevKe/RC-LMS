@@ -1,4 +1,3 @@
-import { trialCaller,trialMenu } from '../domain/ussdTrial.js';
 import { createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import type { RequestHandler } from 'express';
 import { getDb } from '../db/index.js';
@@ -60,14 +59,14 @@ export const tililUssd: RequestHandler = async (req,res) => {
   // Tilil sends the shared root and service selection separately.
   const start = shared ? raw === '3' : raw === '';
   const mode = process.env.TILIL_USSD_INPUT;
-  const checkOnly = process.env.TILIL_USSD_CHECK_ONLY === 'true';
   const reviewOnly = process.env.TILIL_USSD_REVIEW_ONLY==='true';
   if (reviewOnly && (mode!=='cumulative' || !tililGateway(req.socket.remoteAddress,req.get('X-Real-IP')))) {
     res.status(403).send('END Service unavailable.');
     return;
   }
-  if (checkOnly && !reviewOnly) {
-    res.send(start?'CON MKASH\nConnection test only.\n0. Exit':'END MKASH connection test complete.');
+  // Live requests must stay in Main's manual queue while payouts are paused.
+  if (process.env.NODE_ENV==='production' && !reviewOnly) {
+    res.status(503).send('END Service unavailable.');
     return;
   }
   const token = reviewOnly ? reviewKey : process.env.TILIL_USSD_TOKEN;
@@ -119,8 +118,7 @@ export const tililUssd: RequestHandler = async (req,res) => {
     const entered=mode==='cumulative'?INPUT.split('*')[0]:first?INPUT:undefined;
     if (entered!==undefined && !/^\d{1,20}$/.test(entered)) return stop(denied);
     if (first && INPUT.includes('*')) return stop(expired);
-    const trial=reviewOnly && entered ? trialCaller(db,phone,entered) : undefined;
-    const row=trial ?? registeredCaller(db,phone,entered,entered===undefined?s.user:undefined);
+    const row=registeredCaller(db,phone,entered,entered===undefined?s.user:undefined);
     if (!row) return stop(denied);
     const identity=hash(JSON.stringify([row.portal,row.owner,row.user,row.role,row.sme,row.source,row.national_id]));
     if (first) {
@@ -141,8 +139,7 @@ export const tililUssd: RequestHandler = async (req,res) => {
       s.sequence=s.sequence?s.sequence+'*'+input:input;
     }
     const reply=withProvenanceActor(row.user,():MenuReply=>{
-      if(trial)return trialMenu(db,trial,s.sequence,key,s.quoteId);
-      if('internal' in row && row.internal) {
+      if(row.internal) {
         if(first) return services(row.name,randomUUID());
         if(s.sequence==='0')return {type:'END',screen:'Thank you for using MKASH.'};
         if(s.sequence==='1')return {type:'END',screen:'Salary advance unavailable. Your employee access is approved. Employer enrolment and approved monthly payroll are required. Call 0722 592 592.'};

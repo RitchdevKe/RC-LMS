@@ -615,9 +615,8 @@ test('Tilil USSD requires a verified caller, ordered inputs and one confirmation
     const shared=(id:string,answer:string)=>call(id,answer,undefined,token,200,'app.mkash.co.ke','*658#');
     process.env.TILIL_USSD_ENABLED='false';
     process.env.TILIL_USSD_CHECK_ONLY='true';
-    assert.match(await shared('check','3'),/^CON MKASH/);
-    assert.match(await shared('check','0'),/^END MKASH/);
-    assert.match(await shared('check','3*0'),/^END MKASH/);
+    // An obsolete connection-test flag must never expose a simulation.
+    await call('check','3',undefined,token,503,'app.mkash.co.ke','*658#');
     assert.equal(db.prepare('SELECT count(*) n FROM ussd_identity_sessions').get()!.n,0);
     t.mock.timers.enable({apis:['Date'],now:Date.parse('2026-12-17T09:00:00Z')});
     Object.assign(process.env,{NODE_ENV:'production',TILIL_USSD_INPUT:'cumulative',TILIL_USSD_QA_PHONE:'0700000000',
@@ -7537,12 +7536,11 @@ test('The audit viewer can open archived training receipts and reads the current
   } finally { await new Promise<void>(ok => server.close(() => ok())); }
 });
 
-test('Temporary USSD trial binds a registration to the handset and never creates a payable request',async t=>{
+test('Retired USSD grants cannot bypass live verification, even with old test flags',async t=>{
   t.mock.timers.enable({apis:['Date'],now:Date.parse('2026-12-17T10:00:00Z')});
   const db=setupFreshDb();
   const old={...process.env};
   const {stageEmployer}=await import('../src/domain/staffRegistration.js');
-  const {enableTrial,trialCaller}=await import('../src/domain/ussdTrial.js');
   const server=createApp({skipSeed:true}).listen(0,'127.0.0.1');
   await new Promise<void>(resolve=>server.once('listening',resolve));
   const port=(server.address() as {port:number}).port;
@@ -7553,10 +7551,11 @@ test('Temporary USSD trial binds a registration to the handset and never creates
     const phone='+254700000012',id=hire.nationalId;
     const counts=()=>['support_cases','salary_advances','internal_salary_advances','payment_instructions','journals','mpesa_b2c_transactions','employee_roster_periods','users'].map(table=>db.prepare('SELECT count(*) n FROM '+table).get()!.n);
     const before=counts();
-    const access=enableTrial(db,registrations[0].id,phone,id);
-    assert.equal(trialCaller(db,'+254700000013','80305712'),undefined);
-    assert.equal(trialCaller(db,phone,'80305712'),undefined);
-    assert.equal(trialCaller(db,'+254700000013',id),undefined);
+    // A restored backup may contain unexpired simulation access.
+    const {createHash}=await import('node:crypto');
+    const fingerprint=createHash('sha256').update(JSON.stringify([registrations[0].id,phone,id])).digest('hex');
+    db.prepare("INSERT INTO ussd_test_access(id,registration_id,period,identity_hash,enabled_at) VALUES('legacy',?,'2026-12',?,'2026-12-16T09:00:00+03:00')").run(registrations[0].id,fingerprint);
+    process.env.TILIL_USSD_CHECK_ONLY='true';
     const dial=async(SESSIONID:string,INPUT:string)=>{
       const q=new URLSearchParams({SESSIONID,INPUT,MSISDN:phone,USSDCODE:'*658#',NETWORK:'saf'});
       const r=await new Promise<import('node:http').IncomingMessage>((resolve,reject)=>{
@@ -7566,45 +7565,13 @@ test('Temporary USSD trial binds a registration to the handset and never creates
       assert.equal(r.statusCode,200);
       return text;
     };
-    const start=async(s:string)=>{
-      const reply=(suffix:string)=>dial(s,'3*'+id+suffix);
-      assert.match(await dial(s,'3'),/National ID/);
-      assert.match(await reply(''),/TEST - Welcome, Test/);
-      assert.match(await reply('*1'),/10,000/);
-      return reply;
-    };
-    const a=await start('trialA');
-    assert.match(await a('*1*2'),/No test requests/);
-    for(const [i,net] of ['2,700','4,500','6,750','9,000'].entries()){
-      const reply=await start('trial'+i),step='*1*1*'+(i+1);
-      assert.match(await reply('*1*1'),/3,000[\s\S]*5,000[\s\S]*7,500[\s\S]*10,000/);
-      assert.match(await reply(step),new RegExp('Net: KES '+net));
-      if(i!==2)assert.match(await reply(step+'*2'),/Cancelled/);
-      else{
-        const result=await reply(step+'*1');
-        assert.match(result,/QA-.*\nNo loan/);
-        assert.equal(await reply(step+'*1'),result);
-      }
-    }
-    const b=await start('trialB');
-    assert.match(await b('*1*2'),/QA-.*7,500/);
-    const c=await start('trialC');
-    await c('*1*1');await c('*1*1*1');
-    db.exec("UPDATE config_register SET value='900' WHERE key='SA_PROCESSING_FEE_BPS'");
-    assert.match(await c('*1*1*1*1'),/Quote changed/);
-    assert.equal(db.prepare('SELECT COUNT(*) n FROM ussd_test_confirmations WHERE access_id=?').get(access)?.n,1);
+    assert.match(await dial('former','3'),/^CON Welcome to MKASH/);
+    assert.match(await dial('former','3*'+id),/^END Unable to verify/);
+    assert.match(await dial('former','3*'+id+'*1'),/^END Session expired/);
+    assert.equal(db.prepare('SELECT COUNT(*) n FROM ussd_test_confirmations').get()?.n,0);
     assert.deepEqual(counts(),before);
-    process.env.TILIL_USSD_REVIEW_ONLY='false';
-    assert.equal(trialCaller(db,phone,id),undefined);
-    process.env.TILIL_USSD_REVIEW_ONLY='true';
-    t.mock.timers.setTime(Date.parse('2026-12-20T20:59:59Z'));
-    assert.ok(trialCaller(db,phone,id));
-    t.mock.timers.setTime(Date.parse('2026-12-20T21:00:00Z'));
-    assert.equal(trialCaller(db,phone,id),undefined);
-    t.mock.timers.setTime(Date.parse('2027-01-17T10:00:00Z'));
-    assert.equal(trialCaller(db,phone,id),undefined);
   }finally{
-    for(const key of ['NODE_ENV','TILIL_USSD_INPUT','TILIL_USSD_REVIEW_ONLY']){if(old[key])process.env[key]=old[key];else delete process.env[key];}
+    for(const key of ['NODE_ENV','TILIL_USSD_CHECK_ONLY','TILIL_USSD_INPUT','TILIL_USSD_REVIEW_ONLY']){if(old[key])process.env[key]=old[key];else delete process.env[key];}
     await new Promise<void>(ok=>server.close(()=>ok()));
   }
 });
