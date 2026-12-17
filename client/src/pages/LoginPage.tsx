@@ -6,7 +6,7 @@ import { apiFetch } from '../api/client';
 import { getPortalMode, isUserAllowedInMode, portalTitleForMode } from '../portalMode';
 import './LoginPage.css';
 
-type Method = 'sms' | 'app';
+type Method = 'sms' | 'app' | 'email';
 type Challenge = {
   challenge: string;
   account: string;
@@ -33,6 +33,7 @@ export const LoginPage: React.FC<{
   const [error, setError] = useState('');
   const [help, setHelp] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [emailEnabled,setEmailEnabled] = useState(false);
   const [appEnabled, setAppEnabled] = useState(false);
   const [method, setMethod] = useState<Method>('sms');
   const [challenge, setChallenge] = useState<Challenge | null>(null);
@@ -48,8 +49,8 @@ export const LoginPage: React.FC<{
 
   useEffect(() => {
     let active = true;
-    apiFetch<{ app: boolean }>('/auth/mfa/methods')
-      .then(m => { if (active) setAppEnabled(m.app === true); })
+    apiFetch<{ app: boolean; email:boolean }>('/auth/mfa/methods')
+      .then(m => { if (active) { setAppEnabled(m.app === true); setEmailEnabled(m.email===true); } })
       .catch(() => { /* Keep SMS available when the capabilities request fails. */ });
     return () => { active = false; };
   }, []);
@@ -82,9 +83,9 @@ export const LoginPage: React.FC<{
     };
   }, [challenge]);
 
-  const sendSms = async (c: Challenge) => {
-    if (!c.phone) throw new Error('Contact your administrator to register a mobile number.');
-    await post('mfa/send', { ...reference(c), method: 'sms' });
+  const sendOtp = async (c: Challenge) => {
+    if (method==='sms' && !c.phone) throw new Error('Contact your administrator to register a mobile number.');
+    await post('mfa/send', { ...reference(c), method });
     setNow(Date.now());
     setRetryAt(Date.now() + 60000);
   };
@@ -115,7 +116,7 @@ export const LoginPage: React.FC<{
           setSecret(setupSecret);
         }
       } else {
-        await sendSms(c);
+        await sendOtp(c);
       }
       setChallenge({ ...c, expires: started + 300000 });
       setEnteringCode(true);
@@ -127,12 +128,12 @@ export const LoginPage: React.FC<{
   };
 
   const resend = async () => {
-    if (!challenge || busy || cooldown || method !== 'sms') return;
+    if (!challenge || busy || cooldown || method === 'app') return;
     setBusy(true);
     setError('');
     setCode('');
     try {
-      await sendSms(challenge);
+      await sendOtp(challenge);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Unable to send code.');
     } finally {
@@ -216,7 +217,7 @@ export const LoginPage: React.FC<{
                   </div>
                 )}
                 <label className="block font-semibold" htmlFor="login-code">
-                  {method === 'sms' ? 'Enter the 6-digit code sent to ' + verifying.phone : 'Enter the 6-digit code from Google Authenticator'}
+                  {method !== 'app' ? 'Enter the 6-digit code sent to ' + (method==='email' ? verifying.account.replace(/^(.).*@/,'$1•••@') : verifying.phone) : 'Enter the 6-digit code from Google Authenticator'}
                 </label>
                 <input id="login-code" className="w-full rounded-xl bg-[#e8f0fe] px-3 py-3 text-center text-xl tracking-[0.25em] text-[#132a47] focus:outline-2 focus:outline-[#FE9A02]" ref={codeField} autoFocus required
                   inputMode="numeric" autoComplete="one-time-code" aria-label="Six-digit code"
@@ -231,7 +232,7 @@ export const LoginPage: React.FC<{
                     setError(''); setCode(''); setEnteringCode(false);
                     if (method === 'app') reset();
                   }}><ArrowLeft size={16} aria-hidden="true" />Back</button>
-                  {method === 'sms' && <button type="button" className="inline-flex min-h-11 items-center gap-1 font-semibold text-[#FE9A02] disabled:text-white/65" disabled={busy || cooldown > 0}
+                  {method !== 'app' && <button type="button" className="inline-flex min-h-11 items-center gap-1 font-semibold text-[#FE9A02] disabled:text-white/65" disabled={busy || cooldown > 0}
                     onClick={resend}>{cooldown ? 'Resend code in ' + cooldown + 's' : 'Resend code'}</button>}
                 </div>
               </form>
@@ -294,7 +295,8 @@ export const LoginPage: React.FC<{
                 <fieldset className="min-w-0" disabled={busy}>
                   <legend className="sr-only">Verification method</legend>
                   <div className="mk-options">
-                    <label><input type="radio" name="method" value="email" disabled />Email<small>Coming soon</small></label>
+                    <label><input type="radio" name="method" value="email" checked={method==='email'} disabled={!emailEnabled}
+                      onChange={()=>{reset();setMethod('email');}} />Email{!emailEnabled && <small>Unavailable</small>}</label>
                     <label><input type="radio" name="method" value="sms" checked={method === 'sms'}
                       onChange={() => { reset(); setMethod('sms'); }} />SMS</label>
                     <label title="Google Authenticator"><input type="radio" name="method" value="app" checked={method === 'app'}

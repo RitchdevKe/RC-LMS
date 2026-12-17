@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { Router, type Request } from 'express';
 import { getDb, newId, runInTx } from '../db/index.js';
-import { begin, current, end, limited, loginPortal, loginUser, mobile, sendCode, checkSms, checkApp, setupKey, type LoginUser } from '../domain/loginMfa.js';
+import { begin, current, end, limited, loginPortal, loginUser, mobile, emailEnabled, sendEmailCode, validMailbox, sendCode, checkSms, checkApp, setupKey, type LoginUser } from '../domain/loginMfa.js';
 import { checkPassword, hashPassword } from '../db/seed.js';
 import { resolveUserAccess } from '../domain/rbac.js';
 import { createSessionForUser, requireAuth, requirePortal, requireSubmodule } from '../middleware/auth.js';
@@ -49,7 +49,7 @@ authRouter.use(['/login','/mfa'],(_req,res,next)=>{res.set('Cache-Control','priv
 
 // Public capabilities only. Do not disclose which accounts are enrolled.
 authRouter.get('/mfa/methods', (_req, res) => {
-  res.json({ sms: true, app: authenticatorEnabled(), email: false });
+  res.json({ sms: true, app: authenticatorEnabled(), email: emailEnabled() });
 });
 
 authRouter.post('/login', (req, res) => {
@@ -129,6 +129,21 @@ authRouter.post('/mfa/send',async(req,res)=>{
   if (!state) return void res.status(401).json({error:'This sign-in expired. Start again.'});
   const {item,user}=state;
   // Legacy clients omit method. An unavailable method must never trigger a paid SMS.
+  if (req.body.method==='email' && emailEnabled() && !req.body.setup) {
+    if (!validMailbox(user.email)) return void res.status(400).json({error:'No valid email on this account. Choose SMS.'});
+    if (item.sending || limited(db,'email-resend:'+user.id,1,60000) ||
+        limited(db,'mailbox:'+user.email.toLowerCase(),8,900000) || limited(db,'email-total',90,86400000))
+      return void res.status(429).json({error:'Email limit reached. Wait a minute or choose SMS.'});
+    try {
+      await sendEmailCode(user,item);
+      recordFactor(user,'MFA_EMAIL_ACCEPTED','EMAIL');
+      res.json({sent:true});
+    } catch {
+      recordFactor(user,'MFA_EMAIL_FAILED','EMAIL');
+      res.status(503).json({error:'Email delivery could not be confirmed. Try SMS or retry later.'});
+    }
+    return;
+  }
   if (req.body.method !== undefined && req.body.method !== 'sms')
     return void res.status(400).json({error:'That delivery method is unavailable. Please choose SMS.'});
   const phone=mobile(user);
@@ -153,7 +168,7 @@ authRouter.post('/mfa/verify',(req,res)=>{
   const {user,item,id}=state;
   const {code,method}=req.body;
   if (method==='app' && !authenticatorEnabled()) return void res.status(403).json({error:smsOnlyMessage});
-  if ((method!=='sms' && method!=='app') || typeof code!=='string' || !/^[0-9]{6}$/.test(code))
+  if ((method!=='sms' && method!=='app' && !(method==='email' && emailEnabled())) || typeof code!=='string' || !/^[0-9]{6}$/.test(code))
     return void res.status(400).json({error:'Enter six digits.'});
   const bucket='factor:'+user.id;
   if (limited(db,bucket,5,900000,false))
@@ -163,7 +178,7 @@ authRouter.post('/mfa/verify',(req,res)=>{
   const deviceLabel=summarizeDevice(req.headers['user-agent']);
   const linking=!!item.pending && method==='app';
   try {
-    const valid=method==='sms'?checkSms(item,code):checkApp(db,item,code);
+    const valid=method==='app'?checkApp(db,item,code):checkSms(item,code,method);
     if (!valid) {
       limited(db,bucket,5,900000);
       recordFactor(user,'MFA_FAILED',method);
@@ -197,7 +212,7 @@ authRouter.post('/mfa/verify',(req,res)=>{
     db.prepare(
       `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, sme_id, action, entity_type, entity_id, reason, created_at)
        VALUES (?, ?, ?, ?, ?, ?, 'USER_LOGIN', 'USER', ?, ?, ?)`
-    ).run(newId('aud'), activityId, user.id, user.role, user.portal, user.sme_id, user.id, method==='sms'?'Password + SMS':'Password + Authenticator', now);
+    ).run(newId('aud'), activityId, user.id, user.role, user.portal, user.sme_id, user.id, method==='sms'?'Password + SMS':method==='email'?'Password + Email':'Password + Authenticator', now);
     return sessionToken;
   });
 

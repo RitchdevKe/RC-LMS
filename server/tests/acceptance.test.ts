@@ -155,6 +155,47 @@ test('SMS-only login blocks setup and valid app codes while preserving linked de
   }
 });
 
+test('Resend sign-in sends only to the account and binds the email code to one challenge and portal',async()=>{
+  const {begin,loginUser}=await import('../src/domain/loginMfa.js');
+  const db=setupFreshDb();
+  const server=createApp({skipSeed:true}).listen(0,'127.0.0.1');
+  await new Promise<void>(resolve=>server.once('listening',resolve));
+  const base='http://127.0.0.1:'+(server.address() as {port:number}).port+'/api/auth/';
+  const original=globalThis.fetch,old={...process.env};
+  const user=loginUser(db,'0700100100','ADMIN')!;
+  let code='',requests=0;
+  const challenge=begin(db,user).challenge;
+  const post=(action:string,method='email',portal='ADMIN')=>original(base+'mfa/'+action,{
+    method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({challenge,method,code,portal,to:'other@example.invalid'})});
+  try {
+    process.env.MKASH_EMAIL_OTP_ENABLED='true';
+    process.env.RESEND_API_KEY='re_'+'fake'.repeat(8);
+    globalThis.fetch=async(url,init)=>{
+      assert.equal(url,'https://api.resend.com/emails');
+      const b=JSON.parse(String(init?.body));
+      assert.deepEqual(b.to,[user.email]);
+      assert.equal(b.from,'MKASH <signin@noreply.mkash.co.ke>');
+      code=b.text.match(/code is (\d{6})/)[1];
+      requests++;
+      return Response.json({id:'qa-only'});
+    };
+    assert.equal((await post('send','email','EMPLOYEE')).status,401);
+    assert.equal((await post('send')).status,200);
+    assert.equal((await post('send')).status,429);
+    assert.equal(requests,1);
+    assert.equal((await post('verify','sms')).status,401);
+    const verified=await post('verify');
+    assert.equal(verified.status,200);
+    assert.ok((await verified.json() as any).token);
+    assert.equal((await post('verify')).status,401);
+    assert.equal(db.prepare("SELECT count(*) n FROM audit_events WHERE action='MFA_EMAIL_ACCEPTED' AND actor_user_id=?").get(user.id)!.n,1);
+  } finally {
+    globalThis.fetch=original;
+    for(const k of ['MKASH_EMAIL_OTP_ENABLED','RESEND_API_KEY']) if(old[k]===undefined)delete process.env[k];else process.env[k]=old[k];
+    server.close();
+  }
+});
+
 test('Login binds SMS and Authenticator challenges to one active account and rejects replay',async()=>{
   const {begin,current,checkSms,checkApp,sendCode,setupKey,totp,loginUser,limited}=await import('../src/domain/loginMfa.js');
   const db=setupFreshDb();

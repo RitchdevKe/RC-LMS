@@ -102,6 +102,36 @@ export function current(db:DatabaseSync,req:Request) {
 }
 export function end(db:DatabaseSync,id:string) {store(db).challenges.delete(id);}
 
+export function emailEnabled() {
+  return process.env.MKASH_EMAIL_OTP_ENABLED==='true' &&
+    /^re_[A-Za-z0-9_-]{16,}$/.test(process.env.RESEND_API_KEY || '');
+}
+
+export function validMailbox(value:string) {
+  return value.length<=254 && /^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(value);
+}
+
+export async function sendEmailCode(user: LoginUser, item: Challenge) {
+  if (!emailEnabled() || !validMailbox(user.email)) throw Error('Email unavailable');
+  const code=String(randomInt(1000000)).padStart(6,'0');
+  item.sending=true;
+  item.otp=undefined;
+  try {
+    const response=await fetch('https://api.resend.com/emails',{
+      method:'POST',redirect:'error',signal:AbortSignal.timeout(12000),
+      headers:{'Content-Type':'application/json','Authorization':'Bearer '+process.env.RESEND_API_KEY},
+      body:JSON.stringify({
+        from:'MKASH <signin@noreply.mkash.co.ke>',to:[user.email],
+        subject:'Your MKASH sign-in code',
+        text:'Your MKASH sign-in code is '+code+'.\n\nIt expires within five minutes. Never share it. If you did not try to sign in, contact your MKASH administrator.',
+      })
+    });
+    if (!response.ok || !(await response.json())?.id) throw Error('Email declined');
+    item.sentAt=Date.now();
+    item.otp=createHmac('sha256',secret).update('email:'+code).digest();
+  } finally { item.sending=false; }
+}
+
 export async function sendCode(db:DatabaseSync,phone:string,item:Challenge) {
   const setting=(key:string)=>String(db.prepare('SELECT value FROM config_register WHERE key=?').get(key)?.value||'').trim();
   const apiKey=process.env.TILIL_API_KEY || setting('CONST_TILIL_API_KEY');
@@ -126,8 +156,8 @@ export async function sendCode(db:DatabaseSync,phone:string,item:Challenge) {
   } finally {item.sending=false;}
 }
 
-export function checkSms(item:Challenge,code:string) {
-  if (!item.otp || item.sending || !timingSafeEqual(item.otp,createHmac('sha256',secret).update(code).digest())) return false;
+export function checkSms(item:Challenge,code:string,method:'sms'|'email'='sms') {
+  if (!item.otp || item.sending || !timingSafeEqual(item.otp,createHmac('sha256',secret).update(method==='email'?'email:'+code:code).digest())) return false;
   item.otp=undefined;
   return true;
 }
