@@ -100,7 +100,9 @@ authRouter.post('/login', (req, res) => {
       ipAddr,
       now
     );
-    res.status(401).json({ error: 'Invalid credentials' });
+    res.status(401).json({ error: portal==='EMPLOYEE'
+      ? 'The Staff email or phone number and password do not match. Use the password you set from your Staff invitation.'
+      : 'Invalid credentials' });
     return;
   }
 

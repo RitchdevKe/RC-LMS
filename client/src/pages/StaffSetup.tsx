@@ -1,3 +1,4 @@
+import { CustomerCare } from '../components/common/CustomerCare';
 import React, { useState } from 'react';
 import { Eye, EyeOff } from 'lucide-react';
 
@@ -46,10 +47,12 @@ export function StaffSetup({token}:{token:string}) {
     try {
       const response=await fetch('/api/staff-setup/'+step,{method:'POST',credentials:'omit',redirect:'error',
         headers:{'Content-Type':'application/json'},body:JSON.stringify(step==='code'?{token}:{token,code,password,confirm})});
-      if(response.status===410||response.status===404){setInvalid(true);return;}
+      if(response.status===404){setError('Open your invitation on staff.mkash.co.ke.');setInvalid(true);return;}
       const data=await response.json();
+      if(response.status===410){setInvalid(true);setError(data.error);return;}
       if(!response.ok){setError(data.error||'Please try again.');return;}
       if(step==='code'){setLast4(data.last4);setCode('');setCooldown(60);}
+      else if(data.status!=='ACTIVE'){setError('Your password was received. Try signing in or call Customer Care if you cannot continue.');}
       else {setDone(true);setCode('');setPassword('');setConfirm('');}
     } catch {setError('Could not connect. Check your connection and try again.');}
     finally {setBusy(false);}
@@ -62,9 +65,9 @@ export function StaffSetup({token}:{token:string}) {
       <div className="space-y-4 rounded-[25px] bg-[#2c083f] p-5 text-sm">
         <img alt="MKASH" src="/images/mkash-logo.png" className="mx-auto h-12 w-48 object-contain"/>
         <h1 className="text-center text-xl font-extrabold">{done?'Password set':invalid?'Open your invitation':'Set up Staff access'}</h1>
-        {done?<p role="status">Your email and mobile are verified. Your new Staff profile is pending HR approval. Your existing sign-ins are unchanged.</p>
-          :invalid?<p role="alert">Please open the original link in your invitation. If it has expired or has already been used, contact HR.</p>
-          :!last4?<><p>Verify your mobile number before setting your first password. We’ll send a six-digit code to the number registered by HR.</p>
+        {done?<p role="status">Your Staff account is active. Sign in with your email or mobile number and the password you just set.</p>
+          :invalid?<p role="alert">{error || 'The setup link is missing. Reopen the invitation from your email. If you have set your password, sign in below.'}</p>
+          :!last4?<><p>Verify your mobile number before setting your first password. We’ll send a six-digit code to your registered mobile number.</p>
             <button type="button" className={button} disabled={busy} onClick={()=>send('code')}>{busy?'Sending…':'Send SMS code'}</button>
             <p className="text-xs text-white/80">This invitation is for a new Staff profile. Other MKASH accounts will stay unchanged.</p></>
           :<form className="space-y-3" onSubmit={e=>{e.preventDefault();void send('complete');}}>
@@ -77,7 +80,9 @@ export function StaffSetup({token}:{token:string}) {
             <SetupPassword label="Confirm password" value={confirm} onChange={setConfirm}/>
             <button className={button} disabled={busy} type="submit">{busy?'Verifying…':'Verify and set password'}</button>
           </form>}
-        {error && <p className="text-amber-200" role="alert">{error}</p>}
+        {!invalid && error && <p className="text-amber-200" role="alert">{error}</p>}
+        {(done || invalid) && <a className={button+' block text-center'} href="/">Sign in to Staff</a>}
+        {(invalid || error) && <p className="text-center text-xs text-amber-200"><CustomerCare/></p>}
       </div>
     </section>
   </main>;

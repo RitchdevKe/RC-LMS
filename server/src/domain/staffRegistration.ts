@@ -14,7 +14,7 @@ export function recordRegistration(db:DatabaseSync,actor:string,action:string,en
   db.prepare(`INSERT INTO audit_events
     (id,correlation_id,actor_user_id,actor_role,portal,sme_id,action,entity_type,entity_id,after_json,reason,created_at)
     VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`).run(newId('aud'),id,actor,employee?'APPLICANT':'SYSTEM',employee?'EMPLOYEE':'ADMIN',
-      sme,action,entity,id,JSON.stringify(details),'Staff onboarding. No access grant or payment.',nowNairobiISO());
+      sme,action,entity,id,JSON.stringify(details),'Staff registration. No payroll or payment action.',nowNairobiISO());
 }
 
 type Hire={name:string;email:string;phone:string;nationalId:string;department:string;title:string;grossCents:number};
@@ -82,8 +82,8 @@ export async function inviteStaff(db:DatabaseSync,id:string) {
       text:['You have been invited to join '+row.legal_name+' on the MKASH Staff portal.',
         'Open this private link within 24 hours to verify your mobile number and set your first password.',
         'https://staff.mkash.co.ke/staff-setup#'+token,
-        'Your new registration will stay pending until HR completes onboarding. Your existing sign-ins remain unchanged.',
-        'Do not share this link or any verification code. If you were not expecting this email, ignore it and contact HR.'].join('\n\n')})
+        'Once you verify your mobile and set a password, you can sign in to Staff immediately. Salary advance eligibility is checked separately.',
+        'Do not share this link or any verification code. If you were not expecting this email, ignore it and call MKASH Customer Care on 0722 592 592.'].join('\n\n')})
   });
   if(!response.ok) {
     if(response.status>=400 && response.status<500)
@@ -98,4 +98,34 @@ export async function inviteStaff(db:DatabaseSync,id:string) {
       {delivery,staffId:row.staff_id,expires});
   }));
   return {id,delivery,expires};
+}
+
+// The real mailbox stays on the registration. users.email is globally unique
+// and may already identify another portal or a legacy account.
+export function activateVerifiedStaff(db:DatabaseSync,id:string,digest:string|null=null) {
+  const actor='registration:'+id;
+  return withProvenanceActor(actor,()=>runInTx(db,()=>{
+    const row=db.prepare(`SELECT r.*,i.full_name,i.department FROM staff_registrations r
+      JOIN internal_staff i ON i.id=r.staff_id AND i.phone=r.phone AND i.email=r.email
+      WHERE r.id=? AND r.verified_at IS NOT NULL AND i.status IN ('ONBOARDING','ACTIVE','ON_LEAVE')
+      AND NOT EXISTS (SELECT 1 FROM staff_portal_access WHERE registration_id=r.id)`).get(id);
+    if(!row || !/^scrypt:[a-f0-9]{32}:[a-f0-9]{64}$/.test(String(row.password_hash)))return false;
+    const uid=newId('usr'),now=nowNairobiISO();
+    db.prepare(`INSERT INTO users(id,email,phone,full_name,password_hash,portal,role,employee_id,sme_id,department,
+      mfa_enabled,status,created_at,must_change_password) VALUES(?,?,?,?,?,'EMPLOYEE','EMPLOYEE_BENEFICIARY',?,?,?,1,'ACTIVE',?,1)`)
+      .run(uid,'staff:'+id,row.phone,row.full_name,row.password_hash,row.staff_id,row.sme_id,row.department,now);
+    // The password came from the owner after email and SMS verification.
+    db.prepare('UPDATE users SET must_change_password=0 WHERE id=?').run(uid);
+    db.prepare('INSERT INTO staff_portal_access(registration_id,user_id,consumed_digest,activated_at) VALUES(?,?,?,?)')
+      .run(id,uid,digest,now);
+    db.prepare("UPDATE staff_registrations SET password_hash='TRANSFERRED' WHERE id=?").run(id);
+    recordRegistration(db,actor,'STAFF_ACCESS_ACTIVATED','USER',uid,String(row.sme_id),{registrationId:id,staffId:row.staff_id});
+    return true;
+  }));
+}
+
+export function activateExistingStaff(db:DatabaseSync) {
+  const verified=db.prepare(`SELECT r.id FROM staff_registrations r LEFT JOIN staff_portal_access a
+    ON a.registration_id=r.id WHERE r.verified_at IS NOT NULL AND a.user_id IS NULL`).all();
+  for(const row of verified) activateVerifiedStaff(db,String(row.id));
 }

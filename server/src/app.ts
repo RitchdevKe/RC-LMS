@@ -1,3 +1,4 @@
+import { activateExistingStaff } from './domain/staffRegistration.js';
 import { withProvenanceActor } from './db/provenance.js';
 import express, {type RequestHandler} from 'express';
 import cors from 'cors';
@@ -17,6 +18,7 @@ export const securityHeaders:RequestHandler=(req,res,next)=>{
 
 export function createApp(options?: { skipSeed?: boolean }) {
   const db = getDb();
+  activateExistingStaff(db);
   if (!options?.skipSeed && allowsDemoData(db)) {
     withProvenanceActor('SYSTEM:seed', () => seedDatabase(db));
   }

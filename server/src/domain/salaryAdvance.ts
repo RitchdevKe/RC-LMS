@@ -67,8 +67,9 @@ export function checkSalaryAdvanceEligibility(
 ): SalaryAdvanceEligibility {
   const emp = db
     .prepare(
-      `SELECT e.*, s.trading_name AS sme_name, s.status AS sme_status, s.salary_advance_enabled
-       FROM sme_employees e
+      `SELECT e.*, CASE WHEN e.internal_profile=1 THEN s.legal_name ELSE s.trading_name END AS sme_name,
+              s.status AS sme_status, s.salary_advance_enabled
+       FROM staff_employee_profiles e
        JOIN smes s ON s.id = e.sme_id
        WHERE e.id = ?`
     )
@@ -84,6 +85,7 @@ export function checkSalaryAdvanceEligibility(
         payout_channel: string;
         payout_account: string;
         sme_name: string;
+        internal_profile: number;
         sme_status: string;
         salary_advance_enabled: number;
       }
@@ -151,21 +153,26 @@ export function checkSalaryAdvanceEligibility(
   const rosterApproved = emp.pre_approved_salary_advance === 1 && snapshot?.employee_status === 'ACTIVE';
   const productActive = product?.status === 'ACTIVE';
   const payoutReady = Boolean(emp.payout_channel && emp.payout_account?.trim());
-  if (!tierCents.length && maximumRequestCents>0) reasons.push('No advance tier fits the available limit.');
+  if (!employerActive) {
+    reasons.push(emp.sme_status==='ONBOARDING' ? emp.sme_name+' is still completing employer registration. Salary advances will be available only after enrolment and payroll confirmation.'
+      : emp.sme_status!=='ACTIVE' ? 'Salary advances are paused for '+emp.sme_name+'. Contact MKASH Customer Care about employer access.'
+      : emp.sme_name+' is not enrolled in salary advances. Ask your payroll team about enrolment.');
+  }
+  if (emp.internal_profile) {
+    if (employerActive) reasons.push('Your internal payroll record is not linked to a confirmed salary advance roster. Contact your payroll team.');
+  }
+  if (!tierCents.length && maximumRequestCents>0) reasons.push('Your remaining limit is below the available advance amounts. Check your outstanding advances.');
   if (!payoutReady) reasons.push('Ask Payroll to confirm your payout details.');
   if (!productActive) reasons.push('Salary Advance programme is currently PAUSED or unavailable.');
   if (maximumRequestCents > 0 && maximumRequestCents < minimumRequestCents) reasons.push('Available balance is below the product minimum.');
-  if (!employerActive) {
-    reasons.push('Employer Salary Advance programme is currently inactive or suspended.');
-  }
-  if (emp.status !== 'ACTIVE') {
+  if (!emp.internal_profile && emp.status !== 'ACTIVE') {
     reasons.push(`Employee status is ${emp.status}; Salary Advance requests are blocked.`);
   }
-  if (emp.pre_approved_salary_advance !== 1) {
-    reasons.push('Employee is not pre-approved on the confirmed employer roster.');
+  if (!emp.internal_profile && emp.pre_approved_salary_advance !== 1) {
+    reasons.push('Your payroll record is not enabled for salary advances. Ask Payroll to check your eligibility.');
   }
   if (!snapshot) {
-    reasons.push('No confirmed monthly net salary snapshot found for this employee.');
+    reasons.push('Your employer has not confirmed your monthly net salary. Ask Payroll to confirm your roster entry.');
   }
   if (snapshot && snapshot.employee_status !== 'ACTIVE') reasons.push('Employee is not active on the confirmed payroll roster.');
   if (!withinWindow) {
@@ -182,7 +189,7 @@ export function checkSalaryAdvanceEligibility(
     reasons,
     employeeId: emp.id,
     employeeName: emp.full_name,
-    employeeStatus: emp.status, payoutChannel: emp.payout_channel,
+    employeeStatus: emp.status, payoutChannel: emp.payout_channel || '',
     employerActive, rosterApproved, productActive, payoutReady, currentPeriod,
     smeId: emp.sme_id,
     smeName: emp.sme_name,

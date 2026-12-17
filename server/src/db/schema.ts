@@ -1072,6 +1072,32 @@ CREATE TABLE IF NOT EXISTS staff_registrations (
          (password_hash IS NOT NULL AND verified_at IS NOT NULL AND token_hash IS NULL))
 );
 
+-- Verified internal staff do not create an external payroll roster.
+CREATE TABLE IF NOT EXISTS staff_portal_access (
+  registration_id TEXT PRIMARY KEY REFERENCES staff_registrations(id),
+  user_id TEXT UNIQUE NOT NULL REFERENCES users(id),
+  consumed_digest TEXT UNIQUE,
+  activated_at TEXT NOT NULL
+);
+
+CREATE VIEW IF NOT EXISTS verified_staff_contacts AS
+ SELECT a.user_id,r.email,r.phone,r.staff_id,r.sme_id
+ FROM staff_portal_access a JOIN staff_registrations r ON r.id=a.registration_id
+ JOIN internal_staff i ON i.id=r.staff_id AND i.email=r.email AND i.phone=r.phone
+ JOIN users u ON u.id=a.user_id AND u.portal='EMPLOYEE' AND u.role='EMPLOYEE_BENEFICIARY'
+   AND u.employee_id=r.staff_id AND u.sme_id=r.sme_id AND u.phone=r.phone
+ WHERE r.verified_at IS NOT NULL AND i.status IN ('ONBOARDING','ACTIVE','ON_LEAVE');
+
+CREATE VIEW IF NOT EXISTS staff_employee_profiles AS
+ SELECT id,sme_id,employee_code,full_name,national_id,phone,payout_channel,payout_account,bank_name,
+   net_salary_cents,pre_approved_salary_advance,status,effective_period,updated_at,0 AS internal_profile
+ FROM sme_employees
+ UNION ALL
+ SELECT i.id,c.sme_id,i.staff_no,i.full_name,i.national_id,c.phone,i.payout_channel,i.payout_account,i.bank_name,
+   NULL,0,i.status,NULL,a.activated_at,1
+ FROM verified_staff_contacts c JOIN internal_staff i ON i.id=c.staff_id
+ JOIN staff_portal_access a ON a.user_id=c.user_id;
+
 CREATE TABLE IF NOT EXISTS internal_salary_advances (
   id TEXT PRIMARY KEY,
   advance_no TEXT UNIQUE NOT NULL,

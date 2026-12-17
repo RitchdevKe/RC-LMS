@@ -7958,7 +7958,18 @@ test('Staff invitation verifies one new registration, preserving shared logins a
     assert.equal(await call('complete',details),200);
     assert.equal(await call('complete',details),410);
     const verified=db.prepare('SELECT * FROM staff_registrations WHERE id=?').get(one.id)!;
-    assert.ok(verified.verified_at && checkPassword(password,String(verified.password_hash)));
+    assert.ok(verified.verified_at);
+    const {loginUser}=await import('../src/domain/loginMfa.js');
+    const staff=loginUser(db,hire.email,'EMPLOYEE')!;
+    assert.ok(staff && checkPassword(password,staff.password_hash));
+    assert.equal(staff.employee_id,verified.staff_id);
+    assert.equal(staff.email,hire.email);
+    assert.equal(staff.must_change_password,0);
+    assert.equal(loginUser(db,hire.phone,'EMPLOYEE')?.id,staff.id);
+    assert.equal(loginUser(db,hire.phone,'ADMIN'),undefined);
+    assert.equal(loginUser(db,hire.email,'CLIENT'),undefined);
+    assert.equal(loginUser(db,'client@ritchcapital.co.ke','CLIENT')?.id,'usr_client_1');
+    assert.equal(loginUser(db,'0700000013','EMPLOYEE'),undefined);
     assert.equal(verified.token_hash,null);
     await inviteStaff(db,two.id);
     db.prepare('UPDATE staff_registrations SET expires_ms=0 WHERE id=?').run(two.id);
@@ -7968,10 +7979,39 @@ test('Staff invitation verifies one new registration, preserving shared logins a
     const added=data.staff.filter((s:any)=>s.status==='ONBOARDING');
     assert.equal(added.length,2);
     assert.ok(added.every((s:any)=>s.available_advance_cents===0 && !s.password_hash && !s.token_hash && !s.payout_account));
-    assert.equal(added.find((s:any)=>s.staff_no===one.staffNo).registration_status,'Password set');
+    assert.equal(added.find((s:any)=>s.staff_no===one.staffNo).registration_status,'Staff access enabled');
     assert.ok(!JSON.stringify(db.prepare("SELECT * FROM audit_events WHERE entity_type='STAFF_REGISTRATION'").all()).includes(password));
-    assert.deepEqual(users,userRows());
+    assert.deepEqual(users,userRows().filter(u=>u.id!==staff.id));
     assert.deepEqual(counts(),before);
+    const api=async(path:string,body?:object,bearer?:string)=>{
+      const response=await original('http://127.0.0.1:'+port+'/api/'+path,{method:body?'POST':'GET',
+        headers:{'Content-Type':'application/json',Authorization:'Bearer '+(bearer||'')},body:body?JSON.stringify(body):undefined});
+      const result=await response.json() as any;
+      assert.equal(response.status,200,result.error);
+      return result;
+    };
+    const portal='EMPLOYEE';
+    const {challenge}=await api('auth/login',{portal,identifier:hire.email,password});
+    await api('auth/mfa/send',{portal,challenge,method:'sms'});
+    assert.equal(sent,'254700000012');
+    const auth=await api('auth/mfa/verify',{portal,challenge,method:'sms',code});
+    assert.equal(auth.user.employeeId,verified.staff_id);
+    assert.equal((await api('auth/me',undefined,auth.token)).user.email,hire.email);
+    const dashboard=await api('employee/me',undefined,auth.token);
+    assert.equal(dashboard.employeeProfile.full_name,hire.name);
+    assert.equal(dashboard.employeeProfile.employee_code,one.staffNo);
+    assert.equal(dashboard.eligibility.eligible,false);
+    assert.match(dashboard.eligibility.reasons[0],/Test Draft.*employer registration/);
+    assert.deepEqual(dashboard.history,[]);
+    assert.deepEqual(dashboard.snapshots,[]);
+    assert.equal(db.prepare("SELECT COUNT(*) n FROM staff_portal_access").get()!.n,1);
+    db.prepare("UPDATE staff_registrations SET password_hash=?,token_hash=NULL,verified_at=CURRENT_TIMESTAMP WHERE id=?").run(staff.password_hash,two.id);
+    createApp({skipSeed:true});createApp({skipSeed:true});
+    assert.equal(db.prepare("SELECT COUNT(*) n FROM staff_portal_access").get()!.n,2);
+    assert.equal(loginUser(db,'client@ritchcapital.co.ke','CLIENT')?.id,'usr_client_1');
+    assert.equal(loginUser(db,'client@ritchcapital.co.ke','EMPLOYEE')?.phone,'+254700000013');
+    assert.notEqual(loginUser(db,'client@ritchcapital.co.ke','EMPLOYEE')?.id,'usr_client_1');
+    assert.equal(db.prepare("SELECT count(*) n FROM sme_employees WHERE sme_id=?").get(sme)!.n,0);
   }finally{
     globalThis.fetch=original;
     for(const key of ['MKASH_EMAIL_OTP_ENABLED','RESEND_API_KEY','TILIL_API_KEY']){

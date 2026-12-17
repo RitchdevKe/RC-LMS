@@ -73,11 +73,28 @@ function scopedLogin(db:DatabaseSync, user:LoginUser, portal:string) {
 export function loginUser(db:DatabaseSync, identifier:string, portal:string) {
   const phone = validateKenyanPhone(identifier);
   if (!phone && !identifier.includes('@')) return;
-  const users = db.prepare("SELECT * FROM users WHERE status='ACTIVE' AND (portal<>'AFFILIATE' OR EXISTS(SELECT 1 FROM affiliates a WHERE a.id=users.affiliate_id AND a.status='ACTIVE')) AND (?='' OR portal=? OR (portal='ADMIN' AND EXISTS (SELECT 1 FROM portal_access_grants g WHERE g.owner_id=users.id AND g.portal=?))) AND (? OR lower(trim(email))=lower(?))")
+  // Prefer verified Staff addresses over QA aliases and delegated profiles
+  // on the Staff portal only. Never fall through to another account on suspension.
+  if(portal==='EMPLOYEE'){
+    const login=db.prepare(`SELECT a.user_id FROM staff_registrations r
+      JOIN staff_portal_access a ON a.registration_id=r.id WHERE r.phone=? OR r.email=?`)
+      .get(phone,identifier);
+    if(login){
+      const real=db.prepare("SELECT * FROM users WHERE id=? AND status='ACTIVE'").get(login.user_id) as LoginUser|undefined;
+      return real && staffContact(db,real);
+    }
+  }
+  const users = db.prepare("SELECT * FROM users WHERE email NOT LIKE 'staff:%' AND status='ACTIVE' AND (portal<>'AFFILIATE' OR EXISTS(SELECT 1 FROM affiliates a WHERE a.id=users.affiliate_id AND a.status='ACTIVE')) AND (?='' OR portal=? OR (portal='ADMIN' AND EXISTS (SELECT 1 FROM portal_access_grants g WHERE g.owner_id=users.id AND g.portal=?))) AND (? OR lower(trim(email))=lower(?))")
     .all(portal,portal,portal,phone?1:0,identifier) as LoginUser[];
   const matches = phone ? users.filter(u => !qaRoute(u)?.emailOnly && mobile(u) === phone) : users;
   const scoped = matches.map(user=>scopedLogin(db,user,portal)).filter((u): u is LoginUser=>!!u);
   return scoped.length === 1 ? scoped[0] : undefined;
+}
+
+function staffContact(db:DatabaseSync,user:LoginUser) {
+  if (!user.email.startsWith('staff:')) return user;
+  const contact=db.prepare('SELECT email FROM verified_staff_contacts WHERE user_id=?').get(user.id);
+  return contact ? {...user,email:String(contact.email)} : undefined;
 }
 
 export type Challenge = {
@@ -146,7 +163,8 @@ export function current(db:DatabaseSync,req:Request,verified=false) {
   if (!item || Boolean(item.verifiedMethod)!==verified || item.expires<=Date.now()) return;
   const base=db.prepare("SELECT * FROM users WHERE id=? AND status='ACTIVE' AND (portal<>'AFFILIATE' OR EXISTS(SELECT 1 FROM affiliates a WHERE a.id=users.affiliate_id AND a.status='ACTIVE'))").get(item.userId) as LoginUser|undefined;
   const portal=loginPortal(req);
-  const user=base && scopedLogin(db,base,item.portal);
+  const identity=base && staffContact(db,base);
+  const user=identity && scopedLogin(db,identity,item.portal);
   if (!user || (portal && portal!==user.portal) || item.fingerprint!==fingerprint(user)) return;
   return {item,user,id};
 }

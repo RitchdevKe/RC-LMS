@@ -1,3 +1,4 @@
+import { CustomerCare } from '../../components/common/CustomerCare';
 import { QaAdvanceLedger, type QaStatement } from '../../components/QaAdvanceLedger';
 import React, { useEffect, useRef, useState } from 'react';
 import {
@@ -29,6 +30,7 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
   user,
   activeNav, onNavigate,
 }) => {
+  const unavailable=useRef<HTMLDialogElement>(null);
   const [elig, setElig] = useState<any | null>(null);
   const [signIns, setSignIns] = useState<Array<{ id: string; audit_id: string | null; device: string; action: string; status: string; created_at: string }>>([]);
   const [qaStatements,setQaStatements] = useState<QaStatement[]>([]);
@@ -236,6 +238,7 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
     if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(s.period_label)) return 'Non-calendar period · excluded from limit';
     return s.period_label > elig.currentPeriod ? 'Future payroll · excluded from limit' : 'Previous payroll';
   };
+  const unavailableReason=elig.reasons[0] || 'We could not confirm your eligibility. Refresh your dashboard to try again.';
   const requestPanel = (
     <section className="min-w-0 space-y-3 break-words text-sm text-[#310264]">
       <h2 className="text-lg font-bold">{receipt ? 'Request received' : reviewing ? 'Review your advance' : 'Request salary advance'}</h2>
@@ -245,10 +248,15 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
           <p>Check the payout status in My Advances. A request receipt does not confirm payment.</p>
           <button type="button" className="w-full rounded-xl border border-current font-semibold" onClick={() => onNavigate('employee:history')}>Track in My Advances</button>
         </div>
+      ) : !elig.eligible ? (
+        <div role="status" className="space-y-2 rounded-xl bg-amber-50 p-4 text-amber-950">
+          <h3 className="font-bold">Salary advance unavailable</h3>
+          <p>{unavailableReason}</p>
+          <CustomerCare/>
+        </div>
       ) : (
         <>
           <p>{elig.smeName} · Payroll {elig.periodLabel || 'unavailable'}</p>
-          {!elig.eligible && <p role="status" className="rounded-xl bg-amber-50 p-3 text-amber-900">{elig.reasons.join(' ')}</p>}
           {requestError && <p role="alert" className="text-rose-800">{requestError}</p>}
           {review && !reviewing && <p role="alert">Eligibility or payout details changed. Please review again.</p>}
           {!reviewing && (
@@ -349,9 +357,20 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
             <p className="text-xs font-semibold text-purple-100">{elig.eligible ? 'Available to request' : 'Requests unavailable'}</p>
             {elig.eligible
               ? <p className="text-2xl font-bold">{formatKes(elig.maximumRequestCents)}</p>
-              : <p className="text-sm">{elig.reasons[0]}</p>}
+              : <p className="text-sm">{unavailableReason}</p>}
+            <dialog ref={unavailable} aria-labelledby="unavailable-title" aria-describedby="unavailable-detail"
+              className="m-auto w-[calc(100%-2rem)] max-w-sm rounded-3xl bg-white p-6 text-[#310264] shadow-xl backdrop:bg-black/50">
+              <div className="flex items-center gap-3">
+                <AlertCircle aria-hidden="true" className="h-7 w-7 shrink-0 text-red-600"/>
+                <h2 id="unavailable-title" className="text-lg font-bold">Salary advance unavailable</h2>
+              </div>
+              <p className="my-4 break-words text-sm leading-relaxed text-[#514561]" id="unavailable-detail">{unavailableReason}</p>
+              <div className="text-sm"><CustomerCare/></div>
+              <button type="button" className="mt-5 w-full rounded-xl bg-[#310264] py-3 font-semibold text-white"
+                onClick={()=>unavailable.current?.close()}>Dismiss</button>
+            </dialog>
             <div className="grid gap-2 sm:grid-cols-2">
-              <button type="button" className="rounded-xl bg-white px-3 py-3 font-bold text-[#310264]" onClick={() => onNavigate('employee:eligibility')}>Request salary advance</button>
+              <button type="button" className="rounded-xl bg-white px-3 py-3 font-bold text-[#310264]" onClick={() => elig.eligible ? onNavigate('employee:eligibility') : unavailable.current?.showModal()}>Request salary advance</button>
               <button type="button" className="rounded-xl border border-white/60 px-3 py-3 font-semibold" onClick={() => onNavigate('employee:snapshots')}>View salary source</button>
             </div>
           </section>
@@ -399,7 +418,7 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
                   {
                     rule: 'Employer Programme Active',
                     pass: elig.employerActive,
-                    detail: elig.employerActive ? 'Enrolled and active' : 'Contact your employer about enrolment.',
+                    detail: elig.employerActive ? 'Enrolled and active' : unavailableReason,
                   },
                   {
                     rule: 'Salary advance product',
@@ -414,7 +433,7 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
                   {
                     rule: 'Employee Roster Status',
                     pass: elig.employeeStatus === 'ACTIVE' && elig.rosterApproved,
-                    detail: elig.employeeStatus + (elig.rosterApproved ? ' · Approved' : ' · Requires payroll approval'),
+                    detail: elig.rosterApproved ? 'Confirmed for advances' : 'No confirmed roster authorising advances',
                   },
                   {
                     rule: 'Monthly Net Salary Snapshot Confirmed',
@@ -717,11 +736,11 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
               </div>
               <div>
                 <div className="text-[#5B4D72]">Payout Channel</div>
-                <div className="font-bold text-[#087F8C]">{profile?.payout_channel}</div>
+                <div className="font-bold text-[#087F8C]">{elig.payoutReady ? profile?.payout_channel : 'Not set'}</div>
               </div>
               <div>
                 <div className="text-[#5B4D72]">Payout Destination</div>
-                <div className="font-mono-num font-bold">{profile?.payout_account}</div>
+                <div className="font-mono-num font-bold">{profile?.payout_account || 'Not set'}</div>
               </div>
             </div>
           </div>}
@@ -781,6 +800,7 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
       {activeNav === 'employee:support' && (
         <div className="grid gap-5 lg:grid-cols-12 text-xs">
           <div className="lg:col-span-6 rounded-2xl border border-[#E6E0F0] bg-white p-5 space-y-3">
+            <p className="text-sm text-[#310264]"><CustomerCare/></p>
             <h2 className="text-sm font-bold text-[#310264]">Salary Advance FAQs</h2>
             <div className="rounded-xl bg-[#FAF8FD] p-3 border border-[#E6E0F0]">
               <div className="font-bold text-[#310264]">How is my 1/3 limit calculated?</div>

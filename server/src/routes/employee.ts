@@ -14,7 +14,7 @@ employeeRouter.use(requireAuth, requirePortal('EMPLOYEE', 'ADMIN'), requireSubmo
 employeeRouter.use((req, res, next) => {
   const actor = req.auth!;
   if (actor.portal === 'EMPLOYEE' && (!actor.employeeId || !actor.smeId ||
-      !getDb().prepare('SELECT 1 FROM sme_employees WHERE id=? AND sme_id=?').get(actor.employeeId, actor.smeId))) {
+      !getDb().prepare('SELECT 1 FROM staff_employee_profiles WHERE id=? AND sme_id=?').get(actor.employeeId, actor.smeId))) {
     res.status(403).json({error:'Ask Payroll to confirm your employee and employer link.'});
     return;
   }
@@ -23,7 +23,7 @@ employeeRouter.use((req, res, next) => {
 
 function matchesRosterIdentity(employeeId: string, nationalId: unknown, db = getDb()): boolean {
   return typeof nationalId === 'string' && /^\d{1,20}$/.test(nationalId) &&
-    Boolean(db.prepare('SELECT id FROM sme_employees WHERE id=? AND national_id=?').get(employeeId, nationalId));
+    Boolean(db.prepare('SELECT id FROM staff_employee_profiles WHERE id=? AND national_id=?').get(employeeId, nationalId));
 }
 
 function parseOverrideDay(raw: unknown): number | undefined {
@@ -94,7 +94,7 @@ employeeRouter.get('/me', (req, res) => {
     const employeeProfile = db
       .prepare(
         `SELECT id, employee_code, full_name, national_id, phone, payout_channel, payout_account, bank_name, net_salary_cents, status, effective_period, updated_at
-         FROM sme_employees WHERE id = ?`
+         FROM staff_employee_profiles WHERE id = ?`
       )
       .get(employeeId);
 
@@ -230,6 +230,10 @@ export function advanceMenu(employeeId: string, userId: string, {
   if (inputSequence === '' && nationalId !== undefined) {
     if (!matchesRosterIdentity(employeeId, nationalId, db)) {
       return { type: 'END', screen: 'Unable to verify your identity. Please dial again.' };
+    }
+    if (db.prepare('SELECT 1 FROM staff_employee_profiles WHERE id=? AND internal_profile=1').get(employeeId)) {
+      const eligibility=checkSalaryAdvanceEligibility(db,employeeId);
+      return {type:'END',screen:eligibility.reasons[0]+' Call MKASH on 0722 592 592.'};
     }
     verifiedSession = randomUUID();
     db.prepare('DELETE FROM ussd_identity_sessions WHERE expires_at <= ?').run(Date.now());

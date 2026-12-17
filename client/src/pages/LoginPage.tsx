@@ -1,3 +1,4 @@
+import { CustomerCare } from '../components/common/CustomerCare';
 import { QRCodeSVG } from 'qrcode.react';
 import React, { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Eye, EyeOff, Lock, Mail } from 'lucide-react';
@@ -340,7 +341,7 @@ export const LoginPage: React.FC<{
                     </button>
                   </div>
                 </div>
-                {help && <p className="text-xs text-orange-100" role="status">Contact your administrator or MKASH Support to recover your account. Never share a login code.</p>}
+                {help && <p className="text-xs text-orange-100" role="status">{portalMode==='EMPLOYEE'?'Call MKASH Customer Care below for password help.':'Contact your administrator or MKASH Support to recover your account.'} Never share a login code.</p>}
                 <fieldset className="min-w-0" disabled={busy}>
                   <legend className="sr-only">Verification method</legend>
                   <div className="mk-options">
@@ -367,7 +368,7 @@ export const LoginPage: React.FC<{
             {/* Clean Production Help Text */}
             <div className="mt-3 text-center text-xs text-white/80">
               Need access?{' '}
-              <span className="font-semibold text-[#FE9A02]">Contact your MKASH Administrator.</span>
+              <span className="font-semibold text-[#FE9A02]">{portalMode==='EMPLOYEE'?<CustomerCare/>:'Contact your MKASH Administrator.'}</span>
             </div>
           </div>
         </div>

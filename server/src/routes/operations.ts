@@ -1894,7 +1894,7 @@ operationsRouter.get(
     const staff = db
       .prepare(
         `SELECT st.*,
-           (SELECT CASE WHEN r.verified_at IS NOT NULL THEN 'Password set'
+           (SELECT CASE WHEN EXISTS (SELECT 1 FROM staff_portal_access a WHERE a.registration_id=r.id) THEN 'Staff access enabled'
                WHEN r.expires_ms<=? THEN 'Invitation expired'
                WHEN r.delivery_id IS NOT NULL THEN 'Invitation sent' ELSE 'Awaiting invitation' END
             FROM staff_registrations r WHERE r.staff_id=st.id) AS registration_status,

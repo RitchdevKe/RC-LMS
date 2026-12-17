@@ -53,11 +53,12 @@ export function requireAuth(req: Request, res: Response, next: NextFunction): vo
   const db = getDb();
   const row = db
     .prepare(
-      `SELECT s.token, s.last_activity_ms, s.expires_at, s.preview_owner_id, s.portal_grant_id, s.portal AS session_portal, u.id AS user_id, u.email, u.full_name, u.portal, u.role, u.role_id,
+      `SELECT s.token, s.last_activity_ms, s.expires_at, s.preview_owner_id, s.portal_grant_id, s.portal AS session_portal, u.id AS user_id, COALESCE(c.email,u.email) AS email, u.full_name, u.portal, u.role, u.role_id,
               u.sme_id, u.individual_id, u.employee_id, u.affiliate_id, u.status
        FROM sessions s
        JOIN users u ON u.id = s.user_id
-       WHERE s.token = ? AND EXISTS (SELECT 1 FROM users owner WHERE owner.id=COALESCE(s.preview_owner_id,s.user_id) AND owner.must_change_password=0)`
+       LEFT JOIN verified_staff_contacts c ON c.user_id=u.id
+       WHERE (u.email NOT LIKE 'staff:%' OR c.user_id IS NOT NULL) AND s.token = ? AND EXISTS (SELECT 1 FROM users owner WHERE owner.id=COALESCE(s.preview_owner_id,s.user_id) AND owner.must_change_password=0)`
     )
     .get(token) as
     | {
