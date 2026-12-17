@@ -1108,6 +1108,18 @@ CREATE TABLE IF NOT EXISTS staff_registrations (
 
 -- Verified internal staff do not create an external payroll roster.
 -- Employee consent/approval is separate from employer verification and monthly payroll sign-off.
+-- Temporary handset exercises. Neither table is a payroll source or payout queue.
+CREATE TABLE IF NOT EXISTS ussd_test_access (
+ id TEXT PRIMARY KEY, registration_id TEXT NOT NULL REFERENCES staff_registrations(id),
+ period TEXT NOT NULL, identity_hash TEXT NOT NULL, enabled_at TEXT NOT NULL,
+ revoked_at TEXT, UNIQUE(registration_id,period)
+);
+CREATE TABLE IF NOT EXISTS ussd_test_confirmations (
+ reference TEXT PRIMARY KEY, access_id TEXT NOT NULL REFERENCES ussd_test_access(id),
+ session_key TEXT NOT NULL UNIQUE, amount_cents INTEGER NOT NULL, fee_cents INTEGER NOT NULL,
+ confirmed_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS internal_staff_ussd_clearances (
   staff_id TEXT PRIMARY KEY REFERENCES internal_staff(id),
   registration_id TEXT UNIQUE NOT NULL REFERENCES staff_registrations(id),
