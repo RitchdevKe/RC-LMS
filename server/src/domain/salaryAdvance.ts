@@ -1,7 +1,7 @@
 import { findOutboundEvidence, matchOutboundEvidence } from './outboundEvidence.js';
 import { financialAuditActor } from './financialAuditActor.js';
 import type { DatabaseSync } from 'node:sqlite';
-import { newId, runInTx } from '../db/index.js';
+import { allowsDemoData, newId, runInTx } from '../db/index.js';
 import {
   getNairobiDateParts,
   todayNairobiISO,
@@ -118,9 +118,12 @@ export function checkSalaryAdvanceEligibility(
        WHERE s.employee_id = ? AND s.sme_id = ?
          AND s.period_label GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]' AND substr(s.period_label,6) BETWEEN '01' AND '12'
          AND s.period_label <= ?
+         AND ((s.period_label=? AND s.id IN (SELECT id FROM approved_salary_sources))
+           OR (?=1 AND s.roster_period_id IN ('rst_sme1_202611','rst_sme2_202611')
+             AND NOT EXISTS (SELECT 1 FROM monthly_roll_calls WHERE sme_id=s.sme_id AND state='APPROVED')))
        ORDER BY s.period_label DESC, s.created_at DESC, s.rowid DESC LIMIT 1`
     )
-    .get(employeeId, emp.sme_id, currentPeriod) as
+    .get(employeeId, emp.sme_id, currentPeriod,currentPeriod,Number(allowsDemoData(db))) as
     | {
         id: string;
         period_label: string;

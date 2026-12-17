@@ -148,7 +148,7 @@ export const tililUssd: RequestHandler = async (req,res) => {
       }
       if (row.portal==='EMPLOYEE') {
         return advanceMenu(row.owner,row.user,{inputSequence:s.sequence,nationalId:first?row.national_id:undefined,
-          sessionId:s.sessionId,quoteId:s.quoteId},db,true,reviewOnly?row:undefined);
+          sessionId:s.sessionId,quoteId:s.quoteId},db,true,(reviewOnly||row.user.startsWith('ROSTER:'))?row:undefined);
       }
       if (first) return services(row.name,randomUUID());
       if (s.sequence==='0') return {type:'END',screen:'Thank you for using MKASH.'};

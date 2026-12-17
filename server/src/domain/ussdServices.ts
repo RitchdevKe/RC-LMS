@@ -28,19 +28,22 @@ export function registeredCaller(db:DatabaseSync,phone:string,nationalId?:string
   if (!nationalId && !userId) return;
   const month=todayNairobiISO().slice(0,7);
   const rows=db.prepare(`
-    SELECT 'EMPLOYEE' portal,e.id owner,u.id user,u.role,e.full_name name,e.sme_id sme,
+    SELECT 'EMPLOYEE' portal,e.id owner,COALESCE(u.id,'ROSTER:'||e.id) user,COALESCE(u.role,'EMPLOYEE_BENEFICIARY') role,e.full_name name,e.sme_id sme,
       e.phone,e.national_id,n.id source,NULL login_phone
-    FROM sme_employees e JOIN users u ON u.employee_id=e.id AND u.sme_id=e.sme_id
+    FROM sme_employees e LEFT JOIN users u ON u.portal='EMPLOYEE' AND u.employee_id=e.id AND u.sme_id=e.sme_id
     JOIN smes s ON s.id=e.sme_id AND s.status='ACTIVE'
     JOIN net_salary_snapshots n ON n.id=(
       SELECT ns.id FROM net_salary_snapshots ns JOIN employee_roster_periods r
         ON r.id=ns.roster_period_id AND r.sme_id=ns.sme_id AND r.period_label=ns.period_label
         AND r.status='CONFIRMED' AND r.confirmed_at IS NOT NULL AND r.approved_by IS NOT NULL
       WHERE ns.employee_id=e.id AND ns.sme_id=e.sme_id AND ns.period_label<=?
+        AND ((ns.period_label=? AND ns.id IN (SELECT id FROM approved_salary_sources))
+           OR (?=1 AND ns.roster_period_id IN ('rst_sme1_202611','rst_sme2_202611')
+             AND NOT EXISTS (SELECT 1 FROM monthly_roll_calls WHERE sme_id=ns.sme_id AND state='APPROVED')))
         AND ns.period_label GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]' AND substr(ns.period_label,6) BETWEEN '01' AND '12'
       ORDER BY ns.period_label DESC,ns.created_at DESC,ns.rowid DESC LIMIT 1)
     JOIN ussd_roster_contacts contact ON contact.snapshot_id=n.id AND contact.phone=e.phone
-    WHERE u.portal='EMPLOYEE' AND u.status='ACTIVE' AND e.status='ACTIVE' AND n.employee_status='ACTIVE'
+    WHERE (u.status='ACTIVE' OR (u.id IS NULL AND n.id IN (SELECT id FROM approved_salary_sources))) AND e.status='ACTIVE' AND n.employee_status='ACTIVE'
       AND e.effective_period=n.period_label AND (e.national_id=? OR u.id=?)
     UNION ALL
     SELECT 'CLIENT',i.id,u.id,u.role,i.full_name,NULL,i.phone,i.national_id,i.id,u.phone
@@ -53,7 +56,7 @@ export function registeredCaller(db:DatabaseSync,phone:string,nationalId?:string
     WHERE u.portal='SME' AND u.status='ACTIVE' AND d.verified=1 AND d.status='ACTIVE'
       AND s.status='ACTIVE' AND s.kyb_status='VERIFIED' AND d.capacity IN ('DIRECTOR','SIGNATORY')
       AND (d.national_id=? OR u.id=?)`)
-    .all(month,nationalId??null,userId??null,nationalId??null,userId??null,nationalId??null,userId??null)
+    .all(month,month,Number(allowsDemoData(db)),nationalId??null,userId??null,nationalId??null,userId??null,nationalId??null,userId??null)
     .filter(row=>validateKenyanPhone(String(row.phone))===phone &&
       (row.portal==='EMPLOYEE'||validateKenyanPhone(String(row.login_phone))===phone));
   if (!rows.length && nationalId) {
@@ -66,7 +69,8 @@ export function registeredCaller(db:DatabaseSync,phone:string,nationalId?:string
       JOIN staff_portal_access a ON a.user_id=u.id
       JOIN internal_staff_ussd_clearances cl ON cl.staff_id=i.id AND cl.registration_id=a.registration_id AND cl.revoked_at IS NULL
       JOIN smes s ON s.id=c.sme_id AND s.status IN ('ONBOARDING','ACTIVE')
-      WHERE i.national_id=? AND c.phone=? AND i.status IN ('ONBOARDING','ACTIVE')`).all(nationalId,phone);
+      WHERE i.national_id=? AND c.phone=? AND i.status IN ('ONBOARDING','ACTIVE')
+        AND NOT EXISTS (SELECT 1 FROM sme_employees e WHERE e.sme_id=c.sme_id AND e.national_id=i.national_id)`).all(nationalId,phone);
     if (internal.length===1) return {...internal[0],internal:true} as unknown as Caller & {national_id:string};
   }
   if (rows.length!==1) return;
@@ -88,9 +92,17 @@ function hasLiveRegistration(db:DatabaseSync,caller:Caller) {
     return creator?.portal==='ADMIN' || creator?.portal==='SME';
   }
   if (caller.portal==='CLIENT') return registered('individual_customers',caller.owner);
-  if (!caller.sme || !registered('smes',caller.sme)) return false;
+  if (!caller.sme || !liveEmployer(db,caller.sme)) return false;
   if (caller.portal==='SME') return registered('directors_signatories',caller.source);
   return registered('sme_employees',caller.owner) && registered('net_salary_snapshots',caller.source);
+}
+
+export function liveEmployer(db:DatabaseSync,id:string) {
+  if (/^sme_\d+$|(?:^|_)(?:qa|demo|test|seed|training)(?:_|$)/i.test(id)) return false;
+  return !!db.prepare(`SELECT 1 FROM smes s JOIN record_provenance p ON p.record_table='smes'
+    AND p.record_key=s.id AND p.operation='insert'
+    LEFT JOIN users u ON u.id=p.actor LEFT JOIN users v ON v.id=s.verified_by
+    WHERE s.id=? AND (u.portal IN ('ADMIN','SME') OR (p.actor='SYSTEM:staff-onboarding' AND v.portal='ADMIN'))`).get(id);
 }
 
 const secret=randomBytes(32);

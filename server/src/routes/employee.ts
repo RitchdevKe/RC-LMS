@@ -227,7 +227,13 @@ export function advanceMenu(employeeId: string, userId: string, {
     return welcomeScreen();
   }
   let verifiedSession: string;
-  if (inputSequence === '' && nationalId !== undefined) {
+  if (compact && reviewCaller?.user.startsWith('ROSTER:') && reviewCaller.owner===employeeId) {
+    // The gateway revalidates the ordered session, phone and approved source on each step.
+    // A roster-only caller has no web account to attach a Staff session to.
+    if (!sessionId && (!nationalId || !matchesRosterIdentity(employeeId,nationalId,db)))
+      return {type:'END',screen:'Unable to verify your identity. Please dial again.'};
+    verifiedSession=sessionId || randomUUID();
+  } else if (inputSequence === '' && nationalId !== undefined) {
     if (!matchesRosterIdentity(employeeId, nationalId, db)) {
       return { type: 'END', screen: 'Unable to verify your identity. Please dial again.' };
     }
@@ -255,8 +261,8 @@ export function advanceMenu(employeeId: string, userId: string, {
   if (inputSequence==='0') return {type:'END',screen:'Thank you for using MKASH.'};
   if (/^[23](?:\*|$)/.test(inputSequence)) {
     const user=db.prepare("SELECT role FROM users WHERE id=? AND status='ACTIVE'").get(userId);
-    if (!user) return {type:'END',screen:'Please sign in again.'};
-    return reviewMenu(db,reviewCaller ?? {user:userId,role:String(user.role),portal:'EMPLOYEE',owner:employeeId,
+    if (!user && !reviewCaller) return {type:'END',screen:'Please sign in again.'};
+    return reviewMenu(db,reviewCaller ?? {user:userId,role:String(user?.role),portal:'EMPLOYEE',owner:employeeId,
       name:String(employee.full_name),source:employeeId,sme:String(employee.sme_id)},
       verifiedSession,inputSequence,quoteId,compact?'USSD':'STAFF_PORTAL');
   }

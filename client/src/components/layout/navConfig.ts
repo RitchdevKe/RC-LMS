@@ -313,7 +313,7 @@ export const PORTAL_NAVS: Record<Exclude<PortalType, 'ADMIN'>, NavModule[]> = {
       iconName: 'Users',
       children: [
         { id: 'sme:roster', label: 'Roster' },
-        { id: 'sme:roster-upload', label: 'Bulk CSV' },
+        { id: 'sme:roster-upload', label: 'Monthly roll call' },
         { id: 'sme:roster-history', label: 'Snapshots' },
       ],
     },

@@ -33,7 +33,7 @@ export function EmployerWorkforce({ employer, user, close, reload, notify, error
   return <section aria-label="Employer workforce" className="space-y-4">
     <button type="button" className="rc-btn-soft" onClick={close}>Back to employers</button>
     <h2 className="text-lg font-bold">{employer.trading_name} · Workforce</h2>
-    <div className="flex gap-3">{[['sme:roster','Roster'],['sme:roster-upload','Bulk CSV'],['sme:roster-history','Snapshots']].map(([id,label]) =>
+    <div className="flex flex-wrap gap-3">{[['sme:roster','Roster'],['sme:roster-upload','Monthly roll call'],['sme:roster-history','Snapshots']].map(([id,label]) =>
       <button key={id} type="button" aria-pressed={section===id} className={section===id?'rc-btn-primary':'rc-btn-soft'} onClick={() => setSection(id)}>{label}</button>)}</div>
     {failure ? <p role="alert">{failure} <button onClick={() => setRevision(n=>n+1)}>Retry</button></p> :
       data ? <fieldset disabled={refreshing} aria-busy={refreshing} className="min-w-0 border-0 p-0"><SmeWorkforceModule activeNav={section} data={data} user={user} employerScope={employer.id}

@@ -614,6 +614,7 @@ export const PayrollOpsModule: React.FC<PayrollOpsModuleProps> = ({
                   <div className="flex items-start justify-between gap-2">
                     <div>
                       <h3 className="text-sm font-extrabold text-[#310264]">{emp.trading_name}</h3>
+                      {emp.monthly_review && <p className="font-bold text-[#087F8C]">{emp.monthly_review}</p>}
                       {user && <button type="button" className="font-semibold text-[#740788]" onClick={() => setEmployerId(emp.id)}>Open workforce</button>}
                       <div className="text-[11px] text-[#5B4D72] whitespace-nowrap">
                         Payroll Day: <strong>Day {emp.payroll_day_of_month}</strong> • Next:{' '}

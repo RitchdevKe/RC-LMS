@@ -274,7 +274,7 @@ export const SmeDashboardModule: React.FC<SmeDashboardModuleProps> = ({
                       onClick={() => onNavigate('sme:roster-upload')}
                       className="inline-flex items-center gap-1.5 rounded-xl border border-white/25 bg-white/10 px-3 py-2 text-xs font-semibold text-white transition hover:bg-white/20"
                     >
-                      <Upload className="h-3.5 w-3.5" /> Upload Roster CSV
+                      <Upload className="h-3.5 w-3.5" /> Monthly roll call
                     </button>
                     <button
                       type="button"

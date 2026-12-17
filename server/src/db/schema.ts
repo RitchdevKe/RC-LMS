@@ -281,6 +281,40 @@ CREATE TABLE IF NOT EXISTS ussd_roster_contacts (
   phone TEXT NOT NULL
 );
 
+-- Append-only monthly revisions. Only a MKASH approval publishes the snapshot.
+CREATE TABLE IF NOT EXISTS monthly_roll_calls (
+ id TEXT PRIMARY KEY, sme_id TEXT NOT NULL REFERENCES smes(id), period TEXT NOT NULL,
+ revision INTEGER NOT NULL, state TEXT NOT NULL CHECK(state IN ('DRAFT','SUBMITTED','RETURNED','APPROVED')),
+ actor_id TEXT NOT NULL REFERENCES users(id), submitted_by TEXT REFERENCES users(id),
+ rows_json TEXT NOT NULL, note TEXT NOT NULL, created_at TEXT NOT NULL,
+ roster_id TEXT UNIQUE REFERENCES employee_roster_periods(id),
+ UNIQUE(sme_id,period,revision)
+);
+CREATE TABLE IF NOT EXISTS monthly_roster_members (
+ snapshot_id TEXT PRIMARY KEY REFERENCES net_salary_snapshots(id), national_id TEXT NOT NULL,
+ full_name TEXT NOT NULL, phone TEXT NOT NULL, email TEXT
+);
+CREATE TABLE IF NOT EXISTS monthly_roster_reminders (
+ sme_id TEXT NOT NULL REFERENCES smes(id), period TEXT NOT NULL, requested_at TEXT NOT NULL,
+ last_attempt INTEGER NOT NULL, receipt TEXT, PRIMARY KEY(sme_id,period)
+);
+
+CREATE VIEW IF NOT EXISTS approved_salary_sources AS
+ SELECT n.id FROM net_salary_snapshots n
+ JOIN employee_roster_periods r ON r.id=n.roster_period_id AND r.sme_id=n.sme_id AND r.status='CONFIRMED'
+ JOIN monthly_roll_calls c ON c.roster_id=r.id AND c.state='APPROVED' AND c.sme_id=r.sme_id
+   AND c.period=n.period_label AND c.period=r.period_label AND c.submitted_by=r.uploaded_by
+   AND c.actor_id=r.approved_by AND c.actor_id<>c.submitted_by AND c.created_at=r.confirmed_at
+   AND substr(c.created_at,1,7)=c.period AND substr(c.created_at,9,2) BETWEEN '01' AND '14'
+ JOIN smes s ON s.id=r.sme_id AND s.status='ACTIVE' AND s.kyb_status='VERIFIED'
+ JOIN sme_employees e ON e.id=n.employee_id AND e.sme_id=n.sme_id AND e.effective_period=n.period_label
+   AND e.status='ACTIVE' AND e.net_salary_cents=n.net_salary_cents
+ JOIN monthly_roster_members m ON m.snapshot_id=n.id AND m.national_id=e.national_id AND m.phone=e.phone AND m.full_name=e.full_name
+ JOIN ussd_roster_contacts t ON t.snapshot_id=n.id AND t.phone=m.phone
+ WHERE n.employee_status='ACTIVE' AND NOT EXISTS (
+   SELECT 1 FROM monthly_roll_calls x WHERE x.sme_id=c.sme_id AND x.period=c.period AND x.revision>c.revision AND x.state='APPROVED'
+ );
+
 CREATE TABLE IF NOT EXISTS employee_status_history (
   id TEXT PRIMARY KEY,
   sme_id TEXT NOT NULL,

@@ -1,0 +1,163 @@
+import { Router } from 'express';
+import { liveEmployer } from '../domain/ussdServices.js';
+import { allowsDemoData,getDb,newId,runInTx } from '../db/index.js';
+import { requirePortal,requireSubmodule,resolveScopedSmeId,requireCapability } from '../middleware/auth.js';
+import { nowNairobiISO,validateKenyanPhone,getNairobiDateParts } from '../domain/money.js';
+import { validMailbox } from '../domain/loginMfa.js';
+import { updateEmployeeStatusWithObligorProtection } from '../domain/salaryAdvance.js';
+
+export const monthlyRosterRouter=Router();
+type DB=ReturnType<typeof getDb>;
+type Member={id:string;name:string;idNo:string;phone:string;salary:string;email:string;status:string;channel:string;account:string;bank:string};
+const managers=['PRIMARY_OWNER','PAYROLL_PREPARER','PAYROLL_APPROVER','DIRECTOR'];
+function periodInfo(){
+  const t=getNairobiDateParts();
+  const current=t.isoDate.slice(0,7);
+  const period=t.day<15 ? current : new Date(Date.UTC(t.year,t.month,1)).toISOString().slice(0,7);
+  return {current,period,canDecide:current===period};
+}
+
+function baseline(db:DB,sme:string){
+  return db.prepare(`SELECT e.id,e.full_name AS name,e.national_id AS idNo,e.phone,
+      printf('%.2f',e.net_salary_cents/100.0) salary,COALESCE((
+        SELECT m.email FROM monthly_roster_members m JOIN net_salary_snapshots n ON n.id=m.snapshot_id
+        WHERE n.employee_id=e.id AND n.sme_id=e.sme_id ORDER BY n.rowid DESC LIMIT 1),'') email,
+      e.status,e.payout_channel channel,e.payout_account account,COALESCE(e.bank_name,'') bank FROM sme_employees e WHERE e.sme_id=? ORDER BY e.full_name,e.id`).all(sme) as Member[];
+}
+function latest(db:DB,sme:string,period:string){
+  return db.prepare('SELECT * FROM monthly_roll_calls WHERE sme_id=? AND period=? ORDER BY revision DESC LIMIT 1').get(sme,period);
+}
+class Invalid extends Error {}
+const bad=(s:string):never=>{throw new Invalid(s);};
+const norm=(v:unknown)=>typeof v==='string'?v.trim():'';
+function validate(input:unknown,base:Member[],ready:boolean){
+  if(!Array.isArray(input)||!input.length||input.length>10000)throw new Invalid('Provide 1 to 10,000 employees.');
+  const members=new Map(base.map(r=>[r.id,r]));
+  const originalIds=new Map(base.map(r=>[r.idNo,r.id]));
+  const seen=new Set<string>(),phones=new Set<string>();
+  const rows=input.map((raw,index):Member=>{
+    const line='Row '+(index+1)+' - ';
+    const id=norm(raw?.id),old=members.get(id);
+    const name=norm(raw?.name),idNo=norm(raw?.idNo),phone=validateKenyanPhone(norm(raw?.phone));
+    const salary=norm(raw?.salary),email=norm(raw?.email).toLowerCase(),status=norm(raw?.status);
+    if(id && !old)bad(line+'employee changed or belongs to another roster. Reload the roll call.');
+    if(!name || name.length>140 || /[\r\n]/.test(name))bad(line+'enter a full name.');
+    if(!/^\d{5,12}$/.test(idNo) && !(old?.idNo===idNo && status!=='ACTIVE'))bad(line+'enter the National ID as digits.');
+    if(seen.has(idNo)||originalIds.has(idNo)&&originalIds.get(idNo)!==id)bad(line+'duplicate National ID.');
+    if(!phone)throw new Invalid(line+'enter a valid Kenyan M-Pesa number.');
+    if(status==='ACTIVE'&&phones.has(phone))bad(line+'this M-Pesa number is already active on the roster.');
+    if(email&&!validMailbox(email))bad(line+'correct the email or leave it blank.');
+    if(!/^\d{1,10}(?:\.\d{1,2})?$/.test(salary)||Number(salary)<=0)bad(line+'enter positive net salary in KES with up to two decimals.');
+    if(!['ACTIVE','LEFT','SUSPENDED','DEACTIVATED','FIRED',''].includes(status)||ready&&!status)
+      bad(line+'mark this employee active or choose a departure status.');
+    if(old && old.idNo!==idNo && getDb().prepare('SELECT 1 FROM users WHERE employee_id=? UNION ALL SELECT 1 FROM salary_advances WHERE employee_id=?').get(id,id))
+      bad(line+'this ID is linked to a login or advance. Contact MKASH to correct the identity.');
+    const channel=norm(raw?.channel)||old?.channel||'MPESA';
+    if(!['BANK','MPESA'].includes(channel))bad(line+'choose Bank or M-Pesa.');
+    const bank=channel==='BANK'?norm(raw?.bank):'';
+    const account=channel==='BANK'?norm(raw?.account):old?.channel==='MPESA'&&phone===old.phone?old.account:phone;
+    if(channel==='BANK'&&(!bank||bank.length>100||!account||account.length>64))bad(line+'enter bank and account details.');
+    members.delete(id);seen.add(idNo);if(status==='ACTIVE')phones.add(phone);
+    return {id,name,idNo,phone,salary:Number(salary).toFixed(2),email,status,channel,account,bank};
+  });
+  if(members.size)bad('Include every current employee. Mark departures as Left instead of deleting rows.');
+  return rows;
+}
+
+function publish(db:DB,sme:string,period:string,maker:string,checker:string,base:Member[],rows:Member[],now:string) {
+  const roster=newId('rst');
+  const originals=new Map(base.map(r=>[r.id,r]));
+  const changed=rows.filter(r=>r.id&&JSON.stringify(originals.get(r.id))!==JSON.stringify(r)).length;
+  const active=rows.filter(r=>r.status==='ACTIVE');
+  const total=active.reduce((n,r)=>n+Math.round(Number(r.salary)*100),0);
+  if(!Number.isSafeInteger(total))bad('The combined salary exceeds the supported range.');
+  db.prepare(`INSERT INTO employee_roster_periods(id,sme_id,period_label,uploaded_by,approved_by,status,total_employees,
+    new_count,amended_count,inactive_count,total_net_salary_cents,created_at,confirmed_at)
+    VALUES(?,?,?,?,?,'CONFIRMED',?,?,?,?,?,?,?)`).run(roster,sme,period,maker,checker,rows.length,
+      rows.filter(r=>!r.id).length,changed,rows.length-active.length,total,now,now);
+  for(const row of rows){
+    const id=row.id||newId('emp'), salary=Math.round(Number(row.salary)*100),isActive=row.status==='ACTIVE';
+    if(!row.id){
+      db.prepare(`INSERT INTO sme_employees (id,sme_id,employee_code,full_name,national_id,phone,payout_channel,payout_account,bank_name,
+        net_salary_cents,pre_approved_salary_advance,status,effective_period,updated_at)
+        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(id,sme,'EMP-'+id.slice(4).toUpperCase(),row.name,row.idNo,row.phone,row.channel,row.account,row.bank||null,
+          salary,isActive?1:0,row.status,period,now);
+      row.id=id;
+    }else{
+      const prev=originals.get(id)!;
+      if(prev.status!==row.status||Number(prev.salary)!==Number(row.salary))
+        updateEmployeeStatusWithObligorProtection(db,{smeId:sme,employeeId:id,newStatus:row.status as 'ACTIVE'|'LEFT'|'SUSPENDED'|'DEACTIVATED'|'FIRED',
+          newNetSalaryCents:salary,actorUserId:checker,reason:'Approved monthly roll call '+period});
+      db.prepare(`UPDATE sme_employees SET full_name=?,national_id=?,phone=?,payout_channel=?,payout_account=?,bank_name=?,
+        pre_approved_salary_advance=?,effective_period=?,updated_at=? WHERE id=? AND sme_id=?`)
+        .run(row.name,row.idNo,row.phone,row.channel,row.account,row.bank||null,isActive?1:0,period,now,id,sme);
+    }
+    const snapshot=newId('snp');
+    db.prepare(`INSERT INTO net_salary_snapshots(id,sme_id,employee_id,roster_period_id,period_label,net_salary_cents,
+      employee_status,effective_date,created_by,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)`)
+      .run(snapshot,sme,id,roster,period,salary,row.status,now.slice(0,10),checker,now);
+    db.prepare('INSERT INTO monthly_roster_members VALUES(?,?,?,?,?)').run(snapshot,row.idNo,row.name,row.phone,row.email||null);
+    if(isActive)db.prepare('INSERT INTO ussd_roster_contacts(snapshot_id,phone) VALUES(?,?)').run(snapshot,row.phone);
+  }
+  return roster;
+}
+
+monthlyRosterRouter.use(requirePortal('SME','ADMIN'),requireSubmodule('payroll:rosters'),requireCapability('canView'));
+monthlyRosterRouter.get('/',(req,res)=>{
+  const sme=resolveScopedSmeId(req,res,req.query.smeId as string);
+  if(!sme)return;
+  const db=getDb(),clock=periodInfo(),prev=latest(db,sme,clock.period),base=baseline(db,sme);
+  const rows=prev ? JSON.parse(String(prev.rows_json)):base.map(r=>({...r,status:r.status==='ACTIVE'?'':r.status}));
+  const timeline=db.prepare(`SELECT r.state,r.created_at,r.note,r.revision,u.full_name actor FROM monthly_roll_calls r
+     JOIN users u ON u.id=r.actor_id WHERE r.sme_id=? AND period=? ORDER BY revision DESC LIMIT 15`).all(sme,clock.period);
+  const a=req.auth!;
+  const edit=a.portal==='SME' && managers.includes(a.role) && a.access.capabilities.canEdit && !a.isPreview;
+  res.json({...clock,rows,base,timeline,state:prev?.state||'DRAFT',revision:prev?.revision||0,
+    canEdit:edit&&prev?.state!=='SUBMITTED',canAdd:edit&&a.access.capabilities.canAdd,
+    canReview:clock.canDecide&&a.portal==='ADMIN'&&a.access.capabilities.canApprove&&!a.isPreview&&prev?.state==='SUBMITTED'&&prev.submitted_by!==a.userId});
+});
+monthlyRosterRouter.post('/',(req,res)=>{
+  const a=req.auth!,b=req.body||{},sme=resolveScopedSmeId(req,res,b.smeId);
+  if(!sme)return;
+  const decision=['APPROVED','RETURNED'].includes(b.action);
+  if(a.isPreview)return void res.status(403).json({error:'Preview cannot change payroll.'});
+  if(decision ? a.portal!=='ADMIN'||!a.access.capabilities.canApprove :
+      a.portal!=='SME'||!managers.includes(a.role)||!a.access.capabilities.canEdit||!['DRAFT','SUBMITTED'].includes(b.action))
+    return void res.status(403).json({error:'Employer HR prepares payroll. Only MKASH approvers can approve or return it.'});
+  const db=getDb();
+  try {
+    const state=runInTx(db,()=>{
+      const clock=periodInfo(),period=clock.period;
+      if(period!==b.period || !clock.canDecide && b.action!=='DRAFT')bad('Submission and approval are open on the 1st through 14th, Nairobi time. Reload the current roll call.');
+      const prev=latest(db,sme,period);
+      if((prev?.revision||0)!==b.revision)bad('The roster changed. Reload and review the latest revision.');
+      if(decision && (prev?.state!=='SUBMITTED'||a.userId===prev.submitted_by))bad('A different MKASH approver must review a submitted roster.');
+      if(!decision && prev?.state==='SUBMITTED')bad('Ask MKASH to return the submitted roster before editing.');
+      const note=norm(b.note);
+      if(note.length>500||b.action==='RETURNED'&&!note)bad('Provide a return reason of up to 500 characters.');
+      const emp=db.prepare('SELECT status,kyb_status FROM smes WHERE id=?').get(sme);
+      if(!emp || !['ACTIVE','ONBOARDING'].includes(String(emp.status)))bad('Employer is not active.');
+      const base=baseline(db,sme);
+      const rows=validate(decision ? JSON.parse(String(prev!.rows_json)):b.rows,base,b.action!=='DRAFT');
+      if(!decision && rows.some(r=>!r.id)&&!a.access.capabilities.canAdd)bad('Your payroll role cannot add employees.');
+      const maker=decision?String(prev!.submitted_by):a.userId,now=nowNairobiISO();
+      let roster:string|null=null;
+      if(b.action==='APPROVED'){
+        if(emp!.status!=='ACTIVE'||emp!.kyb_status!=='VERIFIED')bad('Complete employer verification before approving this payroll.');
+        if(!allowsDemoData(db)&&!liveEmployer(db,sme))bad('MKASH must verify the original employer registration before payroll approval.');
+        roster=publish(db,sme,period,maker,a.userId,base,rows,now);
+      }
+      const id=newId('roll');
+      db.prepare(`INSERT INTO monthly_roll_calls(id,sme_id,period,revision,state,actor_id,submitted_by,rows_json,note,created_at,roster_id)
+        VALUES(?,?,?,?,?,?,?,?,?,?,?)`).run(id,sme,period,b.revision+1,b.action,a.userId,maker,JSON.stringify(rows),note,now,roster);
+      db.prepare(`INSERT INTO audit_events(id,correlation_id,actor_user_id,actor_role,portal,sme_id,action,entity_type,entity_id,after_json,reason,created_at)
+        VALUES(?,?,?,?,?,?,?,'ROSTER_PERIOD',?,?,?,?)`).run(newId('aud'),id,a.userId,a.role,a.portal,sme,'MONTHLY_ROSTER_'+b.action,roster||id,
+          JSON.stringify({period,revision:b.revision+1,employees:rows.length,submittedBy:maker,rosterId:roster}),note||'Monthly roll call',now);
+      return b.action;
+    });
+    res.json({state});
+  }catch(e){
+    if(e instanceof Invalid)return void res.status(409).json({error:e.message});
+    throw e;
+  }
+});

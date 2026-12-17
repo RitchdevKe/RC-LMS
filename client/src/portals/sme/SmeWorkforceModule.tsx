@@ -1,3 +1,4 @@
+import { MonthlyRoster } from './MonthlyRoster';
 import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
@@ -18,8 +19,6 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
-import { apiFetch } from '../../api/client';
-import { readRosterCsv } from './rosterCsv';
 import { formatKes, type AuthUser } from '../../types';
 import { Badge } from '../../components/common/Badge';
 
@@ -34,7 +33,6 @@ interface SmeWorkforceModuleProps {
   onError: (err: string) => void;
 }
 
-const CSV_TEMPLATE = 'FullName,NationalID,Phone,NetSalaryKES,Channel,Account\n';
 
 function downloadTextFile(filename: string, mime: string, text: string) {
   const blob = new Blob([text], { type: mime });
@@ -52,11 +50,6 @@ function downloadCsv(filename: string, headers: string[], rows: (string | number
   downloadTextFile(filename, 'text/csv;charset=utf-8;', csv);
 }
 
-function normalizedPhone(raw: string): string {
-  const cleaned = raw.replace(/[\s()-]/g, '');
-  return /^(\+254|254|0)(7|1)\d{8}$/.test(cleaned) ? '+254' + cleaned.slice(-9) : '';
-}
-
 export const SmeWorkforceModule: React.FC<SmeWorkforceModuleProps> = ({
   activeNav,
   user,
@@ -64,16 +57,14 @@ export const SmeWorkforceModule: React.FC<SmeWorkforceModuleProps> = ({
   data,
   onReload,
   onNavigate,
-  onNotify,
-  onError,
+
 }) => {
   const sub: 'roster' | 'upload' | 'history' =
     activeNav === 'sme:roster-upload' ? 'upload' : activeNav === 'sme:roster-history' ? 'history' : 'roster';
 
-  const managesRoster = !user.isPreview && (user.portal === 'ADMIN' || ['PRIMARY_OWNER','PAYROLL_PREPARER','PAYROLL_APPROVER','DIRECTOR'].includes(user.role));
+  const managesRoster = !user.isPreview && (user.portal === 'SME' && ['PRIMARY_OWNER','PAYROLL_PREPARER','PAYROLL_APPROVER','DIRECTOR'].includes(user.role));
   const canAdd = managesRoster && !!user.access?.capabilities.canAdd;
   const canEdit = managesRoster && !!user.access?.capabilities.canEdit;
-  const scope = employerScope ? { smeId: employerScope } : {};
   const employees = data.employees || [];
   const salaryAdvances = data.salaryAdvances || [];
   const rosterPeriods = data.rosterPeriods || [];
@@ -81,47 +72,16 @@ export const SmeWorkforceModule: React.FC<SmeWorkforceModuleProps> = ({
   const sme = data.sme || {};
 
   // Roster filters & inspector
+  const [focus,setFocus]=useState('');
+  function openMonthly(id=''){setFocus(id);onNavigate?.('sme:roster-upload');}
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [channelFilter, setChannelFilter] = useState('ALL');
   const [selectedEmpId, setSelectedEmpId] = useState('');
 
-  // Bulk CSV workspace state
-  const [periodLabel, setPeriodLabel] = useState(new Intl.DateTimeFormat('sv-SE', {timeZone: 'Africa/Nairobi', year: 'numeric', month: '2-digit'}).format(new Date()));
-  const [csvText, setCsvText] = useState('');
-
   // Snapshots / audit trail filters
   const [auditFilter, setAuditFilter] = useState<'ALL' | 'DEPARTURES' | 'SALARY_CHANGES'>('ALL');
   const [auditSearch, setAuditSearch] = useState('');
-
-  const [busyId, setBusyId] = useState<string | null>(null);
-
-  // Modals
-  const [addOpen, setAddOpen] = useState(false);
-  const [addForm, setAddForm] = useState({
-    fullName: '',
-    nationalId: '',
-    phone: '+254712000111',
-    netSalaryKes: 54000,
-    payoutChannel: 'MPESA' as 'MPESA' | 'BANK',
-    bankName: 'KCB Bank Kenya',
-    payoutAccount: '',
-  });
-
-  const [editModal, setEditModal] = useState<any | null>(null);
-  const [editForm, setEditForm] = useState({
-    netSalaryKes: 0,
-    payoutChannel: 'MPESA' as 'MPESA' | 'BANK',
-    bankName: '',
-    payoutAccount: '',
-    reason: '',
-  });
-
-  const [statusModal, setStatusModal] = useState<any | null>(null);
-  const [statusForm, setStatusForm] = useState({
-    status: 'ACTIVE' as 'ACTIVE' | 'SUSPENDED' | 'DEACTIVATED' | 'FIRED' | 'LEFT',
-    reason: '',
-  });
 
   // Top-level derived maps & metrics
   const advanceMap = useMemo(() => {
@@ -178,74 +138,6 @@ export const SmeWorkforceModule: React.FC<SmeWorkforceModuleProps> = ({
     [filteredEmployees, selectedEmpId]
   );
 
-  // Pre-flight CSV parser & diff validator
-  const csvPreFlight = useMemo(() => {
-    const empty = { rows: [], newCount: 0, amendedCount: 0, errorCount: 0, projectedNetCents: 0, message: '' };
-    let records;
-    try { records = readRosterCsv(csvText.trim()); }
-    catch (error) { return { ...empty, errorCount: 1, message: (error as Error).message }; }
-    if (!records.length) return empty;
-    if (records[0].join(',').toLowerCase() !== 'fullname,nationalid,phone,netsalarykes,channel,account') {
-      return { ...empty, errorCount: 1, message: 'Use the six column headers shown in the template.' };
-    }
-    const existingByNid = new Map<string, any>();
-    employees.forEach((e: any) => existingByNid.set(String(e.national_id || '').trim(), e));
-
-    const seenNids = new Set<string>();
-    const parsedRows = records.slice(1).map((cols, index) => {
-      const fullName = (cols[0] || '').trim();
-      const nationalId = (cols[1] || '').trim();
-      const phone = (cols[2] || '').trim();
-      const netSalaryKes = Number((cols[3] || '').trim());
-      const payoutChannel = (cols[4] || '').trim().toUpperCase();
-      const payoutAccount = (cols[5] || '').trim() || (payoutChannel === 'MPESA' ? normalizedPhone(phone) : '');
-
-      const errors: string[] = [];
-      if (cols.length !== 6) errors.push('Expected six columns');
-      if (!['BANK','MPESA'].includes(payoutChannel)) errors.push('Channel must be BANK or MPESA');
-      if (!payoutAccount) errors.push('Missing payout account');
-      if (!fullName) errors.push('Missing FullName');
-      if (!nationalId) errors.push('Missing NationalID');
-      if (nationalId && seenNids.has(nationalId)) errors.push('Duplicate NationalID in CSV');
-      if (nationalId) seenNids.add(nationalId);
-      if (!normalizedPhone(phone)) errors.push('Invalid Kenyan phone (+2547... / 07...)');
-      if (!Number.isFinite(netSalaryKes) || netSalaryKes <= 0) errors.push('NetSalaryKES must be > 0');
-
-      const existing = existingByNid.get(nationalId);
-      const salCents = Math.round((Number.isFinite(netSalaryKes) ? netSalaryKes : 0) * 100);
-      let diffType: 'NEW' | 'AMENDED' | 'UNCHANGED' = 'NEW';
-      if (existing) {
-        const changed = Number(existing.net_salary_cents) !== salCents || existing.full_name !== fullName ||
-          normalizedPhone(existing.phone) !== normalizedPhone(phone) || existing.payout_channel !== payoutChannel || existing.payout_account !== payoutAccount;
-        diffType = changed ? 'AMENDED' : 'UNCHANGED';
-      }
-
-      return {
-        rowNum: index + 2,
-        fullName,
-        nationalId,
-        phone,
-        netSalaryKes: Number.isFinite(netSalaryKes) ? netSalaryKes : 0,
-        salCents,
-        payoutChannel,
-        payoutAccount,
-        existingSalaryCents: existing ? Number(existing.net_salary_cents || 0) : null,
-        diffType,
-        errors,
-      };
-    });
-
-    const validRows = parsedRows.filter((r) => r.errors.length === 0);
-    return {
-      message: '',
-      rows: parsedRows,
-      newCount: validRows.filter((r) => r.diffType === 'NEW').length,
-      amendedCount: validRows.filter((r) => r.diffType === 'AMENDED').length,
-      errorCount: parsedRows.filter((r) => r.errors.length > 0).length,
-      projectedNetCents: validRows.reduce((s, r) => s + r.salCents, 0),
-    };
-  }, [csvText, employees]);
-
   const filteredHistory = useMemo(() => {
     const q = auditSearch.trim().toLowerCase();
     return statusHistory.filter((h: any) => {
@@ -262,143 +154,6 @@ export const SmeWorkforceModule: React.FC<SmeWorkforceModuleProps> = ({
       return true;
     });
   }, [statusHistory, auditFilter, auditSearch]);
-
-  const runAction = async (id: string, fn: () => Promise<void>) => {
-    setBusyId(id);
-    try {
-      await fn();
-    } catch (e: unknown) {
-      onError(e instanceof Error ? e.message : 'Workforce action failed');
-    } finally {
-      setBusyId(null);
-    }
-  };
-
-  const handleAddEmployee = async (e: React.FormEvent) => {
-    e.preventDefault();
-    await runAction('add-emp', async () => {
-      const res = await apiFetch<{ employee: any }>('/sme/roster/employees', {
-        method: 'POST',
-        body: JSON.stringify({
-          ...scope,
-          fullName: addForm.fullName,
-          nationalId: addForm.nationalId,
-          phone: addForm.phone,
-          netSalaryKes: addForm.netSalaryKes,
-          payoutChannel: addForm.payoutChannel,
-          bankName: addForm.payoutChannel === 'BANK' ? addForm.bankName : undefined,
-          payoutAccount: addForm.payoutAccount || (addForm.payoutChannel === 'MPESA' ? addForm.phone : ''),
-        }),
-      });
-      setAddOpen(false);
-      if (res.employee?.id) setSelectedEmpId(res.employee.id);
-      setAddForm({
-        fullName: '',
-        nationalId: '',
-        phone: '+254712000111',
-        netSalaryKes: 54000,
-        payoutChannel: 'MPESA',
-        bankName: 'KCB Bank Kenya',
-        payoutAccount: '',
-      });
-      onNotify(`Employee "${addForm.fullName}" added to confirmed monthly net-salary roster.`);
-      onReload();
-    });
-  };
-
-  const handleEditSave = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!editModal) return;
-    await runAction(editModal.id, async () => {
-      await apiFetch(`/sme/roster/employees/${editModal.id}`, {
-        method: 'PATCH',
-        body: JSON.stringify({
-          ...scope,
-          status: editModal.status,
-          netSalaryKes: editForm.netSalaryKes,
-          payoutChannel: editForm.payoutChannel,
-          bankName: editForm.payoutChannel === 'BANK' ? editForm.bankName : '',
-          payoutAccount: editForm.payoutAccount,
-          reason: editForm.reason || 'HR compensation & payout profile update',
-        }),
-      });
-      setEditModal(null);
-      onNotify(`Updated net salary & payout details for ${editModal.full_name}.`);
-      onReload();
-    });
-  };
-
-  const handleStatusSave = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!statusModal) return;
-    await runAction(statusModal.id, async () => {
-      const res = await apiFetch<{ flaggedAdvancesForEmployerFollowup: number }>(
-        `/sme/roster/employees/${statusModal.id}`,
-        {
-          method: 'PATCH',
-          body: JSON.stringify({
-          ...scope,
-            status: statusForm.status,
-            reason: statusForm.reason || `Employer roster transition to ${statusForm.status}`,
-          }),
-        }
-      );
-      setStatusModal(null);
-      onNotify(
-        `Updated ${statusModal.full_name} status to ${statusForm.status}.${
-          res.flaggedAdvancesForEmployerFollowup > 0
-            ? ` ${res.flaggedAdvancesForEmployerFollowup} active Salary Advance(s) flagged for employer obligor recovery.`
-            : ''
-        }`
-      );
-      onReload();
-    });
-  };
-
-  const handleConfirmCsv = async () => {
-    if (csvPreFlight.errorCount > 0 || csvPreFlight.rows.length === 0) {
-      onError('Resolve all CSV validation errors before confirming monthly roster.');
-      return;
-    }
-    await runAction('csv-confirm', async () => {
-      const res = await apiFetch<any>('/sme/roster/confirm-period', {
-        method: 'POST',
-        body: JSON.stringify({
-          ...scope,
-          periodLabel,
-          csvRows: csvPreFlight.rows.map((r) => ({
-            fullName: r.fullName,
-            nationalId: r.nationalId,
-            phone: r.phone,
-            netSalaryKes: r.netSalaryKes,
-            payoutChannel: r.payoutChannel,
-            payoutAccount: r.payoutAccount,
-          })),
-        }),
-      });
-      setCsvText('');
-      onNotify(
-        `Roster ${periodLabel} confirmed (${res.summary.totalEmployees} employees: ${res.summary.newCount} new, ${res.summary.amendedCount} amended). Immutable snapshots saved.`
-      );
-      onReload();
-    });
-  };
-
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setCsvText(reader.result);
-        onNotify(`Loaded ${file.name} into CSV Pre-Flight Validator.`);
-      }
-    };
-    reader.onerror = () => onError('Could not read this CSV. Choose the file again.');
-    reader.readAsText(file);
-    e.target.value = '';
-  };
-
   const exportRosterCsv = () => {
     downloadCsv(
       `ritch-capital-roster-${sme.id || 'sme'}.csv`,
@@ -459,7 +214,7 @@ export const SmeWorkforceModule: React.FC<SmeWorkforceModuleProps> = ({
                 <button
                   type="button"
                   disabled={!canAdd}
-                  onClick={() => setAddOpen(true)}
+                  onClick={() => openMonthly('new')}
                   className="inline-flex items-center gap-1.5 rounded-xl bg-[#F86805] px-3.5 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-[#E05C00]"
                 >
                   <UserPlus className="h-3.5 w-3.5" /> Add Employee
@@ -474,10 +229,10 @@ export const SmeWorkforceModule: React.FC<SmeWorkforceModuleProps> = ({
                 {onNavigate && (
                   <button
                     type="button"
-                    onClick={() => onNavigate('sme:roster-upload')}
+                    onClick={() => openMonthly()}
                     className="inline-flex items-center gap-1.5 rounded-xl border border-white/25 bg-white/10 px-3 py-2 text-xs font-semibold text-white transition hover:bg-white/20"
                   >
-                    <Upload className="h-3.5 w-3.5" /> Bulk CSV Upload
+                    <Upload className="h-3.5 w-3.5" /> Open monthly roll call
                   </button>
                 )}
                 <button
@@ -651,16 +406,7 @@ export const SmeWorkforceModule: React.FC<SmeWorkforceModuleProps> = ({
                     <button
                       type="button"
                       disabled={!canEdit}
-                      onClick={() => {
-                        setEditModal(selectedEmployee);
-                        setEditForm({
-                          netSalaryKes: Number(selectedEmployee.net_salary_cents || 0) / 100,
-                          payoutChannel: (selectedEmployee.payout_channel || 'MPESA') as 'MPESA' | 'BANK',
-                          bankName: selectedEmployee.bank_name || 'KCB Bank Kenya',
-                          payoutAccount: selectedEmployee.payout_account || selectedEmployee.phone || '',
-                          reason: '',
-                        });
-                      }}
+                      onClick={() => openMonthly(selectedEmployee.id)}
                       className="inline-flex items-center gap-1 rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] px-3 py-1.5 font-semibold text-[#310264] hover:border-[#9403AC]"
                     >
                       <Edit3 className="h-3.5 w-3.5" /> Edit Salary
@@ -746,30 +492,15 @@ export const SmeWorkforceModule: React.FC<SmeWorkforceModuleProps> = ({
                     <button
                       type="button"
                       disabled={!canEdit}
-                      onClick={() => {
-                        setEditModal(selectedEmployee);
-                        setEditForm({
-                          netSalaryKes: Number(selectedEmployee.net_salary_cents || 0) / 100,
-                          payoutChannel: (selectedEmployee.payout_channel || 'MPESA') as 'MPESA' | 'BANK',
-                          bankName: selectedEmployee.bank_name || 'KCB Bank Kenya',
-                          payoutAccount: selectedEmployee.payout_account || selectedEmployee.phone || '',
-                          reason: '',
-                        });
-                      }}
+                      onClick={() => openMonthly(selectedEmployee.id)}
                       className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#310264] px-3 py-2 font-bold text-white hover:bg-[#4A0580]"
                     >
-                      <Wallet className="h-3.5 w-3.5" /> Update Salary / Payout
+                      <Wallet className="h-3.5 w-3.5" /> Edit payroll details
                     </button>
                     <button
                       type="button"
                       disabled={!canEdit}
-                      onClick={() => {
-                        setStatusModal(selectedEmployee);
-                        setStatusForm({
-                          status: selectedEmployee.status || 'ACTIVE',
-                          reason: '',
-                        });
-                      }}
+                      onClick={() => openMonthly(selectedEmployee.id)}
                       className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#A30653]/40 bg-rose-50 px-3 py-2 font-bold text-[#A30653] hover:bg-rose-100"
                     >
                       <ShieldAlert className="h-3.5 w-3.5" /> Change Status
@@ -787,184 +518,9 @@ export const SmeWorkforceModule: React.FC<SmeWorkforceModuleProps> = ({
       )}
 
       {/* ===================================================================== */}
-      {/* SUBMODULE 2: WORKFORCE > BULK CSV (sme:roster-upload)                 */}
-      {/* ===================================================================== */}
-      {sub === 'upload' && (
-        <div className="space-y-5">
-          <div className="rounded-2xl bg-gradient-to-r from-[#087F8C] via-[#06636e] to-[#310264] p-5 text-white shadow-sm">
-            <div className="flex flex-wrap items-start justify-between gap-4">
-              <div>
-                <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-widest text-[#FE9A02]">
-                  <FileSpreadsheet className="h-3.5 w-3.5" />
-                  Bulk Monthly Roster Confirmation &amp; Snapshot Engine
-                </div>
-                <h1 className="mt-1 font-display text-xl font-extrabold tracking-tight">
-                  CSV Roster Importer, Pre-Flight Validator &amp; Salary Diff Preview
-                </h1>
-                <p className="mt-0.5 text-xs text-white/80">
-                  Upload .csv files or edit rows directly. Validates duplicate National IDs, Kenyan phones &amp; positive net salaries before locking snapshots.
-                </p>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <input
-                  aria-label="Roster period" type="month"
-                  value={periodLabel}
-                  onChange={(e) => setPeriodLabel(e.target.value)}
-                  className="rounded-xl border border-white/25 bg-white/10 px-3 py-2 text-xs font-bold text-white focus:outline-none"
-                />
-                <button
-                  type="button"
-                  onClick={() => downloadTextFile('ritch-capital-roster-template.csv', 'text/csv;charset=utf-8;', CSV_TEMPLATE)}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-white/25 bg-white/10 px-3 py-2 text-xs font-semibold text-white transition hover:bg-white/20"
-                >
-                  <Download className="h-3.5 w-3.5" /> CSV Template
-                </button>
-                <label className="cursor-pointer inline-flex items-center gap-1.5 rounded-xl bg-[#F86805] px-3.5 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-[#E05C00]">
-                  <Upload className="h-3.5 w-3.5" /> Upload .csv File
-                  <input type="file" accept=".csv,text/csv" onChange={handleFileUpload} className="hidden" />
-                </label>
-              </div>
-            </div>
-          </div>
-
-          {/* Bulk CSV 4-Card Pre-Flight KPI Strip */}
-          <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
-            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-2xs">
-              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">Parsed CSV Rows</div>
-              <div className="mt-1 font-mono-num text-xl font-extrabold text-[#310264]">{csvPreFlight.rows.length}</div>
-              <div className="mt-1 text-[11px] text-[#5B4D72]">Target Period: {periodLabel}</div>
-            </div>
-
-            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-2xs">
-              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">New vs. Amended Staff</div>
-              <div className="mt-1 flex items-baseline gap-2">
-                <span className="font-mono-num text-xl font-extrabold text-[#087F8C]">{csvPreFlight.newCount}</span>
-                <span className="text-xs text-[#5B4D72]">new · <strong className="text-[#9403AC]">{csvPreFlight.amendedCount}</strong> amended</span>
-              </div>
-              <div className="mt-1 text-[11px] text-[#5B4D72]">Matched by National ID</div>
-            </div>
-
-            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-2xs">
-              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">Projected Upload Net Total</div>
-              <div className="mt-1 font-mono-num text-xl font-extrabold text-[#310264]">
-                {formatKes(csvPreFlight.projectedNetCents)}
-              </div>
-              <div className="mt-1 text-[11px] text-[#5B4D72]">Net salary only (Section 2.2)</div>
-            </div>
-
-            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-2xs">
-              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">Validation Status</div>
-              <div className="mt-1.5">
-                <Badge tone={csvPreFlight.errorCount > 0 ? 'red' : 'teal'}>
-                  {csvPreFlight.errorCount > 0 ? `${csvPreFlight.errorCount} Row Error(s)` : csvPreFlight.rows.length ? 'Ready to Confirm ✓' : 'Awaiting CSV rows'}
-                </Badge>
-              </div>
-              <div className="mt-1.5 text-[11px] text-[#5B4D72]">Pre-flight duplicate &amp; format checks</div>
-            </div>
-          </div>
-
-          <div className="grid gap-5 lg:grid-cols-12">
-            {/* CSV Editor */}
-            <div className="lg:col-span-5 rounded-2xl border border-[#E6E0F0] bg-white p-5 space-y-3">
-              <div className="flex items-center justify-between">
-                <h2 className="text-sm font-extrabold text-[#310264]">CSV Source Payload</h2>
-                <button
-                  type="button"
-                  onClick={() => setCsvText(csvText ? '' : CSV_TEMPLATE)}
-                  className="text-[11px] font-semibold text-[#9403AC] hover:underline"
-                >
-                  {csvText ? 'Clear CSV' : 'Insert headers'}
-                </button>
-              </div>
-              <div className="rounded-xl border border-[#9403AC]/20 bg-[#FAF5FF] p-3 text-[11px] text-[#310264]">
-                <ShieldCheck className="mr-1 inline h-3.5 w-3.5 text-[#9403AC]" />
-                <strong>Net Salary Only:</strong> Columns <code className="font-mono-num">FullName,NationalID,Phone,NetSalaryKES,Channel,Account</code>
-              </div>
-              {csvPreFlight.message && <p role="alert" className="text-rose-700">{csvPreFlight.message}</p>}
-              <textarea
-                aria-label="CSV source payload"
-                rows={10}
-                value={csvText}
-                onChange={(e) => setCsvText(e.target.value)}
-                className="w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-3 font-mono-num text-xs focus:border-[#087F8C] focus:outline-none"
-              />
-              <button
-                type="button"
-                disabled={!canEdit || !/^\d{4}-(0[1-9]|1[0-2])$/.test(periodLabel) || busyId === 'csv-confirm' || csvPreFlight.errorCount > 0 || csvPreFlight.rows.length === 0}
-                onClick={handleConfirmCsv}
-                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#F86805] py-2.5 text-xs font-extrabold text-white transition hover:bg-[#E05C00] disabled:opacity-45"
-              >
-                <CheckCircle2 className="h-4 w-4" />
-                {busyId === 'csv-confirm' ? 'Confirming Snapshots...' : `Validate & Confirm ${periodLabel} Roster`}
-              </button>
-            </div>
-
-            {/* Live Pre-Flight Validation & Salary Diff Table */}
-            <div className="lg:col-span-7 rounded-2xl border border-[#E6E0F0] bg-white p-5 space-y-3">
-              <h2 className="text-sm font-extrabold text-[#310264]">Pre-Flight Row Validation &amp; Diff Preview</h2>
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead>
-                    <tr className="border-b border-[#E6E0F0] bg-[#FAF8FD] text-[10px] uppercase text-[#5B4D72]">
-                      <th className="px-2.5 py-2">Employee</th>
-                      <th className="px-2.5 py-2">National ID / Phone</th>
-                      <th className="px-2.5 py-2 text-right">Net Salary</th>
-                      <th className="px-2.5 py-2">Diff / Validation</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[#E6E0F0]">
-                    {csvPreFlight.rows.length === 0 ? (
-                      <tr>
-                        <td colSpan={4} className="px-3 py-8 text-center text-[#5B4D72]">
-                          Paste CSV rows or upload a .csv file to inspect pre-flight validation.
-                        </td>
-                      </tr>
-                    ) : (
-                      csvPreFlight.rows.map((r) => (
-                        <tr key={`${r.rowNum}-${r.nationalId}`} className={r.errors.length > 0 ? 'bg-rose-50/70' : ''}>
-                          <td className="px-2.5 py-2.5">
-                            <div className="font-bold text-[#310264]">{r.fullName || '—'}</div>
-                            <div className="text-[10px] text-[#5B4D72]">{r.payoutChannel}: {r.payoutAccount}</div>
-                          </td>
-                          <td className="px-2.5 py-2.5 font-mono-num text-[11px]">
-                            <div>{r.nationalId || '—'}</div>
-                            <div className="text-[#5B4D72]">{r.phone}</div>
-                          </td>
-                          <td className="px-2.5 py-2.5 text-right font-mono-num font-bold text-[#1A0D2E]">
-                            KES {r.netSalaryKes.toLocaleString()}
-                          </td>
-                          <td className="px-2.5 py-2.5">
-                            {r.errors.length > 0 ? (
-                              <span className="inline-flex items-center gap-1 rounded-lg bg-rose-100 px-2 py-1 text-[10px] font-bold text-rose-800">
-                                <AlertTriangle className="h-3 w-3" /> {r.errors.join(' · ')}
-                              </span>
-                            ) : r.diffType === 'NEW' ? (
-                              <Badge tone="teal">NEW ADDITION</Badge>
-                            ) : r.diffType === 'AMENDED' ? (
-                              <div>
-                                <Badge tone="orange">AMENDED</Badge>
-                                <div className="mt-0.5 font-mono-num text-[10px] text-[#5B4D72]">
-                                  {formatKes(r.existingSalaryCents || 0)} → {formatKes(r.salCents)}
-                                </div>
-                              </div>
-                            ) : (
-                              <Badge tone="slate">UNCHANGED</Badge>
-                            )}
-                          </td>
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ===================================================================== */}
       {/* SUBMODULE 3: WORKFORCE > SNAPSHOTS (sme:roster-history)               */}
       {/* ===================================================================== */}
+      {sub==='upload' && <MonthlyRoster key={employerScope} scope={employerScope} focus={focus} onReload={onReload}/>}
       {sub === 'history' && (
         <div className="space-y-5">
           <div className="rounded-2xl bg-gradient-to-r from-[#A30653] via-[#7c0440] to-[#310264] p-5 text-white shadow-sm">
@@ -992,10 +548,10 @@ export const SmeWorkforceModule: React.FC<SmeWorkforceModuleProps> = ({
                 {onNavigate && (
                   <button
                     type="button"
-                    onClick={() => onNavigate('sme:roster-upload')}
+                    onClick={() => openMonthly()}
                     className="inline-flex items-center gap-1.5 rounded-xl border border-white/25 bg-white/10 px-3 py-2 text-xs font-semibold text-white transition hover:bg-white/20"
                   >
-                    <Plus className="h-3.5 w-3.5" /> Confirm New Period
+                    <Plus className="h-3.5 w-3.5" /> Monthly roll call
                   </button>
                 )}
               </div>
@@ -1135,189 +691,6 @@ export const SmeWorkforceModule: React.FC<SmeWorkforceModuleProps> = ({
         </div>
       )}
 
-      {/* ===================================================================== */}
-      {/* MODAL 1: ADD EMPLOYEE TO ROSTER                                       */}
-      {/* ===================================================================== */}
-      {addOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1A0D2E]/50 p-4 backdrop-blur-xs">
-          <div className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-[#E6E0F0] bg-white p-6 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-[#E6E0F0] pb-3">
-              <h3 className="font-display text-base font-extrabold text-[#310264]">Add Employee to Confirmed Net Roster</h3>
-              <button aria-label="Close add employee dialog" type="button" onClick={() => setAddOpen(false)} className="text-[#5B4D72]"><X className="h-4 w-4" /></button>
-            </div>
-            <form onSubmit={handleAddEmployee} className="mt-4 space-y-3 text-xs">
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="mb-1 block font-bold text-[#310264]">Full Name</label>
-                  <input required value={addForm.fullName} onChange={(e) => setAddForm({ ...addForm, fullName: e.target.value })} className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2" />
-                </div>
-                <div>
-                  <label className="mb-1 block font-bold text-[#310264]">National ID</label>
-                  <input required value={addForm.nationalId} onChange={(e) => setAddForm({ ...addForm, nationalId: e.target.value })} className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num" />
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="mb-1 block font-bold text-[#310264]">Kenyan Phone (+254...)</label>
-                  <input required value={addForm.phone} onChange={(e) => setAddForm({ ...addForm, phone: e.target.value })} className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num" />
-                </div>
-                <div>
-                  <label className="mb-1 block font-bold text-[#310264]">Confirmed Net Salary (KES)</label>
-                  <input type="number" required min={0.01} step="0.01" value={addForm.netSalaryKes} onChange={(e) => setAddForm({ ...addForm, netSalaryKes: Number(e.target.value) })} className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num" />
-                </div>
-              </div>
-              <div className="rounded-xl border border-[#087F8C]/30 bg-[#F0FDFA] p-2.5 font-mono-num text-[11px] text-[#06636D]">
-                Automatic 1/3 Salary Advance Limit: <strong>KES {Math.floor(addForm.netSalaryKes / 3).toLocaleString()}</strong> (pre-approved 15th–20th window)
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="mb-1 block font-bold text-[#310264]">Payout Channel</label>
-                  <select value={addForm.payoutChannel} onChange={(e) => setAddForm({ ...addForm, payoutChannel: e.target.value as 'MPESA' | 'BANK' })} className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2">
-                    <option value="MPESA">M-Pesa Mobile Wallet</option>
-                    <option value="BANK">Bank Account Transfer</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="mb-1 block font-bold text-[#310264]">{addForm.payoutChannel === 'BANK' ? 'Bank Account No.' : 'M-Pesa Number'}</label>
-                  <input
-                    required={addForm.payoutChannel === 'BANK'}
-                    value={addForm.payoutAccount}
-                    onChange={(e) => setAddForm({ ...addForm, payoutAccount: e.target.value })}
-                    placeholder={addForm.payoutChannel === 'MPESA' ? 'Defaults to phone' : 'e.g., 011092837400'}
-                    className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num"
-                  />
-                </div>
-              </div>
-              {addForm.payoutChannel === 'BANK' && (
-                <div>
-                  <label className="mb-1 block font-bold text-[#310264]">Bank Name</label>
-                  <input value={addForm.bankName} onChange={(e) => setAddForm({ ...addForm, bankName: e.target.value })} className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2" />
-                </div>
-              )}
-              <div className="flex justify-end gap-2 pt-2">
-                <button type="button" onClick={() => setAddOpen(false)} className="rounded-xl border border-[#E6E0F0] px-4 py-2 font-semibold text-[#5B4D72]">Cancel</button>
-                <button type="submit" disabled={busyId === 'add-emp'} className="rc-btn-primary rounded-xl px-4 py-2 font-bold">Add Employee</button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* ===================================================================== */}
-      {/* MODAL 2: EDIT NET SALARY & PAYOUT DETAILS                             */}
-      {/* ===================================================================== */}
-      {editModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1A0D2E]/50 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-md rounded-2xl border border-[#E6E0F0] bg-white p-6 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-[#E6E0F0] pb-3">
-              <h3 className="font-display text-base font-extrabold text-[#310264]">Edit Net Salary &amp; Payout — {editModal.full_name}</h3>
-              <button aria-label="Close edit employee dialog" type="button" onClick={() => setEditModal(null)} className="text-[#5B4D72]"><X className="h-4 w-4" /></button>
-            </div>
-            <form onSubmit={handleEditSave} className="mt-4 space-y-3 text-xs">
-              <div>
-                <label className="mb-1 block font-bold text-[#310264]">New Confirmed Net Salary (KES)</label>
-                <input
-                  type="number"
-                  required
-                  min={0.01} step="0.01"
-                  value={editForm.netSalaryKes}
-                  onChange={(e) => setEditForm({ ...editForm, netSalaryKes: Number(e.target.value) })}
-                  className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num font-bold text-[#310264]"
-                />
-                <div className="mt-1 text-[10px] text-[#087F8C] font-mono-num">
-                  Updated 1/3 Advance Cap: KES {Math.floor(editForm.netSalaryKes / 3).toLocaleString()}
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="mb-1 block font-bold text-[#310264]">Payout Channel</label>
-                  <select value={editForm.payoutChannel} onChange={(e) => setEditForm({ ...editForm, payoutChannel: e.target.value as 'MPESA' | 'BANK' })} className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2">
-                    <option value="MPESA">M-Pesa</option>
-                    <option value="BANK">Bank Account</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="mb-1 block font-bold text-[#310264]">Payout Account</label>
-                  <input required value={editForm.payoutAccount} onChange={(e) => setEditForm({ ...editForm, payoutAccount: e.target.value })} className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num" />
-                </div>
-              </div>
-              {editForm.payoutChannel === 'BANK' && (
-                <div>
-                  <label className="mb-1 block font-bold text-[#310264]">Bank Name</label>
-                  <input value={editForm.bankName} onChange={(e) => setEditForm({ ...editForm, bankName: e.target.value })} className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2" />
-                </div>
-              )}
-              <div>
-                <label className="mb-1 block font-bold text-[#310264]">Amendment Reason</label>
-                <input
-                  required
-                  value={editForm.reason}
-                  onChange={(e) => setEditForm({ ...editForm, reason: e.target.value })}
-                  placeholder="e.g., Annual salary review / updated M-Pesa number"
-                  className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
-                />
-              </div>
-              <div className="flex justify-end gap-2 pt-2">
-                <button type="button" onClick={() => setEditModal(null)} className="rounded-xl border border-[#E6E0F0] px-4 py-2 font-semibold text-[#5B4D72]">Cancel</button>
-                <button type="submit" disabled={busyId === editModal.id} className="rc-btn-primary rounded-xl px-4 py-2 font-bold">Save Changes</button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* ===================================================================== */}
-      {/* MODAL 3: PROTECTED LIFECYCLE TRANSITION (SECTION 2.2.2 GUARDRAIL)     */}
-      {/* ===================================================================== */}
-      {statusModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1A0D2E]/50 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-md rounded-2xl border border-[#E6E0F0] bg-white p-6 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-[#E6E0F0] pb-3">
-              <h3 className="font-display text-base font-extrabold text-[#A30653]">Update Employment Status — {statusModal.full_name}</h3>
-              <button aria-label="Close status employee dialog" type="button" onClick={() => setStatusModal(null)} className="text-[#5B4D72]"><X className="h-4 w-4" /></button>
-            </div>
-            <form onSubmit={handleStatusSave} className="mt-4 space-y-3 text-xs">
-              <div>
-                <label className="mb-1 block font-bold text-[#310264]">New Employment Status</label>
-                <select
-                  value={statusForm.status}
-                  onChange={(e) => setStatusForm({ ...statusForm, status: e.target.value as any })}
-                  className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-bold"
-                >
-                  <option value="ACTIVE">ACTIVE (Pre-approved for 1/3 Salary Advance)</option>
-                  <option value="SUSPENDED">SUSPENDED (Blocked from new Advances)</option>
-                  <option value="DEACTIVATED">DEACTIVATED</option>
-                  <option value="FIRED">FIRED (Dismissed — Employer Obligor Recovery Triggered)</option>
-                  <option value="LEFT">LEFT (Resigned — Employer Obligor Recovery Triggered)</option>
-                </select>
-              </div>
-              {statusForm.status !== 'ACTIVE' && (advanceMap.get(statusModal.id)?.totalCents || 0) > 0 && (
-                <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-rose-800">
-                  <strong>Section 2.2.2 Employer Obligor Warning:</strong> {statusModal.full_name} currently holds{' '}
-                  <strong className="font-mono-num">{formatKes(advanceMap.get(statusModal.id)!.totalCents)}</strong> in active Salary Advance(s). Transitioning away from ACTIVE immediately blocks new advances and flags the balance for Employer Obligor settlement.
-                </div>
-              )}
-              <div>
-                <label className="mb-1 block font-bold text-[#310264]">Mandatory Audit Reason</label>
-                <textarea
-                  required
-                  rows={2}
-                  value={statusForm.reason}
-                  onChange={(e) => setStatusForm({ ...statusForm, reason: e.target.value })}
-                  placeholder="e.g., Resignation effective end of month / Disciplinary termination..."
-                  className="w-full rounded-xl border border-[#E6E0F0] p-2.5"
-                />
-              </div>
-              <div className="flex justify-end gap-2">
-                <button type="button" onClick={() => setStatusModal(null)} className="rounded-xl border border-[#E6E0F0] px-4 py-2 font-semibold text-[#5B4D72]">Cancel</button>
-                <button type="submit" disabled={busyId === statusModal.id} className="inline-flex items-center gap-1 rounded-xl bg-[#A30653] px-4 py-2 font-bold text-white hover:bg-[#820442]">
-                  <UserCheck className="h-3.5 w-3.5" /> Confirm Transition
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
     </div>
   );
 };
