@@ -2,6 +2,7 @@ import { ADVANCE_REMAINING_CENTS_SQL } from '../domain/payrollEngine.js';
 import { createHash } from 'node:crypto';
 import { validCrbFindings } from '../domain/crbEvidence.js';
 import { BRANCH_SELECT, TEAM_SELECT } from '../domain/employerOrganisation.js';
+import { approveRegistration } from '../domain/emailLinks.js';
 import { approvalAccess } from '../middleware/approvalAccess.js';
 import path from 'node:path';
 import { Router } from 'express';
@@ -901,6 +902,8 @@ crmRouter.get('/smes/:id/360', requirePortal('ADMIN'), requireSubmodule('registr
 
   res.json({
     sme,
+    payrollRegistration:db.prepare(`SELECT id,accepted_at,approved_at,notice_id FROM financing_invitations
+      WHERE owner_id=? AND purpose='PAYROLL' AND accepted_at IS NOT NULL ORDER BY accepted_at DESC,rowid DESC LIMIT 1`).get(smeId),
     branches,
     directors,
     facilities,
@@ -1006,8 +1009,12 @@ crmRouter.patch('/smes/:id', requirePortal('ADMIN'), requireSubmodule('registrat
     res.status(403).json({ error: 'Permission denied: your role lacks Approve capability to update KYB verification status.' });
     return;
   }
+  const payrollReview=b.kybStatus==='VERIFIED' && db.prepare(`SELECT approved_at FROM financing_invitations WHERE owner_id=?
+    AND purpose='PAYROLL' AND accepted_at IS NOT NULL ORDER BY accepted_at DESC,rowid DESC LIMIT 1`).get(smeId)?.approved_at===null;
+  if(payrollReview && (!hasCapability(req.auth!.access,'canApprove')||req.auth!.isPreview||req.auth!.profileUserId))
+    return void res.status(403).json({error:'A MKASH approver must review the payroll registration.'});
   const approving=nextKyb==='VERIFIED' && existing.kyb_status!=='VERIFIED';
-  if(approving) {
+  if(approving||payrollReview) {
     const today=todayNairobiISO();
     for(const kind of ['BUSINESS_CERTIFICATE','CR12_OWNERSHIP','OWNER_ID']) {
       const doc=db.prepare(`SELECT d.status,d.expiry_date,f.content,f.sha256 FROM documents d
@@ -1099,6 +1106,7 @@ crmRouter.patch('/smes/:id', requirePortal('ADMIN'), requireSubmodule('registrat
     now
   );
 
+  if(payrollReview)approveRegistration(db,smeId,req.auth!.userId);
   res.json({ sme: db.prepare(`SELECT * FROM smes WHERE id = ?`).get(smeId) });
 });
 

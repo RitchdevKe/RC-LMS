@@ -66,6 +66,13 @@ function normalizeKenyaWhatsAppPhone(phone: string): string {
   return digits;
 }
 
+function invoiceMailUrl(db:ReturnType<typeof getDb>,id:string,token:string){
+  const raw=crypto.randomBytes(32).toString('hex');
+  const digest=(v:string)=>crypto.createHash('sha256').update(v).digest('hex');
+  db.prepare('INSERT INTO invoice_email_links VALUES(?,?,?,?)').run(digest(raw),id,digest(token),nowNairobiISO());
+  return 'https://app.mkash.co.ke/email-invoice#'+raw;
+}
+
 function generateInvoiceShareToken(): string {
   return `rcinv_${crypto.randomBytes(9).toString('hex')}`;
 }
@@ -723,7 +730,9 @@ financeRouter.post(
   }
 
   const baseOrigin = (origin || `${req.protocol}://${req.get('host')}`).replace(/\/+$/, '');
-  const shareUrl = `${baseOrigin}/invoice/${token}`;
+  const originalUrl = baseOrigin+'/invoice/'+token;
+  const gatedUrl=()=>invoiceMailUrl(db,invId,token);
+  const shareUrl=channel==='EMAIL'?gatedUrl():originalUrl;
   const balanceKes = Math.max(0, (Number(inv.total_amount_cents) - Number(inv.paid_amount_cents || 0)) / 100);
   const displayAmt = balanceKes.toLocaleString('en-KE', {
     minimumFractionDigits: 2,
@@ -749,8 +758,10 @@ financeRouter.post(
       ? `MKASH Invoice ${inv.invoice_no}: KES ${displayAmt} due ${inv.due_date}. Paybill ${resolveDarajaConfig(db).shortcode} Acct ${inv.invoice_no}. View: ${shareUrl}`
       : `Hello ${inv.obligor_name},\n\nYour MKASH invoice ${inv.invoice_no} for KES ${displayAmt} (Due: ${inv.due_date}) is ready.\n\nView & download invoice: ${shareUrl}\n\nPayment Details:\n• M-Pesa Paybill: ${resolveDarajaConfig(db).shortcode} | Account: ${inv.invoice_no}\n• Bank EFT: KCB Bank A/C 1102998811 (MKASH Settlement)\n\nThank you,\nMKASH Treasury`;
 
-  const messageText = customMessage?.trim() || defaultBody;
-  const mailtoUrl = `mailto:${encodeURIComponent(channel === 'EMAIL' ? resolvedRecipient : inv.recipient_email || '')}?subject=${encodeURIComponent(emailSubject)}&body=${encodeURIComponent(messageText)}`;
+  const originalText=customMessage?.trim() || defaultBody;
+  const emailText=originalText.replace(/https?:\/\/[^\s/]+\/invoice\/[\w-]+/gi,()=>channel==='EMAIL'?shareUrl:gatedUrl());
+  const messageText=channel==='EMAIL'?emailText:originalText;
+  const mailtoUrl = `mailto:${encodeURIComponent(channel === 'EMAIL' ? resolvedRecipient : inv.recipient_email || '')}?subject=${encodeURIComponent(emailSubject)}&body=${encodeURIComponent(emailText)}`;
   const waPhone = normalizeKenyaWhatsAppPhone(channel === 'WHATSAPP' ? resolvedRecipient : inv.recipient_phone || '');
   const whatsappUrl = waPhone
     ? `https://wa.me/${waPhone}?text=${encodeURIComponent(messageText)}`
@@ -1732,9 +1743,13 @@ financeRouter.post(
   const text = messageText?.trim() || notes.trim();
   const waPhone = recipient ? normalizeKenyaWhatsAppPhone(recipient) : '';
   const whatsappUrl = waPhone ? `https://wa.me/${waPhone}?text=${encodeURIComponent(text)}` : null;
+  const emailCopy=()=>text.replace(/https?:\/\/[^\s/]+\/invoice\/([\w-]+)/gi,(_,token:string)=>{
+    const invoice=db.prepare('SELECT id FROM invoices WHERE share_token=? AND facility_id=?').get(token,facilityId||'');
+    return invoice?invoiceMailUrl(db,String(invoice.id),token):'Contact MKASH for the current invoice.';
+  });
   const mailtoUrl =
     recipient && recipient.includes('@')
-      ? `mailto:${encodeURIComponent(recipient)}?subject=${encodeURIComponent('MKASH — Account Payment Notice')}&body=${encodeURIComponent(text)}`
+      ? `mailto:${encodeURIComponent(recipient)}?subject=${encodeURIComponent('MKASH — Account Payment Notice')}&body=${encodeURIComponent(emailCopy())}`
       : null;
   const smsUrl = recipient ? `sms:${encodeURIComponent(recipient)}?body=${encodeURIComponent(text)}` : null;
 

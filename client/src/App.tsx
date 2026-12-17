@@ -1,3 +1,4 @@
+import {EmailLanding} from './components/common/EmailConsent';
 import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { AuthUser, PersonaItem, PortalType } from './types';
 import { apiFetch, clearStoredAuth, endSession, getDeadline, getStoredToken, setStoredAuth } from './api/client';
@@ -76,7 +77,14 @@ function defaultNavForPortal(portal: PortalType): string {
   }
 }
 
+const linkPath=location.pathname;
+let linkToken='';
+if(['/email-invoice','/financing'].includes(linkPath)){
+  linkToken=location.hash.slice(1);
+  history.replaceState(null,'',linkPath);
+}
 export function App() {
+  if(linkPath==='/email-invoice')return <EmailLanding path={linkPath} token={linkToken}/>;
   const publicInvoiceMatch = window.location.pathname.match(/^\/invoice\/([a-zA-Z0-9_-]+)/);
   if (publicInvoiceMatch) {
     return (
@@ -86,6 +94,7 @@ export function App() {
     );
   }
 
+  const [linkPending,setLinkPending]=useState(['/financing','/payroll-reminder'].includes(linkPath));
   const portalMode = getPortalMode();
   const [user, setUser] = useState<AuthUser | null>(null);
   const [personaStatus, setPersonaStatus] = useState('');
@@ -214,6 +223,8 @@ export function App() {
   if (!user) {
     return <LoginPage onAuthenticated={handleAuthenticated} />;
   }
+  if(linkPending)return <EmailLanding path={linkPath} token={linkToken} cancel={handleLogout}
+    proceed={nav=>{linkToken='';setActiveNav(nav);setLinkPending(false);}}/>;
 
   const renderAdminContent = () => {
     if (

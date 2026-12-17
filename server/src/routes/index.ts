@@ -2,7 +2,12 @@ import { staffSetup } from './staffSetup.js';
 import { resolveDarajaConfig } from '../domain/mpesaStk.js';
 import { tililUssd } from './tililUssd.js';
 import { Router } from 'express';
-import { getDb } from '../db/index.js';
+import { requireAuth } from '../middleware/auth.js';
+import { portalHost } from '../domain/loginMfa.js';
+import { nowNairobiISO } from '../domain/money.js';
+import { invitationDigest } from '../domain/staffRegistration.js';
+import { policies,acceptance,recordConsent } from '../domain/emailLinks.js';
+import { getDb,runInTx } from '../db/index.js';
 import { authRouter } from './auth.js';
 import { dashboardRouter } from './dashboard.js';
 import { crmRouter } from './crm.js';
@@ -67,6 +72,51 @@ apiRouter.get('/public/invoices/:token', (req, res) => {
       swiftCode: 'KCBLKENX',
     },
   });
+});
+
+apiRouter.get('/public/policies',(_req,res)=>{res.set('Cache-Control','no-store').json({documents:policies()});});
+const consentError={error:'Review and accept the current Terms and Conditions and Data Policy.'};
+apiRouter.post('/public/email-invoice',(req,res)=>{
+  const db=getDb(),doc=acceptance(req.body);
+  if(!doc)return void res.status(400).json(consentError);
+  const token=req.body.token;
+  if(typeof token!=='string'||!/^[a-f0-9]{64}$/.test(token))return void res.sendStatus(404);
+  const row=db.prepare(`SELECT i.id,i.share_token,l.share_digest FROM invoice_email_links l JOIN invoices i ON i.id=l.invoice_id
+    WHERE l.token_hash=? AND i.status NOT IN ('VOID','DRAFT')`).get(invitationDigest(token));
+  if(!row?.share_token||invitationDigest(String(row.share_token))!==row.share_digest)
+    return void res.status(410).json({error:'This invoice link is no longer available.'});
+  recordConsent(db,'GUEST','INVOICE',String(row.id),doc);
+  res.set('Cache-Control','no-store').json({invoice:row.share_token});
+});
+
+apiRouter.post('/email-links/accept',requireAuth,(req,res)=>{
+  const a=req.auth!, db=getDb(),doc=acceptance(req.body);
+  if(!doc)return void res.status(400).json(consentError);
+  if(a.isPreview||a.profileUserId||!['SME','CLIENT'].includes(a.portal)||portalHost(req)!==a.portal)
+    return void res.status(403).json({error:'Sign in with the account that received the email.'});
+  if(req.body.reminder===true && a.portal==='SME'&&a.smeId){
+    recordConsent(db,a.userId,'PAYROLL_REMINDER',a.smeId,doc);
+    return void res.json({nav:'sme:roster-upload'});
+  }
+  const token=req.body.token;
+  if(typeof token!=='string'||!/^[a-f0-9]{64}$/.test(token))return void res.status(400).json({error:'Reopen your link from your email.'});
+  const nav=runInTx(db,()=>{
+    const row=db.prepare(`SELECT i.id,i.purpose FROM financing_invitations i JOIN users u ON u.id=i.user_id AND u.portal=i.portal
+      AND u.status='ACTIVE' AND lower(u.email)=i.email WHERE i.user_id=? AND i.portal=? AND i.owner_id=? AND i.token_hash=?
+      AND i.expires_ms>? AND i.accepted_at IS NULL AND i.delivery_id IS NOT NULL
+      AND ((i.portal='CLIENT' AND i.owner_id=u.individual_id AND i.purpose='WORKING_CAPITAL'
+        AND EXISTS(SELECT 1 FROM individual_customers WHERE id=i.owner_id AND status='ACTIVE' AND kyc_status='VERIFIED'))
+        OR (i.portal='SME' AND i.owner_id=u.sme_id AND u.role IN ('PRIMARY_OWNER','DIRECTOR','PAYROLL_APPROVER')
+        AND EXISTS(SELECT 1 FROM smes WHERE id=i.owner_id AND status IN ('ACTIVE','ONBOARDING'))
+        AND EXISTS(SELECT 1 FROM directors_signatories WHERE id=i.caller_source AND sme_id=i.owner_id AND status='ACTIVE' AND verified=1)))`)
+      .get(a.userId,a.portal,a.portal==='SME'?a.smeId:a.individualId,invitationDigest(token),Date.now());
+    if(!row)return;
+    db.prepare('UPDATE financing_invitations SET accepted_at=?,token_hash=NULL WHERE id=?').run(nowNairobiISO(),row.id);
+    recordConsent(db,a.userId,String(row.purpose),String(row.id),doc);
+    return row.purpose==='PAYROLL'?'sme:kyb':a.portal==='SME'?'sme:apply':'client:apply';
+  });
+  if(!nav)return void res.status(410).json({error:'Use the newest link with the registered account. Links expire after 24 hours or one use.'});
+  res.json({nav});
 });
 
 apiRouter.get('/ussd/tilil', tililUssd);

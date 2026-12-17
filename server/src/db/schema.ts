@@ -564,6 +564,26 @@ CREATE TABLE IF NOT EXISTS facilities (
 );
 
 -- 8. Salary Advance Requests (Employer is Obligor, Employee is Beneficiary)
+CREATE TABLE IF NOT EXISTS invoice_email_links (
+ token_hash TEXT PRIMARY KEY, invoice_id TEXT NOT NULL REFERENCES invoices(id), share_digest TEXT NOT NULL, created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS email_link_consents (
+ id TEXT PRIMARY KEY, actor TEXT NOT NULL, purpose TEXT NOT NULL, source TEXT NOT NULL,
+ terms_url TEXT NOT NULL, policy_url TEXT NOT NULL, version TEXT NOT NULL, accepted_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS financing_invitations (
+ id TEXT PRIMARY KEY, purpose TEXT NOT NULL CHECK(purpose IN ('PAYROLL','WORKING_CAPITAL')),
+ user_id TEXT NOT NULL REFERENCES users(id), portal TEXT NOT NULL, owner_id TEXT NOT NULL,
+ caller_id TEXT NOT NULL, caller_source TEXT NOT NULL, email TEXT NOT NULL,
+ token_hash TEXT UNIQUE, expires_ms INTEGER NOT NULL, requested_at TEXT NOT NULL, delivery_id TEXT,
+ accepted_at TEXT, approved_by TEXT, approved_at TEXT, last_attempt INTEGER, notice_id TEXT
+);
+CREATE INDEX IF NOT EXISTS financing_owner ON financing_invitations(owner_id,purpose,accepted_at);
+CREATE TABLE IF NOT EXISTS ussd_stk_dispatch (
+ id TEXT PRIMARY KEY, session_hash TEXT UNIQUE NOT NULL, actor TEXT NOT NULL, source TEXT NOT NULL,
+ facility_id TEXT NOT NULL REFERENCES facilities(id), drawdown_id TEXT, amount_cents INTEGER NOT NULL,
+ created_at TEXT NOT NULL, state TEXT NOT NULL, stk_id TEXT UNIQUE REFERENCES mpesa_stk_requests(id)
+);
 CREATE TABLE IF NOT EXISTS ussd_identity_sessions (
   id TEXT PRIMARY KEY,
   user_id TEXT NOT NULL REFERENCES users(id),
@@ -1105,6 +1125,11 @@ CREATE TABLE IF NOT EXISTS staff_registrations (
   CHECK ((password_hash IS NULL AND verified_at IS NULL) OR
          (password_hash IS NOT NULL AND verified_at IS NOT NULL AND token_hash IS NULL))
 );
+
+-- Snapshot the exact outstanding links once. A replacement token never inherits this exception.
+CREATE TABLE IF NOT EXISTS prior_staff_invites AS
+ SELECT id,token_hash,expires_ms FROM staff_registrations
+ WHERE verified_at IS NULL AND token_hash IS NOT NULL AND delivery_id IS NOT NULL AND expires_ms>unixepoch()*1000;
 
 -- Verified internal staff do not create an external payroll roster.
 -- Employee consent/approval is separate from employer verification and monthly payroll sign-off.

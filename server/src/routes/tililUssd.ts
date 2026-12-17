@@ -1,14 +1,15 @@
 import { createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import type { RequestHandler } from 'express';
 import { getDb } from '../db/index.js';
-import { registeredCaller, reviewMenu, services, welcomeScreen, type MenuReply } from '../domain/ussdServices.js';
+import { registrationHint, registeredCaller, reviewMenu, services, welcomeScreen, type MenuReply } from '../domain/ussdServices.js';
 import { withProvenanceActor } from '../db/provenance.js';
 import { limited } from '../domain/loginMfa.js';
 import { validateKenyanPhone } from '../domain/money.js';
+import { financeMenu } from '../domain/ussdFinancing.js';
 import { advanceMenu } from './employee.js';
 
 type Session = {
-  expires: number; caller: string; identity?: string; user?: string;
+  pending?: Promise<MenuReply>; expires: number; caller: string; identity?: string; user?: string;
   sessionId?: string; quoteId?: string; sequence: string; last: string; reply: MenuReply;
 };
 // One application process serves all four ports. Restarting requires a fresh dial.
@@ -46,13 +47,17 @@ export const tililUssd: RequestHandler = async (req,res) => {
       return;
     }
   }
+  const began=performance.now();
+  // No phone, ID, network input or provider tokens in timing logs.
+  res.once('finish',()=>{if(process.env.NODE_ENV==='production')
+    console.info('USSD response',res.statusCode,Math.round((performance.now()-began)*100)/100,'ms');});
   const {SESSIONID, USSDCODE, NETWORK, MSISDN, INPUT: raw} = req.query;
   const shared = USSDCODE === '*658#';
   const phone = typeof MSISDN==='string' && validateKenyanPhone(MSISDN);
   if (req.method!=='GET' || (!shared && USSDCODE!=='*658*3#') || !phone ||
       typeof SESSIONID!=='string' || !/^[\w.:-]{1,128}$/.test(SESSIONID) ||
       typeof NETWORK!=='string' || !/^[\w-]{1,32}$/.test(NETWORK) ||
-      typeof raw!=='string' || !/^[\d.*]{0,66}$/.test(raw)) {
+      typeof raw!=='string' || !/^[a-zA-Z\d.@_+%*-]{0,300}$/.test(raw)) {
     res.status(400).send('END Invalid request.');
     return;
   }
@@ -109,6 +114,7 @@ export const tililUssd: RequestHandler = async (req,res) => {
       return;
     }
     if (s.caller!==caller) { res.send(expired); return; }
+    if(s.pending){res.send(s.last===last?render(await s.pending):expired);return;}
     if (s.reply.type==='END') { res.send(s.last===last ? render(s.reply) : expired); return; }
     const stop = (message:string) => { sessions.delete(key); res.send(message); };
     if (!s.sessionId && INPUT==='0') return stop('END Session ended.');
@@ -119,7 +125,10 @@ export const tililUssd: RequestHandler = async (req,res) => {
     if (entered!==undefined && !/^\d{1,20}$/.test(entered)) return stop(denied);
     if (first && INPUT.includes('*')) return stop(expired);
     const row=registeredCaller(db,phone,entered,entered===undefined?s.user:undefined);
-    if (!row) return stop(denied);
+    if (!row) {
+      const hint=first && entered ? registrationHint(db,phone,entered) : undefined;
+      return stop(hint?'END '+hint:denied);
+    }
     const identity=hash(JSON.stringify([row.portal,row.owner,row.user,row.role,row.sme,row.source,row.national_id]));
     if (first) {
       s.identity=identity;
@@ -138,7 +147,11 @@ export const tililUssd: RequestHandler = async (req,res) => {
       if (!input || input.includes('*')) return stop(expired);
       s.sequence=s.sequence?s.sequence+'*'+input:input;
     }
-    const reply=withProvenanceActor(row.user,():MenuReply=>{
+    if(reviewOnly && /^[23](?:\*|$)/.test(s.sequence)){
+      s.last=last;
+      s.pending=withProvenanceActor(row.user,()=>financeMenu(db,row,s.sequence,phone,key,s.sessionId!,s.quoteId));
+    }
+    const reply=s.pending?await s.pending:withProvenanceActor(row.user,():MenuReply=>{
       if(row.internal) {
         if(first) return services(row.name,randomUUID());
         if(s.sequence==='0')return {type:'END',screen:'Thank you for using MKASH.'};
@@ -155,11 +168,13 @@ export const tililUssd: RequestHandler = async (req,res) => {
       if (s.sequence==='1') return {type:'END',screen:'Salary advances require an active employee on a confirmed payroll roster.'};
       return reviewMenu(db,row,s.sessionId!,s.sequence,s.quoteId);
     });
+    delete s.pending;
     if (reply.status || reply.screen.startsWith('Declined:')) return stop('END Request unavailable. Contact support.');
     s.sessionId=reply.sessionId || s.sessionId;
     s.quoteId=reply.quoteId || s.quoteId;
     s.last=last;
     s.reply=reply;
+    if(reply.type==='END') s.sequence='';
     res.send(render(reply));
   } catch {
     sessions.delete(key);

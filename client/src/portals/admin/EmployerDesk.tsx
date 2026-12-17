@@ -689,14 +689,16 @@ function Evidence({
         ))}
         <div className="bar">
           {badge(state(profile.sme))}
-          {review && user.access?.capabilities.canEdit && profile.sme.kyb_status !== 'VERIFIED' && (
+          {profile.payrollRegistration && <p>{profile.payrollRegistration.notice_id?'Payroll KYB approval email sent':profile.payrollRegistration.approved_at?'Approval email pending':'Payroll financing registration awaiting KYB review'}</p>}
+          {review && user.access?.capabilities.canEdit && user.access.capabilities.canApprove &&
+            (profile.sme.kyb_status !== 'VERIFIED'||(profile.payrollRegistration && !profile.payrollRegistration.approved_at)) && (
             <>
               <button
                 disabled={!ready}
                 className="primary"
                 onClick={() => save('/crm/smes/' + profile.sme.id, { kybStatus: 'VERIFIED' }, 'PATCH')}
               >
-                Approve company
+                {profile.payrollRegistration?'Approve payroll KYB':'Approve company'}
               </button>
               <button
                 onClick={() => {

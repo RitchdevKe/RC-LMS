@@ -596,7 +596,8 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
             <div className="rounded-xl bg-[#FAF8FD] p-3.5 border border-[#E6E0F0] space-y-2">
               <p>When dialing from your phone, use your confirmed payroll roster number and enter your National ID. This portal uses your signed-in Staff profile.</p>
               <p><strong>1. Access salary advance</strong> to check your limit, request an advance or view recent advances. Requests are open from the 15th to the 20th.</p>
-              <p><strong>2. Repay Working Capital</strong> or <strong>3. Request payroll overdraft</strong> to send an amount for manual review. Keep the case reference for follow-up in Support.</p>
+              <p>On your phone, dial *658*3# and choose <strong>2. Working Capital</strong> to apply or repay, or <strong>3. Payroll financing</strong> for registration. Use the authorised account holder's registered phone and ID.</p>
+              <p>In this portal, select <strong>2. Repay Working Capital</strong> or <strong>3. Request payroll overdraft</strong> to send an amount for manual review. Keep the case reference for follow-up in Support.</p>
               <p className="font-bold">Review the amount before confirming. A salary advance requested here can create a payment instruction.</p>
             </div>
           </div>

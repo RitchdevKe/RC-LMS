@@ -1,3 +1,4 @@
+import { policies,acceptance,recordConsent } from '../domain/emailLinks.js';
 import { Router } from 'express';
 import { getDb,runInTx } from '../db/index.js';
 import { withProvenanceActor } from '../db/provenance.js';
@@ -28,6 +29,9 @@ staffSetup.post(['/code','/complete'],async(req,res)=>{
   }
   const id=String(row.id),phone=String(row.phone);
   for (const [k,v] of codes) if(v.expires<=Date.now()) codes.delete(k);
+  const prior=!!db.prepare('SELECT 1 FROM prior_staff_invites WHERE id=? AND token_hash=? AND expires_ms=? AND expires_ms>?')
+    .get(id,digest,row.expires_ms,Date.now());
+  if(!prior&&!policies())return void res.status(503).json({error:'Staff registration is waiting for MKASH policy documents. Call 0722 592 592.'});
   if(req.path==='/code') {
     if (codes.get(digest)?.sending || limited(db,'invite:'+id,1,60000))
       return void res.status(429).json({error:'We already requested a code. Wait one minute before resending.'});
@@ -38,8 +42,10 @@ staffSetup.post(['/code','/complete'],async(req,res)=>{
     // Use only the phone on the HR registration, never an existing login or a QA override.
     try {await sendCode(db,phone,item);}
     catch {codes.delete(digest);return void res.status(503).json({error:'SMS could not be sent. Try again in a minute.'});}
-    return void res.json({last4:phone.slice(-4)});
+    return void res.json({last4:phone.slice(-4),prior});
   }
+  const docs=acceptance(req.body);
+  if(!prior&&!docs)return void res.status(400).json({error:'Review and accept both current policies before continuing.'});
   const {code,password,confirm}=req.body;
   if(typeof password!=='string'||password.trim().length<12||password.length>128)
     return void res.status(400).json({error:'Use 12 to 128 characters for your password.'});
@@ -63,8 +69,10 @@ staffSetup.post(['/code','/complete'],async(req,res)=>{
     const result=db.prepare(`UPDATE staff_registrations SET password_hash=?,verified_at=?,token_hash=NULL,expires_ms=NULL
       WHERE id=? AND token_hash=? AND verified_at IS NULL AND expires_ms>?`).run(hash,nowNairobiISO(),id,digest,Date.now());
     if(!result.changes)return false;
+    if(prior)db.prepare('DELETE FROM prior_staff_invites WHERE id=?').run(id);
+    else recordConsent(db,actor,'STAFF_SETUP',id,docs!);
     recordRegistration(db,actor,'STAFF_PASSWORD_REGISTERED','STAFF_REGISTRATION',id,String(row.sme_id),
-      {staffId:row.staff_id,emailLink:true,sms:true,access:'VERIFIED'});
+      {staffId:row.staff_id,emailLink:true,sms:true,access:'VERIFIED',priorInvitation:prior});
     if(!activateVerifiedStaff(db,id,digest)) throw Error('Staff registration changed');
     return true;
   }));

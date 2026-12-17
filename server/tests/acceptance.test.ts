@@ -652,7 +652,7 @@ test('Tilil USSD requires a verified caller, ordered inputs and one confirmation
     const employee=async(s:string)=>{
       assert.match(await review(s,'3'),/^CON Welcome to MKASH/);
       const menu=await review(s,'3*32445566','254714556677');
-      assert.match(menu,/Welcome, Faith!\n1. Access salary advance\n2. Repay Working Capital\n3. Request payroll overdraft/);
+      assert.match(menu,/Welcome, Faith!\n1. Access salary advance\n2. Working Capital\n3. Payroll financing/);
       assert.ok(menu.length<=160);
     };
     await employee('changed');
@@ -668,7 +668,10 @@ test('Tilil USSD requires a verified caller, ordered inputs and one confirmation
     await employee('skip');
     assert.match(await review('skip','3*32445566*2*500*1'),/expired/);
     const admin=createSessionForUser('usr_admin_1');
-    for (const option of ['1','2','3']){
+    await employee('working');
+    assert.match(await review('working','3*32445566*2'),/1. Apply for Working Capital\n2. Repay Working Capital/);
+    assert.match(await review('working','3*32445566*2*2'),/registered borrower/);
+    for (const option of ['1','3']){
       await employee(option);
       const step=(v:string)=>review(option,'3*32445566*'+option+v);
       const prefix=option==='1'?'*1':'';
@@ -692,7 +695,7 @@ test('Tilil USSD requires a verified caller, ordered inputs and one confirmation
       assert.equal(JSON.parse(String(event.after_json)).option,Number(option));
       assert.ok(!JSON.stringify([event,items]).includes('32445566'));
     }
-    assert.equal(db.prepare("SELECT count(*) n FROM support_cases WHERE case_no LIKE 'CASE-USSD-%'").get()?.n,3);
+    assert.equal(db.prepare("SELECT count(*) n FROM support_cases WHERE case_no LIKE 'CASE-USSD-%'").get()?.n,2);
     await employee('status');
     await review('status','3*32445566*1');
     assert.match(await review('status','3*32445566*1*2'),/CASE-USSD-.*KES 7,500 \(IN REVIEW\)/);
@@ -1877,6 +1880,11 @@ test('INV-02: Full Custom Multi-Line Invoice Generation, Email/WhatsApp/SMS/Link
     assert.equal(emailShare.status, 201);
     const emailData = (await emailShare.json()) as { mailtoUrl: string };
     assert.ok(emailData.mailtoUrl.startsWith('mailto:approver%40savannafiber.co.ke?'));
+    const gated=decodeURIComponent(emailData.mailtoUrl);
+    assert.ok(!gated.includes(invoice.share_token));
+    const key=gated.match(/email-invoice#([a-f0-9]{64})/)![1];
+    const rejected=await fetch(baseUrl+'/public/email-invoice',{method:'POST',headers:authHeader,body:JSON.stringify({token:key})});
+    assert.equal(rejected.status,400);
 
     const smsShare = await fetch(`${baseUrl}/finance/invoices/${invoice.id}/share`, {
       method: 'POST',
@@ -7576,6 +7584,110 @@ test('Retired USSD grants cannot bypass live verification, even with old test fl
   }
 });
 
+test('Financing links bind USSD identity, consent and KYB review, STK posts only after the matching callback',async()=>{
+  const old={...process.env},original=globalThis.fetch;
+  const db=setupFreshDb();
+  const {request}=await import('node:http');
+  const {createHash}=await import('node:crypto');
+  const {deliverApprovals}=await import('../src/domain/emailLinks.js');
+  const server=createApp({skipSeed:true}).listen(0,'127.0.0.1');
+  await new Promise<void>(ok=>server.once('listening',ok));
+  const port=(server.address() as {port:number}).port;
+  const secret='test-only-secret-for-fixtures-only-001';
+  const receipts:any[]=[],prompts:any[]=[];
+  const api=async(host:string,path:string,body?:object,bearer?:string,method=body?'POST':'GET')=>{
+    const r=await new Promise<import('node:http').IncomingMessage>((ok,fail)=>{
+      const q=request({hostname:'127.0.0.1',port,path:'/api/'+path,method,headers:{host:host+'.mkash.co.ke',
+        'X-Real-IP':'185.240.51.122','Content-Type':'application/json',Authorization:'Bearer '+(bearer||'')}},ok);
+      q.on('error',fail);q.end(JSON.stringify(body));
+    });
+    let text='';for await(const part of r)text+=part;
+    return {status:r.statusCode,text};
+  };
+  async function dial(sid:string,steps:string[],employer=false){
+    const id=employer?'24551109':'29884512',phone=employer?'0722889900':'0712345678';
+    let value='',screen='';
+    for(const input of ['3',id,...steps]){
+      value+=value?'*'+input:input;
+      const response=await api('app','ussd/tilil?'+new URLSearchParams({SESSIONID:'fin'+sid,USSDCODE:'*658#',INPUT:value,NETWORK:'saf',MSISDN:phone}));
+      assert.equal(response.status,200,response.text);
+      screen=response.text;
+    }
+    return screen;
+  }
+  try{
+    Object.assign(process.env,{TILIL_USSD_INPUT:'cumulative',TILIL_USSD_REVIEW_ONLY:'true',MKASH_EMAIL_OTP_ENABLED:'true',
+      RESEND_API_KEY:'re_local_test_only_0000000000000',DARAJA_ENV:'sandbox',MKASH_POLICY_VERSION:''});
+    globalThis.fetch=async(url,init)=>{
+      if(url==='https://api.resend.com/emails'){receipts.push(JSON.parse(String(init?.body)));return Response.json({id:'mail-'+receipts.length});}
+      if(String(url).startsWith('https://api.safaricom.co.ke/oauth/'))return Response.json({access_token:'mock'});
+      assert.equal(url,'https://api.safaricom.co.ke/mpesa/stkpush/v1/processrequest');
+      prompts.push(JSON.parse(String(init?.body)));
+      return Response.json({ResponseCode:'0',MerchantRequestID:'merchant-1',CheckoutRequestID:'checkout-1'});
+    };
+    db.exec("UPDATE directors_signatories SET phone='+254722889900' WHERE id='dir_1'");
+    const inbox='approver@savannafiber.co.ke';
+    assert.match(await dial('paused',['3',inbox],true),/paused/);
+    Object.assign(process.env,{MKASH_TERMS_URL:'https://example.org/terms',MKASH_DATA_POLICY_URL:'https://example.org/data',MKASH_POLICY_VERSION:'v1'});
+    assert.match(await dial('wrong',['3','wrong@example.org'],true),/registered account/);
+    assert.equal(receipts.length,0);
+    assert.match(await dial('payroll',['3',inbox],true),/Check your registered email/);
+    const token=receipts[0].text.match(/payroll\.mkash\.co\.ke\/financing#(\w{64})/)[1];
+    const accept={terms:true,policy:true,token,version:'v1'};
+    const approver=createSessionForUser('usr_sme1_app'),admin=createSessionForUser('usr_admin_1'),client=createSessionForUser('usr_client_1');
+    const visit=(b:object,user=approver,host='payroll')=>api(host,'email-links/accept',b,user);
+    assert.equal((await visit({...accept,policy:false})).status,400);
+    assert.equal((await visit(accept,client,'sme')).status,410);
+    assert.match((await visit(accept)).text,/sme:kyb/);
+    assert.equal((await visit(accept)).status,410);
+    const approve=()=>api('app','crm/smes/sme_1',{kybStatus:'VERIFIED'},admin,'PATCH');
+    assert.equal((await approve()).status,409);
+    await deliverApprovals(db);assert.equal(receipts.length,1);
+    for(const kind of ['CR12_OWNERSHIP','BUSINESS_CERTIFICATE','OWNER_ID']){
+      const content=Buffer.from('mock original '+kind);
+      db.prepare(`INSERT INTO documents(id,subject_type,subject_id,doc_type,title,file_name,status,expiry_date,version,uploaded_by,created_at)
+        VALUES(?,'SME','sme_1',?,'Test','test.pdf','VERIFIED','2099-12-31',2,'usr_sme1_app',CURRENT_TIMESTAMP)`).run(kind,kind);
+      db.prepare('INSERT INTO kyc_document_files VALUES(?,?,?)').run(kind,createHash('sha256').update(content).digest('hex'),content);
+    }
+    const approved=await approve();assert.equal(approved.status,200,approved.text);
+    await deliverApprovals(db);await deliverApprovals(db);
+    assert.equal(receipts.length,2);assert.match(receipts[1].text,/physical due diligence/);
+    assert.deepEqual(receipts[1].to,[inbox]);
+    assert.match(await dial('apply',['2','1','client@ritchcapital.co.ke']),/Check your registered email/);
+    const wc=receipts[2].text.match(/sme\.mkash\.co\.ke\/financing#(\w{64})/)[1];
+    assert.match((await visit({...accept,token:wc},client,'sme')).text,/client:apply/);
+    assert.equal(db.prepare('SELECT count(*) n FROM email_link_consents').get()?.n,2);
+    const items=await dial('list',['2','2']);
+    assert.match(items,/RC-IND-2026-004/);assert.doesNotMatch(items,/RC-WC/);
+    const repay=['2','2','1','300'];
+    assert.match(await dial('excess',['2','2','1','800000']),/Invalid amount/);
+    assert.match(await dial('cancel',[...repay,'2']),/cancelled/);
+    assert.match(await dial('sandbox',[...repay,'1']),/unavailable/);
+    assert.equal(prompts.length,0);
+    Object.assign(process.env,{DARAJA_ENV:'production',DARAJA_SHORTCODE:'4201785',DARAJA_CONSUMER_KEY:'mock',DARAJA_CONSUMER_SECRET:'mock',
+      DARAJA_CALLBACK_URL:'https://app.mkash.co.ke/api/mpesa/stk/callback',DARAJA_PASSKEY:'mock',DARAJA_WEBHOOK_SECRET:secret});
+    const balance=()=>Number(db.prepare("SELECT outstanding_principal_cents v FROM facilities WHERE id='fac_ind_1'").get()?.v);
+    const before=balance();
+    assert.match(await dial('push',[...repay,'1']),/Check your M-PESA prompt/);
+    assert.match(await dial('again',[...repay,'1']),/No new prompt/);
+    assert.equal(prompts.length,1);assert.equal(prompts[0].Amount,300);assert.equal(prompts[0].PhoneNumber,'254712345678');
+    assert.equal(balance(),before);
+    const callback=(value:string)=>api('app','mpesa/stk/callback?token='+secret,{Body:{stkCallback:{
+      MerchantRequestID:'merchant-1',CheckoutRequestID:'checkout-1',ResultCode:0,CallbackMetadata:{Item:[
+        {Name:'PhoneNumber',Value:value},{Name:'Amount',Value:300},{Name:'MpesaReceiptNumber',Value:'FINTEST001'}]}}}});
+    assert.equal((await callback('254700000000')).status,400);assert.equal(balance(),before);
+    const result=await callback('254712345678');assert.equal(result.status,200,result.text);
+    assert.equal((await callback('254712345678')).status,200);
+    assert.equal(balance(),before-30000);
+    assert.equal(db.prepare("SELECT COUNT(*) n FROM payment_receipts WHERE external_ref='FINTEST001'").get()?.n,1);
+    assert.equal(db.prepare("SELECT SUM(debit_cents) n FROM journal_lines WHERE subledger_ref='FINTEST001'").get()?.n,30000);
+  }finally{
+    globalThis.fetch=original;server.close();
+    for(const k of Object.keys(process.env))if(!(k in old))delete process.env[k];
+    Object.assign(process.env,old);
+  }
+});
+
 test('Monthly roll call emails only eligible primary contacts on the 12th, once', async t=>{
   const db=setupFreshDb();
   const {sendRosterReminders}=await import('../src/domain/rosterReminder.js');
@@ -8067,14 +8179,23 @@ test('Staff invitation verifies one new registration, preserving shared logins a
       code=body.message.match(/[0-9]{6}/)[0];
       return Response.json({status_code:1000});
     };
+    process.env.MKASH_POLICY_VERSION='';
     await inviteStaff(db,one.id);
+    assert.equal(await call('code',{token,prior:true}),503);
+    Object.assign(process.env,{MKASH_TERMS_URL:'https://example.org/terms',MKASH_DATA_POLICY_URL:'https://example.org/data',MKASH_POLICY_VERSION:'test1'});
     await assert.rejects(inviteStaff(db,one.id));
     assert.equal(await call('code',{token},'app.mkash.co.ke'),404);
     assert.equal(await call('code',{token}),200);
     assert.equal(sent,'254700000012');
     assert.equal(await call('code',{token}),429);
     const password='testOnly-Password-'+Date.now();
-    const details={token,code,password,confirm:password};
+    const details={token,code,password,confirm:password,version:'test1',terms:true,policy:true};
+    const {registrationHint}=await import('../src/domain/ussdServices.js');
+    assert.match(registrationHint(db,'+254700000012',hire.nationalId)!,/Finish Staff setup/);
+    assert.equal(registrationHint(db,'+254700000013',hire.nationalId),undefined);
+    assert.equal(await call('complete',{...details,terms:false}),400);
+    assert.equal(await call('complete',{...details,policy:false}),400);
+    assert.equal(await call('complete',{...details,version:'expired'}),400);
     assert.equal(await call('complete',{...details,confirm:'mismatch'}),400);
     assert.equal(await call('complete',{...details,code:code==='000001'?'000002':'000001'}),400);
     assert.equal(await call('complete',details),200);
@@ -8102,6 +8223,20 @@ test('Staff invitation verifies one new registration, preserving shared logins a
     assert.equal(loginUser(db,'0700000013','EMPLOYEE'),undefined);
     assert.equal(verified.token_hash,null);
     await inviteStaff(db,two.id);
+    // Rehearse the one-time migration on an invitation already delivered.
+    const {SCHEMA_SQL}=await import('../src/db/schema.js');
+    db.exec('DROP TABLE prior_staff_invites');
+    db.exec(SCHEMA_SQL);
+    const originalToken=token;
+    process.env.MKASH_POLICY_VERSION='';
+    assert.equal(await call('code',{token}),200);
+    const {invitationDigest}=await import('../src/domain/staffRegistration.js');
+    token='a'.repeat(64);
+    db.prepare('UPDATE staff_registrations SET token_hash=? WHERE id=?').run(invitationDigest(token),two.id);
+    db.exec(SCHEMA_SQL);
+    assert.equal(await call('code',{token}),503);
+    db.prepare('UPDATE staff_registrations SET token_hash=? WHERE id=?').run(invitationDigest(originalToken),two.id);
+    token=originalToken;
     db.prepare('UPDATE staff_registrations SET expires_ms=0 WHERE id=?').run(two.id);
     assert.equal(await call('code',{token}),410);
     const response=await original('http://127.0.0.1:'+port+'/api/operations/internal-hr',{headers:{Authorization:'Bearer '+tokenAdmin}});
@@ -8144,7 +8279,7 @@ test('Staff invitation verifies one new registration, preserving shared logins a
     assert.equal(db.prepare("SELECT count(*) n FROM sme_employees WHERE sme_id=?").get(sme)!.n,0);
   }finally{
     globalThis.fetch=original;
-    for(const key of ['MKASH_EMAIL_OTP_ENABLED','RESEND_API_KEY','TILIL_API_KEY']){
+    for(const key of ['MKASH_EMAIL_OTP_ENABLED','RESEND_API_KEY','TILIL_API_KEY','MKASH_TERMS_URL','MKASH_DATA_POLICY_URL','MKASH_POLICY_VERSION']){
       if(old[key]===undefined) delete process.env[key];else process.env[key]=old[key];
     }
     await new Promise<void>(ok=>server.close(()=>ok()));

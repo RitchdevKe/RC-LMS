@@ -257,7 +257,7 @@ export function advanceMenu(employeeId: string, userId: string, {
   if (typeof inputSequence!=='string' || inputSequence.length>40) return {type:'END',screen:'Invalid menu selection.'};
   const employee=db.prepare("SELECT full_name,sme_id FROM sme_employees WHERE id=? AND status='ACTIVE'").get(employeeId);
   if (!employee) return {type:'END',screen:'Unable to verify your identity. Please dial again.'};
-  if (!inputSequence) return services(String(employee.full_name),verifiedSession);
+  if (!inputSequence) return services(String(employee.full_name),verifiedSession,compact);
   if (inputSequence==='0') return {type:'END',screen:'Thank you for using MKASH.'};
   if (/^[23](?:\*|$)/.test(inputSequence)) {
     const user=db.prepare("SELECT role FROM users WHERE id=? AND status='ACTIVE'").get(userId);

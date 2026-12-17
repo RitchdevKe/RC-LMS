@@ -362,6 +362,13 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
     }));
   };
 
+  useEffect(()=>{
+    if(activeNav==='sme:apply'&&sessionStorage.getItem('mkash:wc')==='1'){
+      sessionStorage.removeItem('mkash:wc');
+      handleSelectProductFamily('WORKING_CAPITAL');
+    }
+  },[activeNav]);
+
   const handlePrefillCollateral = () => {
     if (assets.length === 0) return;
     const summary = assets

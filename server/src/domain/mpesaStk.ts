@@ -132,6 +132,7 @@ function formatDarajaTimestamp(d = new Date()): string {
   )}${pad(nairobi.getUTCHours())}${pad(nairobi.getUTCMinutes())}${pad(nairobi.getUTCSeconds())}`;
 }
 
+export class StkRejected extends Error {}
 export async function dispatchDarajaStkPush(
   cfg: DarajaConfig,
   params: {
@@ -158,21 +159,22 @@ export async function dispatchDarajaStkPush(
 
   const basicAuth = Buffer.from(`${cfg.consumerKey}:${cfg.consumerSecret}`).toString('base64');
   const authRes = await fetch(`${cfg.baseUrl}/oauth/v1/generate?grant_type=client_credentials`, {
+    redirect:'error',signal:AbortSignal.timeout(4500),
     headers: { Authorization: `Basic ${basicAuth}` },
-  });
+  }).catch(()=>{ throw new StkRejected('Daraja login failed'); });
   if (!authRes.ok) {
-    throw new Error(`Safaricom Daraja OAuth error (${authRes.status})`);
+    throw new StkRejected(`Safaricom Daraja OAuth error (${authRes.status})`);
   }
   const authJson = (await authRes.json()) as { access_token?: string };
   if (!authJson.access_token) {
-    throw new Error('Safaricom Daraja OAuth did not return an access_token.');
+    throw new StkRejected('Safaricom Daraja OAuth did not return an access_token.');
   }
 
   const timestamp = formatDarajaTimestamp();
   const password = Buffer.from(`${cfg.shortcode}${cfg.passkey}${timestamp}`).toString('base64');
 
   const stkRes = await fetch(`${cfg.baseUrl}/mpesa/stkpush/v1/processrequest`, {
-    method: 'POST',
+    method: 'POST',redirect:'error',signal:AbortSignal.timeout(4500),
     headers: {
       Authorization: `Bearer ${authJson.access_token}`,
       'Content-Type': 'application/json',
@@ -199,6 +201,7 @@ export async function dispatchDarajaStkPush(
     CustomerMessage?: string;
     errorMessage?: string;
   };
+  if(stkJson.ResponseCode && stkJson.ResponseCode!=='0') throw new StkRejected('Prompt declined');
   if (!stkRes.ok || stkJson.ResponseCode !== '0' || !stkJson.CheckoutRequestID) {
     throw new Error(
       stkJson.errorMessage || stkJson.CustomerMessage || `Daraja STK Push failed (${stkRes.status})`
@@ -304,6 +307,7 @@ export function applyStkPushCallback(
       if (!fac) {
         throw new Error(`Target facility ${row.facility_id} not found for STK Push settlement`);
       }
+      if (fac.obligor_id!==row.obligor_id || fac.obligor_type!==row.obligor_type) throw new Error('Facility owner changed. Review payment before posting.');
       if (fac.status === 'WRITTEN_OFF') {
         throw new Error(`Facility ${fac.facility_no} is WRITTEN_OFF and cannot accept STK repayment.`);
       }

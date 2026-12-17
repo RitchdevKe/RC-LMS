@@ -130,6 +130,15 @@ mpesaRouter.post('/stk/callback', (req, res) => {
   const mpesaReceiptNo = receiptItem?.Value ? String(receiptItem.Value) : undefined;
 
   try {
+    const handset=db.prepare(`SELECT r.* FROM mpesa_stk_requests r JOIN ussd_stk_dispatch u ON u.stk_id=r.id
+      WHERE r.checkout_request_id=?`).get(checkoutRequestId);
+    if(handset && (handset.merchant_request_id!==stkCallback.MerchantRequestID ||
+        (resultCode===0 && (String(items.find(i=>i.Name==='PhoneNumber')?.Value)!==handset.phone_msisdn ||
+          !mpesaReceiptNo || !/^[A-Z0-9]{10}$/.test(mpesaReceiptNo) ||
+          Number(items.find(i=>i.Name==='Amount')?.Value)*100!==handset.amount_cents)))){
+      res.status(400).json({error:'Payment confirmation does not match this request.'});
+      return;
+    }
     const { alreadyProcessed, stkRequest } = applyStkPushCallback(db, {
       checkoutRequestId,
       resultCode,

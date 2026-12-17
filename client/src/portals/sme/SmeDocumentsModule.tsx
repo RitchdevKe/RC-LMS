@@ -40,6 +40,10 @@ const DOC_TYPE_OPTIONS: Array<{ value: string; label: string; suggestedTitle: st
     suggestedTitle: 'Bank or M-Pesa statement',
   },
   {
+    value:'BUSINESS_CERTIFICATE',label:'Company registration certificate',suggestedTitle:'Company registration certificate'
+  },
+  { value:'OWNER_ID',label:'Owner ID',suggestedTitle:'Owner identity document' },
+  {
     value: 'CR12_OWNERSHIP',
     label: 'CR12 & Beneficial Ownership',
     suggestedTitle: 'Official BRS CR12 & Beneficial Ownership Register',
@@ -82,9 +86,13 @@ const KYB_PILLARS: Array<{
   aliases: string[];
 }> = [
   {
+    docType:'BUSINESS_CERTIFICATE',label:'Company certificate',aliases:['INCORPORATION']
+  },
+  { docType:'OWNER_ID',label:'Owner ID',aliases:[] },
+  {
     docType: 'CR12_OWNERSHIP',
     label: 'CR12 & Ownership',
-    aliases: ['CR12', 'OWNERSHIP', 'INCORPORATION'],
+    aliases: ['CR12', 'OWNERSHIP'],
   },
   {
     docType: 'KRA_PIN',
@@ -204,14 +212,15 @@ export const SmeDocumentsModule: React.FC<SmeDocumentsModuleProps> = ({
   const [dragOver, setDragOver] = useState<boolean>(false);
   const [uploading, setUploading] = useState<boolean>(false);
 
-  // Compute 6-pillar checklist live status
+  // Match canonical document types before legacy aliases.
   const pillarStatuses = useMemo(() => {
     return KYB_PILLARS.map((pillar) => {
-      const matching = documents.filter((d) => matchesPillar(d, pillar.aliases));
+      const matching = documents.filter((d) => d.doc_type===pillar.docType ||
+        (!['BUSINESS_CERTIFICATE','OWNER_ID','CR12_OWNERSHIP'].includes(pillar.docType) && matchesPillar(d, pillar.aliases)));
 
       const latest = matching[0] || null;
       let state: 'VERIFIED' | 'PENDING' | 'MISSING' = 'MISSING';
-      if (latest && isCurrentOriginal(latest)) state = 'VERIFIED';
+      if (latest && isCurrentOriginal(latest) && (pillar.docType!=='CR12_OWNERSHIP'||latest.expiry_date)) state = 'VERIFIED';
       else if (latest?.status === 'PENDING' && latest.sha256) state = 'PENDING';
 
       const maxVersion = matching.filter(d => d.doc_type === pillar.docType).reduce((m, d) => Math.max(m, Number(d.version || 1)), 0);
@@ -411,9 +420,8 @@ export const SmeDocumentsModule: React.FC<SmeDocumentsModuleProps> = ({
               KYB Documents, Mandates &amp; Registry Checks — {sme?.legal_name || 'SME Employer'}
             </h1>
             <p className="max-w-2xl text-xs text-purple-100/90">
-              Manage mandatory 6-pillar KYB evidence, upload versioned financial statements &amp;
-              board mandates, audit external BRS/KRA/CRB verifications, and review executed
-              facility agreements.
+              For payroll financing, upload your company registration certificate, CR12 with expiry date, and owner ID.
+              After MKASH approves these originals, we will contact you to arrange physical due diligence.
             </p>
           </div>
 
@@ -953,11 +961,11 @@ export const SmeDocumentsModule: React.FC<SmeDocumentsModuleProps> = ({
                 <div>
                   <label className="mb-1 flex items-center gap-1 font-bold text-[#310264]">
                     <CalendarClock className="h-3 w-3 text-[#5B06B8]" />
-                    Expiry Date (Optional)
+                    Expiry date {docType==='CR12_OWNERSHIP'?'(required)':'(optional)'}
                   </label>
                   <input
                     type="date"
-                    value={expiryDate}
+                    required={docType==='CR12_OWNERSHIP'} value={expiryDate}
                     onChange={(e) => setExpiryDate(e.target.value)}
                     className="w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FC] px-3 py-2 text-[#310264]"
                   />

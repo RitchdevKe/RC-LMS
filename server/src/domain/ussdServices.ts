@@ -16,10 +16,35 @@ export const welcomeScreen = ():MenuReply=>({
   type:'CON',stage:'IDENTITY',screen:'Welcome to MKASH\nEnter your National ID Number:'
 });
 
-export function services(name:string,sessionId:string):MenuReply {
+export function services(name:string,sessionId:string,handset=true):MenuReply {
   const first=name.trim().split(/\s+/)[0].replace(/[^\p{L}\p{M}'-]/gu,'').slice(0,22);
   return {type:'CON',stage:'SERVICES',sessionId,
-    screen:`Welcome, ${first || 'MKASH customer'}!\n1. Access salary advance\n2. Repay Working Capital\n3. Request payroll overdraft\n0. Exit`};
+    screen:`Welcome, ${first || 'MKASH customer'}!\n1. Access salary advance\n${handset?'2. Working Capital\n3. Payroll financing':'2. Repay Working Capital\n3. Request payroll overdraft'}\n0. Exit`};
+}
+
+// Cache compiled SQL only. Each dial and each subsequent step reads current records.
+const plans=new WeakMap<DatabaseSync,Map<string,ReturnType<DatabaseSync['prepare']>>>();
+function lookup(db:DatabaseSync,sql:string){
+  let pool=plans.get(db);
+  if(!pool){pool=new Map();plans.set(db,pool);}
+  let stmt=pool.get(sql);
+  if(!stmt){stmt=db.prepare(sql);pool.set(sql,stmt);}
+  return stmt;
+}
+
+export function registrationHint(db:DatabaseSync,phone:string,id:string){
+  const staff=lookup(db,`SELECT r.verified_at,r.expires_ms,r.delivery_id,c.user_id,cl.revoked_at
+    FROM staff_registrations r JOIN internal_staff i ON i.id=r.staff_id AND i.phone=r.phone AND i.email=r.email
+    JOIN smes s ON s.id=r.sme_id AND s.status IN ('ACTIVE','ONBOARDING')
+    LEFT JOIN verified_staff_contacts c ON c.staff_id=i.id
+    LEFT JOIN internal_staff_ussd_clearances cl ON cl.registration_id=r.id
+    WHERE r.phone=? AND i.national_id=? AND i.status IN ('ONBOARDING','ACTIVE')
+      AND NOT EXISTS(SELECT 1 FROM sme_employees e WHERE e.sme_id=r.sme_id AND e.national_id=i.national_id)`).get(phone,id);
+  if(!staff||staff.revoked_at)return;
+  if(!staff.verified_at && staff.delivery_id) return Number(staff.expires_ms)>Date.now()?
+    'Finish Staff setup using your email invitation and SMS code. Then dial again. Help: 0722 592 592.':
+    'Your Staff invitation has expired. Call MKASH on 0722 592 592 for a new link.';
+  if(staff.user_id)return 'Staff setup complete. USSD access is pending. Call MKASH on 0722 592 592.';
 }
 
 // Match the caller supplied by the gateway, never an OTP alias, payout
@@ -27,7 +52,7 @@ export function services(name:string,sessionId:string):MenuReply {
 export function registeredCaller(db:DatabaseSync,phone:string,nationalId?:string,userId?:string) {
   if (!nationalId && !userId) return;
   const month=todayNairobiISO().slice(0,7);
-  const rows=db.prepare(`
+  const rows=lookup(db,`
     SELECT 'EMPLOYEE' portal,e.id owner,COALESCE(u.id,'ROSTER:'||e.id) user,COALESCE(u.role,'EMPLOYEE_BENEFICIARY') role,e.full_name name,e.sme_id sme,
       e.phone,e.national_id,n.id source,NULL login_phone
     FROM sme_employees e LEFT JOIN users u ON u.portal='EMPLOYEE' AND u.employee_id=e.id AND u.sme_id=e.sme_id
@@ -54,7 +79,9 @@ export function registeredCaller(db:DatabaseSync,phone:string,nationalId?:string
     SELECT 'SME',s.id,u.id,u.role,d.full_name,s.id,d.phone,d.national_id,d.id,u.phone
     FROM directors_signatories d JOIN smes s ON s.id=d.sme_id JOIN users u ON u.sme_id=s.id
     WHERE u.portal='SME' AND u.status='ACTIVE' AND d.verified=1 AND d.status='ACTIVE'
-      AND s.status='ACTIVE' AND s.kyb_status='VERIFIED' AND d.capacity IN ('DIRECTOR','SIGNATORY')
+      AND ((s.status='ACTIVE' AND s.kyb_status='VERIFIED') OR
+        (s.status IN ('ONBOARDING','ACTIVE') AND s.kyb_status IN ('PENDING','VERIFIED')
+          AND u.role IN ('PRIMARY_OWNER','DIRECTOR','PAYROLL_APPROVER'))) AND d.capacity IN ('DIRECTOR','SIGNATORY')
       AND (d.national_id=? OR u.id=?)`)
     .all(month,month,Number(allowsDemoData(db)),nationalId??null,userId??null,nationalId??null,userId??null,nationalId??null,userId??null)
     .filter(row=>validateKenyanPhone(String(row.phone))===phone &&
@@ -62,7 +89,7 @@ export function registeredCaller(db:DatabaseSync,phone:string,nationalId?:string
   if (!rows.length && nationalId) {
     // Only an independently verified internal profile with explicit clearance can
     // see the menu while waiting for payroll. Never rely on a login or SMS alias.
-    const internal=db.prepare(`SELECT 'EMPLOYEE' portal,i.id owner,u.id user,u.role,i.full_name name,
+    const internal=lookup(db,`SELECT 'EMPLOYEE' portal,i.id owner,u.id user,u.role,i.full_name name,
         i.national_id,c.sme_id sme,cl.approval_event_id source
       FROM internal_staff i JOIN verified_staff_contacts c ON c.staff_id=i.id
       JOIN users u ON u.id=c.user_id AND u.status='ACTIVE'
@@ -82,7 +109,7 @@ export function registeredCaller(db:DatabaseSync,phone:string,nationalId?:string
 // Historical demo records can be marked VERIFIED and linked to a new login.
 // Require the underlying profile to originate in an attributable registration.
 function hasLiveRegistration(db:DatabaseSync,caller:Caller) {
-  const inserted=db.prepare(`SELECT p.actor, u.portal FROM record_provenance p
+  const inserted=lookup(db,`SELECT p.actor, u.portal FROM record_provenance p
     LEFT JOIN users u ON u.id=p.actor
     WHERE p.record_table=? AND p.record_key=? AND p.operation='insert'
     ORDER BY p.sequence DESC LIMIT 1`);
@@ -99,7 +126,7 @@ function hasLiveRegistration(db:DatabaseSync,caller:Caller) {
 
 export function liveEmployer(db:DatabaseSync,id:string) {
   if (/^sme_\d+$|(?:^|_)(?:qa|demo|test|seed|training)(?:_|$)/i.test(id)) return false;
-  return !!db.prepare(`SELECT 1 FROM smes s JOIN record_provenance p ON p.record_table='smes'
+  return !!lookup(db,`SELECT 1 FROM smes s JOIN record_provenance p ON p.record_table='smes'
     AND p.record_key=s.id AND p.operation='insert'
     LEFT JOIN users u ON u.id=p.actor LEFT JOIN users v ON v.id=s.verified_by
     WHERE s.id=? AND (u.portal IN ('ADMIN','SME') OR (p.actor='SYSTEM:staff-onboarding' AND v.portal='ADMIN'))`).get(id);

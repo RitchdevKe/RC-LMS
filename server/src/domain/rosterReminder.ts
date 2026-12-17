@@ -24,7 +24,7 @@ export async function sendRosterReminders(db:DatabaseSync,now=new Date()) {
         body:JSON.stringify({from:'MKASH <signin@noreply.mkash.co.ke>',to:[email],
           subject:'MKASH payroll roll call for '+period,
           text:['Please complete your monthly payroll roll call and allow time for MKASH review before the 15th.',
-            'Sign in at https://payroll.mkash.co.ke and open Workforce > Monthly roll call.',
+            'Sign in at https://payroll.mkash.co.ke/payroll-reminder and open Workforce > Monthly roll call.',
             'Mark active staff and departures, check M-Pesa numbers and net salaries, and submit for approval.',
             'Do not email payroll records. For help, call MKASH on 0722 592 592.'].join('\n\n')})
       });

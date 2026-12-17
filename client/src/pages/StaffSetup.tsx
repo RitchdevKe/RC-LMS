@@ -1,3 +1,4 @@
+import {useConsent} from '../components/common/EmailConsent';
 import { CustomerCare } from '../components/common/CustomerCare';
 import React, { useState } from 'react';
 import { Eye, EyeOff } from 'lucide-react';
@@ -24,6 +25,8 @@ function SetupPassword({label,value,onChange}:{label:string;value:string;onChang
 }
 
 export function StaffSetup({token}:{token:string}) {
+  const consent=useConsent();
+  const [prior,setPrior]=useState(false);
   const [busy,setBusy]=useState(false);
   const [last4,setLast4]=useState('');
   const [done,setDone]=useState(false);
@@ -46,12 +49,12 @@ export function StaffSetup({token}:{token:string}) {
     setBusy(true);
     try {
       const response=await fetch('/api/staff-setup/'+step,{method:'POST',credentials:'omit',redirect:'error',
-        headers:{'Content-Type':'application/json'},body:JSON.stringify(step==='code'?{token}:{token,code,password,confirm})});
+        headers:{'Content-Type':'application/json'},body:JSON.stringify(step==='code'?{token}:{token,code,password,confirm,...consent.values})});
       if(response.status===404){setError('Open your invitation on staff.mkash.co.ke.');setInvalid(true);return;}
       const data=await response.json();
       if(response.status===410){setInvalid(true);setError(data.error);return;}
       if(!response.ok){setError(data.error||'Please try again.');return;}
-      if(step==='code'){setLast4(data.last4);setCode('');setCooldown(60);}
+      if(step==='code'){setPrior(data.prior===true);setLast4(data.last4);setCode('');setCooldown(60);}
       else if(data.status!=='ACTIVE'){setError('Your password was received. Try signing in or call Customer Care if you cannot continue.');}
       else {setDone(true);setCode('');setPassword('');setConfirm('');}
     } catch {setError('Could not connect. Check your connection and try again.');}
@@ -78,7 +81,8 @@ export function StaffSetup({token}:{token:string}) {
             <SetupPassword label="New password" value={password} onChange={setPassword}/>
             <p className="text-xs text-white/80">Use 12 to 128 characters with at least five different characters.</p>
             <SetupPassword label="Confirm password" value={confirm} onChange={setConfirm}/>
-            <button className={button} disabled={busy} type="submit">{busy?'Verifying…':'Verify and set password'}</button>
+            {!prior&&consent.controls}
+            <button className={button} disabled={busy||(!prior&&!consent.ready)} type="submit">{busy?'Verifying…':'Verify and set password'}</button>
           </form>}
         {!invalid && error && <p className="text-amber-200" role="alert">{error}</p>}
         {(done || invalid) && <a className={button+' block text-center'} href="/">Sign in to Staff</a>}
