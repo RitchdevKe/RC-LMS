@@ -1,9 +1,9 @@
 import { QRCodeSVG } from 'qrcode.react';
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, Eye, EyeOff } from 'lucide-react';
+import { ArrowLeft, Eye, EyeOff, Lock, Mail } from 'lucide-react';
 import { AuthUser } from '../types';
 import { apiFetch } from '../api/client';
-import { getPortalMode, isUserAllowedInMode } from '../portalMode';
+import { getPortalMode, isUserAllowedInMode, portalTitleForMode } from '../portalMode';
 import './LoginPage.css';
 
 type Method = 'sms' | 'app';
@@ -162,90 +162,170 @@ export const LoginPage: React.FC<{
   };
 
   return (
-    <div className="mk-login" data-portal={portalMode === 'ALL' ? 'ADMIN' : portalMode}>
-      <section className="mk-login-card" aria-label={account + ' sign-in'} data-verify={!!verifying}>
-        <img className="mk-brand" src="/images/mkash-logo.png" alt="MKASH" fetchPriority="high" />
-        {verifying ? (
-          <form key="verify" onSubmit={verify}>
-            {secret && (
-              <div className="mk-setup">
-                <strong>Set up Google Authenticator</strong>
-                <p>Tap + in the app and scan this QR code.</p>
-                <QRCodeSVG size={192} title="Google Authenticator setup QR code" marginSize={4}
-                  value={'otpauth://totp/MKASH:' + encodeURIComponent(verifying.account) + '?secret=' + secret + '&issuer=MKASH&algorithm=SHA1&digits=6&period=30'} />
-                <details><summary>Show setup key</summary><code>{secret}</code></details>
-              </div>
-            )}
-            <label className="mk-label" htmlFor="login-code">
-              {method === 'sms' ? 'Enter the 6-digit code sent to ' + verifying.phone : 'Enter the 6-digit code from Google Authenticator'}
-            </label>
-            <input id="login-code" className="mk-input mk-code" ref={codeField} autoFocus required
-              inputMode="numeric" autoComplete="one-time-code" aria-label="Six-digit code"
-              aria-invalid={!!error} readOnly={busy} value={code}
-              onChange={e => setCode(e.target.value.replace(/[^0-9]/g, '').slice(0, 6))} />
-            {error && <p className="mk-error" role="alert">{error}</p>}
-            <button className="mk-primary" disabled={busy || code.length !== 6} type="submit">
-              {busy ? 'Please wait…' : secret ? 'Link and sign in' : 'Verify and sign in'}
-            </button>
-            <div className="mk-actions">
-              <button type="button" className="mk-link" disabled={busy} onClick={() => {
-                setError(''); setCode(''); setEnteringCode(false);
-                if (method === 'app') reset();
-              }}><ArrowLeft size={16} aria-hidden="true" />Back</button>
-              {method === 'sms' && <button type="button" className="mk-link" disabled={busy || cooldown > 0}
-                onClick={resend}>{cooldown ? 'Resend code in ' + cooldown + 's' : 'Resend code'}</button>}
+    <div data-portal={portalMode === 'ALL' ? 'ADMIN' : portalMode} className="relative flex min-h-screen w-full flex-col items-center justify-center overflow-hidden bg-[#1A0436] px-4 py-6">
+      {/* Crisp MKASH background image in natural orientation */}
+      <img
+        src="/images/mkash-login-bg.jpg"
+        alt=""
+        aria-hidden="true"
+        decoding="async"
+        className="pointer-events-none absolute inset-0 h-full w-full object-cover object-center"
+      />
+
+      {/* Balanced subtle scrim so centered card stays crisp over sharp photo */}
+      <div className="pointer-events-none absolute inset-0 bg-[#16022E]/35" />
+
+      {/* Compact Minimalistic Login Card Column — centered */}
+      <div className="relative z-10 flex w-full max-w-[340px] flex-col items-center">
+        <div className="mk-login-card w-full rounded-[28px] bg-gradient-to-br from-[#FE9A02] via-[#F86805] to-[#A30653] p-[2.5px] shadow-[0_24px_60px_rgba(12,1,28,0.65)]">
+          <div className="w-full rounded-[25.5px] bg-[#230249]/95 px-5 pt-5 pb-4 text-white">
+            {/* Top Transparent White-Text MKASH Logo */}
+            <div className="mx-auto flex h-16 w-56 max-w-full items-center justify-center rounded-2xl bg-[#16022E]/75 px-3.5 py-2 shadow-xl ring-2 ring-[#FE9A02]/60">
+              <img
+                src="/images/mkash-logo.png"
+                alt="MKASH Logo"
+                fetchPriority="high"
+                className="h-full w-full object-contain"
+              />
             </div>
-          </form>
-        ) : (
-          <form key="credentials" onSubmit={handleLogin}>
-            <h1>Welcome back</h1>
-            <div className="mk-intro">
-              <p>Sign in to the {account} portal.</p>
-              {portalMode === 'ALL' && <button type="button" className="mk-link" disabled={busy}
-                onClick={() => { reset(); setSales(!sales); setIdentifier(''); setPassword(''); setShowPassword(false); }}>
-                {sales ? 'Main' : 'Sales portal'}
-              </button>}
+
+            {/* App Name */}
+            <h1 className="mt-2 text-center font-display text-xl font-extrabold tracking-tight text-white">
+              {portalTitleForMode(portalMode)}
+            </h1>
+
+            {/* Inner Welcome Banner Card */}
+            <div className="mt-2 rounded-2xl border border-white/12 bg-gradient-to-r from-[#3D0478] via-[#7A039E] to-[#A30653] px-4 py-3 text-center shadow-inner">
+              <div className="font-display text-lg font-extrabold text-white">{verifying?'Verify your sign-in':'Welcome Back'}</div>
+              <p className="mt-0.5 text-[11px] font-medium text-white/85">
+                {verifying ? 'Step 2 of 2 · ' + account + ' portal' : portalMode === 'ALL'
+                  ? 'Sign in to your account'
+                  : `Sign in to your ${portalMode} account`}
+              </p>
             </div>
-            <label className="mk-label" htmlFor="login-id">Work email or phone</label>
-            <input id="login-id" className="mk-input" type="text" autoCapitalize="none" spellCheck={false}
-              required autoComplete="username" placeholder="Enter email or phone" value={identifier} disabled={busy}
-              onChange={e => { if (challenge) reset(); setIdentifier(e.target.value); }} />
-            <div className="mk-password-row">
-              <label className="mk-label" htmlFor="login-password">Password</label>
-              <button type="button" className="mk-link" aria-expanded={help} onClick={() => setHelp(!help)}>Forgot password?</button>
-            </div>
-            <div className="mk-password">
-              <input id="login-password" className="mk-input" type={showPassword ? 'text' : 'password'}
-                required autoComplete="current-password" placeholder="Enter your password" value={password}
-                disabled={busy} onChange={e => setPassword(e.target.value)} />
-              <button type="button" aria-label={showPassword ? 'Hide password' : 'Show password'}
-                disabled={busy} onClick={() => setShowPassword(!showPassword)}>
-                {showPassword ? <EyeOff size={19} /> : <Eye size={19} />}
-              </button>
-            </div>
-            {help && <p className="mk-notice" role="status">Contact your administrator or MKASH Support to recover your account. Never share a login code.</p>}
-            <fieldset className="mk-methods" disabled={busy}>
-              <legend>Verification method</legend>
-              <div className="mk-options">
-                <label><input type="radio" name="method" value="email" disabled />Email<small>Coming soon</small></label>
-                <label><input type="radio" name="method" value="sms" checked={method === 'sms'}
-                  onChange={() => { reset(); setMethod('sms'); }} />SMS</label>
-                <label title="Google Authenticator"><input type="radio" name="method" value="app" checked={method === 'app'}
-                  disabled={!appEnabled} onChange={() => { reset(); setMethod('app'); }} />AUTH
-                  <small>{appEnabled ? 'Authenticator' : 'Paused'}</small>
+
+            {verifying ? (
+              <form key="verify" onSubmit={verify} className="mt-5 space-y-4 text-sm">
+                {secret && (
+                  <div className="mk-setup">
+                    <strong>Set up Google Authenticator</strong>
+                    <p>Tap + in the app and scan this QR code.</p>
+                    <QRCodeSVG size={192} title="Google Authenticator setup QR code" marginSize={4}
+                      value={'otpauth://totp/MKASH:' + encodeURIComponent(verifying.account) + '?secret=' + secret + '&issuer=MKASH&algorithm=SHA1&digits=6&period=30'} />
+                    <details><summary>Show setup key</summary><code>{secret}</code></details>
+                  </div>
+                )}
+                <label className="block font-semibold" htmlFor="login-code">
+                  {method === 'sms' ? 'Enter the 6-digit code sent to ' + verifying.phone : 'Enter the 6-digit code from Google Authenticator'}
                 </label>
-              </div>
-            </fieldset>
-            {error && <p className="mk-error" role="alert">{error}</p>}
-            {challenge && <button type="button" className="mk-link mk-return" onClick={() => {
-              setPassword(''); setShowPassword(false); setError(''); setEnteringCode(true);
-            }}>Enter the code already sent to {challenge.phone}</button>}
-            <button type="submit" className="mk-primary" disabled={busy || !!challenge && cooldown > 0}>
-              {busy ? 'Please wait…' : challenge && cooldown ? 'New code in ' + cooldown + 's' : 'Continue'}
-            </button>
-          </form>
-        )}
-      </section>
+                <input id="login-code" className="w-full rounded-xl bg-[#e8f0fe] px-3 py-3 text-center text-xl tracking-[0.25em] text-[#132a47] focus:outline-2 focus:outline-[#FE9A02]" ref={codeField} autoFocus required
+                  inputMode="numeric" autoComplete="one-time-code" aria-label="Six-digit code"
+                  aria-invalid={!!error} readOnly={busy} value={code}
+                  onChange={e => setCode(e.target.value.replace(/[^0-9]/g, '').slice(0, 6))} />
+                {error && <p className="mk-error" role="alert">{error}</p>}
+                <button className="w-full rounded-xl bg-gradient-to-r from-[#9403AC] via-[#A30653] to-[#F86805] py-3 text-sm font-bold text-white shadow-lg transition hover:brightness-110 disabled:opacity-60" disabled={busy || code.length !== 6} type="submit">
+                  {busy ? 'Please wait…' : secret ? 'Link and sign in' : 'Verify and sign in'}
+                </button>
+                <div className="flex flex-wrap items-center justify-between gap-x-2">
+                  <button type="button" className="inline-flex min-h-11 items-center gap-1 font-semibold text-[#FE9A02] disabled:text-white/65" disabled={busy} onClick={() => {
+                    setError(''); setCode(''); setEnteringCode(false);
+                    if (method === 'app') reset();
+                  }}><ArrowLeft size={16} aria-hidden="true" />Back</button>
+                  {method === 'sms' && <button type="button" className="inline-flex min-h-11 items-center gap-1 font-semibold text-[#FE9A02] disabled:text-white/65" disabled={busy || cooldown > 0}
+                    onClick={resend}>{cooldown ? 'Resend code in ' + cooldown + 's' : 'Resend code'}</button>}
+                </div>
+              </form>
+            ) : (
+              <form onSubmit={handleLogin} key="credentials" className="mt-3 space-y-3">
+                {portalMode==='ALL'&&<div className="flex rounded-xl bg-black/20 p-1 text-sm">{['Main','Sales portal'].map((name,i)=><button type="button" key={name} aria-pressed={sales===!!i} className={'min-h-10 flex-1 rounded-lg '+(sales===!!i?'bg-white text-[#230249] font-bold':'text-white')} disabled={busy} onClick={()=>{reset(); setSales(!!i); setIdentifier(''); setPassword(''); setShowPassword(false)}}>{name}</button>)}</div>}
+                <div>
+                  <label htmlFor="login-id" className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-white/90">
+                    Email or Phone Number
+                  </label>
+                  <div className="relative">
+                    <Mail className="pointer-events-none absolute left-3.5 top-3.5 h-4 w-4 text-slate-500" />
+                    <input
+                      id="login-id" type="text" aria-label="Email or phone number" autoCapitalize="none" spellCheck={false}
+                      required
+                      value={identifier}
+                      disabled={busy} onChange={e => { if (challenge) reset(); setIdentifier(e.target.value); }}
+                      placeholder="Enter email or phone"
+                      autoComplete="username"
+                      className="w-full rounded-xl border border-white/20 bg-[#e8f0fe] py-3 pl-10 pr-3.5 text-sm text-[#132a47] placeholder-slate-500 focus:border-[#FE9A02] focus:bg-white focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <div className="mb-1.5 flex items-center justify-between">
+                    <label htmlFor="login-password" className="text-[11px] font-bold uppercase tracking-wider text-white/90">
+                      Password
+                    </label>
+                    <button
+                      type="button"
+                      aria-expanded={help} onClick={() => setHelp(!help)}
+                      className="text-xs font-semibold text-[#FE9A02] hover:underline"
+                    >
+                      Forgot?
+                    </button>
+                  </div>
+                  <div className="relative">
+                    <Lock className="pointer-events-none absolute left-3.5 top-3.5 h-4 w-4 text-slate-500" />
+                    <input
+                      id="login-password" disabled={busy} type={showPassword ? 'text' : 'password'}
+                      required
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="Enter your password"
+                      autoComplete="current-password"
+                      className="w-full rounded-xl border border-white/20 bg-[#e8f0fe] py-3 pl-10 pr-10 text-sm text-[#132a47] placeholder-slate-500 focus:border-[#FE9A02] focus:bg-white focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((v) => !v)}
+                      aria-label={showPassword ? 'Hide password' : 'Show password'}
+                      className="absolute right-3 top-3 rounded-md p-0.5 text-slate-500 hover:text-[#310264]"
+                    >
+                      {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
+                  </div>
+                </div>
+                {help && <p className="text-xs text-orange-100" role="status">Contact your administrator or MKASH Support to recover your account. Never share a login code.</p>}
+                <fieldset className="min-w-0" disabled={busy}>
+                  <legend className="sr-only">Verification method</legend>
+                  <div className="mk-options">
+                    <label><input type="radio" name="method" value="email" disabled />Email<small>Coming soon</small></label>
+                    <label><input type="radio" name="method" value="sms" checked={method === 'sms'}
+                      onChange={() => { reset(); setMethod('sms'); }} />SMS</label>
+                    <label title="Google Authenticator"><input type="radio" name="method" value="app" checked={method === 'app'}
+                      disabled={!appEnabled} onChange={() => { reset(); setMethod('app'); }} />AUTH
+                      <small>{appEnabled ? 'Authenticator' : 'Paused'}</small>
+                    </label>
+                  </div>
+                </fieldset>
+                {error && <p className="mk-error" role="alert">{error}</p>}
+                {challenge && <button type="button" className="text-xs font-medium text-[#FE9A02] underline" onClick={() => {
+                  setPassword(''); setShowPassword(false); setError(''); setEnteringCode(true);
+                }}>Enter the code already sent to {challenge.phone}</button>}
+                <button type="submit" className="w-full rounded-xl bg-gradient-to-r from-[#9403AC] via-[#A30653] to-[#F86805] py-3 text-sm font-bold text-white shadow-lg transition hover:brightness-110 disabled:opacity-60" disabled={busy || !!challenge && cooldown > 0}>
+                  {busy ? 'Please wait…' : challenge && cooldown ? 'New code in ' + cooldown + 's' : 'Continue'}
+                </button>
+              </form>
+            )}
+
+            {/* Clean Production Help Text */}
+            <div className="mt-3 text-center text-xs text-white/80">
+              Need access?{' '}
+              <span className="font-semibold text-[#FE9A02]">Contact your MKASH Administrator.</span>
+            </div>
+          </div>
+        </div>
+
+        {/* Footer Outside Card */}
+        <footer className="mt-5 text-center text-xs text-white/85 drop-shadow">
+          &copy; 2026 MKASH. Serving the Underserved. All rights reserved.
+        </footer>
+      </div>
     </div>
   );
 };
