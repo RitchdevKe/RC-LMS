@@ -1,6 +1,7 @@
 import { staffSetup } from './staffSetup.js';
 import { resolveDarajaConfig } from '../domain/mpesaStk.js';
 import { tililUssd } from './tililUssd.js';
+import { approvalRules } from './approvalRules.js';
 import { Router } from 'express';
 import { requireAuth } from '../middleware/auth.js';
 import { portalHost } from '../domain/loginMfa.js';
@@ -129,6 +130,7 @@ apiRouter.use('/sme', smeRouter);
 apiRouter.use('/employee', employeeRouter);
 apiRouter.use('/affiliate', affiliateRouter);
 apiRouter.use('/finance', financeRouter);
+apiRouter.use('/approval-rules',approvalRules);
 apiRouter.use('/operations', operationsRouter);
 apiRouter.use('/client-smart', clientSmartRouter);
 apiRouter.use('/client-team', clientTeamRouter);

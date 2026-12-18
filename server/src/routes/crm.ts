@@ -980,6 +980,8 @@ crmRouter.patch('/smes/:id', requirePortal('ADMIN'), requireSubmodule('registrat
   const smeId = String(req.params.id);
   const b = req.body as {
     legalName?: string;
+    registrationNumber?: string;
+    kraPin?: string;
     tradingName?: string;
     sector?: string;
     county?: string;
@@ -1004,6 +1006,22 @@ crmRouter.patch('/smes/:id', requirePortal('ADMIN'), requireSubmodule('registrat
     return;
   }
   const now = nowNairobiISO();
+  if((b.registrationNumber!==undefined&&typeof b.registrationNumber!=='string')||(b.kraPin!==undefined&&typeof b.kraPin!=='string'))
+    return void res.status(400).json({error:'Company identifiers must be text.'});
+  const registration=b.registrationNumber===undefined?existing.registration_number:String(b.registrationNumber??'').trim().toUpperCase();
+  const pin=b.kraPin===undefined?existing.kra_pin:String(b.kraPin??'').trim().toUpperCase();
+  if(registration!==existing.registration_number||pin!==existing.kra_pin){
+    if(!hasCapability(req.auth!.access,'canApprove')||req.auth!.isPreview)
+      return void res.status(403).json({error:'Updating employer identifiers requires an authorised MKASH approver.'});
+    if(!/^[A-Z0-9][A-Z0-9 .\\/-]{2,59}$/.test(registration)||!/^P\d{9}[A-Z]$/.test(pin))
+      return void res.status(400).json({error:'Enter the registration number and company KRA PIN exactly as shown on the certificates.'});
+    if(db.prepare('SELECT 1 FROM smes WHERE id<>? AND (upper(trim(registration_number))=? OR upper(trim(kra_pin))=?)').get(smeId,registration,pin))
+      return void res.status(409).json({error:'The company registration number or KRA PIN belongs to another employer.'});
+    if(existing.kyb_status==='VERIFIED' && (existing.registration_number&&registration!==existing.registration_number||existing.kra_pin&&pin!==existing.kra_pin))
+      return void res.status(409).json({error:'Reopen KYB verification before replacing an existing verified identifier.'});
+  }
+  if(b.county!==undefined && (typeof b.county!=='string'||!b.county.trim()||b.county.length>80))
+    return void res.status(400).json({error:'Enter the company county.'});
   const nextKyb = b.kybStatus ?? existing.kyb_status;
   if (b.kybStatus !== undefined && b.kybStatus !== existing.kyb_status && !hasCapability(req.auth!.access, 'canApprove')) {
     res.status(403).json({ error: 'Permission denied: your role lacks Approve capability to update KYB verification status.' });
@@ -1040,6 +1058,7 @@ crmRouter.patch('/smes/:id', requirePortal('ADMIN'), requireSubmodule('registrat
 
   db.prepare(
     `UPDATE smes SET
+      registration_number = ?, kra_pin = ?,
       legal_name = ?,
       trading_name = ?,
       sector = ?,
@@ -1061,6 +1080,7 @@ crmRouter.patch('/smes/:id', requirePortal('ADMIN'), requireSubmodule('registrat
       verified_at = ?
      WHERE id = ?`
   ).run(
+    registration,pin,
     b.legalName?.trim() || existing.legal_name,
     b.tradingName?.trim() || existing.trading_name,
     b.sector ?? existing.sector,
@@ -1101,8 +1121,8 @@ crmRouter.patch('/smes/:id', requirePortal('ADMIN'), requireSubmodule('registrat
     req.auth!.role,
     smeId,
     smeId,
-    JSON.stringify({ kybStatus: existing.kyb_status, status: existing.status, riskGrade: existing.risk_grade, name:existing.legal_name,contact:existing.primary_contact_name,email:existing.primary_contact_email,phone:existing.primary_contact_phone,address:existing.address,manager:existing.relationship_manager }),
-    JSON.stringify({ kybStatus: nextKyb, status: nextStatus, riskGrade: b.riskGrade ?? existing.risk_grade,name:b.legalName??existing.legal_name,contact:b.primaryContactName??existing.primary_contact_name,email:nextEmail,phone:nextPhone,address:b.address??existing.address,manager:b.relationshipManager??existing.relationship_manager }),
+    JSON.stringify({ registration:existing.registration_number,pinSuffix:existing.kra_pin?.slice(-4),county:existing.county,kybStatus: existing.kyb_status, status: existing.status, riskGrade: existing.risk_grade, name:existing.legal_name,contact:existing.primary_contact_name,email:existing.primary_contact_email,phone:existing.primary_contact_phone,address:existing.address,manager:existing.relationship_manager }),
+    JSON.stringify({ registration,pinSuffix:pin?.slice(-4),county:b.county??existing.county,kybStatus: nextKyb, status: nextStatus, riskGrade: b.riskGrade ?? existing.risk_grade,name:b.legalName??existing.legal_name,contact:b.primaryContactName??existing.primary_contact_name,email:nextEmail,phone:nextPhone,address:b.address??existing.address,manager:b.relationshipManager??existing.relationship_manager }),
     now
   );
 

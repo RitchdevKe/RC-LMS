@@ -1,3 +1,4 @@
+import { ApprovalPending } from '../../api/client';
 import { downloadCollateralEvidence } from '../../api/collateralEvidence';
 import React, { useMemo, useState } from 'react';
 import {
@@ -66,6 +67,7 @@ export interface OperationsCommandPayload {
     reason: string | null;
     created_at: string;
   }>;
+  approvalProgress?:Array<{id:string;kind:string;label:string;next:string;proposal:any;votes:{name:string}[];total:number}>;
   approvals: {
     payrollBatches: any[];
     pendingCheques: any[];
@@ -322,6 +324,7 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
     try {
       await fn();
     } catch (e: unknown) {
+      if(e instanceof ApprovalPending){onNotify(e.message);setCreditDecisionModal(null);onReload();return;}
       onError(e instanceof Error ? e.message : 'Operation failed');
     } finally {
       setBusyId(null);
@@ -1127,6 +1130,15 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
             </div>
           </div>
 
+          {!!opsData.approvalProgress?.length&&<section className="rounded-xl border border-purple-200 bg-white p-4 text-sm">
+            <h2 className="font-bold text-purple-950">Awaiting further signatures</h2>
+            {opsData.approvalProgress.map(p=><div key={p.kind+p.id} className="mt-2 break-words border-t py-2">
+              <strong>{p.label}</strong> &middot; {p.votes.length} of {p.total} signed by {p.votes.map(v=>v.name).join(', ')}
+              <p>Next approver &middot; {p.next}</p>
+              {p.proposal.rationale&&<p>{p.proposal.decision} &middot; {p.proposal.rationale}</p>}
+              {p.proposal.smeId&&<p>Employer &middot; {p.proposal.smeId}</p>}
+            </div>)}
+          </section>}
           {/* 4 Approval-Only KPI Cards */}
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-xs">
@@ -1337,7 +1349,8 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
                             type="button"
                             onClick={() => {
                               setCreditDecisionModal(a);
-                              setCreditDecisionForm({ decision: 'APPROVE', rationale: '', disburseImmediately: false, statementRef: '' });
+                              setCreditDecisionForm(opsData.approvalProgress?.find(p=>p.kind==='credit'&&p.id===a.id)?.proposal ??
+                                { decision: 'APPROVE', rationale: '', disburseImmediately: false, statementRef: '' });
                             }}
                             className="rounded-xl bg-[#087F8C] px-3 py-1.5 font-bold text-white hover:bg-[#06636D]"
                           >

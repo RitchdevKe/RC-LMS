@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { ApprovalError,authorizeStep,reviewState } from '../domain/approvalRules.js';
 import { liveEmployer } from '../domain/ussdServices.js';
 import { allowsDemoData,getDb,newId,runInTx } from '../db/index.js';
 import { requirePortal,requireSubmodule,resolveScopedSmeId,requireCapability } from '../middleware/auth.js';
@@ -10,11 +11,21 @@ export const monthlyRosterRouter=Router();
 type DB=ReturnType<typeof getDb>;
 type Member={id:string;name:string;idNo:string;phone:string;salary:string;email:string;status:string;channel:string;account:string;bank:string};
 const managers=['PRIMARY_OWNER','PAYROLL_PREPARER','PAYROLL_APPROVER','DIRECTOR'];
-function periodInfo(){
+function periodInfo(requestLate=false){
   const t=getNairobiDateParts();
   const current=t.isoDate.slice(0,7);
-  const period=t.day<15 ? current : new Date(Date.UTC(t.year,t.month,1)).toISOString().slice(0,7);
-  return {current,period,canDecide:current===period};
+  const lateAvailable=t.day>=15&&t.day<=20;
+  const late=lateAvailable&&requestLate;
+  const period=t.day<15||late ? current : new Date(Date.UTC(t.year,t.month,1)).toISOString().slice(0,7);
+  return {current,period,late,lateAvailable,canDecide:current===period};
+}
+function published(db:DB,sme:string,period:string){
+  return !!db.prepare("SELECT 1 FROM monthly_roll_calls WHERE sme_id=? AND period=? AND state='APPROVED'").get(sme,period);
+}
+function progress(db:DB,late:boolean,prev:any){
+  if(!prev||prev.state!=='SUBMITTED')return null;
+  const {steps,votes,next}=reviewState(db,late?'LATE':'MONTHLY','roster',prev.id,prev);
+  return {steps,votes,next};
 }
 
 function baseline(db:DB,sme:string){
@@ -106,20 +117,22 @@ monthlyRosterRouter.use(requirePortal('SME','ADMIN'),requireSubmodule('payroll:r
 monthlyRosterRouter.get('/',(req,res)=>{
   const sme=resolveScopedSmeId(req,res,req.query.smeId as string);
   if(!sme)return;
-  const db=getDb(),clock=periodInfo(),prev=latest(db,sme,clock.period),base=baseline(db,sme);
+  const db=getDb(),clock=periodInfo(req.query.late==='1'),prev=latest(db,sme,clock.period),base=baseline(db,sme);
   const rows=prev ? JSON.parse(String(prev.rows_json)):base.map(r=>({...r,status:r.status==='ACTIVE'?'':r.status}));
   const timeline=db.prepare(`SELECT r.state,r.created_at,r.note,r.revision,u.full_name actor FROM monthly_roll_calls r
      JOIN users u ON u.id=r.actor_id WHERE r.sme_id=? AND period=? ORDER BY revision DESC LIMIT 15`).all(sme,clock.period);
   const a=req.auth!;
   const edit=a.portal==='SME' && managers.includes(a.role) && a.access.capabilities.canEdit && !a.isPreview;
-  res.json({...clock,rows,base,timeline,state:prev?.state||'DRAFT',revision:prev?.revision||0,
-    canEdit:edit&&prev?.state!=='SUBMITTED',canAdd:edit&&a.access.capabilities.canAdd,
-    canReview:clock.canDecide&&a.portal==='ADMIN'&&a.access.capabilities.canApprove&&!a.isPreview&&prev?.state==='SUBMITTED'&&prev.submitted_by!==a.userId});
+  const closed=clock.late&&published(db,sme,clock.period);
+  res.json({...clock,closed,progress:progress(db,clock.late,prev),rows,base,timeline,state:prev?.state||'DRAFT',revision:prev?.revision||0,
+    canEdit:edit&&!closed&&prev?.state!=='SUBMITTED',canAdd:edit&&a.access.capabilities.canAdd,
+    canReview:clock.canDecide&&!closed&&a.portal==='ADMIN'&&a.access.capabilities.canApprove&&!a.isPreview&&prev?.state==='SUBMITTED'&&prev.submitted_by!==a.userId});
 });
 monthlyRosterRouter.post('/',(req,res)=>{
   const a=req.auth!,b=req.body||{},sme=resolveScopedSmeId(req,res,b.smeId);
   if(!sme)return;
   const decision=['APPROVED','RETURNED'].includes(b.action);
+  if(a.profileUserId&&b.action!=='DRAFT')return void res.status(403).json({error:'Sign in as the employer or MKASH approver directly to sign a payroll.'});
   if(a.isPreview)return void res.status(403).json({error:'Preview cannot change payroll.'});
   if(decision ? a.portal!=='ADMIN'||!a.access.capabilities.canApprove :
       a.portal!=='SME'||!managers.includes(a.role)||!a.access.capabilities.canEdit||!['DRAFT','SUBMITTED'].includes(b.action))
@@ -127,13 +140,16 @@ monthlyRosterRouter.post('/',(req,res)=>{
   const db=getDb();
   try {
     const state=runInTx(db,()=>{
-      const clock=periodInfo(),period=clock.period;
+      const clock=periodInfo(b.late===true),period=clock.period;
+      if(b.late===true&&!clock.late)bad('Late approval is available only from the 15th through the 20th, Nairobi time.');
+      if(clock.late && published(db,sme,period))bad('Payroll is already approved for this month. A late approval cannot replace it.');
       if(period!==b.period || !clock.canDecide && b.action!=='DRAFT')bad('Submission and approval are open on the 1st through 14th, Nairobi time. Reload the current roll call.');
       const prev=latest(db,sme,period);
       if((prev?.revision||0)!==b.revision)bad('The roster changed. Reload and review the latest revision.');
       if(decision && (prev?.state!=='SUBMITTED'||a.userId===prev.submitted_by))bad('A different MKASH approver must review a submitted roster.');
       if(!decision && prev?.state==='SUBMITTED')bad('Ask MKASH to return the submitted roster before editing.');
       const note=norm(b.note);
+      if(clock.late&&b.action!=='DRAFT'&&note.length<10)bad('Explain the late payroll decision in at least 10 characters.');
       if(note.length>500||b.action==='RETURNED'&&!note)bad('Provide a return reason of up to 500 characters.');
       const emp=db.prepare('SELECT status,kyb_status FROM smes WHERE id=?').get(sme);
       if(!emp || !['ACTIVE','ONBOARDING'].includes(String(emp.status)))bad('Employer is not active.');
@@ -145,19 +161,37 @@ monthlyRosterRouter.post('/',(req,res)=>{
       if(b.action==='APPROVED'){
         if(emp!.status!=='ACTIVE'||emp!.kyb_status!=='VERIFIED')bad('Complete employer verification before approving this payroll.');
         if(!allowsDemoData(db)&&!liveEmployer(db,sme))bad('MKASH must verify the original employer registration before payroll approval.');
+        // A verified internal Staff login must not be displaced by a different M-Pesa number or identity.
+        const contacts=db.prepare(`SELECT i.full_name,i.national_id,c.phone FROM verified_staff_contacts c
+          JOIN internal_staff i ON i.id=c.staff_id WHERE c.sme_id=?`).all(sme);
+        for(const contact of contacts){
+          if(rows.some(row=>row.status==='ACTIVE' && (row.idNo===contact.national_id||row.phone===contact.phone) &&
+            (row.idNo!==contact.national_id||row.phone!==contact.phone||row.name.trim().toLowerCase()!==String(contact.full_name).trim().toLowerCase())))
+            bad('An active employee does not match the verified internal Staff name, National ID and M-Pesa number. Return to HR for correction.');
+        }
+        if(!rows.some(r=>r.status==='ACTIVE')&&clock.late)bad('A late enrolment must include an active employee.');
+        const vote=authorizeStep(db,a,clock.late?'LATE':'MONTHLY','roster',String(prev!.id),maker,prev);
+        vote.commit();
+        if(!vote.final){
+          if(note)db.prepare('UPDATE approval_votes SET proposal=? WHERE fingerprint=? AND actor=?')
+            .run(JSON.stringify({note}),vote.fingerprint,a.userId);
+          return 'PARTIAL';
+        }
         roster=publish(db,sme,period,maker,a.userId,base,rows,now);
       }
       const id=newId('roll');
       db.prepare(`INSERT INTO monthly_roll_calls(id,sme_id,period,revision,state,actor_id,submitted_by,rows_json,note,created_at,roster_id)
         VALUES(?,?,?,?,?,?,?,?,?,?,?)`).run(id,sme,period,b.revision+1,b.action,a.userId,maker,JSON.stringify(rows),note,now,roster);
+      if(roster&&clock.late)db.prepare('INSERT INTO late_payroll_approvals VALUES(?,?,?,?,?,?,?)')
+        .run(id,sme,period,prev!.id,note,a.userId,now);
       db.prepare(`INSERT INTO audit_events(id,correlation_id,actor_user_id,actor_role,portal,sme_id,action,entity_type,entity_id,after_json,reason,created_at)
         VALUES(?,?,?,?,?,?,?,'ROSTER_PERIOD',?,?,?,?)`).run(newId('aud'),id,a.userId,a.role,a.portal,sme,'MONTHLY_ROSTER_'+b.action,roster||id,
-          JSON.stringify({period,revision:b.revision+1,employees:rows.length,submittedBy:maker,rosterId:roster}),note||'Monthly roll call',now);
+          JSON.stringify({period,revision:b.revision+1,employees:rows.length,late:clock.late,submittedBy:maker,rosterId:roster}),note||'Monthly roll call',now);
       return b.action;
     });
     res.json({state});
   }catch(e){
-    if(e instanceof Invalid)return void res.status(409).json({error:e.message});
+    if(e instanceof Invalid||e instanceof ApprovalError)return void res.status(409).json({error:e.message});
     throw e;
   }
 });

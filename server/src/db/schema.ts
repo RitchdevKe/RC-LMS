@@ -299,13 +299,36 @@ CREATE TABLE IF NOT EXISTS monthly_roster_reminders (
  last_attempt INTEGER NOT NULL, receipt TEXT, PRIMARY KEY(sme_id,period)
 );
 
-CREATE VIEW IF NOT EXISTS approved_salary_sources AS
+CREATE TABLE IF NOT EXISTS approval_policies (
+ id TEXT PRIMARY KEY, scope TEXT NOT NULL, steps TEXT NOT NULL, changed_by TEXT NOT NULL REFERENCES users(id), changed_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS approval_scope ON approval_policies(scope);
+CREATE TABLE IF NOT EXISTS approval_votes (
+ id TEXT PRIMARY KEY, scope TEXT NOT NULL, policy_id TEXT NOT NULL, kind TEXT NOT NULL, source TEXT NOT NULL,
+ fingerprint TEXT NOT NULL, step INTEGER NOT NULL, actor TEXT NOT NULL REFERENCES users(id),
+ proposal TEXT NOT NULL, voted_at TEXT NOT NULL, UNIQUE(fingerprint,actor), UNIQUE(fingerprint,step)
+);
+CREATE INDEX IF NOT EXISTS approval_history ON approval_votes(kind,source);
+CREATE TABLE IF NOT EXISTS late_payroll_approvals (
+ id TEXT PRIMARY KEY REFERENCES monthly_roll_calls(id), sme_id TEXT NOT NULL, period TEXT NOT NULL,
+ submission TEXT UNIQUE NOT NULL REFERENCES monthly_roll_calls(id), reason TEXT NOT NULL,
+ signed_by TEXT NOT NULL REFERENCES users(id), signed_at TEXT NOT NULL, UNIQUE(sme_id,period)
+);
+DROP VIEW IF EXISTS approved_salary_sources;
+CREATE VIEW approved_salary_sources AS
  SELECT n.id FROM net_salary_snapshots n
  JOIN employee_roster_periods r ON r.id=n.roster_period_id AND r.sme_id=n.sme_id AND r.status='CONFIRMED'
  JOIN monthly_roll_calls c ON c.roster_id=r.id AND c.state='APPROVED' AND c.sme_id=r.sme_id
    AND c.period=n.period_label AND c.period=r.period_label AND c.submitted_by=r.uploaded_by
    AND c.actor_id=r.approved_by AND c.actor_id<>c.submitted_by AND c.created_at=r.confirmed_at
-   AND substr(c.created_at,1,7)=c.period AND substr(c.created_at,9,2) BETWEEN '01' AND '14'
+   AND substr(c.created_at,1,7)=c.period AND (
+     substr(c.created_at,9,2) BETWEEN '01' AND '14' OR
+     (substr(c.created_at,9,2) BETWEEN '15' AND '20' AND EXISTS (
+       SELECT 1 FROM late_payroll_approvals a JOIN monthly_roll_calls sub ON sub.id=a.submission
+       WHERE a.id=c.id AND a.sme_id=c.sme_id AND a.period=c.period AND a.signed_by=c.actor_id
+         AND a.signed_at=c.created_at AND length(trim(a.reason))>=10 AND sub.state='SUBMITTED'
+         AND sub.period=c.period AND sub.sme_id=c.sme_id AND sub.actor_id=c.submitted_by AND sub.revision=c.revision-1
+     )))
  JOIN smes s ON s.id=r.sme_id AND s.status='ACTIVE' AND s.kyb_status='VERIFIED'
  JOIN sme_employees e ON e.id=n.employee_id AND e.sme_id=n.sme_id AND e.effective_period=n.period_label
    AND e.status='ACTIVE' AND e.net_salary_cents=n.net_salary_cents

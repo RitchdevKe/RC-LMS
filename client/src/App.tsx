@@ -1,3 +1,4 @@
+import {ApprovalRules} from './portals/admin/ApprovalRules';
 import {EmailLanding} from './components/common/EmailConsent';
 import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { AuthUser, PersonaItem, PortalType } from './types';
@@ -241,6 +242,7 @@ export function App() {
         </div>
       );
     }
+    if (activeNav === 'settings:approvals') return <ApprovalRules/>;
     if (activeNav === 'crm:sales-team') return <SalesDesk user={user} commissions={false} />;
 
     if (activeNav === 'registration:smes') {

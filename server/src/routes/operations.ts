@@ -3,6 +3,7 @@ import { SUPPORT_CASE_SELECT, SUPPORT_MESSAGE_SELECT } from '../domain/supportEv
 import { findOutboundEvidence, matchOutboundEvidence } from '../domain/outboundEvidence.js';
 import { facilityAgeing } from '../domain/facilityAgeing.js';
 import { createHash } from 'node:crypto';
+import { queueProgress } from '../middleware/approvalAccess.js';
 import { Router } from 'express';
 import { getDb, newId, runInTx } from '../db/index.js';
 import { requireAuth, requireCapability, requirePortal, requireSubmodule } from '../middleware/auth.js';
@@ -499,6 +500,8 @@ operationsRouter.get(
     approvalsValueCents,
     exceptionsValueCents,
     recentCheckerDecisions: mayRead('approvals') ? recentCheckerDecisions : [],
+    approvalProgress:mayRead('approvals')?queueProgress({batch:payrollBatches,cheque:pendingCheques,credit:creditApplications,
+      commission:accruedCommissions,referral:affiliateReferrals,kyc:pendingKycDocs,risk:pendingRiskDocs}):[],
     approvals: {
       payrollBatches: mayRead('approvals') ? payrollBatches : [],
       pendingCheques: mayRead('approvals') ? pendingCheques : [],

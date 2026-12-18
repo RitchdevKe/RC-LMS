@@ -1034,6 +1034,11 @@ export default function EmployerDesk({ user, page, navigate }: Props) {
                     void save('/crm/smes/' + s.id, Object.fromEntries(new FormData(e.currentTarget)), 'PATCH');
                   }}
                 >
+                  {caps?.canApprove&&<>
+                    <label>Company registration number<input name="registrationNumber" required defaultValue={s.registration_number} readOnly={!!s.registration_number&&s.kyb_status==='VERIFIED'}/></label>
+                    <label>Company KRA PIN<input name="kraPin" required defaultValue={s.kra_pin} readOnly={!!s.kra_pin&&s.kyb_status==='VERIFIED'}/></label>
+                  </>}
+                  <label>County<input name="county" required defaultValue={s.county} maxLength={80}/></label>
                   {Object.entries({
                     legalName: 'legal_name',
                     tradingName: 'trading_name',

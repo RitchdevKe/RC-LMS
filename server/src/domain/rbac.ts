@@ -90,6 +90,7 @@ export const ALL_ADMIN_SUBMODULES: Array<{ moduleKey: string; submoduleId: strin
   { moduleKey: 'settings', submoduleId: 'settings:profile' },
   { moduleKey: 'settings', submoduleId: 'settings:roles' },
   { moduleKey: 'settings', submoduleId: 'settings:permissions' },
+  { moduleKey: 'settings', submoduleId: 'settings:approvals' },
   { moduleKey: 'settings', submoduleId: 'settings:widgets' },
   { moduleKey: 'settings', submoduleId: 'settings:rates-rules' },
   { moduleKey: 'settings', submoduleId: 'settings:constants' },

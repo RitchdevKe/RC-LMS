@@ -1,8 +1,10 @@
 import type { RequestHandler } from 'express';
-import { getDb } from '../db/index.js';
+import { ApprovalError,authorizeStep,policy,reviewState } from '../domain/approvalRules.js';
+import { getDb,runInTx } from '../db/index.js';
 import { requireCapability, requireSubmodule } from './auth.js';
 
 const sources = {
+  batch:"SELECT prepared_by maker FROM payroll_batches WHERE id=? AND status IN ('SME_APPROVED','RELEASE_PENDING','PARTIALLY_DISBURSED')",
   cheque: "SELECT recorded_by AS maker FROM payment_receipts WHERE id=? AND channel='CHEQUE' AND clearing_status='PENDING_CLEARING'",
   credit: `SELECT (SELECT actor_user_id FROM audit_events WHERE entity_type='CREDIT_APPLICATION'
     AND entity_id=a.id AND action IN ('CREDIT_APPLICATION_SUBMITTED','APPLICATION_SUBMITTED')
@@ -20,7 +22,8 @@ const sources = {
 };
 
 export function approvalAccess(kind: keyof typeof sources, capability: 'canEdit' | 'canApprove' | null, ...tabs: string[]): RequestHandler {
-  return (req, res, next) => {
+  return (req, res, proceed) => {
+    const next=()=>queueGate(kind)(req,res,proceed);
     if (req.body?.approvalInbox !== true) {
       return requireSubmodule(...tabs)(req, res, () => capability ? requireCapability(capability)(req, res, next) : next());
     }
@@ -48,4 +51,89 @@ export function approvalAccess(kind: keyof typeof sources, capability: 'canEdit'
       next();
     }));
   };
+}
+
+type Kind=keyof typeof sources;
+const tables:Record<Kind,string>={batch:'payroll_batches',cheque:'payment_receipts',credit:'credit_applications',
+  commission:'commission_accruals',referral:'affiliate_referrals',kyc:'documents',risk:'credit_score_documents'};
+
+function proposalFor(kind:Kind,b:any){
+  switch(kind){
+    case 'batch':return {release:true};
+    case 'cheque':return b.action==='CLEAR'?{action:'CLEAR',invoiceId:b.invoiceId||null}:null;
+    case 'credit':return ['APPROVE','CONDITIONALLY_APPROVE'].includes(b.decision)?
+      {decision:b.decision,rationale:b.rationale,conditions:b.conditions||[],disburseImmediately:b.disburseImmediately!==false,statementRef:b.statementRef||''}:null;
+    case 'referral':return b.attributionStatus==='APPROVED'?{smeId:b.smeId,activationDate:b.activationDate||null}:null;
+    case 'kyc':return b.status==='VERIFIED'?{status:'VERIFIED'}:null;
+    case 'commission':return b.status==='APPROVED'?{status:'APPROVED'}:null;
+    case 'risk':return b.reviewStatus==='VERIFIED'?{reviewStatus:'VERIFIED'}:null;
+  }
+}
+
+function queueRecord(kind:Kind,id:string){
+  const db=getDb();
+  const row=db.prepare('SELECT * FROM '+tables[kind]+' WHERE id=?').get(id);
+  const lines=kind==='batch'?db.prepare('SELECT * FROM payroll_lines WHERE batch_id=? ORDER BY id').all(id):[];
+  return {row,lines};
+}
+
+// Use the same rule from the inbox and the underlying module. Existing checks run first.
+export function queueGate(kind:Kind):RequestHandler{
+  return (req,res,next)=>{
+    const db=getDb(),current=policy(db,'QUEUE'),a=req.auth!,b=req.body||{};
+    if(current.id==='default')return next();
+    const id=String(req.params.docId??req.params.batchId??req.params.id);
+    const proposal=proposalFor(kind,b);
+    if(kind==='commission'&&b.status==='PAID'&&db.prepare('SELECT status FROM commission_accruals WHERE id=?').get(id)?.status!=='APPROVED')
+      return void res.status(409).json({error:'Approve this commission before attempting payment.'});
+    if(!proposal)return next();
+    const record=queueRecord(kind,id);
+    const maker=db.prepare(sources[kind]).get(id)?.maker;
+    if(!maker||!record.row||kind==='risk'&&record.row.application_id!==req.params.id)
+      return void res.status(409).json({error:'This item needs a pending record with a verified maker.'});
+    if(kind==='batch'&&(record.row.approved_by_sme===a.userId || record.row.approved_by_sme===a.fullName||b.simulateFailEmployeeIds||b.disbursementDateISO))
+      return void res.status(403).json({error:'An independent approver and original payroll evidence are required.'});
+    if(kind==='credit' && b.disburseImmediately===true && b.approvalInbox!==true)
+      return void res.status(409).json({error:'Use the Operations inbox and matching statement evidence for immediate disbursement.'});
+    if(kind==='credit'&&(!String(b.rationale||'').trim()||typeof b.disburseImmediately!=='boolean'||
+      (b.disburseImmediately&&!String(b.statementRef||'').trim())))
+      return void res.status(400).json({error:'Give a rationale and choose whether to disburse. Immediate payment requires a bank statement reference.'});
+    if(kind==='referral'&&(!b.smeId||!db.prepare('SELECT 1 FROM smes WHERE id=?').get(String(b.smeId))))
+      return void res.status(400).json({error:'Select the employer for this referral.'});
+    const prior=db.prepare('SELECT proposal,fingerprint FROM approval_votes WHERE policy_id=? AND kind=? AND source=? ORDER BY rowid DESC LIMIT 1')
+      .get(current.id,kind,id);
+    if(prior&&prior.proposal!==JSON.stringify(proposal)&&reviewState(db,'QUEUE',kind,id,record,JSON.parse(String(prior.proposal))).fingerprint===prior.fingerprint)
+      return void res.status(409).json({error:'The proposal differs from the signed version. Review the pending proposal in Operations.'});
+    try{
+      const vote=authorizeStep(db,a,'QUEUE',kind,id,String(maker),record,proposal);
+      if(!vote.final){
+        runInTx(db,vote.commit);
+        return void res.status(202).json({approvalPending:true,message:vote.message});
+      }
+      // These route handlers are synchronous. A failed settlement or validation must never consume a final signature.
+      runInTx(db,()=>{
+        next();
+        if(res.writableEnded&&res.statusCode>=200&&res.statusCode<300)vote.commit();
+      });
+    }catch(e){
+      if(e instanceof ApprovalError)return void res.status(403).json({error:e.message});
+      throw e;
+    }
+  };
+}
+
+export function queueProgress(groups:Record<Kind,any[]>){
+  const db=getDb(),current=policy(db,'QUEUE');
+  if(current.id==='default')return [];
+  const result=[];
+  const query=db.prepare('SELECT proposal FROM approval_votes WHERE policy_id=? AND kind=? AND source=? ORDER BY rowid DESC LIMIT 1');
+  for(const kind of Object.keys(groups) as Kind[])for(const item of groups[kind]){
+    const saved=query.get(current.id,kind,item.id);
+    if(!saved)continue;
+    const proposal=JSON.parse(String(saved.proposal));
+    const {votes,next,steps}=reviewState(db,'QUEUE',kind,item.id,queueRecord(kind,item.id),proposal,current);
+    if(votes.length&&votes.length<steps.length)result.push({id:item.id,kind,proposal,votes,next,total:steps.length,
+      label:item.batch_no||item.application_no||item.receipt_no||item.title||item.id});
+  }
+  return result;
 }

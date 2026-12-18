@@ -3,6 +3,8 @@ import {apiFetch} from '../../api/client';
 import {downloadRollCall,importRollCall,type Member} from './rollCallFile';
 
 type Review={
+  late:boolean;lateAvailable:boolean;current:string;closed:boolean;
+  progress?:{steps:string[];votes:{actor:string;name:string}[];next:string};
   period:string;revision:number;state:string;rows:Member[];base:Member[];
   canEdit:boolean;canAdd:boolean;canDecide:boolean;canReview:boolean;
   timeline:{revision:number;state:string;actor:string;created_at:string;note:string}[];
@@ -16,6 +18,7 @@ const endpoint='/sme/roster/monthly';
 const limit=20;
 
 export function MonthlyRoster({scope,focus,onReload}:{scope?:string;focus:string;onReload:()=>void}){
+  const [late,setLate]=useState(false);
   const [review,setReview]=useState<Review>();
   const [rows,setRows]=useState<Member[]>([]);
   const [query,search]=useState(''),[page,go]=useState(0),[note,setNote]=useState('');
@@ -24,7 +27,7 @@ export function MonthlyRoster({scope,focus,onReload}:{scope?:string;focus:string
   useEffect(()=>{
     const controller=new AbortController();
     wait(true);fail('');
-    apiFetch<Review>(endpoint+(scope?'?smeId='+encodeURIComponent(scope):''),{signal:controller.signal})
+    apiFetch<Review>(endpoint+'?late='+(late?'1':'0')+(scope?'&smeId='+encodeURIComponent(scope):''),{signal:controller.signal})
       .then(data=>{
         if(controller.signal.aborted)return;
         const add=!reload&&focus==='new'&&data.canEdit&&data.canAdd;
@@ -35,7 +38,7 @@ export function MonthlyRoster({scope,focus,onReload}:{scope?:string;focus:string
       }).catch(e=>{if(!controller.signal.aborted)fail(e.message);})
       .finally(()=>{if(!controller.signal.aborted)wait(false);});
     return ()=>controller.abort();
-  },[scope,reload,focus]);
+  },[scope,reload,focus,late]);
   if(!review)return <div role="status">{error||'Loading roll call...'} {error&&<button className="rc-btn-soft" onClick={()=>refresh(n=>n+1)}>Retry</button>}</div>;
   const {period,state,revision,canAdd,canEdit,canReview,canDecide,timeline}=review;
   const base=new Map(review.base.map(r=>[r.id,r]));
@@ -56,8 +59,8 @@ export function MonthlyRoster({scope,focus,onReload}:{scope?:string;focus:string
     if(action==='APPROVED'&&!window.confirm('Approve '+period+' for '+active.length+' active employees with total net salary KES '+total.toLocaleString('en-KE')+'?'))return;
     wait(true);fail('');notify('');
     try{
-      await apiFetch(endpoint,{method:'POST',body:JSON.stringify({smeId:scope,period,revision,action,note,rows:canEdit?rows:undefined})});
-      edit(false);setReview(undefined);notify(action==='DRAFT'?'Draft saved.':action==='SUBMITTED'?'Sent to MKASH for approval.':action==='RETURNED'?'Returned to employer HR.':'Payroll approved. Salary snapshots saved.');
+      const result=await apiFetch<{state:string}>(endpoint,{method:'POST',body:JSON.stringify({smeId:scope,period,late:review?.late,revision,action,note,rows:canEdit?rows:undefined})});
+      edit(false);setReview(undefined);notify(result.state==='PARTIAL'?'Signature saved. Waiting for the next approver.':action==='DRAFT'?'Draft saved.':action==='SUBMITTED'?'Sent to MKASH for approval.':action==='RETURNED'?'Returned to employer HR.':'Payroll approved. Salary snapshots saved.');
       refresh(n=>n+1);onReload();
     }catch(e){fail((e as Error).message);wait(false);}
   }
@@ -67,9 +70,18 @@ export function MonthlyRoster({scope,focus,onReload}:{scope?:string;focus:string
         <h2 className="text-lg font-bold">Monthly roll call &middot; {period}</h2>
         <span className="rounded-full bg-white/15 px-3 py-1 text-xs font-bold">{state} {dirty?' / UNSAVED':''}</span>
       </div>
-      <p className="mt-2">{!canDecide?'The 14th has passed. Prepare next month now and submit from the 1st.':canReview?'Check each change, then approve or return to HR before the 15th.':state==='SUBMITTED'?'Awaiting MKASH approval. Contact MKASH to return it for changes.':'HR submission and MKASH approval are due by the 14th, Nairobi time.'}</p>
+      {review.lateAvailable&&<button type="button" className="mt-3 min-h-11 rounded-xl bg-white px-4 py-2 font-semibold text-purple-950" onClick={()=>{
+        if(dirty&&!confirm('Discard unsaved changes before switching months?'))return;
+        setReview(undefined);setLate(!review.late);notify('');refresh(n=>n+1);
+      }}>{review.late?'Prepare next month':'Late payroll for '+review.current}</button>}
+      <p className="mt-2">{review.late?(review.closed?'Payroll already approved for this month.': 'Late payroll closes on the 20th, Nairobi time. Only one approval per employer and month is allowed. Give a reason for each decision.'):!canDecide?'The 14th has passed. Prepare next month now and submit from the 1st.':canReview?'Check each change, then approve or return to HR before the 15th.':state==='SUBMITTED'?'Awaiting MKASH approval. Contact MKASH to return it for changes.':'HR submission and MKASH approval are due by the 14th, Nairobi time.'}</p>
       <p className="mt-2 text-xs">Eligible employees can dial *658*3# from their registered M-Pesa number on the 15th to 20th. No email or Staff account is required.</p>
     </header>
+    {review.progress&&<section className="rounded-xl border bg-white p-4">
+      <h3 className="font-bold">Approval progress &middot; {review.progress.votes.length} of {review.progress.steps.length}</h3>
+      <ol className="mt-2 space-y-1">{review.progress.steps.map((s,i)=><li key={i}>{i+1}. {s} &middot; {review.progress!.votes[i]?.name|| (i===review.progress!.votes.length?'Next':'Waiting')}</li>)}</ol>
+      <p className="mt-2 break-words">Submission note &middot; {timeline[0]?.note||'None'}</p>
+    </section>}
     <div className="space-y-3 rounded-2xl border bg-white p-4">
       <div className="flex flex-wrap gap-3 font-semibold">
         <span>{rows.length} staff</span><span className="text-teal-800">{active.length} active</span>
@@ -129,7 +141,7 @@ export function MonthlyRoster({scope,focus,onReload}:{scope?:string;focus:string
       {current+1} / {Math.ceil(visible.length/limit)}
       <button className="rc-btn-soft" disabled={(current+1)*limit>=visible.length} onClick={()=>go(current+1)}>Next</button>
     </div>}
-    {(canReview||canEdit)&&<label className="block font-semibold">Review note {canReview?'(required to return)':'(optional)'}
+    {(canReview||canEdit)&&<label className="block font-semibold">{review.late?'Reason for late payroll (at least 10 characters)':'Review note'} {review.late?'':canReview?'(required to return)':'(optional)'}
       <textarea className={input} maxLength={500} value={note} onChange={e=>setNote(e.target.value)}/>
     </label>}
     <div className="sticky bottom-0 z-10 space-y-2 rounded-xl border bg-white p-3 shadow-md">
@@ -138,12 +150,12 @@ export function MonthlyRoster({scope,focus,onReload}:{scope?:string;focus:string
       <div className="flex flex-wrap items-center gap-2">
         {canEdit&&<>
           <button className="rc-btn-soft" disabled={!rows.length} onClick={()=>send('DRAFT')}>Save draft</button>
-          {canDecide&&<button className="rc-btn-primary" disabled={!rows.length||!!unmarked} onClick={()=>send('SUBMITTED')}>Submit to MKASH</button>}
+          {canDecide&&<button className="rc-btn-primary" disabled={!rows.length||!!unmarked||(review.late&&note.trim().length<10)} onClick={()=>send('SUBMITTED')}>{review.late?'Submit late payroll':'Submit to MKASH'}</button>}
           {!!unmarked&&<span>Mark {unmarked} remaining</span>}
         </>}
         {canReview&&<>
-          <button className="rc-btn-soft" disabled={!note.trim()} onClick={()=>send('RETURNED')}>Return to HR</button>
-          <button className="rc-btn-primary" onClick={()=>send('APPROVED')}>Approve payroll</button>
+          <button className="rc-btn-soft" disabled={review.late?note.trim().length<10:!note.trim()} onClick={()=>send('RETURNED')}>Return to HR</button>
+          <button className="rc-btn-primary" disabled={review.late&&note.trim().length<10} onClick={()=>send('APPROVED')}>{review.progress&&review.progress.steps.length>review.progress.votes.length+1?'Sign this step':review.late?'Approve late payroll':'Approve payroll'}</button>
         </>}
         {!canReview&&!canEdit&&<span>Read only &middot; {state}</span>}
       </div>

@@ -196,6 +196,7 @@ export const ADMIN_NAV_MODULES: NavModule[] = [
       { id: 'settings:profile', label: 'Profile' },
       { id: 'settings:roles', label: 'Roles' },
       { id: 'settings:permissions', label: 'Permissions' },
+      { id: 'settings:approvals', label: 'Approval Rules' },
       { id: 'settings:widgets', label: 'Widgets' },
       { id: 'settings:rates-rules', label: 'Rates & Rules' },
       { id: 'settings:constants', label: 'Constants' },

@@ -42,6 +42,7 @@ export function endSession(token: string, idle = false) {
   window.location.reload();
 }
 
+export class ApprovalPending extends Error {}
 export async function apiFetch<T = unknown>(
   path: string,
   options: RequestInit = {}
@@ -71,6 +72,7 @@ export async function apiFetch<T = unknown>(
     data = { error: text };
   }
 
+  if(res.status===202 && (data as any)?.approvalPending)throw new ApprovalPending((data as any).message);
   if (!res.ok) {
     const errMsg =
       typeof data === 'object' && data !== null && 'error' in data

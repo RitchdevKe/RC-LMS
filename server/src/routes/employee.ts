@@ -6,7 +6,7 @@ import { getDb, newId, runInTx } from '../db/index.js';
 import { requireAuth, requirePortal, requireSubmodule } from '../middleware/auth.js';
 import { ADVANCE_TIERS_CENTS, checkSalaryAdvanceEligibility, requestSalaryAdvance } from '../domain/salaryAdvance.js';
 import { ADVANCE_REMITTANCE_EVIDENCE_SQL } from '../domain/payrollEngine.js';
-import { formatKes, kesToCents } from '../domain/money.js';
+import { formatKes, kesToCents, nowNairobiISO } from '../domain/money.js';
 
 export const employeeRouter = Router();
 employeeRouter.use(requireAuth, requirePortal('EMPLOYEE', 'ADMIN'), requireSubmodule('loans:salary-advance'));
@@ -17,6 +17,19 @@ employeeRouter.use((req, res, next) => {
       !getDb().prepare('SELECT 1 FROM staff_employee_profiles WHERE id=? AND sme_id=?').get(actor.employeeId, actor.smeId))) {
     res.status(403).json({error:'Ask Payroll to confirm your employee and employer link.'});
     return;
+  }
+  // Use a unique approved roster match for this request only. Never reassign the login or payout account.
+  if(actor.portal==='EMPLOYEE' && !actor.profileUserId && !actor.isPreview){
+    const rows=getDb().prepare(`SELECT DISTINCT e.id FROM verified_staff_contacts c
+      JOIN internal_staff i ON i.id=c.staff_id AND i.status IN ('ACTIVE','ONBOARDING')
+      JOIN sme_employees e ON e.sme_id=c.sme_id AND e.phone=c.phone AND e.national_id=i.national_id
+        AND lower(trim(e.full_name))=lower(trim(i.full_name)) AND e.status='ACTIVE'
+      JOIN net_salary_snapshots n ON n.employee_id=e.id AND n.sme_id=e.sme_id
+      WHERE c.user_id=? AND c.staff_id=? AND c.sme_id=? AND n.period_label=?
+        AND n.id IN (SELECT id FROM approved_salary_sources)
+        AND NOT EXISTS (SELECT 1 FROM users u WHERE u.employee_id=e.id AND u.portal='EMPLOYEE')`)
+      .all(actor.userId,actor.employeeId!,actor.smeId!,nowNairobiISO().slice(0,7));
+    if(rows.length===1) actor.employeeId=String(rows[0].id);
   }
   next();
 });

@@ -7715,6 +7715,125 @@ test('Monthly roll call emails only eligible primary contacts on the 12th, once'
   }
 });
 
+test('December late payroll requires distinct ordered signers, a reason and one original roster, and enforces the same rules on inbox and direct approvals', async t=>{
+  t.mock.timers.enable({apis:['Date'],now:Date.parse('2026-12-18T08:00:00Z')});
+  const db=setupFreshDb(),old={...process.env};
+  const {withProvenanceActor}=await import('../src/db/provenance.js');
+  const {registeredCaller}=await import('../src/domain/ussdServices.js');
+  const {checkSalaryAdvanceEligibility}=await import('../src/domain/salaryAdvance.js');
+  withProvenanceActor('usr_admin_1',()=>db.exec(`
+    INSERT INTO smes(id,legal_name,trading_name,registration_number,kra_pin,sector,county,address,
+      primary_contact_name,primary_contact_phone,primary_contact_email,next_payroll_date,kyb_status,verified_by,created_at)
+      VALUES('sme_cafed012','Example','Example','','','Example','','Street','Test','0700000000','owner@example.invalid','2026-12-28','VERIFIED','usr_admin_1',CURRENT_TIMESTAMP);
+    UPDATE users SET sme_id='sme_cafed012' WHERE id='usr_sme2_owner';
+    UPDATE users SET department='Finance' WHERE id='usr_admin_1';
+    INSERT INTO users(id,email,full_name,password_hash,portal,role,role_id,department,status,created_at)
+      SELECT 'usr_checker','checker@example.invalid','Second Reviewer',password_hash,'ADMIN',role,role_id,'Accounting','ACTIVE',CURRENT_TIMESTAMP
+      FROM users WHERE id='usr_admin_1';
+    UPDATE documents SET status='PENDING' WHERE id='doc_1';
+  `));
+  const server=createApp({skipSeed:true}).listen(0,'127.0.0.1');
+  await new Promise<void>(ok=>server.once('listening',ok));
+  const root='http://127.0.0.1:'+(server.address() as {port:number}).port+'/api/';
+  const admin=createSessionForUser('usr_admin_1'),hr=createSessionForUser('usr_sme2_owner'),checker=createSessionForUser('usr_checker');
+  const api=async(token:string,path:string,body?:object,method=body?'POST':'GET')=>{
+    const r=await fetch(root+path,{method,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:body&&JSON.stringify(body)});
+    return {status:r.status,body:await r.json() as any};
+  };
+  try{
+    const path='crm/smes/sme_cafed012';
+    assert.equal((await api(admin,path,{registrationNumber:'PVT-000001',kraPin:'bad'},'PATCH')).status,400);
+    const filled=await api(admin,path,{registrationNumber:'PVT-000001',kraPin:'P000000001X',county:'Nairobi'},'PATCH');
+    assert.equal(filled.status,200,filled.body.error);
+    assert.equal(filled.body.sme.registration_number,'PVT-000001');
+    assert.equal((await api(admin,path,{registrationNumber:'XX000011'},'PATCH')).status,409);
+    assert.equal((await api(hr,'approval-rules')).status,403);
+    const set=(steps:string[],token=admin)=>api(token,'approval-rules',{rules:['MONTHLY','LATE','QUEUE'].map(scope=>({scope,id:'default',steps}))},'PUT');
+    assert.equal((await set(['user:usr_checker','user:usr_checker'])).status,409);
+    assert.equal((await set(['user:usr_checker','dept:Finance'])).status,200);
+    assert.equal((await set(['any'])).status,409);
+    const sign=(token:string,inbox:boolean)=>api(token,'crm/kyc/documents/doc_1/verify',{approvalInbox:inbox,status:'VERIFIED'});
+    assert.equal((await sign(admin,false)).status,403);
+    const partial=await sign(checker,true);
+    assert.equal(partial.status,202,partial.body.error);
+    assert.equal(db.prepare("SELECT status FROM documents WHERE id='doc_1'").get()?.status,'PENDING');
+    assert.equal((await sign(checker,false)).status,403);
+    const final=await sign(admin,true);
+    assert.equal(final.status,200,final.body.error);
+    assert.equal(db.prepare("SELECT status FROM documents WHERE id='doc_1'").get()?.status,'VERIFIED');
+    const payroll='sme/roster/monthly';
+    const rows=['Joseph','James'].map((name,i)=>({name:name+' Fixture',idNo:'8123456'+i,phone:'070000002'+i,salary:'30000',status:'ACTIVE',email:''}));
+    for(const [i,row] of rows.entries()){
+      const phone='+254'+row.phone.slice(1),email='example'+i+'@example.invalid';
+      db.prepare(`INSERT INTO internal_staff(id,staff_no,full_name,email,phone,national_id,department,job_title,gross_salary_cents,statutory_deductions_cents,net_salary_cents,status)
+        VALUES(?,?,?,?,?,?,'Test','Fixture',3500000,500000,3000000,'ONBOARDING')`).run('internal'+i,'fixture'+i,row.name,email,phone,row.idNo);
+      db.prepare(`INSERT INTO staff_registrations(id,staff_id,sme_id,email,phone,password_hash,verified_at,created_at)
+        VALUES(?,?,'sme_cafed012',?,?,'TRANSFERRED',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)`).run('reg'+i,'internal'+i,email,phone);
+      db.prepare(`INSERT INTO users(id,email,phone,full_name,password_hash,portal,role,sme_id,employee_id,status,created_at)
+        VALUES(?,?,?,?,'fixture','EMPLOYEE','EMPLOYEE_BENEFICIARY','sme_cafed012',?,'ACTIVE',CURRENT_TIMESTAMP)`).run('staff'+i,email,phone,row.name,'internal'+i);
+      db.prepare('INSERT INTO staff_portal_access(registration_id,user_id,activated_at) VALUES(?,?,CURRENT_TIMESTAMP)').run('reg'+i,'staff'+i);
+    }
+    const send=(token:string,action:string,revision:number,note='December onboarding completed late',late=true)=>
+      api(token,payroll,{period:'2026-12',revision,action,rows,smeId:'sme_cafed012',note,late});
+    assert.equal((await api(hr,payroll)).body.period,'2027-01');
+    assert.equal((await api(hr,payroll+'?late=1')).body.period,'2026-12');
+    assert.equal((await send(hr,'SUBMITTED',0,'')).status,409);
+    assert.equal((await send(hr,'SUBMITTED',0,'December roster',false)).status,409);
+    assert.equal((await send(hr,'SUBMITTED',0)).status,200);
+    assert.equal((await send(hr,'APPROVED',1)).status,403);
+    assert.equal((await send(admin,'APPROVED',1)).status,409);
+    assert.equal((await send(checker,'APPROVED',1,'')).status,409);
+    assert.equal((await send(checker,'APPROVED',1)).body.state,'PARTIAL');
+    assert.equal((await send(checker,'APPROVED',1)).status,409);
+    assert.equal(db.prepare("SELECT COUNT(*) n FROM net_salary_snapshots WHERE sme_id='sme_cafed012'").get()?.n,0);
+    const accepted=await send(admin,'APPROVED',1);
+    assert.equal(accepted.status,200,accepted.body.error);
+    assert.equal((await send(hr,'SUBMITTED',2)).status,409);
+    assert.equal(db.prepare('SELECT COUNT(*) n FROM late_payroll_approvals').get()?.n,1);
+    Object.assign(process.env,{NODE_ENV:'production',TILIL_USSD_INPUT:'cumulative',TILIL_USSD_REVIEW_ONLY:'true'});
+    db.exec("UPDATE config_register SET value='LIVE' WHERE key='SA_SIMULATED_DAY_OF_MONTH'");
+    const counts=()=>['mpesa_b2c_transactions','payment_instructions','salary_advances','journals'].map(table=>db.prepare('SELECT COUNT(*) n FROM '+table).get()?.n);
+    const before=counts();
+    for(const [i,row] of rows.entries()){
+      const actor=registeredCaller(db,'+254'+row.phone.slice(1),row.idNo)!;
+      assert.ok(actor?.user.startsWith('ROSTER:'));
+      const staffToken=createSessionForUser('staff'+i);
+      const staffPortal=await api(staffToken,'employee/me');
+      assert.equal(staffPortal.status,200,staffPortal.body.error);
+      assert.equal(staffPortal.body.employeeProfile.id,actor.owner);
+      assert.equal(staffPortal.body.eligibility.snapshotId,actor.source);
+      assert.equal(db.prepare('SELECT employee_id FROM users WHERE id=?').get('staff'+i)?.employee_id,'internal'+i);
+      const elig=checkSalaryAdvanceEligibility(db,actor.owner);
+      assert.equal(elig.eligible,true,elig.reasons.join(' '));
+      const dial=async(INPUT:string)=>{
+        const q=new URLSearchParams({SESSIONID:'december'+i,INPUT:'3'+INPUT,MSISDN:row.phone,USSDCODE:'*658#',NETWORK:'saf'});
+        const r=await new Promise<import('node:http').IncomingMessage>((resolve,reject)=>{
+          http.get({hostname:'127.0.0.1',port:(server.address() as {port:number}).port,path:'/api/ussd/tilil?'+q,
+            headers:{host:'app.mkash.co.ke','X-Real-IP':'185.240.51.122'}},resolve).on('error',reject);
+        });
+        let text='';for await(const chunk of r)text+=chunk;return text;
+      };
+      const id='*'+row.idNo;
+      await dial('');assert.match(await dial(id),/Welcome/);await dial(id+'*1');await dial(id+'*1*1');
+      assert.match(await dial(id+'*1*1*3'),/6,750/);
+      assert.match(await dial(id+'*1*1*3*1'),/Submitted for review/);
+      const event=db.prepare("SELECT after_json FROM audit_events WHERE actor_user_id=? AND action='SUPPORT_CASE_CREATED'").get(actor.user)!;
+      assert.equal(JSON.parse(String(event.after_json)).terms.snapshotId,actor.source);
+    }
+    assert.deepEqual(counts(),before);
+    t.mock.timers.setTime(Date.parse('2026-12-20T21:00:00Z'));
+    const laterHr=createSessionForUser('usr_sme2_owner'),laterAdmin=createSessionForUser('usr_admin_1');
+    assert.equal((await send(laterHr,'SUBMITTED',2)).status,409);
+    assert.equal((await api(laterHr,payroll+'?late=1')).body.late,false);
+    const cfg=(await api(laterAdmin,'approval-rules')).body;
+    const single=await api(laterAdmin,'approval-rules',{rules:['MONTHLY','LATE','QUEUE'].map(scope=>({scope,id:cfg.rules[scope].id,steps:['user:usr_admin_1']}))},'PUT');
+    assert.equal(single.status,200,single.body.error);
+  }finally{
+    for(const k of ['NODE_ENV','TILIL_USSD_INPUT','TILIL_USSD_REVIEW_ONLY']){if(old[k])process.env[k]=old[k];else delete process.env[k];}
+    server.close();
+  }
+});
+
 test('Monthly roll call requires independent approval and supports roster-only USSD review', async t => {
   t.mock.timers.enable({apis:['Date'],now:Date.parse('2026-12-12T09:00:00Z')});
   const db=setupFreshDb();

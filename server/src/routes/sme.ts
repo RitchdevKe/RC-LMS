@@ -1,4 +1,5 @@
 import { qaAdvanceStatements } from '../domain/qaAdvanceStatements.js';
+import { queueGate } from '../middleware/approvalAccess.js';
 import { ALLOWED_SME_ROLES, TEAM_SELECT, BRANCH_SELECT } from '../domain/employerOrganisation.js';
 import { SUPPORT_CASE_SELECT, SUPPORT_MESSAGE_SELECT } from '../domain/supportEvidence.js';
 import { COLLATERAL_SELECT, computeFsvCents, defaultHaircutFor, effectiveFsvCents, hasUnreleasedCollateral, validCollateralDate } from '../domain/collateral.js';
@@ -653,6 +654,7 @@ smeRouter.post(
     ? requireSubmodule('operations:exceptions')(req, res, next)
     : requireSubmodule('payroll:batches', 'operations:approvals', 'operations:queues')(req, res, next),
   requireCapability('canApprove'),
+  queueGate('batch'),
   (req, res) => {
   if (req.body.exceptionRetry === true) {
     const batch = getDb().prepare('SELECT status FROM payroll_batches WHERE id=?').get(String(req.params.batchId));
