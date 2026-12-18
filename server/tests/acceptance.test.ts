@@ -7934,12 +7934,13 @@ test('December late payroll requires distinct ordered signers, a reason and one 
     assert.equal((await send(checker,'APPROVED',1)).body.state,'PARTIAL');
     assert.equal((await send(checker,'APPROVED',1)).status,409);
     assert.equal(db.prepare("SELECT COUNT(*) n FROM net_salary_snapshots WHERE sme_id='sme_cafed012'").get()?.n,0);
-    const signPayout=()=>api(admin,payroll,{period:'2026-12',revision:1,action:'APPROVED',smeId:'sme_cafed012',note:'December onboarding completed late',late:true,handsetPayout:true});
-    assert.equal((await signPayout()).status,409);
+    const legacyApproval=()=>api(admin,payroll,{period:'2026-12',revision:1,action:'APPROVED',smeId:'sme_cafed012',note:'December onboarding completed late',late:true,handsetPayout:true});
+    assert.match((await legacyApproval()).body.error,/Reload payroll/);
     assert.equal(db.prepare("SELECT COUNT(*) n FROM ussd_salary_permits").get()?.n,0);
     assert.equal(db.prepare("SELECT COUNT(*) n FROM net_salary_snapshots WHERE sme_id='sme_cafed012'").get()?.n,0);
     const accepted=await send(admin,'APPROVED',1);
     assert.equal(accepted.status,200,accepted.body.error);
+    assert.equal(db.prepare("SELECT COUNT(*) n FROM ussd_salary_permits").get()?.n,0);
     assert.equal((await send(hr,'SUBMITTED',2)).status,409);
     assert.equal(db.prepare('SELECT COUNT(*) n FROM late_payroll_approvals').get()?.n,1);
     Object.assign(process.env,{NODE_ENV:'production',TILIL_USSD_INPUT:'cumulative',TILIL_USSD_REVIEW_ONLY:'true'});

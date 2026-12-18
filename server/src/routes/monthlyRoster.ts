@@ -20,7 +20,7 @@ function periodInfo(requestLate=false){
   return {current,period,late,lateAvailable,canDecide:current===period};
 }
 // Configuring a prefill never approves it. HR submission and every configured
-// Main signature are prerequisites. Only the final approver may opt into payouts.
+// Main signature are prerequisites. Only a final approval activates the configured terms.
 function handsetOffer(db:DB,sme:string,period:string) {
   if(process.env.MKASH_USSD_B2C_PERMITS!=='true'||!process.env.MKASH_USSD_B2C_PREFILL||
       process.env.DARAJA_B2C_ENV!=='production'||process.env.DARAJA_B2C_SHORTCODE!=='4201785')return;
@@ -140,7 +140,7 @@ monthlyRosterRouter.get('/',(req,res)=>{
   const edit=a.portal==='SME' && managers.includes(a.role) && a.access.capabilities.canEdit && !a.isPreview;
   const closed=clock.late&&published(db,sme,clock.period);
   const offer=clock.late&&!closed&&!!handsetOffer(db,sme,clock.period);
-  res.json({...clock,closed,handsetOffer:offer,canAuthorizePayout:offer&&a.portal==='ADMIN'&&a.access.capabilities.canPay,prefilled:!!prefill,progress:progress(db,clock.late,prev),rows,base,timeline,state:prev?.state||'DRAFT',revision:prev?.revision||0,
+  res.json({...clock,closed,automaticUssd:offer,canSignTerms:offer&&a.portal==='ADMIN'&&a.access.capabilities.canPay,prefilled:!!prefill,progress:progress(db,clock.late,prev),rows,base,timeline,state:prev?.state||'DRAFT',revision:prev?.revision||0,
     canEdit:edit&&!closed&&prev?.state!=='SUBMITTED',canAdd:edit&&a.access.capabilities.canAdd,
     canReview:clock.canDecide&&!closed&&a.portal==='ADMIN'&&a.access.capabilities.canApprove&&!a.isPreview&&prev?.state==='SUBMITTED'&&!sameOperator(db,prev.submitted_by,a.userId)});
 });
@@ -156,6 +156,7 @@ monthlyRosterRouter.post('/',(req,res)=>{
   const db=getDb();
   try {
     const state=runInTx(db,()=>{
+      if('handsetPayout' in b && b.action==='APPROVED')bad('Reload payroll to review the current automatic USSD payout terms.');
       const clock=periodInfo(b.late===true),period=clock.period;
       if(b.late===true&&!clock.late)bad('Late approval is available only from the 15th through the 20th, Nairobi time.');
       if(clock.late && published(db,sme,period))bad('Payroll is already approved for this month. A late approval cannot replace it.');
@@ -203,10 +204,12 @@ monthlyRosterRouter.post('/',(req,res)=>{
       db.prepare(`INSERT INTO audit_events(id,correlation_id,actor_user_id,actor_role,portal,sme_id,action,entity_type,entity_id,after_json,reason,created_at)
         VALUES(?,?,?,?,?,?,?,'ROSTER_PERIOD',?,?,?,?)`).run(newId('aud'),id,a.userId,a.role,a.portal,sme,'MONTHLY_ROSTER_'+b.action,roster||id,
           JSON.stringify({period,revision:b.revision+1,employees:rows.length,late:clock.late,submittedBy:maker,rosterId:roster}),note||'Monthly roll call',now);
-      if(b.handsetPayout===true) {
-        const offer=handsetOffer(db,sme,period);
-        if(!offer||!clock.late||!roster||!decision||!a.access.capabilities.canPay||b.action!=='APPROVED')
-          throw new Invalid('Only a final Main approver with payment authority can enable this offer.');
+      // A draft, a submission, a return or a partial vote cannot publish a roster.
+      // The signed payroll authorizes eligibility only. No money moves here.
+      const offer=roster && clock.late && handsetOffer(db,sme,period);
+      if(offer && roster) {
+        if(!a.access.capabilities.canPay)
+          throw new Invalid('This payroll enables automatic USSD advances. The final MKASH approver needs payment authority.');
         const imported=validate(JSON.parse(String(offer.rows_json)),[],true);
         if(imported.length!==2||rows.length!==2||base.length!==0)bad('This offer requires the two original verified entries.');
         for(const member of rows){

@@ -3,7 +3,7 @@ import {apiFetch} from '../../api/client';
 import {downloadRollCall,importRollCall,type Member} from './rollCallFile';
 
 type Review={
-  handsetOffer:boolean;canAuthorizePayout:boolean;
+  automaticUssd:boolean;canSignTerms:boolean;
   prefilled:boolean;late:boolean;lateAvailable:boolean;current:string;closed:boolean;
   progress?:{steps:string[];votes:{actor:string;name:string}[];next:string};
   period:string;revision:number;state:string;rows:Member[];base:Member[];
@@ -19,7 +19,6 @@ const endpoint='/sme/roster/monthly';
 const limit=20;
 
 export function MonthlyRoster({scope,focus,onReload}:{scope?:string;focus:string;onReload:()=>void}){
-  const [handset,setHandset]=useState(false);
   const [late,setLate]=useState(false);
   const [review,setReview]=useState<Review>();
   const [rows,setRows]=useState<Member[]>([]);
@@ -35,7 +34,7 @@ export function MonthlyRoster({scope,focus,onReload}:{scope?:string;focus:string
         const add=!reload&&focus==='new'&&data.canEdit&&data.canAdd;
         const index=add?data.rows.length:!reload&&focus?data.rows.findIndex(r=>r.id===focus):0;
         setReview(data);setRows(add?[...data.rows,blank()]:data.rows);
-        setHandset(false);setNote('');edit(add);search('');go(Math.max(0,Math.floor(index/limit)));
+        setNote('');edit(add);search('');go(Math.max(0,Math.floor(index/limit)));
         if(index>=0&&!reload&&focus)requestAnimationFrame(()=>document.getElementById('entry-'+index)?.scrollIntoView({block:'center'}));
       }).catch(e=>{if(!controller.signal.aborted)fail(e.message);})
       .finally(()=>{if(!controller.signal.aborted)wait(false);});
@@ -58,11 +57,11 @@ export function MonthlyRoster({scope,focus,onReload}:{scope?:string;focus:string
     finally{wait(false);}
   }
   async function send(action:string){
-    if(action==='APPROVED'&&!window.confirm('Approve '+period+' for '+active.length+' active employees with total net salary KES '+total.toLocaleString('en-KE')+'?'+(handset?' This also authorizes live M-Pesa payouts on handset confirmation.':'')))return;
+    if(action==='APPROVED'&&!window.confirm('Approve '+period+' for '+active.length+' active employees with total net salary KES '+total.toLocaleString('en-KE')+'?'+(review?.automaticUssd?' Final approval enables automatic M-Pesa payouts when employees confirm their USSD requests.':'')))return;
     wait(true);fail('');notify('');
     try{
-      const result=await apiFetch<{state:string}>(endpoint,{method:'POST',body:JSON.stringify({smeId:scope,period,late:review?.late,revision,action,note,handsetPayout:handset&&action==='APPROVED',rows:canEdit?rows:undefined})});
-      edit(false);setReview(undefined);notify(result.state==='PARTIAL'?'Signature saved. Waiting for the next approver.':action==='DRAFT'?'Draft saved.':action==='SUBMITTED'?'Sent to MKASH for approval.':action==='RETURNED'?'Returned to employer HR.':'Payroll approved. Salary snapshots saved.');
+      const result=await apiFetch<{state:string}>(endpoint,{method:'POST',body:JSON.stringify({smeId:scope,period,late:review?.late,revision,action,note,rows:canEdit?rows:undefined})});
+      edit(false);setReview(undefined);notify(result.state==='PARTIAL'?'Signature saved. Waiting for the next approver.':action==='DRAFT'?'Draft saved.':action==='SUBMITTED'?'Sent to MKASH for approval.':action==='RETURNED'?'Returned to employer HR.':review?.automaticUssd?'Payroll approved. Employees can now confirm advances by USSD.':'Payroll approved. Salary snapshots saved.');
       refresh(n=>n+1);onReload();
     }catch(e){fail((e as Error).message);wait(false);}
   }
@@ -146,12 +145,12 @@ export function MonthlyRoster({scope,focus,onReload}:{scope?:string;focus:string
       {current+1} / {Math.ceil(visible.length/limit)}
       <button className="rc-btn-soft" disabled={(current+1)*limit>=visible.length} onClick={()=>go(current+1)}>Next</button>
     </div>}
-    {review.handsetOffer&&<div className="rounded-xl border border-amber-300 bg-amber-50 p-4">
-      <h3 className="font-bold">Optional live USSD salary advances</h3>
+    {review.automaticUssd&&<div className="rounded-xl border border-amber-300 bg-amber-50 p-4">
+      <h3 className="font-bold">Automatic USSD salary advances</h3>
+      <p>Once MKASH approves payroll, employees can dial *658*3# and confirm an advance. This sends the payout request directly to M-Pesa. Approving payroll alone sends no money.</p>
       <p>Paybill 4201785 · KES 20, 3,000, 5,000 or 7,500 per request. Each employee can confirm multiple payouts to their verified M-Pesa number up to KES 7,500 total, including pending requests, through {period}-20. A 10% fee is deducted. The employer repays the gross amount.</p>
-      {canReview&&review.canAuthorizePayout&&(!review.progress||review.progress.votes.length+1===review.progress.steps.length)&&
-        <label className="mt-2 flex min-h-11 items-center gap-2 font-bold"><input type="checkbox" checked={handset} onChange={e=>setHandset(e.target.checked)}/>
-          Authorize live M-Pesa payouts on handset confirmation</label>}
+      {canReview&&!review.canSignTerms&&(!review.progress||review.progress.votes.length+1===review.progress.steps.length)&&
+        <p className="mt-2 font-bold">A MKASH approver with payment authority must sign the final step.</p>}
     </div>}
     {(canReview||canEdit)&&<label className="block font-semibold">{review.late?'Reason for late payroll (at least 10 characters)':'Review note'} {review.late?'':canReview?'(required to return)':'(optional)'}
       <textarea className={input} maxLength={500} value={note} onChange={e=>setNote(e.target.value)}/>
