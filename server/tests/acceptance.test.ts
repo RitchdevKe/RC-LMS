@@ -30,6 +30,54 @@ import {
   type AlternativeDataInputs,
 } from '../src/domain/creditScoringEngine.js';
 
+test('Authenticator replacement requires a separate, single-use proof and leaves the first device working until confirmation',async()=>{
+  const db=setupFreshDb(),server=http.createServer(createApp());
+  const {totp}=await import('../src/domain/loginMfa.js');
+  const original=globalThis.fetch,env=process.env;
+  await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));
+  const base='http://127.0.0.1:'+(server.address() as {port:number}).port+'/api/auth/';
+  const post=async(path:string,data:object)=>{
+    const r=await original(base+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({portal:'ADMIN',...data})});
+    return {status:r.status,body:await r.json() as any};
+  };
+  const decode=(value:string)=>Buffer.from([...value].map(c=>'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'.indexOf(c).toString(2).padStart(5,'0')).join('').match(/.{8}/g)!.map(v=>parseInt(v,2)));
+  const login=async()=> (await post('login',{identifier:'admin@ritchcapital.co.ke',password:'Ritch@2026!'})).body.challenge;
+  let code='';
+  try{
+    process.env={...env,MKASH_AUTHENTICATOR_ENABLED:'true',TILIL_API_KEY:'mock'};
+    globalThis.fetch=async(input,init)=>{
+      assert.equal(String(input),'https://api.tililtech.com/sms/v3/sendsms');
+      code=JSON.parse(String(init!.body)).message.match(/replacement code (\d{6})/)[1];
+      return Response.json([{status_code:1000}]);
+    };
+    const first=await login();
+    const old=decode((await post('mfa/qr',{challenge:first})).body.setupSecret);
+    const step=()=>Math.floor(Date.now()/30000);
+    assert.ok((await post('mfa/verify',{challenge:first,method:'app',code:totp(old,step())})).body.token);
+    const challenge=await login(), rescan={challenge,method:'sms',rescan:true};
+    assert.equal((await post('mfa/qr',{challenge})).status,409);
+    const iv=()=>Buffer.from(db.prepare("SELECT iv FROM login_authenticators WHERE user_id='usr_admin_1'").get()!.iv as Uint8Array);
+    const previous=iv();
+    assert.equal((await post('mfa/send',rescan)).status,200);
+    assert.equal((await post('mfa/verify',{challenge,method:'sms',code})).status,401);
+    assert.equal((await post('mfa/verify',{...rescan,portal:'SME',code})).status,401);
+    const replacement=(await post('mfa/verify',{...rescan,code})).body;
+    assert.ok(replacement.setupSecret&&!replacement.token&&replacement.challenge!==challenge);
+    assert.equal((await post('mfa/verify',{...rescan,code})).status,401);
+    assert.deepEqual(iv(),previous);
+    const key=decode(replacement.setupSecret);
+    assert.ok(!key.equals(old));
+    const fresh={challenge:replacement.challenge,method:'app'};
+    const wrong=Array.from({length:5},(_,i)=>String(i).padStart(6,'0')).find(c=>![-1,0,1].some(s=>totp(key,step()+s)===c));
+    assert.equal((await post('mfa/verify',{...fresh,code:wrong})).status,401);
+    assert.deepEqual(iv(),previous);
+    assert.ok((await post('mfa/verify',{...fresh,code:totp(key,step())})).body.token);
+    assert.ok(!iv().equals(previous));
+    assert.equal((await post('mfa/verify',{...fresh,code:totp(key,step()+1)})).status,401);
+    assert.equal(db.prepare("SELECT count(*) n FROM audit_events WHERE action='MFA_AUTHENTICATOR_REPLACED'").get()!.n,1);
+  } finally {server.close();process.env=env;globalThis.fetch=original;}
+});
+
 test('Recovery emails are private, single-use, portal-bound and leave existing MFA in place',async()=>{
   const db=setupFreshDb(), server=http.createServer(createApp());
   const {hashPassword,checkPassword}=await import('../src/domain/passwords.js');

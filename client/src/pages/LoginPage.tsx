@@ -1,7 +1,7 @@
 import { CustomerCare } from '../components/common/CustomerCare';
 import { QRCodeSVG } from 'qrcode.react';
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, Eye, EyeOff, Lock, Mail } from 'lucide-react';
+import { ArrowLeft, Eye, EyeOff, Lock, Mail, QrCode } from 'lucide-react';
 import { AuthUser } from '../types';
 import { apiFetch } from '../api/client';
 import { getPortalMode, isUserAllowedInMode, portalTitleForMode } from '../portalMode';
@@ -30,6 +30,7 @@ export const LoginPage: React.FC<{
 }> = ({ onAuthenticated }) => {
   const portalMode = getPortalMode();
   const [sales, setSales] = useState(false);
+  const [rescan,setRescan]=useState<'choose'|'email'|'sms'|null>(null);
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -62,6 +63,7 @@ export const LoginPage: React.FC<{
   }, []);
 
   const reset = () => {
+    setRescan(null);
     setChallenge(null);
     setChanging(false);
     setNextPassword('');
@@ -151,12 +153,32 @@ export const LoginPage: React.FC<{
     }
   };
 
+  const sendReplacement = async (via:'email'|'sms') => {
+    if(!challenge || busy || cooldown) return;
+    setBusy(true);setError('');setCode('');
+    try {
+      await post('mfa/send',{...reference(challenge),method:via,rescan:true});
+      setNow(Date.now());setRetryAt(Date.now()+60000);setRescan(via);
+    } catch(e) {
+      setError(e instanceof Error?e.message:'Unable to send a replacement code.');
+    } finally {setBusy(false);}
+  };
+
   const verify = async (event: React.FormEvent) => {
     event.preventDefault();
     if (busy || !challenge || code.length !== 6) return;
     setBusy(true);
     setError('');
     try {
+      if (rescan) {
+        if(rescan==='choose')return;
+        const replacement=await post<{challenge:string;setupSecret:string}>('mfa/verify',{
+          ...reference(challenge),method:rescan,code,rescan:true
+        });
+        setChallenge({...challenge,challenge:replacement.challenge,expires:Date.now()+300000});
+        setSecret(replacement.setupSecret);setRescan(null);setRetryAt(0);
+        return;
+      }
       const result = await post<{token: string; user: AuthUser} | {challenge:string;passwordRequired:true}>('mfa/verify', {
         ...reference(challenge), method, code,
       });
@@ -229,9 +251,9 @@ export const LoginPage: React.FC<{
 
             {/* Inner Welcome Banner Card */}
             <div className="mt-2 rounded-2xl border border-white/12 bg-gradient-to-r from-[#3D0478] via-[#7A039E] to-[#A30653] px-4 py-3 text-center shadow-inner">
-              <div className="font-display text-lg font-extrabold text-white">{help?'Reset password':changing?'Set your private password':verifying?'Verify your sign-in':'Welcome Back'}</div>
+              <div className="font-display text-lg font-extrabold text-white">{help?'Reset password':rescan||secret&&verifying&&verifying.enrolled?'Replace Authenticator':changing?'Set your private password':verifying?'Verify your sign-in':'Welcome Back'}</div>
               <p className="mt-0.5 text-[11px] font-medium text-white/85">
-                {help ? account+' portal' : changing ? 'Code verified. One last step.' : verifying ? (verifying.passwordRequired?'Step 2 of 3 · ':'Step 2 of 2 · ') + account + ' portal' : portalMode === 'ALL'
+                {help || rescan || secret&&verifying&&verifying.enrolled ? account+' portal' : changing ? 'Code verified. One last step.' : verifying ? (verifying.passwordRequired?'Step 2 of 3 · ':'Step 2 of 2 · ') + account + ' portal' : portalMode === 'ALL'
                   ? 'Sign in to your account'
                   : `Sign in to your ${portalMode} account`}
               </p>
@@ -259,11 +281,25 @@ export const LoginPage: React.FC<{
                 </button>
                 <button type="button" disabled={busy} className="min-h-11 font-semibold text-[#FE9A02]" onClick={reset}>Cancel and start over</button>
               </form>
+            ) : verifying && rescan==='choose' ? (
+              <div className="mt-5 space-y-3 text-sm">
+                <p>Verify your identity to get a new QR code. Your current Authenticator will work until you confirm the new one.</p>
+                {emailEnabled&&verifying.account.includes('@')&&<button type="button" disabled={busy}
+                  className="w-full break-all rounded-xl bg-white/10 p-3 font-semibold disabled:opacity-60"
+                  onClick={()=>sendReplacement('email')}>Email code to {verifying.account.replace(/^(.).*@/,'$1•••@')}</button>}
+                {verifying.phone&&<button type="button" disabled={busy}
+                  className="w-full rounded-xl bg-white/10 p-3 font-semibold disabled:opacity-60"
+                  onClick={()=>sendReplacement('sms')}>Text code to {verifying.phone}</button>}
+                {error&&<p role="alert" className="mk-error">{error}</p>}
+                <button type="button" className="min-h-11 font-semibold text-[#FE9A02]" disabled={busy}
+                  onClick={()=>{setRescan(null);setError('');}}>Back to Authenticator</button>
+              </div>
             ) : verifying ? (
-              <form key="verify" onSubmit={verify} className="mt-5 space-y-4 text-sm">
+              <form key={rescan||secret&&'scan'||'verify'} onSubmit={verify} className="mt-5 space-y-4 text-sm">
                 {secret && (
                   <div className="mk-setup">
-                    <strong>Set up Google Authenticator</strong>
+                    <strong>{verifying.enrolled?'Scan with your new device':'Set up Google Authenticator'}</strong>
+                    {verifying.enrolled && <p>Confirm the new code below to disconnect the previous Authenticator.</p>}
                     <p>Tap + in the app and scan this QR code. Keep the QR code and setup key private.</p>
                     <QRCodeSVG size={192} title="Google Authenticator setup QR code" marginSize={4}
                       value={'otpauth://totp/MKASH:' + encodeURIComponent(account+' '+verifying.account) + '?secret=' + secret + '&issuer=MKASH&algorithm=SHA1&digits=6&period=30'} />
@@ -271,7 +307,7 @@ export const LoginPage: React.FC<{
                   </div>
                 )}
                 <label className="block font-semibold" htmlFor="login-code">
-                  {method !== 'app' ? 'Enter the 6-digit code sent to ' + (method==='email' ? verifying.account.replace(/^(.).*@/,'$1•••@') : verifying.phone) : 'Enter the 6-digit code from Google Authenticator'}
+                  {rescan ? 'Enter the 6-digit replacement code sent to '+(rescan==='email'?verifying.account.replace(/^(.).*@/,'$1•••@'):verifying.phone) : method !== 'app' ? 'Enter the 6-digit code sent to ' + (method==='email' ? verifying.account.replace(/^(.).*@/,'$1•••@') : verifying.phone) : 'Enter the 6-digit code from Google Authenticator'}
                 </label>
                 <input id="login-code" className="w-full rounded-xl bg-[#e8f0fe] px-3 py-3 text-center text-xl tracking-[0.25em] text-[#132a47] focus:outline-2 focus:outline-[#FE9A02]" ref={codeField} autoFocus required
                   inputMode="numeric" autoComplete="one-time-code" aria-label="Six-digit code"
@@ -279,15 +315,18 @@ export const LoginPage: React.FC<{
                   onChange={e => setCode(e.target.value.replace(/[^0-9]/g, '').slice(0, 6))} />
                 {error && <p className="mk-error" role="alert">{error}</p>}
                 <button className="w-full rounded-xl bg-gradient-to-r from-[#9403AC] via-[#A30653] to-[#F86805] py-3 text-sm font-bold text-white shadow-lg transition hover:brightness-110 disabled:opacity-60" disabled={busy || code.length !== 6} type="submit">
-                  {busy ? 'Please wait…' : verifying.passwordRequired ? 'Verify and continue' : secret ? 'Link and sign in' : 'Verify and sign in'}
+                  {busy ? 'Please wait…' : rescan ? 'Verify and show QR code' : secret && verifying.enrolled ? 'Replace and sign in' : verifying.passwordRequired ? 'Verify and continue' : secret ? 'Link and sign in' : 'Verify and sign in'}
                 </button>
                 <div className="flex flex-wrap items-center justify-between gap-x-2">
                   <button type="button" className="inline-flex min-h-11 items-center gap-1 font-semibold text-[#FE9A02] disabled:text-white/65" disabled={busy} onClick={() => {
                     setError(''); setCode(''); setEnteringCode(false);
                     if (method === 'app') reset();
                   }}><ArrowLeft size={16} aria-hidden="true" />Back</button>
-                  {method !== 'app' && <button type="button" className="inline-flex min-h-11 items-center gap-1 font-semibold text-[#FE9A02] disabled:text-white/65" disabled={busy || cooldown > 0}
-                    onClick={resend}>{cooldown ? 'Resend code in ' + cooldown + 's' : 'Resend code'}</button>}
+                  {method==='app' && verifying.enrolled && !secret && !rescan && !verifying.passwordRequired &&
+                    <button type="button" disabled={busy} className="inline-flex min-h-11 items-center gap-1.5 font-semibold text-[#FE9A02]"
+                      onClick={()=>{setCode('');setError('');setRescan('choose');}}><QrCode size={17} aria-hidden="true"/>Rescan QR code</button>}
+                  {(method !== 'app'||rescan) && <button type="button" className="inline-flex min-h-11 items-center gap-1 font-semibold text-[#FE9A02] disabled:text-white/65" disabled={busy || cooldown > 0}
+                    onClick={()=>rescan && rescan!=='choose'?sendReplacement(rescan):resend()}>{cooldown ? 'Resend code in ' + cooldown + 's' : 'Resend code'}</button>}
                 </div>
               </form>
             ) : (

@@ -326,7 +326,50 @@ CREATE TABLE IF NOT EXISTS late_payroll_approvals (
  submission TEXT UNIQUE NOT NULL REFERENCES monthly_roll_calls(id), reason TEXT NOT NULL,
  signed_by TEXT NOT NULL REFERENCES users(id), signed_at TEXT NOT NULL, UNIQUE(sme_id,period)
 );
+-- There is no HTTP writer for exceptional authority. Bind it to the audited
+-- import, the exact snapshot, verified staff identity and cumulative cap. Each dispatch consumes a unique session.
+CREATE TABLE IF NOT EXISTS ussd_salary_permits (
+ snapshot_id TEXT PRIMARY KEY REFERENCES net_salary_snapshots(id),
+ prefill_id TEXT NOT NULL REFERENCES monthly_roster_prefills(id),
+ staff_user_id TEXT NOT NULL REFERENCES users(id),
+ event_id TEXT NOT NULL UNIQUE REFERENCES audit_events(id),
+ shortcode TEXT NOT NULL, max_cents INTEGER NOT NULL CHECK(max_cents BETWEEN 2000 AND 750000),
+ expires_on TEXT NOT NULL, revoked_at TEXT,
+ UNIQUE(prefill_id,staff_user_id)
+);
+CREATE TABLE IF NOT EXISTS ussd_salary_dispatches (
+ advance_id TEXT PRIMARY KEY REFERENCES salary_advances(id), snapshot_id TEXT NOT NULL REFERENCES ussd_salary_permits(snapshot_id),
+ session_hash TEXT UNIQUE NOT NULL, quote_id TEXT UNIQUE NOT NULL, request_id TEXT UNIQUE NOT NULL
+);
 DROP VIEW IF EXISTS approved_salary_sources;
+DROP VIEW IF EXISTS ussd_permitted_sources;
+CREATE VIEW ussd_permitted_sources AS
+ SELECT n.id, p.staff_user_id, p.event_id, p.shortcode, p.max_cents, p.expires_on
+ FROM ussd_salary_permits p JOIN net_salary_snapshots n ON n.id=p.snapshot_id AND n.employee_status='ACTIVE'
+ JOIN employee_roster_periods r ON r.id=n.roster_period_id AND r.sme_id=n.sme_id AND r.period_label=n.period_label
+   AND r.status='CONFIRMED' AND r.approved_by='SYSTEM:owner-authorized-ussd' AND r.uploaded_by='SYSTEM:employer-provisioning'
+ JOIN monthly_roster_prefills f ON f.id=p.prefill_id AND f.sme_id=n.sme_id AND f.period=n.period_label
+ JOIN audit_events a ON a.id=p.event_id AND a.action='USSD_PAYROLL_EXCEPTION_APPROVED'
+   AND a.entity_id=n.id AND a.sme_id=n.sme_id AND a.created_at=r.confirmed_at AND a.actor_user_id=r.approved_by
+   AND json_extract(a.after_json,'$.staffUserId')=p.staff_user_id AND json_extract(a.after_json,'$.maxCents')=p.max_cents
+   AND json_extract(a.after_json,'$.shortcode')=p.shortcode AND json_extract(a.after_json,'$.prefillId')=p.prefill_id
+ JOIN smes s ON s.id=n.sme_id AND s.status='ACTIVE' AND s.kyb_status='VERIFIED' AND s.salary_advance_enabled=1
+ JOIN sme_employees e ON e.id=n.employee_id AND e.sme_id=n.sme_id AND e.effective_period=n.period_label
+   AND e.status='ACTIVE' AND e.pre_approved_salary_advance=1 AND e.net_salary_cents=n.net_salary_cents
+   AND e.payout_channel='MPESA' AND e.payout_account=e.phone
+ JOIN monthly_roster_members m ON m.snapshot_id=n.id AND m.national_id=e.national_id AND m.phone=e.phone AND m.full_name=e.full_name
+ JOIN ussd_roster_contacts t ON t.snapshot_id=n.id AND t.phone=e.phone
+ JOIN verified_staff_contacts c ON c.user_id=p.staff_user_id AND c.sme_id=n.sme_id AND c.phone=e.phone
+ JOIN users u ON u.id=c.user_id AND u.status='ACTIVE'
+ JOIN internal_staff i ON i.id=c.staff_id AND i.status IN ('ACTIVE','ONBOARDING') AND i.full_name=e.full_name
+   AND i.national_id=e.national_id AND i.net_salary_cents=n.net_salary_cents
+ JOIN internal_staff_ussd_clearances cl ON cl.staff_id=i.id AND cl.revoked_at IS NULL
+ WHERE p.revoked_at IS NULL AND p.expires_on=f.period||'-20' AND substr(a.created_at,1,7)=f.period
+   AND substr(a.created_at,9,2) BETWEEN '15' AND '20'
+   AND EXISTS(SELECT 1 FROM json_each(f.rows_json) j WHERE json_extract(j.value,'$.idNo')=e.national_id
+     AND json_extract(j.value,'$.name')=e.full_name AND json_extract(j.value,'$.phone')=e.phone
+     AND json_extract(j.value,'$.salary')=printf('%.2f',n.net_salary_cents/100.0) AND json_extract(j.value,'$.status')='ACTIVE')
+   AND NOT EXISTS(SELECT 1 FROM monthly_roll_calls x WHERE x.sme_id=n.sme_id AND x.period=n.period_label);
 CREATE VIEW approved_salary_sources AS
  SELECT n.id FROM net_salary_snapshots n
  JOIN employee_roster_periods r ON r.id=n.roster_period_id AND r.sme_id=n.sme_id AND r.status='CONFIRMED'
@@ -348,7 +391,8 @@ CREATE VIEW approved_salary_sources AS
  JOIN ussd_roster_contacts t ON t.snapshot_id=n.id AND t.phone=m.phone
  WHERE n.employee_status='ACTIVE' AND NOT EXISTS (
    SELECT 1 FROM monthly_roll_calls x WHERE x.sme_id=c.sme_id AND x.period=c.period AND x.revision>c.revision AND x.state='APPROVED'
- );
+ )
+ UNION ALL SELECT id FROM ussd_permitted_sources;
 
 CREATE TABLE IF NOT EXISTS employee_status_history (
   id TEXT PRIMARY KEY,

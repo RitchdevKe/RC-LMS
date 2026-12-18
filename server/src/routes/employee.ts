@@ -1,5 +1,6 @@
 import { welcomeScreen, services, reviewMenu, submitReview, type Caller, type MenuReply } from '../domain/ussdServices.js';
 import { qaAdvanceStatements } from '../domain/qaAdvanceStatements.js';
+import { initiateB2cDisbursement, resolveB2cConfig } from '../domain/mpesaDaraja.js';
 import { randomUUID } from 'node:crypto';
 import { Router } from 'express';
 import { getDb, newId, runInTx } from '../db/index.js';
@@ -227,10 +228,10 @@ employeeRouter.post('/ussd', (req, res) => {
 });
 
 export function advanceMenu(employeeId: string, userId: string, {
-  inputSequence, nationalId, sessionId, quoteId, parsedOverrideDay, cancelSession
+  inputSequence, nationalId, sessionId, quoteId, parsedOverrideDay, cancelSession, handsetSession
 }: {
   inputSequence: string; nationalId?: string; sessionId?: string; quoteId?: string;
-  parsedOverrideDay?: number; cancelSession?: boolean;
+  parsedOverrideDay?: number; cancelSession?: boolean; handsetSession?:string;
 }, db = getDb(), compact = false, reviewCaller?:Caller): MenuReply {
   if (cancelSession === true) {
     if (typeof sessionId === 'string') db.prepare('DELETE FROM ussd_identity_sessions WHERE id=? AND user_id=? AND employee_id=?').run(sessionId, userId, employeeId);
@@ -283,7 +284,7 @@ export function advanceMenu(employeeId: string, userId: string, {
   inputSequence=inputSequence.slice(2);
   let elig;
   try {
-    elig = checkSalaryAdvanceEligibility(db, employeeId, parsedOverrideDay);
+    elig = checkSalaryAdvanceEligibility(db, employeeId, parsedOverrideDay,compact&&!!handsetSession);
   } catch (err: unknown) {
     return {type:'END',status:404,screen:err instanceof Error ? err.message : 'Employee not found'};
   }
@@ -325,7 +326,8 @@ export function advanceMenu(employeeId: string, userId: string, {
   }
 
   if (parts[0] === '1') {
-    const reqCents = /^[1-4]$/.test(parts[1] || '') ? ADVANCE_TIERS_CENTS[Number(parts[1])-1] : 0;
+    const tiers=elig.permitUser?[2000,300000,500000,750000]:ADVANCE_TIERS_CENTS;
+    const reqCents = /^[1-4]$/.test(parts[1] || '') ? tiers[Number(parts[1])-1] : 0;
     const quote = parts.length === 3 && typeof quoteId === 'string'
       ? db.prepare('SELECT * FROM ussd_advance_quotes WHERE id=? AND employee_id=?').get(quoteId, employeeId)
       : undefined;
@@ -350,8 +352,15 @@ export function advanceMenu(employeeId: string, userId: string, {
         !elig.withinWindow?'Salary advances are available from the 15th to the 20th.':elig.reasons[0];
       return {type:'END',screen:'Unavailable: '+reason};
     }
+    if(elig.permitUser) {
+      const config=resolveB2cConfig(db);
+      if(!compact||!handsetSession||reviewCaller?.source!==elig.snapshotId||
+         process.env.MKASH_USSD_B2C_PERMITS!=='true'||config.env!=='production'||!config.isB2cLiveConfigured||
+         !db.prepare('SELECT 1 FROM ussd_permitted_sources WHERE id=? AND shortcode=?').get(elig.snapshotId,config.b2cShortcode))
+        return {type:'END',screen:'Mobile payouts are unavailable. Call 0722 592 592.'};
+    }
     if (parts.length===1) {
-      const choices=ADVANCE_TIERS_CENTS.flatMap((tier,index)=>
+      const choices=tiers.flatMap((tier,index)=>
         elig.tierCents.includes(tier)?[(index+1)+'. '+formatKes(tier)]:[]);
       return {type:'CON',screen:['Choose an advance amount:',...choices,'0. Exit'].join('\n')};
     }
@@ -372,11 +381,35 @@ export function advanceMenu(employeeId: string, userId: string, {
         .run(id, employeeId, elig.snapshotId, reqCents, elig.feeBps, Date.now()+300000);
       return {quoteId:id,
         type: 'CON',
-        screen: `Requested: ${formatKes(reqCents)}\nProcessing fee: ${formatKes(feeCents)}\nNet amount: ${formatKes(netPayoutCents)}\nTotal repayment: ${formatKes(reqCents)}\n1. Confirm${reviewCaller?' for review':''}\n2. Cancel`,
+        screen: `Requested: ${formatKes(reqCents)}\nProcessing fee: ${formatKes(feeCents)}\nNet amount: ${formatKes(netPayoutCents)}\nTotal repayment: ${formatKes(reqCents)}\n1. Confirm${elig.permitUser?' M-Pesa payout':reviewCaller?' for review':''}\n2. Cancel`,
       };
     }
 
     if (parts[2] === '1' && quote) {
+      if(elig.permitUser && handsetSession && reviewCaller && compact){
+        const actor=elig.permitUser,requestId=randomUUID();
+        const phone=db.prepare("SELECT payout_account FROM sme_employees WHERE id=? AND payout_account=phone").get(employeeId)?.payout_account;
+        if(!phone)return {type:'END',screen:'Payout phone changed. Contact HR.'};
+        // Reserve the amount before the first network await. Repeated gateway
+        // confirmations can never create a second loan or resend an uncertain debit.
+        const advance=runInTx(db,()=>{
+          const row=requestSalaryAdvance(db,{employeeId,requestedAmountCents:reqCents,channel:'USSD',actorUserId:actor,
+            idempotencyKey:'ussd:'+String(quote.id),handsetQuoteId:String(quote.id),
+            quote:{snapshotId:String(quote.snapshot_id),feeBps:elig.feeBps,payoutDestination:'MPESA:'+phone}})!;
+          db.prepare('UPDATE ussd_advance_quotes SET advance_id=? WHERE id=?').run(row.id,quote.id);
+          db.prepare('INSERT INTO ussd_salary_dispatches(advance_id,snapshot_id,session_hash,quote_id,request_id) VALUES(?,?,?,?,?)')
+            .run(row.id,quote.snapshot_id,handsetSession,quote.id,requestId);
+          return row;
+        });
+        void initiateB2cDisbursement(db,{phone:String(phone),amountKes:netPayoutCents/100,recipientName:elig.employeeName,
+          commandId:'BusinessPayment',sourceType:'SALARY_ADVANCE',sourceId:String(advance.id),requestId,
+          remarks:'MKASH salary advance '+advance.advance_no,occasion:'Salary advance',actorUserId:actor,actorRole:reviewCaller.role
+        }).catch(()=>{
+          // No automatic retry. The instruction remains available for reconciliation.
+          console.error('USSD B2C needs operator review',advance.id);
+        });
+        return {type:'END',screen:'Request '+advance.advance_no+' received. M-Pesa payout '+formatKes(netPayoutCents)+' pending. Check loan status before requesting again.'};
+      }
       if (reviewCaller) {
         if (reqCents>elig.maximumRequestCents || reqCents<elig.minimumRequestCents || !elig.snapshotId)
           return {type:'END',screen:'Limit changed. Dial again.'};

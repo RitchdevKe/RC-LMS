@@ -428,7 +428,21 @@ export async function initiateB2cDisbursement(
 
   const b2cId = newId('b2c');
   const sourceType = (params.sourceType || 'DIRECT_DISBURSEMENT').trim();
-  if (sourceType==='SALARY_ADVANCE' && cfg?.env==='production' && process.env.DARAJA_SALARY_B2C_ENABLED!=='true') {
+  // Only an already confirmed, single-use handset request can use this separate route.
+  const handset=sourceType==='SALARY_ADVANCE' && params.sourceId && params.requestId &&
+    db.prepare(`SELECT p.staff_user_id FROM ussd_salary_dispatches d
+      JOIN ussd_permitted_sources p ON p.id=d.snapshot_id AND p.expires_on>=? AND p.shortcode=?
+      JOIN salary_advances a ON a.id=d.advance_id AND a.snapshot_id=d.snapshot_id AND a.channel='USSD'
+      JOIN ussd_advance_quotes q ON q.id=d.quote_id AND q.advance_id=a.id AND q.snapshot_id=d.snapshot_id
+        AND q.amount_cents=a.requested_amount_cents AND q.fee_bps=1000
+      WHERE d.request_id=? AND d.advance_id=? AND p.staff_user_id=? AND a.net_payout_cents=?
+        AND a.requested_amount_cents IN (2000,300000,500000,750000)
+        AND a.processing_fee_cents*10=a.requested_amount_cents AND
+         (SELECT SUM(requested_amount_cents) FROM salary_advances WHERE snapshot_id=p.id AND status<>'FAILED')<=p.max_cents`)
+      .get(todayNairobiISO(),cfg?.b2cShortcode||'',params.requestId,params.sourceId,params.actorUserId,amountCents);
+  if(handset && (process.env.MKASH_USSD_B2C_PERMITS!=='true'||cfg?.env!=='production'||!cfg.isB2cLiveConfigured))
+    throw Error('Handset payouts are paused.');
+  if (!handset && sourceType==='SALARY_ADVANCE' && cfg?.env==='production' && process.env.DARAJA_SALARY_B2C_ENABLED!=='true') {
     throw new Error('Live salary payouts are paused.');
   }
   if (sourceType === 'B2C_TEST_EXPENSE') {
@@ -454,7 +468,7 @@ export async function initiateB2cDisbursement(
           AND e.payout_channel='MPESA' AND e.payout_account=p.account_ref AND a.payout_destination='MPESA:'||p.account_ref
           AND NOT EXISTS(SELECT 1 FROM mpesa_b2c_transactions t WHERE t.source_type=p.source_type AND t.source_id=a.id)`).all(sourceId);
       if (queued.length!==1 || queued[0].amount_cents!==amountCents || queued[0].counterparty_name!==recipientName ||
-          normalizeKenyanMsisdn(String(queued[0].account_ref))!==msisdn || commandId!=='SalaryPayment') {
+          normalizeKenyanMsisdn(String(queued[0].account_ref))!==msisdn || commandId!==(handset?'BusinessPayment':'SalaryPayment')) {
         throw new Error('No matching approved, unpaid salary advance. Check the original instruction and roster.');
       }
       instrId = String(queued[0].id);

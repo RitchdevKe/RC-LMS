@@ -3,7 +3,7 @@ import { withProvenanceActor } from '../db/provenance.js';
 import { isIP } from 'node:net';
 import { Router, type Response, type Request } from 'express';
 import { getDb, newId, runInTx } from '../db/index.js';
-import { passwordProof, portalHost, begin, current, end, limited, loginPortal, loginUser, mobile, emailEnabled, sendEmailCode, validMailbox, sendCode, checkSms, checkApp, setupKey, type LoginUser } from '../domain/loginMfa.js';
+import { startReplacement, sendAccountMail, passwordProof, portalHost, begin, current, end, limited, loginPortal, loginUser, mobile, emailEnabled, sendEmailCode, validMailbox, sendCode, checkSms, checkApp, setupKey, type LoginUser } from '../domain/loginMfa.js';
 import { checkPassword, hashPassword } from '../db/seed.js';
 import { resolveUserAccess } from '../domain/rbac.js';
 import { sessionKey, IDLE_LIMIT_MS, createSessionForUser, requireAuth, requirePortal, requireSubmodule } from '../middleware/auth.js';
@@ -143,6 +143,10 @@ authRouter.post('/mfa/send',async(req,res)=>{
   const state=current(db,req);
   if (!state) return void res.status(401).json({error:'This sign-in expired. Start again.'});
   const {item,user}=state;
+  const rescan=req.body.rescan===true;
+  if(item.replacingIv || (rescan && (!authenticatorEnabled() || user.must_change_password ||
+      !['sms','email'].includes(req.body.method) || !db.prepare('SELECT 1 FROM login_authenticators WHERE user_id=?').get(user.id))))
+    return void res.status(409).json({error:'Start a new sign-in to replace an existing Authenticator.'});
   // Legacy clients omit method. An unavailable method must never trigger a paid SMS.
   if (req.body.method==='email' && emailEnabled() && !req.body.setup) {
     if (!validMailbox(user.email)) return void res.status(400).json({error:'No valid email on this account. Choose SMS.'});
@@ -150,7 +154,7 @@ authRouter.post('/mfa/send',async(req,res)=>{
         limited(db,'mailbox:'+user.email.toLowerCase(),8,900000) || limited(db,'email-total',90,86400000))
       return void res.status(429).json({error:'Email limit reached. Wait a minute or choose SMS.'});
     try {
-      await sendEmailCode(user,item);
+      await sendEmailCode(user,item,rescan);
       recordFactor(user,'MFA_EMAIL_ACCEPTED','EMAIL');
       res.json({sent:true});
     } catch {
@@ -167,7 +171,7 @@ authRouter.post('/mfa/send',async(req,res)=>{
   if (item.sending || limited(db,'resend:'+user.id,1,60000) || limited(db,'texts:'+phone,8,900000))
     return void res.status(429).json({error:'Please wait before requesting another SMS. Resends are limited to once a minute.'});
   try {
-    await sendCode(db,phone,item);
+    await sendCode(db,phone,item,rescan);
     recordFactor(user,'MFA_SMS_ACCEPTED','SMS');
     res.json({sent:true});
   } catch {
@@ -182,7 +186,10 @@ authRouter.post('/mfa/verify',(req,res)=>{
   if (!state) return void res.status(401).json({error:'This sign-in expired. Start again.'});
   const {user,item,id}=state;
   const {code,method}=req.body;
-  if (method==='app' && !authenticatorEnabled()) return void res.status(403).json({error:smsOnlyMessage});
+  const rescan=req.body.rescan===true;
+  if ((rescan && (method==='app'||user.must_change_password)) || (item.replacingIv && method!=='app'))
+    return void res.status(400).json({error:'Use the requested verification method.'});
+  if ((method==='app'||rescan) && !authenticatorEnabled()) return void res.status(403).json({error:smsOnlyMessage});
   if ((method!=='sms' && method!=='app' && !(method==='email' && emailEnabled())) || typeof code!=='string' || !/^[0-9]{6}$/.test(code))
     return void res.status(400).json({error:'Enter six digits.'});
   const bucket='factor:'+user.id;
@@ -190,7 +197,14 @@ authRouter.post('/mfa/verify',(req,res)=>{
     return void res.status(429).json({error:'Too many incorrect codes. Try again in 15 minutes.'});
   const linking=!!item.pending && method==='app';
   try {
-    const valid=method==='app'?checkApp(db,item,code):checkSms(item,code,method);
+    const valid=method==='app' ? withProvenanceActor(user.id,()=>runInTx(db,()=>{
+      if(!checkApp(db,item,code))return false;
+      if(item.replacingIv){
+        db.prepare('DELETE FROM sessions WHERE user_id=? OR preview_owner_id=?').run(user.id,user.id);
+        recordFactor(user,'MFA_AUTHENTICATOR_REPLACED','APP');
+      }
+      return true;
+    })) : checkSms(item,code,method,rescan);
     if (!valid) {
       limited(db,bucket,5,900000);
       recordFactor(user,'MFA_FAILED',method);
@@ -199,7 +213,24 @@ authRouter.post('/mfa/verify',(req,res)=>{
   } catch {
     return void res.status(503).json({error:'Authenticator unavailable. Start again and choose SMS.'});
   }
-  if (linking) recordFactor(user,'MFA_AUTHENTICATOR_LINKED','APP');
+  if(rescan){
+    // Consume the recovery proof and issue a distinct challenge for the new device.
+    const old=db.prepare('SELECT iv FROM login_authenticators WHERE user_id=?').get(user.id);
+    if(!old)return void res.status(409).json({error:'Authenticator changed. Start again.'});
+    try {
+      const setup=startReplacement(db,user,item,old.iv as Uint8Array);
+      recordFactor(user,'MFA_AUTHENTICATOR_RESCAN_STARTED',method);
+      return void res.json(setup);
+    } catch {
+      return void res.status(503).json({error:'Setup unavailable. Your existing Authenticator still works.'});
+    }
+  }
+  if (linking && !item.replacingIv) recordFactor(user,'MFA_AUTHENTICATOR_LINKED','APP');
+  if (item.replacingIv && emailEnabled()) {
+    void sendAccountMail(user,'Your MKASH Authenticator has changed',
+      'A new Authenticator was linked to your MKASH login. The previous device no longer works. If this was not you, call 0722 592 592 immediately.')
+      .catch(()=>console.error('Authenticator replacement notice failed'));
+  }
   if (user.must_change_password) {
     recordFactor(user,'MFA_PASSWORD_CHANGE_REQUIRED',method);
     return void res.json(passwordProof(db,id,item,method));

@@ -14,6 +14,7 @@ import { accrueCommissionForDisbursement } from './affiliateEngine.js';
 
 export const ADVANCE_TIERS_CENTS = [300000,500000,750000,1000000];
 export interface SalaryAdvanceEligibility {
+  permitUser?:string;
   tierCents:number[];
   eligible: boolean;
   reasons: string[];
@@ -63,7 +64,8 @@ export function getConfigString(db: DatabaseSync, key: string, fallback: string)
 export function checkSalaryAdvanceEligibility(
   db: DatabaseSync,
   employeeId: string,
-  overrideDayOfMonth?: number
+  overrideDayOfMonth?: number,
+  handset=false
 ): SalaryAdvanceEligibility {
   const emp = db
     .prepare(
@@ -145,17 +147,29 @@ export function checkSalaryAdvanceEligibility(
     .get(employeeId) as { used_cents: number };
 
   const usedThisCycleCents = activeUsedRow.used_cents;
-  const availableLimitCents = Math.max(0, oneThirdLimitCents - usedThisCycleCents);
+  const permit=snapshot && db.prepare('SELECT * FROM ussd_permitted_sources WHERE id=?').get(snapshot.id);
+  // A settled advance still counts against the exceptional total. A timeout
+  // is unresolved and must reserve capacity until a definitive provider result.
+  const consumed=permit && db.prepare(`SELECT COALESCE(sum(requested_amount_cents),0) cents FROM salary_advances
+    WHERE snapshot_id=? AND status<>'FAILED'`).get(snapshot!.id);
+  const remaining=permit ? Number(permit.max_cents)-Number(consumed!.cents) : oneThirdLimitCents;
+  const availableLimitCents = Math.max(0,Math.min(remaining,oneThirdLimitCents-usedThisCycleCents));
 
   const product = db.prepare("SELECT status, min_amount_cents, max_amount_cents FROM products WHERE family = 'SALARY_ADVANCE' ORDER BY version DESC LIMIT 1").get();
-  const minimumRequestCents = Number(product?.min_amount_cents ?? 0);
+  const minimumRequestCents = permit ? 2000 : Number(product?.min_amount_cents ?? 0);
   const maximumRequestCents = Math.min(availableLimitCents, Number(product?.max_amount_cents ?? 0));
-  const tierCents=ADVANCE_TIERS_CENTS.filter(cents=>cents>=minimumRequestCents && cents<=maximumRequestCents);
+  const tierCents=(permit?[2000,...ADVANCE_TIERS_CENTS]:ADVANCE_TIERS_CENTS).filter(cents=>
+    cents>=minimumRequestCents && cents<=maximumRequestCents && (permit&&cents===2000 || cents>=Number(product?.min_amount_cents)));
   const reasons: string[] = [];
   const employerActive = emp.sme_status === 'ACTIVE' && emp.salary_advance_enabled === 1;
   const rosterApproved = emp.pre_approved_salary_advance === 1 && snapshot?.employee_status === 'ACTIVE';
   const productActive = product?.status === 'ACTIVE';
   const payoutReady = Boolean(emp.payout_channel && emp.payout_account?.trim());
+  if(permit){
+    if(!handset)reasons.push('This payroll exception is available only via USSD. Dial *658*3# from your registered M-Pesa number.');
+    if(feeBps!==1000||todayNairobiISO()>String(permit.expires_on)) reasons.push('Handset approval has expired or pricing changed.');
+    if(availableLimitCents<2000)reasons.push('Your temporary salary advance limit has been used.');
+  }
   if (!employerActive) {
     reasons.push(emp.sme_status==='ONBOARDING' ? emp.sme_name+' is still completing employer registration. Salary advances will be available only after enrolment and payroll confirmation.'
       : emp.sme_status!=='ACTIVE' ? 'Salary advances are paused for '+emp.sme_name+'. Contact MKASH Customer Care about employer access.'
@@ -190,6 +204,7 @@ export function checkSalaryAdvanceEligibility(
   return {
     eligible: reasons.length === 0,
     reasons,
+    permitUser:permit?String(permit.staff_user_id):undefined,
     employeeId: emp.id,
     employeeName: emp.full_name,
     employeeStatus: emp.status, payoutChannel: emp.payout_channel || '',
@@ -222,6 +237,7 @@ export function requestSalaryAdvance(
     channel: 'EMPLOYEE_PORTAL' | 'USSD';
     actorUserId: string;
     overrideDayOfMonth?: number;
+    handsetQuoteId?:string;
     idempotencyKey?: string;
     quote?: {snapshotId: string; feeBps: number; payoutDestination: string};
   }
@@ -244,7 +260,11 @@ export function requestSalaryAdvance(
       }
     }
 
-    const elig = checkSalaryAdvanceEligibility(db, params.employeeId, params.overrideDayOfMonth);
+    const elig = checkSalaryAdvanceEligibility(db, params.employeeId, params.overrideDayOfMonth, !!params.handsetQuoteId);
+    if(params.handsetQuoteId && (!elig.permitUser || elig.permitUser!==params.actorUserId || params.channel!=='USSD' ||
+      !db.prepare(`SELECT 1 FROM ussd_advance_quotes WHERE id=? AND employee_id=? AND snapshot_id=? AND amount_cents=? AND fee_bps=?
+        AND advance_id IS NULL AND expires_at>?`).get(params.handsetQuoteId,params.employeeId,elig.snapshotId,params.requestedAmountCents,elig.feeBps,Date.now())))
+      throw new Error('Handset quote is no longer valid.');
     if (!elig.eligible) {
       const err = new Error(elig.reasons.join(' '));
       (err as Error & { statusCode?: number }).statusCode = 400;
@@ -310,7 +330,7 @@ export function requestSalaryAdvance(
       netPayoutCents,
       params.channel,
       `${emp.payout_channel}:${emp.payout_account}`,
-      'Auto-approved: Employer pre-approved active employee within 1/3 net salary cap and 15th-20th window.',
+      elig.permitUser?'Owner-authorized USSD exception within the approved cumulative cap.':'Auto-approved: Employer pre-approved active employee within 1/3 net salary cap and 15th-20th window.',
       null,
       now
     );
@@ -339,7 +359,7 @@ export function requestSalaryAdvance(
     // Audit event
     db.prepare(
       `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, sme_id, action, entity_type, entity_id, after_json, reason, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, 'SALARY_ADVANCE_REQUESTED', 'SALARY_ADVANCE', ?, ?, 'Auto-approved within employer roster rules', ?)`
+       VALUES (?, ?, ?, ?, ?, ?, 'SALARY_ADVANCE_REQUESTED', 'SALARY_ADVANCE', ?, ?, ?, ?)`
     ).run(
       newId('aud'),
       advanceNo,
@@ -354,6 +374,7 @@ export function requestSalaryAdvance(
         netPayoutCents,
         employerObligorId: emp.sme_id, employeeId:emp.id, snapshotId:elig.snapshotId, requestChannel:params.channel,
       }),
+      elig.permitUser?'Owner-authorized handset confirmation':'Auto-approved within employer roster rules',
       now
     );
 

@@ -105,6 +105,7 @@ function staffContact(db:DatabaseSync,user:LoginUser) {
 
 export type Challenge = {
   userId:string; portal:string; fingerprint:string; expires:number; otp?:Buffer; pending?:Buffer;
+  rescanOtp?:boolean; replacingIv?:Uint8Array;
   verifiedMethod?:string; sending?:boolean; sentAt?:number; upgraded?:string;
 };
 const secret = randomBytes(32);
@@ -150,6 +151,18 @@ export function begin(db:DatabaseSync,u:LoginUser,upgraded?:string) {
   const phone=mobile(u);
   const enrolled=!!db.prepare('SELECT 1 FROM login_authenticators WHERE user_id=?').get(u.id);
   return {challenge:id,expires,phone:phone ? '••• '+phone.slice(-4) : null,enrolled};
+}
+
+export function startReplacement(db:DatabaseSync,user:LoginUser,item:Challenge,iv:Uint8Array) {
+  const {challenge}=begin(db,user,item.upgraded);
+  const pending=store(db).challenges.get(challenge)!;
+  pending.replacingIv=iv;
+  try {
+    return {challenge,setupSecret:setupKey(db,pending)};
+  } catch (error) {
+    end(db,challenge);
+    throw error;
+  }
 }
 
 // Rotate the challenge after OTP. The old challenge and its OTP can never
@@ -199,20 +212,24 @@ export function clearPasswordAttempts(db:DatabaseSync,userId:string) {
   store(db).hits.delete(createHash('sha256').update('pw:'+userId).digest('hex'));
 }
 
-export async function sendEmailCode(user: LoginUser, item: Challenge) {
+export async function sendEmailCode(user: LoginUser, item: Challenge, rescan=false) {
   if (!emailEnabled() || !validMailbox(user.email)) throw Error('Email unavailable');
   const code=String(randomInt(1000000)).padStart(6,'0');
   item.sending=true;
   item.otp=undefined;
   try {
-    await sendAccountMail(user,'Your MKASH sign-in code',
+    item.rescanOtp=rescan;
+    if(rescan) await sendAccountMail(user,'Replace your MKASH Authenticator',
+      'Your MKASH Authenticator replacement code is '+code+'. It expires within five minutes. Never share it. If you did not request this change, call 0722 592 592.');
+    else await sendAccountMail(user,'Your MKASH sign-in code',
       'Your MKASH sign-in code is '+code+'.\n\nIt expires within five minutes. Never share it. If you did not try to sign in, contact your MKASH administrator.');
     item.sentAt=Date.now();
     item.otp=createHmac('sha256',secret).update('email:'+code).digest();
   } finally { item.sending=false; }
 }
 
-export async function sendCode(db:DatabaseSync,phone:string,item:Challenge) {
+export async function sendCode(db:DatabaseSync,phone:string,item:Challenge,rescan=false) {
+  item.rescanOtp=rescan;
   const setting=(key:string)=>String(db.prepare('SELECT value FROM config_register WHERE key=?').get(key)?.value||'').trim();
   const apiKey=process.env.TILIL_API_KEY || setting('CONST_TILIL_API_KEY');
   if (!apiKey || apiKey.includes('••') || apiKey.includes('***')) throw Error('SMS unavailable');
@@ -226,7 +243,7 @@ export async function sendCode(db:DatabaseSync,phone:string,item:Challenge) {
       headers:{'Content-Type':'application/json'},
       body:JSON.stringify({api_key:apiKey,service_id:Number(process.env.TILIL_SERVICE_ID || setting('CONST_TILIL_SERVICE_ID') || 0),
         mobile:phone.slice(1),response_type:'json',shortcode:process.env.TILIL_SHORTCODE || setting('CONST_TILIL_SHORTCODE') || 'MKASH',
-        message:'MKASH login code '+code+'. Valid for up to 5 minutes. Never share this code.'})
+        message:(rescan?'MKASH Authenticator replacement code ':'MKASH login code ')+code+'. Valid for up to 5 minutes. Never share this code.'})
     });
     const body=await response.json();
     const result=Array.isArray(body)?body[0]:body;
@@ -236,8 +253,8 @@ export async function sendCode(db:DatabaseSync,phone:string,item:Challenge) {
   } finally {item.sending=false;}
 }
 
-export function checkSms(item:Challenge,code:string,method:'sms'|'email'='sms') {
-  if (!item.otp || item.sending || !timingSafeEqual(item.otp,createHmac('sha256',secret).update(method==='email'?'email:'+code:code).digest())) return false;
+export function checkSms(item:Challenge,code:string,method:'sms'|'email'='sms',rescan=false) {
+  if (!!item.rescanOtp!==rescan || !item.otp || item.sending || !timingSafeEqual(item.otp,createHmac('sha256',secret).update(method==='email'?'email:'+code:code).digest())) return false;
   item.otp=undefined;
   return true;
 }
@@ -267,10 +284,12 @@ export function totp(key:Buffer,step:number) {
 
 export function checkApp(db:DatabaseSync,item:Challenge,code:string) {
   const row=db.prepare('SELECT * FROM login_authenticators WHERE user_id=?').get(item.userId);
-  if ((!row && !item.pending) || (row && item.pending)) return false;
+  if (item.replacingIv) {
+    if (!row || !item.pending || !Buffer.from(item.replacingIv).equals(row.iv as Uint8Array)) return false;
+  } else if ((!row && !item.pending) || (row && item.pending)) return false;
   const key=encryptionKey(db);
   let seed=item.pending;
-  if (row) {
+  if (row && !item.replacingIv) {
     const decipher=createDecipheriv('aes-256-gcm',key,row.iv as Uint8Array);
     decipher.setAAD(Buffer.from(item.userId));
     decipher.setAuthTag(row.tag as Uint8Array);
@@ -279,12 +298,16 @@ export function checkApp(db:DatabaseSync,item:Challenge,code:string) {
   const now=Math.floor(Date.now()/30000);
   const step=[now,now-1,now+1].find(t=>timingSafeEqual(Buffer.from(code),Buffer.from(totp(seed!,t))));
   if (step===undefined) return false;
-  if (row) return db.prepare('UPDATE login_authenticators SET last_step=? WHERE user_id=? AND last_step<?')
+  if (row && !item.replacingIv) return db.prepare('UPDATE login_authenticators SET last_step=? WHERE user_id=? AND last_step<?')
     .run(step,item.userId,step).changes===1;
   const iv=randomBytes(12);
   const cipher=createCipheriv('aes-256-gcm',key,iv);
   cipher.setAAD(Buffer.from(item.userId));
   const ciphertext=Buffer.concat([cipher.update(seed!),cipher.final()]);
+  if(item.replacingIv) {
+    return db.prepare('UPDATE login_authenticators SET iv=?,ciphertext=?,tag=?,last_step=? WHERE user_id=? AND iv=?')
+      .run(iv,ciphertext,cipher.getAuthTag(),step,item.userId,item.replacingIv).changes===1;
+  }
   db.prepare('INSERT INTO login_authenticators(user_id,iv,ciphertext,tag,last_step) VALUES(?,?,?,?,?)')
     .run(item.userId,iv,ciphertext,cipher.getAuthTag(),step);
   return true;

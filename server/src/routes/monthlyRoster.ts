@@ -19,7 +19,12 @@ function periodInfo(requestLate=false){
   const period=t.day<15||late ? current : new Date(Date.UTC(t.year,t.month,1)).toISOString().slice(0,7);
   return {current,period,late,lateAvailable,canDecide:current===period};
 }
+function exceptionRoster(db:DB,sme:string,period:string){
+  return db.prepare(`SELECT r.id,r.confirmed_at FROM employee_roster_periods r JOIN net_salary_snapshots n ON n.roster_period_id=r.id
+    JOIN ussd_salary_permits p ON p.snapshot_id=n.id WHERE r.sme_id=? AND r.period_label=? AND r.status='CONFIRMED' LIMIT 1`).get(sme,period);
+}
 function published(db:DB,sme:string,period:string){
+  if(exceptionRoster(db,sme,period))return true;
   return !!db.prepare("SELECT 1 FROM monthly_roll_calls WHERE sme_id=? AND period=? AND state='APPROVED'").get(sme,period);
 }
 function sameOperator(db:DB,maker:unknown,checker:string) {
@@ -125,13 +130,15 @@ monthlyRosterRouter.get('/',(req,res)=>{
   // An import is a starting point only. Never replace a saved draft or omit existing employees.
   const prefill=!prev && !base.length && db.prepare('SELECT id,rows_json,created_at FROM monthly_roster_prefills WHERE sme_id=? AND period=?')
     .get(sme,clock.period);
-  const rows=prev ? JSON.parse(String(prev.rows_json)):prefill ? validate(JSON.parse(String(prefill.rows_json)),base,false):base.map(r=>({...r,status:r.status==='ACTIVE'?'':r.status}));
+  const exception=exceptionRoster(db,sme,clock.period);
+  const rows=exception ? base : prev ? JSON.parse(String(prev.rows_json)):prefill ? validate(JSON.parse(String(prefill.rows_json)),base,false):base.map(r=>({...r,status:r.status==='ACTIVE'?'':r.status}));
   const timeline=db.prepare(`SELECT r.state,r.created_at,r.note,r.revision,u.full_name actor FROM monthly_roll_calls r
      JOIN users u ON u.id=r.actor_id WHERE r.sme_id=? AND period=? ORDER BY revision DESC LIMIT 15`).all(sme,clock.period);
+  if(exception)timeline.unshift({revision:0,state:'APPROVED',actor:'Owner-authorized USSD exception',created_at:exception.confirmed_at,note:'Capped handset payouts through the 20th. Standard approval rules apply to subsequent months.'});
   const a=req.auth!;
   const edit=a.portal==='SME' && managers.includes(a.role) && a.access.capabilities.canEdit && !a.isPreview;
   const closed=clock.late&&published(db,sme,clock.period);
-  res.json({...clock,closed,prefilled:!!prefill,progress:progress(db,clock.late,prev),rows,base,timeline,state:prev?.state||'DRAFT',revision:prev?.revision||0,
+  res.json({...clock,closed,prefilled:!!prefill,progress:progress(db,clock.late,prev),rows,base,timeline,state:exception?'APPROVED':prev?.state||'DRAFT',revision:prev?.revision||0,
     canEdit:edit&&!closed&&prev?.state!=='SUBMITTED',canAdd:edit&&a.access.capabilities.canAdd,
     canReview:clock.canDecide&&!closed&&a.portal==='ADMIN'&&a.access.capabilities.canApprove&&!a.isPreview&&prev?.state==='SUBMITTED'&&!sameOperator(db,prev.submitted_by,a.userId)});
 });

@@ -130,6 +130,10 @@ function hasLiveRegistration(db:DatabaseSync,caller:Caller) {
   function registered(table:string,id:string) {
     if (/^(?:sme|ind|dir|emp)_\d+$|(?:^|_)(?:qa|demo|test|seed|training)(?:_|$)/i.test(id)) return false;
     const creator=inserted.get(table,id);
+    if (creator?.actor==='SYSTEM:owner-authorized-ussd' && table==='sme_employees')
+      return !!lookup(db,'SELECT 1 FROM ussd_salary_permits p JOIN net_salary_snapshots n ON n.id=p.snapshot_id WHERE n.employee_id=?').get(id);
+    if (creator?.actor==='SYSTEM:owner-authorized-ussd' && table==='net_salary_snapshots')
+      return !!lookup(db,'SELECT 1 FROM ussd_permitted_sources WHERE id=?').get(id);
     return creator?.portal==='ADMIN' || creator?.portal==='SME';
   }
   if (caller.portal==='CLIENT') return registered('individual_customers',caller.owner);

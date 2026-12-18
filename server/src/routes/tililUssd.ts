@@ -1,4 +1,4 @@
-import { createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import type { RequestHandler } from 'express';
 import { getDb } from '../db/index.js';
 import { pendingPayrollMessage, registrationHint, registeredCaller, reviewMenu, services, welcomeScreen, type MenuReply } from '../domain/ussdServices.js';
@@ -161,7 +161,8 @@ export const tililUssd: RequestHandler = async (req,res) => {
       }
       if (row.portal==='EMPLOYEE') {
         return advanceMenu(row.owner,row.user,{inputSequence:s.sequence,nationalId:first?row.national_id:undefined,
-          sessionId:s.sessionId,quoteId:s.quoteId},db,true,(reviewOnly||row.user.startsWith('ROSTER:'))?row:undefined);
+          sessionId:s.sessionId,quoteId:s.quoteId,
+          handsetSession:reviewOnly?createHash('sha256').update(JSON.stringify([SESSIONID,NETWORK,row.owner])).digest('hex'):undefined},db,true,(reviewOnly||row.user.startsWith('ROSTER:'))?row:undefined);
       }
       if (first) return services(row.name,randomUUID());
       if (s.sequence==='0') return {type:'END',screen:'Thank you for using MKASH.'};
