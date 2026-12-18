@@ -9,7 +9,10 @@ import { resolveUserAccess } from '../domain/rbac.js';
 import { sessionKey, IDLE_LIMIT_MS, createSessionForUser, requireAuth, requirePortal, requireSubmodule } from '../middleware/auth.js';
 import { nowNairobiISO, validateKenyanPhone } from '../domain/money.js';
 
+import { passwordRecovery } from './passwordRecovery.js';
+
 export const authRouter = Router();
+authRouter.use('/recovery',passwordRecovery(clientIp));
 
 // Pause setup and sign-in together without changing stored device keys.
 const authenticatorEnabled = () => process.env.MKASH_AUTHENTICATOR_ENABLED === 'true';
@@ -123,6 +126,8 @@ authRouter.post('/mfa/qr',(req,res)=>{
   const state=current(db,req);
   if (!state) return void res.status(401).json({error:'This sign-in expired. Start again.'});
   const {item,user}=state;
+  if (user.must_change_password)
+    return void res.status(403).json({error:'First use Email or SMS to set your private password. Then choose AUTH to link Google Authenticator.'});
   if (db.prepare('SELECT 1 FROM login_authenticators WHERE user_id=?').get(user.id))
     return void res.status(409).json({error:'New Authenticator enrollment is unavailable.'});
   try {

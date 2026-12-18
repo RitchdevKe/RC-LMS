@@ -130,7 +130,7 @@ export function limited(db:DatabaseSync, bucket:string, limit:number, ms:number,
   return false;
 }
 
-function fingerprint(u:LoginUser) {
+export function fingerprint(u:LoginUser) {
   return createHmac('sha256',secret).update(JSON.stringify([u.id,u.must_change_password,u.email,u.phone,mobile(u),u.password_hash,
     u.portal,u.role,u.role_id,u.sme_id,u.individual_id,u.employee_id,u.affiliate_id,u.grant_id,u.profile_id])).digest('hex');
 }
@@ -179,22 +179,28 @@ export function validMailbox(value:string) {
   return value.length<=254 && /^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(value);
 }
 
+export async function sendAccountMail(user:LoginUser,subject:string,text:string) {
+  if (!emailEnabled() || !validMailbox(user.email)) throw Error('Email unavailable');
+  const response=await fetch('https://api.resend.com/emails',{
+    method:'POST',redirect:'error',signal:AbortSignal.timeout(12000),
+    headers:{'Content-Type':'application/json','Authorization':'Bearer '+process.env.RESEND_API_KEY},
+    body:JSON.stringify({from:'MKASH <signin@noreply.mkash.co.ke>',to:[user.email],subject,text})
+  });
+  if (!response.ok || !(await response.json())?.id) throw Error('Email declined');
+}
+
+export function clearPasswordAttempts(db:DatabaseSync,userId:string) {
+  store(db).hits.delete(createHash('sha256').update('pw:'+userId).digest('hex'));
+}
+
 export async function sendEmailCode(user: LoginUser, item: Challenge) {
   if (!emailEnabled() || !validMailbox(user.email)) throw Error('Email unavailable');
   const code=String(randomInt(1000000)).padStart(6,'0');
   item.sending=true;
   item.otp=undefined;
   try {
-    const response=await fetch('https://api.resend.com/emails',{
-      method:'POST',redirect:'error',signal:AbortSignal.timeout(12000),
-      headers:{'Content-Type':'application/json','Authorization':'Bearer '+process.env.RESEND_API_KEY},
-      body:JSON.stringify({
-        from:'MKASH <signin@noreply.mkash.co.ke>',to:[user.email],
-        subject:'Your MKASH sign-in code',
-        text:'Your MKASH sign-in code is '+code+'.\n\nIt expires within five minutes. Never share it. If you did not try to sign in, contact your MKASH administrator.',
-      })
-    });
-    if (!response.ok || !(await response.json())?.id) throw Error('Email declined');
+    await sendAccountMail(user,'Your MKASH sign-in code',
+      'Your MKASH sign-in code is '+code+'.\n\nIt expires within five minutes. Never share it. If you did not try to sign in, contact your MKASH administrator.');
     item.sentAt=Date.now();
     item.otp=createHmac('sha256',secret).update('email:'+code).digest();
   } finally { item.sending=false; }

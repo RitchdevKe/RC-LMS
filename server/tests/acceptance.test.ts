@@ -30,6 +30,86 @@ import {
   type AlternativeDataInputs,
 } from '../src/domain/creditScoringEngine.js';
 
+test('Recovery emails are private, single-use, portal-bound and leave existing MFA in place',async()=>{
+  const db=setupFreshDb(), server=http.createServer(createApp());
+  const {hashPassword,checkPassword}=await import('../src/domain/passwords.js');
+  const {begin,loginUser,setupKey,checkApp,current,totp}=await import('../src/domain/loginMfa.js');
+  const original=globalThis.fetch, oldEnv=process.env, clock=Date.now;
+  const sent:{to:string[];subject:string;text:string}[]=[];
+  const email='admin@ritchcapital.co.ke', previous=crypto.randomUUID(), next=crypto.randomUUID();
+  db.prepare("UPDATE users SET password_hash=? WHERE id='usr_admin_1'").run(hashPassword(previous));
+  createSessionForUser('usr_admin_1');
+  createSessionForUser('usr_emp_1');
+  await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));
+  const base='http://127.0.0.1:'+(server.address() as import('node:net').AddressInfo).port+'/api/auth/';
+  const post=(step:string,data:object={})=>original(base+step,{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({portal:'ADMIN',email,...data})});
+  const request=()=>post('recovery/request');
+  const lastCode=()=>sent.at(-1)!.text.match(/code is (\d{6})/)![1];
+  try{
+    process.env={...oldEnv,MKASH_EMAIL_OTP_ENABLED:'true',RESEND_API_KEY:'re_'+crypto.randomUUID(),MKASH_AUTHENTICATOR_ENABLED:'true'};
+    globalThis.fetch=async(input,init)=>{
+      assert.equal(String(input),'https://api.resend.com/emails');
+      sent.push(JSON.parse(String(init!.body)));
+      return Response.json({id:'simulated'});
+    };
+    const user=loginUser(db,email,'ADMIN')!;
+    const challenge=begin(db,user);
+    const state=current(db,{body:challenge,socket:{},hostname:'app.mkash.co.ke'} as any)!;
+    setupKey(db,state.item);
+    assert.ok(checkApp(db,state.item,totp(state.item.pending!,Math.floor(Date.now()/30000))));
+    const unknown=await post('recovery/request',{email:'missing@example.invalid'});
+    const known=await request();
+    assert.equal(known.status,202);
+    assert.equal(known.status,unknown.status);
+    assert.deepEqual(await known.json(),await unknown.json());
+    assert.match(known.headers.get('cache-control')! ,/no-store/);
+    assert.deepEqual(sent.map(m=>m.to),[[email]]);
+    await request();
+    assert.equal(sent.length,1);
+    let code=lastCode();
+    assert.equal((await post('mfa/verify',{...challenge,method:'email',code})).status,401);
+    assert.equal((await post('recovery/verify',{code,portal:'EMPLOYEE'})).status,400);
+    const start=clock();
+    Date.now=()=>start+301000;
+    assert.equal((await post('recovery/verify',{code})).status,400);
+    await request();code=lastCode();
+    assert.equal((await post('recovery/verify',{code:code==='000000'?'111111':'000000'})).status,400);
+    const proof=await (await post('recovery/verify',{code})).json() as {proof:string};
+    assert.ok(proof.proof && !('token' in proof));
+    assert.equal((await post('recovery/verify',{code})).status,400);
+    assert.equal((await post('mfa/password',{challenge:proof.proof,newPassword:next})).status,401);
+    const finish=(newPassword:string)=>post('recovery/complete',{...proof,newPassword});
+    for(const password of ['short',previous]) assert.equal((await finish(password)).status,400);
+    assert.deepEqual(await (await finish(next)).json(),{changed:true});
+    assert.equal((await finish(next)).status,400);
+    assert.ok(checkPassword(next,loginUser(db,email,'ADMIN')!.password_hash));
+    assert.equal((await post('mfa/send',challenge)).status,401);
+    assert.equal(db.prepare('SELECT count(*) n FROM login_authenticators').get()?.n,1);
+    assert.deepEqual(db.prepare('SELECT user_id FROM sessions').all().map(r=>r.user_id),['usr_emp_1']);
+    assert.equal(db.prepare("SELECT actor_user_id FROM audit_events WHERE action='PASSWORD_RECOVERY_COMPLETED'").get()?.actor_user_id,user.id);
+    assert.match(sent.at(-1)!.subject,/password has changed/);
+    assert.ok(!JSON.stringify(sent).includes(next));
+
+    // A verified registration takes precedence over a legacy Staff login at the same mailbox.
+    const legacy=db.prepare("SELECT email,password_hash FROM users WHERE id='usr_emp_1'").get()!;
+    db.prepare(`INSERT INTO internal_staff(id,staff_no,full_name,email,phone,national_id,department,job_title,gross_salary_cents,statutory_deductions_cents,net_salary_cents,status)
+      VALUES('test_staff','test_no','Test Person',?,'+254700000021','81234561','Test','Fixture',3500000,500000,3000000,'ONBOARDING')`).run(legacy.email);
+    db.prepare(`INSERT INTO staff_registrations(id,staff_id,sme_id,email,phone,password_hash,verified_at,created_at)
+      VALUES('reg','test_staff','sme_1',?,'+254700000021','TRANSFERRED',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)`).run(legacy.email);
+    db.exec(`INSERT INTO users(id,email,phone,full_name,password_hash,portal,role,sme_id,employee_id,status,created_at)
+      VALUES('staff_test','staff:reg','+254700000021','Test Person','fixture','EMPLOYEE','EMPLOYEE_BENEFICIARY','sme_1','test_staff','ACTIVE',CURRENT_TIMESTAMP);
+      INSERT INTO staff_portal_access(registration_id,user_id,activated_at) VALUES('reg','staff_test',CURRENT_TIMESTAMP)`);
+    const staff={portal:'EMPLOYEE',email:String(legacy.email).toUpperCase()};
+    await post('recovery/request',staff);
+    assert.deepEqual(sent.at(-1)!.to,[legacy.email]);
+    const verified=await (await post('recovery/verify',{...staff,code:lastCode()})).json() as {proof:string};
+    assert.equal((await post('recovery/complete',{...staff,...verified,newPassword:next})).status,200);
+    assert.equal(db.prepare("SELECT password_hash FROM users WHERE id='usr_emp_1'").get()?.password_hash,legacy.password_hash);
+    assert.ok(checkPassword(next,loginUser(db,staff.email,'EMPLOYEE')!.password_hash));
+  } finally {Date.now=clock;globalThis.fetch=original;process.env=oldEnv;server.close();}
+});
+
 test('A verified OTP grants a one-use password change before any portal session',async()=>{
   const db=setupFreshDb();
   const {createHash}=await import('node:crypto');

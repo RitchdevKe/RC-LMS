@@ -5,6 +5,7 @@ import { ArrowLeft, Eye, EyeOff, Lock, Mail } from 'lucide-react';
 import { AuthUser } from '../types';
 import { apiFetch } from '../api/client';
 import { getPortalMode, isUserAllowedInMode, portalTitleForMode } from '../portalMode';
+import { PasswordRecovery } from './PasswordRecovery';
 import './LoginPage.css';
 
 type Method = 'sms' | 'app' | 'email';
@@ -228,15 +229,18 @@ export const LoginPage: React.FC<{
 
             {/* Inner Welcome Banner Card */}
             <div className="mt-2 rounded-2xl border border-white/12 bg-gradient-to-r from-[#3D0478] via-[#7A039E] to-[#A30653] px-4 py-3 text-center shadow-inner">
-              <div className="font-display text-lg font-extrabold text-white">{changing?'Set your private password':verifying?'Verify your sign-in':'Welcome Back'}</div>
+              <div className="font-display text-lg font-extrabold text-white">{help?'Reset password':changing?'Set your private password':verifying?'Verify your sign-in':'Welcome Back'}</div>
               <p className="mt-0.5 text-[11px] font-medium text-white/85">
-                {changing ? 'Code verified. One last step.' : verifying ? (verifying.passwordRequired?'Step 2 of 3 · ':'Step 2 of 2 · ') + account + ' portal' : portalMode === 'ALL'
+                {help ? account+' portal' : changing ? 'Code verified. One last step.' : verifying ? (verifying.passwordRequired?'Step 2 of 3 · ':'Step 2 of 2 · ') + account + ' portal' : portalMode === 'ALL'
                   ? 'Sign in to your account'
                   : `Sign in to your ${portalMode} account`}
               </p>
             </div>
 
-            {changing ? (
+            {help ? (
+              <PasswordRecovery initial={identifier} portal={sales ? 'AFFILIATE' : portalMode==='ALL' ? 'ADMIN' : portalMode}
+                onBack={email=>{reset(); setIdentifier(email);}} />
+            ) : changing ? (
               <form key="new-password" onSubmit={changePassword} className="mt-5 space-y-4 text-sm">
                 <p>Use 12 to 128 characters with at least five different characters. Choose a new password you only use for MKASH.</p>
                 <label className="block font-semibold">New password
@@ -260,9 +264,9 @@ export const LoginPage: React.FC<{
                 {secret && (
                   <div className="mk-setup">
                     <strong>Set up Google Authenticator</strong>
-                    <p>Tap + in the app and scan this QR code.</p>
+                    <p>Tap + in the app and scan this QR code. Keep the QR code and setup key private.</p>
                     <QRCodeSVG size={192} title="Google Authenticator setup QR code" marginSize={4}
-                      value={'otpauth://totp/MKASH:' + encodeURIComponent(verifying.account) + '?secret=' + secret + '&issuer=MKASH&algorithm=SHA1&digits=6&period=30'} />
+                      value={'otpauth://totp/MKASH:' + encodeURIComponent(account+' '+verifying.account) + '?secret=' + secret + '&issuer=MKASH&algorithm=SHA1&digits=6&period=30'} />
                     <details><summary>Show setup key</summary><code>{secret}</code></details>
                   </div>
                 )}
@@ -314,10 +318,10 @@ export const LoginPage: React.FC<{
                     </label>
                     <button
                       type="button"
-                      aria-expanded={help} onClick={() => setHelp(!help)}
+                      disabled={busy} onClick={() => {reset(); setPassword(''); setShowPassword(false); setHelp(true);}}
                       className="text-xs font-semibold text-[#FE9A02] hover:underline"
                     >
-                      Forgot?
+                      Forgot password?
                     </button>
                   </div>
                   <div className="relative">
@@ -341,7 +345,6 @@ export const LoginPage: React.FC<{
                     </button>
                   </div>
                 </div>
-                {help && <p className="text-xs text-orange-100" role="status">{portalMode==='EMPLOYEE'?'Call MKASH Customer Care below for password help.':'Contact your administrator or MKASH Support to recover your account.'} Never share a login code.</p>}
                 <fieldset className="min-w-0" disabled={busy}>
                   <legend className="sr-only">Verification method</legend>
                   <div className="mk-options">
