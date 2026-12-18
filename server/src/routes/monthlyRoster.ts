@@ -19,12 +19,15 @@ function periodInfo(requestLate=false){
   const period=t.day<15||late ? current : new Date(Date.UTC(t.year,t.month,1)).toISOString().slice(0,7);
   return {current,period,late,lateAvailable,canDecide:current===period};
 }
-function exceptionRoster(db:DB,sme:string,period:string){
-  return db.prepare(`SELECT r.id,r.confirmed_at FROM employee_roster_periods r JOIN net_salary_snapshots n ON n.roster_period_id=r.id
-    JOIN ussd_salary_permits p ON p.snapshot_id=n.id WHERE r.sme_id=? AND r.period_label=? AND r.status='CONFIRMED' LIMIT 1`).get(sme,period);
+// Configuring a prefill never approves it. HR submission and every configured
+// Main signature are prerequisites. Only the final approver may opt into payouts.
+function handsetOffer(db:DB,sme:string,period:string) {
+  if(process.env.MKASH_USSD_B2C_PERMITS!=='true'||!process.env.MKASH_USSD_B2C_PREFILL||
+      process.env.DARAJA_B2C_ENV!=='production'||process.env.DARAJA_B2C_SHORTCODE!=='4201785')return;
+  return db.prepare("SELECT * FROM monthly_roster_prefills WHERE id=? AND sme_id=? AND period=?")
+    .get(process.env.MKASH_USSD_B2C_PREFILL,sme,period);
 }
 function published(db:DB,sme:string,period:string){
-  if(exceptionRoster(db,sme,period))return true;
   return !!db.prepare("SELECT 1 FROM monthly_roll_calls WHERE sme_id=? AND period=? AND state='APPROVED'").get(sme,period);
 }
 function sameOperator(db:DB,maker:unknown,checker:string) {
@@ -130,15 +133,14 @@ monthlyRosterRouter.get('/',(req,res)=>{
   // An import is a starting point only. Never replace a saved draft or omit existing employees.
   const prefill=!prev && !base.length && db.prepare('SELECT id,rows_json,created_at FROM monthly_roster_prefills WHERE sme_id=? AND period=?')
     .get(sme,clock.period);
-  const exception=exceptionRoster(db,sme,clock.period);
-  const rows=exception ? base : prev ? JSON.parse(String(prev.rows_json)):prefill ? validate(JSON.parse(String(prefill.rows_json)),base,false):base.map(r=>({...r,status:r.status==='ACTIVE'?'':r.status}));
+  const rows=prev ? JSON.parse(String(prev.rows_json)):prefill ? validate(JSON.parse(String(prefill.rows_json)),base,false):base.map(r=>({...r,status:r.status==='ACTIVE'?'':r.status}));
   const timeline=db.prepare(`SELECT r.state,r.created_at,r.note,r.revision,u.full_name actor FROM monthly_roll_calls r
      JOIN users u ON u.id=r.actor_id WHERE r.sme_id=? AND period=? ORDER BY revision DESC LIMIT 15`).all(sme,clock.period);
-  if(exception)timeline.unshift({revision:0,state:'APPROVED',actor:'Owner-authorized USSD exception',created_at:exception.confirmed_at,note:'Capped handset payouts through the 20th. Standard approval rules apply to subsequent months.'});
   const a=req.auth!;
   const edit=a.portal==='SME' && managers.includes(a.role) && a.access.capabilities.canEdit && !a.isPreview;
   const closed=clock.late&&published(db,sme,clock.period);
-  res.json({...clock,closed,prefilled:!!prefill,progress:progress(db,clock.late,prev),rows,base,timeline,state:exception?'APPROVED':prev?.state||'DRAFT',revision:prev?.revision||0,
+  const offer=clock.late&&!closed&&!!handsetOffer(db,sme,clock.period);
+  res.json({...clock,closed,handsetOffer:offer,canAuthorizePayout:offer&&a.portal==='ADMIN'&&a.access.capabilities.canPay,prefilled:!!prefill,progress:progress(db,clock.late,prev),rows,base,timeline,state:prev?.state||'DRAFT',revision:prev?.revision||0,
     canEdit:edit&&!closed&&prev?.state!=='SUBMITTED',canAdd:edit&&a.access.capabilities.canAdd,
     canReview:clock.canDecide&&!closed&&a.portal==='ADMIN'&&a.access.capabilities.canApprove&&!a.isPreview&&prev?.state==='SUBMITTED'&&!sameOperator(db,prev.submitted_by,a.userId)});
 });
@@ -201,6 +203,32 @@ monthlyRosterRouter.post('/',(req,res)=>{
       db.prepare(`INSERT INTO audit_events(id,correlation_id,actor_user_id,actor_role,portal,sme_id,action,entity_type,entity_id,after_json,reason,created_at)
         VALUES(?,?,?,?,?,?,?,'ROSTER_PERIOD',?,?,?,?)`).run(newId('aud'),id,a.userId,a.role,a.portal,sme,'MONTHLY_ROSTER_'+b.action,roster||id,
           JSON.stringify({period,revision:b.revision+1,employees:rows.length,late:clock.late,submittedBy:maker,rosterId:roster}),note||'Monthly roll call',now);
+      if(b.handsetPayout===true) {
+        const offer=handsetOffer(db,sme,period);
+        if(!offer||!clock.late||!roster||!decision||!a.access.capabilities.canPay||b.action!=='APPROVED')
+          throw new Invalid('Only a final Main approver with payment authority can enable this offer.');
+        const imported=validate(JSON.parse(String(offer.rows_json)),[],true);
+        if(imported.length!==2||rows.length!==2||base.length!==0)bad('This offer requires the two original verified entries.');
+        for(const member of rows){
+          if(!imported.some(m=>m.name===member.name&&m.phone===member.phone&&m.idNo===member.idNo&&m.salary===member.salary&&
+              m.status===member.status&&m.channel==='MPESA'&&member.channel==='MPESA'))bad('The signed payroll does not match the authorized import.');
+          const target=db.prepare(`SELECT n.id,c.user_id FROM net_salary_snapshots n JOIN sme_employees e ON e.id=n.employee_id
+            JOIN verified_staff_contacts c ON c.sme_id=e.sme_id AND c.phone=e.phone
+            JOIN internal_staff i ON i.id=c.staff_id AND i.national_id=e.national_id AND i.full_name=e.full_name
+            WHERE n.roster_period_id=? AND n.employee_id=? AND n.sme_id=?`).get(roster,member.id,sme);
+          if(!target)throw new Invalid('Verified staff identity required for a handset payout.');
+          const event=newId('aud');
+          const terms={shortcode:'4201785',maxCents:750000,feeBps:1000,tiers:[20,3000,5000,7500],expiresOn:period+'-20',
+            staffUserId:target.user_id,prefillId:offer.id,submission:prev!.id,roster};
+          db.prepare(`INSERT INTO audit_events(id,correlation_id,actor_user_id,actor_role,portal,sme_id,action,entity_type,entity_id,after_json,reason,created_at)
+              VALUES(?,?,?,?,?,?,'USSD_PAYOUT_TERMS_APPROVED','NET_SALARY_SNAPSHOT',?,?,?,?)`)
+            .run(event,id,a.userId,a.role,a.portal,sme,target.id,JSON.stringify(terms),note,now);
+          db.prepare(`INSERT INTO ussd_salary_permits(snapshot_id,prefill_id,staff_user_id,event_id,shortcode,max_cents,expires_on)
+            VALUES(?,?,?,?,?,?,?)`).run(target.id,offer.id,target.user_id,event,terms.shortcode,terms.maxCents,terms.expiresOn);
+          if(!db.prepare('SELECT 1 FROM ussd_permitted_sources WHERE id=?').get(target.id))
+            bad('Unable to verify signed payroll and handset payout terms. No changes were applied.');
+        }
+      }
       return b.action;
     });
     res.json({state});

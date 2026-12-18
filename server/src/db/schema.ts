@@ -326,7 +326,7 @@ CREATE TABLE IF NOT EXISTS late_payroll_approvals (
  submission TEXT UNIQUE NOT NULL REFERENCES monthly_roll_calls(id), reason TEXT NOT NULL,
  signed_by TEXT NOT NULL REFERENCES users(id), signed_at TEXT NOT NULL, UNIQUE(sme_id,period)
 );
--- There is no HTTP writer for exceptional authority. Bind it to the audited
+-- Handset authorization requires an approved salary source and a signed, audited
 -- import, the exact snapshot, verified staff identity and cumulative cap. Each dispatch consumes a unique session.
 CREATE TABLE IF NOT EXISTS ussd_salary_permits (
  snapshot_id TEXT PRIMARY KEY REFERENCES net_salary_snapshots(id),
@@ -347,9 +347,13 @@ CREATE VIEW ussd_permitted_sources AS
  SELECT n.id, p.staff_user_id, p.event_id, p.shortcode, p.max_cents, p.expires_on
  FROM ussd_salary_permits p JOIN net_salary_snapshots n ON n.id=p.snapshot_id AND n.employee_status='ACTIVE'
  JOIN employee_roster_periods r ON r.id=n.roster_period_id AND r.sme_id=n.sme_id AND r.period_label=n.period_label
-   AND r.status='CONFIRMED' AND r.approved_by='SYSTEM:owner-authorized-ussd' AND r.uploaded_by='SYSTEM:employer-provisioning'
+   AND r.status='CONFIRMED' AND r.uploaded_by<>r.approved_by
+ JOIN approved_salary_sources verified ON verified.id=n.id
+ JOIN monthly_roll_calls decision ON decision.roster_id=r.id AND decision.state='APPROVED'
+ JOIN late_payroll_approvals approval ON approval.id=decision.id AND approval.signed_by=r.approved_by
+ JOIN approval_votes vote ON vote.scope='LATE' AND vote.kind='roster' AND vote.source=approval.submission AND vote.actor=r.approved_by
  JOIN monthly_roster_prefills f ON f.id=p.prefill_id AND f.sme_id=n.sme_id AND f.period=n.period_label
- JOIN audit_events a ON a.id=p.event_id AND a.action='USSD_PAYROLL_EXCEPTION_APPROVED'
+ JOIN audit_events a ON a.id=p.event_id AND a.action='USSD_PAYOUT_TERMS_APPROVED'
    AND a.entity_id=n.id AND a.sme_id=n.sme_id AND a.created_at=r.confirmed_at AND a.actor_user_id=r.approved_by
    AND json_extract(a.after_json,'$.staffUserId')=p.staff_user_id AND json_extract(a.after_json,'$.maxCents')=p.max_cents
    AND json_extract(a.after_json,'$.shortcode')=p.shortcode AND json_extract(a.after_json,'$.prefillId')=p.prefill_id
@@ -369,7 +373,7 @@ CREATE VIEW ussd_permitted_sources AS
    AND EXISTS(SELECT 1 FROM json_each(f.rows_json) j WHERE json_extract(j.value,'$.idNo')=e.national_id
      AND json_extract(j.value,'$.name')=e.full_name AND json_extract(j.value,'$.phone')=e.phone
      AND json_extract(j.value,'$.salary')=printf('%.2f',n.net_salary_cents/100.0) AND json_extract(j.value,'$.status')='ACTIVE')
-   AND NOT EXISTS(SELECT 1 FROM monthly_roll_calls x WHERE x.sme_id=n.sme_id AND x.period=n.period_label);
+   AND NOT EXISTS (SELECT 1 FROM payroll_operator_links l WHERE l.payroll_user_id=r.uploaded_by AND l.admin_user_id=r.approved_by);
 CREATE VIEW approved_salary_sources AS
  SELECT n.id FROM net_salary_snapshots n
  JOIN employee_roster_periods r ON r.id=n.roster_period_id AND r.sme_id=n.sme_id AND r.status='CONFIRMED'
@@ -391,8 +395,7 @@ CREATE VIEW approved_salary_sources AS
  JOIN ussd_roster_contacts t ON t.snapshot_id=n.id AND t.phone=m.phone
  WHERE n.employee_status='ACTIVE' AND NOT EXISTS (
    SELECT 1 FROM monthly_roll_calls x WHERE x.sme_id=c.sme_id AND x.period=c.period AND x.revision>c.revision AND x.state='APPROVED'
- )
- UNION ALL SELECT id FROM ussd_permitted_sources;
+ );
 
 CREATE TABLE IF NOT EXISTS employee_status_history (
   id TEXT PRIMARY KEY,
