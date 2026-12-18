@@ -351,6 +351,11 @@ test('One administrator signs in under explicit portal grants with separate audi
     db.prepare("UPDATE users SET status='ACTIVE' WHERE id=?").run(id);
     assert.equal(loginUser(db,email,'AFFILIATE'),undefined);
     assert.equal(loginUser(db,'0712222222','ADMIN')?.id,'usr_admin_1');
+    const realOwner=db.prepare("SELECT phone FROM users WHERE id='usr_sme2_owner'").get()!;
+    db.exec("UPDATE users SET phone='+254712222222' WHERE id='usr_sme2_owner'");
+    assert.equal(loginUser(db,'0712222222','SME')?.id,'usr_sme2_owner');
+    assert.equal(loginUser(db,String(db.prepare('SELECT email FROM users WHERE id=?').get('usr_sme1_app')!.email),'SME')?.id,'usr_sme1_app');
+    db.prepare("UPDATE users SET phone=? WHERE id='usr_sme2_owner'").run(realOwner.phone);
     for(const [portal,profile,path] of cases) {
       const target=db.prepare('SELECT * FROM users WHERE id=?').get(profile)!;
       const acct=loginUser(db,'0711111111',portal)!;
@@ -7855,12 +7860,27 @@ test('December late payroll requires distinct ordered signers, a reason and one 
     }
     const send=(token:string,action:string,revision:number,note='December onboarding completed late',late=true)=>
       api(token,payroll,{period:'2026-12',revision,action,rows,smeId:'sme_cafed012',note,late});
+    const {pendingPayrollMessage}=await import('../src/domain/ussdServices.js');
+    const source=db.prepare("SELECT id FROM audit_events LIMIT 1").get()!.id;
+    db.prepare("INSERT INTO monthly_roster_prefills VALUES('imp','sme_cafed012','2026-12',?,CURRENT_TIMESTAMP,?)").run(JSON.stringify(rows),source);
+    assert.match(pendingPayrollMessage(db,'sme_cafed012'),/HR submission/);
+    assert.equal((await api(hr,payroll)).body.prefilled,false);
+    const prefilled=(await api(hr,payroll+'?late=1')).body;
+    assert.equal(prefilled.prefilled,true);
+    assert.equal(prefilled.revision,0);
+    assert.deepEqual(prefilled.rows.map((r:any)=>r.idNo),rows.map(row=>row.idNo));
     assert.equal((await api(hr,payroll)).body.period,'2027-01');
     assert.equal((await api(hr,payroll+'?late=1')).body.period,'2026-12');
     assert.equal((await send(hr,'SUBMITTED',0,'')).status,409);
     assert.equal((await send(hr,'SUBMITTED',0,'December roster',false)).status,409);
     assert.equal((await send(hr,'SUBMITTED',0)).status,200);
     assert.equal((await send(hr,'APPROVED',1)).status,403);
+    assert.equal((await api(hr,payroll+'?late=1')).body.prefilled,false);
+    assert.match(pendingPayrollMessage(db,'sme_cafed012'),/Waiting for MKASH/);
+    db.prepare("INSERT INTO payroll_operator_links VALUES('usr_sme2_owner','usr_checker',?)").run(source);
+    assert.equal((await send(checker,'APPROVED',1)).status,409);
+    assert.equal((await api(checker,payroll+'?late=1&smeId=sme_cafed012')).body.canReview,false);
+    db.exec("DELETE FROM payroll_operator_links WHERE payroll_user_id='usr_sme2_owner'");
     assert.equal((await send(admin,'APPROVED',1)).status,409);
     assert.equal((await send(checker,'APPROVED',1,'')).status,409);
     assert.equal((await send(checker,'APPROVED',1)).body.state,'PARTIAL');

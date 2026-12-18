@@ -282,6 +282,18 @@ CREATE TABLE IF NOT EXISTS ussd_roster_contacts (
 );
 
 -- Append-only monthly revisions. Only a MKASH approval publishes the snapshot.
+-- Imported drafts have no human signature. Only HR can create the first signed submission.
+CREATE TABLE IF NOT EXISTS monthly_roster_prefills (
+ id TEXT PRIMARY KEY, sme_id TEXT NOT NULL REFERENCES smes(id), period TEXT NOT NULL,
+ rows_json TEXT NOT NULL, created_at TEXT NOT NULL,
+ source_event_id TEXT UNIQUE NOT NULL REFERENCES audit_events(id),
+ UNIQUE(sme_id,period)
+);
+-- Explicit links between logins of one person confer no access to either portal.
+CREATE TABLE IF NOT EXISTS payroll_operator_links (
+ payroll_user_id TEXT PRIMARY KEY REFERENCES users(id), admin_user_id TEXT NOT NULL REFERENCES users(id),
+ source_event_id TEXT UNIQUE NOT NULL REFERENCES audit_events(id)
+);
 CREATE TABLE IF NOT EXISTS monthly_roll_calls (
  id TEXT PRIMARY KEY, sme_id TEXT NOT NULL REFERENCES smes(id), period TEXT NOT NULL,
  revision INTEGER NOT NULL, state TEXT NOT NULL CHECK(state IN ('DRAFT','SUBMITTED','RETURNED','APPROVED')),

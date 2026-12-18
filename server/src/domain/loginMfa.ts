@@ -87,6 +87,12 @@ export function loginUser(db:DatabaseSync, identifier:string, portal:string) {
   const users = db.prepare("SELECT * FROM users WHERE email NOT LIKE 'staff:%' AND status='ACTIVE' AND (portal<>'AFFILIATE' OR EXISTS(SELECT 1 FROM affiliates a WHERE a.id=users.affiliate_id AND a.status='ACTIVE')) AND (?='' OR portal=? OR (portal='ADMIN' AND EXISTS (SELECT 1 FROM portal_access_grants g WHERE g.owner_id=users.id AND g.portal=?))) AND (? OR lower(trim(email))=lower(?))")
     .all(portal,portal,portal,phone?1:0,identifier) as LoginUser[];
   const matches = phone ? users.filter(u => !qaRoute(u)?.emailOnly && mobile(u) === phone) : users;
+  // A shared QA SMS route must never shadow a registered employer login.
+  // Real duplicate numbers remain ambiguous and require an email address.
+  if (portal==='SME' && phone && matches.some(u=>u.portal==='SME' && !qaRoute(u))) {
+    const registered=matches.filter(u=>!qaRoute(u)).map(u=>scopedLogin(db,u,portal)).filter(Boolean);
+    return registered.length===1 ? registered[0] : undefined;
+  }
   const scoped = matches.map(user=>scopedLogin(db,user,portal)).filter((u): u is LoginUser=>!!u);
   return scoped.length === 1 ? scoped[0] : undefined;
 }

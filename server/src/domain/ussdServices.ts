@@ -32,6 +32,20 @@ function lookup(db:DatabaseSync,sql:string){
   return stmt;
 }
 
+export function pendingPayrollMessage(db:DatabaseSync,sme:string|null) {
+  const employer=lookup(db,'SELECT status,kyb_status,salary_advance_enabled FROM smes WHERE id=?').get(sme);
+  if(employer?.status!=='ACTIVE'||employer.kyb_status!=='VERIFIED'||!employer.salary_advance_enabled)
+    return 'Your employer is not fully enrolled for salary advances. Please contact HR. Help: 0722 592 592.';
+  const today=todayNairobiISO(),period=today.slice(0,7),day=Number(today.slice(-2));
+  if(day<15||day>20)return 'Salary advances are available from the 15th to the 20th. Help: 0722 592 592.';
+  const latest=lookup(db,'SELECT state FROM monthly_roll_calls WHERE sme_id=? AND period=? ORDER BY revision DESC LIMIT 1').get(sme,period);
+  const state=latest?.state;
+  if(state==='SUBMITTED')return 'Your employer submitted payroll for '+period+'. Waiting for MKASH approval. Help: 0722 592 592.';
+  if(state==='RETURNED')return 'Payroll for '+period+' was returned to HR for corrections. Please contact HR. Help: 0722 592 592.';
+  if(state==='APPROVED')return 'Your details are missing from the approved payroll for '+period+'. Please contact HR. Help: 0722 592 592.';
+  return 'Payroll for '+period+' is pending HR submission. Ask HR to submit it for MKASH approval by the 20th. Help: 0722 592 592.';
+}
+
 export function registrationHint(db:DatabaseSync,phone:string,id:string){
   const staff=lookup(db,`SELECT r.verified_at,r.expires_ms,r.delivery_id,c.user_id,cl.revoked_at
     FROM staff_registrations r JOIN internal_staff i ON i.id=r.staff_id AND i.phone=r.phone AND i.email=r.email

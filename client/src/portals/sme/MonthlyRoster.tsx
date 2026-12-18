@@ -3,7 +3,7 @@ import {apiFetch} from '../../api/client';
 import {downloadRollCall,importRollCall,type Member} from './rollCallFile';
 
 type Review={
-  late:boolean;lateAvailable:boolean;current:string;closed:boolean;
+  prefilled:boolean;late:boolean;lateAvailable:boolean;current:string;closed:boolean;
   progress?:{steps:string[];votes:{actor:string;name:string}[];next:string};
   period:string;revision:number;state:string;rows:Member[];base:Member[];
   canEdit:boolean;canAdd:boolean;canDecide:boolean;canReview:boolean;
@@ -77,6 +77,9 @@ export function MonthlyRoster({scope,focus,onReload}:{scope?:string;focus:string
       <p className="mt-2">{review.late?(review.closed?'Payroll already approved for this month.': 'Late payroll closes on the 20th, Nairobi time. Only one approval per employer and month is allowed. Give a reason for each decision.'):!canDecide?'The 14th has passed. Prepare next month now and submit from the 1st.':canReview?'Check each change, then approve or return to HR before the 15th.':state==='SUBMITTED'?'Awaiting MKASH approval. Contact MKASH to return it for changes.':'HR submission and MKASH approval are due by the 14th, Nairobi time.'}</p>
       <p className="mt-2 text-xs">Eligible employees can dial *658*3# from their registered M-Pesa number on the 15th to 20th. No email or Staff account is required.</p>
     </header>
+    {review.prefilled&&<p role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-3">
+      Imported draft. HR must verify each entry and submit this payroll. A separate MKASH approver must confirm it before salary advances are available.
+    </p>}
     {review.progress&&<section className="rounded-xl border bg-white p-4">
       <h3 className="font-bold">Approval progress &middot; {review.progress.votes.length} of {review.progress.steps.length}</h3>
       <ol className="mt-2 space-y-1">{review.progress.steps.map((s,i)=><li key={i}>{i+1}. {s} &middot; {review.progress!.votes[i]?.name|| (i===review.progress!.votes.length?'Next':'Waiting')}</li>)}</ol>

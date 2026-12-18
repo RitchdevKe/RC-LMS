@@ -1,7 +1,7 @@
 import { createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import type { RequestHandler } from 'express';
 import { getDb } from '../db/index.js';
-import { registrationHint, registeredCaller, reviewMenu, services, welcomeScreen, type MenuReply } from '../domain/ussdServices.js';
+import { pendingPayrollMessage, registrationHint, registeredCaller, reviewMenu, services, welcomeScreen, type MenuReply } from '../domain/ussdServices.js';
 import { withProvenanceActor } from '../db/provenance.js';
 import { limited } from '../domain/loginMfa.js';
 import { validateKenyanPhone } from '../domain/money.js';
@@ -155,7 +155,7 @@ export const tililUssd: RequestHandler = async (req,res) => {
       if(row.internal) {
         if(first) return services(row.name,randomUUID());
         if(s.sequence==='0')return {type:'END',screen:'Thank you for using MKASH.'};
-        if(s.sequence==='1')return {type:'END',screen:'Salary advance unavailable. Your employee access is approved. Employer enrolment and approved monthly payroll are required. Call 0722 592 592.'};
+        if(s.sequence==='1')return {type:'END',screen:pendingPayrollMessage(db,row.sme)};
         if(reviewOnly)return reviewMenu(db,row,s.sessionId!,s.sequence,s.quoteId);
         return {type:'END',screen:'Contact MKASH Customer Care on 0722 592 592.'};
       }

@@ -22,6 +22,10 @@ function periodInfo(requestLate=false){
 function published(db:DB,sme:string,period:string){
   return !!db.prepare("SELECT 1 FROM monthly_roll_calls WHERE sme_id=? AND period=? AND state='APPROVED'").get(sme,period);
 }
+function sameOperator(db:DB,maker:unknown,checker:string) {
+  return maker===checker || !!db.prepare('SELECT 1 FROM payroll_operator_links WHERE payroll_user_id=? AND admin_user_id=?')
+    .get(String(maker),checker);
+}
 function progress(db:DB,late:boolean,prev:any){
   if(!prev||prev.state!=='SUBMITTED')return null;
   const {steps,votes,next}=reviewState(db,late?'LATE':'MONTHLY','roster',prev.id,prev);
@@ -118,15 +122,18 @@ monthlyRosterRouter.get('/',(req,res)=>{
   const sme=resolveScopedSmeId(req,res,req.query.smeId as string);
   if(!sme)return;
   const db=getDb(),clock=periodInfo(req.query.late==='1'),prev=latest(db,sme,clock.period),base=baseline(db,sme);
-  const rows=prev ? JSON.parse(String(prev.rows_json)):base.map(r=>({...r,status:r.status==='ACTIVE'?'':r.status}));
+  // An import is a starting point only. Never replace a saved draft or omit existing employees.
+  const prefill=!prev && !base.length && db.prepare('SELECT id,rows_json,created_at FROM monthly_roster_prefills WHERE sme_id=? AND period=?')
+    .get(sme,clock.period);
+  const rows=prev ? JSON.parse(String(prev.rows_json)):prefill ? validate(JSON.parse(String(prefill.rows_json)),base,false):base.map(r=>({...r,status:r.status==='ACTIVE'?'':r.status}));
   const timeline=db.prepare(`SELECT r.state,r.created_at,r.note,r.revision,u.full_name actor FROM monthly_roll_calls r
      JOIN users u ON u.id=r.actor_id WHERE r.sme_id=? AND period=? ORDER BY revision DESC LIMIT 15`).all(sme,clock.period);
   const a=req.auth!;
   const edit=a.portal==='SME' && managers.includes(a.role) && a.access.capabilities.canEdit && !a.isPreview;
   const closed=clock.late&&published(db,sme,clock.period);
-  res.json({...clock,closed,progress:progress(db,clock.late,prev),rows,base,timeline,state:prev?.state||'DRAFT',revision:prev?.revision||0,
+  res.json({...clock,closed,prefilled:!!prefill,progress:progress(db,clock.late,prev),rows,base,timeline,state:prev?.state||'DRAFT',revision:prev?.revision||0,
     canEdit:edit&&!closed&&prev?.state!=='SUBMITTED',canAdd:edit&&a.access.capabilities.canAdd,
-    canReview:clock.canDecide&&!closed&&a.portal==='ADMIN'&&a.access.capabilities.canApprove&&!a.isPreview&&prev?.state==='SUBMITTED'&&prev.submitted_by!==a.userId});
+    canReview:clock.canDecide&&!closed&&a.portal==='ADMIN'&&a.access.capabilities.canApprove&&!a.isPreview&&prev?.state==='SUBMITTED'&&!sameOperator(db,prev.submitted_by,a.userId)});
 });
 monthlyRosterRouter.post('/',(req,res)=>{
   const a=req.auth!,b=req.body||{},sme=resolveScopedSmeId(req,res,b.smeId);
@@ -146,7 +153,7 @@ monthlyRosterRouter.post('/',(req,res)=>{
       if(period!==b.period || !clock.canDecide && b.action!=='DRAFT')bad('Submission and approval are open on the 1st through 14th, Nairobi time. Reload the current roll call.');
       const prev=latest(db,sme,period);
       if((prev?.revision||0)!==b.revision)bad('The roster changed. Reload and review the latest revision.');
-      if(decision && (prev?.state!=='SUBMITTED'||a.userId===prev.submitted_by))bad('A different MKASH approver must review a submitted roster.');
+      if(decision && (prev?.state!=='SUBMITTED'||sameOperator(db,prev.submitted_by,a.userId)))bad('A different MKASH approver must review a submitted roster.');
       if(!decision && prev?.state==='SUBMITTED')bad('Ask MKASH to return the submitted roster before editing.');
       const note=norm(b.note);
       if(clock.late&&b.action!=='DRAFT'&&note.length<10)bad('Explain the late payroll decision in at least 10 characters.');
