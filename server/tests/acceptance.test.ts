@@ -10136,3 +10136,34 @@ test('SEC-STAFF-PORTAL: only the employee can request an advance or use the menu
     server.close();
   }
 });
+
+test('SEC-PARTNER-PORTAL: partners see only their own records, cannot use staff routes, and cannot double-log a business', async () => {
+  const db = setupFreshDb();
+  const server = http.createServer(createApp({ skipSeed: true }));
+  await new Promise<void>((resolve) => server.listen(0, resolve));
+  const api = `http://127.0.0.1:${(server.address() as { port: number }).port}/api/affiliate`;
+  const call = (user: string, path: string, method = 'GET', body?: unknown) => fetch(api + path, { method,
+    headers: { Authorization: `Bearer ${createSessionForUser(user)}`, 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
+  try {
+    const other = db.prepare("SELECT id FROM affiliates WHERE id <> 'aff_1' AND status='ACTIVE' LIMIT 1").get() as { id: string } | undefined;
+    const referral = { businessName: 'QA Partner Shop', contactPerson: 'Jane QA', contactPhone: '+254733445566' };
+    const logged = await call('usr_aff_1', '/referrals', 'POST', { ...referral, affiliateId: other?.id ?? 'ignored' });
+    assert.equal(logged.status, 201);
+    // A partner always logs for themselves, whatever partner id is sent.
+    assert.equal(((await logged.json()) as { referral: { affiliate_id: string } }).referral.affiliate_id, 'aff_1');
+    assert.equal((await call('usr_aff_1', '/referrals', 'POST', referral)).status, 409);
+    if (other) assert.equal((await call('usr_admin_1', '/referrals', 'POST', { ...referral, affiliateId: other.id })).status, 409);
+    const overview = (await (await call('usr_aff_1', '/overview')).json()) as { affiliate: { id: string }; referrals: Array<{ affiliate_id: string }>; commissions: Array<unknown> };
+    assert.equal(overview.affiliate.id, 'aff_1');
+    assert.ok(overview.referrals.every((r) => r.affiliate_id === 'aff_1'));
+    // Staff-only routes are closed to partners.
+    const refId = db.prepare("SELECT id FROM affiliate_referrals WHERE affiliate_id='aff_1' LIMIT 1").get()!.id;
+    assert.equal((await call('usr_aff_1', `/referrals/${refId}/approve`, 'POST', {})).status, 403);
+    assert.equal((await call('usr_aff_1', '/partners/aff_1', 'PATCH', { payoutAccount: '0700000000' })).status, 403);
+    assert.equal((await call('usr_aff_1', '/aff_1/rate', 'PATCH', { rateBps: 100 })).status, 403);
+    assert.equal((await call('usr_aff_1', '/commissions/run-portfolio', 'POST', {})).status, 403);
+    assert.equal((await call('usr_aff_1', '/sales')).status, 403);
+  } finally {
+    server.close();
+  }
+});

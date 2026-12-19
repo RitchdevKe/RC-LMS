@@ -10,6 +10,7 @@ export const AffiliatePortal: React.FC<{ user: AuthUser }> = ({ user }) => {
   const [msg, setMsg] = useState<string | null>(null);
 
   const [error, setError] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
   const loadData = async () => {
@@ -27,7 +28,7 @@ export const AffiliatePortal: React.FC<{ user: AuthUser }> = ({ user }) => {
     e.preventDefault();
     if (saving) return;
     setSaving(true);
-    setError(null);
+    setFormError(null);
     setMsg(null);
     try {
       await apiFetch('/affiliate/referrals', { method: 'POST', body: JSON.stringify(form) });
@@ -35,7 +36,7 @@ export const AffiliatePortal: React.FC<{ user: AuthUser }> = ({ user }) => {
       setMsg('Business referral submitted for attribution review.');
       await loadData();
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Unable to update referrals.');
+      setFormError(e instanceof Error ? e.message : 'Unable to submit the referral.');
     } finally {
       setSaving(false);
     }
@@ -84,6 +85,7 @@ export const AffiliatePortal: React.FC<{ user: AuthUser }> = ({ user }) => {
             <button type="submit" disabled={saving || data.affiliate.status !== 'ACTIVE'} className="rc-btn-primary w-full rounded-xl py-2.5 font-semibold">
               Register Business Referral
             </button>
+            {formError && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-rose-800">{formError}</p>}
           </form>
         </div>
 

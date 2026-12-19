@@ -501,6 +501,17 @@ affiliateRouter.post('/referrals', requireSubmodule('affiliates:referrals'), req
     res.status(409).json({ error: 'Select an active referring partner.' });
     return;
   }
+  // One open referral per business and contact, and a daily cap per partner, keep the approval queue clean.
+  if (db.prepare(`SELECT 1 FROM affiliate_referrals WHERE contact_phone = ? AND lower(trim(business_name)) = lower(?) AND attribution_status IN ('PENDING','APPROVED','DISPUTED') LIMIT 1`).get(phone, businessName.trim())) {
+    res.status(409).json({ error: 'This business already has an open referral. Call MKASH if you think it should be credited to you.' });
+    return;
+  }
+  const today = nowNairobiISO().slice(0, 10);
+  const loggedToday = Number(db.prepare(`SELECT COUNT(*) n FROM affiliate_referrals WHERE affiliate_id = ? AND substr(created_at,1,10) = ?`).get(targetAffId, today)?.n || 0);
+  if (loggedToday >= 30) {
+    res.status(429).json({ error: 'You can log up to 30 referrals a day. Try again tomorrow.' });
+    return;
+  }
   const id = newId('ref');
   const now = nowNairobiISO();
   runInTx(db, () => {
