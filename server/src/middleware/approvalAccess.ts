@@ -2,6 +2,7 @@ import type { RequestHandler } from 'express';
 import { ApprovalError,authorizeStep,policy,reviewState } from '../domain/approvalRules.js';
 import { getDb,runInTx } from '../db/index.js';
 import { requireCapability, requireSubmodule } from './auth.js';
+import { evaluateApproval, clearApprovalSignatures, type ApprovalActionKey } from '../domain/approvalControls.js';
 
 const sources = {
   batch:"SELECT prepared_by maker FROM payroll_batches WHERE id=? AND status IN ('SME_APPROVED','RELEASE_PENDING','PARTIALLY_DISBURSED')",
@@ -21,11 +22,60 @@ const sources = {
     uploaded_by) AS maker FROM credit_score_documents d WHERE id=? AND review_status='PENDING_REVIEW'`,
 };
 
+// Which body values count as approving (rather than returning, rejecting or holding) for each kind.
+const approving: Record<keyof typeof sources, (body: Record<string, unknown>) => boolean> = {
+  batch: () => false, // releasePayrollBatch refuses the preparer and the employer approver itself
+  cheque: (b) => b.action === 'CLEAR',
+  credit: (b) => b.decision === 'APPROVE' || b.decision === 'CONDITIONALLY_APPROVE',
+  referral: (b) => b.attributionStatus === 'APPROVED',
+  commission: (b) => b.status === 'APPROVED' || b.status === 'PAID',
+  kyc: (b) => b.status === 'VERIFIED',
+  risk: (b) => b.reviewStatus === 'VERIFIED',
+};
+
+// Settings → Approval Rules key for each inbox kind.
+const controlKey: Record<keyof typeof sources, ApprovalActionKey> = {
+  batch: 'PAYROLL_BATCH_RELEASE', cheque: 'CHEQUE_CLEAR', credit: 'CREDIT_DECISION', referral: 'REFERRAL_APPROVAL',
+  commission: 'COMMISSION_APPROVAL', kyc: 'KYC_VERIFY', risk: 'RISK_DOC_VERIFY',
+};
+
+/**
+ * Applies the configured approver count and initiator rule to an approving decision.
+ * Short of the count, the signature is recorded and the request answers 202 without running the handler.
+ * The final signature runs the handler; signatures clear only if it succeeds.
+ */
+function signOrRun(kind: keyof typeof sources, req: Parameters<RequestHandler>[0], res: Parameters<RequestHandler>[1], maker: string | null | undefined, next: () => void, recordId?: string) {
+  const db = getDb();
+  const id = recordId ?? String(req.params.docId ?? req.params.id);
+  const key = controlKey[kind];
+  const b = req.body || {};
+  const proposal = { decision: b.action ?? b.status ?? b.attributionStatus ?? b.reviewStatus ?? b.decision ?? null, invoiceId: b.invoiceId ?? null, smeId: b.smeId ?? null };
+  const outcome = evaluateApproval(db, key, id, req.auth!, maker, proposal);
+  if (outcome.kind === 'forbidden') return void res.status(403).json({ error: 'An independent checker must decide this record. ' + outcome.error });
+  if (outcome.kind === 'conflict') return void res.status(409).json({ error: outcome.error });
+  if (outcome.kind === 'pending') {
+    runInTx(db, outcome.commit);
+    return void res.status(202).json({ approvalPending: true, signed: outcome.signed, required: outcome.required, message: outcome.message });
+  }
+  runInTx(db, () => {
+    next();
+    if (res.writableEnded && res.statusCode >= 200 && res.statusCode < 300) clearApprovalSignatures(db, key, id);
+  });
+}
+
 export function approvalAccess(kind: keyof typeof sources, capability: 'canEdit' | 'canApprove' | null, ...tabs: string[]): RequestHandler {
   return (req, res, proceed) => {
     const next=()=>queueGate(kind)(req,res,proceed);
     if (req.body?.approvalInbox !== true) {
-      return requireSubmodule(...tabs)(req, res, () => capability ? requireCapability(capability)(req, res, next) : next());
+      // Four eyes apply on every screen, not only in the approval inbox: the maker cannot approve their own record.
+      const independent = () => {
+        if (approving[kind](req.body || {})) {
+          const source = getDb().prepare(sources[kind]).get(String(req.params.docId ?? req.params.id)) as { maker?: string | null } | undefined;
+          if (source) return signOrRun(kind, req, res, source.maker, next);
+        }
+        next();
+      };
+      return requireSubmodule(...tabs)(req, res, () => capability ? requireCapability(capability)(req, res, independent) : independent());
     }
     return requireSubmodule('operations:approvals')(req, res, () => requireCapability('canApprove')(req, res, () => {
       if ((kind === 'commission' && !['APPROVED','HELD'].includes(req.body.status))
@@ -44,6 +94,7 @@ export function approvalAccess(kind: keyof typeof sources, capability: 'canEdit'
         res.status(409).json({ error: 'Source maker is unavailable. Verify the originating record before approval.' });
         return;
       }
+      if (approving[kind](req.body || {})) return signOrRun(kind, req, res, String(source.maker), next);
       if (source.maker === req.auth!.userId || source.maker === req.auth!.fullName) {
         res.status(403).json({ error: 'An independent checker must decide this record.' });
         return;
@@ -136,4 +187,14 @@ export function queueProgress(groups:Record<Kind,any[]>){
       label:item.batch_no||item.application_no||item.receipt_no||item.title||item.id});
   }
   return result;
+}
+
+/** Approver count for routes that do their own four-eyes checks (payroll batch release). */
+export function approvalCount(kind: keyof typeof sources): RequestHandler {
+  return (req, res, next) => {
+    if (req.body?.exceptionRetry === true) return next();
+    const source = getDb().prepare(sources[kind]).get(String(req.params.batchId ?? req.params.docId ?? req.params.id)) as { maker?: string | null } | undefined;
+    if (!source) return next();
+    signOrRun(kind, req, res, source.maker, next, String(req.params.batchId ?? req.params.id));
+  };
 }

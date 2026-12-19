@@ -59,6 +59,7 @@ export const AdminModulesPart1: React.FC<{ activeNav: string; user?: AuthUser; o
   const [productsData, setProductsData] = useState<{
     products: any[];
     pricingHistory: any[];
+    pricingRequests?: any[];
     smes: any[];
     individuals: any[];
   }>({ products: [], pricingHistory: [], smes: [], individuals: [] });
@@ -121,10 +122,11 @@ export const AdminModulesPart1: React.FC<{ activeNav: string; user?: AuthUser; o
       } else if (mod === 'kyc') {
         setKycData(await apiFetch('/crm/kyc'));
       } else if (activeNav === 'credit:products' || mod === 'products') {
-        const d = await apiFetch<{ products: any[]; pricingHistory?: any[]; smes?: any[]; individuals?: any[] }>('/credit/products');
+        const d = await apiFetch<{ products: any[]; pricingHistory?: any[]; pricingRequests?: any[]; smes?: any[]; individuals?: any[] }>('/credit/products');
         setProductsData({
           products: d.products || [],
           pricingHistory: d.pricingHistory || [],
+          pricingRequests: d.pricingRequests || [],
           smes: d.smes || [],
           individuals: d.individuals || [],
         });
@@ -163,8 +165,15 @@ export const AdminModulesPart1: React.FC<{ activeNav: string; user?: AuthUser; o
   const loadData = () => readData();
   useVisibleRefresh(() => readData(true), mod === 'payroll' || mod === 'loans');
   useEffect(() => {
+    setMsg(null); // a confirmation belongs to the screen it came from
     loadData();
   }, [activeNav]);
+  // Confirmations fade on their own; errors stay until dismissed.
+  useEffect(() => {
+    if (!msg) return;
+    const t = window.setTimeout(() => setMsg(null), 6000);
+    return () => window.clearTimeout(t);
+  }, [msg]);
 
   if (loading && (mod !== 'payroll' || !payrollData)) {
     return <div className="rounded-2xl border border-[#E6E0F0] bg-white p-10 text-center text-xs text-[#5B4D72]">Loading module...</div>;
@@ -172,14 +181,15 @@ export const AdminModulesPart1: React.FC<{ activeNav: string; user?: AuthUser; o
 
   return (
     <div className="space-y-5">
+      {/* Fixed above any open dialog so results are seen wherever the form sits on the page. */}
       {msg && (
-        <div className="flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-medium text-emerald-800">
+        <div role="status" className="fixed right-4 top-20 z-[1000] flex max-w-md items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-medium text-emerald-800 shadow-lg">
           <span>{msg}</span>
           <button type="button" onClick={() => setMsg(null)} className="font-bold">×</button>
         </div>
       )}
       {err && (
-        <div className="flex items-center justify-between rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-800">
+        <div role="alert" className="fixed right-4 top-36 z-[1000] flex max-w-md items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-800 shadow-lg">
           <span>{err}</span>
           <button type="button" onClick={() => setErr(null)} className="font-bold">×</button>
         </div>
@@ -355,9 +365,9 @@ export const AdminModulesPart1: React.FC<{ activeNav: string; user?: AuthUser; o
             {smeForm.createPortalUser && (
               <input
                 required
-                minLength={6}
+                minLength={12}
                 type="password"
-                placeholder="Initial Employer Portal password (min 6 chars)"
+                placeholder="Initial Employer Portal password (min 12 chars)"
                 value={smeForm.portalPassword}
                 onChange={(e) => setSmeForm({ ...smeForm, portalPassword: e.target.value })}
                 className="w-full rounded-xl border border-[#E6E0F0] bg-white px-3 py-2"
@@ -433,9 +443,9 @@ export const AdminModulesPart1: React.FC<{ activeNav: string; user?: AuthUser; o
             {indForm.createPortalUser && (
               <input
                 required
-                minLength={6}
+                minLength={12}
                 type="password"
-                placeholder="Initial Client Portal password (min 6 chars)"
+                placeholder="Initial Client Portal password (min 12 chars)"
                 value={indForm.portalPassword}
                 onChange={(e) => setIndForm({ ...indForm, portalPassword: e.target.value })}
                 className="w-full rounded-xl border border-[#E6E0F0] bg-white px-3 py-2"

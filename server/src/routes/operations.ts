@@ -1,20 +1,36 @@
 import { ALLOWED_SME_ROLES, TEAM_SELECT } from '../domain/employerOrganisation.js';
+import { approvalControl, gateDecision } from '../domain/approvalControls.js';
 import { SUPPORT_CASE_SELECT, SUPPORT_MESSAGE_SELECT } from '../domain/supportEvidence.js';
-import { findOutboundEvidence, matchOutboundEvidence } from '../domain/outboundEvidence.js';
+import { findOutboundEvidence, matchOutboundEvidence, reconResolveError } from '../domain/outboundEvidence.js';
 import { facilityAgeing } from '../domain/facilityAgeing.js';
 import { createHash } from 'node:crypto';
 import { queueProgress } from '../middleware/approvalAccess.js';
-import { Router } from 'express';
-import { getDb, newId, runInTx } from '../db/index.js';
+import { Router, type Request, type Response, type NextFunction } from 'express';
+import { allowsDemoData, getDb, newId, runInTx } from '../db/index.js';
 import { requireAuth, requireCapability, requirePortal, requireSubmodule } from '../middleware/auth.js';
 import { addCalendarDaysISO, formatKes, kesToCents, nowNairobiISO, todayNairobiISO, validateKenyanPhone } from '../domain/money.js';
 import { ensureChartOfAccounts, getTrialBalance, postJournal } from '../domain/ledgerEngine.js';
 import { calculateKenyaPayroll } from '../domain/kenyaPayroll.js';
 import { hashPassword } from '../db/seed.js';
+import { PASSWORD_RULE, passwordPolicyError } from '../domain/passwords.js';
 import { ALL_ADMIN_SUBMODULES, ALL_WIDGET_DEFS, hasCapability, isSubmoduleAllowed, resolveRoleIdForCode } from '../domain/rbac.js';
+import { fetchTililBalance, resolveTililConfig, sendTililSmsBatch } from '../domain/tililSms.js';
 
 export const operationsRouter = Router();
 operationsRouter.use(requireAuth);
+// Work-item text is shown to every officer and kept in the audit trail, so keep it a sensible size.
+operationsRouter.use('/work-items', (req, res, next) => {
+  if (req.method === 'GET') return next();
+  const limits: Record<string, number> = { title: 200, description: 4000, comment: 2000, resolutionNotes: 2000, body: 4000, assignedTo: 120, assignedRole: 60 };
+  const b = (req.body || {}) as Record<string, unknown>;
+  for (const [key, max] of Object.entries(limits)) {
+    const v = b[key];
+    if (v !== undefined && v !== null && (typeof v !== 'string' || v.length > max)) {
+      return void res.status(400).json({ error: `${key} must be text of up to ${max} characters.` });
+    }
+  }
+  next();
+});
 
 function navTargetFor(queueType: string, entityType: string): string {
   const q = (queueType || '').toUpperCase();
@@ -1026,6 +1042,8 @@ operationsRouter.post(
       res.status(400).json({ error: `Reconciliation entry is already ${existing.match_status}` });
       return;
     }
+    const resolveError = reconResolveError(existing, req.auth!.userId, resolutionNotes, matchedRef);
+    if (resolveError) return void res.status(resolveError.startsWith('You imported') ? 403 : 400).json({ error: resolveError });
 
     const now = nowNairobiISO();
     const cleanRef = matchedRef?.trim() || existing.matched_ref || existing.statement_ref;
@@ -1229,6 +1247,8 @@ operationsRouter.get(
     segments: (viewComms ? segments : []).map(({ key, label, count }) => ({ key, label, count })),
     staffDirectory,
     summary,
+    bulkRequests: viewComms ? db.prepare(`SELECT id, channel, audience_segment, subject, message_body, recipient_count, status, requested_by, requested_by_name, requested_at
+      FROM support_bulk_requests WHERE status = 'PENDING' ORDER BY requested_at`).all() : [],
   });
 });
 
@@ -1264,7 +1284,8 @@ operationsRouter.get('/support-cases', requireSubmodule('support:cases'), requir
   res.json({ cases });
 });
 
-operationsRouter.post('/support-cases', requireSubmodule('support:cases'), requireCapability('canAdd'), (req, res) => {
+operationsRouter.post('/support-cases', requireSubmodule('support:cases'), requireCapability('canAdd'),
+  supportTextLimits({ category: 60, subject: 200, description: 4000, requesterName: 160, requesterId: 80, requesterType: 40, portal: 20 }), (req, res) => {
   const { category, subject, description, priority, portal, requesterName, requesterId, requesterType } = req.body as {
     category: string;
     subject: string;
@@ -1354,6 +1375,7 @@ operationsRouter.patch(
   requirePortal('ADMIN'),
   requireSubmodule('support:cases'),
   requireCapability('canEdit'),
+  supportTextLimits({ assignedTo: 120, resolutionNotes: 2000, slaDueAt: 40 }),
   (req, res) => {
     const caseId = String(req.params.id);
     const { status, priority, assignedTo, slaDueAt, resolutionNotes } = req.body as {
@@ -1437,6 +1459,7 @@ operationsRouter.post(
   requirePortal('ADMIN'),
   requireSubmodule('support:cases'),
   requireCapability('canEdit'),
+  supportTextLimits({ body: 4000, channel: 20 }),
   (req, res) => {
     const caseId = String(req.params.id);
     const { body, isInternal, channel, notifyPortal } = req.body as {
@@ -1520,37 +1543,51 @@ operationsRouter.post(
 /**
  * Send Bulk or Individual Communications (SMS, WhatsApp, Email, In-App Message)
  */
-operationsRouter.post(
-  '/communications/send',
+operationsRouter.get(
+  '/communications/sms-status',
   requirePortal('ADMIN'),
-  requireSubmodule('support:communications'),
-  requireCapability('canAdd'),
-  (req, res) => {
-    const { mode = 'INDIVIDUAL', channel, audienceSegment, recipients, subject, messageBody, templateKey, linkedCaseId } = req.body || {};
-    if (!SUPPORT_COMM_MODES.has(mode) || !SUPPORT_COMM_CHANNELS.has(channel) || typeof messageBody !== 'string' || !messageBody.trim()) {
-      return void res.status(400).json({ error: 'Select a valid mode and channel, and enter a message.' });
-    }
+  requireSubmodule('support:communications', 'settings:constants'),
+  requireCapability('canView'),
+  async (_req, res) => {
     const db = getDb();
-    const { directory, segments } = buildSupportDirectory(db);
+    const status = await fetchTililBalance(db);
+    res.json(status);
+  }
+);
+
+type CommActor = { userId: string; role: string; fullName: string };
+async function sendSupportCommunication(db: ReturnType<typeof getDb>, b: any, actor: CommActor,
+  opts: { approval?: { requestId: string; requestedByName: string } } = {}): Promise<{ status: number; body: any }> {
+    const reply = (status: number, payload: any) => ({ status, body: payload });
+    const { mode = 'INDIVIDUAL', channel, audienceSegment, recipients, subject, messageBody, templateKey, linkedCaseId } = b;
+    if (!SUPPORT_COMM_MODES.has(mode) || !SUPPORT_COMM_CHANNELS.has(channel) || typeof messageBody !== 'string' || !messageBody.trim()) {
+      return reply(400, { error: 'Select a valid mode and channel, and enter a message.' });
+    }
+    if (messageBody.trim().length > (channel === 'SMS' ? 918 : 2000)) {
+      return reply(400, { error: channel === 'SMS' ? 'SMS messages must be 918 characters (6 SMS parts) or fewer.' : 'Messages must be 2,000 characters or fewer.' });
+    }
+    if (subject !== undefined && subject !== null && (typeof subject !== 'string' || subject.length > 150)) return reply(400, { error: 'Subject must be text of 150 characters or fewer.' });
+    if (templateKey !== undefined && templateKey !== null && (typeof templateKey !== 'string' || templateKey.length > 80)) return reply(400, { error: 'Invalid template key.' });
+        const { directory, segments } = buildSupportDirectory(db);
     const byId = new Map(directory.map(r => [r.id, r]));
     type Recipient = { id?: string; type?: string; name: string; phone?: string; email?: string; portal?: string; smeId?: string };
     let targets: Recipient[];
     if (mode === 'BULK') {
       const segment = segments.find(s => s.key === audienceSegment);
-      if (!segment?.contacts.length) return void res.status(400).json({ error: 'Select a non-empty audience segment.' });
+      if (!segment?.contacts.length) return reply(400, { error: 'Select a non-empty audience segment.' });
       targets = segment.contacts.map(r => byId.get(r.id)!);
     } else {
       if (!Array.isArray(recipients) || recipients.length !== 1 || !recipients[0]) {
-        return void res.status(400).json({ error: 'Select one individual recipient.' });
+        return reply(400, { error: 'Select one individual recipient.' });
       }
       const r = recipients[0];
       if (r.id) {
         const contact = byId.get(r.id);
-        if (!contact) return void res.status(400).json({ error: 'Directory contact no longer exists.' });
+        if (!contact) return reply(400, { error: 'Directory contact no longer exists.' });
         targets = [contact];
       } else {
         if (channel === 'IN_APP' || typeof r.name !== 'string' || !r.name.trim()) {
-          return void res.status(400).json({ error: 'Select a directory contact for a portal alert, or enter a named external recipient.' });
+          return reply(400, { error: 'Select a directory contact for a portal alert, or enter a named external recipient.' });
         }
         targets = [{ name: r.name.trim(), phone: r.phone, email: r.email }];
       }
@@ -1558,7 +1595,7 @@ operationsRouter.post(
     if (linkedCaseId) {
       const linked = typeof linkedCaseId === 'string' && db.prepare('SELECT requester_id, portal FROM support_cases WHERE id = ?').get(linkedCaseId);
       if (mode !== 'INDIVIDUAL' || !linked || !targets[0].id || linked.requester_id !== targets[0].id || linked.portal !== targets[0].portal) {
-        return void res.status(400).json({ error: 'Select a case belonging to the individual directory recipient.' });
+        return reply(400, { error: 'Select a case belonging to the individual directory recipient.' });
       }
     }
     const rawBody = messageBody.trim();
@@ -1566,7 +1603,7 @@ operationsRouter.post(
     const id = newId('comm');
     const now = nowNairobiISO();
     const seen = new Set<string>();
-    const contacts = targets.map(r => {
+    let contacts: any[] = targets.map(r => {
       const userId = channel === 'IN_APP' && r.portal !== 'SME' && r.portal && r.id
         ? lookupTargetUserId(db, r.portal, r.type || '', r.id) : null;
       const smeId = r.smeId || null;
@@ -1584,8 +1621,71 @@ operationsRouter.post(
         smeId, userId, issue, dispatchUrl, notificationId: !issue && channel === 'IN_APP' ? newId('ntf') : null };
     });
     const actionable = contacts.filter(r => !r.issue);
-    if (!actionable.length) return void res.status(400).json({ error: contacts[0].issue || 'No eligible recipients.' });
-    const status = channel !== 'IN_APP' ? 'QUEUED' : actionable.length === contacts.length ? 'SENT' : 'PARTIAL';
+    if (!actionable.length) return reply(400, { error: contacts[0].issue || 'No eligible recipients.' });
+    if (mode === 'BULK' && !opts.approval) {
+      const requestId = newId('sbr');
+      const requestedAt = nowNairobiISO();
+      db.prepare(`INSERT INTO support_bulk_requests (id, channel, audience_segment, subject, message_body, template_key, recipient_count, status, requested_by, requested_by_name, requested_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, 'PENDING', ?, ?, ?)`).run(requestId, channel, audienceSegment, typeof subject === 'string' && subject.trim() ? subject.trim() : null,
+        messageBody.trim(), typeof templateKey === 'string' ? templateKey : null, actionable.length, actor.userId, actor.fullName, requestedAt);
+      db.prepare(`INSERT INTO audit_events (id,correlation_id,actor_user_id,actor_role,portal,action,entity_type,entity_id,after_json,reason,created_at)
+        VALUES (?,?,?,?,'ADMIN','SUPPORT_BULK_SEND_REQUESTED','SUPPORT_BULK_REQUEST',?,?,?,?)`).run(newId('aud'), requestId, actor.userId, actor.role, requestId,
+        JSON.stringify({ channel, audienceSegment, recipientCount: actionable.length }), 'Bulk message waiting for a second approver', requestedAt);
+      return reply(202, { pendingApproval: true, requestId, recipientCount: actionable.length,
+        message: `Bulk message to ${actionable.length} recipients is waiting for a different approver. Nothing has been sent.` });
+    }
+
+    let status = channel !== 'IN_APP' ? 'QUEUED' : actionable.length === contacts.length ? 'SENT' : 'PARTIAL';
+    let smsDispatchSummary: {
+      mode: string;
+      shortcode: string;
+      deliveredCount: number;
+      failedCount: number;
+      lastCreditBalance: number | null;
+    } | null = null;
+
+    if (channel === 'SMS' && resolveTililConfig(db).isLiveConfigured) {
+      const batch = await sendTililSmsBatch(
+        db,
+        actionable.map((r) => ({
+          mobile: r.destination!,
+          message: rawBody.replace(/\{\{name\}\}/g, () => r.name),
+        }))
+      );
+      let idx = 0;
+      let deliveredCount = 0;
+      let failedCount = 0;
+      contacts = contacts.map((c) => {
+        if (c.issue) return c;
+        const r = batch.results[idx++];
+        if (r?.delivered) deliveredCount += 1;
+        else failedCount += 1;
+        return {
+          ...c,
+          provider: 'TILIL_TECH',
+          providerMessageId: r?.messageId || null,
+          providerStatus: r?.delivered ? 'ACCEPTED' : r?.statusDesc || r?.statusCode || 'FAILED',
+          deliveryError: r?.delivered ? null : r?.statusDesc || r?.statusCode || 'Delivery failed',
+          messageCost: r?.messageCost ?? null,
+          creditBalance: r?.creditBalance ?? null,
+        };
+      });
+      const skippedCount = contacts.length - actionable.length;
+      status =
+        deliveredCount === actionable.length && skippedCount === 0
+          ? 'SENT'
+          : deliveredCount > 0
+            ? 'PARTIAL'
+            : 'FAILED';
+      smsDispatchSummary = {
+        mode: batch.mode,
+        shortcode: batch.shortcode,
+        deliveredCount,
+        failedCount,
+        lastCreditBalance: batch.lastCreditBalance,
+      };
+    }
+
     const saved = runInTx(db, () => {
       let seq = Number(db.prepare('SELECT COUNT(*) AS n FROM support_communications').get()!.n) + 1;
       const nextNo = () => `MSG-${now.slice(0, 4)}-${String(seq).padStart(4, '0')}`;
@@ -1599,25 +1699,90 @@ operationsRouter.post(
       db.prepare(`INSERT INTO support_communications(id,comm_no,mode,channel,audience_segment,recipient_count,recipients_json,
         subject,message_body,template_key,status,sent_by,created_at,linked_case_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
         .run(id, commNo, mode, channel, mode === 'BULK' ? audienceSegment : null, actionable.length, JSON.stringify(contacts), title, rawBody,
-          typeof templateKey === 'string' ? templateKey : null, status, req.auth!.fullName, now, linkedCaseId || null);
+          typeof templateKey === 'string' ? templateKey : null, status, opts.approval ? `${opts.approval.requestedByName} (approved by ${actor.fullName})` : actor.fullName, now, linkedCaseId || null);
       db.prepare(`INSERT INTO audit_events (id,correlation_id,actor_user_id,actor_role,portal,action,entity_type,entity_id,after_json,reason,created_at)
-        VALUES (?,?,?,?,'ADMIN',?,'SUPPORT_COMM',?,?,?,?)`).run(newId('aud'), commNo, req.auth!.userId, req.auth!.role,
-        channel === 'IN_APP' ? 'SUPPORT_COMMUNICATION_SENT' : 'SUPPORT_COMMUNICATION_PREPARED', id,
-        JSON.stringify({ mode, channel, status, recipientCount: actionable.length, skipped: contacts.length - actionable.length, linkedCaseId: linkedCaseId || null }),
-        channel === 'IN_APP' ? 'Posted to portal inboxes' : 'Prepared external messages for operator dispatch', now);
+        VALUES (?,?,?,?,'ADMIN',?,'SUPPORT_COMM',?,?,?,?)`).run(newId('aud'), commNo, actor.userId, actor.role,
+        smsDispatchSummary ? 'SUPPORT_SMS_DISPATCHED' : channel === 'IN_APP' ? 'SUPPORT_COMMUNICATION_SENT' : 'SUPPORT_COMMUNICATION_PREPARED', id,
+        JSON.stringify({ mode, channel, status, recipientCount: actionable.length, skipped: contacts.length - actionable.length, linkedCaseId: linkedCaseId || null, smsDispatchSummary }),
+        smsDispatchSummary ? `Dispatched via Tilil Tech (${smsDispatchSummary.shortcode}): ${smsDispatchSummary.deliveredCount} delivered` : channel === 'IN_APP' ? 'Posted to portal inboxes' : 'Prepared external messages for operator dispatch', now);
       return db.prepare('SELECT * FROM support_communications WHERE id = ?').get(id);
     });
     const dispatchLinks: Record<string, string> = {};
-    if (mode === 'INDIVIDUAL' && actionable[0].dispatchUrl) {
+    if (!smsDispatchSummary && mode === 'INDIVIDUAL' && actionable[0].dispatchUrl) {
       dispatchLinks[channel === 'WHATSAPP' ? 'whatsappUrl' : channel === 'SMS' ? 'smsUrl' : 'mailtoUrl'] = actionable[0].dispatchUrl;
     }
-    res.status(201).json({ communication: { ...saved, recipients: contacts }, dispatchLinks });
+    return reply(201, { communication: { ...saved, recipients: contacts }, dispatchLinks, smsDispatchSummary });
+}
+
+operationsRouter.post(
+  '/communications/send',
+  requirePortal('ADMIN'),
+  requireSubmodule('support:communications'),
+  requireCapability('canAdd'),
+  async (req, res) => {
+    const result = await sendSupportCommunication(getDb(), req.body || {}, req.auth!);
+    res.status(result.status).json(result.body);
+  }
+);
+
+operationsRouter.post(
+  '/communications/bulk-requests/:id/decide',
+  requirePortal('ADMIN'),
+  requireSubmodule('support:communications'),
+  requireCapability('canApprove'),
+  async (req, res) => {
+    const { decision, notes } = (req.body || {}) as { decision?: string; notes?: unknown };
+    if (decision !== 'APPROVE' && decision !== 'REJECT') return void res.status(400).json({ error: 'decision must be APPROVE or REJECT.' });
+    if (notes !== undefined && (typeof notes !== 'string' || notes.length > 1000)) return void res.status(400).json({ error: 'Notes must be text of 1,000 characters or fewer.' });
+    const cleanNotes = typeof notes === 'string' ? notes.trim() : '';
+    if (decision === 'REJECT' && !cleanNotes) return void res.status(400).json({ error: 'Give a reason for rejecting this bulk message.' });
+    const db = getDb();
+    const request = db.prepare('SELECT * FROM support_bulk_requests WHERE id = ?').get(String(req.params.id)) as any;
+    if (!request) return void res.status(404).json({ error: 'Bulk message request not found.' });
+    if (request.status !== 'PENDING') return void res.status(409).json({ error: `This bulk message is already ${String(request.status).toLowerCase()}.` });
+    const gate = runInTx(db, () => gateDecision(db, 'BULK_MESSAGE', request.id, req.auth!, request.requested_by, decision as 'APPROVE' | 'REJECT', [request.channel, request.audience_segment, request.message_body]));
+    if ('respond' in gate) return void res.status(gate.respond.status).json(gate.respond.body);
+    gate.proceed();
+    const now = nowNairobiISO();
+    const claimed = db.prepare(`UPDATE support_bulk_requests SET status = ?, decided_by = ?, decided_by_name = ?, decided_at = ?, decision_notes = ?
+      WHERE id = ? AND status = 'PENDING'`).run(decision === 'APPROVE' ? 'APPROVED' : 'REJECTED', req.auth!.userId, req.auth!.fullName, now, cleanNotes || null, request.id);
+    if (Number(claimed.changes) !== 1) return void res.status(409).json({ error: 'This bulk message was already decided.' });
+    if (decision === 'REJECT') {
+      db.prepare(`INSERT INTO audit_events (id,correlation_id,actor_user_id,actor_role,portal,action,entity_type,entity_id,after_json,reason,created_at)
+        VALUES (?,?,?,?,'ADMIN','SUPPORT_BULK_SEND_REJECTED','SUPPORT_BULK_REQUEST',?,?,?,?)`).run(newId('aud'), request.id, req.auth!.userId, req.auth!.role, request.id,
+        JSON.stringify({ requestedBy: request.requested_by }), cleanNotes, now);
+      return void res.json({ ok: true, status: 'REJECTED' });
+    }
+    const result = await sendSupportCommunication(db, {
+      mode: 'BULK', channel: request.channel, audienceSegment: request.audience_segment,
+      subject: request.subject ?? undefined, messageBody: request.message_body, templateKey: request.template_key ?? undefined,
+    }, req.auth!, { approval: { requestId: request.id, requestedByName: request.requested_by_name } });
+    if (result.status >= 400) {
+      db.prepare(`UPDATE support_bulk_requests SET status = 'PENDING', decided_by = NULL, decided_by_name = NULL, decided_at = NULL, decision_notes = NULL WHERE id = ?`).run(request.id);
+      return void res.status(result.status).json(result.body);
+    }
+    db.prepare('UPDATE support_bulk_requests SET communication_id = ? WHERE id = ?').run(result.body?.communication?.id ?? null, request.id);
+    res.status(result.status).json(result.body);
   }
 );
 
 /**
  * Support Tasks Lifecycle: RECEIVED -> IN_PROGRESS -> ESCALATED / REJECTED / COMPLETED
  */
+/** Rejects support fields that are not text or are too long, before a handler calls .trim() on them. */
+export function supportTextLimits(limits: Record<string, number>) {
+  return (req: Request, res: Response, next: NextFunction) => {
+    const body = (req.body || {}) as Record<string, unknown>;
+    for (const [key, max] of Object.entries(limits)) {
+      const value = body[key];
+      if (value === undefined || value === null) continue;
+      if (typeof value !== 'string') return void res.status(400).json({ error: `${key} must be text.` });
+      if (value.trim().length > max) return void res.status(400).json({ error: `${key} must be ${max.toLocaleString('en-US')} characters or fewer.` });
+    }
+    next();
+  };
+}
+
 function validTaskDate(value: string) {
   return /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0,10) === value;
 }
@@ -1634,6 +1799,7 @@ operationsRouter.post(
   requirePortal('ADMIN'),
   requireSubmodule('support:tasks'),
   requireCapability('canAdd'),
+  supportTextLimits({ title: 200, description: 4000, category: 60, statusReason: 1000, assignedTo: 120, department: 120, linkedCaseId: 80, linkedEntityLabel: 200, dueDate: 10 }),
   (req, res) => {
     const { title, description, category, priority, status, statusReason, assignedTo, department, linkedCaseId, linkedEntityLabel, dueDate } =
       req.body as {
@@ -1740,6 +1906,7 @@ operationsRouter.patch(
   requirePortal('ADMIN'),
   requireSubmodule('support:tasks'),
   requireCapability('canEdit'),
+  supportTextLimits({ assignedTo: 120, department: 120, dueDate: 10, statusReason: 1000 }),
   (req, res) => {
     const taskId = String(req.params.id);
     const { status, priority, assignedTo, department, dueDate, statusReason } = req.body as {
@@ -1845,6 +2012,7 @@ operationsRouter.post(
   requirePortal('ADMIN'),
   requireSubmodule('support:tasks'),
   requireCapability('canEdit'),
+  supportTextLimits({ body: 2000 }),
   (req, res) => {
     const taskId = String(req.params.id);
     const { body } = req.body as { body: string };
@@ -1993,11 +2161,16 @@ operationsRouter.get(
 
   const access = req.auth!.access;
   const showPeople = isSubmoduleAllowed(access, 'hr:staff', 'hr:advances', 'hr:payroll');
+  const staffChangeRequests = isSubmoduleAllowed(access, 'hr:staff') ? db.prepare(`SELECT r.id, r.staff_id, r.summary_json, r.status, r.requested_by,
+      r.requested_by_name, r.requested_at, r.decided_by_name, r.decided_at, r.decision_notes, st.staff_no, st.full_name
+    FROM internal_staff_change_requests r JOIN internal_staff st ON st.id=r.staff_id
+    ORDER BY CASE r.status WHEN 'PENDING' THEN 0 ELSE 1 END, r.requested_at DESC LIMIT 50`).all() : [];
   res.json({
     staff: showPeople ? staff : [],
     advances: showPeople ? advances : [],
     payrollRuns: isSubmoduleAllowed(access, 'hr:payroll') ? payrollRuns : [],
     remittances: isSubmoduleAllowed(access, 'hr:statutory') ? remittances : [],
+    staffChangeRequests,
     summary,
   });
 });
@@ -2043,6 +2216,8 @@ operationsRouter.post(
       grossSalaryKes: number;
       leaveBalanceDays?: number;
     };
+    const textError = staffTextError(req.body || {});
+    if (textError) return void res.status(400).json({ error: textError });
     const parsedGross = Number(grossSalaryKes);
     const parsedLeave = leaveBalanceDays !== undefined ? Number(leaveBalanceDays) : 21;
     const resolvedChannel = payoutChannel || 'BANK';
@@ -2122,57 +2297,73 @@ operationsRouter.post(
   }
 );
 
-operationsRouter.patch(
-  '/internal-hr/staff/:id',
-  requirePortal('ADMIN'),
-  requireSubmodule('hr:staff'),
-  requireCapability('canEdit'),
-  (req, res) => {
-    const staffId = String(req.params.id);
-    const b = req.body as {
-      fullName?: string;
-      email?: string;
-      phone?: string;
-      nationalId?: string;
-      kraPin?: string;
-      department?: string;
-      jobTitle?: string;
-      payoutChannel?: 'BANK' | 'MPESA';
-      payoutAccount?: string;
-      bankName?: string;
-      grossSalaryKes?: number;
-      leaveBalanceDays?: number;
-      status?: 'ACTIVE' | 'ON_LEAVE' | 'SUSPENDED' | 'EXITED';
-    };
-    const db = getDb();
+type StaffPatch = {
+  fullName?: string; email?: string; phone?: string; nationalId?: string; kraPin?: string;
+  department?: string; jobTitle?: string; payoutChannel?: 'BANK' | 'MPESA'; payoutAccount?: string;
+  bankName?: string; grossSalaryKes?: number; leaveBalanceDays?: number;
+  status?: 'ACTIVE' | 'ON_LEAVE' | 'SUSPENDED' | 'EXITED';
+};
+type StaffActor = { userId: string; role: string; fullName: string; email?: string };
+
+const STAFF_TEXT_LIMITS: Array<[keyof StaffPatch, number, string]> = [
+  ['fullName', 120, 'Full name'], ['email', 254, 'Email'], ['phone', 20, 'Phone'], ['nationalId', 20, 'National ID'],
+  ['kraPin', 20, 'KRA PIN'], ['department', 120, 'Department'], ['jobTitle', 120, 'Job title'],
+  ['payoutAccount', 60, 'Payout account'], ['bankName', 120, 'Bank name'],
+];
+/** Rejects non-string or over-long staff profile text so payroll and payslip records stay well-formed. */
+export function staffTextError(b: Record<string, unknown>): string | null {
+  for (const [key, max, label] of STAFF_TEXT_LIMITS) {
+    const v = b[key];
+    if (v === undefined || v === null) continue;
+    if (typeof v !== 'string') return `${label} must be text.`;
+    if (v.trim().length > max) return `${label} must be ${max} characters or fewer.`;
+  }
+  if (typeof b.email === 'string' && b.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(b.email.trim())) return 'Enter a valid email address.';
+  return null;
+}
+
+/** Pay and payout-account changes are the classic payroll-fraud path, so they need a second approver. */
+function staffPayChanges(existing: any, b: StaffPatch) {
+  const changes: Record<string, { from: unknown; to: unknown }> = {};
+  const norm = (v: unknown) => (v === undefined || v === null ? '' : String(v).trim());
+  if (b.grossSalaryKes !== undefined && kesToCents(Number(b.grossSalaryKes)) !== Number(existing.gross_salary_cents))
+    changes.grossSalaryKes = { from: Number(existing.gross_salary_cents) / 100, to: Number(b.grossSalaryKes) };
+  if (b.payoutChannel !== undefined && b.payoutChannel !== (existing.payout_channel || 'BANK'))
+    changes.payoutChannel = { from: existing.payout_channel || 'BANK', to: b.payoutChannel };
+  if (b.payoutAccount !== undefined && norm(b.payoutAccount) !== norm(existing.payout_account))
+    changes.payoutAccount = { from: existing.payout_account || '', to: norm(b.payoutAccount) };
+  if (b.bankName !== undefined && norm(b.bankName) !== norm(existing.bank_name))
+    changes.bankName = { from: existing.bank_name || '', to: norm(b.bankName) };
+  return changes;
+}
+
+function updateInternalStaff(db: ReturnType<typeof getDb>, staffId: string, b: StaffPatch, actor: StaffActor,
+  approval?: { requestId: string; requestedBy: string; requestedByName: string }): { status: number; body: unknown } {
+  const textError = staffTextError(b as Record<string, unknown>);
+  if (textError) return { status: 400, body: { error: textError } };
     const existing = db.prepare(`SELECT * FROM internal_staff WHERE id = ?`).get(staffId) as any;
     if (!existing) {
-      res.status(404).json({ error: 'Internal staff member not found' });
-      return;
+      return { status: 404, body: { error: 'Internal staff member not found' } };
     }
     if (existing.status==='ONBOARDING' && db.prepare('SELECT 1 FROM staff_registrations WHERE staff_id=?').get(staffId))
-      return void res.status(409).json({error:'Finish onboarding before changing this payroll profile.'});
-    if (duplicateStaffIdentity(db, staffId, b.email, b.nationalId, b.kraPin)) return void res.status(409).json({ error: 'An employee already uses this email, national ID or KRA PIN.' });
-    if ([b.fullName, b.department, b.jobTitle].some(value => value !== undefined && !value.trim())) return void res.status(400).json({ error: 'Name, department and job title cannot be blank.' });
+      return { status: 409, body: {error:'Finish onboarding before changing this payroll profile.'} };
+    if (duplicateStaffIdentity(db, staffId, b.email, b.nationalId, b.kraPin)) return { status: 409, body: { error: 'An employee already uses this email, national ID or KRA PIN.' } };
+    if ([b.fullName, b.department, b.jobTitle].some(value => value !== undefined && !value.trim())) return { status: 400, body: { error: 'Name, department and job title cannot be blank.' } };
     if (b.payoutChannel !== undefined && !['BANK', 'MPESA'].includes(b.payoutChannel)) {
-      res.status(400).json({ error: 'payoutChannel must be BANK or MPESA.' });
-      return;
+      return { status: 400, body: { error: 'payoutChannel must be BANK or MPESA.' } };
     }
     if (b.status !== undefined && !['ACTIVE', 'ON_LEAVE', 'SUSPENDED', 'EXITED'].includes(b.status)) {
-      res.status(400).json({ error: 'status must be ACTIVE, ON_LEAVE, SUSPENDED, or EXITED.' });
-      return;
+      return { status: 400, body: { error: 'status must be ACTIVE, ON_LEAVE, SUSPENDED, or EXITED.' } };
     }
     if (b.leaveBalanceDays !== undefined && (!Number.isFinite(Number(b.leaveBalanceDays)) || Number(b.leaveBalanceDays) < 0)) {
-      res.status(400).json({ error: 'leaveBalanceDays must be a finite non-negative number.' });
-      return;
+      return { status: 400, body: { error: 'leaveBalanceDays must be a finite non-negative number.' } };
     }
 
     let nextGrossCents = Number(existing.gross_salary_cents);
     if (b.grossSalaryKes !== undefined) {
       const g = Number(b.grossSalaryKes);
       if (!Number.isFinite(g) || g < 1000 || !Number.isSafeInteger(kesToCents(g)) || kesToCents(g) / 100 !== g) {
-        res.status(400).json({ error: 'grossSalaryKes must be a finite number >= 1,000 KES.' });
-        return;
+        return { status: 400, body: { error: 'grossSalaryKes must be a finite number >= 1,000 KES.' } };
       }
       nextGrossCents = kesToCents(g);
     }
@@ -2184,11 +2375,28 @@ operationsRouter.patch(
         .get(staffId) as { total: number }
     ).total;
     if (calc.netSalaryCents < activeAdvSum) {
-      res.status(400).json({
+      return { status: 400, body: {
         error: `Cannot reduce net salary (${calc.netSalaryCents / 100} KES) below open unsettled staff advances (${activeAdvSum / 100} KES).`,
-      });
-      return;
+      } };
     }
+
+
+  const payChanges = staffPayChanges(existing, b);
+  if (!approval && db.prepare("SELECT 1 FROM internal_staff_change_requests WHERE staff_id=? AND status='PENDING'").get(staffId))
+    return { status: 409, body: { error: 'A pay or payout-account change for this employee is waiting for approval. Approve or reject it before editing again.' } };
+  if (!approval && Object.keys(payChanges).length) {
+    const requestId = newId('scr');
+    const now = nowNairobiISO();
+    runInTx(db, () => {
+      db.prepare(`INSERT INTO internal_staff_change_requests (id, staff_id, changes_json, summary_json, status, requested_by, requested_by_name, requested_at)
+        VALUES (?, ?, ?, ?, 'PENDING', ?, ?, ?)`).run(requestId, staffId, JSON.stringify(b), JSON.stringify(payChanges), actor.userId, actor.fullName, now);
+      db.prepare(`INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, action, entity_type, entity_id, before_json, after_json, reason, created_at)
+        VALUES (?, ?, ?, ?, 'ADMIN', 'INTERNAL_STAFF_PAY_CHANGE_REQUESTED', 'INTERNAL_STAFF', ?, ?, ?, ?, ?)`).run(newId('aud'), existing.staff_no, actor.userId, actor.role,
+        staffId, null, JSON.stringify({ requestId, changes: payChanges }), 'Pay or payout-account change submitted for approval', now);
+    });
+    return { status: 202, body: { pendingApproval: true, requestId, changes: payChanges,
+      message: 'Pay and payout-account changes need a different approver. Nothing has changed yet.' } };
+  }
 
     runInTx(db, () => {
     db.prepare(
@@ -2227,17 +2435,71 @@ operationsRouter.patch(
     ).run(
       newId('aud'),
       existing.staff_no,
-      req.auth!.userId,
-      req.auth!.role,
+      actor.userId,
+      actor.role,
       staffId,
       JSON.stringify({ gross: existing.gross_salary_cents, status: existing.status, leave: existing.leave_balance_days }),
       JSON.stringify({ gross: calc.grossCents, status: b.status || existing.status, leave: b.leaveBalanceDays ?? existing.leave_balance_days }),
-      'Internal staff HR/compensation update',
+      approval ? `Pay/bank change approved by ${actor.fullName} (requested by ${approval.requestedByName})` : 'Internal staff HR/compensation update',
       nowNairobiISO()
     );
 
     });
-    res.json({ staffMember: db.prepare(`SELECT * FROM internal_staff WHERE id = ?`).get(staffId), breakdown: calc });
+
+  return { status: 200, body: { staffMember: db.prepare(`SELECT * FROM internal_staff WHERE id = ?`).get(staffId), breakdown: calc } };
+}
+
+operationsRouter.patch(
+  '/internal-hr/staff/:id',
+  requirePortal('ADMIN'),
+  requireSubmodule('hr:staff'),
+  requireCapability('canEdit'),
+  (req, res) => {
+    const out = updateInternalStaff(getDb(), String(req.params.id), (req.body || {}) as StaffPatch, req.auth!);
+    res.status(out.status).json(out.body);
+  }
+);
+
+operationsRouter.post(
+  '/internal-hr/staff-changes/:id/decide',
+  requirePortal('ADMIN'),
+  requireSubmodule('hr:staff'),
+  requireCapability('canApprove'),
+  (req, res) => {
+    const { decision, notes } = (req.body || {}) as { decision?: string; notes?: unknown };
+    if (decision !== 'APPROVE' && decision !== 'REJECT') return void res.status(400).json({ error: 'decision must be APPROVE or REJECT.' });
+    if (notes !== undefined && (typeof notes !== 'string' || notes.length > 1000)) return void res.status(400).json({ error: 'Notes must be text of 1,000 characters or fewer.' });
+    const cleanNotes = typeof notes === 'string' ? notes.trim() : '';
+    if (decision === 'REJECT' && !cleanNotes) return void res.status(400).json({ error: 'Give a reason for rejecting this change.' });
+    const db = getDb();
+    const request = db.prepare('SELECT r.*, st.email AS staff_email, st.staff_no FROM internal_staff_change_requests r JOIN internal_staff st ON st.id=r.staff_id WHERE r.id=?')
+      .get(String(req.params.id)) as any;
+    if (!request) return void res.status(404).json({ error: 'Change request not found.' });
+    if (request.status !== 'PENDING') return void res.status(409).json({ error: `This change request is already ${String(request.status).toLowerCase()}.` });
+    if (request.staff_email && req.auth!.email && String(request.staff_email).trim().toLowerCase() === String(req.auth!.email).trim().toLowerCase())
+      return void res.status(403).json({ error: 'You cannot approve a change to your own pay or payout account.' });
+    const gate = runInTx(db, () => gateDecision(db, 'STAFF_PAY_CHANGE', request.id, req.auth!, request.requested_by, decision as 'APPROVE' | 'REJECT', request.changes_json));
+    if ('respond' in gate) return void res.status(gate.respond.status).json(gate.respond.body);
+    gate.proceed();
+    const now = nowNairobiISO();
+    const close = (status: string) => db.prepare(`UPDATE internal_staff_change_requests SET status=?, decided_by=?, decided_by_name=?, decided_at=?, decision_notes=? WHERE id=? AND status='PENDING'`)
+      .run(status, req.auth!.userId, req.auth!.fullName, now, cleanNotes || null, request.id);
+    if (decision === 'REJECT') {
+      runInTx(db, () => {
+        close('REJECTED');
+        db.prepare(`INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, action, entity_type, entity_id, after_json, reason, created_at)
+          VALUES (?, ?, ?, ?, 'ADMIN', 'INTERNAL_STAFF_PAY_CHANGE_REJECTED', 'INTERNAL_STAFF', ?, ?, ?, ?)`).run(newId('aud'), request.staff_no, req.auth!.userId, req.auth!.role,
+          request.staff_id, JSON.stringify({ requestId: request.id }), cleanNotes, now);
+      });
+      return void res.json({ request: db.prepare('SELECT * FROM internal_staff_change_requests WHERE id=?').get(request.id) });
+    }
+    let out: { status: number; body: unknown } = { status: 500, body: { error: 'Change could not be applied.' } };
+    runInTx(db, () => {
+      out = updateInternalStaff(db, request.staff_id, JSON.parse(request.changes_json) as StaffPatch, req.auth!,
+        { requestId: request.id, requestedBy: request.requested_by, requestedByName: request.requested_by_name });
+      if (out.status === 200) close('APPROVED');
+    });
+    res.status(out.status).json(out.status === 200 ? { ...(out.body as object), request: db.prepare('SELECT * FROM internal_staff_change_requests WHERE id=?').get(request.id) } : out.body);
   }
 );
 
@@ -2273,6 +2535,12 @@ operationsRouter.post(
       res.status(400).json({ error: `Staff member ${member.full_name} is ${member.status} and ineligible for salary advance.` });
       return;
     }
+    if (member.email && req.auth!.email && String(member.email).trim().toLowerCase() === String(req.auth!.email).trim().toLowerCase())
+      return void res.status(403).json({ error: 'You cannot record a salary advance to yourself. Another team member must record it.' });
+    if (reason !== undefined && (typeof reason !== 'string' || reason.length > 500))
+      return void res.status(400).json({ error: 'Reason must be text of 500 characters or fewer.' });
+    if (req.body.providerRef !== undefined && (typeof req.body.providerRef !== 'string' || req.body.providerRef.length > 120))
+      return void res.status(400).json({ error: 'Statement reference must be text of 120 characters or fewer.' });
 
     const channel = payoutChannel || member.payout_channel || 'BANK';
     if (!['BANK', 'MPESA'].includes(channel)) {
@@ -2305,7 +2573,7 @@ operationsRouter.post(
       const rail = channel === 'MPESA' ? 'MPESA' : 'BANK_TRANSFER';
       const account = channel === member.payout_channel ? member.payout_account : channel === 'MPESA' ? member.phone : null;
       if (!reference || !account) return void res.status(400).json({ error: 'Record the payout account on the staff profile and enter the imported outbound statement reference.' });
-      const evidence = findOutboundEvidence(db, reference, rail, reqCents, member.full_name, account);
+      const evidence = findOutboundEvidence(db, reference, rail, reqCents, member.full_name, account, req.auth!.userId);
       if (!evidence) return void res.status(409).json({ error: 'No unique unused outbound statement matches this reference, amount, channel and staff member.' });
       const cnt = (db.prepare(`SELECT COUNT(*) AS cnt FROM internal_salary_advances`).get() as { cnt: number }).cnt;
       const id = newId('isa');
@@ -2429,6 +2697,16 @@ operationsRouter.post(
       res.status(400).json({ error: 'No active internal staff found to run payroll.' });
       return;
     }
+    const selfSetUp = db.prepare(`SELECT st.full_name FROM internal_staff st WHERE st.status='ACTIVE' AND (
+        EXISTS (SELECT 1 FROM audit_events e WHERE e.entity_id=st.id AND e.action='INTERNAL_STAFF_CREATED' AND e.actor_user_id=?
+          AND e.created_at > COALESCE((SELECT MAX(created_at) FROM internal_payroll_runs), ''))
+        OR EXISTS (SELECT 1 FROM internal_staff_change_requests c WHERE c.staff_id=st.id AND c.status='APPROVED' AND c.requested_by=?
+          AND c.decided_at > COALESCE((SELECT MAX(created_at) FROM internal_payroll_runs), '')))
+      ORDER BY st.staff_no LIMIT 3`).all(req.auth!.userId, req.auth!.userId) as Array<{ full_name: string }>;
+    if (selfSetUp.length)
+      return void res.status(403).json({ error: `You added or changed the pay of ${selfSetUp.map((r) => r.full_name).join(', ')}. A different approver must run this payroll.` });
+    if (db.prepare("SELECT 1 FROM internal_staff_change_requests WHERE status='PENDING' LIMIT 1").get())
+      return void res.status(409).json({ error: 'Approve or reject the pending pay and payout-account changes before running payroll.' });
 
     const openAdvances = db
       .prepare(`SELECT a.* FROM internal_salary_advances a WHERE a.status='DISBURSED' AND substr(COALESCE(
@@ -2626,7 +2904,7 @@ function evidenceForInternalPayment(
   db: ReturnType<typeof getDb>, sourceType: 'INTERNAL_SALARY' | 'INTERNAL_STATUTORY', sourceId: string,
   statementRef: string, rail: 'MPESA' | 'BANK_TRANSFER', amount: number, payee: string, account: string, actor: string
 ) {
-  const evidence = findOutboundEvidence(db, statementRef, rail, amount, payee, account);
+  const evidence = findOutboundEvidence(db, statementRef, rail, amount, payee, account, actor);
   if (!evidence) throw new Error('Import an unmatched outbound statement for the same reference, channel, amount and payee.');
   const statement = db.prepare('SELECT value_date FROM reconciliation_entries WHERE id=?').get(evidence.id) as { value_date: string };
   const instructionId = newId('pay');
@@ -2678,7 +2956,8 @@ operationsRouter.post(
   (req, res) => {
     const remId = String(req.params.id);
     const { referenceNo } = req.body as { referenceNo: string };
-    const cleanRef = referenceNo?.trim();
+    const cleanRef = typeof referenceNo === 'string' ? referenceNo.trim() : '';
+    if (cleanRef.length > 80) return void res.status(400).json({ error: 'Receipt reference must be 80 characters or fewer.' });
     if (!cleanRef) {
       res.status(400).json({ error: 'KRA iTax PRN / eCitizen receipt referenceNo is required' });
       return;
@@ -2756,6 +3035,7 @@ operationsRouter.post(
   requirePortal('ADMIN'),
   requireSubmodule('support:cases'),
   requireCapability('canResolve'),
+  supportTextLimits({ resolutionNotes: 2000 }),
   (req, res) => {
     const caseId = String(req.params.id);
     const db = getDb();
@@ -2798,7 +3078,6 @@ operationsRouter.post(
 );
 
 const MASKED_CONST_KEYS = new Set([
-  'CONST_TILIL_API_KEY',
   'CONST_EMAIL_PASSWORD',
   'CONST_BOT_KEY',
   'CONST_FIREBASE_KEY',
@@ -2807,6 +3086,7 @@ const MASKED_CONST_KEYS = new Set([
   'CONST_DARAJA_PASSKEY',
   'CONST_DARAJA_SECURITY_CREDENTIAL',
   'CONST_DARAJA_WEBHOOK_SECRET',
+  'CONST_TILIL_API_KEY',
 ]);
 const SECRET_MASK = '••••••••••••';
 
@@ -2910,6 +3190,10 @@ operationsRouter.get(
     darajaSecurityCredential: cfgMap.get('CONST_DARAJA_SECURITY_CREDENTIAL') ? SECRET_MASK : '',
     darajaPullNominatedNumber: cfgMap.get('CONST_DARAJA_PULL_NOMINATED_NUMBER') || '',
     darajaCallbackBaseUrl: cfgMap.get('CONST_DARAJA_CALLBACK_BASE_URL') || 'https://app.mkash.co.ke/api/mpesa',
+    tililShortcode: cfgMap.get('CONST_TILIL_SHORTCODE') || 'MKASH',
+    tililServiceId: cfgMap.get('CONST_TILIL_SERVICE_ID') || '0',
+    tililApiUrl: cfgMap.get('CONST_TILIL_API_URL') || 'https://api.tililtech.com/sms/v3/sendsms',
+    tililApiKey: cfgMap.get('CONST_TILIL_API_KEY') ? SECRET_MASK : '',
   };
 
   const roles = db
@@ -3016,6 +3300,7 @@ operationsRouter.get(
     permissions:visible('permissions')?permissions:[],
     widgets:visible('widgets')?widgets:[],
     rateOverrides:visible('rates-rules')?rateOverrides:[],
+    rateChangeRequests:visible('rates-rules')?db.prepare("SELECT id, summary_json, reason, requested_by, requested_by_name, requested_at FROM settings_change_requests WHERE kind='RATES_RULES' AND status='PENDING' ORDER BY requested_at").all():[],
     overrideTargets:visible('rates-rules','roles')?[...affTargets, ...smeTargets]:[],
     loginActivity,
     auditEvents,
@@ -3034,6 +3319,15 @@ operationsRouter.get(
 
 operationsRouter.put('/settings/profile', requirePortal('ADMIN'), requireSubmodule('settings:profile'), requireCapability('canEdit'), (req, res) => {
   const { companyName, address, phone, email, kraPin, cbkLicense, settlementBank, logoDataUrl } = req.body as Record<string, string>;
+  const limits: Array<[string, unknown, number]> = [['Company name', companyName, 200], ['Address', address, 300], ['Phone', phone, 30], ['Email', email, 254],
+    ['KRA PIN', kraPin, 20], ['CBK licence', cbkLicense, 120], ['Settlement bank', settlementBank, 300]];
+  for (const [label, value, max] of limits) {
+    if (value !== undefined && value !== null && (typeof value !== 'string' || value.length > max)) return void res.status(400).json({ error: `${label} must be text of ${max} characters or fewer.` });
+  }
+  if (typeof email === 'string' && email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) return void res.status(400).json({ error: 'Enter a valid email address.' });
+  if (logoDataUrl !== undefined && logoDataUrl !== null && logoDataUrl !== '' && (typeof logoDataUrl !== 'string' || logoDataUrl.length > 700_000 ||
+      !(/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(logoDataUrl) || /^\/images\/[\w.-]+\.(png|jpe?g|webp)$/.test(logoDataUrl))))
+    return void res.status(400).json({ error: 'The logo must be a PNG, JPEG or WebP image under 500 KB.' });
   const db = getDb();
   const now = nowNairobiISO();
   const pairs: Array<[string, string | undefined, string]> = [
@@ -3089,7 +3383,20 @@ operationsRouter.put('/settings/constants', requirePortal('ADMIN'), (req,res,nex
     ['CONST_DARAJA_SECURITY_CREDENTIAL', 'darajaSecurityCredential', 'Safaricom RSA-encrypted SecurityCredential'],
     ['CONST_DARAJA_PULL_NOMINATED_NUMBER', 'darajaPullNominatedNumber', 'Pull API nominated M-Pesa MSISDN (2547XXXXXXXX)'],
     ['CONST_DARAJA_CALLBACK_BASE_URL', 'darajaCallbackBaseUrl', 'Public HTTPS base URL for Daraja webhooks'],
+    ['CONST_TILIL_SHORTCODE', 'tililShortcode', 'Tilil Tech Bulk SMS approved Sender ID'],
+    ['CONST_TILIL_SERVICE_ID', 'tililServiceId', 'Tilil Tech Bulk SMS service_id'],
+    ['CONST_TILIL_API_URL', 'tililApiUrl', 'Tilil Tech Bulk SMS v3 sendsms endpoint URL'],
+    ['CONST_TILIL_API_KEY', 'tililApiKey', 'Tilil Tech Bulk SMS API Key'],
   ];
+
+  for (const [cfgKey, field] of map) {
+    const val = body?.[field];
+    if (val === undefined) continue;
+    if (val !== null && typeof val === 'object') return void res.status(400).json({ error: `${String(field)} must be text.` });
+    if (MASKED_CONST_KEYS.has(cfgKey) && (val === SECRET_MASK || String(val).startsWith('••••'))) continue;
+    const err = constantValueError(db, cfgKey, String(val).trim());
+    if (err) return void res.status(400).json({ error: err });
+  }
 
   runInTx(db, () => {
     for (const [cfgKey, field, desc] of map) {
@@ -3113,6 +3420,20 @@ operationsRouter.put('/settings/constants', requirePortal('ADMIN'), (req,res,nex
 
   res.json({ ok: true });
 });
+
+// A user is a super administrator when either their role text or their role_id resolves to SUPER_ADMIN.
+const SUPER_ADMIN_USER_SQL = `(UPPER(role) = 'SUPER_ADMIN' OR role_id IN (SELECT id FROM system_roles WHERE code = 'SUPER_ADMIN'))`;
+
+function roleCodeForId(db: ReturnType<typeof getDb>, roleId: string | null | undefined): string | null {
+  if (!roleId) return null;
+  return (db.prepare('SELECT code FROM system_roles WHERE id = ?').get(roleId) as { code?: string } | undefined)?.code || null;
+}
+
+function isSuperAdminRole(db: ReturnType<typeof getDb>, role: string | null | undefined, roleId?: string | null): boolean {
+  if (String(role || '').trim().toUpperCase() === 'SUPER_ADMIN') return true;
+  const ids = [roleId, resolveRoleIdForCode(db, role)];
+  return ids.some(id => String(roleCodeForId(db, id) || '').toUpperCase() === 'SUPER_ADMIN');
+}
 
 const SETTINGS_PORTALS = new Set(['ADMIN', 'CLIENT', 'SME', 'EMPLOYEE', 'AFFILIATE']);
 const SETTINGS_USER_STATUSES = new Set(['ACTIVE', 'SUSPENDED', 'LOCKED']);
@@ -3158,6 +3479,62 @@ function validatePolicyUpdate(key: string, value: string): string | null {
     return `${rule.label} must be between ${rule.min} and ${rule.max}.`;
   }
   return null;
+}
+
+// Rules that span several policy keys. Checked for every policy write, whichever route it uses.
+function policyCrossFieldError(db: ReturnType<typeof getDb>, updateMap: Map<string, string>): string | null {
+  const cfgVal = (k: string): number | null => {
+    const raw = updateMap.has(k)
+      ? updateMap.get(k)
+      : ((db.prepare(`SELECT value FROM config_register WHERE key = ?`).get(k) as { value?: string } | undefined)?.value);
+    if (raw === undefined) return null;
+    const n = Number(raw);
+    return Number.isFinite(n) ? n : null;
+  };
+  const minBps = cfgVal('AFF_YEAR1_MIN_BPS') ?? 25;
+  const maxBps = cfgVal('AFF_YEAR1_MAX_BPS') ?? 100;
+  const defPct = cfgVal('AFF_YEAR1_DEFAULT_PCT') ?? 0.5;
+  if (minBps > maxBps) return 'AFF_YEAR1_MIN_BPS cannot exceed AFF_YEAR1_MAX_BPS.';
+  if (Math.round(defPct * 100) < minBps || Math.round(defPct * 100) > maxBps)
+    return 'AFF_YEAR1_DEFAULT_PCT must fall within [AFF_YEAR1_MIN_BPS, AFF_YEAR1_MAX_BPS].';
+  const winStart = cfgVal('SA_WINDOW_START_DAY') ?? 15;
+  const winEnd = cfgVal('SA_WINDOW_END_DAY') ?? 20;
+  if (winStart > winEnd) return 'SA_WINDOW_START_DAY cannot exceed SA_WINDOW_END_DAY.';
+  return null;
+}
+
+// Gateway URLs receive provider API keys and callbacks, so they must be HTTPS on the provider's own domain.
+const GATEWAY_URL_HOSTS: Record<string, string[]> = {
+  CONST_TILIL_API_URL: ['tililtech.com'],
+  CONST_TILIL_BALANCE_URL: ['tililtech.com'],
+};
+function constantValueError(db: ReturnType<typeof getDb>, key: string, value: string): string | null {
+  const hosts = GATEWAY_URL_HOSTS[key];
+  if (hosts) {
+    let url: URL;
+    try { url = new URL(value); } catch { return `${key} must be a valid HTTPS URL.`; }
+    const host = url.hostname.toLowerCase();
+    // Only the in-memory test database may point a gateway at a local mock server.
+    const localMock = allowsDemoData(db) && ['127.0.0.1', 'localhost'].includes(host) && ['http:', 'https:'].includes(url.protocol);
+    if (localMock) return null;
+    if (url.protocol !== 'https:' || url.username || url.password || !hosts.some(h => host === h || host.endsWith('.' + h)))
+      return `${key} must be an HTTPS URL on ${hosts.join(' or ')}.`;
+  }
+  if (key === 'CONST_DARAJA_CALLBACK_BASE_URL' && value) {
+    let url: URL;
+    try { url = new URL(value); } catch { return 'Daraja callback base URL must be a valid HTTPS URL.'; }
+    if (url.protocol !== 'https:' || url.username || url.password) return 'Daraja callback base URL must be a valid HTTPS URL.';
+  }
+  if (key === 'CONST_DARAJA_ENV' && value && !['sandbox', 'production'].includes(value.toLowerCase())) return 'Daraja environment must be sandbox or production.';
+  return null;
+}
+
+// PATCH /settings/:key may only change a key that belongs to a sub-module the caller holds.
+function requiredSubmoduleForConfig(row: { key: string; category?: string | null }): string | null {
+  if (row.category === 'PROFILE' || row.key.startsWith('PROFILE_')) return 'settings:profile';
+  if (row.category === 'CONSTANTS' || row.key.startsWith('CONST_')) return 'settings:constants';
+  if (POLICY_RULE_BOUNDS[row.key]) return 'settings:rates-rules';
+  return null; // Protected or system-managed: not editable through this route.
 }
 
 // Delegated settings editors cannot give themselves additional rights.
@@ -3383,25 +3760,26 @@ operationsRouter.post('/settings/users', requirePortal('ADMIN'), requireSubmodul
     res.status(400).json({ error: `Invalid portal: ${userPortal}` });
     return;
   }
-  const cleanPassword = typeof password==='string' ? password.trim() : '';
-  if (cleanPassword.length < 6) {
-    res.status(400).json({ error: 'Password must be at least 6 characters long' });
+  // Every login gets an explicit initial password: there is no shared default.
+  const cleanPassword = typeof password === 'string' ? password : '';
+  if (passwordPolicyError(cleanPassword, email)) {
+    res.status(400).json({ error: PASSWORD_RULE });
     return;
   }
-  const assigned=resolveRoleIdForCode(getDb(),role.trim());
-  const roleCode = assigned ? String(getDb().prepare('SELECT code FROM system_roles WHERE id=?').get(assigned)?.code) : role.trim();
-  if (roleCode.toUpperCase() === 'SUPER_ADMIN' && req.auth!.access.roleCode !== 'SUPER_ADMIN') {
+  const db = getDb();
+  const roleId = resolveRoleIdForCode(db, role.trim());
+  // Judge the role by what it resolves to, so a role name ("Super Admin") cannot stand in for its code.
+  const roleCode = roleId ? roleCodeForId(db, roleId) || role.trim() : role.trim();
+  if (isSuperAdminRole(db, roleCode, roleId) && req.auth!.access.roleCode !== 'SUPER_ADMIN') {
     res.status(403).json({ error: 'Only SUPER_ADMIN may provision another SUPER_ADMIN user.' });
     return;
   }
 
-  const db = getDb();
   if (db.prepare(`SELECT id FROM users WHERE LOWER(email) = ?`).get(cleanEmail)) {
     res.status(409).json({ error: 'A user with this email already exists' });
     return;
   }
-  const roleId = resolveRoleIdForCode(db, roleCode);
-  if (userPortal === 'ADMIN' && (!roleId || !db.prepare('SELECT 1 FROM system_roles WHERE id=? AND code=?').get(roleId,roleCode))) {
+  if (userPortal === 'ADMIN' && !roleId) {
     res.status(400).json({ error: `Unknown ADMIN role: ${roleCode}` });
     return;
   }
@@ -3418,16 +3796,17 @@ operationsRouter.post('/settings/users', requirePortal('ADMIN'), requireSubmodul
     if (!ALLOWED_SME_ROLES.has(roleCode)) return void res.status(400).json({error:'Select a valid employer role.'});
     if (typeof password !== 'string' || !password.trim()) return void res.status(400).json({error:'An explicit password is required for an employer login.'});
   }
-  if (userPortal==='CLIENT' && (!resolvedIndId || !db.prepare("SELECT 1 FROM individual_customers WHERE id=? AND status='ACTIVE'").get(resolvedIndId)
+  // Require the exact active profile and the corresponding portal role.
+  if (userPortal==='CLIENT' && (typeof resolvedIndId!=='string' || !db.prepare("SELECT 1 FROM individual_customers WHERE id=? AND status='ACTIVE'").get(resolvedIndId)
       || !['CLIENT_ADMIN','INDIVIDUAL_BORROWER','FINANCE_MANAGER','OPERATIONS_OFFICER','VIEWER'].includes(roleCode)))
     return void res.status(400).json({error:'Select an active borrower and a valid SME role.'});
   if (userPortal==='EMPLOYEE') {
-    const employee=resolvedEmpId && db.prepare("SELECT sme_id FROM sme_employees WHERE id=? AND status='ACTIVE'").get(resolvedEmpId);
+    const employee=typeof resolvedEmpId==='string' && db.prepare("SELECT sme_id FROM sme_employees WHERE id=? AND status='ACTIVE'").get(resolvedEmpId);
     if (!employee || roleCode!=='EMPLOYEE_BENEFICIARY' || (resolvedSmeId && employee.sme_id!==resolvedSmeId))
       return void res.status(400).json({error:'Select an active employee from this employer.'});
     resolvedSmeId=String(employee.sme_id);
   }
-  if (userPortal==='AFFILIATE' && (!resolvedAffId || !db.prepare("SELECT 1 FROM affiliates WHERE id=? AND status='ACTIVE'").get(resolvedAffId) || roleCode!=='AFFILIATE_PARTNER'))
+  if (userPortal==='AFFILIATE' && (typeof resolvedAffId!=='string' || !db.prepare("SELECT 1 FROM affiliates WHERE id=? AND status='ACTIVE'").get(resolvedAffId) || roleCode!=='AFFILIATE_PARTNER'))
     return void res.status(400).json({error:'Select an active sales profile.'});
   if (userPortal!=='EMPLOYEE') resolvedEmpId=null;
   if (userPortal!=='SME' && userPortal!=='EMPLOYEE') resolvedSmeId=null;
@@ -3486,8 +3865,14 @@ operationsRouter.patch('/settings/users/:id', requirePortal('ADMIN'), requireSub
     res.status(400).json({ error: `Invalid status: ${status}` });
     return;
   }
-  if (password !== undefined && (typeof password!=='string' || password.trim().length < 6)) {
-    res.status(400).json({ error: 'Password must be at least 6 characters long' });
+  if ((role !== undefined && (typeof role !== 'string' || !role.trim())) || (department !== undefined && typeof department !== 'string') ||
+      (fullName !== undefined && typeof fullName !== 'string') || (phone !== undefined && phone !== null && typeof phone !== 'string') ||
+      (password !== undefined && typeof password !== 'string')) {
+    res.status(400).json({ error: 'Enter text values for role, name, phone, department and password.' });
+    return;
+  }
+  if (password !== undefined && passwordPolicyError(password)) {
+    res.status(400).json({ error: PASSWORD_RULE });
     return;
   }
 
@@ -3498,9 +3883,10 @@ operationsRouter.patch('/settings/users/:id', requirePortal('ADMIN'), requireSub
     return;
   }
 
-  const targetIsSuperAdmin = String(existing.role || '').toUpperCase() === 'SUPER_ADMIN';
-  const nextRole = role !== undefined ? role.trim() : existing.role;
-  const nextIsSuperAdmin = String(nextRole || '').toUpperCase() === 'SUPER_ADMIN';
+  const targetIsSuperAdmin = isSuperAdminRole(db, existing.role, existing.role_id);
+  const requestedRoleId = role !== undefined ? resolveRoleIdForCode(db, role.trim()) : null;
+  const nextRole = role !== undefined ? (requestedRoleId && roleCodeForId(db, requestedRoleId)) || role.trim() : existing.role;
+  const nextIsSuperAdmin = role !== undefined ? isSuperAdminRole(db, nextRole, requestedRoleId) : targetIsSuperAdmin;
   if ((targetIsSuperAdmin || nextIsSuperAdmin) && req.auth!.access.roleCode !== 'SUPER_ADMIN') {
     res.status(403).json({ error: 'Only SUPER_ADMIN may modify or assign SUPER_ADMIN accounts.' });
     return;
@@ -3524,7 +3910,7 @@ operationsRouter.patch('/settings/users/:id', requirePortal('ADMIN'), requireSub
   if (targetIsSuperAdmin && (!nextIsSuperAdmin || nextStatus !== 'ACTIVE' || nextPortal !== 'ADMIN')) {
     const otherSuper = (
       db
-        .prepare(`SELECT COUNT(*) AS cnt FROM users WHERE UPPER(role) = 'SUPER_ADMIN' AND status = 'ACTIVE' AND portal = 'ADMIN' AND id != ?`)
+        .prepare(`SELECT COUNT(*) AS cnt FROM users WHERE ${SUPER_ADMIN_USER_SQL} AND status = 'ACTIVE' AND portal = 'ADMIN' AND id != ?`)
         .get(userId) as { cnt: number }
     ).cnt;
     if (otherSuper === 0) {
@@ -3533,14 +3919,14 @@ operationsRouter.patch('/settings/users/:id', requirePortal('ADMIN'), requireSub
     }
   }
 
-  const nextRoleId = role !== undefined ? resolveRoleIdForCode(db, nextRole) : existing.role_id || resolveRoleIdForCode(db, nextRole);
-  if (nextPortal === 'ADMIN' && role !== undefined && !nextRoleId) {
+  const nextRoleId = role !== undefined ? requestedRoleId : existing.role_id || resolveRoleIdForCode(db, nextRole);
+  if (nextPortal === 'ADMIN' && (role !== undefined || nextPortal !== existing.portal) && !nextRoleId) {
     res.status(400).json({ error: `Unknown ADMIN role: ${nextRole}` });
     return;
   }
 
   const now = nowNairobiISO();
-  const nextHash = password !== undefined ? hashPassword(password.trim()) : existing.password_hash;
+  const nextHash = password !== undefined ? hashPassword(password) : existing.password_hash;
 
   runInTx(db, () => {
     db.prepare(
@@ -3591,19 +3977,19 @@ operationsRouter.delete('/settings/users/:id', requirePortal('ADMIN'), requireSu
     return;
   }
   const db = getDb();
-  const existing = db.prepare(`SELECT id, email, role, portal, status, sme_id FROM users WHERE id = ?`).get(userId) as any;
+  const existing = db.prepare(`SELECT id, email, role, role_id, portal, status, sme_id FROM users WHERE id = ?`).get(userId) as any;
   if (!existing) {
     res.status(404).json({ error: 'User not found' });
     return;
   }
-  if (String(existing.role || '').toUpperCase() === 'SUPER_ADMIN') {
+  if (isSuperAdminRole(db, existing.role, existing.role_id)) {
     if (req.auth!.access.roleCode !== 'SUPER_ADMIN') {
       res.status(403).json({ error: 'Only SUPER_ADMIN may delete a SUPER_ADMIN user.' });
       return;
     }
     const otherSuper = (
       db
-        .prepare(`SELECT COUNT(*) AS cnt FROM users WHERE UPPER(role) = 'SUPER_ADMIN' AND status = 'ACTIVE' AND portal = 'ADMIN' AND id != ?`)
+        .prepare(`SELECT COUNT(*) AS cnt FROM users WHERE ${SUPER_ADMIN_USER_SQL} AND status = 'ACTIVE' AND portal = 'ADMIN' AND id != ?`)
         .get(userId) as { cnt: number }
     ).cnt;
     if (otherSuper === 0) {
@@ -3656,15 +4042,24 @@ operationsRouter.put('/settings/permissions', requirePortal('ADMIN'), requireSub
   }
   const now = nowNairobiISO();
 
+  // Nobody edits the permissions that govern their own access.
+  if (targetUserId === req.auth!.userId || (!targetUserId && roleId === req.auth!.access.roleId)) {
+    res.status(403).json({ error: 'You cannot change permissions that apply to your own account or role.' });
+    return;
+  }
+  const changes: Array<{ submoduleId: string; before: boolean | null; after: boolean }> = [];
+
   runInTx(db, () => {
     for (const item of items) {
       const existing = targetUserId
         ? (db
-            .prepare(`SELECT id FROM role_permissions WHERE role_id = ? AND user_id = ? AND submodule_id = ?`)
-            .get(roleId, targetUserId, item.submoduleId) as { id: string } | undefined)
+            .prepare(`SELECT id, allowed FROM role_permissions WHERE role_id = ? AND user_id = ? AND submodule_id = ?`)
+            .get(roleId, targetUserId, item.submoduleId) as { id: string; allowed: number } | undefined)
         : (db
-            .prepare(`SELECT id FROM role_permissions WHERE role_id = ? AND user_id IS NULL AND submodule_id = ?`)
-            .get(roleId, item.submoduleId) as { id: string } | undefined);
+            .prepare(`SELECT id, allowed FROM role_permissions WHERE role_id = ? AND user_id IS NULL AND submodule_id = ?`)
+            .get(roleId, item.submoduleId) as { id: string; allowed: number } | undefined);
+      const before = existing ? Boolean(existing.allowed) : null;
+      if (before !== Boolean(item.allowed)) changes.push({ submoduleId: item.submoduleId, before, after: Boolean(item.allowed) });
 
       if (existing) {
         db.prepare(`UPDATE role_permissions SET allowed = ?, module_key = ?, updated_at = ? WHERE id = ?`).run(
@@ -3690,7 +4085,7 @@ operationsRouter.put('/settings/permissions', requirePortal('ADMIN'), requireSub
       req.auth!.userId,
       req.auth!.role,
       roleId,
-      JSON.stringify({ userId: targetUserId, updatedCount: items.length }),
+      JSON.stringify({ userId: targetUserId, updatedCount: items.length, changes }),
       now
     );
   });
@@ -3707,7 +4102,10 @@ operationsRouter.put('/settings/widgets', requirePortal('ADMIN'), requireSubmodu
     res.status(400).json({ error: 'roleId and items array are required' });
     return;
   }
+  if (items.length > 200) return void res.status(400).json({ error: 'Too many widget changes in one request.' });
   for (const item of items) {
+    if (typeof item?.category !== 'string' || !item.category.trim() || item.category.length > 60 || typeof item.allowed !== 'boolean')
+      return void res.status(400).json({ error: 'Each widget needs a category and an allowed true/false value.' });
     if (!ALLOWED_WIDGET_KEYS.has(item?.widgetKey)) {
       res.status(400).json({ error: `Unknown widgetKey: ${item?.widgetKey}` });
       return;
@@ -3773,44 +4171,84 @@ operationsRouter.put('/settings/rates-rules', requirePortal('ADMIN'), requireSub
     updateMap.set(u.key, String(u.value));
   }
 
+  if (reason !== undefined && (typeof reason !== 'string' || reason.length > 500)) return void res.status(400).json({ error: 'Reason must be 500 characters or fewer.' });
   const db = getDb();
-  const cfgVal = (k: string): number | null => {
-    const raw = updateMap.has(k)
-      ? updateMap.get(k)
-      : ((db.prepare(`SELECT value FROM config_register WHERE key = ?`).get(k) as { value?: string } | undefined)?.value);
-    if (raw === undefined) return null;
-    const n = Number(raw);
-    return Number.isFinite(n) ? n : null;
-  };
-  const minBps = cfgVal('AFF_YEAR1_MIN_BPS') ?? 25;
-  const maxBps = cfgVal('AFF_YEAR1_MAX_BPS') ?? 100;
-  const defPct = cfgVal('AFF_YEAR1_DEFAULT_PCT') ?? 0.5;
-  if (minBps > maxBps) {
-    res.status(400).json({ error: 'AFF_YEAR1_MIN_BPS cannot exceed AFF_YEAR1_MAX_BPS.' });
+  const crossErr = policyCrossFieldError(db, updateMap);
+  if (crossErr) {
+    res.status(400).json({ error: crossErr });
     return;
   }
-  if (Math.round(defPct * 100) < minBps || Math.round(defPct * 100) > maxBps) {
-    res.status(400).json({ error: 'AFF_YEAR1_DEFAULT_PCT must fall within [AFF_YEAR1_MIN_BPS, AFF_YEAR1_MAX_BPS].' });
-    return;
+  const clean = [...updateMap].map(([key, value]) => ({ key, value }));
+  const rule = approvalControl(db, 'RATES_RULES_CHANGE');
+  if (!(rule.approvers === 1 && rule.allowInitiator)) {
+    if (db.prepare("SELECT 1 FROM settings_change_requests WHERE kind='RATES_RULES' AND status='PENDING'").get())
+      return void res.status(409).json({ error: 'A Rates & Rules change is already waiting for approval. Approve or reject it first.' });
+    const current = new Map((db.prepare('SELECT key, value FROM config_register').all() as Array<{ key: string; value: string }>).map((r) => [r.key, r.value]));
+    const changed = clean.filter((u) => current.get(u.key) !== u.value);
+    if (!changed.length) return void res.status(400).json({ error: 'Nothing changed. Edit a rate or rule before saving.' });
+    const summary = changed.map((u) => ({ key: u.key, label: POLICY_RULE_BOUNDS[u.key]?.label || u.key, from: current.get(u.key) ?? null, to: u.value }));
+    const requestId = newId('scr');
+    const now = nowNairobiISO();
+    runInTx(db, () => {
+      db.prepare(`INSERT INTO settings_change_requests (id, kind, payload_json, summary_json, reason, status, requested_by, requested_by_name, requested_at)
+        VALUES (?, 'RATES_RULES', ?, ?, ?, 'PENDING', ?, ?, ?)`).run(requestId, JSON.stringify(changed), JSON.stringify(summary), reason?.trim() || null, req.auth!.userId, req.auth!.fullName, now);
+      db.prepare(`INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, action, entity_type, entity_id, after_json, reason, created_at)
+        VALUES (?, 'RATES_RULES', ?, ?, 'ADMIN', 'RATES_RULES_CHANGE_REQUESTED', 'SETTINGS_CHANGE_REQUEST', ?, ?, ?, ?)`)
+        .run(newId('aud'), req.auth!.userId, req.auth!.role, requestId, JSON.stringify(summary), reason?.trim() || 'Rates & Rules change requested', now);
+    });
+    return void res.status(202).json({ pendingApproval: true, requestId, message: 'Rates & Rules change sent for approval. Nothing changes until it is approved.' });
   }
-  const winStart = cfgVal('SA_WINDOW_START_DAY') ?? 15;
-  const winEnd = cfgVal('SA_WINDOW_END_DAY') ?? 20;
-  if (winStart > winEnd) {
-    res.status(400).json({ error: 'SA_WINDOW_START_DAY cannot exceed SA_WINDOW_END_DAY.' });
-    return;
-  }
+  applyRatesRules(db, clean, req.auth!, reason || 'Updated Rates & Rules matrix');
+  res.json({ ok: true });
+});
+
+function applyRatesRules(db: ReturnType<typeof getDb>, updates: Array<{ key: string; value: string }>, actor: { userId: string; role: string }, reason: string) {
   const now = nowNairobiISO();
   runInTx(db, () => {
     for (const u of updates) {
-      upsertConfigKey(db, u.key, String(u.value), 'POLICY', 'Policy rate/rule setting', 'Credit Policy', req.auth!.userId, now);
+      upsertConfigKey(db, u.key, String(u.value), 'POLICY', 'Policy rate/rule setting', 'Credit Policy', actor.userId, now);
     }
     db.prepare(
       `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, action, entity_type, entity_id, after_json, reason, created_at)
        VALUES (?, 'RATES_RULES', ?, ?, 'ADMIN', 'RATES_RULES_UPDATED', 'CONFIG_REGISTER', 'RATES_RULES', ?, ?, ?)`
-    ).run(newId('aud'), req.auth!.userId, req.auth!.role, JSON.stringify(updates), reason || 'Updated Rates & Rules matrix', now);
+    ).run(newId('aud'), actor.userId, actor.role, JSON.stringify(updates), reason, now);
   });
+}
 
-  res.json({ ok: true });
+operationsRouter.post('/settings/change-requests/:id/decide', requirePortal('ADMIN'), requireSubmodule('settings:rates-rules'), requireCapability('canApprove'), (req, res) => {
+  const { decision, notes } = (req.body || {}) as { decision?: string; notes?: unknown };
+  if (decision !== 'APPROVE' && decision !== 'REJECT') return void res.status(400).json({ error: 'decision must be APPROVE or REJECT.' });
+  if (notes !== undefined && (typeof notes !== 'string' || notes.length > 1000)) return void res.status(400).json({ error: 'Notes must be text of 1,000 characters or fewer.' });
+  const cleanNotes = typeof notes === 'string' ? notes.trim() : '';
+  if (decision === 'REJECT' && !cleanNotes) return void res.status(400).json({ error: 'Give a reason for rejecting this change.' });
+  const db = getDb();
+  const request = db.prepare('SELECT * FROM settings_change_requests WHERE id = ?').get(String(req.params.id)) as any;
+  if (!request) return void res.status(404).json({ error: 'Change request not found.' });
+  if (request.status !== 'PENDING') return void res.status(409).json({ error: `This change request is already ${String(request.status).toLowerCase()}.` });
+  const gate = runInTx(db, () => gateDecision(db, 'RATES_RULES_CHANGE', request.id, req.auth!, request.requested_by, decision, request.payload_json));
+  if ('respond' in gate) return void res.status(gate.respond.status).json(gate.respond.body);
+  const updates = JSON.parse(request.payload_json) as Array<{ key: string; value: string }>;
+  if (decision === 'APPROVE') {
+    for (const u of updates) {
+      const err = validatePolicyUpdate(u.key, u.value);
+      if (err) return void res.status(409).json({ error: err });
+    }
+    const crossErr = policyCrossFieldError(db, new Map(updates.map((u) => [u.key, u.value])));
+    if (crossErr) return void res.status(409).json({ error: crossErr });
+  }
+  const now = nowNairobiISO();
+  runInTx(db, () => {
+    gate.proceed();
+    db.prepare(`UPDATE settings_change_requests SET status=?, decided_by=?, decided_by_name=?, decided_at=?, decision_notes=? WHERE id=? AND status='PENDING'`)
+      .run(decision === 'APPROVE' ? 'APPROVED' : 'REJECTED', req.auth!.userId, req.auth!.fullName, now, cleanNotes || null, request.id);
+    if (decision === 'APPROVE') {
+      applyRatesRules(db, updates, req.auth!, `${request.reason || 'Rates & Rules change'} (requested by ${request.requested_by_name}, approved by ${req.auth!.fullName}${gate.signers.length ? ', ' + gate.signers.join(', ') : ''})`);
+    } else {
+      db.prepare(`INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, action, entity_type, entity_id, reason, created_at)
+        VALUES (?, 'RATES_RULES', ?, ?, 'ADMIN', 'RATES_RULES_CHANGE_REJECTED', 'SETTINGS_CHANGE_REQUEST', ?, ?, ?)`).run(newId('aud'), req.auth!.userId, req.auth!.role, request.id, cleanNotes, now);
+    }
+  });
+  res.json({ ok: true, status: decision === 'APPROVE' ? 'APPROVED' : 'REJECTED' });
 });
 
 operationsRouter.post('/settings/rate-overrides', requirePortal('ADMIN'), requireSubmodule('settings:rates-rules'), requireCapability('canAdd'), (req, res) => {
@@ -3859,7 +4297,8 @@ operationsRouter.post('/settings/rate-overrides', requirePortal('ADMIN'), requir
     res.status(404).json({ error: `${entityType} entity not found: ${entityId}` });
     return;
   }
-  const authoritativeName = entityName?.trim() || targetRow.name;
+  if (notes !== undefined && notes !== null && (typeof notes !== 'string' || notes.length > 500)) return void res.status(400).json({ error: 'Notes must be 500 characters or fewer.' });
+  const authoritativeName = targetRow.name;
   const now = nowNairobiISO();
   const existing = db
     .prepare(`SELECT id FROM rate_overrides WHERE entity_type = ? AND entity_id = ? AND rule_key = ?`)
@@ -3944,10 +4383,26 @@ operationsRouter.patch('/settings/:key', requirePortal('ADMIN'), requireSubmodul
 
   const db = getDb();
   const existing = db.prepare(`SELECT * FROM config_register WHERE key = ?`).get(configKey) as
-    | { key: string; value: string; version: number }
+    | { key: string; value: string; version: number; category: string | null }
     | undefined;
   if (!existing) {
     res.status(404).json({ error: 'Configuration key not found' });
+    return;
+  }
+  const needed = requiredSubmoduleForConfig(existing);
+  if (!needed) {
+    res.status(403).json({ error: 'This configuration key is protected and cannot be edited here.' });
+    return;
+  }
+  if (!isSubmoduleAllowed(req.auth!.access, needed)) {
+    res.status(403).json({ error: `Role permission denied: ${req.auth!.role} lacks access to ${needed}.` });
+    return;
+  }
+  const valueErr = needed === 'settings:rates-rules'
+    ? policyCrossFieldError(db, new Map([[configKey, strVal]]))
+    : constantValueError(db, configKey, strVal.trim());
+  if (valueErr) {
+    res.status(400).json({ error: valueErr });
     return;
   }
   const now = nowNairobiISO();
@@ -4471,8 +4926,16 @@ function readReportSnapshot(db: ReturnType<typeof getDb>, id: string) {
     sha256: actual, recordedSha256: expected || null, signingEventId: audit?.id || null, signerId: audit?.actor_user_id || null };
 }
 
+/** Each report key belongs to one Reports domain; archive access alone does not open another domain's data. */
+function reportDomain(key: string) {
+  return key === 'PORTFOLIO' ? 'reports:portfolio' : ['RISK_PAR', 'PAYROLL_NETTING'].includes(key) ? 'reports:risk-payroll' : 'reports:treasury-compliance';
+}
+function reportDomainAllowed(access: Parameters<typeof isSubmoduleAllowed>[0], key: unknown) {
+  return typeof key === 'string' && isSubmoduleAllowed(access, reportDomain(key.toUpperCase()));
+}
+
 function validReportRecipients(value: unknown) {
-  return typeof value === 'string' && value.split(',').every(addr => /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(addr.trim()));
+  return typeof value === 'string' && value.length <= 1000 && value.split(',').length <= 20 && value.split(',').every(addr => /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(addr.trim()));
 }
 
 export function nextReportDue(cadence: string, from: Date): string {
@@ -4657,8 +5120,8 @@ operationsRouter.get(
       portfolio: isSubmoduleAllowed(access, 'reports:portfolio') ? hub.portfolio : undefined,
       riskPayroll: isSubmoduleAllowed(access, 'reports:risk-payroll') ? hub.riskPayroll : undefined,
       treasuryCompliance: isSubmoduleAllowed(access, 'reports:treasury-compliance') ? hub.treasuryCompliance : undefined,
-      generatedReports: archive ? hub.generatedReports : [],
-      schedules: archive ? hub.schedules : [],
+      generatedReports: archive ? (hub.generatedReports as Array<{ report_key: string }>).filter((r) => reportDomainAllowed(access, r.report_key)) : [],
+      schedules: archive ? (hub.schedules as Array<{ report_key: string }>).filter((r) => reportDomainAllowed(access, r.report_key)) : [],
     });
   }
 );
@@ -4667,6 +5130,7 @@ operationsRouter.get('/reports/archive/:id', requirePortal('ADMIN'), requireSubm
   requireCapability('canView'), (req, res) => {
     const report = readReportSnapshot(getDb(), String(req.params.id));
     if (!report) return void res.status(404).json({ error: 'Archived report not found.' });
+    if (!reportDomainAllowed(req.auth!.access, (report as Record<string, unknown>).report_key)) return void res.status(403).json({ error: 'You do not have access to this report domain.' });
     res.json({ report });
   });
 
@@ -4688,11 +5152,10 @@ operationsRouter.post(
       res.status(400).json({ error: `Valid reportKey is required (${Array.from(VALID_REPORT_KEYS).join(', ')})` });
       return;
     }
-    const domain = key === 'PORTFOLIO' ? 'portfolio' : ['RISK_PAR','PAYROLL_NETTING'].includes(key) ? 'risk-payroll' : 'treasury-compliance';
-    if (!isSubmoduleAllowed(req.auth!.access, 'reports:' + domain)) {
+    if (!reportDomainAllowed(req.auth!.access, key)) {
       return void res.status(403).json({ error: 'Report domain access is required.' });
     }
-    if ((title !== undefined && typeof title !== 'string') || (productFamily !== undefined && typeof productFamily !== 'string') ||
+    if ((title !== undefined && (typeof title !== 'string' || title.trim().length > 200)) || (productFamily !== undefined && typeof productFamily !== 'string') ||
         (columns !== undefined && (!Array.isArray(columns) || !columns.length || columns.length !== new Set(columns).size || columns.some(c => !reportColumns[key].includes(c))))) {
       return void res.status(400).json({ error: 'Use valid report fields and select at least one supported column.' });
     }
@@ -4739,6 +5202,8 @@ operationsRouter.post(
       res.status(400).json({ error: 'Valid reportKey, title, and recipients are required' });
       return;
     }
+    if (title.trim().length > 200) return void res.status(400).json({ error: 'Title must be 200 characters or fewer.' });
+    if (!reportDomainAllowed(req.auth!.access, key)) return void res.status(403).json({ error: 'You do not have access to this report domain.' });
     const cleanCadence = cadence || 'WEEKLY_MON';
     if (!VALID_SCHEDULE_CADENCES.has(cleanCadence)) {
       res.status(400).json({ error: `Invalid cadence: ${cleanCadence}` });
@@ -4810,6 +5275,7 @@ operationsRouter.patch(
       res.status(404).json({ error: 'Report schedule not found' });
       return;
     }
+    if (!reportDomainAllowed(req.auth!.access, existing.report_key)) return void res.status(403).json({ error: 'You do not have access to this report domain.' });
     const nextStatus = status || existing.status;
     if (recipients !== undefined && !validReportRecipients(recipients)) return void res.status(400).json({ error: 'Enter comma-separated email recipients.' });
     const nextRecipients = recipients?.trim() || existing.recipients;
@@ -4857,6 +5323,7 @@ operationsRouter.post(
       res.status(404).json({ error: 'Report schedule not found' });
       return;
     }
+    if (!reportDomainAllowed(req.auth!.access, sch.report_key)) return void res.status(403).json({ error: 'You do not have access to this report domain.' });
     const now = nowNairobiISO();
     let report: any = null;
     runInTx(db, () => {

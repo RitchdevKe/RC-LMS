@@ -2,6 +2,7 @@ import { Router } from 'express';
 import type { Request, Response } from 'express';
 import { getDb, newId, runInTx } from '../db/index.js';
 import { hashPassword } from '../db/seed.js';
+import { PASSWORD_RULE, passwordPolicyError } from '../domain/passwords.js';
 import { resolveRoleIdForCode } from '../domain/rbac.js';
 import { TEAM_SELECT } from '../domain/employerOrganisation.js';
 import { requireAuth, requirePortal, requireSubmodule, requireCapability } from '../middleware/auth.js';
@@ -92,12 +93,12 @@ clientTeamRouter.post('/', requirePortal('CLIENT', 'ADMIN'), requireSubmodule('s
     password?: string;
   };
 
-  if (!fullName?.trim() || !email?.trim() || !role?.trim() || !password?.trim()) {
+  if (typeof fullName !== 'string' || typeof email !== 'string' || typeof role !== 'string' || !fullName.trim() || !email.trim() || !role.trim() || typeof password !== 'string' || !password) {
     res.status(400).json({ error: 'fullName, email, role, and password are required.' });
     return;
   }
-  if (password.trim().length < 6) {
-    res.status(400).json({ error: 'Password must be at least 6 characters long.' });
+  if (passwordPolicyError(password, email)) {
+    res.status(400).json({ error: PASSWORD_RULE });
     return;
   }
   if (!ALLOWED_CLIENT_ROLES.has(role)) {
@@ -119,7 +120,7 @@ clientTeamRouter.post('/', requirePortal('CLIENT', 'ADMIN'), requireSubmodule('s
     db.prepare(
       `INSERT INTO users (id, email, phone, full_name, password_hash, portal, role, role_id, individual_id, mfa_enabled, status, created_at)
        VALUES (?, ?, ?, ?, ?, 'CLIENT', ?, ?, ?, 1, 'ACTIVE', ?)`
-    ).run(id, cleanEmail, phone?.trim() || null, fullName.trim(), hashPassword(password.trim()), role, roleId, indId, now);
+    ).run(id, cleanEmail, phone?.trim() || null, fullName.trim(), hashPassword(password), role, roleId, indId, now);
 
     db.prepare(
       `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, action, entity_type, entity_id, after_json, reason, created_at)
@@ -168,8 +169,8 @@ clientTeamRouter.patch('/:userId', requirePortal('CLIENT', 'ADMIN'), requireSubm
     res.status(400).json({ error: 'Status must be ACTIVE or SUSPENDED.' });
     return;
   }
-  if (password !== undefined && password.trim().length < 6) {
-    res.status(400).json({ error: 'Password must be at least 6 characters long.' });
+  if (password !== undefined && passwordPolicyError(password, target.email)) {
+    res.status(400).json({ error: PASSWORD_RULE });
     return;
   }
   if (target.id === req.auth!.userId && (status === 'SUSPENDED' || (role && role !== target.role))) {
@@ -180,7 +181,7 @@ clientTeamRouter.patch('/:userId', requirePortal('CLIENT', 'ADMIN'), requireSubm
   const nextRole = role ?? target.role;
   const nextRoleId = role !== undefined ? resolveRoleIdForCode(db, nextRole) : target.role_id || resolveRoleIdForCode(db, nextRole);
   const nextStatus = status ?? target.status;
-  const nextHash = password !== undefined ? hashPassword(password.trim()) : target.password_hash;
+  const nextHash = password !== undefined ? hashPassword(password) : target.password_hash;
   const nextName = fullName?.trim() || target.full_name;
   const nextPhone = phone !== undefined ? phone.trim() : target.phone;
 

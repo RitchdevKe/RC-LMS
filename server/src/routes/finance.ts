@@ -1,15 +1,17 @@
 import { qaAdvanceStatements } from '../domain/qaAdvanceStatements.js';
+import { gateDecision } from '../domain/approvalControls.js';
 import { RECEIPT_EVIDENCE_SELECT } from '../domain/receiptEvidence.js';
 import { resolveDarajaConfig } from '../domain/mpesaStk.js';
 import { settleSalaryAdvance } from '../domain/salaryAdvance.js';
 import { FACILITY_COUNTERPARTY_SQL, applyDrawdownPayment, drawdownPaymentError, facilityStatement, matchFacilityStatement } from '../domain/drawdownSettlement.js';
+import { findOutboundEvidence, matchOutboundEvidence, reconResolveError, selfImportedEvidence } from '../domain/outboundEvidence.js';
 import { approvalAccess } from '../middleware/approvalAccess.js';
 import { facilityAgeing } from '../domain/facilityAgeing.js';
 import { recordFacilityWriteOff } from './recordFacilityWriteOff.js';
 import { receivableAccountFor, receiptAllocation, applyFacilityPayment, invoicePaymentError, applyInvoicePayment } from '../domain/invoiceSettlement.js';
 import { Router } from 'express';
 import crypto from 'node:crypto';
-import { getDb, newId, runInTx } from '../db/index.js';
+import { allowsDemoData, getDb, newId, runInTx } from '../db/index.js';
 import { hasCapability, isSubmoduleAllowed } from '../domain/rbac.js';
 import { requireAuth, requireCapability, requirePortal, requireSubmodule } from '../middleware/auth.js';
 import { ensureChartOfAccounts, getFinancialStatements, getTrialBalance, postJournal } from '../domain/ledgerEngine.js';
@@ -320,8 +322,8 @@ financeRouter.post(
         res.status(409).json({ error: 'This payment reference is already recorded on receipt ' + existing.receipt_no + '.' });
         return;
       }
-      const statement = isCheque ? undefined : facilityStatement(db,fac.id,'INBOUND',channel,externalRef.trim(),amountCents,vDate);
-      if (!isCheque && !statement) return void res.status(409).json({error:'Import one unmatched inbound statement with this reference, borrower, channel, value date and amount in Main Payments.'});
+      const statement = isCheque ? undefined : facilityStatement(db,fac.id,'INBOUND',channel,externalRef.trim(),amountCents,vDate,undefined,req.auth!.userId);
+      if (!isCheque && !statement) return void res.status(409).json({error:selfImportedEvidence(db,externalRef,req.auth!.userId) || 'Import one unmatched inbound statement with this reference, borrower, channel, value date and amount in Main Payments.'});
       const cnt = (db.prepare(`SELECT COUNT(*) AS cnt FROM payment_receipts`).get() as { cnt: number }).cnt;
       const rcpId = newId('rcp');
       const rcpNo = `RCP-${vDate.slice(0, 4)}-${String(cnt + 1).padStart(4, '0')}`;
@@ -447,8 +449,17 @@ financeRouter.post(
       res.status(409).json({ error: 'That settlement reference is already recorded on another instruction.' });
       return;
     }
+    // A payout is confirmed only against the bank's or M-Pesa's own record of it, not a typed reference.
+    const evidence = findOutboundEvidence(db, providerRef, pi.channel === 'MPESA_B2C' ? 'MPESA' : pi.channel, Number(pi.amount_cents),
+      String(pi.counterparty_name), String(pi.account_ref), req.auth!.userId);
+    if (!evidence) {
+      res.status(409).json({ error: selfImportedEvidence(db, providerRef, req.auth!.userId) ||
+        'Import the outbound statement line for this payee, amount and reference before confirming the payout.' });
+      return;
+    }
     runInTx(db, () => {
-      db.prepare("UPDATE payment_instructions SET status = 'SUCCESS', provider_ref = ?, updated_at = ? WHERE id = ?").run(providerRef, now, payId);
+      matchOutboundEvidence(db, evidence.id, payId, req.auth!.userId);
+      db.prepare("UPDATE payment_instructions SET status = 'SUCCESS', provider_ref = ?, updated_at = ? WHERE id = ?").run(evidence.statement_ref, now, payId);
       logFinanceAudit(db, req, {
         correlationId: providerRef,
         action: 'OUTBOUND_SETTLEMENT_CONFIRMED',
@@ -729,7 +740,9 @@ financeRouter.post(
     db.prepare(`UPDATE invoices SET share_token = ? WHERE id = ?`).run(token, invId);
   }
 
-  const baseOrigin = (origin || `${req.protocol}://${req.get('host')}`).replace(/\/+$/, '');
+  // Links sent to borrowers always point at MKASH's own site; a caller-supplied origin is honoured only for local demo data.
+  const localOrigin = typeof origin === 'string' && /^http:\/\/(localhost|127\.0\.0\.1)(:\d{1,5})?$/.test(origin) ? origin : '';
+  const baseOrigin = allowsDemoData(db) && localOrigin ? localOrigin : 'https://app.mkash.co.ke';
   const originalUrl = baseOrigin+'/invoice/'+token;
   const gatedUrl=()=>invoiceMailUrl(db,invId,token);
   const shareUrl=channel==='EMAIL'?gatedUrl():originalUrl;
@@ -1151,8 +1164,8 @@ financeRouter.post(
       `INSERT INTO reconciliation_entries (
         id, statement_ref, channel, direction, value_date, counterparty, amount_cents,
         matched_entity_type, matched_entity_id, matched_ref, variance_cents, match_status,
-        notes, reconciled_by, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        notes, reconciled_by, imported_by, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     ).run(
       id,
       ref,
@@ -1168,6 +1181,7 @@ financeRouter.post(
       matchStatus,
       notes || (matchStatus === 'MATCHED' ? `Auto-matched to ${matchedRef}` : 'Imported from statement for treasury review'),
       matchStatus === 'MATCHED' ? req.auth!.userId : null,
+      req.auth!.userId,
       now
     );
 
@@ -1210,6 +1224,11 @@ financeRouter.post(
       res.status(400).json({ error: `Reconciliation entry is already ${existing.match_status}.` });
       return;
     }
+    if (matchedEntityType !== undefined && matchedEntityType !== 'PAYMENT_RECEIPT') {
+      return void res.status(400).json({ error: 'Only a payment receipt can be linked when resolving a statement line.' });
+    }
+    const resolveError = reconResolveError(existing, req.auth!.userId, notes, matchedRef);
+    if (resolveError) return void res.status(resolveError.startsWith('You imported') ? 403 : 400).json({ error: resolveError });
 
     if ((matchedEntityType || existing.matched_entity_type) === 'PAYMENT_RECEIPT') {
       const target = db.prepare(`SELECT p.id FROM payment_receipts p JOIN facilities f ON f.id=p.facility_id
@@ -1356,8 +1375,8 @@ financeRouter.post(
         return;
       }
       const evidence = facilityStatement(db,fac.id,'INBOUND','CHEQUE',receipt.external_ref,receipt.amount_cents,receipt.value_date,
-        { id:receipt.id, latestDate:todayNairobiISO() });
-      if (!evidence) return void res.status(409).json({error:'Import a matching inbound cheque statement for the borrower and amount before clearing.'});
+        { id:receipt.id, latestDate:todayNairobiISO() }, req.auth!.userId);
+      if (!evidence) return void res.status(409).json({error:selfImportedEvidence(db,receipt.external_ref,req.auth!.userId) || 'Import a matching inbound cheque statement for the borrower and amount before clearing.'});
       if (receipt.invoice_id && invoiceId && receipt.invoice_id !== invoiceId) return void res.status(400).json({ error: 'Invoice differs from the recorded cheque.' });
       const taggedInvId = receipt.invoice_id || invoiceId;
       const invoice = taggedInvId ? db.prepare('SELECT * FROM invoices WHERE id = ?').get(taggedInvId) : null;
@@ -1872,6 +1891,9 @@ financeRouter.patch(
       return;
     }
     const wantsPayment = (status === 'KEPT' || status === 'PARTIALLY_KEPT') && Boolean(recordPayment);
+    let ptpValueDate = '';
+    let ptpChannel = '';
+    let ptpStatement: Record<string, unknown> | undefined;
     const requiredCap = wantsPayment ? 'canPay' : 'canEdit';
     if (req.auth!.portal === 'ADMIN' && !hasCapability(req.auth!.access, requiredCap)) {
       res.status(403).json({
@@ -1928,6 +1950,20 @@ financeRouter.patch(
         });
         return;
       }
+      // Same rule as any repayment: the bank or M-Pesa line must already be imported, and not by the person settling.
+      const requestedDate = (req.body as { valueDate?: unknown }).valueDate;
+      if (requestedDate !== undefined && (typeof requestedDate !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(requestedDate) || requestedDate > todayNairobiISO())) {
+        res.status(400).json({ error: 'valueDate must be a past or current date (YYYY-MM-DD).' });
+        return;
+      }
+      ptpValueDate = typeof requestedDate === 'string' ? requestedDate : todayNairobiISO();
+      ptpChannel = channel || (ptp.expected_channel === 'MPESA' ? 'MPESA' : 'BANK_TRANSFER');
+      ptpStatement = facilityStatement(db, String(ptp.facility_id), 'INBOUND', ptpChannel, externalRef!.trim(), payAmtCents, ptpValueDate, undefined, req.auth!.userId);
+      if (!ptpStatement) {
+        res.status(409).json({ error: selfImportedEvidence(db, externalRef!, req.auth!.userId) ||
+          'Import the inbound bank or M-Pesa line for this borrower, amount, reference and value date before settling the promise.' });
+        return;
+      }
     }
 
     const now = nowNairobiISO();
@@ -1945,7 +1981,7 @@ financeRouter.patch(
         const payAmtCents = paidAmountKes !== undefined ? kesToCents(Number(paidAmountKes)) : Number(ptp.promised_amount_cents - ptp.paid_amount_cents);
         const fac = db.prepare(`SELECT * FROM facilities WHERE id = ?`).get(ptp.facility_id) as any;
         if (fac && payAmtCents > 0) {
-          const ch = channel || (ptp.expected_channel === 'MPESA' ? 'MPESA' : 'BANK_TRANSFER');
+          const ch = ptpChannel;
           const extRef = externalRef!.trim();
           if (db.prepare("SELECT 1 FROM payment_receipts WHERE channel = ? AND external_ref = ? COLLATE NOCASE").get(ch, extRef)) {
             res.status(409).json({ error: 'This external payment reference already has a receipt.' });
@@ -1972,7 +2008,7 @@ financeRouter.patch(
             ch,
             extRef,
             payAmtCents,
-            today,
+            ptpValueDate,
             payAmtCents,
             `Settlement of ${ptp.ptp_no}`,
             req.auth!.userId,
@@ -1980,6 +2016,7 @@ financeRouter.patch(
             now
           );
 
+          matchFacilityStatement(db, String(ptpStatement!.id), 'PAYMENT_RECEIPT', rcpId, rcpNo, req.auth!.userId);
           const allocation = receiptAllocation(fac, null, payAmtCents);
           applyFacilityPayment(db, fac, allocation);
 
@@ -1988,7 +2025,7 @@ financeRouter.patch(
             sourceEventId: rcpId,
             description: `PTP ${ptp.ptp_no} recovery (${extRef}) allocated to ${fac.facility_no}`,
             postedBy: req.auth!.userId,
-            postingDate: today,
+            postingDate: ptpValueDate,
             lines: [
               { accountCode: ch === 'MPESA' ? '1020' : '1010', debitCents: payAmtCents, subledgerRef: extRef, memo: `PTP ${ptp.ptp_no} recovery cash` },
               { accountCode: receivableAccountFor(fac), creditCents: payAmtCents, subledgerRef: `FAC:${fac.id}`, memo: 'Reduce overdue facility receivable' },
@@ -2069,6 +2106,16 @@ financeRouter.post(
     const existing = db.prepare(`SELECT * FROM collection_cases WHERE facility_id = ?`).get(facilityId) as any;
     if (['SETTLED', 'WRITTEN_OFF'].includes(fac.status)) {
       res.status(400).json({ error: 'Closed facilities cannot be escalated.' });
+      return;
+    }
+    // Demand letters, CRB notices and legal recovery are only for loans actually in arrears.
+    if (['DEMAND_LETTER', 'CRB_30DAY_NOTICE', 'LEGAL_RECOVERY'].includes(stage) && stage !== existing?.stage && Number(fac.days_past_due || 0) <= 0) {
+      res.status(409).json({ error: `${fac.facility_no} is not past due, so it cannot be escalated to ${stage.replace(/_/g, ' ').toLowerCase()}.` });
+      return;
+    }
+    if ((externalCounsel !== undefined && externalCounsel !== null && (typeof externalCounsel !== 'string' || externalCounsel.length > 200)) ||
+        (notes !== undefined && notes !== null && (typeof notes !== 'string' || notes.length > 2000))) {
+      res.status(400).json({ error: 'External counsel is limited to 200 characters and notes to 2,000.' });
       return;
     }
     const noticeDays = getConfigNumber(db, 'CBK_CRB_NOTICE_DAYS', 30);
@@ -2488,6 +2535,9 @@ financeRouter.get(
     const totalJournalVolumeCents = Number(trialBalance.totalDebitsCents || 0);
 
     res.json({
+      manualJournalRequests: showJournals
+        ? db.prepare("SELECT * FROM manual_journal_requests ORDER BY CASE status WHEN 'PENDING' THEN 0 ELSE 1 END, requested_at DESC LIMIT 50").all()
+        : [],
       qaStatements: showJournals ? qaAdvanceStatements(db,null,cutoff) : [],
       trialBalance,
       financialStatements,
@@ -2737,35 +2787,98 @@ financeRouter.post(
       return;
     }
 
+    if (body.description.length > 500 || (body.sourceReference?.length ?? 0) > 120 || journalLines.length > 50 ||
+        journalLines.some((l) => (l.memo?.length ?? 0) > 500 || (l.subledgerRef?.length ?? 0) > 120)) {
+      return void res.status(400).json({ error: 'Keep the description and memos under 500 characters, references under 120, and at most 50 lines.' });
+    }
+    if (postingDate > todayNairobiISO()) {
+      return void res.status(400).json({ error: 'A manual journal cannot be dated in the future.' });
+    }
     const db = getDb();
+    ensureChartOfAccounts(db);
+    const debits = journalLines.reduce((s, l) => s + (l.debitCents || 0), 0);
+    const credits = journalLines.reduce((s, l) => s + (l.creditCents || 0), 0);
+    if (debits <= 0 || debits !== credits) {
+      return void res.status(400).json({ error: `Unbalanced journal entry: debit=${debits} cents, credit=${credits} cents` });
+    }
+    const missing = journalLines.find((l) => !db.prepare('SELECT 1 FROM ledger_accounts WHERE code = ?').get(l.accountCode));
+    if (missing) return void res.status(400).json({ error: `GL account code '${missing.accountCode}' does not exist in Chart of Accounts.` });
+    const closed = db.prepare("SELECT period_key FROM accounting_periods WHERE status='CLOSED' AND period_key >= ? ORDER BY period_key LIMIT 1").get(postingDate.slice(0, 7)) as { period_key: string } | undefined;
+    if (closed) {
+      return void res.status(400).json({ error: `Accounting period ${closed.period_key} is CLOSED and locked. Reopen the period with an audit reason before posting backdated entries.` });
+    }
+    const requestId = newId('mjr');
+    const now = nowNairobiISO();
+    runInTx(db, () => {
+      db.prepare(`INSERT INTO manual_journal_requests (id, source_module, source_reference, description, posting_date, lines_json, total_cents,
+        status, requested_by, requested_by_name, requested_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'PENDING', ?, ?, ?)`)
+        .run(requestId, resolvedModule, body.sourceReference?.trim() || null, body.description.trim(), postingDate, JSON.stringify(journalLines),
+          debits, req.auth!.userId, req.auth!.fullName, now);
+      logFinanceAudit(db, req, {
+        correlationId: requestId, action: 'MANUAL_JOURNAL_REQUESTED', entityType: 'MANUAL_JOURNAL_REQUEST', entityId: requestId,
+        after: { sourceModule: resolvedModule, postingDate, lineCount: journalLines.length, totalCents: debits }, reason: body.description.trim(),
+      });
+    });
+    res.status(202).json({
+      pendingApproval: true,
+      request: db.prepare('SELECT * FROM manual_journal_requests WHERE id = ?').get(requestId),
+      message: 'Journal submitted. A different approver must post it.',
+    });
+  }
+);
+
+/** A second person posts or rejects a prepared manual journal. */
+financeRouter.post(
+  '/accounting/manual-journal/requests/:id/decide',
+  requireSubmodule('accounting:journals', 'accounting:periods'),
+  requireCapability('canApprove'),
+  (req, res) => {
+    const { decision, notes } = (req.body || {}) as { decision?: string; notes?: string };
+    if (decision !== 'APPROVE' && decision !== 'REJECT') return void res.status(400).json({ error: 'Choose APPROVE or REJECT.' });
+    if (notes !== undefined && (typeof notes !== 'string' || notes.length > 1000)) return void res.status(400).json({ error: 'Notes are limited to 1,000 characters.' });
+    if (decision === 'REJECT' && !notes?.trim()) return void res.status(400).json({ error: 'Give the reason for rejecting this journal.' });
+    const db = getDb();
+    const request = db.prepare('SELECT * FROM manual_journal_requests WHERE id = ?').get(String(req.params.id)) as any;
+    if (!request) return void res.status(404).json({ error: 'Journal request not found.' });
+    if (request.status !== 'PENDING') return void res.status(409).json({ error: `This journal request is already ${request.status}.` });
+    const gate = runInTx(db, () => gateDecision(db, 'MANUAL_JOURNAL', request.id, req.auth!, request.requested_by, decision, { lines: request.lines_json, postingDate: request.posting_date }));
+    if ('respond' in gate) return void res.status(gate.respond.status).json(gate.respond.body);
+    const now = nowNairobiISO();
     try {
       const result = runInTx(db, () => {
-        const auditId = newId('aud');
-        const sourceReference = body.sourceReference?.trim() || auditId;
+        gate.proceed();
+        const claimed = db.prepare("UPDATE manual_journal_requests SET status = ?, decided_by = ?, decided_by_name = ?, decided_at = ?, decision_notes = ? WHERE id = ? AND status = 'PENDING'")
+          .run(decision === 'APPROVE' ? 'POSTED' : 'REJECTED', req.auth!.userId, req.auth!.fullName, now, notes?.trim() || null, request.id);
+        if (claimed.changes !== 1) throw new Error('This journal request was decided by someone else.');
+        if (decision === 'REJECT') {
+          logFinanceAudit(db, req, { correlationId: request.id, action: 'MANUAL_JOURNAL_REJECTED', entityType: 'MANUAL_JOURNAL_REQUEST',
+            entityId: request.id, before: { status: 'PENDING' }, after: { status: 'REJECTED' }, reason: notes!.trim() });
+          return { request: db.prepare('SELECT * FROM manual_journal_requests WHERE id = ?').get(request.id) };
+        }
+        const sourceReference = request.source_reference || request.id;
         const journalId = postJournal(db, {
-          sourceModule: resolvedModule,
+          sourceModule: request.source_module,
           sourceEventId: sourceReference,
-          description: body.description.trim(),
+          description: request.description,
           postedBy: req.auth!.userId,
-          postingDate,
-          lines: journalLines,
+          postingDate: request.posting_date,
+          lines: JSON.parse(request.lines_json),
         });
+        db.prepare('UPDATE manual_journal_requests SET journal_id = ? WHERE id = ?').run(journalId, request.id);
         logFinanceAudit(db, req, {
-          auditId,
-          correlationId: journalId,
-          action: 'MANUAL_JOURNAL_POSTED',
-          entityType: 'JOURNAL',
-          entityId: journalId,
-          after: { sourceModule: resolvedModule, sourceReference, postingDate, lineCount: journalLines.length },
-          reason: body.description.trim(),
+          correlationId: journalId, action: 'MANUAL_JOURNAL_POSTED', entityType: 'JOURNAL', entityId: journalId,
+          after: { sourceModule: request.source_module, sourceReference, postingDate: request.posting_date, requestId: request.id,
+            preparedBy: request.requested_by, approvedBy: req.auth!.userId, earlierApprovers: gate.signers },
+          reason: notes?.trim() || request.description,
         });
         return {
           journalId,
-          journal: db.prepare(`SELECT * FROM journals WHERE id = ?`).get(journalId),
+          journal: db.prepare('SELECT * FROM journals WHERE id = ?').get(journalId),
+          request: db.prepare('SELECT * FROM manual_journal_requests WHERE id = ?').get(request.id),
           trialBalance: getTrialBalance(db),
         };
       });
-      res.status(201).json(result);
+      res.status(decision === 'APPROVE' ? 201 : 200).json(result);
     } catch (err: unknown) {
       res.status(400).json({ error: err instanceof Error ? err.message : 'Failed to post journal' });
     }
@@ -2875,8 +2988,20 @@ financeRouter.post(
 
     const db = getDb();
     const targetStatus = action === 'REOPEN' ? 'OPEN' : 'CLOSED';
+    let reopenGate: ReturnType<typeof gateDecision> | null = null;
+    if (action === 'REOPEN') {
+      const closed = db.prepare("SELECT status, closed_by, closed_at FROM accounting_periods WHERE period_key=?").get(periodKey) as { status?: string; closed_by?: string; closed_at?: string } | undefined;
+      if (closed?.status === 'CLOSED') {
+        reopenGate = runInTx(db, () => gateDecision(db, 'PERIOD_REOPEN', periodKey + '@' + (closed.closed_at || ''), req.auth!, closed.closed_by, 'APPROVE', { periodKey }));
+        if ('respond' in reopenGate) {
+          const body = reopenGate.respond.status === 403 ? { error: 'You closed this period. A different approver must reopen it.' } : reopenGate.respond.body;
+          return void res.status(reopenGate.respond.status).json(body);
+        }
+      }
+    }
     try {
       const period = runInTx(db, () => {
+        if (reopenGate && 'proceed' in reopenGate) reopenGate.proceed();
         const before = db.prepare('SELECT * FROM accounting_periods WHERE period_key=?').get(periodKey);
         if ((before?.status ?? 'OPEN') === targetStatus) throw new Error('Accounting period '+periodKey+' is already '+targetStatus+'.');
         const [year, month] = periodKey.split('-').map(Number);

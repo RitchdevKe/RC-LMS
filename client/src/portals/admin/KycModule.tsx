@@ -91,6 +91,7 @@ export const KycModule: React.FC<KycModuleProps> = ({
     title: '',
     fileName: '',
     expiryDate: '',
+    contentBase64: '',
   });
   const [inspectDoc, setInspectDoc] = useState<any | null>(null);
   const [rejectReason, setRejectReason] = useState('');
@@ -343,7 +344,7 @@ export const KycModule: React.FC<KycModuleProps> = ({
                         <div className="mt-0.5 text-[11px] text-[#5B4D72]">
                           {entityTab === 'SME'
                             ? `${ent.registration_number} • ${ent.sector}`
-                            : `ID: ${ent.national_id} • ${ent.business_activity}`}
+                            : `ID: ${ent.national_id} • ${ent.business_activity || 'Activity not recorded'}`}
                         </div>
                       </div>
                       <Badge tone={statusTone(status)}>{status}</Badge>
@@ -385,12 +386,12 @@ export const KycModule: React.FC<KycModuleProps> = ({
                       </div>
                       <p className="mt-1 text-xs text-white/80">
                         {entityTab === 'SME'
-                          ? `Reg: ${selectedEntity.registration_number} • KRA: ${selectedEntity.kra_pin} • RM: ${selectedEntity.relationship_manager}`
+                          ? `Reg: ${selectedEntity.registration_number} • KRA: ${selectedEntity.kra_pin || 'Pending'} • RM: ${selectedEntity.relationship_manager || 'Unassigned'}`
                           : `National ID: ${selectedEntity.national_id} • Phone: ${selectedEntity.phone} • KRA: ${selectedEntity.kra_pin || 'Pending'}`}
                       </p>
                     </div>
                     <div className="flex flex-wrap gap-2">
-                      {canApprove && (
+                      {canApprove && (entityTab === 'SME' ? selectedEntity.kyb_status : selectedEntity.kyc_status) !== 'VERIFIED' && (
                         <>
                           <button
                             type="button"
@@ -974,7 +975,7 @@ export const KycModule: React.FC<KycModuleProps> = ({
                 body: JSON.stringify(uploadForm),
               });
               setUploadOpen(false);
-              setUploadForm((prev) => ({ ...prev, title: '', fileName: '', expiryDate: '' }));
+              setUploadForm((prev) => ({ ...prev, title: '', fileName: '', expiryDate: '', contentBase64: '' }));
               onNotify('Document uploaded and queued for verification.');
               onReload();
             } catch (err: unknown) {
@@ -1051,13 +1052,28 @@ export const KycModule: React.FC<KycModuleProps> = ({
             onChange={(e) => setUploadForm({ ...uploadForm, title: e.target.value })}
             className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
           />
-          <input
-            required
-            placeholder="File Name (e.g. savanna_kra_tcc_2026.pdf)"
-            value={uploadForm.fileName}
-            onChange={(e) => setUploadForm({ ...uploadForm, fileName: e.target.value })}
-            className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
-          />
+          {/* The original file is required: a document nobody can open cannot be verified. */}
+          <label className="block font-bold text-[#310264]">
+            Original file (up to 8 MB)
+            <input
+              required
+              type="file"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (!file) return setUploadForm({ ...uploadForm, fileName: '', contentBase64: '' });
+                if (file.size > 8 * 1024 * 1024) {
+                  e.target.value = '';
+                  onError('Choose a file of up to 8 MB.');
+                  return;
+                }
+                const reader = new FileReader();
+                reader.onload = () =>
+                  setUploadForm((prev) => ({ ...prev, fileName: file.name, contentBase64: String(reader.result).split(',')[1] || '' }));
+                reader.readAsDataURL(file);
+              }}
+              className="mt-1 w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-normal"
+            />
+          </label>
           <button type="submit" className="rc-btn-primary w-full rounded-xl py-2.5 font-semibold">
             Upload & Auto-Version Document
           </button>
@@ -1075,7 +1091,20 @@ export const KycModule: React.FC<KycModuleProps> = ({
             <div className="grid grid-cols-2 gap-2.5 rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-3.5">
               <div>Customer: <strong>{inspectDoc.subject_name || inspectDoc.subject_id}</strong></div>
               <div>Category: <strong>{inspectDoc.doc_type} (v{inspectDoc.version || 1})</strong></div>
-              <div>File Name: <strong className="font-mono-num">{inspectDoc.file_name}</strong></div>
+              <div>
+                File Name: <strong className="font-mono-num">{inspectDoc.file_name}</strong>{' '}
+                {inspectDoc.sha256 ? (
+                  <button
+                    type="button"
+                    onClick={() => downloadKycOriginal(inspectDoc.id, inspectDoc.file_name || 'document').catch((err) => onError(err.message))}
+                    className="ml-1 font-bold text-[#9403AC] underline"
+                  >
+                    Open original
+                  </button>
+                ) : (
+                  <span className="ml-1 font-bold text-[#A30653]">No file on record: cannot be verified</span>
+                )}
+              </div>
               <div>Expiry: <strong>{inspectDoc.expiry_date || 'Non-expiring'}</strong></div>
               <div>Status: <Badge tone={statusTone(inspectDoc.status)}>{inspectDoc.status}</Badge></div>
               <div>Uploaded: <strong>{String(inspectDoc.created_at || '').slice(0, 10)}</strong></div>

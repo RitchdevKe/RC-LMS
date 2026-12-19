@@ -156,6 +156,7 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
     paidAmountKes: 0,
     channel: 'BANK_TRANSFER' as 'BANK_TRANSFER' | 'MPESA',
     externalRef: '',
+    valueDate: new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Nairobi' }).format(new Date()),
     notes: '',
   });
 
@@ -776,6 +777,7 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
                                   paidAmountKes: (p.promised_amount_cents - p.paid_amount_cents) / 100,
                                   channel: p.expected_channel === 'MPESA' ? 'MPESA' : 'BANK_TRANSFER',
                                   externalRef: '',
+                                  valueDate: new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Nairobi' }).format(new Date()),
                                   notes: '',
                                 });
                               }}
@@ -1498,6 +1500,18 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
               onChange={(e) => setSettlePtpForm({ ...settlePtpForm, externalRef: e.target.value })}
               className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num"
             />
+            <label className="block text-[11px] font-semibold text-[#310264]">
+              Payment date on the bank / M-Pesa statement
+              <input
+                type="date"
+                required
+                max={new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Nairobi' }).format(new Date())}
+                value={settlePtpForm.valueDate}
+                onChange={(e) => setSettlePtpForm({ ...settlePtpForm, valueDate: e.target.value })}
+                className="mt-1 w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num"
+              />
+            </label>
+            <p className="text-[10px] text-[#5B4D72]">The matching line must already be imported in Payments → Reconciliations by another team member.</p>
             <input
               placeholder="Settlement notes (optional)"
               value={settlePtpForm.notes}

@@ -1897,14 +1897,14 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
               <p className="rounded-xl bg-[#FAF8FD] p-3.5 text-xs text-[#5B4D72]">All registered collateral and KYC documents are perfected and within validity windows.</p>
             ) : (
               <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
+                <table className="w-full min-w-[1040px] text-left text-xs">
                   <thead>
                     <tr className="border-b border-[#E6E0F0] bg-[#FAF8FD] text-[10px] uppercase text-[#5B4D72]">
                       <th className="px-3 py-2">Type</th>
-                      <th className="px-3 py-2">Asset / Document</th>
-                      <th className="px-3 py-2">Counterparty</th>
+                      <th className="px-3 py-2 min-w-[220px]">Asset / Document</th>
+                      <th className="px-3 py-2 min-w-[150px]">Counterparty</th>
                       <th className="px-3 py-2">Legal / Compliance Status</th>
-                      <th className="px-3 py-2">Expiry &amp; Countdown</th>
+                      <th className="px-3 py-2 min-w-[120px]">Expiry &amp; Countdown</th>
                       <th className="px-3 py-2 text-right">Action</th>
                     </tr>
                   </thead>
@@ -1913,7 +1913,7 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
                       const cd = daysUntil(w.expiry_date);
                       return (
                         <tr key={`${w.kind}-${w.id}`}>
-                          <td className="px-3 py-2.5"><Badge tone="purple">{w.category.replace(/_/g, ' ')}</Badge></td>
+                          <td className="px-3 py-2.5 whitespace-nowrap"><Badge tone="purple">{w.category.replace(/_/g, ' ')}</Badge></td>
                           <td className="px-3 py-2.5">
                             <div className="font-bold text-[#1A0D2E]">{w.title}</div>
                             <div className="font-mono-num text-[10px] text-[#5B4D72]">{w.identifier}</div>

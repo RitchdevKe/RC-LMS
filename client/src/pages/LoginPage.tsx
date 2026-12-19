@@ -45,6 +45,8 @@ export const LoginPage: React.FC<{
   const [changing,setChanging] = useState(false);
   const [nextPassword,setNextPassword] = useState('');
   const [repeat,setRepeat] = useState('');
+  const [showNext,setShowNext] = useState(false);
+  const [showRepeat,setShowRepeat] = useState(false);
   const [secret, setSecret] = useState('');
   const [code, setCode] = useState('');
   const [retryAt, setRetryAt] = useState(0);
@@ -68,6 +70,8 @@ export const LoginPage: React.FC<{
     setChanging(false);
     setNextPassword('');
     setRepeat('');
+    setShowNext(false);
+    setShowRepeat(false);
     setEnteringCode(false);
     setSecret('');
     setCode('');
@@ -265,16 +269,32 @@ export const LoginPage: React.FC<{
             ) : changing ? (
               <form key="new-password" onSubmit={changePassword} className="mt-5 space-y-4 text-sm">
                 <p>Use 12 to 128 characters with at least five different characters. Choose a new password you only use for MKASH.</p>
-                <label className="block font-semibold">New password
-                  <input id="new-password" type="password" minLength={12} maxLength={128} required autoFocus autoComplete="new-password"
-                    className="mt-1 w-full rounded-xl bg-[#e8f0fe] p-3 text-base text-[#132a47]" value={nextPassword} readOnly={busy}
-                    onChange={e=>setNextPassword(e.target.value)}/>
-                </label>
-                <label className="block font-semibold">Confirm new password
-                  <input id="confirm-password" type="password" minLength={12} maxLength={128} required autoComplete="new-password"
-                    className="mt-1 w-full rounded-xl bg-[#e8f0fe] p-3 text-base text-[#132a47]" value={repeat} readOnly={busy}
-                    onChange={e=>setRepeat(e.target.value)}/>
-                </label>
+                <div>
+                  <label htmlFor="new-password" className="block font-semibold">New password</label>
+                  <div className="relative mt-1">
+                    <input id="new-password" type={showNext ? 'text' : 'password'} minLength={12} maxLength={128} required autoFocus autoComplete="new-password"
+                      className="w-full rounded-xl bg-[#e8f0fe] p-3 pr-11 text-base text-[#132a47]" value={nextPassword} readOnly={busy}
+                      onChange={e=>setNextPassword(e.target.value)}/>
+                    <button type="button" onClick={()=>setShowNext(v=>!v)} aria-controls="new-password"
+                      aria-label={showNext ? 'Hide new password' : 'Show new password'} aria-pressed={showNext}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-1.5 text-slate-500 hover:text-[#310264]">
+                      {showNext ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
+                  </div>
+                </div>
+                <div>
+                  <label htmlFor="confirm-password" className="block font-semibold">Confirm new password</label>
+                  <div className="relative mt-1">
+                    <input id="confirm-password" type={showRepeat ? 'text' : 'password'} minLength={12} maxLength={128} required autoComplete="new-password"
+                      className="w-full rounded-xl bg-[#e8f0fe] p-3 pr-11 text-base text-[#132a47]" value={repeat} readOnly={busy}
+                      onChange={e=>setRepeat(e.target.value)}/>
+                    <button type="button" onClick={()=>setShowRepeat(v=>!v)} aria-controls="confirm-password"
+                      aria-label={showRepeat ? 'Hide confirmation password' : 'Show confirmation password'} aria-pressed={showRepeat}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-1.5 text-slate-500 hover:text-[#310264]">
+                      {showRepeat ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
+                  </div>
+                </div>
                 {error && <p className="mk-error" role="alert">{error}</p>}
                 <button type="submit" disabled={busy} className="w-full rounded-xl bg-gradient-to-r from-[#9403AC] via-[#A30653] to-[#F86805] py-3 font-bold text-white">
                   {busy?'Saving...':'Save password and sign in'}

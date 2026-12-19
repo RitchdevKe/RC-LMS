@@ -33,6 +33,19 @@ export function createApp(options?: { skipSeed?: boolean }) {
 
   app.use('/api', (_req, _res, next) => withProvenanceActor('SERVICE:unauthenticated-request', next), apiRouter);
 
+  // Never return stack traces or SQL messages: Express's default handler prints them unless NODE_ENV=production.
+  app.use('/api', (err: any, _req: express.Request, res: express.Response, next: express.NextFunction) => {
+    if (res.headersSent) return next(err);
+    const status = Number(err?.status || err?.statusCode);
+    if (status >= 400 && status < 500) {
+      res.status(status).json({ error: status === 413 ? 'Request is too large.' : 'The request could not be read.' });
+      return;
+    }
+    const constraint = /UNIQUE constraint failed/i.test(String(err?.message || ''));
+    console.error('API request failed', err);
+    res.status(constraint ? 409 : 500).json({ error: constraint ? 'This record already exists.' : 'Something went wrong. Please try again.' });
+  });
+
   // Serve built frontend in production if available
   const clientDist = path.resolve(process.cwd(), '../client/dist');
   const altClientDist = path.resolve(process.cwd(), 'client/dist');

@@ -32,6 +32,7 @@ import { apiFetch } from '../../api/client';
 import { AuthUser } from '../../types';
 import { Badge } from '../../components/common/Badge';
 import { ADMIN_NAV_MODULES } from '../../components/layout/navConfig';
+import { useInitiatorMayApprove } from '../../hooks/useApprovalControls';
 
 export interface SettingsHubPayload {
   profileChoices?:Array<{portal:string;id:string;name:string}>;
@@ -76,6 +77,10 @@ export interface SettingsHubPayload {
     darajaSecurityCredential?: string;
     darajaPullNominatedNumber?: string;
     darajaCallbackBaseUrl?: string;
+    tililShortcode?: string;
+    tililServiceId?: string;
+    tililApiUrl?: string;
+    tililApiKey?: string;
   };
   roles?: Array<{
     id: string;
@@ -123,6 +128,7 @@ export interface SettingsHubPayload {
     category: string;
     allowed: number;
   }>;
+  rateChangeRequests?: Array<{ id: string; summary_json: string; reason: string | null; requested_by: string; requested_by_name: string; requested_at: string }>;
   rateOverrides?: Array<{
     id: string;
     entity_type: 'AFFILIATE' | 'SME';
@@ -291,6 +297,9 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
   const permissions = settingsData.permissions || [];
   const widgets = settingsData.widgets || [];
   const rateOverrides = settingsData.rateOverrides || [];
+  const rateChangeRequests = settingsData.rateChangeRequests || [];
+  const ratesSelfOk = useInitiatorMayApprove('RATES_RULES_CHANGE');
+  const canApproveRates = !currentUser?.isPreview && !!caps?.canApprove;
   const overrideTargets = settingsData.overrideTargets || [];
   const loginActivity = settingsData.loginActivity || [];
   const auditEvents = settingsData.auditEvents || [];
@@ -342,6 +351,18 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
   const [profileId,setProfileId]=useState('');
   const [newUserOpen, setNewUserOpen] = useState(false);
   const [pwModal, setPwModal] = useState<{ userId: string; fullName: string; email: string; password: string } | null>(null);
+  // Escape closes these hand-built dialogs, like the shared Modal does.
+  useEffect(() => {
+    if (!roleModal && !newUserOpen && !pwModal) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      setRoleModal(null);
+      setNewUserOpen(false);
+      setPwModal(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [roleModal, newUserOpen, pwModal]);
   const [newUserForm, setNewUserForm] = useState({
     fullName: '',
     email: '',
@@ -442,6 +463,10 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
     darajaSecurityCredential: settingsData.constants?.darajaSecurityCredential || '',
     darajaPullNominatedNumber: settingsData.constants?.darajaPullNominatedNumber || '',
     darajaCallbackBaseUrl: settingsData.constants?.darajaCallbackBaseUrl || 'https://app.mkash.co.ke/api/mpesa',
+    tililShortcode: settingsData.constants?.tililShortcode || 'MKASH',
+    tililServiceId: settingsData.constants?.tililServiceId || '0',
+    tililApiUrl: settingsData.constants?.tililApiUrl || 'https://api.tililtech.com/sms/v3/sendsms',
+    tililApiKey: settingsData.constants?.tililApiKey || '',
   });
   const [showSecrets, setShowSecrets] = useState(false);
   useEffect(() => {
@@ -468,6 +493,10 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
         darajaSecurityCredential: settingsData.constants.darajaSecurityCredential || '',
         darajaPullNominatedNumber: settingsData.constants.darajaPullNominatedNumber || '',
         darajaCallbackBaseUrl: settingsData.constants.darajaCallbackBaseUrl || 'https://app.mkash.co.ke/api/mpesa',
+        tililShortcode: settingsData.constants.tililShortcode || 'MKASH',
+        tililServiceId: settingsData.constants.tililServiceId || '0',
+        tililApiUrl: settingsData.constants.tililApiUrl || 'https://api.tililtech.com/sms/v3/sendsms',
+        tililApiKey: settingsData.constants.tililApiKey || '',
       });
     }
   }, [settingsData.constants]);
@@ -869,7 +898,7 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
     const createSystemUser = (e: React.FormEvent) => {
       e.preventDefault();
       runAction('create-user', async () => {
-        const cleanPwd = newUserForm.password.trim();
+        const cleanPwd = newUserForm.password;
         await apiFetch('/operations/settings/users', {
           method: 'POST',
           body: JSON.stringify({
@@ -1317,10 +1346,10 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
                     >
                       <option value="ADMIN">ADMIN</option>
                       <option value="SME">Payroll</option>
-                      <option value="AFFILIATE">AFFILIATE</option>
-                      <option value="EMPLOYEE">EMPLOYEE</option>
-                      <option value="CLIENT">SME</option>
                     </select>
+                    <p className="mt-1 text-[11px] text-[#5B4D72]">
+                      Borrower, employee and affiliate logins belong to one record each: create them from Registration, the employer's workforce or Affiliates.
+                    </p>
                   </div>
                 </div>
                 <div className="grid grid-cols-2 gap-3">
@@ -1371,14 +1400,14 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
                   </label>
                 )}
                 <div>
-                  <label className="mb-1 block font-bold text-[#310264]">Initial Login Password (min 6 chars)</label>
+                  <label className="mb-1 block font-bold text-[#310264]">Initial Login Password (min 12 chars)</label>
                   <input
                     required
-                    minLength={6}
+                    minLength={12}
                     type="password"
                     value={newUserForm.password}
                     onChange={(e) => setNewUserForm({ ...newUserForm, password: e.target.value })}
-                    placeholder="Enter secure login password (min 6 characters)"
+                    placeholder="Enter secure login password (min 12 characters)"
                     className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
                   />
                 </div>
@@ -1414,9 +1443,9 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
-                  const cleanPw = pwModal.password.trim();
-                  if (cleanPw.length < 6) {
-                    onError('Password must be at least 6 characters long.');
+                  const cleanPw = pwModal.password;
+                  if (cleanPw.length < 12 || cleanPw.trim() !== cleanPw) {
+                    onError('Use 12 to 128 characters with no leading or trailing spaces.');
                     return;
                   }
                   const target = pwModal;
@@ -1435,10 +1464,10 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
                   Account: <strong className="text-[#310264]">{pwModal.email}</strong>
                 </div>
                 <div>
-                  <label className="mb-1 block font-bold text-[#310264]">New Password (min 6 characters)</label>
+                  <label className="mb-1 block font-bold text-[#310264]">New Password (min 12 characters)</label>
                   <input
                     required
-                    minLength={6}
+                    minLength={12}
                     type="password"
                     value={pwModal.password}
                     onChange={(e) => setPwModal({ ...pwModal, password: e.target.value })}
@@ -1476,6 +1505,8 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
   if (sub === 'permissions') {
     const selectedRoleObj = roles.find((r) => r.id === permRoleId);
     const filteredSubs = FLAT_SUBMODULES.filter((s) => {
+      // The server withholds the Testing Dashboard in production; don't offer it here either.
+      if (s.moduleKey === 'testing-dashboard' && !currentUser?.access?.allowedSubmodules?.includes(s.submoduleId)) return false;
       if (permModuleFilter !== 'ALL' && s.moduleKey !== permModuleFilter) return false;
       const q = permSearch.trim().toLowerCase();
       if (!q) return true;
@@ -1497,6 +1528,8 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
     };
 
     const togglePermission = (item: (typeof FLAT_SUBMODULES)[number], nextAllowed: boolean) => {
+      const target = permUserId ? 'this user' : `the ${selectedRoleObj?.name || 'selected'} role`;
+      if (!window.confirm(`${nextAllowed ? 'Allow' : 'Deny'} ${item.moduleLabel} › ${item.submoduleLabel} for ${target}? This takes effect immediately and is recorded in the audit trail.`)) return;
       runAction(`perm-${item.submoduleId}`, async () => {
         await apiFetch('/operations/settings/permissions', {
           method: 'PUT',
@@ -1513,6 +1546,7 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
 
     const bulkTogglePermissions = (nextAllowed: boolean) => {
       if (filteredSubs.length === 0) return;
+      if (!window.confirm(`${nextAllowed ? 'Allow' : 'Deny'} all ${filteredSubs.length} listed sub-modules for ${selectedRoleObj?.name || 'this role'}? This takes effect immediately and is recorded in the audit trail.`)) return;
       runAction('perm-bulk', async () => {
         await apiFetch('/operations/settings/permissions', {
           method: 'PUT',
@@ -1699,8 +1733,8 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
                               }`}
                             />
                           </span>
-                          <span className={`w-10 text-left font-bold ${allowed ? 'text-[#087F8C]' : 'text-[#5B4D72]'}`}>
-                            {allowed ? 'Allow' : 'Deny'}
+                          <span className={`w-16 text-left font-bold ${allowed ? 'text-[#087F8C]' : 'text-[#5B4D72]'}`}>
+                            {allowed ? 'Allowed' : 'Denied'}
                           </span>
                         </button>
                       </td>
@@ -1947,11 +1981,25 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
           key,
           value,
         }));
-        await apiFetch('/operations/settings/rates-rules', {
+        const res = await apiFetch<{ pendingApproval?: boolean; message?: string }>('/operations/settings/rates-rules', {
           method: 'PUT',
           body: JSON.stringify({ updates, reason: 'Updated Global Rates & Credit Policy Rules' }),
         });
-        onNotify('Saved Global Rates, Referral Commission Rules & Credit Policy Bounds.');
+        onNotify(res?.pendingApproval ? (res.message || 'Sent for approval.') : 'Saved Global Rates, Referral Commission Rules & Credit Policy Bounds.');
+        onReload();
+      });
+    };
+
+    const decideRates = (id: string, decision: 'APPROVE' | 'REJECT') => {
+      const notes = decision === 'REJECT' ? window.prompt('Reason for rejecting this Rates & Rules change') : '';
+      if (decision === 'REJECT' && !notes?.trim()) return;
+      if (decision === 'APPROVE' && !window.confirm('Apply this Rates & Rules change now?')) return;
+      runAction('decide-rates-' + id, async () => {
+        const res = await apiFetch<{ pendingApproval?: boolean; message?: string }>(`/operations/settings/change-requests/${id}/decide`, {
+          method: 'POST',
+          body: JSON.stringify({ decision, notes: notes || undefined }),
+        });
+        onNotify(res?.pendingApproval ? (res.message || 'Approval recorded.') : decision === 'APPROVE' ? 'Rates & Rules change applied.' : 'Rates & Rules change rejected.');
         onReload();
       });
     };
@@ -2010,6 +2058,41 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
             </button>
           </div>
         </div>
+        {rateChangeRequests.length > 0 && (
+          <section className="rounded-2xl border border-amber-200 bg-amber-50 p-4 shadow-sm" aria-label="Rates and Rules changes awaiting approval">
+            <h2 className="text-sm font-bold text-[#310264]">Rates &amp; Rules changes awaiting approval</h2>
+            <p className="mt-0.5 text-xs text-slate-600">Nothing changes until an approver applies the change.</p>
+            <div className="mt-3 space-y-3">
+              {rateChangeRequests.map((r) => {
+                let rows: Array<{ key: string; label: string; from: string | null; to: string }> = [];
+                try { rows = JSON.parse(r.summary_json); } catch { rows = []; }
+                const mine = r.requested_by === currentUser?.userId && !ratesSelfOk;
+                return (
+                  <div key={r.id} className="rounded-xl border border-amber-200 bg-white p-3">
+                    <div className="text-xs text-slate-500">Requested by <span className="font-semibold text-slate-700">{r.requested_by_name}</span> · {String(r.requested_at).slice(0, 16).replace('T', ' ')}{r.reason ? ` · ${r.reason}` : ''}</div>
+                    <ul className="mt-2 space-y-1 text-sm">
+                      {rows.map((c) => (
+                        <li key={c.key}><span className="font-semibold text-slate-700">{c.label}:</span> {c.from ?? '—'} → <span className="font-semibold text-[#6B0488]">{c.to}</span></li>
+                      ))}
+                    </ul>
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      {mine ? (
+                        <span className="text-xs font-semibold text-amber-700">Waiting for another approver</span>
+                      ) : canApproveRates ? (
+                        <>
+                          <button type="button" disabled={busyKey === 'decide-rates-' + r.id} onClick={() => decideRates(r.id, 'APPROVE')} className="rounded-lg bg-[#310264] px-3 py-1.5 text-xs font-bold text-white disabled:opacity-50">Approve</button>
+                          <button type="button" disabled={busyKey === 'decide-rates-' + r.id} onClick={() => decideRates(r.id, 'REJECT')} className="rounded-lg border border-rose-300 px-3 py-1.5 text-xs font-bold text-rose-700 disabled:opacity-50">Reject</button>
+                        </>
+                      ) : (
+                        <span className="text-xs text-slate-500">Waiting for an approver</span>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        )}
 
         <div className="grid gap-5 lg:grid-cols-12">
           {/* Left 7 Cols: Global Referral & Product Rules */}
@@ -2610,6 +2693,48 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
                 <div className="mt-1.5 font-mono-num text-[10px] text-[#5B4D72]">
                   Webhooks: {constForm.darajaCallbackBaseUrl}/stk/callback · /c2b/confirmation · /c2b/validation · /b2c/result · /b2c/timeout · /tx-status/result · /pull/callback
                 </div>
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-4 space-y-3">
+              <div className="font-bold text-[#310264]">Tilil Tech Bulk SMS Gateway (https://portal.tililtech.com/)</div>
+              <div className="grid gap-3 sm:grid-cols-3">
+                <div>
+                  <label className="mb-1 block font-bold text-[#310264]">Sender ID / Shortcode</label>
+                  <input
+                    value={constForm.tililShortcode}
+                    onChange={(e) => setConstForm({ ...constForm, tililShortcode: e.target.value })}
+                    placeholder="MKASH"
+                    className="w-full rounded-xl border border-[#E6E0F0] bg-white px-3 py-2 font-mono-num font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block font-bold text-[#310264]">Service ID</label>
+                  <input
+                    value={constForm.tililServiceId}
+                    onChange={(e) => setConstForm({ ...constForm, tililServiceId: e.target.value })}
+                    placeholder="0"
+                    className="w-full rounded-xl border border-[#E6E0F0] bg-white px-3 py-2 font-mono-num"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block font-bold text-[#310264]">Tilil Bulk SMS API Key</label>
+                  <input
+                    type={showSecrets ? 'text' : 'password'}
+                    value={constForm.tililApiKey}
+                    onChange={(e) => setConstForm({ ...constForm, tililApiKey: e.target.value })}
+                    placeholder="Paste Tilil API key"
+                    className="w-full rounded-xl border border-[#E6E0F0] bg-white px-3 py-2 font-mono-num"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="mb-1 block font-bold text-[#310264]">Tilil Send SMS API URL</label>
+                <input
+                  value={constForm.tililApiUrl}
+                  onChange={(e) => setConstForm({ ...constForm, tililApiUrl: e.target.value })}
+                  className="w-full rounded-xl border border-[#E6E0F0] bg-white px-3 py-2 font-mono-num"
+                />
               </div>
             </div>
 

@@ -25,9 +25,11 @@ import {
 import { apiFetch } from '../../api/client';
 import { AuthUser, formatKes } from '../../types';
 import { Badge } from '../../components/common/Badge';
+import { useInitiatorMayApprove } from '../../hooks/useApprovalControls';
 
 export interface CollateralPayload {
   assets: any[];
+  revaluationRequests?: Array<{ id: string; summary_json: string; reason: string | null; requested_by: string; requested_by_name: string; requested_at: string }>;
   facilityCoverage: any[];
   summary: {
     totalAssets: number;
@@ -118,6 +120,21 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
   const canAdd = caps ? caps.canAdd : true;
   const canEdit = caps ? caps.canEdit : true;
   const canApprove = caps ? caps.canApprove : true;
+  const revalSelfOk = useInitiatorMayApprove('COLLATERAL_REVALUATION');
+  const revaluationRequests = colData.revaluationRequests || [];
+  const decideRevaluation = async (id: string, decision: 'APPROVE' | 'REJECT') => {
+    const notes = decision === 'REJECT' ? window.prompt('Reason for rejecting this revaluation') : '';
+    if (decision === 'REJECT' && !notes?.trim()) return;
+    if (decision === 'APPROVE' && !window.confirm('Apply this revaluation to the asset now?')) return;
+    await runAction('reval-' + id, async () => {
+      const res = await apiFetch<{ pendingApproval?: boolean; message?: string }>(`/credit/assets/revaluation-requests/${id}/decide`, {
+        method: 'POST',
+        body: JSON.stringify({ decision, notes: notes || undefined }),
+      });
+      onNotify(res?.pendingApproval ? (res.message || 'Approval recorded.') : decision === 'APPROVE' ? 'Revaluation applied.' : 'Revaluation rejected.');
+      onReload();
+    });
+  };
   // Derive isolated submodule strictly from sidebar activeNav
   const rawSub = activeNav?.startsWith('assets:') ? activeNav.split(':')[1] : 'registry';
   const sub: 'registry' | 'coverage' | 'compliance' =
@@ -428,12 +445,12 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
     e.preventDefault();
     if (!revalueModal) return;
     await runAction(revalueModal.id, async () => {
-      await apiFetch(`/credit/assets/${revalueModal.id}/revalue`, {
+      const res = await apiFetch<{ pendingApproval?: boolean; message?: string }>(`/credit/assets/${revalueModal.id}/revalue`, {
         method: 'POST',
         body: JSON.stringify(revalueForm),
       });
       setRevalueModal(null);
-      onNotify(`Revaluation recorded for "${revalueModal.title}".`);
+      onNotify(res?.pendingApproval ? (res.message || 'Revaluation sent for approval.') : `Revaluation recorded for "${revalueModal.title}".`);
       onReload();
     });
   };
@@ -512,13 +529,15 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
     e.preventDefault();
     if (!releaseModal) return;
     await runAction(releaseModal.id, async () => {
-      await apiFetch(`/credit/assets/${releaseModal.id}/release`, {
+      const result = await apiFetch<{ pendingSecondApproval?: boolean; message?: string }>(`/credit/assets/${releaseModal.id}/release`, {
         method: 'POST',
         body: JSON.stringify(releaseForm),
       });
       setReleaseModal(null);
       setReleaseForm({ reason: '', forceOverride: false });
-      onNotify(`Collateral "${releaseModal.title}" discharged & released.`);
+      onNotify(result?.pendingSecondApproval
+        ? `Early release of "${releaseModal.title}" requested. A different approver must confirm it.`
+        : `Collateral "${releaseModal.title}" discharged & released.`);
       onReload();
     });
   };
@@ -599,6 +618,38 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
       {/* ===================================================================== */}
       {sub === 'registry' && (
         <div className="space-y-5">
+          {revaluationRequests.length > 0 && (
+            <section className="rounded-2xl border border-amber-200 bg-amber-50 p-4 shadow-sm" aria-label="Collateral revaluations awaiting approval">
+              <h2 className="text-sm font-bold text-[#310264]">Collateral revaluations awaiting approval</h2>
+              <p className="mt-0.5 text-xs text-slate-600">The asset keeps its current value until an approver applies the revaluation.</p>
+              <div className="mt-3 space-y-3">
+                {revaluationRequests.map((r) => {
+                  let v: { title?: string; fromKes?: number; toKes?: number; fromHaircut?: number; toHaircut?: number; valuer?: string } = {};
+                  try { v = JSON.parse(r.summary_json); } catch { v = {}; }
+                  const mine = r.requested_by === user?.userId && !revalSelfOk;
+                  return (
+                    <div key={r.id} className="rounded-xl border border-amber-200 bg-white p-3">
+                      <div className="font-semibold text-[#1A0D2E]">{v.title}</div>
+                      <div className="text-xs text-slate-500">Requested by <span className="font-semibold text-slate-700">{r.requested_by_name}</span> · {String(r.requested_at).slice(0, 16).replace('T', ' ')} · Valuer: {v.valuer}{r.reason ? ` · ${r.reason}` : ''}</div>
+                      <div className="mt-1 text-sm">Value: KES {Number(v.fromKes ?? 0).toLocaleString()} → <span className="font-semibold text-[#6B0488]">KES {Number(v.toKes ?? 0).toLocaleString()}</span> · Haircut: {v.fromHaircut}% → {v.toHaircut}%</div>
+                      <div className="mt-2 flex flex-wrap gap-2">
+                        {mine ? (
+                          <span className="text-xs font-semibold text-amber-700">Waiting for another approver</span>
+                        ) : canApprove ? (
+                          <>
+                            <button type="button" disabled={busyId === 'reval-' + r.id} onClick={() => decideRevaluation(r.id, 'APPROVE')} className="rounded-lg bg-[#310264] px-3 py-1.5 text-xs font-bold text-white disabled:opacity-50">Approve</button>
+                            <button type="button" disabled={busyId === 'reval-' + r.id} onClick={() => decideRevaluation(r.id, 'REJECT')} className="rounded-lg border border-rose-300 px-3 py-1.5 text-xs font-bold text-rose-700 disabled:opacity-50">Reject</button>
+                          </>
+                        ) : (
+                          <span className="text-xs text-slate-500">Waiting for an approver</span>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          )}
           {/* Register Dedicated Header */}
           <div className="rounded-2xl bg-gradient-to-r from-[#310264] via-[#4A0580] to-[#9403AC] p-5 text-white shadow-sm">
             <div className="flex flex-wrap items-start justify-between gap-4">
@@ -2243,7 +2294,7 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
                     className="mt-0.5 h-4 w-4 accent-[#A30653]"
                   />
                   <span>
-                    <strong>Credit Committee Early-Discharge Override:</strong> Linked facility still carries an outstanding balance. Confirm approved substitution/release.
+                    <strong>Credit Committee Early-Discharge Override:</strong> Linked facility still carries an outstanding balance. The first approver requests the release; a different approver must confirm it here before the collateral is released.
                   </span>
                 </label>
               )}

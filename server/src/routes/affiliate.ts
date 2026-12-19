@@ -1,4 +1,5 @@
 import { salesRouter } from './sales.js';
+import { gateDecision } from '../domain/approvalControls.js';
 import { approvalAccess } from '../middleware/approvalAccess.js';
 import { Router } from 'express';
 import { getDb, newId, runInTx } from '../db/index.js';
@@ -188,16 +189,30 @@ affiliateRouter.get(
     commissions: commissionsAccess ? commissions : [],
     smes: referralsAccess ? smes : [],
     summary,
+    changeRequests: partnersAccess
+      ? db.prepare(`SELECT r.id, r.affiliate_id, a.full_name AS affiliate_name, r.summary_json, r.status, r.requested_by, r.requested_by_name, r.requested_at
+          FROM affiliate_change_requests r JOIN affiliates a ON a.id = r.affiliate_id
+          WHERE r.status = 'PENDING' ORDER BY r.requested_at`).all()
+      : [],
   });
 });
 
 /**
  * Onboard a new Affiliate Partner (Independent Affiliate or BD Staff)
  */
+function isOwnAffiliate(db: ReturnType<typeof getDb>, affiliateId: string, email?: string) {
+  if (!email) return false;
+  const row = db.prepare('SELECT email FROM affiliates WHERE id=?').get(affiliateId) as { email?: string } | undefined;
+  return Boolean(row?.email && row.email.trim().toLowerCase() === email.trim().toLowerCase());
+}
+
 function partnerInputError(input: Record<string, unknown>, existing?: Record<string, unknown>) {
   const changed = (key: string, column: string) => input[key] !== undefined && input[key] !== existing?.[column];
   for (const [key, column] of [['fullName','full_name'], ['phone','phone'], ['email','email'], ['payoutAccount','payout_account']]) {
     if (changed(key, column) && (typeof input[key] !== 'string' || !String(input[key]).trim())) return `${key} must contain text.`;
+  }
+  for (const [key, max] of [['fullName', 120], ['email', 254], ['payoutAccount', 60]] as const) {
+    if (typeof input[key] === 'string' && String(input[key]).trim().length > max) return `${key} must be ${max} characters or fewer.`;
   }
   if (changed('email','email') && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(input.email).trim())) return 'Enter a valid contact email.';
   if (changed('phone','phone') && !validateKenyanPhone(String(input.phone))) return 'Enter a valid Kenyan mobile contact.';
@@ -313,6 +328,55 @@ affiliateRouter.post('/partners', requirePortal('ADMIN'), requireSubmodule('affi
 /**
  * Update Affiliate Partner Profile, Rate (25–100 bps), Retainer, Payout Details or Status
  */
+/** Payout destination and retainer changes redirect or raise money paid out, so a second approver confirms them. */
+function affiliatePayChanges(existing: any, b: Record<string, unknown>) {
+  const changes: Record<string, { from: unknown; to: unknown }> = {};
+  const norm = (v: unknown) => (v === undefined || v === null ? '' : String(v).trim());
+  if (b.payoutChannel !== undefined && norm(b.payoutChannel) !== norm(existing.payout_channel)) changes.payoutChannel = { from: existing.payout_channel, to: b.payoutChannel };
+  if (b.payoutAccount !== undefined && norm(b.payoutAccount) && norm(b.payoutAccount) !== norm(existing.payout_account)) changes.payoutAccount = { from: existing.payout_account, to: norm(b.payoutAccount) };
+  if (b.retainerMonthlyKes !== undefined && kesToCents(Number(b.retainerMonthlyKes)) !== Number(existing.retainer_monthly_cents || 0))
+    changes.retainerMonthlyKes = { from: Number(existing.retainer_monthly_cents || 0) / 100, to: Number(b.retainerMonthlyKes) };
+  return changes;
+}
+
+affiliateRouter.post('/partners/changes/:id/decide', requirePortal('ADMIN'), requireSubmodule('affiliates:partners'), requireCapability('canApprove'), (req, res) => {
+  const { decision, notes } = (req.body || {}) as { decision?: string; notes?: unknown };
+  if (decision !== 'APPROVE' && decision !== 'REJECT') return void res.status(400).json({ error: 'decision must be APPROVE or REJECT.' });
+  if (notes !== undefined && (typeof notes !== 'string' || notes.length > 1000)) return void res.status(400).json({ error: 'Notes must be text of 1,000 characters or fewer.' });
+  const cleanNotes = typeof notes === 'string' ? notes.trim() : '';
+  if (decision === 'REJECT' && !cleanNotes) return void res.status(400).json({ error: 'Give a reason for rejecting this change.' });
+  const db = getDb();
+  const request = db.prepare('SELECT r.*, a.email AS affiliate_email, a.affiliate_code FROM affiliate_change_requests r JOIN affiliates a ON a.id=r.affiliate_id WHERE r.id=?')
+    .get(String(req.params.id)) as any;
+  if (!request) return void res.status(404).json({ error: 'Change request not found.' });
+  if (request.status !== 'PENDING') return void res.status(409).json({ error: `This change request is already ${String(request.status).toLowerCase()}.` });
+  if (req.auth!.email && String(request.affiliate_email || '').trim().toLowerCase() === String(req.auth!.email).trim().toLowerCase())
+    return void res.status(403).json({ error: 'You cannot approve a change to your own partner payout details.' });
+  const gate = runInTx(db, () => gateDecision(db, 'PARTNER_PAYOUT_CHANGE', request.id, req.auth!, request.requested_by, decision, request.changes_json));
+  if ('respond' in gate) return void res.status(gate.respond.status).json(gate.respond.body);
+  const now = nowNairobiISO();
+  const existing = db.prepare('SELECT * FROM affiliates WHERE id=?').get(request.affiliate_id) as any;
+  const changes = JSON.parse(request.changes_json) as Record<string, unknown>;
+  runInTx(db, () => {
+    gate.proceed();
+    if (decision === 'APPROVE') {
+      db.prepare('UPDATE affiliates SET payout_channel=?, payout_account=?, retainer_monthly_cents=? WHERE id=?').run(
+        changes.payoutChannel !== undefined ? String(changes.payoutChannel) : existing.payout_channel,
+        changes.payoutAccount !== undefined && String(changes.payoutAccount).trim() ? String(changes.payoutAccount).trim() : existing.payout_account,
+        changes.retainerMonthlyKes !== undefined ? kesToCents(Number(changes.retainerMonthlyKes)) : existing.retainer_monthly_cents,
+        request.affiliate_id);
+    }
+    db.prepare(`UPDATE affiliate_change_requests SET status=?, decided_by=?, decided_by_name=?, decided_at=?, decision_notes=? WHERE id=? AND status='PENDING'`)
+      .run(decision === 'APPROVE' ? 'APPROVED' : 'REJECTED', req.auth!.userId, req.auth!.fullName, now, cleanNotes || null, request.id);
+    db.prepare(`INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, action, entity_type, entity_id, before_json, after_json, reason, created_at)
+      VALUES (?, ?, ?, ?, 'ADMIN', ?, 'AFFILIATE', ?, ?, ?, ?, ?)`).run(newId('aud'), request.affiliate_code, req.auth!.userId, req.auth!.role,
+      decision === 'APPROVE' ? 'AFFILIATE_PAYOUT_CHANGE_APPROVED' : 'AFFILIATE_PAYOUT_CHANGE_REJECTED', request.affiliate_id,
+      JSON.stringify({ payoutChannel: existing.payout_channel, payoutAccount: existing.payout_account, retainerCents: existing.retainer_monthly_cents }),
+      request.summary_json, cleanNotes || `Approved change requested by ${request.requested_by_name}`, now);
+  });
+  res.json({ request: db.prepare('SELECT * FROM affiliate_change_requests WHERE id=?').get(request.id), affiliate: db.prepare('SELECT * FROM affiliates WHERE id=?').get(request.affiliate_id) });
+});
+
 affiliateRouter.patch('/partners/:id', requirePortal('ADMIN'), requireSubmodule('affiliates:partners'), requireCapability('canEdit'), (req, res) => {
   const affId = String(req.params.id);
   const b = req.body as {
@@ -339,6 +403,18 @@ affiliateRouter.patch('/partners/:id', requirePortal('ADMIN'), requireSubmodule(
 
   const inputError = partnerInputError(req.body, existing);
   if (inputError) return void res.status(400).json({ error: inputError });
+  if (db.prepare("SELECT 1 FROM affiliate_change_requests WHERE affiliate_id=? AND status='PENDING'").get(affId))
+    return void res.status(409).json({ error: 'A payout or retainer change for this partner is waiting for approval. Approve or reject it before editing again.' });
+  const payChanges = affiliatePayChanges(existing, req.body || {});
+  let pendingRequestId: string | null = null;
+  let queuedChanges: Record<string, unknown> = {};
+  if (Object.keys(payChanges).length) {
+    pendingRequestId = newId('acr');
+    const queued: Record<string, unknown> = {};
+    for (const key of Object.keys(payChanges)) queued[key] = (req.body as Record<string, unknown>)[key];
+    queuedChanges = queued;
+    b.payoutChannel = undefined; b.payoutAccount = undefined; b.retainerMonthlyKes = undefined;
+  }
   return runInTx(db, () => {
     if (b.email && b.email.trim().toLowerCase() !== existing.email.trim().toLowerCase() &&
         db.prepare('SELECT 1 FROM affiliates WHERE id != ? AND lower(trim(email)) = ?').get(affId, b.email.trim().toLowerCase())) return void res.status(409).json({ error: 'This partner email is already registered.' });
@@ -351,6 +427,8 @@ affiliateRouter.patch('/partners/:id', requirePortal('ADMIN'), requireSubmodule(
     }
 
     const now = nowNairobiISO();
+    if (pendingRequestId) db.prepare(`INSERT INTO affiliate_change_requests (id, affiliate_id, changes_json, summary_json, status, requested_by, requested_by_name, requested_at)
+      VALUES (?, ?, ?, ?, 'PENDING', ?, ?, ?)`).run(pendingRequestId, affId, JSON.stringify(queuedChanges), JSON.stringify(payChanges), req.auth!.userId, req.auth!.fullName, now);
     const nextName = b.fullName?.trim() || existing.full_name;
     db.prepare(
       `UPDATE affiliates
@@ -386,6 +464,8 @@ affiliateRouter.patch('/partners/:id', requirePortal('ADMIN'), requireSubmodule(
       now
     );
 
+    if (pendingRequestId) return void res.status(202).json({ affiliate: db.prepare(`SELECT * FROM affiliates WHERE id = ?`).get(affId), pendingApproval: true,
+      requestId: pendingRequestId, changes: payChanges, message: 'Payout and retainer changes need a different approver. Other changes were saved.' });
     res.json({ affiliate: db.prepare(`SELECT * FROM affiliates WHERE id = ?`).get(affId) });
   });
 });
@@ -398,6 +478,8 @@ affiliateRouter.post('/referrals', requireSubmodule('affiliates:referrals'), req
     affiliateId?: string;
   };
   const phone = typeof contactPhone === 'string' ? validateKenyanPhone(contactPhone) : null;
+  if (typeof businessName === 'string' && businessName.trim().length > 200) return void res.status(400).json({ error: 'Business name must be 200 characters or fewer.' });
+  if (typeof contactPerson === 'string' && contactPerson.trim().length > 120) return void res.status(400).json({ error: 'Contact person must be 120 characters or fewer.' });
   if (typeof businessName !== 'string' || !businessName.trim() || typeof contactPerson !== 'string' || !contactPerson.trim() || !phone) {
     res.status(400).json({ error: 'Enter the business name, contact person and a valid Kenyan contact phone.' });
     return;
@@ -463,6 +545,8 @@ affiliateRouter.post('/referrals/:id/approve', requirePortal('ADMIN'), approvalA
       res.status(404).json({ error: 'Referral not found.' });
       return;
     }
+    if (isOwnAffiliate(db, existingRef.affiliate_id, req.auth!.email))
+      return void res.status(403).json({ error: 'You cannot decide a referral credited to your own partner account.' });
     const now = nowNairobiISO();
     const today = todayNairobiISO();
 
@@ -624,6 +708,8 @@ affiliateRouter.post('/commissions/:id/status', requirePortal('ADMIN'), approval
     return;
   }
 
+  if (isOwnAffiliate(db, existing.affiliate_id, req.auth!.email))
+    return void res.status(403).json({ error: 'You cannot approve or pay a commission earned by your own partner account.' });
   if (status === 'PAID') {
     if (existing.status === 'HELD') {
       res.status(400).json({ error: 'Held commissions must be approved before payout.' });

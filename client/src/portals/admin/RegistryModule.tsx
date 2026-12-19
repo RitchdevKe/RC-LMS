@@ -56,7 +56,7 @@ function kycTone(status: string): 'teal' | 'orange' | 'magenta' | 'purple' {
 }
 
 function maskId(id: string, revealed: boolean): string {
-  if (revealed || !id) return id;
+  if (revealed || !id || id.includes('*')) return id;
   if (id.length <= 4) return '****';
   return `${'*'.repeat(id.length - 4)}${id.slice(-4)}`;
 }
@@ -84,7 +84,20 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
   const [kybFilter, setKybFilter] = useState('ALL');
   const [programmeFilter, setProgrammeFilter] = useState('ALL');
   const [viewMode, setViewMode] = useState<'cards' | 'table'>('cards');
-  const [revealedIds, setRevealedIds] = useState<Record<string, boolean>>({});
+  // Full IDs come only from the audited reveal endpoint; lists carry masked values.
+  const [revealedIds, setRevealedIds] = useState<Record<string, string>>({});
+  const toggleReveal = async (kind: 'individual' | 'director', id: string) => {
+    if (revealedIds[id]) {
+      setRevealedIds(({ [id]: _hidden, ...rest }) => rest);
+      return;
+    }
+    try {
+      const { nationalId } = await apiFetch<{ nationalId: string }>(`/crm/national-id/${kind}/${id}`);
+      setRevealedIds((prev) => ({ ...prev, [id]: nationalId }));
+    } catch {
+      /* The API reports the reason; keep the masked value. */
+    }
+  };
 
   // Customer 360 state (inline drawer modal in SMEs/Individuals + full page in customer360)
   const [target360, setTarget360] = useState<Entity360Target | null>(null);
@@ -662,18 +675,16 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
                           </div>
                           <div>
                             <div className="font-bold text-[#310264]">{ind.full_name}</div>
-                            <div className="text-[11px] text-[#5B4D72]">{ind.business_activity}</div>
+                            <div className="text-[11px] text-[#5B4D72]">{ind.business_activity || 'Activity not recorded'}</div>
                           </div>
                         </div>
                       </td>
                       <td className="px-4 py-3">
                         <span className="inline-flex items-center gap-1.5 font-mono-num font-semibold text-[#310264]">
-                          {maskId(ind.national_id, isRevealed)}
+                          {revealedIds[ind.id] || maskId(ind.national_id, false)}
                           <button
                             type="button"
-                            onClick={() =>
-                              setRevealedIds((prev) => ({ ...prev, [ind.id]: !prev[ind.id] }))
-                            }
+                            onClick={() => void toggleReveal('individual', ind.id)}
                             className="text-[#5B4D72] hover:text-[#310264]"
                             title={isRevealed ? 'Mask ID' : 'Reveal ID'}
                           >
@@ -865,7 +876,13 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
                       <tr key={d.id} className="hover:bg-[#FAF8FD]">
                         <td className="px-4 py-3">
                           <div className="font-bold text-[#310264]">{d.full_name}</div>
-                          <div className="font-mono-num text-[10px] text-[#5B4D72]">ID: {d.national_id}</div>
+                          <div className="flex items-center gap-1 font-mono-num text-[10px] text-[#5B4D72]">
+                            ID: {revealedIds[d.id] || d.national_id}
+                            <button type="button" onClick={() => void toggleReveal('director', d.id)}
+                              className="hover:text-[#310264]" title={revealedIds[d.id] ? 'Mask ID' : 'Reveal ID'}>
+                              {revealedIds[d.id] ? <EyeOff className="h-3 w-3" /> : <Eye className="h-3 w-3" />}
+                            </button>
+                          </div>
                         </td>
                         <td className="px-4 py-3 font-medium text-[#9403AC]">{d.sme_name}</td>
                         <td className="px-4 py-3">
@@ -1056,8 +1073,8 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
                             </div>
                             <div className="mt-1 text-xs text-white/80">
                               {isSme
-                                ? `${entity.sector} • Reg: ${entity.registration_number} • KRA: ${entity.kra_pin} • RM: ${entity.relationship_manager}`
-                                : `${entity.business_activity} • ID: ${entity.national_id} • Phone: ${entity.phone} • RM: ${entity.relationship_manager}`}
+                                ? `${entity.sector} • Reg: ${entity.registration_number} • KRA: ${entity.kra_pin || 'Pending'} • RM: ${entity.relationship_manager || 'Unassigned'}`
+                                : `${entity.business_activity || 'Activity not recorded'} • ID: ${entity.national_id} • Phone: ${entity.phone} • RM: ${entity.relationship_manager || 'Unassigned'}`}
                             </div>
                           </div>
                         </div>
@@ -1165,7 +1182,7 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
                                 <div>Email: <strong>{entity.email || 'N/A'}</strong></div>
                                 <div>Address: <strong>{entity.address}</strong></div>
                                 <div>KRA PIN: <strong>{entity.kra_pin || 'Pending'}</strong></div>
-                                <div>Activity: <strong>{entity.business_activity}</strong></div>
+                                <div>Activity: <strong>{entity.business_activity || 'Not recorded'}</strong></div>
                               </div>
                             )}
                           </div>

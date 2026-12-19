@@ -321,6 +321,20 @@ CREATE TABLE IF NOT EXISTS approval_votes (
  proposal TEXT NOT NULL, voted_at TEXT NOT NULL, UNIQUE(fingerprint,actor), UNIQUE(fingerprint,step)
 );
 CREATE INDEX IF NOT EXISTS approval_history ON approval_votes(kind,source);
+CREATE TABLE IF NOT EXISTS approval_controls (
+ action_key TEXT PRIMARY KEY, approvers INTEGER NOT NULL DEFAULT 1 CHECK (approvers BETWEEN 1 AND 3),
+ allow_initiator INTEGER NOT NULL DEFAULT 0 CHECK (allow_initiator IN (0,1)), changed_by TEXT NOT NULL, changed_by_name TEXT NOT NULL, changed_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS settings_change_requests (
+ id TEXT PRIMARY KEY, kind TEXT NOT NULL, payload_json TEXT NOT NULL, summary_json TEXT NOT NULL, reason TEXT,
+ status TEXT NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING','APPROVED','REJECTED')),
+ requested_by TEXT NOT NULL, requested_by_name TEXT NOT NULL, requested_at TEXT NOT NULL,
+ decided_by TEXT, decided_by_name TEXT, decided_at TEXT, decision_notes TEXT
+);
+CREATE TABLE IF NOT EXISTS approval_signatures (
+ id TEXT PRIMARY KEY, action_key TEXT NOT NULL, record_id TEXT NOT NULL, actor TEXT NOT NULL, actor_name TEXT NOT NULL,
+ fingerprint TEXT NOT NULL, signed_at TEXT NOT NULL, UNIQUE(action_key, record_id, actor)
+);
 CREATE TABLE IF NOT EXISTS late_payroll_approvals (
  id TEXT PRIMARY KEY REFERENCES monthly_roll_calls(id), sme_id TEXT NOT NULL, period TEXT NOT NULL,
  submission TEXT UNIQUE NOT NULL REFERENCES monthly_roll_calls(id), reason TEXT NOT NULL,
@@ -495,6 +509,44 @@ CREATE TABLE IF NOT EXISTS products (
   interest_period TEXT NOT NULL DEFAULT 'MONTHLY',
   rules_json TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'ACTIVE'
+);
+
+-- Product pricing changes wait here until a second person approves them (four eyes).
+CREATE TABLE IF NOT EXISTS product_pricing_requests (
+  id TEXT PRIMARY KEY,
+  product_id TEXT NOT NULL,
+  product_version INTEGER NOT NULL,
+  changes_json TEXT NOT NULL,
+  reason TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING','APPROVED','REJECTED','WITHDRAWN')),
+  requested_by TEXT NOT NULL,
+  requested_by_name TEXT NOT NULL,
+  decided_by TEXT,
+  decided_by_name TEXT,
+  decision_note TEXT,
+  created_at TEXT NOT NULL,
+  decided_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_pricing_request_pending ON product_pricing_requests(product_id) WHERE status = 'PENDING';
+
+-- Manual journals are prepared by one person and posted only when a different approver accepts them.
+CREATE TABLE IF NOT EXISTS manual_journal_requests (
+  id TEXT PRIMARY KEY,
+  source_module TEXT NOT NULL,
+  source_reference TEXT,
+  description TEXT NOT NULL,
+  posting_date TEXT NOT NULL,
+  lines_json TEXT NOT NULL,
+  total_cents INTEGER NOT NULL,
+  status TEXT NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING','POSTED','REJECTED')),
+  requested_by TEXT NOT NULL,
+  requested_by_name TEXT NOT NULL,
+  requested_at TEXT NOT NULL,
+  decided_by TEXT,
+  decided_by_name TEXT,
+  decided_at TEXT,
+  decision_notes TEXT,
+  journal_id TEXT
 );
 
 CREATE TABLE IF NOT EXISTS credit_applications (
@@ -915,6 +967,7 @@ CREATE TABLE IF NOT EXISTS reconciliation_entries (
   match_status TEXT NOT NULL DEFAULT 'UNMATCHED' CHECK (match_status IN ('MATCHED','UNMATCHED','VARIANCE','RESOLVED')),
   notes TEXT,
   reconciled_by TEXT,
+  imported_by TEXT, -- set for lines keyed in by hand; NULL for provider and bank-feed lines
   created_at TEXT NOT NULL
 );
 
@@ -1137,6 +1190,25 @@ CREATE TABLE IF NOT EXISTS support_communications (
   created_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS support_bulk_requests (
+  id TEXT PRIMARY KEY,
+  channel TEXT NOT NULL,
+  audience_segment TEXT NOT NULL,
+  subject TEXT,
+  message_body TEXT NOT NULL,
+  template_key TEXT,
+  recipient_count INTEGER NOT NULL,
+  status TEXT NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING','APPROVED','REJECTED')),
+  requested_by TEXT NOT NULL,
+  requested_by_name TEXT NOT NULL,
+  requested_at TEXT NOT NULL,
+  decided_by TEXT,
+  decided_by_name TEXT,
+  decided_at TEXT,
+  decision_notes TEXT,
+  communication_id TEXT
+);
+
 CREATE TABLE IF NOT EXISTS support_tasks (
   id TEXT PRIMARY KEY,
   task_no TEXT UNIQUE NOT NULL,
@@ -1164,6 +1236,36 @@ CREATE TABLE IF NOT EXISTS support_task_updates (
   event_type TEXT NOT NULL DEFAULT 'COMMENT' CHECK (event_type IN ('CREATED','STATUS_CHANGE','ASSIGNMENT','COMMENT','ESCALATION','REJECTION','COMPLETION')),
   body TEXT NOT NULL,
   created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS affiliate_change_requests (
+  id TEXT PRIMARY KEY,
+  affiliate_id TEXT NOT NULL REFERENCES affiliates(id),
+  changes_json TEXT NOT NULL,
+  summary_json TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING','APPROVED','REJECTED')),
+  requested_by TEXT NOT NULL,
+  requested_by_name TEXT NOT NULL,
+  requested_at TEXT NOT NULL,
+  decided_by TEXT,
+  decided_by_name TEXT,
+  decided_at TEXT,
+  decision_notes TEXT
+);
+
+CREATE TABLE IF NOT EXISTS internal_staff_change_requests (
+  id TEXT PRIMARY KEY,
+  staff_id TEXT NOT NULL REFERENCES internal_staff(id),
+  changes_json TEXT NOT NULL,
+  summary_json TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING','APPROVED','REJECTED','CANCELLED')),
+  requested_by TEXT NOT NULL,
+  requested_by_name TEXT NOT NULL,
+  requested_at TEXT NOT NULL,
+  decided_by TEXT,
+  decided_by_name TEXT,
+  decided_at TEXT,
+  decision_notes TEXT
 );
 
 CREATE TABLE IF NOT EXISTS internal_staff (

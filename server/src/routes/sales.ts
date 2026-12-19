@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { getDb, newId, runInTx } from '../db/index.js';
 import { hashPassword } from '../db/seed.js';
+import { passwordPolicyError } from '../domain/passwords.js';
 import { requirePortal, requireSubmodule, requireCapability, type AuthContext } from '../middleware/auth.js';
 import { resolveRoleIdForCode, isSubmoduleAllowed, hasCapability } from '../domain/rbac.js';
 import { nowNairobiISO, todayNairobiISO, validateKenyanPhone } from '../domain/money.js';
@@ -105,13 +106,11 @@ salesRouter.post('/', team, accounts, requireCapability('canAdd'), (req, res) =>
     !validEmail(email) ||
     !phone ||
     staff.length > 60 ||
-    typeof b.password !== 'string' ||
-    b.password.length < 8 ||
-    b.password.length > 1024
+    !!passwordPolicyError(b.password, email)
   )
     return void res
       .status(400)
-      .json({ error: 'Check the name, email, Kenyan phone, staff number and password (8–1024 characters).' });
+      .json({ error: 'Check the name, email, Kenyan phone, staff number and password (12–128 characters, at least five different).' });
   if (
     duplicate(email, 'new') ||
     (staff && db.prepare('SELECT 1 FROM sales_profiles WHERE staff_number=?').get(staff))
@@ -189,11 +188,11 @@ salesRouter.patch('/:id/login', team, accounts, (req, res) => {
     !validEmail(email) ||
     !phone ||
     (!u && !password) ||
-    (password !== undefined && (typeof password !== 'string' || password.length < 8 || password.length > 1024))
+    (password !== undefined && !!passwordPolicyError(password, email))
   )
     return void res
       .status(400)
-      .json({ error: 'Check the login email, mobile and password (at least 8 characters).' });
+      .json({ error: 'Check the login email, mobile and password (12+ characters, at least five different).' });
   if (duplicate(email, id)) return void res.status(409).json({ error: 'Login email is already in use.' });
   const uid = String(u?.id || newId('usr')),
     hash = password ? hashPassword(password) : null;

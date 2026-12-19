@@ -1,13 +1,13 @@
 import type { RequestHandler } from 'express';
 import { getDb, newId, runInTx } from '../db/index.js';
 import { receivableAccountFor } from '../domain/invoiceSettlement.js';
-import { ensureChartOfAccounts, getTrialBalance, postJournal } from '../domain/ledgerEngine.js';
+import { ensureChartOfAccounts, postJournal } from '../domain/ledgerEngine.js';
 import { nowNairobiISO, todayNairobiISO } from '../domain/money.js';
 
 export const recordFacilityWriteOff: RequestHandler = (req, res) => {
   const facilityId = String(req.params.facilityId ?? req.params.id);
   const rationale = req.body.rationale ?? req.body.reason;
-  if (typeof rationale !== 'string' || !rationale.trim()) {
+  if (typeof rationale !== 'string' || !rationale.trim() || rationale.length > 2000) {
     res.status(400).json({ error: 'Mandatory write-off approval rationale is required.' });
     return;
   }
@@ -32,6 +32,12 @@ export const recordFacilityWriteOff: RequestHandler = (req, res) => {
     return;
   }
 
+  // Only loans in real arrears can be written off; a performing loan must go through collections first.
+  const minDpd = Number((db.prepare("SELECT value FROM config_register WHERE key='WRITE_OFF_MIN_DPD'").get() as { value?: string } | undefined)?.value ?? 90);
+  if (Number(fac.days_past_due || 0) < (Number.isFinite(minDpd) ? minDpd : 90)) {
+    res.status(409).json({ error: `Write-off needs at least ${Number.isFinite(minDpd) ? minDpd : 90} days past due; this facility is ${Number(fac.days_past_due || 0)}.` });
+    return;
+  }
   const writeOffCents = Number(fac.outstanding_principal_cents || 0);
   if (writeOffCents <= 0) {
     res.status(400).json({ error: 'Facility has no outstanding principal to write off.' });
@@ -117,7 +123,6 @@ export const recordFacilityWriteOff: RequestHandler = (req, res) => {
     res.json({
       facility: db.prepare(`SELECT * FROM facilities WHERE id = ?`).get(facilityId),
       caseItem: db.prepare(`SELECT * FROM collection_cases WHERE facility_id = ?`).get(facilityId),
-      trialBalance: getTrialBalance(db),
     });
   });
 };

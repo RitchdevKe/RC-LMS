@@ -41,11 +41,11 @@ apiRouter.get('/public/invoices/:token', (req, res) => {
   const db = getDb();
   const inv = db
     .prepare(
-      `SELECT i.id, i.invoice_no, i.facility_id, f.facility_no, i.obligor_name, i.product_family,
+      `SELECT i.invoice_no, f.facility_no, i.obligor_name, i.product_family,
               i.billing_period, i.issue_date, i.due_date, i.principal_due_cents, i.interest_due_cents,
               i.processing_fee_cents, i.access_fee_cents, i.maintenance_fee_cents,
               i.total_amount_cents, i.paid_amount_cents, i.status, i.notes,
-              i.recipient_email, i.recipient_phone, i.line_items_json, i.share_token
+              i.recipient_email, i.recipient_phone, i.line_items_json
        FROM invoices i
        LEFT JOIN facilities f ON f.id = i.facility_id
        WHERE i.share_token = ? AND i.status NOT IN ('DRAFT', 'VOID')`
@@ -57,9 +57,11 @@ apiRouter.get('/public/invoices/:token', (req, res) => {
     return;
   }
 
-  res.json({
+  // Anyone holding the link sees this, so return only what the page shows and keep it out of shared caches.
+  const { line_items_json: _items, ...publicFields } = inv;
+  res.set('Cache-Control', 'private, no-store').json({
     invoice: {
-      ...inv,
+      ...publicFields,
       line_items: inv.line_items_json ? JSON.parse(inv.line_items_json) : [],
     },
     paymentInstructions: {

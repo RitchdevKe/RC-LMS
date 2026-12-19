@@ -123,9 +123,14 @@ export const AppShell: React.FC<{
   }, []);
 
   useEffect(() => {
-    apiFetch<{ notifications: NotificationItem[] }>('/auth/notifications')
-      .then((d) => setNotifications(d.notifications || []))
+    let current = true;
+    const load = () => apiFetch<{ notifications: NotificationItem[] }>('/auth/notifications')
+      .then((d) => { if (current) setNotifications(d.notifications || []); })
       .catch(() => {});
+    load();
+    // Approval tasks change as colleagues prepare and decide records, so keep the bell current.
+    const timer = setInterval(load, 60_000);
+    return () => { current = false; clearInterval(timer); };
   }, [user.userId, activeNav]);
 
   const supportNav = modules.flatMap(m => m.children).find(c =>
@@ -160,6 +165,14 @@ export const AppShell: React.FC<{
     }
     setExpandedModules((prev) => ({ ...prev, [modId]: !prev[modId] }));
   };
+
+  const openApprovalTask = (n: NotificationItem) => {
+    if (!n.link) return;
+    setOpenPopover(null);
+    setMobileMenuOpen(false);
+    onSelectNav(n.link);
+  };
+  const approvalTaskCount = notifications.filter((n) => n.kind === 'APPROVAL_TASK').reduce((s, n) => s + (n.count || 1), 0);
 
   const markNotifRead = async (id: string) => {
     await apiFetch(`/auth/notifications/${id}/read`, { method: 'POST' });
@@ -403,12 +416,28 @@ export const AppShell: React.FC<{
                   <span className="text-xs font-bold text-[#310264]">
                     Notifications ({unreadCount} unread)
                   </span>
+                  {approvalTaskCount > 0 && (
+                    <span className="rounded-full bg-[#FE9A02]/20 px-2 py-0.5 text-[10px] font-bold text-[#7A4A00]">
+                      {approvalTaskCount} to approve
+                    </span>
+                  )}
                 </div>
                 <div className="max-h-72 space-y-2 overflow-y-auto">
                   {notifications.length === 0 ? (
                     <p className="py-4 text-center text-xs text-[#5B4D72]">No notifications</p>
                   ) : (
-                    notifications.map((n) => (
+                    notifications.map((n) => n.kind === 'APPROVAL_TASK' ? (
+                      <button
+                        key={n.id}
+                        type="button"
+                        onClick={() => openApprovalTask(n)}
+                        className="block w-full rounded-lg border border-[#FE9A02]/50 bg-[#FFF7EA] p-2.5 text-left text-xs transition hover:bg-[#FFEFD3]"
+                      >
+                        <span className="block font-bold text-[#310264]">{n.title}</span>
+                        {n.message && <span className="mt-1 block text-[#5B4D72]">{n.message}</span>}
+                        <span className="mt-1.5 block font-semibold text-[#9403AC]">Open to review →</span>
+                      </button>
+                    ) : (
                       <div
                         key={n.id}
                         onClick={() => markNotifRead(n.id)}

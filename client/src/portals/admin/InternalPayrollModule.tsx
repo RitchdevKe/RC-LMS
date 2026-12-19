@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { useInitiatorMayApprove } from '../../hooks/useApprovalControls';
 import {
   Briefcase,
   Building2,
@@ -28,6 +29,11 @@ export interface InternalPayrollPayload {
   advances: any[];
   payrollRuns: any[];
   remittances?: any[];
+  staffChangeRequests?: Array<{
+    id: string; staff_id: string; staff_no: string; full_name: string; summary_json: string; status: string;
+    requested_by: string; requested_by_name: string; requested_at: string;
+    decided_by_name?: string | null; decided_at?: string | null; decision_notes?: string | null;
+  }>;
   summary?: {
     nssfMonthlyMaxCents: number;
     activeStaffCount: number;
@@ -210,6 +216,7 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
 
   const [remitModal, setRemitModal] = useState<any | null>(null);
   const [bankRef, setBankRef] = useState('');
+  const staffSelfOk = useInitiatorMayApprove('STAFF_PAY_CHANGE');
   const [remitRef, setRemitRef] = useState('');
 
   useEffect(() => {
@@ -353,6 +360,23 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
   const simPreview = useMemo(() => calculateKenyaPayrollPreview(simGrossKes, nssfMonthlyMaxCents), [simGrossKes, nssfMonthlyMaxCents]);
   const existingPeriodRun = useMemo(() => payrollRuns.find((r) => r.period_label === runPeriod) || null, [payrollRuns, runPeriod]);
 
+  const decideStaffChange = (requestId: string, decision: 'APPROVE' | 'REJECT') =>
+    runAction('staff-change-' + requestId, async () => {
+      let notes = '';
+      if (decision === 'REJECT') {
+        notes = (window.prompt('Reason for rejecting this change') || '').trim();
+        if (!notes) return;
+      }
+      const res = await apiFetch<{ pendingApproval?: boolean; message?: string }>(`/operations/internal-hr/staff-changes/${requestId}/decide`, {
+        method: 'POST',
+        body: JSON.stringify({ decision, notes: notes || undefined }),
+      });
+      onNotify(res?.pendingApproval ? res.message || 'Approval recorded.' : decision === 'APPROVE' ? 'Change approved and applied to the payroll profile.' : 'Change rejected. The payroll profile is unchanged.');
+      onReload();
+    });
+  const changeLabel: Record<string, string> = { grossSalaryKes: 'Gross salary (KES)', payoutChannel: 'Payout channel', payoutAccount: 'Payout account', bankName: 'Bank' };
+  const pendingStaffChanges = (hrData.staffChangeRequests || []).filter((r) => r.status === 'PENDING');
+
   const runAction = async (id: string, fn: () => Promise<void>) => {
     setBusyId(id);
     try {
@@ -408,11 +432,13 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
     e.preventDefault();
     await runAction('save-staff', async () => {
       if (editingStaff) {
-        await apiFetch(`/operations/internal-hr/staff/${editingStaff.id}`, {
+        const res = await apiFetch<{ pendingApproval?: boolean }>(`/operations/internal-hr/staff/${editingStaff.id}`, {
           method: 'PATCH',
           body: JSON.stringify(staffForm),
         });
-        onNotify(`Updated ${staffForm.fullName} & recalculated Kenya statutory deductions.`);
+        onNotify(res?.pendingApproval
+          ? `Pay or payout-account change for ${staffForm.fullName} submitted. A different approver must approve it before it takes effect.`
+          : `Updated ${staffForm.fullName} & recalculated Kenya statutory deductions.`);
       } else {
         const res = await apiFetch<{ staffMember: any }>('/operations/internal-hr/staff', {
           method: 'POST',
@@ -569,6 +595,40 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
       {/* ===================================================================== */}
       {sub === 'staff' && (
         <div className="space-y-5">
+          {pendingStaffChanges.length > 0 && (
+            <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4">
+              <h3 className="text-sm font-bold text-amber-900">Pay and payout-account changes awaiting a second approver</h3>
+              <p className="mt-0.5 text-xs text-amber-800">These changes are not applied until a different approver approves them. Payroll cannot run while any are pending.</p>
+              <div className="mt-3 space-y-2">
+                {pendingStaffChanges.map((r) => {
+                  let changes: Record<string, { from: unknown; to: unknown }> = {};
+                  try { changes = JSON.parse(r.summary_json); } catch { changes = {}; }
+                  const mine = user?.userId === r.requested_by && !staffSelfOk;
+                  return (
+                    <div key={r.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-100 bg-white p-3">
+                      <div className="min-w-0 text-xs text-slate-700">
+                        <div className="font-semibold text-slate-900">{r.full_name} <span className="font-mono text-slate-500">{r.staff_no}</span></div>
+                        {Object.entries(changes).map(([k, v]) => (
+                          <div key={k}>{changeLabel[k] || k}: <span className="text-slate-500">{String(v.from || '—')}</span> → <span className="font-semibold">{String(v.to || '—')}</span></div>
+                        ))}
+                        <div className="text-[11px] text-slate-500">Requested by {r.requested_by_name} · {String(r.requested_at).slice(0, 16).replace('T', ' ')}</div>
+                      </div>
+                      {mine ? (
+                        <span className="text-xs font-semibold text-amber-700">Waiting for another approver</span>
+                      ) : canApprove ? (
+                        <div className="flex gap-2">
+                          <button type="button" disabled={busyId === 'staff-change-' + r.id} onClick={() => decideStaffChange(r.id, 'APPROVE')}
+                            className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50">Approve</button>
+                          <button type="button" disabled={busyId === 'staff-change-' + r.id} onClick={() => decideStaffChange(r.id, 'REJECT')}
+                            className="rounded-lg border border-rose-200 px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50">Reject</button>
+                        </div>
+                      ) : null}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
           <div className="rounded-2xl bg-gradient-to-r from-[#310264] via-[#4A0580] to-[#9403AC] p-5 text-white shadow-sm">
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div>

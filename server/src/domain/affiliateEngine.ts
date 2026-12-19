@@ -257,7 +257,7 @@ export function payoutCommissionAccrual(
       }
     }
     const statement = findOutboundEvidence(db,params.statementRef,isMpesa ? 'MPESA' : 'BANK_TRANSFER',
-      com.commission_amount_cents,com.affiliate_name,com.payout_account);
+      com.commission_amount_cents,com.affiliate_name,com.payout_account,params.actorUserId);
     if (!statement) throw new Error('Import a unique unmatched outbound statement with the affiliate name or payout account, matching amount and channel.');
     const providerRef = statement.statement_ref;
     const valueDate = String(db.prepare('SELECT value_date FROM reconciliation_entries WHERE id=?').get(statement.id)!.value_date);

@@ -397,7 +397,7 @@ export function settleSalaryAdvance(db: DatabaseSync, instructionId: string, sta
     }
     const rail = advance.rail === 'MPESA_B2C' ? 'MPESA' : advance.rail;
     if (!['MPESA','BANK_TRANSFER'].includes(rail)) throw new Error('Unsupported salary advance payout channel.');
-    const evidence = findOutboundEvidence(db,statementRef,rail,advance.net_payout_cents,advance.counterparty_name,advance.account_ref);
+    const evidence = findOutboundEvidence(db,statementRef,rail,advance.net_payout_cents,advance.counterparty_name,advance.account_ref,operatorId);
     if (!evidence) throw new Error('Import a unique outbound statement with matching reference, payee, channel and net amount.');
     const valueDate = String(db.prepare('SELECT value_date FROM reconciliation_entries WHERE id=?').get(evidence.id)!.value_date);
     if (valueDate < String(advance.requested_at).slice(0,10) || valueDate > todayNairobiISO()) throw new Error('Payout date must fall between the request date and today.');

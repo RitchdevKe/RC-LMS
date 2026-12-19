@@ -77,6 +77,7 @@ export const AdminModulesPart2: React.FC<{
           advances: d.advances || [],
           payrollRuns: d.payrollRuns || [],
           remittances: d.remittances || [],
+          staffChangeRequests: d.staffChangeRequests || [],
           summary: d.summary,
         });
       }
@@ -105,6 +106,14 @@ export const AdminModulesPart2: React.FC<{
     }
   };
 
+  // Confirmations belong to the screen they came from and fade on their own; errors stay until dismissed.
+  useEffect(() => setMsg(null), [activeNav]);
+  useEffect(() => {
+    if (!msg) return;
+    const t = window.setTimeout(() => setMsg(null), 6000);
+    return () => window.clearTimeout(t);
+  }, [msg]);
+
   useEffect(() => {
     if (mod === 'reports') loadData(reportFilters.current.asOf, reportFilters.current.productFamily);
     else loadData(mod === 'accounting' ? accountingCutoff.current : undefined);
@@ -129,14 +138,15 @@ export const AdminModulesPart2: React.FC<{
 
   return (
     <div className="space-y-5">
+      {/* Fixed above any open dialog so results are seen wherever the form sits on the page. */}
       {msg && (
-        <div className="flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-medium text-emerald-800">
+        <div role="status" className="fixed right-4 top-20 z-[1000] flex max-w-md items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-medium text-emerald-800 shadow-lg">
           <span>{msg}</span>
           <button type="button" aria-label="Dismiss notification" onClick={() => setMsg(null)} className="font-bold">×</button>
         </div>
       )}
       {err && (
-        <div className="flex items-center justify-between rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-800">
+        <div role="alert" className="fixed right-4 top-36 z-[1000] flex max-w-md items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-800 shadow-lg">
           <span>{err}</span>
           <button type="button" aria-label="Dismiss error" onClick={() => setErr(null)} className="font-bold">×</button>
         </div>

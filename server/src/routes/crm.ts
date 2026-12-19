@@ -1,3 +1,4 @@
+import { safeUploadName } from '../domain/uploadNames.js';
 import { ADVANCE_REMAINING_CENTS_SQL } from '../domain/payrollEngine.js';
 import { createHash } from 'node:crypto';
 import { validCrbFindings } from '../domain/crbEvidence.js';
@@ -8,17 +9,69 @@ import path from 'node:path';
 import { Router } from 'express';
 import { getDb, newId, runInTx } from '../db/index.js';
 import { hashPassword } from '../db/seed.js';
+import { PASSWORD_RULE, passwordPolicyError } from '../domain/passwords.js';
 import { hasCapability, isSubmoduleAllowed, resolveRoleIdForCode } from '../domain/rbac.js';
 import { requireAuth, requireCapability, requirePortal, requireSubmodule } from '../middleware/auth.js';
-import { kesToCents, nowNairobiISO, todayNairobiISO } from '../domain/money.js';
+import { addCalendarDaysISO, kesToCents, nowNairobiISO, todayNairobiISO, validateKenyanPhone } from '../domain/money.js';
 
 export const crmRouter = Router();
 crmRouter.use(requireAuth);
 
+// National IDs are masked on the server for registration and KYC reads. The full value is
+// returned only by the audited reveal endpoint below.
+export function maskNationalId(value: unknown): unknown {
+  if (typeof value !== 'string' || !value.trim()) return value;
+  const v = value.trim();
+  return '****' + v.slice(-Math.min(4, Math.max(1, v.length - 2)));
+}
+export function isMaskedNationalId(value: string): boolean {
+  return value.includes('*');
+}
+function maskNationalIds(body: unknown): unknown {
+  if (Array.isArray(body)) return body.map(maskNationalIds);
+  // Audit before/after payloads are JSON text and may carry the ID too.
+  if (typeof body === 'string' && /national_?id/i.test(body) && /^[\[{]/.test(body.trim())) {
+    try { return JSON.stringify(maskNationalIds(JSON.parse(body))); } catch { return body; }
+  }
+  if (!body || typeof body !== 'object') return body;
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(body as Record<string, unknown>))
+    out[k] = k === 'national_id' || k === 'nationalId' ? maskNationalId(v)
+      // IPRS check references embed the ID number itself.
+      : k === 'reference_no' && typeof v === 'string' && /^IPRS-/i.test(v) ? 'IPRS-' + maskNationalId(v.slice(5))
+      : maskNationalIds(v);
+  return out;
+}
+const MASKED_ID_READS = [/^\/customers$/, /^\/kyc$/, /^\/smes\/[^/]+\/360$/, /^\/individuals\/[^/]+\/360$/];
+crmRouter.use((req, res, next) => {
+  if (req.method === 'GET' && MASKED_ID_READS.some(r => r.test(req.path))) {
+    const json = res.json.bind(res);
+    res.json = (body: unknown) => json(maskNationalIds(body));
+  }
+  next();
+});
+
+crmRouter.get('/national-id/:kind/:id', requirePortal('ADMIN'),
+  requireSubmodule('registration:individuals', 'registration:smes', 'registration:branches', 'registration:customer360', 'kyc:verification'),
+  (req, res) => {
+    const kind = String(req.params.kind);
+    const table = kind === 'individual' ? 'individual_customers' : kind === 'director' ? 'directors_signatories' : null;
+    if (!table) return void res.status(400).json({ error: 'Unknown record type.' });
+    if (req.auth!.isPreview) return void res.status(403).json({ error: 'Persona preview cannot reveal national IDs.' });
+    const db = getDb();
+    const row = db.prepare(`SELECT id, national_id, ${kind === 'director' ? 'sme_id' : 'NULL AS sme_id'} FROM ${table} WHERE id = ?`)
+      .get(String(req.params.id)) as { id: string; national_id: string; sme_id: string | null } | undefined;
+    if (!row) return void res.status(404).json({ error: 'Record not found.' });
+    db.prepare(`INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, sme_id, action, entity_type, entity_id, reason, created_at)
+      VALUES (?, ?, ?, ?, 'ADMIN', ?, 'NATIONAL_ID_REVEALED', ?, ?, 'Revealed full national ID', ?)`)
+      .run(newId('aud'), row.id, req.auth!.userId, req.auth!.role, row.sme_id, kind.toUpperCase(), row.id, nowNairobiISO());
+    res.set('Cache-Control', 'no-store').json({ nationalId: row.national_id });
+  });
+
 // One row per request, even after a failed payout or a provider retry.
 crmRouter.get('/advance-transactions',requirePortal('ADMIN'),requireSubmodule('loans:salary-advance'),(req,res)=>{
   const db=getDb();
-  const rows=db.prepare(`SELECT a.*,s.legal_name,e.national_id,p.channel AS rail,p.id AS instruction,
+  const rows=db.prepare(`SELECT a.*,s.legal_name,CASE WHEN e.national_id IS NULL OR e.national_id='' THEN NULL ELSE '****'||substr(e.national_id,-4) END AS national_id,p.channel AS rail,p.id AS instruction,
     p.status AS payment_status,p.provider_ref AS instruction_ref,
     (SELECT t.mpesa_receipt_no FROM mpesa_b2c_transactions t WHERE t.instruction_id=p.id AND t.status='COMPLETED'
       ORDER BY t.completed_at DESC LIMIT 1) AS receipt,
@@ -90,6 +143,17 @@ crmRouter.get(
   res.json({ leads, campaigns, opportunities, activities, smes, individuals, affiliates });
 });
 
+// CRM input rules shared by leads, opportunities, campaigns and the timeline.
+const PRODUCT_FAMILIES = new Set(['SALARY_ADVANCE', 'PAYROLL_FINANCING', 'WORKING_CAPITAL', 'DIGITAL_INFRASTRUCTURE']);
+const LEAD_TYPES = new Set(['INDIVIDUAL', 'SME', 'EMPLOYER', 'ISP_TELECOM', 'INFRASTRUCTURE']);
+const LEAD_SOURCES = new Set(['DIRECT', 'WEBSITE', 'WHATSAPP', 'AFFILIATE', 'EVENT']);
+const ACTIVITY_TARGETS = new Set(['SME', 'INDIVIDUAL', 'LEAD']);
+const isOptionalText = (v: unknown, max: number) => v === undefined || v === null || (typeof v === 'string' && v.trim().length <= max);
+const isRequiredText = (v: unknown, max: number) => typeof v === 'string' && !!v.trim() && v.trim().length <= max;
+const isIsoDate = (v: unknown) =>
+  typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v + 'T00:00:00Z')) && new Date(v + 'T00:00:00Z').toISOString().startsWith(v);
+const validEmailAddress = (v: string) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v) && v.length <= 254;
+
 crmRouter.post('/activities', requirePortal('ADMIN'), requireSubmodule('crm:timeline'), requireCapability('canAdd'), (req, res) => {
   const b = req.body as {
     entityType?: string;
@@ -99,12 +163,20 @@ crmRouter.post('/activities', requirePortal('ADMIN'), requireSubmodule('crm:time
     summary: string;
     dueDate?: string;
   };
-  if (!b.subject?.trim() || !b.summary?.trim() || !b.entityId?.trim()) {
-    res.status(400).json({ error: 'entityId, subject, and summary are required' });
+  if (!isRequiredText(b.subject, 200) || !isRequiredText(b.summary, 4000) || !isRequiredText(b.entityId, 80)) {
+    res.status(400).json({ error: 'entityId, subject (up to 200 characters) and summary (up to 4,000) are required' });
     return;
   }
   const entityType = b.entityType || 'SME';
-  const entityId = b.entityId.trim();
+  if (!ACTIVITY_TARGETS.has(entityType)) {
+    res.status(400).json({ error: 'entityType must be SME, INDIVIDUAL or LEAD' });
+    return;
+  }
+  if (b.dueDate !== undefined && b.dueDate !== null && b.dueDate !== '' && !isIsoDate(b.dueDate)) {
+    res.status(400).json({ error: 'dueDate must be a date (YYYY-MM-DD)' });
+    return;
+  }
+  const entityId = String(b.entityId).trim();
   const allowedActivityTypes = new Set(['CALL', 'MEETING', 'EMAIL', 'WHATSAPP', 'NOTE', 'FOLLOW_UP']);
   const activityType = b.activityType || 'CALL';
   if (!allowedActivityTypes.has(activityType)) {
@@ -197,8 +269,8 @@ crmRouter.post('/campaigns', requirePortal('ADMIN'), requireSubmodule('crm:campa
     utmSource?: string;
     budgetKes?: number;
   };
-  if (!b.name?.trim() || !b.channel?.trim()) {
-    res.status(400).json({ error: 'name and channel are required' });
+  if (!isRequiredText(b.name, 120) || !isRequiredText(b.channel, 60) || !isOptionalText(b.utmSource, 120)) {
+    res.status(400).json({ error: 'name (up to 120 characters) and channel (up to 60) are required' });
     return;
   }
   const budgetKes = Number(b.budgetKes || 0);
@@ -259,8 +331,16 @@ crmRouter.post('/opportunities', requirePortal('ADMIN'), requireSubmodule('crm:o
     probability?: number;
     expectedCloseDate?: string;
   };
-  if (!b.title?.trim() || !b.productFamily || b.proposedAmountKes === undefined) {
+  if (!isRequiredText(b.title, 200) || !b.productFamily || b.proposedAmountKes === undefined) {
     res.status(400).json({ error: 'title, productFamily, and proposedAmountKes are required' });
+    return;
+  }
+  if (!PRODUCT_FAMILIES.has(b.productFamily)) {
+    res.status(400).json({ error: 'productFamily must be one of the lending products' });
+    return;
+  }
+  if (b.expectedCloseDate !== undefined && b.expectedCloseDate !== '' && !isIsoDate(b.expectedCloseDate)) {
+    res.status(400).json({ error: 'expectedCloseDate must be a date (YYYY-MM-DD)' });
     return;
   }
   const amountKes = Number(b.proposedAmountKes);
@@ -268,10 +348,11 @@ crmRouter.post('/opportunities', requirePortal('ADMIN'), requireSubmodule('crm:o
     res.status(400).json({ error: 'proposedAmountKes must be greater than zero' });
     return;
   }
-  const allowedStages = new Set(['DISCOVERY', 'PROPOSAL', 'UNDERWRITING', 'NEGOTIATION', 'WON', 'LOST']);
+  // WON is reached only through Convert, which raises the credit application.
+  const allowedStages = new Set(['DISCOVERY', 'PROPOSAL', 'UNDERWRITING', 'NEGOTIATION', 'LOST']);
   const stage = b.stage || 'DISCOVERY';
   if (!allowedStages.has(stage)) {
-    res.status(400).json({ error: 'Invalid opportunity stage' });
+    res.status(400).json({ error: stage === 'WON' ? 'Use Convert to Credit App to win an opportunity.' : 'Invalid opportunity stage' });
     return;
   }
   const prob = b.probability !== undefined ? Number(b.probability) : 40;
@@ -302,7 +383,7 @@ crmRouter.post('/opportunities', requirePortal('ADMIN'), requireSubmodule('crm:o
     kesToCents(amountKes),
     stage,
     Math.round(prob),
-    b.expectedCloseDate || '2026-12-31',
+    b.expectedCloseDate || addCalendarDaysISO(todayNairobiISO(), 90),
     req.auth!.fullName,
     now
   );
@@ -325,6 +406,14 @@ crmRouter.patch('/opportunities/:id', requirePortal('ADMIN'), requireSubmodule('
     res.status(400).json({ error: 'Invalid opportunity stage' });
     return;
   }
+  if (b.stage === 'WON') {
+    res.status(409).json({ error: 'Use Convert to Credit App to win an opportunity.' });
+    return;
+  }
+  if (b.expectedCloseDate !== undefined && !isIsoDate(b.expectedCloseDate)) {
+    res.status(400).json({ error: 'expectedCloseDate must be a date (YYYY-MM-DD)' });
+    return;
+  }
   if (b.probability !== undefined && (!Number.isFinite(Number(b.probability)) || Number(b.probability) < 0 || Number(b.probability) > 100)) {
     res.status(400).json({ error: 'probability must be between 0 and 100' });
     return;
@@ -333,6 +422,10 @@ crmRouter.patch('/opportunities/:id', requirePortal('ADMIN'), requireSubmodule('
   const existing = db.prepare(`SELECT * FROM opportunities WHERE id = ?`).get(oppId) as any;
   if (!existing) {
     res.status(404).json({ error: 'Opportunity not found' });
+    return;
+  }
+  if (existing.stage === 'WON') {
+    res.status(409).json({ error: 'This opportunity was converted to a credit application and is closed.' });
     return;
   }
   const defaultProbByStage: Record<string, number> = {
@@ -389,13 +482,13 @@ crmRouter.post('/opportunities/:id/convert', requirePortal('ADMIN'), requireSubm
       candidates = db.prepare('SELECT id, trading_name AS name FROM smes WHERE primary_contact_phone = ? AND (lower(trim(legal_name)) = lower(trim(?)) OR lower(trim(trading_name)) = lower(trim(?)))')
         .all(lead.phone, lead.business_or_name, lead.business_or_name);
     }
-    if (candidates.length !== 1) return null;
+    if (candidates.length !== 1 || !PRODUCT_FAMILIES.has(opp.product_family)) return null;
     const { id: borrowerId, name: borrowerName } = candidates[0];
     if (borrowerType === 'SME') db.prepare('UPDATE opportunities SET sme_id = ? WHERE id = ?').run(borrowerId, oppId);
 
     const cnt = (db.prepare(`SELECT COUNT(*) AS cnt FROM credit_applications`).get() as { cnt: number }).cnt;
     const appId = newId('app');
-    const appNo = `APP-2026-${String(cnt + 104).padStart(4, '0')}`;
+    const appNo = `APP-${todayNairobiISO().slice(0, 4)}-${String(cnt + 104).padStart(4, '0')}`;
 
     db.prepare(
       `INSERT INTO credit_applications (
@@ -463,8 +556,28 @@ crmRouter.post('/leads', requirePortal('ADMIN'), requireSubmodule('crm:leads'), 
     estimatedValueKes?: number;
     notes?: string;
   };
-  if (!b.businessOrName?.trim() || !b.contactName?.trim() || !b.phone?.trim()) {
+  if (!isRequiredText(b.businessOrName, 200) || !isRequiredText(b.contactName, 120) || typeof b.phone !== 'string' || !b.phone.trim()) {
     res.status(400).json({ error: 'businessOrName, contactName, and phone are required' });
+    return;
+  }
+  const leadPhone = validateKenyanPhone(b.phone.trim());
+  if (!leadPhone) {
+    res.status(400).json({ error: 'phone must be a valid Kenyan mobile number' });
+    return;
+  }
+  const leadEmail = typeof b.email === 'string' ? b.email.trim().toLowerCase() : '';
+  if ((b.email !== undefined && b.email !== null && typeof b.email !== 'string') || (leadEmail && !validEmailAddress(leadEmail))) {
+    res.status(400).json({ error: 'email is not a valid address' });
+    return;
+  }
+  if (!LEAD_TYPES.has(b.leadType || 'SME') || !PRODUCT_FAMILIES.has(b.productInterest || 'WORKING_CAPITAL') || !LEAD_SOURCES.has(b.source || 'DIRECT')) {
+    res.status(400).json({ error: 'leadType, productInterest or source is not a recognised option' });
+    return;
+  }
+  if (!isOptionalText(b.location, 120) || !isOptionalText(b.notes, 4000) || !isOptionalText(b.referralCode, 40) ||
+      (b.affiliateId !== undefined && b.affiliateId !== null && typeof b.affiliateId !== 'string') ||
+      (b.campaignId !== undefined && b.campaignId !== null && typeof b.campaignId !== 'string')) {
+    res.status(400).json({ error: 'location, notes, referralCode, affiliateId or campaignId is not valid' });
     return;
   }
   const estKes = Number(b.estimatedValueKes || 0);
@@ -473,17 +586,18 @@ crmRouter.post('/leads', requirePortal('ADMIN'), requireSubmodule('crm:leads'), 
     return;
   }
   const db = getDb();
-  if (b.campaignId && !db.prepare(`SELECT id FROM campaigns WHERE id = ?`).get(b.campaignId)) {
-    res.status(404).json({ error: 'Campaign not found' });
+  if (b.campaignId && !db.prepare(`SELECT id FROM campaigns WHERE id = ? AND status = 'ACTIVE'`).get(b.campaignId)) {
+    res.status(404).json({ error: 'Active campaign not found' });
     return;
   }
   let resolvedAffiliateId = b.affiliateId || null;
   if (!resolvedAffiliateId && b.referralCode?.trim()) {
     resolvedAffiliateId =
-      ((db.prepare(`SELECT id FROM affiliates WHERE UPPER(affiliate_code) = UPPER(?)`).get(b.referralCode.trim()) as any)?.id) || null;
+      ((db.prepare(`SELECT id FROM affiliates WHERE UPPER(affiliate_code) = UPPER(?) AND status = 'ACTIVE'`).get(b.referralCode.trim()) as any)?.id) || null;
   }
-  if (resolvedAffiliateId && !db.prepare(`SELECT id FROM affiliates WHERE id = ?`).get(resolvedAffiliateId)) {
-    res.status(404).json({ error: 'Affiliate partner not found' });
+  // Only active partners can be credited with a referral.
+  if (resolvedAffiliateId && !db.prepare(`SELECT id FROM affiliates WHERE id = ? AND status = 'ACTIVE'`).get(resolvedAffiliateId)) {
+    res.status(404).json({ error: 'Active affiliate partner not found' });
     return;
   }
 
@@ -497,8 +611,8 @@ crmRouter.post('/leads', requirePortal('ADMIN'), requireSubmodule('crm:leads'), 
     b.leadType || 'SME',
     b.businessOrName.trim(),
     b.contactName.trim(),
-    b.phone.trim(),
-    b.email?.trim() || null,
+    leadPhone,
+    leadEmail || null,
     b.location?.trim() || 'Nairobi',
     b.productInterest || 'WORKING_CAPITAL',
     b.source || 'DIRECT',
@@ -532,17 +646,22 @@ crmRouter.post('/leads/:id/promote', requirePortal('ADMIN'), requireSubmodule('c
     res.status(400).json({ error: 'Lead has already been promoted or closed.' });
     return;
   }
+  if (!PRODUCT_FAMILIES.has(lead.product_interest)) {
+    res.status(409).json({ error: 'Set a lending product on this lead before promoting it.' });
+    return;
+  }
   const oppId = newId('opp');
   const now = nowNairobiISO();
   db.prepare(
     `INSERT INTO opportunities (id, sme_id, lead_id, title, product_family, proposed_amount_cents, stage, probability, expected_close_date, owner_name, created_at)
-     VALUES (?, NULL, ?, ?, ?, ?, 'PROPOSAL', 55, '2026-12-20', ?, ?)`
+     VALUES (?, NULL, ?, ?, ?, ?, 'PROPOSAL', 55, ?, ?, ?)`
   ).run(
     oppId,
     lead.id,
     `${lead.business_or_name} — ${lead.product_interest}`,
     lead.product_interest,
     lead.estimated_value_cents || kesToCents(1000000),
+    addCalendarDaysISO(todayNairobiISO(), 90),
     lead.assigned_owner || req.auth!.fullName,
     now
   );
@@ -566,6 +685,10 @@ crmRouter.patch('/leads/:id/status', requirePortal('ADMIN'), requireSubmodule('c
   const existing = db.prepare(`SELECT * FROM leads WHERE id = ?`).get(leadId) as any;
   if (!existing) {
     res.status(404).json({ error: 'Lead not found' });
+    return;
+  }
+  if (existing.status === 'CONVERTED' && status !== 'CONVERTED') {
+    res.status(409).json({ error: 'A converted lead is closed and cannot be moved back.' });
     return;
   }
   db.prepare(`UPDATE leads SET status = ? WHERE id = ?`).run(status, leadId);
@@ -664,8 +787,15 @@ crmRouter.post('/individuals', requirePortal('ADMIN'), requireSubmodule('registr
     createPortalUser?: boolean;
     portalPassword?: string;
   };
-  if (!b.fullName || !b.nationalId || !b.phone) {
+  if (![b.fullName, b.nationalId, b.phone].every(v => typeof v === 'string' && v.trim()) ||
+      !['email', 'kraPin', 'county', 'address', 'businessActivity', 'referredByAffiliateId', 'portalPassword']
+        .every(k => (b as any)[k] == null || typeof (b as any)[k] === 'string')) {
     res.status(400).json({ error: 'fullName, nationalId, and phone are required' });
+    return;
+  }
+  // The phone receives sign-in codes, so it must be a reachable Kenyan mobile number.
+  if (!validateKenyanPhone(b.phone)) {
+    res.status(400).json({ error: 'Enter a valid Kenyan mobile number, e.g. 0712345678 or +254712345678.' });
     return;
   }
   if (b.createPortalUser) {
@@ -673,8 +803,8 @@ crmRouter.post('/individuals', requirePortal('ADMIN'), requireSubmodule('registr
       res.status(400).json({ error: 'Email is required to create a linked Client Portal login.' });
       return;
     }
-    if (!b.portalPassword || b.portalPassword.trim().length < 6) {
-      res.status(400).json({ error: 'Portal login password must be at least 6 characters.' });
+    if (passwordPolicyError(b.portalPassword, b.email)) {
+      res.status(400).json({ error: PASSWORD_RULE });
       return;
     }
   }
@@ -685,6 +815,10 @@ crmRouter.post('/individuals', requirePortal('ADMIN'), requireSubmodule('registr
     return;
   }
 
+  if (db.prepare('SELECT 1 FROM individual_customers WHERE lower(trim(national_id)) = lower(?)').get(b.nationalId.trim())) {
+    res.status(409).json({ error: 'A customer with this national ID is already registered.' });
+    return;
+  }
   if (b.referredByAffiliateId && !db.prepare('SELECT id FROM affiliates WHERE id = ?').get(b.referredByAffiliateId)) {
     res.status(400).json({ error: 'Selected affiliate does not exist' });
     return;
@@ -718,7 +852,7 @@ crmRouter.post('/individuals', requirePortal('ADMIN'), requireSubmodule('registr
       db.prepare(
         `INSERT INTO users (id, email, phone, full_name, password_hash, portal, role, role_id, individual_id, mfa_enabled, status, created_at)
          VALUES (?, ?, ?, ?, ?, 'CLIENT', 'CLIENT_ADMIN', ?, ?, 1, 'ACTIVE', ?)`
-      ).run(uid, cleanEmail, b.phone.trim(), b.fullName.trim(), hashPassword(b.portalPassword.trim()), roleId, id, now);
+      ).run(uid, cleanEmail, b.phone.trim(), b.fullName.trim(), hashPassword(b.portalPassword), roleId, id, now);
       portalUser = db.prepare(`SELECT id, email, full_name, portal, role, status FROM users WHERE id = ?`).get(uid);
     }
 
@@ -756,13 +890,17 @@ crmRouter.post('/smes', requirePortal('ADMIN'), requireSubmodule('registration:s
     res.status(400).json({ error: 'Enter legal name, registration number, KRA PIN, sector, county, physical address, contact details and next payroll date' });
     return;
   }
+  if (!validateKenyanPhone(b.primaryContactPhone)) {
+    res.status(400).json({ error: 'Enter a valid Kenyan mobile number for the primary contact.' });
+    return;
+  }
   if (b.createPortalUser) {
     if (!b.primaryContactEmail?.trim()) {
       res.status(400).json({ error: 'Primary contact email is required to create an Employer Portal admin login.' });
       return;
     }
-    if (!b.portalPassword || b.portalPassword.trim().length < 6) {
-      res.status(400).json({ error: 'Employer Portal password must be at least 6 characters.' });
+    if (passwordPolicyError(b.portalPassword, b.primaryContactEmail)) {
+      res.status(400).json({ error: PASSWORD_RULE });
       return;
     }
   }
@@ -817,7 +955,7 @@ crmRouter.post('/smes', requirePortal('ADMIN'), requireSubmodule('registration:s
       db.prepare(
         `INSERT INTO users (id, email, phone, full_name, password_hash, portal, role, role_id, sme_id, mfa_enabled, status, created_at)
          VALUES (?, ?, ?, ?, ?, 'SME', 'PRIMARY_OWNER', ?, ?, 1, 'ACTIVE', ?)`
-      ).run(uid, contactEmail, b.primaryContactPhone, b.primaryContactName, hashPassword(b.portalPassword.trim()), roleId, id, now);
+      ).run(uid, contactEmail, b.primaryContactPhone, b.primaryContactName, hashPassword(b.portalPassword), roleId, id, now);
       portalUser = db.prepare(`SELECT id, email, full_name, portal, role, status FROM users WHERE id = ?`).get(uid);
     }
 
@@ -1403,7 +1541,8 @@ crmRouter.patch('/directors/:directorId', requirePortal('ADMIN'), requireSubmodu
     `UPDATE directors_signatories SET full_name = ?, national_id = ?, capacity = ?, ownership_pct = ?, phone = ?, email = ?, verified = ?, status = ? WHERE id = ?`
   ).run(
     b.fullName ?? existing.full_name,
-    b.nationalId ?? existing.national_id,
+    // A masked value echoed back by the UI must never replace the stored ID.
+    typeof b.nationalId === 'string' && b.nationalId.trim() && !isMaskedNationalId(b.nationalId) ? b.nationalId.trim() : existing.national_id,
     b.capacity ?? existing.capacity,
     b.ownershipPct ?? existing.ownership_pct,
     b.phone !== undefined ? b.phone : existing.phone,
@@ -1567,7 +1706,8 @@ crmRouter.post('/kyc/documents', requirePortal('ADMIN', 'CLIENT', 'SME'), requir
   const encoded = req.body.contentBase64;
   const maxBytes = 8 * 1024 * 1024;
   let bytes: Buffer | null = null;
-  if (encoded !== undefined || req.auth!.portal !== 'ADMIN') {
+  // Every portal must attach the original: a document nobody can open cannot be verified.
+  {
     if (typeof encoded !== 'string' || !encoded || encoded.length > 4 * Math.ceil(maxBytes / 3)) {
       return void res.status(400).json({error:'Select a non-empty original file of up to 8 MiB.'});
     }
@@ -1578,7 +1718,7 @@ crmRouter.post('/kyc/documents', requirePortal('ADMIN', 'CLIENT', 'SME'), requir
   }
   const sha256 = bytes ? createHash('sha256').update(bytes).digest('hex') : null;
   const document = runInTx(db, () => {
-    const safeFileName = path.posix.basename(path.win32.basename(fileName.trim())) || 'document.pdf';
+    const safeFileName = safeUploadName(fileName, 'document.pdf');
     const id = newId('doc');
     const prev = db
       .prepare(
@@ -1637,11 +1777,10 @@ crmRouter.post('/kyc/documents/:id/verify', requirePortal('ADMIN'), approvalAcce
     res.status(404).json({ error: 'Document not found' });
     return;
   }
-  if (existing.subject_type === 'SME' && status === 'VERIFIED' &&
-      db.prepare("SELECT 1 FROM audit_events WHERE entity_id=? AND action='KYC_DOCUMENT_UPLOADED' AND portal='SME'").get(docId)) {
+  if ((existing.subject_type === 'SME' || existing.subject_type === 'INDIVIDUAL') && status === 'VERIFIED') {
     const file = db.prepare('SELECT content, sha256 FROM kyc_document_files WHERE document_id=?').get(docId);
     if (!file || createHash('sha256').update(file.content as Uint8Array).digest('hex') !== file.sha256) {
-      return void res.status(409).json({error:'Payroll must upload an intact original before verification.'});
+      return void res.status(409).json({error:'Attach an intact original file before verifying this document.'});
     }
   }
   if (existing.subject_type === 'COLLATERAL' && status === 'VERIFIED' &&

@@ -6,7 +6,9 @@ const labels={MONTHLY:'Monthly payroll',LATE:'Late payroll',QUEUE:'Operations (4
 type Scope=keyof typeof labels;
 const scopes=Object.keys(labels) as Scope[];
 type Config={people:{id:string;name:string;department:string;queue:boolean;payroll:boolean}[];
-  rules:Record<Scope,{id:string;steps:string[];changedAt?:string}>};
+  rules:Record<Scope,{id:string;steps:string[];changedAt?:string}>;
+  controls?:Control[];maxApprovers?:number};
+type Control={key:string;label:string;module:string;approvers:number;allowInitiator:boolean;changedBy:string|null;changedAt:string|null};
 const endpoint='/approval-rules';
 const field='w-full min-w-0 rounded-xl border border-purple-200 bg-white p-3 text-sm text-purple-950';
 
@@ -39,7 +41,7 @@ export function ApprovalRules(){
   return <fieldset disabled={busy} className="min-w-0 space-y-4 text-sm text-[#29143f]">
     <header className="rounded-2xl bg-gradient-to-r from-[#300458] to-[#790775] p-5 text-white">
       <h1 className="flex items-center gap-2 text-xl font-bold"><ShieldCheck/> Approval Rules</h1>
-      <p className="mt-2 max-w-3xl">Choose who signs and in what order. Each step requires a different Main user. The person who submitted a record cannot approve it.</p>
+      <p className="mt-2 max-w-3xl">Choose who signs and in what order for payroll and the Operations inbox, and set how many approvers every other action needs.</p>
     </header>
     <div className="grid gap-2 sm:grid-cols-3">
       {scopes.map(s=><button type="button" key={s} aria-pressed={s===scope}
@@ -76,5 +78,50 @@ export function ApprovalRules(){
       <div className="flex flex-wrap gap-2"><button className="rc-btn-primary" onClick={save}>Save approval rules</button>
       <button className="rc-btn-soft" onClick={()=>{applyAll(false);change(config.rules[scope].steps);}}>Discard changes</button></div>
     </section>
+    <ApprovalControls controls={config.controls||[]} max={config.maxApprovers||3} onSaved={set}/>
   </fieldset>;
+}
+
+/** Everything that needs approval: how many different approvers each needs, and whether a lone approver may be the initiator. */
+function ApprovalControls({controls,max,onSaved}:{controls:Control[];max:number;onSaved:(c:Config)=>void}){
+  const [draft,setDraft]=useState<Record<string,{approvers:number;allowInitiator:boolean}>>({});
+  const [error,fail]=useState(''),[message,notify]=useState(''),[busy,wait]=useState(false);
+  const value=(c:Control)=>draft[c.key]??{approvers:c.approvers,allowInitiator:c.allowInitiator};
+  const changed=controls.filter(c=>{const v=value(c);return v.approvers!==c.approvers||v.allowInitiator!==c.allowInitiator;});
+  const edit=(c:Control,next:{approvers:number;allowInitiator:boolean})=>{
+    setDraft({...draft,[c.key]:{approvers:next.approvers,allowInitiator:next.approvers===1&&next.allowInitiator}});fail('');notify('');
+  };
+  async function save(){
+    if(!changed.length)return;
+    if(!confirm('Save '+changed.length+' approval rule change(s)? Partly approved items keep their existing signatures.'))return;
+    wait(true);fail('');notify('');
+    try{
+      const next=await apiFetch<Config>(endpoint+'/controls',{method:'PUT',body:JSON.stringify({controls:changed.map(c=>({key:c.key,...value(c)}))})});
+      onSaved(next);setDraft({});notify('Saved '+changed.length+' approval rule change(s).');
+    }catch(e){fail((e as Error).message);}
+    finally{wait(false);}
+  }
+  return <section className="space-y-3 rounded-2xl border bg-white p-4 sm:p-6">
+    <h2 className="text-base font-bold">What needs approval</h2>
+    <p>Set how many different people must approve each action. When only one approver is needed, you can let the person who started it approve it themselves.</p>
+    <div className="overflow-x-auto">
+      <table className="w-full min-w-[560px] text-left text-sm">
+        <thead><tr className="border-b text-xs uppercase text-slate-500"><th className="py-2 pr-3">Action</th><th className="py-2 pr-3">Module</th><th className="py-2 pr-3">Approvers needed</th><th className="py-2">Initiator may approve</th></tr></thead>
+        <tbody>{controls.map(c=>{const v=value(c);return <tr key={c.key} className="border-b last:border-0">
+          <td className="py-2 pr-3"><div className="font-semibold">{c.label}</div>{c.changedBy&&<div className="text-[11px] text-slate-500">Changed by {c.changedBy}</div>}</td>
+          <td className="py-2 pr-3 text-slate-600">{c.module}</td>
+          <td className="py-2 pr-3"><select aria-label={'Approvers needed for '+c.label} className="rounded-lg border border-purple-200 p-1.5" value={v.approvers}
+            onChange={e=>edit(c,{approvers:Number(e.target.value),allowInitiator:v.allowInitiator})}>
+            {Array.from({length:max},(_,i)=>i+1).map(n=><option key={n} value={n}>{n}</option>)}</select></td>
+          <td className="py-2"><label className="inline-flex items-center gap-2"><input type="checkbox" aria-label={'Initiator may approve '+c.label} disabled={v.approvers!==1}
+            checked={v.approvers===1&&v.allowInitiator} onChange={e=>edit(c,{approvers:v.approvers,allowInitiator:e.target.checked})}/>
+            <span className="text-xs text-slate-600">{v.approvers!==1?'Not with '+v.approvers+' approvers':v.allowInitiator?'Yes':'No, someone else'}</span></label></td>
+        </tr>;})}</tbody>
+      </table>
+    </div>
+    {error&&<p role="alert" className="text-red-700">{error}</p>}
+    {message&&<p role="status" className="font-semibold text-teal-800">{message}</p>}
+    <div className="flex flex-wrap gap-2"><button type="button" className="rc-btn-primary" disabled={busy||!changed.length} onClick={save}>Save what needs approval</button>
+      <button type="button" className="rc-btn-soft" disabled={busy||!changed.length} onClick={()=>{setDraft({});fail('');notify('');}}>Discard changes</button></div>
+  </section>;
 }

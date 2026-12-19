@@ -1040,16 +1040,16 @@ export default function EmployerDesk({ user, page, navigate }: Props) {
                   </>}
                   <label>County<input name="county" required defaultValue={s.county} maxLength={80}/></label>
                   {Object.entries({
-                    legalName: 'legal_name',
-                    tradingName: 'trading_name',
-                    address: 'address',
-                    primaryContactName: 'primary_contact_name',
-                    primaryContactPhone: 'primary_contact_phone',
-                    primaryContactEmail: 'primary_contact_email',
-                    relationshipManager: 'relationship_manager',
-                  }).map(([key, col]) => (
+                    legalName: ['legal_name', 'Legal name'],
+                    tradingName: ['trading_name', 'Trading name'],
+                    address: ['address', 'Physical address'],
+                    primaryContactName: ['primary_contact_name', 'Primary contact name'],
+                    primaryContactPhone: ['primary_contact_phone', 'Primary contact phone'],
+                    primaryContactEmail: ['primary_contact_email', 'Primary contact email'],
+                    relationshipManager: ['relationship_manager', 'Relationship manager'],
+                  } as Record<string, [string, string]>).map(([key, [col, label]]) => (
                     <label key={key}>
-                      {col.replaceAll('_', ' ')}
+                      {label}
                       <input
                         required
                         name={key}

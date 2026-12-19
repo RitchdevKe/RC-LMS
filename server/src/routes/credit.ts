@@ -1,10 +1,12 @@
 import { queuedReview, startPageReviews } from '../domain/pageReviewQueue.js';
+import { approvalControl, gateDecision } from '../domain/approvalControls.js';
+import { safeUploadName } from '../domain/uploadNames.js';
 import { reviewDocument, readPdfStatement } from '../domain/documentReview.js';
 import { explainCredit } from '../domain/creditExplanation.js';
 import { COLLATERAL_SELECT, computeFsvCents, defaultHaircutFor, effectiveFsvCents, hasUnreleasedCollateral, validCollateralDate } from '../domain/collateral.js';
 import { facilityStatement, matchFacilityStatement } from '../domain/drawdownSettlement.js';
 import { ADVANCE_REMAINING_CENTS_SQL, ADVANCE_REMITTANCE_EVIDENCE_SQL } from '../domain/payrollEngine.js';
-import { findOutboundEvidence, matchOutboundEvidence } from '../domain/outboundEvidence.js';
+import { findOutboundEvidence, matchOutboundEvidence, selfImportedEvidence } from '../domain/outboundEvidence.js';
 import { approvalAccess } from '../middleware/approvalAccess.js';
 import { recordFacilityWriteOff } from './recordFacilityWriteOff.js';
 import { Router } from 'express';
@@ -29,6 +31,18 @@ import {
 import { parseStatementCsv } from '../domain/statementParser.js';
 
 const MAX_RISK_DOC_BYTES = 12 * 1024 * 1024; // 12 MB
+// Risk documents: the stored type comes from the file name, never from the uploader, and only
+// PDFs and images are ever shown inline. Anything else downloads, so an uploaded page cannot run.
+const RISK_DOC_TYPES: Record<string, string> = {
+  '.pdf': 'application/pdf', '.csv': 'text/csv', '.txt': 'text/plain', '.png': 'image/png', '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg', '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  '.xls': 'application/vnd.ms-excel', '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+};
+const INLINE_RISK_DOC_TYPES = new Set(['application/pdf', 'image/png', 'image/jpeg']);
+// Underwriting evidence and scores can change only while the application is still open.
+const OPEN_APPLICATION_STATUSES = ['SUBMITTED', 'UNDERWRITING', 'CONDITIONALLY_APPROVED'];
+const closedApplication = (status: string) => !OPEN_APPLICATION_STATUSES.includes(status);
+const optionalText = (v: unknown, max: number) => v === undefined || v === null || (typeof v === 'string' && v.length <= max);
 
 const DOC_CATEGORY_TO_PILLAR: Record<string, 'CAT1_STATEMENTS' | 'CAT2_FINANCIALS' | 'CAT3_COMPANY' | 'CAT4_CRB' | 'COLLATERAL'> = {
   BANK_STATEMENT: 'CAT1_STATEMENTS',
@@ -123,13 +137,21 @@ creditRouter.get(
         `SELECT * FROM audit_events WHERE action = 'PRODUCT_PRICING_VERSIONED' ORDER BY created_at DESC LIMIT 20`
       )
       .all();
+    const pricingRequests = db
+      .prepare(
+        `SELECT r.*, p.code AS product_code, p.name AS product_name FROM product_pricing_requests r
+         JOIN products p ON p.id = r.product_id
+         WHERE r.status = 'PENDING' OR r.created_at >= datetime('now', '-90 days')
+         ORDER BY CASE r.status WHEN 'PENDING' THEN 0 ELSE 1 END, r.created_at DESC LIMIT 50`
+      )
+      .all();
     const smes = db
       .prepare(`SELECT id, legal_name, registration_number, kra_pin, county, primary_contact_name FROM smes ORDER BY legal_name ASC`)
       .all();
     const individuals = db
-      .prepare(`SELECT id, full_name, national_id, phone, business_activity FROM individual_customers ORDER BY full_name ASC`)
+      .prepare(`SELECT id, full_name, '****' || substr(national_id, -4) AS national_id, business_activity FROM individual_customers ORDER BY full_name ASC`)
       .all();
-    res.json({ products, pricingHistory, smes, individuals });
+    res.json({ products, pricingHistory, pricingRequests, smes, individuals });
   }
 );
 
@@ -174,6 +196,10 @@ creditRouter.patch(
       res.status(400).json({ error: "status must be 'ACTIVE' or 'PAUSED'" });
       return;
     }
+    if (!optionalText(reason, 500)) {
+      res.status(400).json({ error: 'reason must be text of up to 500 characters' });
+      return;
+    }
     const db = getDb();
     const prod = db.prepare(`SELECT * FROM products WHERE id = ?`).get(prodId) as
       | {
@@ -201,7 +227,89 @@ creditRouter.patch(
       res.status(400).json({ error: 'Minimum amount cannot exceed maximum amount' });
       return;
     }
-    const nextStatus = status || prod.status;
+    if (typeof reason !== 'string' || !reason.trim()) {
+      res.status(400).json({ error: 'Give a reason for the pricing change' });
+      return;
+    }
+    // Four eyes: the change is recorded as a request; it takes effect only when someone else approves it.
+    if (db.prepare(`SELECT 1 FROM product_pricing_requests WHERE product_id = ? AND status = 'PENDING'`).get(prodId)) {
+      res.status(409).json({ error: 'This product already has a pricing change waiting for approval.' });
+      return;
+    }
+    const changes = { feeBps, accessFeeBps, maintenanceFeeBps, interestRateBps, minAmountKes, maxAmountKes, status };
+    const requestId = newId('ppr');
+    db.prepare(
+      `INSERT INTO product_pricing_requests (id, product_id, product_version, changes_json, reason, status, requested_by, requested_by_name, created_at)
+       VALUES (?, ?, ?, ?, ?, 'PENDING', ?, ?, ?)`
+    ).run(requestId, prodId, prod.version, JSON.stringify(changes), reason.trim(), req.auth!.userId, req.auth!.fullName, now);
+    logCreditAudit(db, req, {
+      correlationId: prod.code,
+      action: 'PRODUCT_PRICING_REQUESTED',
+      entityType: 'PRODUCT',
+      entityId: prodId,
+      before: { version: prod.version, feeBps: prod.fee_bps, interestRateMonthlyBps: prod.interest_rate_bps, status: prod.status },
+      after: { requestId, ...changes },
+      reason: reason.trim(),
+    });
+    res.status(202).json({ request: db.prepare(`SELECT * FROM product_pricing_requests WHERE id = ?`).get(requestId) });
+  }
+);
+
+creditRouter.post(
+  '/products/pricing-requests/:requestId/decide',
+  requirePortal('ADMIN'),
+  requireSubmodule('credit:products'),
+  requireCapability('canApprove'),
+  (req, res) => {
+    const { decision, note } = req.body as { decision?: string; note?: string };
+    if (!['APPROVE', 'REJECT'].includes(String(decision)) || !optionalText(note, 500)) {
+      res.status(400).json({ error: "decision must be 'APPROVE' or 'REJECT'; note up to 500 characters" });
+      return;
+    }
+    const db = getDb();
+    return runInTx(db, () => {
+      const request = db.prepare(`SELECT * FROM product_pricing_requests WHERE id = ?`).get(String(req.params.requestId)) as
+        | { id: string; product_id: string; product_version: number; changes_json: string; reason: string; status: string; requested_by: string }
+        | undefined;
+      if (!request || request.status !== 'PENDING') {
+        res.status(404).json({ error: 'No pending pricing request with this id.' });
+        return;
+      }
+      const prodId = request.product_id;
+      const prod = db.prepare(`SELECT * FROM products WHERE id = ?`).get(prodId) as
+        | { id: string; code: string; family: string; version: number; fee_bps: number; access_fee_bps: number; maintenance_fee_bps: number;
+            interest_rate_bps: number; min_amount_cents: number; max_amount_cents: number; status: string }
+        | undefined;
+      const now = nowNairobiISO();
+      const close = (status: 'APPROVED' | 'REJECTED' | 'WITHDRAWN', why: string | null) =>
+        db.prepare(`UPDATE product_pricing_requests SET status = ?, decided_by = ?, decided_by_name = ?, decision_note = ?, decided_at = ? WHERE id = ?`)
+          .run(status, req.auth!.userId, req.auth!.fullName, why, now, request.id);
+      if (!prod || prod.version !== request.product_version) {
+        close('WITHDRAWN', 'Product changed since the request was made');
+        res.status(409).json({ error: 'The product changed after this request was made. Ask for a fresh request.' });
+        return;
+      }
+      const gate = gateDecision(db, 'PRODUCT_PRICING', request.id, req.auth!, request.requested_by, decision as 'APPROVE' | 'REJECT', request.changes_json);
+      if ('respond' in gate) {
+        res.status(gate.respond.status).json(gate.respond.body);
+        return;
+      }
+      gate.proceed();
+      if (decision === 'REJECT') {
+        close('REJECTED', note?.trim() || null);
+        logCreditAudit(db, req, { correlationId: prod.code, action: 'PRODUCT_PRICING_REJECTED', entityType: 'PRODUCT', entityId: prodId,
+          after: { requestId: request.id }, reason: note?.trim() || 'Pricing change rejected' });
+        res.json({ request: db.prepare(`SELECT * FROM product_pricing_requests WHERE id = ?`).get(request.id) });
+        return;
+      }
+      const { feeBps, accessFeeBps, maintenanceFeeBps, interestRateBps, minAmountKes, maxAmountKes, status } = JSON.parse(request.changes_json) as {
+        feeBps?: number; accessFeeBps?: number; maintenanceFeeBps?: number; interestRateBps?: number; minAmountKes?: number; maxAmountKes?: number; status?: string;
+      };
+      const reason = request.reason;
+      const nextMin = minAmountKes !== undefined ? kesToCents(minAmountKes) : prod.min_amount_cents;
+      const nextMax = maxAmountKes !== undefined ? kesToCents(maxAmountKes) : prod.max_amount_cents;
+      const nextStatus = status || prod.status;
+      close('APPROVED', note?.trim() || null);
 
   db.prepare(
     `UPDATE products
@@ -258,10 +366,11 @@ creditRouter.patch(
       interestRateMonthlyBps: interestRateBps ?? prod.interest_rate_bps,
       status: nextStatus,
     }),
-    reason?.trim() || 'Prospective monthly product pricing update',
+    `${reason.trim()} (requested by ${request.requested_by}, approved by ${req.auth!.userId})`,
     now
   );
-  res.json({ product: db.prepare(`SELECT * FROM products WHERE id = ?`).get(prodId) });
+  res.json({ product: db.prepare(`SELECT * FROM products WHERE id = ?`).get(prodId), request: db.prepare(`SELECT * FROM product_pricing_requests WHERE id = ?`).get(request.id) });
+    });
   }
 );
 
@@ -345,12 +454,17 @@ creditRouter.post(
     };
 
     const validFamilies = ['SALARY_ADVANCE', 'PAYROLL_FINANCING', 'WORKING_CAPITAL', 'DIGITAL_INFRASTRUCTURE'];
-    if (!b.productFamily || !validFamilies.includes(b.productFamily) || !b.purpose?.trim()) {
+    if (!b.productFamily || !validFamilies.includes(b.productFamily) || typeof b.purpose !== 'string' || !b.purpose.trim() || b.purpose.length > 1000) {
       res.status(400).json({ error: 'Valid productFamily, requestedAmountKes, and purpose are required' });
       return;
     }
     if (typeof b.requestedAmountKes !== 'number' || !Number.isFinite(b.requestedAmountKes) || b.requestedAmountKes <= 0) {
       res.status(400).json({ error: 'requestedAmountKes must be a positive number' });
+      return;
+    }
+    if (!optionalText(b.productSubtype, 60) || !optionalText(b.collateralSummary, 4000) || !optionalText(b.technicalNotes, 4000) ||
+        (b.borrowerId !== undefined && typeof b.borrowerId !== 'string')) {
+      res.status(400).json({ error: 'productSubtype, collateralSummary, technicalNotes or borrowerId is not valid text' });
       return;
     }
     if (b.structure !== undefined && !['TERM', 'REVOLVING', 'ADVANCE'].includes(b.structure)) {
@@ -387,6 +501,12 @@ creditRouter.post(
       return;
     }
     const reqCents = kesToCents(b.requestedAmountKes);
+    if (reqCents < product.min_amount_cents) {
+      res.status(400).json({
+        error: `Requested amount is below the minimum product limit of KES ${Math.round(product.min_amount_cents / 100).toLocaleString()}.`,
+      });
+      return;
+    }
     if (product && reqCents > product.max_amount_cents) {
       res.status(400).json({
         error: `Requested amount exceeds maximum product limit of KES ${Math.round(product.max_amount_cents / 100).toLocaleString()}.`,
@@ -436,20 +556,24 @@ creditRouter.post(
 
     const cnt = (db.prepare(`SELECT COUNT(*) AS cnt FROM credit_applications`).get() as { cnt: number }).cnt;
     const id = newId('app');
-    const appNo = `APP-2026-${String(cnt + 104).padStart(4, '0')}`;
+    const appNo = `APP-${todayNairobiISO().slice(0, 4)}-${String(cnt + 104).padStart(4, '0')}`;
     const now = nowNairobiISO();
 
     const arrCents = kesToCents(b.arrKes || (b.mrrKes ? b.mrrKes * 12 : 0));
     const netMargin = (b.monthlyRevenueKes || 0) - (b.monthlyExpenseKes || 0);
     const scoreable = isScorecardApplicable(b.productFamily);
+    // Figures entered at submission are unverified, so they flag obvious problems but never grade the
+    // applicant: the score and grade come from underwriting (assessment or scorecard).
+    void netMargin;
     const affordabilityStatus = !scoreable
       ? 'FULLY_SECURED'
       : arrCents > 0 && reqCents > Math.round(arrCents * 0.7)
       ? 'REVIEW_70PCT_ARR_CAP'
-      : netMargin < 0
-      ? 'FAIL'
-      : 'PASS';
-    const assignedOfficer = req.auth!.portal === 'ADMIN' ? req.auth!.userId : 'usr_credit_1';
+      : 'PENDING';
+    const assignedOfficer =
+      req.auth!.portal === 'ADMIN'
+        ? req.auth!.userId
+        : ((db.prepare(`SELECT id FROM users WHERE portal='ADMIN' AND status='ACTIVE' AND role='CREDIT_MANAGER' ORDER BY created_at, id LIMIT 1`).get() as { id: string } | undefined)?.id ?? null);
 
     db.prepare(
       `INSERT INTO credit_applications (
@@ -477,8 +601,8 @@ creditRouter.post(
       kesToCents(b.monthlyExpenseKes || 0),
       b.collateralSummary || null,
       b.technicalNotes || null,
-      scoreable ? (affordabilityStatus === 'PASS' ? 80 : 64) : null,
-      scoreable ? (affordabilityStatus === 'PASS' ? 'B+' : 'C+') : 'EXEMPT',
+      null,
+      scoreable ? null : 'EXEMPT',
       affordabilityStatus,
       assignedOfficer,
       now
@@ -501,9 +625,13 @@ creditRouter.post(
 /**
  * Borrower-initiated withdrawal of a pending application prior to conditional offer / approval
  */
-creditRouter.patch('/applications/:id/withdraw', requirePortal('CLIENT', 'SME'), (req, res) => {
+creditRouter.patch('/applications/:id/withdraw', requirePortal('CLIENT', 'SME'), requireCapability('canEdit'), (req, res) => {
   const appId = String(req.params.id);
   const { reason } = (req.body || {}) as { reason?: string };
+  if (!optionalText(reason, 500)) {
+    res.status(400).json({ error: 'reason must be text of up to 500 characters' });
+    return;
+  }
   const db = getDb();
 
   const app = db.prepare(`SELECT * FROM credit_applications WHERE id = ?`).get(appId) as
@@ -584,6 +712,10 @@ creditRouter.patch(
       technicalNotes?: string;
       status?: 'SUBMITTED' | 'UNDERWRITING';
     };
+    if (!optionalText(b.collateralSummary, 4000) || !optionalText(b.technicalNotes, 4000)) {
+      res.status(400).json({ error: 'collateralSummary and technicalNotes must be text of up to 4,000 characters' });
+      return;
+    }
     if (b.status !== undefined && !['SUBMITTED', 'UNDERWRITING'].includes(b.status)) {
       res.status(400).json({ error: "Assessment status can only transition between 'SUBMITTED' and 'UNDERWRITING'. Use /decide for approvals or declines." });
       return;
@@ -746,6 +878,17 @@ function buildDefaultInputsForApp(db: ReturnType<typeof getDb>, app: any): Alter
     )
     .get(app.borrower_type, app.borrower_id) as any;
 
+  // Evidence on file: only verified statements count towards coverage, and bureau fields stay unknown
+  // until a bureau check exists. Without evidence the draft is provisional, never a strong score.
+  const verifiedCoverage = Number(
+    (db.prepare(
+      `SELECT COALESCE(MAX(coverage_months), 0) AS m FROM credit_score_documents
+       WHERE application_id = ? AND review_status = 'VERIFIED' AND doc_category IN ('BANK_STATEMENT','MPESA_STATEMENT')`
+    ).get(app.id) as { m: number } | undefined)?.m || 0
+  );
+  const hasStatements = verifiedCoverage > 0;
+  const hasCrb = !!crbCheck;
+
   const reqKes = Math.round(Number(app.requested_amount_cents || 0) / 100);
   const tenorDays = Number(app.tenor_days || 180);
   const months = Math.max(1, Math.round(tenorDays / 30));
@@ -783,13 +926,13 @@ function buildDefaultInputsForApp(db: ReturnType<typeof getDb>, app: any): Alter
 
   const kybVerified = sme ? sme.kyb_status === 'VERIFIED' : true;
   return {
-    statementCoverageMonths: 12,
+    statementCoverageMonths: verifiedCoverage,
     statementIntegrityConcern: false,
-    reconciledWithinTolerance: true,
+    reconciledWithinTolerance: hasStatements,
     excludedTransfersKes: Math.round(revKes * 0.14),
     excludedFinancingKes: 0,
 
-    verifiedOperatingInflowsPct: 91.5,
+    verifiedOperatingInflowsPct: hasStatements ? 91.5 : 0,
     repeatableReceiptsPct: recurringEvidenced ? 74.0 : 52.0,
     credibleBusinessCycleEvidence: true,
     recentRevenueTrendPct: 6.4,
@@ -798,7 +941,7 @@ function buildDefaultInputsForApp(db: ReturnType<typeof getDb>, app: any): Alter
     shortfallMonthsCount: 0,
     topCustomerSharePct: sme?.is_isp_telecom ? 24.5 : 31.0,
     liquidityBufferDays: 22,
-    debtPaymentConduct: existingExpCents > 0 ? 'CURRENT_TIMELY' : 'NO_HISTORY_OR_MINOR_CURED',
+    debtPaymentConduct: !hasCrb ? null : existingExpCents > 0 ? 'CURRENT_TIMELY' : 'NO_HISTORY_OR_MINOR_CURED',
 
     ttmOperatingReceiptsKes: Math.round(revKes * 12),
     recurringRevenueEvidenced: recurringEvidenced,
@@ -810,7 +953,7 @@ function buildDefaultInputsForApp(db: ReturnType<typeof getDb>, app: any): Alter
     expenseCvPct: 19.5,
     materialUnexplainedExpenseSpikes: false,
     positiveCashFlowMonths6m: 5,
-    expenseVerifiedPct: 92.0,
+    expenseVerifiedPct: hasStatements ? 92.0 : 0,
 
     keyPersonContinuityScore: sme ? 4 : 3,
     managementDelegationScore: sme ? 3 : 2,
@@ -819,11 +962,11 @@ function buildDefaultInputsForApp(db: ReturnType<typeof getDb>, app: any): Alter
     registrationComplianceScore: kybVerified ? 3 : 1,
     legalEligibilityBreach: false,
 
-    crbHistoryBand: crbCheck?.result_status === 'MATCHED' ? 'CLEAN_24M' : 'CLEAN_LIMITED_OR_MINOR',
-    crbCurrentArrearsBand: 'NONE',
-    crbDirectorsBand: 'CLEAN',
-    crbObligationsConsistent: true,
-    crbNoRecentUnresolved24m: true,
+    crbHistoryBand: !hasCrb ? null : crbCheck.result_status === 'MATCHED' ? 'CLEAN_24M' : 'CLEAN_LIMITED_OR_MINOR',
+    crbCurrentArrearsBand: hasCrb ? 'NONE' : null,
+    crbDirectorsBand: hasCrb ? 'CLEAN' : null,
+    crbObligationsConsistent: hasCrb,
+    crbNoRecentUnresolved24m: hasCrb,
     crbUnderActiveDispute: false,
 
     verifiedYearsOperating: sme?.registration_number?.includes('2019')
@@ -835,11 +978,11 @@ function buildDefaultInputsForApp(db: ReturnType<typeof getDb>, app: any): Alter
     paymentWindows,
 
     confidenceComponents: {
-      coverageAndRecency: 24,
-      sourceProvenance: 18,
-      reconciliation: 19,
-      transactionClassification: 13,
-      crossSourceConsistency: 9,
+      coverageAndRecency: hasStatements ? 24 : 0,
+      sourceProvenance: hasStatements ? 18 : 0,
+      reconciliation: hasStatements ? 19 : 0,
+      transactionClassification: hasStatements ? 13 : 0,
+      crossSourceConsistency: hasStatements ? 9 : 0,
       identityDocumentConsistency: kybVerified ? 9 : 6,
     },
 
@@ -987,6 +1130,10 @@ creditRouter.post(
       res.status(400).json({ error: SCORECARD_EXEMPT_REASON });
       return;
     }
+    if (closedApplication(app.status)) {
+      res.status(409).json({ error: `Application is ${app.status}; its scorecard can no longer change.` });
+      return;
+    }
 
     const inputs = req.body.inputs as AlternativeDataInputs;
     if (!inputs || typeof inputs !== 'object') {
@@ -1109,13 +1256,16 @@ creditRouter.post(
     rationale: string;
     assessmentVersion?: number;
   };
-  if (!factorCode || !correctedValue || !reasonCode || !rationale?.trim()) {
+  const short = (v: unknown) => typeof v === 'string' && !!v.trim() && v.length <= 200;
+  if (!short(factorCode) || !short(correctedValue) || !short(reasonCode) || typeof rationale !== 'string' || !rationale.trim() ||
+      rationale.length > 2000 || !optionalText(originalValue, 200) ||
+      (assessmentVersion !== undefined && (!Number.isInteger(assessmentVersion) || assessmentVersion < 1))) {
     res.status(400).json({ error: 'factorCode, correctedValue, reasonCode, and rationale are required' });
     return;
   }
   const db = getDb();
-  const app = db.prepare(`SELECT product_family FROM credit_applications WHERE id = ?`).get(appId) as
-    | { product_family: string }
+  const app = db.prepare(`SELECT product_family, status, application_no, borrower_type, borrower_id FROM credit_applications WHERE id = ?`).get(appId) as
+    | { product_family: string; status: string; application_no: string; borrower_type: string; borrower_id: string }
     | undefined;
   if (!app) {
     res.status(404).json({ error: 'Credit application not found' });
@@ -1123,6 +1273,15 @@ creditRouter.post(
   }
   if (!isScorecardApplicable(app.product_family)) {
     res.status(400).json({ error: SCORECARD_EXEMPT_REASON });
+    return;
+  }
+  if (closedApplication(app.status)) {
+    res.status(409).json({ error: `Application is ${app.status}; overrides can no longer be recorded.` });
+    return;
+  }
+  if (assessmentVersion !== undefined &&
+      !db.prepare('SELECT 1 FROM credit_score_assessments WHERE application_id = ? AND version = ?').get(appId, assessmentVersion)) {
+    res.status(404).json({ error: 'Scorecard version not found for this application' });
     return;
   }
   const id = newId('ovr');
@@ -1145,6 +1304,15 @@ creditRouter.post(
     req.auth!.fullName,
     now
   );
+  logCreditAudit(db, req, {
+    correlationId: app.application_no,
+    smeId: app.borrower_type === 'SME' ? app.borrower_id : null,
+    action: 'SCORECARD_OVERRIDE_RECORDED',
+    entityType: 'CREDIT_APPLICATION',
+    entityId: appId,
+    after: { overrideId: id, factorCode, originalValue: originalValue || 'N/A', correctedValue, reasonCode, assessmentVersion: assessmentVersion || 1 },
+    reason: rationale.trim(),
+  });
   res.status(201).json({ override: db.prepare(`SELECT * FROM credit_score_overrides WHERE id = ?`).get(id) });
   }
 );
@@ -1199,8 +1367,8 @@ creditRouter.post(
   async (req, res) => {
   const appId = String(req.params.id);
   const db = getDb();
-  const app = db.prepare(`SELECT id, product_family FROM credit_applications WHERE id = ?`).get(appId) as
-    | { id: string; product_family: string }
+  const app = db.prepare(`SELECT id, product_family, status FROM credit_applications WHERE id = ?`).get(appId) as
+    | { id: string; product_family: string; status: string }
     | undefined;
   if (!app) {
     res.status(404).json({ error: 'Credit application not found' });
@@ -1208,6 +1376,10 @@ creditRouter.post(
   }
   if (!isScorecardApplicable(app.product_family)) {
     res.status(400).json({ error: SCORECARD_EXEMPT_REASON });
+    return;
+  }
+  if (closedApplication(app.status)) {
+    res.status(409).json({ error: `Application is ${app.status}; its evidence can no longer change.` });
     return;
   }
 
@@ -1235,7 +1407,9 @@ creditRouter.post(
     res.status(400).json({ error: 'Valid docCategory is required.' });
     return;
   }
-  if (!title?.trim() || !fileName?.trim() || !contentBase64) {
+  if (typeof title !== 'string' || !title.trim() || title.length > 200 || typeof fileName !== 'string' || !fileName.trim() ||
+      typeof contentBase64 !== 'string' || !contentBase64 || !optionalText(notes, 2000) || !optionalText(sourceProvenance, 60) ||
+      !optionalText(mimeType, 120)) {
     res.status(400).json({ error: 'title, fileName, and file contentBase64 are required.' });
     return;
   }
@@ -1252,20 +1426,18 @@ creditRouter.post(
     return;
   }
 
-  const safeOriginal = path.basename(fileName.trim()).replace(/[^a-zA-Z0-9._-]/g, '_');
+  const safeOriginal = safeUploadName(fileName);
   const id = newId('rdoc');
   const uploadsDir = getRiskUploadsDir();
   const storedPath = path.join(uploadsDir, `${id}_${safeOriginal}`);
 
 
   const sha256Hash = crypto.createHash('sha256').update(buf).digest('hex');
-  const resolvedMime =
-    mimeType?.trim() ||
-    (safeOriginal.toLowerCase().endsWith('.pdf')
-      ? 'application/pdf'
-      : safeOriginal.toLowerCase().endsWith('.csv')
-      ? 'text/csv'
-      : 'application/octet-stream');
+  const resolvedMime = RISK_DOC_TYPES[path.extname(safeOriginal).toLowerCase()];
+  if (!resolvedMime) {
+    res.status(400).json({ error: 'Upload a PDF, CSV, TXT, image, Excel or Word file.' });
+    return;
+  }
 
   // Auto-parse CSV Bank / M-Pesa statements into Policy v1.0 cash-flow & 6-window timing analytics!
   let extractedSummary = null;
@@ -1300,7 +1472,7 @@ creditRouter.post(
     docCategory,
     pillar,
     title.trim(),
-    fileName.trim(),
+    safeOriginal,
     storedPath,
     resolvedMime,
     buf.length,
@@ -1322,7 +1494,7 @@ creditRouter.post(
     req.auth!.userId,
     req.auth!.role,
     appId,
-    JSON.stringify({ docCategory, fileName: fileName.trim(), bytes: buf.length, sha256: sha256Hash.slice(0, 16) }),
+    JSON.stringify({ docCategory, fileName: safeOriginal, bytes: buf.length, sha256: sha256Hash.slice(0, 16) }),
     `Uploaded ${docCategory} for risk analysis review`,
     now
   );
@@ -1376,11 +1548,16 @@ creditRouter.get(
     res.status(404).json({ error: 'Document not found' });
     return;
   }
-  const disp = req.query.download === '1' ? 'attachment' : 'inline';
   if (doc.stored_path && fs.existsSync(doc.stored_path)) {
-    res.setHeader('Content-Type', doc.mime_type || 'application/octet-stream');
-    res.setHeader('Content-Disposition', `${disp}; filename="${doc.file_name.replace(/"/g, '')}"`);
-    res.sendFile(doc.stored_path);
+    const type = RISK_DOC_TYPES[path.extname(doc.file_name).toLowerCase()] || 'application/octet-stream';
+    const inline = req.query.download !== '1' && INLINE_RISK_DOC_TYPES.has(type);
+    res.set({
+      'Content-Type': inline ? type : 'application/octet-stream',
+      'Content-Disposition': `${inline ? 'inline' : 'attachment'}; filename="${doc.file_name.replace(/[^A-Za-z0-9._\- ()]/g, '_')}"`,
+      'Content-Security-Policy': "sandbox; default-src 'none'; img-src 'self'; style-src 'unsafe-inline'",
+      'Cache-Control': 'private, no-store',
+    });
+    res.sendFile(doc.stored_path, { headers: { 'Content-Type': inline ? type : 'application/octet-stream' } });
     return;
   }
   // Seeded reference metadata without local binary
@@ -1407,11 +1584,19 @@ creditRouter.patch(
     return;
   }
   const db = getDb();
+  if (!optionalText(reviewNotes, 2000)) {
+    res.status(400).json({ error: 'reviewNotes must be text of up to 2,000 characters' });
+    return;
+  }
   const doc = db
-    .prepare(`SELECT id, file_name FROM credit_score_documents WHERE id = ? AND application_id = ?`)
-    .get(docId, appId) as { id: string; file_name: string } | undefined;
+    .prepare(`SELECT d.id, d.file_name, a.status AS app_status FROM credit_score_documents d JOIN credit_applications a ON a.id = d.application_id WHERE d.id = ? AND d.application_id = ?`)
+    .get(docId, appId) as { id: string; file_name: string; app_status: string } | undefined;
   if (!doc) {
     res.status(404).json({ error: 'Document not found' });
+    return;
+  }
+  if (closedApplication(doc.app_status)) {
+    res.status(409).json({ error: `Application is ${doc.app_status}; its evidence can no longer change.` });
     return;
   }
   const now = nowNairobiISO();
@@ -1465,10 +1650,14 @@ creditRouter.delete(
     const docId = String(req.params.docId);
     const db = getDb();
     const doc = db
-      .prepare(`SELECT id, file_name, stored_path FROM credit_score_documents WHERE id = ? AND application_id = ?`)
-      .get(docId, appId) as { id: string; file_name: string; stored_path: string | null } | undefined;
+      .prepare(`SELECT d.id, d.file_name, d.stored_path, d.review_status, a.status AS app_status FROM credit_score_documents d JOIN credit_applications a ON a.id = d.application_id WHERE d.id = ? AND d.application_id = ?`)
+      .get(docId, appId) as { id: string; file_name: string; stored_path: string | null; review_status: string; app_status: string } | undefined;
     if (!doc) {
       res.status(404).json({ error: 'Document not found' });
+      return;
+    }
+    if (closedApplication(doc.app_status) || doc.review_status === 'VERIFIED') {
+      res.status(409).json({ error: 'Verified evidence and evidence on a decided application are kept. Reject it instead.' });
       return;
     }
     db.prepare(`DELETE FROM credit_score_documents WHERE id = ?`).run(docId);
@@ -1511,7 +1700,7 @@ creditRouter.post(
       res.status(400).json({ error: `Invalid decision. Must be one of: ${validDecisions.join(', ')}.` });
       return;
     }
-    if (!rationale || !rationale.trim()) {
+    if (typeof rationale !== 'string' || !rationale.trim() || rationale.length > 4000) {
       res.status(400).json({ error: 'Mandatory decision rationale is required for audit trail.' });
       return;
     }
@@ -1535,6 +1724,7 @@ creditRouter.post(
           requested_amount_cents: number;
           tenor_days: number;
           status: string;
+          assigned_officer: string | null;
         }
       | undefined;
 
@@ -1545,6 +1735,19 @@ creditRouter.post(
     if (!['SUBMITTED', 'UNDERWRITING', 'CONDITIONALLY_APPROVED'].includes(app.status)) {
       res.status(400).json({ error: `Application ${app.application_no} is already ${app.status} and cannot be re-decided.` });
       return;
+    }
+    // Four eyes on every approval path (Committee and the approval inbox): whoever submitted or
+    // originated the application cannot approve it.
+    if (decision === 'APPROVE' || decision === 'CONDITIONALLY_APPROVE') {
+      const maker =
+        (db.prepare(
+          `SELECT actor_user_id FROM audit_events WHERE entity_type='CREDIT_APPLICATION' AND entity_id=?
+             AND action IN ('CREDIT_APPLICATION_SUBMITTED','APPLICATION_SUBMITTED') ORDER BY created_at, id LIMIT 1`
+        ).get(app.id) as { actor_user_id: string } | undefined)?.actor_user_id ?? app.assigned_officer;
+      if (maker && maker === req.auth!.userId && !approvalControl(db, 'CREDIT_DECISION').allowInitiator) {
+        res.status(403).json({ error: 'An independent checker must approve this application.' });
+        return;
+      }
     }
 
     const now = nowNairobiISO();
@@ -1560,13 +1763,13 @@ creditRouter.post(
       }
     }
 
-    const immediateInboxPayment = req.body.approvalInbox === true && decision === 'APPROVE'
-      && disburseImmediately !== false && app.product_family !== 'PAYROLL_FINANCING';
-    const evidence = immediateInboxPayment
-      ? findOutboundEvidence(db, String(req.body.statementRef || ''), 'BANK_TRANSFER', app.requested_amount_cents, app.borrower_name)
+    // Booking a disbursement needs the bank's own record of it, whichever screen approves.
+    const immediatePayment = decision === 'APPROVE' && disburseImmediately !== false && app.product_family !== 'PAYROLL_FINANCING';
+    const evidence = immediatePayment
+      ? findOutboundEvidence(db, String(req.body.statementRef || ''), 'BANK_TRANSFER', app.requested_amount_cents, app.borrower_name, undefined, req.auth!.userId)
       : null;
-    if (immediateInboxPayment && !evidence) {
-      res.status(400).json({ error: 'An unmatched outbound bank statement with this reference, borrower and amount is required.' });
+    if (immediatePayment && !evidence) {
+      res.status(400).json({ error: selfImportedEvidence(db, String(req.body.statementRef || ''), req.auth!.userId) || 'To disburse now, enter the reference of an unmatched outbound bank statement line for this borrower and amount, or approve without disbursing.' });
       return;
     }
     return runInTx(db, () => {
@@ -1636,10 +1839,11 @@ creditRouter.post(
           ? 'DI'
           : 'SA';
       let seqOffset = fCnt + 10;
-      let facNo = `RC-${prefix}-2026-${String(seqOffset).padStart(3, '0')}`;
+      const facYear = today.slice(0, 4);
+      let facNo = `RC-${prefix}-${facYear}-${String(seqOffset).padStart(3, '0')}`;
       while (db.prepare(`SELECT 1 FROM facilities WHERE facility_no = ?`).get(facNo)) {
         seqOffset += 1;
-        facNo = `RC-${prefix}-2026-${String(seqOffset).padStart(3, '0')}`;
+        facNo = `RC-${prefix}-${facYear}-${String(seqOffset).padStart(3, '0')}`;
       }
     const shouldDisburse = disburseImmediately !== false && app.product_family !== 'PAYROLL_FINANCING';
     const disbursed = shouldDisburse ? app.requested_amount_cents : 0;
@@ -1727,7 +1931,7 @@ creditRouter.post(
         app.borrower_name,
         facNo,
         disbursed,
-        evidence?.statement_ref || `RTGS-${facNo}`,
+        evidence!.statement_ref,
         req.auth!.userId,
         now,
         now
@@ -1909,6 +2113,10 @@ creditRouter.post(
         res.status(400).json({ error: `Cannot post drawdown on facility with status ${fac.status}.` });
         return;
       }
+      if ((fac as { maturity_date?: string | null }).maturity_date && String((fac as { maturity_date?: string | null }).maturity_date) < todayNairobiISO()) {
+        res.status(400).json({ error: 'This facility has matured. Renew or restructure it before drawing again.' });
+        return;
+      }
       if (fac.structure !== 'REVOLVING') {
         res.status(400).json({ error: 'Additional drawdowns are only permitted on REVOLVING facilities.' });
         return;
@@ -1923,7 +2131,7 @@ creditRouter.post(
       }
 
       const today = todayNairobiISO();
-      const statement = typeof statementRef === 'string' && facilityStatement(db,fac.id,'OUTBOUND','BANK_TRANSFER',statementRef,amtCents,today);
+      const statement = typeof statementRef === 'string' && facilityStatement(db,fac.id,'OUTBOUND','BANK_TRANSFER',statementRef,amtCents,today,undefined,req.auth!.userId);
       if (!statement) return void res.status(409).json({error:'Import one unmatched outbound bank statement for today with this reference, borrower and amount in Main Payments.'});
       const instructionId = newId('pay');
       db.prepare(
@@ -2014,6 +2222,10 @@ creditRouter.post(
       res.status(400).json({ error: 'Valid YYYY-MM-DD newMaturityDate and non-empty reason are required' });
       return;
     }
+    if (newMaturityDate <= todayNairobiISO() || reason.length > 1000) {
+      res.status(400).json({ error: 'newMaturityDate must be after today and the reason at most 1,000 characters' });
+      return;
+    }
     if (
       newInterestRateBps !== undefined &&
       (typeof newInterestRateBps !== 'number' || !Number.isInteger(newInterestRateBps) || newInterestRateBps < 0 || newInterestRateBps > 10000)
@@ -2024,7 +2236,7 @@ creditRouter.post(
     const db = getDb();
     return runInTx(db, () => {
       const fac = db.prepare(`SELECT * FROM facilities WHERE id = ?`).get(facId) as
-        | { id: string; facility_no: string; obligor_type: string; obligor_id: string; maturity_date: string; interest_rate_bps: number; status: string }
+        | { id: string; facility_no: string; obligor_type: string; obligor_id: string; maturity_date: string; interest_rate_bps: number; status: string; days_past_due: number }
         | undefined;
       if (!fac) {
         res.status(404).json({ error: 'Facility not found' });
@@ -2044,7 +2256,7 @@ creditRouter.post(
         action: 'FACILITY_RESTRUCTURED',
         entityType: 'FACILITY',
         entityId: facId,
-        before: { maturityDate: fac.maturity_date, rateBps: fac.interest_rate_bps, status: fac.status },
+        before: { maturityDate: fac.maturity_date, rateBps: fac.interest_rate_bps, status: fac.status, daysPastDue: fac.days_past_due },
         after: { maturityDate: newMaturityDate.trim(), rateBps: newInterestRateBps ?? fac.interest_rate_bps, status: 'RESTRUCTURED' },
         reason: reason.trim(),
       });
@@ -2162,7 +2374,7 @@ creditRouter.get(
         : 0;
   const accruedCents = Number(facility.accrued_interest_fees_cents || 0);
   const repaidPrincipalCents = Math.max(0, disbursedCents - outstandingCents);
-  const rateBps = Number(facility.interest_rate_bps || 300);
+  const rateBps = Number(facility.interest_rate_bps ?? 0);
 
   const addMonthsISO = (iso: string, monthsDelta: number): string => {
     const [yStr, mStr, dStr] = iso.slice(0, 10).split('-');
@@ -2189,13 +2401,10 @@ creditRouter.get(
   const remainingMonths =
     facility.status === 'SETTLED' || outstandingCents === 0 ? 0 : monthDiffInclusive(nextDueBase, maturityBase);
 
-  const paidMonths =
-    repaidPrincipalCents > 0
-      ? Math.max(
-          1,
-          Math.min(12, Math.round((repaidPrincipalCents / Math.max(1, disbursedCents)) * Math.max(6, remainingMonths + 2)))
-        )
-      : 0;
+  // Paid rows are the borrower's actual cleared receipts (value date and amount), never estimates.
+  const clearedReceipts = (receipts as Array<{ value_date: string; amount_cents: number; clearing_status: string }>)
+    .filter((r) => r.clearing_status === 'CLEARED');
+  const paidMonths = clearedReceipts.length;
 
   const instalments: Array<{
     instalmentNo: number;
@@ -2210,28 +2419,22 @@ creditRouter.get(
   }> = [];
 
   let runningOpening = disbursedCents;
-  let remainingRepaidToAssign = repaidPrincipalCents;
-  for (let i = 0; i < paidMonths; i++) {
-    const isLastPaid = i === paidMonths - 1;
-    const principalCents = isLastPaid ? remainingRepaidToAssign : Math.round(repaidPrincipalCents / paidMonths);
-    remainingRepaidToAssign = Math.max(0, remainingRepaidToAssign - principalCents);
-    const interestCents = Math.round(runningOpening * (rateBps / 10000));
-    const totalDueCents = principalCents + interestCents;
-    const closingBalanceCents = Math.max(0, runningOpening - principalCents);
-    const dueDate = addCalendarDaysISO(nextDueBase, -30 * (paidMonths - i));
+  clearedReceipts.forEach((receipt, i) => {
+    const paid = Number(receipt.amount_cents || 0);
+    const closingBalanceCents = Math.max(0, runningOpening - paid);
     instalments.push({
       instalmentNo: i + 1,
-      dueDate,
+      dueDate: String(receipt.value_date).slice(0, 10),
       openingBalanceCents: runningOpening,
-      principalCents,
-      interestCents,
-      totalDueCents,
+      principalCents: paid,
+      interestCents: 0,
+      totalDueCents: paid,
       closingBalanceCents,
-      paidCents: totalDueCents,
+      paidCents: paid,
       status: 'PAID',
     });
     runningOpening = closingBalanceCents;
-  }
+  });
 
   let remainingOutstandingToAssign = outstandingCents;
   runningOpening = outstandingCents;
@@ -2336,6 +2539,12 @@ const MOVABLE_MPSR_CATEGORIES = [
   'CROSS_CONNECT',
   'CORPORATE_GUARANTEE',
 ];
+
+/** Movable security counts as perfected only once a verified MPSR certificate is on file for it. */
+function mpsrCertificateMissing(db: ReturnType<typeof getDb>, assetId: string, category: string): boolean {
+  return MOVABLE_MPSR_CATEGORIES.includes(category) && !db.prepare(
+    "SELECT 1 FROM documents WHERE subject_type='COLLATERAL' AND subject_id=? AND doc_type='MPSR_CERTIFICATE' AND status='VERIFIED'").get(assetId);
+}
 
 function validateCollateralPerfection(
   category: string,
@@ -2526,6 +2735,7 @@ creditRouter.get(
       summary,
       smes,
       facilities: allFacilities,
+      revaluationRequests: db.prepare(`SELECT id, payload_json, summary_json, reason, requested_by, requested_by_name, requested_at FROM settings_change_requests WHERE kind='ASSET_REVALUATION' AND status='PENDING' ORDER BY requested_at`).all(),
     });
   }
 );
@@ -2602,6 +2812,9 @@ creditRouter.post(
     if (legalErr) {
       res.status(400).json({ error: legalErr });
       return;
+    }
+    if (legalStatus === 'PLEDGEABLE_PERFECTED' && MOVABLE_MPSR_CATEGORIES.includes(category)) {
+      return void res.status(400).json({ error: 'Register the asset first, then attach its MPSR certificate and have it verified before marking it perfected.' });
     }
     const id = newId('ast');
     const now = nowNairobiISO();
@@ -2748,6 +2961,10 @@ creditRouter.patch(
       res.status(400).json({ error: legalErr });
       return;
     }
+    if (nextLegalStatus === 'PLEDGEABLE_PERFECTED' && existing.pledgeable_legal_status !== 'PLEDGEABLE_PERFECTED' &&
+        mpsrCertificateMissing(db, assetId, existing.asset_category)) {
+      return void res.status(409).json({ error: 'Attach the MPSR certificate and have it verified before marking this asset perfected.' });
+    }
     const nextHaircut =
       b.haircutPct !== undefined
         ? Number(b.haircutPct)
@@ -2889,10 +3106,39 @@ creditRouter.post(
       return;
     }
 
-    const now = nowNairobiISO();
     if (!valuerName?.trim()) return void res.status(400).json({ error: 'Enter the valuer who supplied this appraisal.' });
+    if (typeof valuerName !== 'string' || valuerName.length > 200) return void res.status(400).json({ error: 'Valuer name must be 200 characters or fewer.' });
+    if (notes !== undefined && notes !== null && (typeof notes !== 'string' || notes.length > 1000)) return void res.status(400).json({ error: 'Notes must be 1,000 characters or fewer.' });
+    const rule = approvalControl(db, 'COLLATERAL_REVALUATION');
+    if (!(rule.approvers === 1 && rule.allowInitiator)) {
+      if (db.prepare(`SELECT 1 FROM settings_change_requests WHERE kind='ASSET_REVALUATION' AND status='PENDING' AND json_extract(payload_json,'$.assetId')=?`).get(assetId))
+        return void res.status(409).json({ error: 'A revaluation for this asset is already waiting for approval.' });
+      const payload = { assetId, valuationKes, haircutPct: haircutPct ?? null, valuerName: valuerName.trim(), notes: notes?.trim() || null };
+      const nextHaircutPreview = haircutPct !== undefined ? Number(haircutPct) : Number(existing.haircut_pct ?? 25);
+      const summary = { title: existing.title, fromKes: Math.round(Number(existing.valuation_cents) / 100), toKes: valuationKes,
+        fromHaircut: Number(existing.haircut_pct ?? 25), toHaircut: nextHaircutPreview, valuer: valuerName.trim() };
+      const requestId = newId('scr');
+      const at = nowNairobiISO();
+      runInTx(db, () => {
+        db.prepare(`INSERT INTO settings_change_requests (id, kind, payload_json, summary_json, reason, status, requested_by, requested_by_name, requested_at)
+          VALUES (?, 'ASSET_REVALUATION', ?, ?, ?, 'PENDING', ?, ?, ?)`).run(requestId, JSON.stringify(payload), JSON.stringify(summary), notes?.trim() || null, req.auth!.userId, req.auth!.fullName, at);
+        logCreditAudit(db, req, { correlationId: assetId, smeId: existing.sme_id, action: 'COLLATERAL_REVALUATION_REQUESTED', entityType: 'ASSET_COLLATERAL', entityId: assetId,
+          before: { valuationCents: existing.valuation_cents, haircutPct: existing.haircut_pct }, after: summary, reason: notes?.trim() || 'Revaluation requested' });
+      });
+      return void res.status(202).json({ pendingApproval: true, requestId, message: 'Revaluation sent for approval. The asset value stays the same until it is approved.' });
+    }
+    applyRevaluation(db, req, existing, { valuationKes, haircutPct, valuerName, notes });
+    res.json({ asset: db.prepare(`SELECT * FROM assets_collateral WHERE id = ?`).get(assetId) });
+  }
+);
+
+function applyRevaluation(db: ReturnType<typeof getDb>, req: Parameters<typeof logCreditAudit>[1], existing: any,
+  input: { valuationKes: number; haircutPct?: number | null; valuerName: string; notes?: string | null }, approvalNote = '') {
+    const assetId = existing.id;
+    const { valuationKes, haircutPct, valuerName, notes } = input;
+    const now = nowNairobiISO();
     const nextVal = kesToCents(valuationKes);
-    const nextHaircut = haircutPct !== undefined ? Number(haircutPct) : Number(existing.haircut_pct ?? 25);
+    const nextHaircut = haircutPct !== undefined && haircutPct !== null ? Number(haircutPct) : Number(existing.haircut_pct ?? 25);
     const nextFsv = computeFsvCents(nextVal, nextHaircut, existing.pledgeable_legal_status);
 
     runInTx(db, () => {
@@ -2903,7 +3149,7 @@ creditRouter.post(
         assetId
       );
 
-      const detail = `${valuerName ? `Valuer: ${valuerName} · ` : ''}${notes?.trim() || 'Independent collateral revaluation logged.'}`;
+      const detail = `${valuerName ? `Valuer: ${valuerName} · ` : ''}${notes?.trim() || 'Independent collateral revaluation logged.'}${approvalNote}`;
       db.prepare(
         `INSERT INTO collateral_events (id, asset_id, event_type, previous_value, new_value, notes, actor_name, created_at)
          VALUES (?, ?, 'REVALUATION', ?, ?, ?, ?, ?)`
@@ -2928,10 +3174,36 @@ creditRouter.post(
         reason: detail,
       });
     });
+}
 
-    res.json({ asset: db.prepare(`SELECT * FROM assets_collateral WHERE id = ?`).get(assetId) });
-  }
-);
+creditRouter.post('/assets/revaluation-requests/:id/decide', requirePortal('ADMIN'), requireSubmodule('assets:registry', 'assets:coverage'), requireCapability('canApprove'), (req, res) => {
+  const { decision, notes } = (req.body || {}) as { decision?: string; notes?: unknown };
+  if (decision !== 'APPROVE' && decision !== 'REJECT') return void res.status(400).json({ error: 'decision must be APPROVE or REJECT.' });
+  if (notes !== undefined && (typeof notes !== 'string' || notes.length > 1000)) return void res.status(400).json({ error: 'Notes must be text of 1,000 characters or fewer.' });
+  const cleanNotes = typeof notes === 'string' ? notes.trim() : '';
+  if (decision === 'REJECT' && !cleanNotes) return void res.status(400).json({ error: 'Give a reason for rejecting this revaluation.' });
+  const db = getDb();
+  const request = db.prepare(`SELECT * FROM settings_change_requests WHERE id = ? AND kind = 'ASSET_REVALUATION'`).get(String(req.params.id)) as any;
+  if (!request) return void res.status(404).json({ error: 'Revaluation request not found.' });
+  if (request.status !== 'PENDING') return void res.status(409).json({ error: `This revaluation is already ${String(request.status).toLowerCase()}.` });
+  const payload = JSON.parse(request.payload_json) as { assetId: string; valuationKes: number; haircutPct: number | null; valuerName: string; notes: string | null };
+  const existing = db.prepare(`SELECT * FROM assets_collateral WHERE id = ?`).get(payload.assetId) as any;
+  if (decision === 'APPROVE' && (!existing || existing.status === 'RELEASED')) return void res.status(409).json({ error: 'This asset is no longer active, so the revaluation cannot be applied.' });
+  const gate = runInTx(db, () => gateDecision(db, 'COLLATERAL_REVALUATION', request.id, req.auth!, request.requested_by, decision, request.payload_json));
+  if ('respond' in gate) return void res.status(gate.respond.status).json(gate.respond.body);
+  const now = nowNairobiISO();
+  runInTx(db, () => {
+    gate.proceed();
+    db.prepare(`UPDATE settings_change_requests SET status=?, decided_by=?, decided_by_name=?, decided_at=?, decision_notes=? WHERE id=? AND status='PENDING'`)
+      .run(decision === 'APPROVE' ? 'APPROVED' : 'REJECTED', req.auth!.userId, req.auth!.fullName, now, cleanNotes || null, request.id);
+    if (decision === 'APPROVE') {
+      applyRevaluation(db, req, existing, payload, ` · Requested by ${request.requested_by_name}, approved by ${req.auth!.fullName}${gate.signers.length ? ', ' + gate.signers.join(', ') : ''}`);
+    } else if (existing) {
+      logCreditAudit(db, req, { correlationId: existing.id, smeId: existing.sme_id, action: 'COLLATERAL_REVALUATION_REJECTED', entityType: 'ASSET_COLLATERAL', entityId: existing.id, reason: cleanNotes });
+    }
+  });
+  res.json({ ok: true, status: decision === 'APPROVE' ? 'APPROVED' : 'REJECTED' });
+});
 
 creditRouter.post(
   '/assets/:id/inspect',
@@ -3001,7 +3273,7 @@ creditRouter.post(
   (req, res) => {
     const assetId = String(req.params.id);
     const { reason, forceOverride } = (req.body || {}) as { reason?: string; forceOverride?: boolean };
-    if (!reason?.trim() || (forceOverride !== undefined && typeof forceOverride !== 'boolean')) return void res.status(400).json({ error: 'A discharge reason and valid override selection are required.' });
+    if (typeof reason !== 'string' || !reason.trim() || reason.length > 1000 || (forceOverride !== undefined && typeof forceOverride !== 'boolean')) return void res.status(400).json({ error: 'A discharge reason (up to 1,000 characters) and valid override selection are required.' });
     if (forceOverride && !hasCapability(req.auth!.access, 'canApprove')) {
       res.status(403).json({ error: "Role capability denied: 'canApprove' permission is required for Committee Override release." });
       return;
@@ -3034,6 +3306,26 @@ creditRouter.post(
 
     const now = nowNairobiISO();
     const dischargeReason = reason.trim();
+    // Releasing security on a loan that is still owed needs two people: one requests, a different approver confirms.
+    if (outstandingCents > 0) {
+      const request = db.prepare(`SELECT id, actor_user_id FROM audit_events WHERE entity_type='ASSET_COLLATERAL' AND entity_id=?
+        AND action='COLLATERAL_EARLY_RELEASE_REQUESTED' AND created_at > COALESCE((SELECT MAX(created_at) FROM audit_events
+          WHERE entity_type='ASSET_COLLATERAL' AND entity_id=? AND action IN ('COLLATERAL_RELEASED','COLLATERAL_EARLY_RELEASE_CANCELLED')), '')
+        ORDER BY created_at DESC, id DESC LIMIT 1`).get(assetId, assetId) as { id: string; actor_user_id: string } | undefined;
+      const releaseRule = approvalControl(db, 'COLLATERAL_EARLY_RELEASE');
+      if (!request && !releaseRule.allowInitiator) {
+        logCreditAudit(db, req, {
+          correlationId: assetId, smeId: existing.sme_id, action: 'COLLATERAL_EARLY_RELEASE_REQUESTED', entityType: 'ASSET_COLLATERAL', entityId: assetId,
+          before: { status: existing.status, facilityId: existing.facility_id, outstandingCents }, after: { requested: true }, reason: dischargeReason,
+        });
+        return void res.status(202).json({ pendingSecondApproval: true, message: 'Early release requested. A different approver must confirm it before the collateral is released.' });
+      }
+      if (request) {
+        const gate = runInTx(db, () => gateDecision(db, 'COLLATERAL_EARLY_RELEASE', request.id, req.auth!, request.actor_user_id, 'APPROVE', { assetId }));
+        if ('respond' in gate) return void res.status(gate.respond.status === 403 ? 409 : gate.respond.status).json(gate.respond.body);
+        gate.proceed();
+      }
+    }
     runInTx(db, () => {
       db.prepare(`UPDATE assets_collateral SET status = 'RELEASED', released_at = ? WHERE id = ?`).run(now, assetId);
 
@@ -3100,7 +3392,7 @@ creditRouter.post(
         return;
       }
     }
-    if (!title?.trim() || !fileName?.trim()) {
+    if (typeof title !== 'string' || typeof fileName !== 'string' || !title.trim() || !fileName.trim()) {
       res.status(400).json({ error: 'title and fileName are required' });
       return;
     }
@@ -3116,18 +3408,19 @@ creditRouter.post(
       return;
     }
     const docId = newId('doc');
+    const storedName = safeUploadName(fileName);
     const sha256 = bytes ? crypto.createHash('sha256').update(bytes).digest('hex') : null;
     runInTx(db, () => {
       db.prepare(
         `INSERT INTO documents (id, subject_type, subject_id, doc_type, title, file_name, status, verified_by, expiry_date, version, uploaded_by, created_at)
          VALUES (?, 'COLLATERAL', ?, ?, ?, ?, 'PENDING', NULL, ?, 1, ?, ?)`
-      ).run(docId, assetId, docType || 'VALUATION_REPORT', title.trim(), fileName.trim(), expiryDate || null, req.auth!.userId, now);
+      ).run(docId, assetId, docType || 'VALUATION_REPORT', title.trim(), storedName, expiryDate || null, req.auth!.userId, now);
       if (bytes) db.prepare('INSERT INTO collateral_document_files (document_id, sha256, content) VALUES (?, ?, ?)').run(docId, sha256, bytes);
 
       db.prepare(
         `INSERT INTO collateral_events (id, asset_id, event_type, previous_value, new_value, notes, actor_name, created_at)
          VALUES (?, ?, 'DOCUMENT_ADDED', NULL, ?, ?, ?, ?)`
-      ).run(newId('cevt'), assetId, `${docType || 'VALUATION_REPORT'}: ${fileName.trim()}`, `Attached "${title.trim()}" to collateral dossier.`, req.auth!.fullName, now);
+      ).run(newId('cevt'), assetId, `${docType || 'VALUATION_REPORT'}: ${storedName}`, `Attached "${title.trim()}" to collateral dossier.`, req.auth!.fullName, now);
 
       logCreditAudit(db, req, {
         correlationId: docId,
@@ -3135,7 +3428,7 @@ creditRouter.post(
         action: 'COLLATERAL_DOCUMENT_ADDED',
         entityType: 'ASSET_COLLATERAL',
         entityId: assetId,
-        after: { docId, docType: docType || 'VALUATION_REPORT', fileName: fileName.trim(), sha256, byteLength: bytes?.length || 0 },
+        after: { docId, docType: docType || 'VALUATION_REPORT', fileName: storedName, sha256, byteLength: bytes?.length || 0 },
         reason: `Attached "${title.trim()}" to collateral dossier.`,
       });
     });

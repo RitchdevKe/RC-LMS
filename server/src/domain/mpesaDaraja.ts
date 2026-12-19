@@ -445,8 +445,15 @@ export async function initiateB2cDisbursement(
   if (!handset && sourceType==='SALARY_ADVANCE' && cfg?.env==='production' && process.env.DARAJA_SALARY_B2C_ENABLED!=='true') {
     throw new Error('Live salary payouts are paused.');
   }
+  // A payout with no originating loan, advance or payroll record has no approval behind it; real databases need it switched on explicitly.
+  if (sourceType === 'DIRECT_DISBURSEMENT' && !allowsDemoData(db) && process.env.DARAJA_DIRECT_B2C_ENABLED !== 'true') {
+    throw new Error('Direct M-Pesa payouts are switched off. Pay through the loan, salary advance or payroll workflow.');
+  }
   if (sourceType === 'B2C_TEST_EXPENSE') {
     if (commandId !== 'BusinessPayment' || params.sourceId) throw new Error('Test expenses require an independent BusinessPayment.');
+    const configured = Number((db.prepare("SELECT value FROM config_register WHERE key='B2C_TEST_MAX_KES'").get() as { value?: string } | undefined)?.value);
+    const maxKes = Number.isFinite(configured) && configured > 0 ? configured : 500;
+    if (amountCents > maxKes * 100) throw new Error(`A B2C test payment can be at most KES ${maxKes}.`);
     checkTestExpense(db);
   }
   const sourceId = params.sourceId || b2cId;

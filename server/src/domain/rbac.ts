@@ -169,7 +169,7 @@ export function resolveUserAccess(
       roleCode,
       roleName,
       capabilities: { ...FULL_CAPABILITIES },
-      allowedSubmodules: ALL_ADMIN_SUBMODULES.map((s) => s.submoduleId),
+      allowedSubmodules: ALL_ADMIN_SUBMODULES.map((s) => s.submoduleId).filter((id) => personaPreviewEnabled() || !isTestingSubmodule(id)),
       allowedWidgets: ALL_WIDGET_DEFS.map((w) => w.widgetKey),
     };
   }
@@ -268,12 +268,24 @@ export function resolveUserAccess(
     roleCode,
     roleName,
     capabilities,
-    allowedSubmodules,
+    allowedSubmodules: allowedSubmodules.filter((id) => personaPreviewEnabled() || !isTestingSubmodule(id)),
     allowedWidgets,
   };
 }
 
+// Persona preview is a testing tool. In production it is off unless explicitly enabled.
+export function personaPreviewEnabled(): boolean {
+  return process.env.NODE_ENV !== 'production' || process.env.MKASH_ENABLE_PERSONA_PREVIEW === 'true';
+}
+function isTestingSubmodule(id: string): boolean {
+  return id.startsWith('testing-dashboard');
+}
+
 export function isSubmoduleAllowed(access: UserAccessContext, ...submoduleIds: string[]): boolean {
+  if (!personaPreviewEnabled() && submoduleIds.length) {
+    submoduleIds = submoduleIds.filter((id) => !isTestingSubmodule(id));
+    if (!submoduleIds.length) return false;
+  }
   if (access.roleCode === 'SUPER_ADMIN') return true;
   if (submoduleIds.length === 0) return true;
   const set = new Set(access.allowedSubmodules);

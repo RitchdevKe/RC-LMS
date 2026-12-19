@@ -360,7 +360,8 @@ export const CrmModule: React.FC<CrmModuleProps> = ({
                       <td className="px-4 py-3">
                         <select
                           value={l.status}
-                          disabled={!canEdit}
+                          disabled={!canEdit || l.status === 'CONVERTED'}
+                          title={l.status === 'CONVERTED' ? 'Converted leads are closed.' : undefined}
                           onChange={async (e) => {
                             const status = e.target.value;
                             try {
@@ -665,7 +666,7 @@ export const CrmModule: React.FC<CrmModuleProps> = ({
                                 }}
                                 className="w-full rounded-lg border border-[#E6E0F0] bg-[#FAF8FD] px-2 py-1 text-[10px] font-bold text-[#310264]"
                               >
-                                {OPP_STAGES.map((st) => (
+                                {OPP_STAGES.filter((st) => st !== 'WON').map((st) => (
                                   <option key={st} value={st}>
                                     Stage: {st}
                                   </option>

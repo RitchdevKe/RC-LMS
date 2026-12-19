@@ -61,6 +61,10 @@ function authorityTierFor(amountCents: number): { label: string; tone: 'teal' | 
   return { label: 'Credit Committee (> 10M)', tone: 'purple' };
 }
 
+// Applications are graded by underwriting; until then there is no score to show.
+const scoreLabel = (a: { risk_score?: number | null; risk_grade?: string | null }) =>
+  a.risk_score === null || a.risk_score === undefined ? 'Not scored yet' : `${a.risk_score} (${a.risk_grade ?? '—'})`;
+
 export const CreditModule: React.FC<CreditModuleProps> = ({
   activeNav,
   user,
@@ -111,6 +115,21 @@ export const CreditModule: React.FC<CreditModuleProps> = ({
   const [decisionModal, setDecisionModal] = useState<any | null>(null);
   const [rationale, setRationale] = useState('Cash flow, KYB/KYC, and collateral verified per MKASH credit policy.');
   const [disburseImmediately, setDisburseImmediately] = useState(true);
+  const [statementRef, setStatementRef] = useState('');
+  // Each product's own limits, so the form checks the same minimum and maximum as the server.
+  const [productLimits, setProductLimits] = useState<Record<string, { min: number; max: number }>>({});
+  useEffect(() => {
+    apiFetch<{ products: Array<{ family: string; version: number; min_amount_cents: number; max_amount_cents: number }> }>('/credit/products')
+      .then((d) => {
+        const limits: Record<string, { min: number; max: number; version: number }> = {};
+        for (const p of d.products || []) {
+          if (!limits[p.family] || p.version > limits[p.family].version)
+            limits[p.family] = { min: p.min_amount_cents / 100, max: p.max_amount_cents / 100, version: p.version };
+        }
+        setProductLimits(limits);
+      })
+      .catch(() => undefined);
+  }, []);
   const [selectedConditions, setSelectedConditions] = useState<string[]>([]);
 
   // Default selected application
@@ -197,12 +216,14 @@ export const CreditModule: React.FC<CreditModuleProps> = ({
           decision,
           rationale,
           disburseImmediately,
+          statementRef: statementRef.trim() || undefined,
           conditions: decision === 'CONDITIONALLY_APPROVE' ? selectedConditions : [],
         }),
       });
       onNotify(`Application ${decisionModal.application_no} recorded as ${decision}.`);
       setDecisionModal(null);
       setSelectedConditions([]);
+      setStatementRef('');
       onReload();
     } catch (e: unknown) {
       onError(e instanceof Error ? e.message : 'Credit decision failed');
@@ -342,7 +363,7 @@ export const CreditModule: React.FC<CreditModuleProps> = ({
                       {isScorecardApplicable(app.product_family) ? (
                         <>
                           <span>
-                            Score: <strong className="text-[#310264]">{app.risk_score} ({app.risk_grade})</strong>
+                            Score: <strong className="text-[#310264]">{scoreLabel(app)}</strong>
                           </span>
                           <Badge tone={appTone(app.affordability_status)}>{app.affordability_status}</Badge>
                         </>
@@ -436,7 +457,7 @@ export const CreditModule: React.FC<CreditModuleProps> = ({
                         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
                           <div>Monthly Rev: <strong>{formatKes(selectedApp.monthly_revenue_cents || 0)}</strong></div>
                           <div>Monthly Exp: <strong>{formatKes(selectedApp.monthly_expense_cents || 0)}</strong></div>
-                          <div>Risk Grade: <strong className="text-[#310264]">{selectedApp.risk_score} ({selectedApp.risk_grade})</strong></div>
+                          <div>Risk Grade: <strong className="text-[#310264]">{scoreLabel(selectedApp)}</strong></div>
                           {Number(selectedApp.arr_cents || 0) > 0 && (
                             <>
                               <div>DRR: <strong>{formatKes(selectedApp.drr_cents || 0)}</strong></div>
@@ -611,7 +632,7 @@ export const CreditModule: React.FC<CreditModuleProps> = ({
                         {isScorecardApplicable(app.product_family) ? (
                           <>
                             <div className="font-bold text-[#310264]">
-                              {app.risk_score} ({app.risk_grade})
+                              {scoreLabel(app)}
                             </div>
                             <div className="mt-1">
                               <Badge tone={appTone(app.affordability_status)}>{app.affordability_status}</Badge>
@@ -759,7 +780,8 @@ export const CreditModule: React.FC<CreditModuleProps> = ({
               <input
                 type="number"
                 required
-                min={1000}
+                min={productLimits[appForm.productFamily]?.min ?? 1}
+                max={productLimits[appForm.productFamily]?.max}
                 value={appForm.requestedAmountKes}
                 onChange={(e) => setAppForm({ ...appForm, requestedAmountKes: Number(e.target.value) })}
                 className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num"
@@ -838,7 +860,7 @@ export const CreditModule: React.FC<CreditModuleProps> = ({
                 </Badge>
                 <div className="mt-1 text-[10px] font-bold text-[#310264]">
                   {isScorecardApplicable(decisionModal.product_family)
-                    ? `Score ${decisionModal.risk_score} (${decisionModal.risk_grade}) • ${decisionModal.affordability_status}`
+                    ? `Score ${scoreLabel(decisionModal)} • ${decisionModal.affordability_status}`
                     : 'Fully Secured • Risk Scoring Exempt'}
                 </div>
               </div>
@@ -908,6 +930,18 @@ export const CreditModule: React.FC<CreditModuleProps> = ({
                 />
                 Disburse principal immediately upon approval (posts balanced GL journal)
               </label>
+            )}
+            {decisionModal.product_family !== 'PAYROLL_FINANCING' && disburseImmediately && (
+              <div>
+                <label className="mb-1 block font-bold text-[#310264]">Outbound bank statement reference</label>
+                <input
+                  value={statementRef}
+                  onChange={(e) => setStatementRef(e.target.value)}
+                  placeholder="Reference of the imported bank line for this payout"
+                  className="w-full rounded-xl border border-[#E6E0F0] p-2.5"
+                />
+                <p className="mt-1 text-[10px] text-[#5B4D72]">Import the bank statement in Payments first. The line must match this borrower and amount.</p>
+              </div>
             )}
 
             <div className="grid grid-cols-2 gap-2">

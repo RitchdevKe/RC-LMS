@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
+import { approvalTasksFor } from '../domain/approvalTasks.js';
 import { withProvenanceActor } from '../db/provenance.js';
 import { isIP } from 'node:net';
 import { Router, type Response, type Request } from 'express';
@@ -10,6 +11,7 @@ import { sessionKey, IDLE_LIMIT_MS, createSessionForUser, requireAuth, requirePo
 import { nowNairobiISO, validateKenyanPhone } from '../domain/money.js';
 
 import { passwordRecovery } from './passwordRecovery.js';
+import { listApprovalControls } from '../domain/approvalControls.js';
 
 export const authRouter = Router();
 authRouter.use('/recovery',passwordRecovery(clientIp));
@@ -42,6 +44,11 @@ authRouter.get(
     res.json({ personas: users });
   }
 );
+
+let dummy: string | undefined;
+function dummyHash(): string {
+  return dummy ??= hashPassword(randomBytes(16).toString('hex'));
+}
 
 function clientIp(req:Request) {
   const peer=req.socket.remoteAddress || '';
@@ -86,7 +93,9 @@ authRouter.post('/login', (req, res) => {
   if (limited(db,key,10,900000,false) || limited(db,'ip:'+ipAddr,100,60000)) {
     return void res.status(429).json({error:'Too many attempts. Please try again later.'});
   }
-  if (!user || !checkPassword(password,user.password_hash)) {
+  // Unknown accounts are checked against a dummy hash so both paths cost the same.
+  const passwordOk = checkPassword(password, user?.password_hash || dummyHash());
+  if (!user || !passwordOk) {
     limited(db,key,10,900000);
     db.prepare(
       `INSERT INTO login_activity_logs (id, user_id, full_name, email, role_name, portal, action, details, device, ip_address, status, created_at)
@@ -505,6 +514,12 @@ authRouter.post('/logout', requireAuth, (req, res) => {
   res.json({ ok: true });
 });
 
+authRouter.get('/approval-controls', requireAuth, (req, res) => {
+  if (req.auth!.portal !== 'ADMIN') return void res.json({ controls: {} });
+  const db = getDb();
+  res.json({ controls: Object.fromEntries(listApprovalControls(db).map((c) => [c.key, { approvers: c.approvers, allowInitiator: c.allowInitiator }])) });
+});
+
 authRouter.get('/notifications', requireAuth, (req, res) => {
   const db = getDb();
   const portal = req.auth!.portal;
@@ -517,7 +532,8 @@ authRouter.get('/notifications', requireAuth, (req, res) => {
        ORDER BY created_at DESC LIMIT 20`
     )
     .all(portal, req.auth!.smeId || '', req.auth!.userId);
-  res.json({ notifications: rows });
+  // Approval tasks come first and stay until the item is decided, each with a link to the screen that decides it.
+  res.json({ notifications: [...approvalTasksFor(db, req.auth!), ...rows] });
 });
 
 authRouter.post('/notifications/:id/read', requireAuth, (req, res) => {

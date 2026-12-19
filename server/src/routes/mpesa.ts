@@ -379,6 +379,7 @@ mpesaRouter.get(
     const c2b = resolveC2bConfig(db);
     res.json({
       simulationEnabled: allowsDemoData(db),
+      directPayoutsEnabled: allowsDemoData(db) || process.env.DARAJA_DIRECT_B2C_ENABLED === 'true',
       b2cEnv: b2c.env,
       env: cfg.env,
       baseUrl: cfg.baseUrl,

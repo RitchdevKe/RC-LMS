@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { useInitiatorMayApprove } from '../../hooks/useApprovalControls';
 import {
   Award,
   Calculator,
@@ -25,6 +26,16 @@ export interface AffiliatesPayload {
   affiliates: any[];
   referrals: any[];
   commissions: any[];
+  changeRequests?: Array<{
+    id: string;
+    affiliate_id: string;
+    affiliate_name: string;
+    summary_json: string;
+    status: string;
+    requested_by: string;
+    requested_by_name: string;
+    requested_at: string;
+  }>;
   smes?: Array<{
     id: string;
     trading_name: string;
@@ -142,6 +153,7 @@ export const AffiliatesModule: React.FC<AffiliatesModuleProps> = ({
   });
 
   const [reviewRefModal, setReviewRefModal] = useState<any | null>(null);
+  const partnerSelfOk = useInitiatorMayApprove('PARTNER_PAYOUT_CHANGE');
   const [reviewRefForm, setReviewRefForm] = useState({
     smeId: '',
     attributionStatus: 'APPROVED' as 'APPROVED' | 'DISPUTED' | 'REJECTED',
@@ -276,11 +288,12 @@ export const AffiliatesModule: React.FC<AffiliatesModuleProps> = ({
     e.preventDefault();
     await runAction('save-partner', async () => {
       if (editingPartner) {
-        await apiFetch(`/affiliate/partners/${editingPartner.id}`, {
+        const res = await apiFetch<{ pendingApproval?: boolean }>(`/affiliate/partners/${editingPartner.id}`, {
           method: 'PATCH',
           body: JSON.stringify(partnerForm),
         });
-        onNotify(`Updated partner ${partnerForm.fullName} (${(partnerForm.commissionRateBps / 100).toFixed(2)}% Year-1 rate).`);
+        if (res.pendingApproval) onNotify(`Saved ${partnerForm.fullName}. The payout or retainer change was sent to a different approver and applies once approved.`);
+        else onNotify(`Updated partner ${partnerForm.fullName} (${(partnerForm.commissionRateBps / 100).toFixed(2)}% Year-1 rate).`);
       } else {
         const res = await apiFetch<{ affiliate: any }>('/affiliate/partners', {
           method: 'POST',
@@ -297,6 +310,25 @@ export const AffiliatesModule: React.FC<AffiliatesModuleProps> = ({
       onReload();
     });
   };
+
+  const decidePartnerChange = async (requestId: string, decision: 'APPROVE' | 'REJECT') => {
+    let notes: string | undefined;
+    if (decision === 'REJECT') {
+      const reason = window.prompt('Reason for rejecting this payout change');
+      if (!reason || !reason.trim()) return;
+      notes = reason.trim();
+    }
+    await runAction(`decide-${requestId}`, async () => {
+      const res = await apiFetch<{ pendingApproval?: boolean; message?: string }>(`/affiliate/partners/changes/${requestId}/decide`, {
+        method: 'POST',
+        body: JSON.stringify({ decision, notes }),
+      });
+      onNotify(res?.pendingApproval ? res.message || 'Approval recorded.' : decision === 'APPROVE' ? 'Payout change approved and applied.' : 'Payout change rejected.');
+      onReload();
+    });
+  };
+
+  const changeLabel: Record<string, string> = { payoutChannel: 'Payout channel', payoutAccount: 'Payout account', retainerMonthlyKes: 'Monthly retainer (KES)' };
 
   const handleQuickSaveRate = async () => {
     if (!selectedPartner) return;
@@ -468,6 +500,38 @@ export const AffiliatesModule: React.FC<AffiliatesModuleProps> = ({
       {/* ===================================================================== */}
       {sub === 'partners' && (
         <div className="space-y-5">
+          {(affData.changeRequests?.length ?? 0) > 0 && (
+            <div className="rounded-2xl border border-amber-300 bg-amber-50 p-4">
+              <h2 className="text-sm font-bold text-amber-900">Partner payout changes awaiting a second approver</h2>
+              <p className="mt-0.5 text-xs text-amber-800">Nothing changes until a different approver approves. The person who asked cannot decide their own request.</p>
+              <div className="mt-3 space-y-2">
+                {affData.changeRequests!.map((r) => {
+                  let summary: Record<string, { from: unknown; to: unknown }> = {};
+                  try { summary = JSON.parse(r.summary_json); } catch { summary = {}; }
+                  const mine = r.requested_by === currentUser?.userId && !partnerSelfOk;
+                  return (
+                    <div key={r.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-white px-3 py-2">
+                      <div className="text-xs text-slate-700">
+                        <div className="font-semibold text-slate-900">{r.affiliate_name}</div>
+                        {Object.entries(summary).map(([k, v]) => (
+                          <div key={k}>{changeLabel[k] || k}: <span className="text-slate-500">{String(v?.from ?? '—')}</span> → <span className="font-semibold">{String(v?.to ?? '—')}</span></div>
+                        ))}
+                        <div className="text-[11px] text-slate-500">Requested by {r.requested_by_name} · {String(r.requested_at).slice(0, 16).replace('T', ' ')}</div>
+                      </div>
+                      {mine ? (
+                        <span className="text-xs font-semibold text-amber-700">Waiting for another approver</span>
+                      ) : canApprove ? (
+                        <div className="flex gap-2">
+                          <button type="button" disabled={busyId === `decide-${r.id}`} onClick={() => decidePartnerChange(r.id, 'APPROVE')} className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50">Approve</button>
+                          <button type="button" disabled={busyId === `decide-${r.id}`} onClick={() => decidePartnerChange(r.id, 'REJECT')} className="rounded-lg border border-rose-300 px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50">Reject</button>
+                        </div>
+                      ) : null}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
           <div className="rounded-2xl bg-gradient-to-r from-[#310264] via-[#4A0580] to-[#9403AC] p-5 text-white shadow-sm">
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div>

@@ -51,7 +51,11 @@ export interface PersonaItem {
 
 export interface NotificationItem {
   id: string;
-  target_portal: string;
+  target_portal?: string;
+  /** APPROVAL_TASK items are live reminders of approvals waiting on this user; link is the screen that decides them. */
+  kind?: 'APPROVAL_TASK';
+  link?: string;
+  count?: number;
   title: string;
   message: string;
   severity: 'INFO' | 'SUCCESS' | 'WARNING' | 'ALERT';

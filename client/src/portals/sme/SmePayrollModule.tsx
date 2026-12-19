@@ -169,6 +169,7 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
         (overrideRaw !== undefined && !/^\d+(?:\.\d{1,2})?$/.test(overrideRaw));
       const lineIssue = !source || source.employee_status !== 'ACTIVE' ? 'Confirm an active roster for this period.' :
         invalidSalary ? 'Enter a positive salary with up to two decimal places.' :
+        salaryCents > defaultCents ? 'Above the approved roster salary. Update the monthly roll call first.' :
         saInfo.reservedBy ? 'Advance reserved by '+saInfo.reservedBy :
         saInfo.totalCents > salaryCents ? 'Advance recovery exceeds salary.' : '';
       const saDeductionCents = saInfo.totalCents;

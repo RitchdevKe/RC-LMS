@@ -8,7 +8,8 @@ import { getDb, resetDbForTests } from '../src/db/index.js';
 import { seedDatabase } from '../src/db/seed.js';
 import { createApp } from '../src/app.js';
 import { sessionKey, createSessionForUser } from '../src/middleware/auth.js';
-import { addCalendarDaysISO, kesToCents, todayNairobiISO } from '../src/domain/money.js';
+import { limited } from '../src/domain/loginMfa.js';
+import { addCalendarDaysISO, kesToCents, todayNairobiISO, validateKenyanPhone } from '../src/domain/money.js';
 import {
   checkSalaryAdvanceEligibility,
   requestSalaryAdvance,
@@ -310,7 +311,8 @@ test('Companies and Transactions trace one advance to the roster, journal and em
     assert.equal(db.prepare('SELECT source_event_id FROM journals WHERE id=?').get(a.journal_id)?.source_event_id,a.id);
     const profile=await (await call('/crm/smes/'+a.sme_id+'/360')).json() as any;
     assert.equal(profile.sme.legal_name,a.legal_name);
-    assert.equal(profile.employees.find((e:any)=>e.id===a.employee_id).national_id,a.national_id);
+    // Customer 360 masks national IDs; the full value comes only from the audited reveal endpoint.
+    assert.equal(profile.employees.find((e:any)=>e.id===a.employee_id).national_id,'****'+String(a.national_id).slice(-4));
     assert.equal(profile.salaryAdvances.find((e:any)=>e.id===a.id).remaining_cents,a.requested_amount_cents);
     assert.equal((await call('/crm/smes/'+a.sme_id,admin,{status:'CLOSED'})).status,409);
     const director=profile.directors.find((d:any)=>d.capacity==='DIRECTOR');
@@ -568,6 +570,13 @@ async function verifiedLogin(url:string,options:RequestInit) {
   }
 }
 
+/** A second super-admin, for steps that four-eyes rules reserve for someone other than the maker. */
+function checkerToken(db: ReturnType<typeof setupFreshDb> = getDb()): string {
+  db.prepare(`INSERT OR IGNORE INTO users(id,email,phone,full_name,password_hash,portal,role,status,created_at)
+    VALUES('usr_qa_checker','checker@example.invalid','+254700199199','QA Checker','disabled','ADMIN','SUPER_ADMIN','ACTIVE',CURRENT_TIMESTAMP)`).run();
+  return createSessionForUser('usr_qa_checker');
+}
+
 function setupFreshDb() {
   process.env.RITCH_ALLOW_SIMULATED_FACILITY_STK = '1';
   const db = resetDbForTests(':memory:');
@@ -687,6 +696,21 @@ test('Staff requires matching account, employer and employee before serving any 
     }
   } finally {server.close();}
 });
+
+/** Manual journals are prepared by one person and posted by another: submit, then approve as the checker. */
+async function postManualJournalApproved(baseUrl: string, headers: Record<string, string>, body: object) {
+  const submitted = await fetch(baseUrl + '/finance/accounting/manual-journal', { method: 'POST', headers, body: JSON.stringify(body) });
+  if (submitted.status !== 202) return submitted;
+  const { request } = await submitted.json() as { request: { id: string } };
+  return fetch(baseUrl + '/finance/accounting/manual-journal/requests/' + request.id + '/decide', {
+    method: 'POST', headers: { ...headers, Authorization: 'Bearer ' + checkerToken() }, body: JSON.stringify({ decision: 'APPROVE' }),
+  });
+}
+
+function seedVerifiedMpsr(db:ReturnType<typeof getDb>, assetId:string) {
+  db.prepare(`INSERT INTO documents (id,subject_type,subject_id,doc_type,title,file_name,status,verified_by,uploaded_by,created_at)
+    VALUES (?,'COLLATERAL',?,'MPSR_CERTIFICATE','MPSR certificate','mpsr.pdf','VERIFIED','usr_credit_1','usr_finance_1',CURRENT_TIMESTAMP)`).run('doc_mpsr_'+assetId, assetId);
+}
 
 function seedFacilityStatement(db:ReturnType<typeof getDb>, facilityId:string, ref:string, direction:string, cents:number, channel = 'BANK_TRANSFER') {
   db.prepare(`INSERT INTO reconciliation_entries (id,statement_ref,channel,direction,value_date,counterparty,amount_cents,match_status,created_at)
@@ -1826,7 +1850,7 @@ test('PAY-01: Monthly Credit Pricing (Access/Maintenance Fees), Invoices, Reconc
     assert.equal((await recordPayout()).status, 400);
     const statementRef = 'TEST-AFF-PAYMENT';
     const statement = await fetch(`${baseUrl}/finance/reconciliations/import`, {
-      method: 'POST', headers, body: JSON.stringify({
+      method: 'POST', headers: { ...headers, Authorization: 'Bearer ' + checkerToken() }, body: JSON.stringify({
         statementRef, counterparty: 'Samuel Kariuki', direction: 'OUTBOUND', channel: 'MPESA', amountKes: 6500,
       }),
     });
@@ -1927,7 +1951,7 @@ test('CS-06: Risk Scoring Document Upload, SHA-256 Hashing, CSV Bank/M-Pesa 6-Wi
       `${baseUrl}/credit/applications/app_pending_1/documents/${uploaded.document.id}/review`,
       {
         method: 'PATCH',
-        headers: { ...authHeader, 'Content-Type': 'application/json' },
+        headers: { Authorization: 'Bearer ' + checkerToken(), 'Content-Type': 'application/json' },
         body: JSON.stringify({ reviewStatus: 'VERIFIED', reviewNotes: 'Matches Safaricom portal export' }),
       }
     );
@@ -1941,12 +1965,12 @@ test('CS-06: Risk Scoring Document Upload, SHA-256 Hashing, CSV Bank/M-Pesa 6-Wi
     assert.ok(scData.documents.some((d) => d.id === uploaded.document.id));
     assert.ok(scData.kycDocuments.length >= 2);
 
-    // 5. Delete uploaded document cleanly
+    // 5. Verified evidence is kept: deleting it is refused (reject it instead)
     const delResp = await fetch(
       `${baseUrl}/credit/applications/app_pending_1/documents/${uploaded.document.id}`,
       { method: 'DELETE', headers: authHeader }
     );
-    assert.equal(delResp.status, 200);
+    assert.equal(delResp.status, 409);
   } finally {
     server.close();
   }
@@ -2108,6 +2132,7 @@ test('COL-01: Collections PAR Ageing, PTP Settlement, WhatsApp Reminders, CBK 30
     assert.equal(ptpResp.status, 201);
     const { ptp } = (await ptpResp.json()) as { ptp: { id: string } };
 
+    seedFacilityStatement(db, 'fac_wc_2', 'KCB-PTP-SETTLE-01', 'INBOUND', 25000000);
     const settlePtp = await fetch(`${baseUrl}/finance/collections/ptps/${ptp.id}/status`, {
       method: 'PATCH',
       headers: authHeader,
@@ -2366,7 +2391,11 @@ test('AST-01: Collateral Hub — FSV Haircut Math, Non-Assignable Exclusion, MPS
     const { asset: created } = (await createResp.json()) as { asset: { id: string; fsv_cents: number } };
     assert.equal(created.fsv_cents, kesToCents(3000000));
 
-    // 2. Perfect legal status & record eCitizen MPSR registration number
+    // 2. Perfect legal status & record eCitizen MPSR registration number (needs a verified certificate first)
+    const blockedPerf = await fetch(`${baseUrl}/credit/assets/${created.id}`, { method: 'PATCH', headers: authHeader,
+      body: JSON.stringify({ pledgeableLegalStatus: 'PLEDGEABLE_PERFECTED', mpsrRegNo: 'MPSR-KE-2026-99102' }) });
+    assert.equal(blockedPerf.status, 409);
+    seedVerifiedMpsr(getDb(), created.id);
     const perfResp = await fetch(`${baseUrl}/credit/assets/${created.id}`, {
       method: 'PATCH',
       headers: authHeader,
@@ -2430,7 +2459,7 @@ test('AST-01: Collateral Hub — FSV Haircut Math, Non-Assignable Exclusion, MPS
     const metadata = await docResp.json() as { document: { id: string; status: string } };
     assert.equal(metadata.document.status, 'PENDING');
     const verifyMetadata = await fetch(`${baseUrl}/crm/kyc/documents/${metadata.document.id}/verify`, {
-      method: 'POST', headers: authHeader, body: JSON.stringify({ status: 'VERIFIED' }),
+      method: 'POST', headers: { ...authHeader, Authorization: 'Bearer ' + checkerToken() }, body: JSON.stringify({ status: 'VERIFIED' }),
     });
     assert.equal(verifyMetadata.status, 400);
     const fileBase64 = Buffer.from('seeded MPSR evidence').toString('base64');
@@ -2466,7 +2495,7 @@ test('AST-01: Collateral Hub — FSV Haircut Math, Non-Assignable Exclusion, MPS
 
     const enrichedCreated = data.assets.find((a) => a.id === created.id)!;
     assert.ok(enrichedCreated.events.length >= 4);
-    assert.equal(enrichedCreated.documents.length, 2);
+    assert.equal(enrichedCreated.documents.length, 3); // two uploaded + the verified MPSR certificate
 
     assert.ok(data.summary.mpsrPerfectedCount >= 1);
     assert.ok(data.summary.verifiedInspectionCount >= 1);
@@ -2489,8 +2518,20 @@ test('AST-01: Collateral Hub — FSV Haircut Math, Non-Assignable Exclusion, MPS
       headers: authHeader,
       body: JSON.stringify({ reason: 'Credit Committee approved collateral substitution', forceOverride: true }),
     });
-    assert.equal(overrideRel.status, 200);
-    const { asset: released } = (await overrideRel.json()) as { asset: { status: string; released_at: string } };
+    // Early release on an owed loan is a request; the same person cannot confirm it.
+    assert.equal(overrideRel.status, 202);
+    const sameAgain = await fetch(`${baseUrl}/credit/assets/${created.id}/release`, {
+      method: 'POST', headers: authHeader, body: JSON.stringify({ reason: 'Confirming my own request', forceOverride: true }),
+    });
+    assert.equal(sameAgain.status, 409);
+    assert.equal(getDb().prepare('SELECT status FROM assets_collateral WHERE id = ?').get(created.id)?.status, 'ACTIVE');
+    const confirmRel = await fetch(`${baseUrl}/credit/assets/${created.id}/release`, {
+      method: 'POST', headers: { ...authHeader, Authorization: 'Bearer ' + checkerToken() },
+      body: JSON.stringify({ reason: 'Second approver confirms committee minute CC-2026-12', forceOverride: true }),
+    });
+    assert.equal(confirmRel.status, 200);
+    const overrideJson = confirmRel;
+    const { asset: released } = (await overrideJson.json()) as { asset: { status: string; released_at: string } };
     assert.equal(released.status, 'RELEASED');
     assert.ok(released.released_at);
   } finally {
@@ -2534,10 +2575,7 @@ test('ACC-02: Accounting Hub — Custom GL Account, Multi-Line Journal, Unbalanc
     assert.equal(badJrn.status, 400);
 
     // 3. Post 3-line balanced journal (DR 5040 15,000 -> CR 1010 10,000 + CR 1020 5,000)
-    const goodJrn = await fetch(`${baseUrl}/finance/accounting/manual-journal`, {
-      method: 'POST',
-      headers: authHeader,
-      body: JSON.stringify({
+    const goodJrn = await postManualJournalApproved(baseUrl, authHeader, ({
         description: 'November KCB & M-Pesa settlement tariffs',
         postingDate: '2026-11-18',
         lines: [
@@ -2545,8 +2583,7 @@ test('ACC-02: Accounting Hub — Custom GL Account, Multi-Line Journal, Unbalanc
           { accountCode: '1010', creditKes: 10000, subledgerRef: 'KCB-FEE' },
           { accountCode: '1020', creditKes: 5000, subledgerRef: 'MPESA-FEE' },
         ],
-      }),
-    });
+      }));
     assert.equal(goodJrn.status, 201);
 
     // 4. Account ledger drill-down for 5040 returns closing balance KES 15,000
@@ -2604,14 +2641,17 @@ test('ACC-02: Accounting Hub — Custom GL Account, Multi-Line Journal, Unbalanc
     });
     assert.equal((await decide('2026-10','REOPEN','  ')).status,400);
     assert.equal((await decide('2019-02','REOPEN','No prior close')).status,400);
-    assert.equal((await decide('2026-10','REOPEN','Source reconciliation verified')).status,200);
+    // Whoever closed the period cannot reopen it themselves.
+    assert.equal((await decide('2026-10','REOPEN','Reopening my own close')).status,403);
+    assert.equal((await fetch(baseUrl+'/finance/accounting/periods/2026-10/close', { method: 'POST',
+      headers: { ...authHeader, Authorization: 'Bearer ' + checkerToken() }, body: JSON.stringify({ action: 'REOPEN', notes: 'Source reconciliation verified' }) })).status,200);
     const audit = db.prepare("SELECT before_json,after_json,reason FROM audit_events WHERE entity_id='2026-10' AND action='ACCOUNTING_PERIOD_REOPENED'").get() as any;
     assert.equal(JSON.parse(audit.before_json).status,'CLOSED');
     assert.equal(JSON.parse(audit.after_json).status,'OPEN');
     assert.equal(JSON.parse(audit.after_json).cutoff,'2026-10-31');
     assert.equal(audit.reason,'Source reconciliation verified');
-    const postDate = (date: string) => fetch(baseUrl+'/finance/accounting/manual-journal', {method:'POST',headers:authHeader,
-      body:JSON.stringify({description:'Period close validation',postingDate:date,debitAccountCode:'5040',creditAccountCode:'1010',amountKes:2000})});
+    const postDate = (date: string) => postManualJournalApproved(baseUrl, authHeader,
+      {description:'Period close validation',postingDate:date,debitAccountCode:'5040',creditAccountCode:'1010',amountKes:2000});
     assert.equal((await postDate('2026-10-25')).status,201);
     assert.equal((await postDate('2026-11-31')).status,400);
     db.exec("CREATE TEMP TRIGGER reject_close_audit BEFORE INSERT ON audit_events WHEN NEW.action='ACCOUNTING_PERIOD_CLOSED' BEGIN SELECT RAISE(ABORT,'test rollback'); END;");
@@ -2688,7 +2728,7 @@ test('HR-01: Internal Payroll Hub — Itemized Kenya PAYE/NSSF/SHIF/AHL, 1/3 Sta
     // 4. Execute monthly payroll run -> persists payslip lines, nets advance, creates 4 statutory remittances
     const runResp = await fetch(`${baseUrl}/operations/internal-hr/payroll-runs`, {
       method: 'POST',
-      headers: authHeader,
+      headers: { Authorization: `Bearer ${checkerToken(db)}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ periodLabel: todayNairobiISO().slice(0,7) }),
     });
     assert.equal(runResp.status, 201);
@@ -2847,12 +2887,12 @@ test('AFF-03: Affiliates Hub — Partner Onboarding, 0.25%–1.00% Rate Bounds, 
     const { referral } = (await refResp.json()) as { referral: { id: string } };
 
     const conflicting = await fetch(`${baseUrl}/affiliate/referrals/${referral.id}/approve`, {
-      method: 'POST', headers: authHeader, body: JSON.stringify({ smeId: 'sme_2', attributionStatus: 'APPROVED' }),
+      method: 'POST', headers: { ...authHeader, Authorization: 'Bearer ' + checkerToken() }, body: JSON.stringify({ smeId: 'sme_2', attributionStatus: 'APPROVED' }),
     });
     assert.equal(conflicting.status, 409);
     const appResp = await fetch(`${baseUrl}/affiliate/referrals/${referral.id}/approve`, {
       method: 'POST',
-      headers: authHeader,
+      headers: { ...authHeader, Authorization: 'Bearer ' + checkerToken() },
       body: JSON.stringify({ smeId: 'sme_aff_test', attributionStatus: 'APPROVED', activationDate: activation }),
     });
     assert.equal(appResp.status, 200);
@@ -3021,8 +3061,16 @@ test('SUP-01: Support, Omnichannel Communications (SMS/WhatsApp/Email/In-App Bul
         messageBody: 'Dear {{name}}, please submit confirmed November rosters before the 24th.',
       }),
     });
-    assert.equal(bulkResp.status, 201);
-    const bulkData = (await bulkResp.json()) as { communication: { recipient_count: number } };
+    assert.equal(bulkResp.status, 202);
+    const bulkPending = (await bulkResp.json()) as { requestId: string };
+    assert.equal((db.prepare('SELECT COUNT(*) AS cnt FROM notifications').get() as { cnt: number }).cnt, ntfBefore, 'nothing is sent before approval');
+    const bulkApproved = await fetch(`${baseUrl}/operations/communications/bulk-requests/${bulkPending.requestId}/decide`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${checkerToken(db)}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ decision: 'APPROVE' }),
+    });
+    assert.equal(bulkApproved.status, 201);
+    const bulkData = (await bulkApproved.json()) as { communication: { recipient_count: number } };
     assert.ok(bulkData.communication.recipient_count >= 3);
     const ntfAfter = (db.prepare(`SELECT COUNT(*) AS cnt FROM notifications`).get() as { cnt: number }).cnt;
     assert.ok(ntfAfter >= ntfBefore + 3);
@@ -3199,12 +3247,12 @@ test('SET-01: Role-Based Governance, Permissions, Widgets, Rate Overrides (0.25%
       headers: authHeader,
       body: JSON.stringify({
         fullName: 'Daniel Mwema',
-        password: crypto.randomUUID(),
         email: 'dmwema@ritchcapital.co.ke',
         phone: '+254722901122',
         portal: 'ADMIN',
         role: customRole.code,
         department: 'Credit & Risk',
+        password: 'Mwema#Init2027',
       }),
     });
     assert.equal(usrResp.status, 201);
@@ -3736,7 +3784,7 @@ test('PRD-CL-01: Client Portal Products Catalogue, Full-Field Application Submis
       body: JSON.stringify({
         productFamily: 'DIGITAL_INFRASTRUCTURE',
         structure: 'TERM',
-        requestedAmountKes: 450000,
+        requestedAmountKes: 500000, // product minimum
         tenorDays: 270,
         monthlyRevenueKes: 520000,
         monthlyExpenseKes: 240000,
@@ -4134,7 +4182,7 @@ test('USR-01: Employer Portal & Client/SME Portal User Provisioning, Real Login 
         email: 'mercy.w@savannafiber.co.ke',
         phone: '+254722445566',
         role: 'FINANCE_MANAGER',
-        password: 'Mercy@2027',
+        password: 'Mercy@2027-QA',
       }),
     });
     assert.equal(createSmeResp.status, 201);
@@ -4147,7 +4195,7 @@ test('USR-01: Employer Portal & Client/SME Portal User Provisioning, Real Login 
     const smeLoginResp = await verifiedLogin(`${baseUrl}/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ identifier: 'mercy.w@savannafiber.co.ke', password: 'Mercy@2027' }),
+      body: JSON.stringify({ identifier: 'mercy.w@savannafiber.co.ke', password: 'Mercy@2027-QA' }),
     });
     assert.equal(smeLoginResp.status, 200);
 
@@ -4193,7 +4241,7 @@ test('USR-01: Employer Portal & Client/SME Portal User Provisioning, Real Login 
         email: 'daniel@mkash.co.ke',
         phone: '+254733889911',
         role: 'FINANCE_MANAGER',
-        password: 'Daniel@2027',
+        password: 'Daniel@2027-QA',
       }),
     });
     assert.equal(createClientResp.status, 201);
@@ -4205,7 +4253,7 @@ test('USR-01: Employer Portal & Client/SME Portal User Provisioning, Real Login 
     const clientLoginResp = await verifiedLogin(`${baseUrl}/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ identifier: 'daniel@mkash.co.ke', password: 'Daniel@2027' }),
+      body: JSON.stringify({ identifier: 'daniel@mkash.co.ke', password: 'Daniel@2027-QA' }),
     });
     assert.equal(clientLoginResp.status, 200);
 
@@ -4317,7 +4365,7 @@ test('RBAC-01: Live Settings Role Permissions, Widget Visibility & Backend Route
         email: 'alice.clerk@mkash.co.ke',
         portal: 'ADMIN',
         role: 'REGISTRATION_CLERK',
-        password: 'Clerk@2027',
+        password: 'Clerk@2027-QA',
       }),
     });
     assert.equal(usrResp.status, 201);
@@ -4329,7 +4377,7 @@ test('RBAC-01: Live Settings Role Permissions, Widget Visibility & Backend Route
     const loginResp = await verifiedLogin(`${baseUrl}/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ identifier: 'alice.clerk@mkash.co.ke', password: 'Clerk@2027' }),
+      body: JSON.stringify({ identifier: 'alice.clerk@mkash.co.ke', password: 'Clerk@2027-QA' }),
     });
     assert.equal(loginResp.status, 200);
     const loginData = (await loginResp.json()) as {
@@ -4538,6 +4586,7 @@ test('REG-01: Full Registration & KYC Lifecycle Interlinked with Portal Users, B
         docType: 'CR12',
         title: 'Rift Fibre CR12',
         fileName: '../../../../tmp/rift_cr12.pdf',
+        contentBase64: Buffer.from('Rift Fibre CR12 evidence').toString('base64'),
       }),
     });
     assert.equal(docResp.status, 201);
@@ -4611,13 +4660,13 @@ test('CRM-01: CRM & Affiliates RBAC, Interlinked Conversion (Lead -> Opp -> Regi
     const usrResp = await fetch(`${baseUrl}/operations/settings/users`, {
       method: 'POST',
       headers,
-      body: JSON.stringify({ fullName: 'Phase2 Restricted', email: 'phase2.clerk@mkash.co.ke', portal: 'ADMIN', role: restrictedRole.code, password: 'Phase2@2027' }),
+      body: JSON.stringify({ fullName: 'Phase2 Restricted', email: 'phase2.clerk@mkash.co.ke', portal: 'ADMIN', role: restrictedRole.code, password: 'Phase2@2027-QA' }),
     });
     assert.equal(usrResp.status, 201);
     const rLogin = await (await verifiedLogin(`${baseUrl}/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ identifier: 'phase2.clerk@mkash.co.ke', password: 'Phase2@2027' }),
+      body: JSON.stringify({ identifier: 'phase2.clerk@mkash.co.ke', password: 'Phase2@2027-QA' }),
     })).json() as { token: string };
     const rHeaders = { Authorization: `Bearer ${rLogin.token}`, 'Content-Type': 'application/json' };
 
@@ -4785,7 +4834,7 @@ test('CRD-01: Phase 3 Credit & Collateral RBAC, Product PII Isolation, State-Mac
         email: 'obs_credit@mkash.co.ke',
         portal: 'ADMIN',
         role: obsRole.code,
-        password: 'Phase3@2027',
+        password: 'Phase3@2027-QA',
       }),
     });
     assert.equal(usrResp.status, 201);
@@ -4794,7 +4843,7 @@ test('CRD-01: Phase 3 Credit & Collateral RBAC, Product PII Isolation, State-Mac
       await verifiedLogin(`${baseUrl}/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ identifier: 'obs_credit@mkash.co.ke', password: 'Phase3@2027' }),
+        body: JSON.stringify({ identifier: 'obs_credit@mkash.co.ke', password: 'Phase3@2027-QA' }),
       })
     ).json()) as { token: string };
     const obsHeaders = { Authorization: `Bearer ${obsLogin.token}`, 'Content-Type': 'application/json' };
@@ -4972,7 +5021,7 @@ test('FAC-01: Phase 4 Loans & Payroll Ops RBAC, Cross-Portal Isolation, 100%-Net
         email: 'obs_phase4@mkash.co.ke',
         portal: 'ADMIN',
         role: obsRole.code,
-        password: 'Phase4@2027',
+        password: 'Phase4@2027-QA',
       }),
     });
     assert.equal(usrResp.status, 201);
@@ -4981,7 +5030,7 @@ test('FAC-01: Phase 4 Loans & Payroll Ops RBAC, Cross-Portal Isolation, 100%-Net
       await verifiedLogin(`${baseUrl}/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ identifier: 'obs_phase4@mkash.co.ke', password: 'Phase4@2027' }),
+        body: JSON.stringify({ identifier: 'obs_phase4@mkash.co.ke', password: 'Phase4@2027-QA' }),
       })
     ).json()) as { token: string };
     const obsHeaders = { Authorization: `Bearer ${obsLogin.token}`, 'Content-Type': 'application/json' };
@@ -5223,7 +5272,7 @@ test('PAYCOL-01: Phase 5 Payments & Collections RBAC, State-Machine, Custom-Invo
         email: 'paycol.view@mkash.co.ke',
         portal: 'ADMIN',
         role: obsRole.code,
-        password: 'Phase5@2027',
+        password: 'Phase5@2027-QA',
       }),
     });
     assert.equal(usrResp.status, 201);
@@ -5232,7 +5281,7 @@ test('PAYCOL-01: Phase 5 Payments & Collections RBAC, State-Machine, Custom-Invo
       await verifiedLogin(`${baseUrl}/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ identifier: 'paycol.view@mkash.co.ke', password: 'Phase5@2027' }),
+        body: JSON.stringify({ identifier: 'paycol.view@mkash.co.ke', password: 'Phase5@2027-QA' }),
       })
     ).json()) as { token: string };
     const viewHeaders = { Authorization: `Bearer ${viewLogin.token}`, 'Content-Type': 'application/json' };
@@ -5374,7 +5423,7 @@ test('PAYCOL-01: Phase 5 Payments & Collections RBAC, State-Machine, Custom-Invo
       400
     );
     const clearCheque = () => fetch(`${baseUrl}/finance/receipts/${chqRcp.id}/clear-cheque`, {
-      method:'POST', headers:adminHeaders, body:JSON.stringify({ action:'CLEAR' }),
+      method:'POST', headers:{ ...adminHeaders, Authorization: 'Bearer ' + checkerToken() }, body:JSON.stringify({ action:'CLEAR' }),
     });
     assert.equal((await clearCheque()).status,409);
     seedFacilityStatement(db,'fac_wc_1','CHQ-PHASE5-01','INBOUND',2500000,'CHEQUE');
@@ -5385,7 +5434,7 @@ test('PAYCOL-01: Phase 5 Payments & Collections RBAC, State-Machine, Custom-Invo
       (
         await fetch(`${baseUrl}/finance/receipts/${chqRcp.id}/clear-cheque`, {
           method: 'POST',
-          headers: adminHeaders,
+          headers: { ...adminHeaders, Authorization: 'Bearer ' + checkerToken() },
           body: JSON.stringify({ action: 'CLEAR' }),
         })
       ).status,
@@ -5417,11 +5466,11 @@ test('PAYCOL-01: Phase 5 Payments & Collections RBAC, State-Machine, Custom-Invo
       409
     );
     assert.equal(
-      (await fetch(`${baseUrl}/finance/reconciliations/${recEntry.id}/resolve`, { method: 'POST', headers: adminHeaders, body: JSON.stringify({ notes: 'OK' }) })).status,
+      (await fetch(`${baseUrl}/finance/reconciliations/${recEntry.id}/resolve`, { method: 'POST', headers: { ...adminHeaders, Authorization: 'Bearer ' + checkerToken() }, body: JSON.stringify({ notes: 'OK' }) })).status,
       200
     );
     assert.equal(
-      (await fetch(`${baseUrl}/finance/reconciliations/${recEntry.id}/resolve`, { method: 'POST', headers: adminHeaders, body: JSON.stringify({ notes: 'Dup' }) })).status,
+      (await fetch(`${baseUrl}/finance/reconciliations/${recEntry.id}/resolve`, { method: 'POST', headers: { ...adminHeaders, Authorization: 'Bearer ' + checkerToken() }, body: JSON.stringify({ notes: 'Dup' }) })).status,
       400
     );
 
@@ -5433,6 +5482,7 @@ test('PAYCOL-01: Phase 5 Payments & Collections RBAC, State-Machine, Custom-Invo
     });
     assert.equal(ptpNewResp.status, 201);
     const { ptp: newPtp } = (await ptpNewResp.json()) as { ptp: { id: string } };
+    seedFacilityStatement(db, 'fac_wc_2', 'PTP-P5-01', 'INBOUND', 5000000);
     assert.equal(
       (
         await fetch(`${baseUrl}/finance/collections/ptps/${newPtp.id}/status`, {
@@ -5593,7 +5643,7 @@ test('ACCHR-01: Phase 6 Accounting & Internal Payroll RBAC, GL Validation, Rever
             email: 'acchr.view@mkash.co.ke',
             portal: 'ADMIN',
             role: obsRole.code,
-            password: 'Phase6@2027',
+            password: 'Phase6@2027-QA',
           }),
         })
       ).status,
@@ -5604,7 +5654,7 @@ test('ACCHR-01: Phase 6 Accounting & Internal Payroll RBAC, GL Validation, Rever
       await verifiedLogin(`${baseUrl}/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ identifier: 'acchr.view@mkash.co.ke', password: 'Phase6@2027' }),
+        body: JSON.stringify({ identifier: 'acchr.view@mkash.co.ke', password: 'Phase6@2027-QA' }),
       })
     ).json()) as { token: string };
     const viewHeaders = { Authorization: `Bearer ${viewLogin.token}`, 'Content-Type': 'application/json' };
@@ -5734,17 +5784,13 @@ test('ACCHR-01: Phase 6 Accounting & Internal Payroll RBAC, GL Validation, Rever
       assert.equal(response.status, 400);
     }
 
-    const validJrnResp = await fetch(`${baseUrl}/finance/accounting/manual-journal`, {
-      method: 'POST',
-      headers: adminHeaders,
-      body: JSON.stringify({
+    const validJrnResp = await postManualJournalApproved(baseUrl, adminHeaders, {
         description: 'Treasury float movement to M-Pesa',
         sourceReference: 'TEST-KCB-FLOAT-TRANSFER',
         postingDate: '2026-11-20',
         debitAccountCode: '1020',
         creditAccountCode: '1010',
         amountKes: 25000,
-      }),
     });
     assert.equal(validJrnResp.status, 201);
     const { journalId: postedJrnId, journal: postedJournal } = (await validJrnResp.json()) as {
@@ -5872,7 +5918,7 @@ test('ACCHR-01: Phase 6 Accounting & Internal Payroll RBAC, GL Validation, Rever
 
     const runResp = await fetch(`${baseUrl}/operations/internal-hr/payroll-runs`, {
       method: 'POST',
-      headers: adminHeaders,
+      headers: { Authorization: `Bearer ${checkerToken(db)}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ periodLabel: '2026-12' }),
     });
     assert.equal(runResp.status, 201);
@@ -5989,7 +6035,7 @@ test('OPSSUP-01: Operations & Support RBAC, Notification Isolation, Validation, 
             email: 'opssup.view@mkash.co.ke',
             portal: 'ADMIN',
             role: obsRole.code,
-            password: 'Phase7@2027',
+            password: 'Phase7@2027-QA',
           }),
         })
       ).status,
@@ -6000,7 +6046,7 @@ test('OPSSUP-01: Operations & Support RBAC, Notification Isolation, Validation, 
       await verifiedLogin(`${baseUrl}/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ identifier: 'opssup.view@mkash.co.ke', password: 'Phase7@2027' }),
+        body: JSON.stringify({ identifier: 'opssup.view@mkash.co.ke', password: 'Phase7@2027-QA' }),
       })
     ).json()) as { token: string };
     const viewHeaders = { Authorization: `Bearer ${viewLogin.token}`, 'Content-Type': 'application/json' };
@@ -6041,14 +6087,14 @@ test('OPSSUP-01: Operations & Support RBAC, Notification Isolation, Validation, 
         email: 'noops.view@mkash.co.ke',
         portal: 'ADMIN',
         role: noOpsRole.code,
-        password: 'Phase7@2027',
+        password: 'Phase7@2027-QA',
       }),
     });
     const noOpsLogin = (await (
       await verifiedLogin(`${baseUrl}/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ identifier: 'noops.view@mkash.co.ke', password: 'Phase7@2027' }),
+        body: JSON.stringify({ identifier: 'noops.view@mkash.co.ke', password: 'Phase7@2027-QA' }),
       })
     ).json()) as { token: string };
     const noOpsHeaders = { Authorization: `Bearer ${noOpsLogin.token}` };
@@ -6338,7 +6384,7 @@ test('RPTSET-01: Phase 8 Reports, Settings & Testing Hub security, validation, R
             email: 'rpt.obs@mkash.co.ke',
             portal: 'ADMIN',
             role: obsRole.code,
-            password: 'Phase8@2027',
+            password: 'Phase8@2027-QA',
           }),
         })
       ).status,
@@ -6348,7 +6394,7 @@ test('RPTSET-01: Phase 8 Reports, Settings & Testing Hub security, validation, R
       await verifiedLogin(`${baseUrl}/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ identifier: 'rpt.obs@mkash.co.ke', password: 'Phase8@2027' }),
+        body: JSON.stringify({ identifier: 'rpt.obs@mkash.co.ke', password: 'Phase8@2027-QA' }),
       })
     ).json()) as { token: string };
     const obsHeaders = { Authorization: `Bearer ${obsLogin.token}`, 'Content-Type': 'application/json' };
@@ -6401,7 +6447,7 @@ test('RPTSET-01: Phase 8 Reports, Settings & Testing Hub security, validation, R
             email: 'sub.mgr@mkash.co.ke',
             portal: 'ADMIN',
             role: subMgrRole.code,
-            password: 'Phase8@2027',
+            password: 'Phase8@2027-QA',
           }),
         })
       ).status,
@@ -6411,7 +6457,7 @@ test('RPTSET-01: Phase 8 Reports, Settings & Testing Hub security, validation, R
       await verifiedLogin(`${baseUrl}/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ identifier: 'sub.mgr@mkash.co.ke', password: 'Phase8@2027' }),
+        body: JSON.stringify({ identifier: 'sub.mgr@mkash.co.ke', password: 'Phase8@2027-QA' }),
       })
     ).json()) as { token: string };
     const subHeaders = { Authorization: `Bearer ${subLogin.token}`, 'Content-Type': 'application/json' };
@@ -6588,7 +6634,7 @@ test('RPTSET-01: Phase 8 Reports, Settings & Testing Hub security, validation, R
         await fetch(`${baseUrl}/operations/settings/users`, {
           method: 'POST',
           headers: subHeaders,
-          body: JSON.stringify({ fullName: 'Escalate', email: 'esc@mkash.co.ke', portal: 'ADMIN', role: 'SUPER_ADMIN', password: 'Phase8@2027' }),
+          body: JSON.stringify({ fullName: 'Escalate', email: 'esc@mkash.co.ke', portal: 'ADMIN', role: 'SUPER_ADMIN', password: 'Phase8@2027-QA' }),
         })
       ).status,
       403
@@ -7132,13 +7178,13 @@ test('MPESA-FULL-01: Full M-Pesa Daraja Integration (B2C, C2B Auto-Match & Suspe
     await fetch(`${baseUrl}/operations/settings/users`, {
       method: 'POST',
       headers: adminHeaders,
-      body: JSON.stringify({ fullName: 'Mpesa Viewer', email: 'mpesa.view@mkash.co.ke', portal: 'ADMIN', role: mvRole.code, password: 'Phase8@2027' }),
+      body: JSON.stringify({ fullName: 'Mpesa Viewer', email: 'mpesa.view@mkash.co.ke', portal: 'ADMIN', role: mvRole.code, password: 'Phase8@2027-QA' }),
     });
     const mvLogin = (await (
       await verifiedLogin(`${baseUrl}/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ identifier: 'mpesa.view@mkash.co.ke', password: 'Phase8@2027' }),
+        body: JSON.stringify({ identifier: 'mpesa.view@mkash.co.ke', password: 'Phase8@2027-QA' }),
       })
     ).json()) as { token: string };
     const mvHeaders = { Authorization: `Bearer ${mvLogin.token}`, 'Content-Type': 'application/json' };
@@ -7286,7 +7332,9 @@ test('Invoice payments separate principal and charges on direct settlement, inbo
       assert.equal(receipt.invoice_id, invoice.id);
       if (channel === 'CHEQUE') {
         assert.equal((db.prepare('SELECT paid_amount_cents AS paid FROM invoices WHERE id = ?').get(invoice.id) as { paid: number }).paid, 0);
-        const cleared = await post(`/receipts/${receipt.id}/clear-cheque`, { action: 'CLEAR' });
+        const cleared = await fetch(`http://127.0.0.1:${port}/api/finance/receipts/${receipt.id}/clear-cheque`, {
+          method: 'POST', headers: { Authorization: 'Bearer ' + checkerToken(), 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'CLEAR' }),
+        });
         assert.equal(cleared.status, 200);
       }
       const event = channel === 'CHEQUE' ? 'CLR-' + receipt.id : receipt.id;
@@ -7353,6 +7401,7 @@ test('Legal provisions survive retries and both write-off entry points consume t
     });
     for (const [id, viaRegister] of [['fac_wc_1', true], ['fac_ind_1', false]] as const) {
       const cases = '/finance/collections/cases/' + id;
+      db.prepare('UPDATE facilities SET days_past_due=120 WHERE id=?').run(id); // write-off needs real arrears
       const principal = Number(db.prepare('SELECT outstanding_principal_cents FROM facilities WHERE id=?').get(id)?.outstanding_principal_cents);
       const provision = { amountKes: 50.25, requestId: 'qa-retry' };
       assert.equal((await post(cases + '/provision', provision)).status, 201);
@@ -7469,8 +7518,12 @@ test('Operations checker decisions require an independent maker and matched sett
     const base = 'http://127.0.0.1:' + (server.address() as { port: number }).port + '/api';
     const headers = { Authorization: 'Bearer ' + createSessionForUser('usr_admin_1'), 'Content-Type': 'application/json' };
     const post = (path: string, data: object) => fetch(base + path, { method: 'POST', headers, body: JSON.stringify(data) });
-    const doc = db.prepare('SELECT id FROM documents LIMIT 1').get()!;
+    const doc = db.prepare("SELECT id FROM documents WHERE subject_type IN ('SME','INDIVIDUAL') LIMIT 1").get()!;
     db.prepare("UPDATE documents SET status='PENDING', uploaded_by='usr_admin_1' WHERE id=?").run(doc.id);
+    // Verification needs an intact original on file.
+    const evidence = Buffer.from('maker-checker evidence');
+    db.prepare('INSERT OR REPLACE INTO kyc_document_files (document_id, sha256, content) VALUES (?, ?, ?)')
+      .run(doc.id, (await import('node:crypto')).createHash('sha256').update(evidence).digest('hex'), evidence);
     const review = () => post('/crm/kyc/documents/' + doc.id + '/verify', { approvalInbox: true, status: 'VERIFIED' });
     assert.equal((await review()).status, 403);
     db.prepare("UPDATE documents SET uploaded_by='usr_credit_1' WHERE id=?").run(doc.id);
@@ -7487,11 +7540,11 @@ test('Operations checker decisions require an independent maker and matched sett
     assert.equal((await post(path + '/release', { exceptionRetry: true })).status, 409);
     assert.equal((await post(path + '/release', {})).status, 400);
     const line = lines[0];
-    const imported = await post('/finance/reconciliations/import', {
+    const imported = await fetch(base + '/finance/reconciliations/import', { method: 'POST', headers: { Authorization: 'Bearer ' + checkerToken(), 'Content-Type': 'application/json' }, body: JSON.stringify({
       statementRef: 'QA-PAYROLL-SETTLED', valueDate: todayNairobiISO(), direction: 'OUTBOUND',
       channel: line.payout_channel === 'MPESA' ? 'MPESA' : 'BANK_TRANSFER', amountKes: line.net_payout_cents / 100,
       counterparty: line.payout_account, notes: batch.batch_no,
-    });
+    }) });
     assert.equal(imported.status, 201);
     assert.equal((await post(path + '/release', {})).status, 200);
     const matched = db.prepare("SELECT matched_entity_id FROM reconciliation_entries WHERE statement_ref='QA-PAYROLL-SETTLED' AND match_status='MATCHED'").get();
@@ -7569,7 +7622,8 @@ test('Internal staff compensation and advance evidence remain traceable through 
     assert.equal((await send('/advances', data)).status, 409);
     const source = db.prepare("SELECT pi.source_id, pi.amount_cents, pi.provider_ref FROM reconciliation_entries r JOIN payment_instructions pi ON pi.id = r.matched_entity_id WHERE r.id = 'qastf_evidence' AND r.match_status = 'MATCHED'").get();
     assert.deepEqual({ ...source }, { source_id: advance.id, amount_cents: 3755, provider_ref: data.providerRef });
-    assert.equal((await send('/payroll-runs', { periodLabel: todayNairobiISO().slice(0, 7) })).status, 201);
+    assert.equal((await fetch(base + '/payroll-runs', { method: 'POST', headers: { Authorization: 'Bearer ' + checkerToken(db), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ periodLabel: todayNairobiISO().slice(0, 7) }) })).status, 201);
     const line = db.prepare("SELECT l.staff_id, l.gross_salary_cents, l.advance_deduction_cents FROM internal_salary_advances a JOIN internal_payroll_lines l ON l.run_id = a.payroll_run_id AND l.staff_id = a.staff_id WHERE a.id = ? AND a.status = 'DEDUCTED_IN_PAYROLL'").get(advance.id);
     assert.deepEqual({ ...line }, { staff_id: staffMember.id, gross_salary_cents: 8000055, advance_deduction_cents: 3755 });
   } finally {
@@ -7865,6 +7919,11 @@ test('December late payroll requires distinct ordered signers, a reason and one 
       FROM users WHERE id='usr_admin_1';
     UPDATE documents SET status='PENDING' WHERE id='doc_1';
   `));
+  { // Verification now needs the original file on record.
+    const original = Buffer.from('%PDF-1.4 KYC original');
+    db.prepare('INSERT OR REPLACE INTO kyc_document_files (document_id, sha256, content) VALUES (?, ?, ?)')
+      .run('doc_1', (await import('node:crypto')).createHash('sha256').update(original).digest('hex'), original);
+  }
   const server=createApp({skipSeed:true}).listen(0,'127.0.0.1');
   await new Promise<void>(ok=>server.once('listening',ok));
   const root='http://127.0.0.1:'+(server.address() as {port:number}).port+'/api/';
@@ -8095,7 +8154,7 @@ test('Employer batch lifecycle shares paid amounts and traceable owners across p
   });
   try {
     const path='/sme/payroll-batches';
-    const row={employeeId:'emp_2',netSalaryKes:48000.25};
+    const row={employeeId:'emp_2',netSalaryKes:47999.75}; // cents kept, at or below the approved roster salary
     const draft={facilityId:'fac_pf_1',periodLabel:'2026-12',lines:[row]};
     for(const input of [{...draft,periodLabel:'12/2026'}, {...draft,lines:[null]},
       {...draft,lines:[{...row,netSalaryKes:0.001}]}, {...draft,lines:[{...row,payoutAccount:'OLD-TRAINING-ACCOUNT'}]}]) {
@@ -8106,7 +8165,7 @@ test('Employer batch lifecycle shares paid amounts and traceable owners across p
     const {batch,lines}=await created.json();
     const line=lines[0];
     const payPath=path+'/'+batch.id;
-    assert.equal(line.net_salary_cents,4800025);
+    assert.equal(line.net_salary_cents,4799975);
     assert.ok(line.salary_snapshot_id);
     assert.equal((await call(other,payPath)).status,403);
     assert.equal((await call(employer,payPath+'/sme-approve',{})).status,403);
@@ -8280,6 +8339,7 @@ test('Employer collateral declaration and main perfection share the owner, facil
     assert.equal((await api(other,insurancePath,{insurancePolicy:'TEST-INS'},'PATCH')).status,404);
     assert.equal((await api(employer,insurancePath,{insurancePolicy:'TEST-INS',insuranceExpiryDate:'2026-02-31'},'PATCH')).status,400);
     assert.equal((await api(employer,insurancePath,{insurancePolicy:'TEST-INS',insuranceExpiryDate:'2027-12-31'},'PATCH')).status,200);
+    seedVerifiedMpsr(db, asset.id);
     assert.equal((await api(admin,'/credit/assets/'+asset.id,{pledgeableLegalStatus:'PLEDGEABLE_PERFECTED',mpsrRegNo:'MPSR-TEST-NET'},'PATCH')).status,200);
     const insured = db.prepare("SELECT actor_user_id FROM audit_events WHERE entity_id=? AND action='COLLATERAL_INSURANCE_UPDATED'").get(asset.id);
     assert.equal(insured?.actor_user_id,'usr_sme1_app');
@@ -8300,6 +8360,152 @@ test('Employer collateral declaration and main perfection share the owner, facil
     assert.equal((await declare({identifierOrSerial:'TEST-READONLY'})).status,403);
     assert.equal((await api(employer,insurancePath,{insurancePolicy:'READONLY'},'PATCH')).status,403);
   } finally { server.close(); }
+});
+
+test('SMS-01: Tilil Tech Bulk SMS configuration (masked secret), balance check, live batch dispatch & audit logging', async () => {
+  const db = setupFreshDb();
+  const app = createApp({ skipSeed: true });
+  const server = http.createServer(app);
+  await new Promise<void>((resolve) => server.listen(0, resolve));
+  const port = (server.address() as { port: number }).port;
+  const baseUrl = `http://127.0.0.1:${port}/api`;
+
+  const capturedPayloads: Array<Record<string, unknown>> = [];
+  const mockTililServer = http.createServer((req, res) => {
+    let raw = '';
+    req.on('data', (chunk) => {
+      raw += chunk;
+    });
+    req.on('end', () => {
+      const body = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
+      res.setHeader('Content-Type', 'application/json');
+      if (req.url?.includes('getbalance')) {
+        res.end(JSON.stringify([{ status_code: '1000', status_desc: 'Success', credit_balance: 450 }]));
+        return;
+      }
+      capturedPayloads.push(body);
+      if (body.mobile === '254799999999') {
+        res.end(JSON.stringify([{ status_code: '1004', status_desc: 'Invalid mobile destination' }]));
+        return;
+      }
+      res.end(
+        JSON.stringify([
+          {
+            status_code: '1000',
+            status_desc: 'Success',
+            message_id: 900123,
+            mobile_number: body.mobile,
+            network_id: '1',
+            message_cost: 1,
+            credit_balance: 450,
+          },
+        ])
+      );
+    });
+  });
+  await new Promise<void>((resolve) => mockTililServer.listen(0, resolve));
+  const tililPort = (mockTililServer.address() as { port: number }).port;
+
+  try {
+    const adminToken = createSessionForUser('usr_admin_1');
+    const adminHeaders = { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' };
+
+    const saveRes = await fetch(`${baseUrl}/operations/settings/constants`, {
+      method: 'PUT',
+      headers: adminHeaders,
+      body: JSON.stringify({
+        tililShortcode: 'MKASH',
+        tililServiceId: '0',
+        tililApiUrl: `http://127.0.0.1:${tililPort}/sms/v3/sendsms`,
+        tililApiKey: 'TestTililApiKeySecret_12345',
+      }),
+    });
+    assert.equal(saveRes.status, 200);
+
+    const settingsRes = await (await fetch(`${baseUrl}/operations/settings`, { headers: adminHeaders })).json() as {
+      constants: { tililShortcode: string; tililApiKey: string };
+    };
+    assert.equal(settingsRes.constants.tililShortcode, 'MKASH');
+    assert.equal(settingsRes.constants.tililApiKey, '••••••••••••');
+
+    const statusRes = await fetch(`${baseUrl}/operations/communications/sms-status`, { headers: adminHeaders });
+    assert.equal(statusRes.status, 200);
+    const smsStatus = (await statusRes.json()) as { isLiveConfigured: boolean; shortcode: string; creditBalance: number };
+    assert.equal(smsStatus.isLiveConfigured, true);
+    assert.equal(smsStatus.shortcode, 'MKASH');
+    assert.equal(smsStatus.creditBalance, 450);
+
+    const bulkRes = await fetch(`${baseUrl}/operations/communications/send`, {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({
+        mode: 'BULK',
+        channel: 'SMS',
+        audienceSegment: 'ALL_SMES',
+        subject: 'Payroll Window Reminder',
+        messageBody: 'Hello {{name}}, MKASH payroll window is open.',
+      }),
+    });
+    assert.equal(bulkRes.status, 202);
+    assert.equal(capturedPayloads.length, 0, 'no SMS leaves before a second approver signs');
+    const smsRequestId = ((await bulkRes.json()) as { requestId: string }).requestId;
+    const selfApprove = await fetch(`${baseUrl}/operations/communications/bulk-requests/${smsRequestId}/decide`, {
+      method: 'POST', headers: adminHeaders, body: JSON.stringify({ decision: 'APPROVE' }),
+    });
+    assert.equal(selfApprove.status, 403);
+    const approvedRes = await fetch(`${baseUrl}/operations/communications/bulk-requests/${smsRequestId}/decide`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${checkerToken(db)}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ decision: 'APPROVE' }),
+    });
+    assert.equal(approvedRes.status, 201);
+    const again = await fetch(`${baseUrl}/operations/communications/bulk-requests/${smsRequestId}/decide`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${checkerToken(db)}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ decision: 'APPROVE' }),
+    });
+    assert.equal(again.status, 409, 'an approved bulk message cannot be sent twice');
+    const bulkJson = (await approvedRes.json()) as {
+      communication: { status: string; recipients: Array<{ provider: string; providerMessageId: string; providerStatus: string }> };
+      smsDispatchSummary: { shortcode: string; deliveredCount: number; failedCount: number };
+    };
+    assert.equal(bulkJson.communication.status, 'SENT');
+    assert.equal(bulkJson.smsDispatchSummary.shortcode, 'MKASH');
+    assert.ok(bulkJson.smsDispatchSummary.deliveredCount >= 1);
+    assert.ok(capturedPayloads.length >= 1);
+    assert.equal(capturedPayloads[0].api_key, 'TestTililApiKeySecret_12345');
+    assert.equal(capturedPayloads[0].shortcode, 'MKASH');
+    assert.equal(capturedPayloads[0].service_id, 0);
+    assert.ok(String(capturedPayloads[0].mobile).startsWith('254'));
+    assert.equal(bulkJson.communication.recipients[0].provider, 'TILIL_TECH');
+    assert.equal(bulkJson.communication.recipients[0].providerMessageId, '900123');
+    assert.equal(bulkJson.communication.recipients[0].providerStatus, 'ACCEPTED');
+
+    const failRes = await fetch(`${baseUrl}/operations/communications/send`, {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({
+        mode: 'INDIVIDUAL',
+        channel: 'SMS',
+        recipients: [{ name: 'Bad Test', phone: '0799999999' }],
+        messageBody: 'Test failure handling',
+      }),
+    });
+    assert.equal(failRes.status, 201);
+    const failJson = (await failRes.json()) as {
+      communication: { status: string; recipients: Array<{ deliveryError: string }> };
+    };
+    assert.equal(failJson.communication.status, 'FAILED');
+    assert.ok(failJson.communication.recipients[0].deliveryError.includes('Invalid mobile destination'));
+
+    const aud = db
+      .prepare(`SELECT action FROM audit_events WHERE action = 'SUPPORT_SMS_DISPATCHED'`)
+      .get() as { action: string } | undefined;
+    assert.ok(aud, 'Missing SUPPORT_SMS_DISPATCHED audit event');
+  } finally {
+    mockTililServer.close();
+    server.close();
+  }
 });
 
 test('Employer team and branch changes retain their owner and actor while enforcing role and tenant boundaries', async () => {
@@ -8577,5 +8783,1145 @@ test('Labelled date conflicts survive model omissions and every finding cites ac
   } finally {
     globalThis.fetch = originalFetch;
     if (previous === undefined) delete process.env.GROQ_API_KEY; else process.env.GROQ_API_KEY=previous;
+  }
+});
+test('SEC-SETTINGS: role names cannot smuggle SUPER_ADMIN, logins never auto-link, config keys stay in their sub-module', async () => {
+  const db = setupFreshDb();
+  const server = http.createServer(createApp({ skipSeed: true }));
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const base = `http://127.0.0.1:${(server.address() as { port: number }).port}/api`;
+  try {
+    const superToken = createSessionForUser('usr_admin_1');
+    const call = (path: string, method = 'GET', data?: object, token = superToken) =>
+      fetch(base + path, { method, headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: data && JSON.stringify(data) });
+
+    // A delegated user administrator who holds settings:roles and settings:profile, but not constants or rates.
+    const roleRes = await call('/operations/settings/roles', 'POST', {
+      name: 'User Administrator', capabilities: { can_view: true, can_add: true, can_edit: true, can_del: true },
+    });
+    assert.equal(roleRes.status, 201);
+    const { role } = await roleRes.json() as { role: { id: string; code: string } };
+    assert.equal((await call('/operations/settings/permissions', 'PUT', { roleId: role.id, items: [
+      { moduleKey: 'settings', submoduleId: 'settings:roles', allowed: true },
+      { moduleKey: 'settings', submoduleId: 'settings:profile', allowed: true },
+      { moduleKey: 'settings', submoduleId: 'settings:constants', allowed: false },
+      { moduleKey: 'settings', submoduleId: 'settings:rates-rules', allowed: false },
+    ] })).status, 200);
+    const mk = await call('/operations/settings/users', 'POST', {
+      fullName: 'Delegated Admin', email: 'delegated.admin@example.invalid', portal: 'ADMIN', role: role.code, password: 'Delegated#2027',
+    });
+    assert.equal(mk.status, 201);
+    const delegatedId = (await mk.json() as { user: { id: string } }).user.id;
+    const delegated = createSessionForUser(delegatedId);
+
+    // F1: "Super Admin" (the role's display name) resolves to the SUPER_ADMIN role and must be refused.
+    for (const smuggled of ['Super Admin', 'super admin', ' SUPER_ADMIN ']) {
+      const r = await call('/operations/settings/users', 'POST', {
+        fullName: 'Escalation', email: `esc.${smuggled.trim().replace(/\s/g, '')}@example.invalid`, portal: 'ADMIN', role: smuggled, password: 'Escalate#2027',
+      }, delegated);
+      assert.equal(r.status, 403, `create with role "${smuggled}"`);
+    }
+    assert.equal(db.prepare("SELECT count(*) n FROM users WHERE email LIKE 'esc.%'").get()?.n, 0);
+    assert.equal((await call('/operations/settings/users/' + delegatedId, 'PATCH', { role: 'Super Admin' }, delegated)).status, 403); // own role
+    // Delegated admins may not provision anyone; only a Super Admin changes access.
+    assert.equal((await call('/operations/settings/users', 'POST', {
+      fullName: 'Plain Officer', email: 'plain.officer@example.invalid', portal: 'ADMIN', role: role.code, password: 'Officer#2027',
+    }, delegated)).status, 403);
+    const victim = await call('/operations/settings/users', 'POST', {
+      fullName: 'Plain Officer', email: 'plain.officer@example.invalid', portal: 'ADMIN', role: role.code, password: 'Officer#2027',
+    });
+    assert.equal(victim.status, 201);
+    const victimId = (await victim.json() as { user: { id: string } }).user.id;
+    assert.equal((await call('/operations/settings/users/' + victimId, 'PATCH', { role: 'Super Admin' }, delegated)).status, 403);
+    assert.notEqual(db.prepare('SELECT role_id FROM users WHERE id=?').get(victimId)?.role_id, 'rol_super_admin');
+    // A super admin stored under the role name is still protected from delegated admins.
+    const named = await call('/operations/settings/users', 'POST', {
+      fullName: 'Named Super', email: 'named.super@example.invalid', portal: 'ADMIN', role: 'Super Admin', password: 'NamedSuper#2027',
+    });
+    assert.equal(named.status, 201);
+    const namedId = (await named.json() as { user: { id: string; role: string } }).user.id;
+    assert.equal(db.prepare('SELECT role FROM users WHERE id=?').get(namedId)?.role, 'SUPER_ADMIN');
+    db.prepare("UPDATE users SET role='Super Admin' WHERE id=?").run(namedId);
+    assert.equal((await call('/operations/settings/users/' + namedId, 'PATCH', { status: 'SUSPENDED' }, delegated)).status, 403);
+    assert.equal((await call('/operations/settings/users/' + namedId, 'DELETE', undefined, delegated)).status, 403);
+
+    // F4: no shared default password.
+    assert.equal((await call('/operations/settings/users', 'POST', {
+      fullName: 'No Password', email: 'no.password@example.invalid', portal: 'ADMIN', role: role.code,
+    })).status, 400);
+
+    // F3: borrower, employee and affiliate logins must name an existing record; nothing is picked for them.
+    for (const portal of ['CLIENT', 'EMPLOYEE', 'AFFILIATE']) {
+      const r = await call('/operations/settings/users', 'POST', {
+        fullName: 'Unlinked ' + portal, email: `unlinked.${portal.toLowerCase()}@example.invalid`, portal, role: 'VIEWER', password: 'Unlinked#2027',
+      });
+      assert.equal(r.status, 400, portal + ' without a link');
+      const bogus = await call('/operations/settings/users', 'POST', {
+        fullName: 'Bogus ' + portal, email: `bogus.${portal.toLowerCase()}@example.invalid`, portal, role: 'VIEWER', password: 'Unlinked#2027',
+        individualId: 'ind_missing', employeeId: 'emp_missing', affiliateId: 'aff_missing',
+      });
+      assert.equal(bogus.status, 400, portal + ' with a missing record');
+    }
+    const emp = await call('/operations/settings/users', 'POST', {
+      fullName: 'Linked Employee', email: 'linked.employee@example.invalid', portal: 'EMPLOYEE', role: 'EMPLOYEE_BENEFICIARY',
+      password: 'Linked#2027-QA', employeeId: 'emp_2', individualId: 'ind_1',
+    });
+    assert.equal(emp.status, 201);
+    const empRow = db.prepare("SELECT employee_id, sme_id, individual_id FROM users WHERE email='linked.employee@example.invalid'").get() as any;
+    assert.equal(empRow.employee_id, 'emp_2');
+    assert.equal(empRow.sme_id, db.prepare("SELECT sme_id FROM sme_employees WHERE id='emp_2'").get()?.sme_id);
+    assert.equal(empRow.individual_id, null);
+
+    // F2: a profile-only editor cannot reach gateway secrets, constants or policy rules through PATCH /settings/:key.
+    const before = db.prepare("SELECT value FROM config_register WHERE key='PF_AUTO_COLLECTION_ALLOWED'").get()?.value;
+    assert.equal((await call('/operations/settings/PF_AUTO_COLLECTION_ALLOWED', 'PATCH', { value: 'TRUE' }, delegated)).status, 403);
+    assert.equal((await call('/operations/settings/PF_AUTO_COLLECTION_ALLOWED', 'PATCH', { value: 'TRUE' })).status, 403); // protected even for super admin
+    assert.equal(db.prepare("SELECT value FROM config_register WHERE key='PF_AUTO_COLLECTION_ALLOWED'").get()?.value, before);
+    assert.equal((await call('/operations/settings/CONST_MPESA_SHORTCODE', 'PATCH', { value: '000000' }, delegated)).status, 403);
+    assert.equal((await call('/operations/settings/CONST_EMAIL_PASSWORD', 'PATCH', { value: 'attacker' }, delegated)).status, 403);
+    assert.equal((await call('/operations/settings/PF_MONTHLY_RATE_PCT', 'PATCH', { value: '1' }, delegated)).status, 403);
+    assert.equal((await call('/operations/settings/PROFILE_ADDRESS', 'PATCH', { value: 'QA House' }, delegated)).status, 200);
+    // Rates: single-key edits keep the cross-field rules of PUT /settings/rates-rules.
+    assert.equal((await call('/operations/settings/AFF_YEAR1_MIN_BPS', 'PATCH', { value: '90' })).status, 400);
+
+    // F6: the Tilil key can only be sent to Tilil over HTTPS.
+    for (const tililApiUrl of ['https://evil.example.com/sms/v3/sendsms', 'http://api.tililtech.com/sms/v3/sendsms', 'https://tililtech.com.evil.io/x', 'not a url']) {
+      assert.equal((await call('/operations/settings/constants', 'PUT', { tililApiUrl })).status, 400, tililApiUrl);
+    }
+    assert.equal((await call('/operations/settings/constants', 'PUT', { tililApiUrl: 'https://api.tililtech.com/sms/v3/sendsms' })).status, 200);
+    assert.equal((await call('/operations/settings/constants', 'PUT', { darajaCallbackBaseUrl: 'http://app.example.com/api/mpesa' })).status, 400);
+    assert.equal((await call('/operations/settings/constants', 'PUT', { darajaEnv: 'staging' })).status, 400);
+  } finally {
+    server.close();
+  }
+});
+
+test('SEC-REGISTRATION: customer onboarding validates input, rejects duplicates and never leaks internals', async () => {
+  const db = setupFreshDb();
+  const server = http.createServer(createApp({ skipSeed: true }));
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const base = `http://127.0.0.1:${(server.address() as { port: number }).port}/api`;
+  try {
+    const token = createSessionForUser('usr_admin_1');
+    const call = (path: string, method = 'GET', data?: object | string) =>
+      fetch(base + path, { method, headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+        body: typeof data === 'string' ? data : data && JSON.stringify(data) });
+    const person = { fullName: 'QA Borrower', nationalId: 'QA-ID-7788', phone: '0712000111', email: 'qa.borrower@example.invalid' };
+
+    const ok = await call('/crm/individuals', 'POST', person);
+    assert.equal(ok.status, 201);
+    const dup = await call('/crm/individuals', 'POST', { ...person, nationalId: ' qa-id-7788 ', email: 'other@example.invalid' });
+    assert.equal(dup.status, 409);
+    assert.equal(db.prepare("SELECT count(*) n FROM individual_customers WHERE lower(national_id)='qa-id-7788'").get()?.n, 1);
+    for (const bad of [{ ...person, nationalId: 'QA-2', fullName: { $ne: 1 } }, { ...person, nationalId: 'QA-3', phone: 12345 }, { ...person, nationalId: 'QA-4', phone: '999' }]) {
+      const r = await call('/crm/individuals', 'POST', bad);
+      assert.equal(r.status, 400, JSON.stringify(bad));
+    }
+    const badSme = await call('/crm/smes', 'POST', { legalName: 'Phone QA', registrationNumber: 'QA-PH-1', kraPin: 'P000000009Q', sector: 'Services',
+      county: 'Nairobi', address: 'QA Road', primaryContactName: 'QA', primaryContactPhone: 'not-a-phone',
+      primaryContactEmail: 'phone.qa@example.invalid', nextPayrollDate: '2027-01-28' });
+    assert.equal(badSme.status, 400);
+
+    // Malformed bodies and unexpected failures answer in JSON, without stack traces or SQL.
+    const malformed = await call('/crm/individuals', 'POST', '{"fullName":');
+    assert.equal(malformed.status, 400);
+    const text = await malformed.text();
+    assert.doesNotMatch(text, /at |node_modules|SyntaxError|SQLITE/);
+    assert.equal(JSON.parse(text).error, 'The request could not be read.');
+  } finally {
+    server.close();
+  }
+});
+
+test('SEC-LIVE-REVIEW: IDs masked with audited reveal, one password policy, real KYC files, safe upload names, guarded permissions', async () => {
+  const db = setupFreshDb();
+  const server = http.createServer(createApp({ skipSeed: true }));
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const base = `http://127.0.0.1:${(server.address() as { port: number }).port}/api`;
+  try {
+    const token = createSessionForUser('usr_admin_1');
+    const call = (path: string, method = 'GET', data?: object) =>
+      fetch(base + path, { method, headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: data && JSON.stringify(data) });
+    const fullInd = String(db.prepare("SELECT national_id FROM individual_customers WHERE id='ind_1'").get()?.national_id);
+    const fullDir = String(db.prepare("SELECT national_id FROM directors_signatories WHERE id='dir_1'").get()?.national_id);
+
+    // 1. Registration and KYC reads never carry a full national ID.
+    for (const path of ['/crm/customers', '/crm/kyc', '/crm/individuals/ind_1/360', '/crm/smes/sme_1/360']) {
+      const text = await (await call(path)).text();
+      assert.ok(!text.includes(fullInd) && !text.includes(fullDir), path + ' leaks a national ID');
+    }
+    const customers = await (await call('/crm/customers')).json() as any;
+    assert.equal(customers.individuals.find((i: any) => i.id === 'ind_1').national_id, '****' + fullInd.slice(-4));
+    // The reveal endpoint returns the full value and records who looked.
+    const revealed = await (await call('/crm/national-id/director/dir_1')).json() as { nationalId: string };
+    assert.equal(revealed.nationalId, fullDir);
+    assert.equal(db.prepare("SELECT count(*) n FROM audit_events WHERE action='NATIONAL_ID_REVEALED' AND entity_id='dir_1' AND actor_user_id='usr_admin_1'").get()?.n, 1);
+    assert.equal((await call('/crm/national-id/sme/sme_1')).status, 400);
+    // Saving an edit that echoes the masked value keeps the real ID.
+    assert.equal((await call('/crm/directors/dir_1', 'PATCH', { nationalId: '****' + fullDir.slice(-4), capacity: 'DIRECTOR' })).status, 200);
+    assert.equal(db.prepare("SELECT national_id FROM directors_signatories WHERE id='dir_1'").get()?.national_id, fullDir);
+
+    // 4. One password policy: 12+ characters, checked untrimmed, never the login email.
+    const person = (n: number, portalPassword: string) => call('/crm/individuals', 'POST', {
+      fullName: 'Policy ' + n, nationalId: 'POL-' + n, phone: '0712000' + (100 + n), email: `policy${n}@example.invalid`, createPortalUser: true, portalPassword });
+    for (const [n, weak] of [[1, 'Short#2027'], [2, ' Padded#Password1 '], [3, 'aaaaaaaaaaaaaa'], [4, 'policy4@example.invalid']] as const)
+      assert.equal((await person(n, weak)).status, 400, weak);
+    assert.equal((await person(5, 'Strong#Initial27')).status, 201);
+    assert.equal((await call('/operations/settings/users/usr_credit_1', 'PATCH', { password: 'Short#2027' })).status, 400);
+
+    // 8. KYC documents need a real file from every portal, and only intact originals can be verified.
+    const kyc = { subjectType: 'SME', subjectId: 'sme_1', docType: 'CR12', title: 'CR12', fileName: 'cr12.pdf' };
+    assert.equal((await call('/crm/kyc/documents', 'POST', kyc)).status, 400);
+    const legacy = db.prepare("SELECT id FROM documents WHERE subject_type IN ('SME','INDIVIDUAL') AND id NOT IN (SELECT document_id FROM kyc_document_files) LIMIT 1").get();
+    if (legacy) {
+      db.prepare("UPDATE documents SET status='PENDING', uploaded_by='usr_credit_1' WHERE id=?").run(legacy.id);
+      assert.equal((await call('/crm/kyc/documents/' + legacy.id + '/verify', 'POST', { status: 'VERIFIED' })).status, 409);
+    }
+
+    // 6. Collateral file names keep only a safe final segment.
+    const att = await call('/credit/assets/ast_1/documents', 'POST', {
+      docType: 'VALUATION_REPORT', title: 'Traversal probe', fileName: '..\\..\\../../tmp/kycpoc\u0000.txt',
+      fileBase64: Buffer.from('probe').toString('base64') });
+    assert.equal(att.status, 201);
+    const { document } = await att.json() as { document: { file_name: string } };
+    assert.equal(document.file_name, 'kycpoc.txt');
+
+    // 7. Permission changes are audited item by item, and nobody edits their own role's permissions.
+    const role = (await (await call('/operations/settings/roles', 'POST', { name: 'Audit QA', capabilities: { can_view: true } })).json() as any).role;
+    assert.equal((await call('/operations/settings/permissions', 'PUT', { roleId: role.id, items: [{ moduleKey: 'registration', submoduleId: 'registration:smes', allowed: true }] })).status, 200);
+    const audit = db.prepare("SELECT after_json FROM audit_events WHERE action='PERMISSIONS_UPDATED' AND entity_id=? ORDER BY rowid DESC LIMIT 1").get(role.id);
+    assert.deepEqual(JSON.parse(String(audit?.after_json)).changes, [{ submoduleId: 'registration:smes', before: false, after: true }]);
+    assert.equal((await call('/operations/settings/permissions', 'PUT', { roleId: role.id, userId: 'usr_admin_1', items: [{ moduleKey: 'registration', submoduleId: 'registration:smes', allowed: true }] })).status, 404); // an override must target a member of the role; self-edits are refused as well
+
+    // 12. Persona preview is withheld in production unless explicitly enabled.
+    const env = process.env.NODE_ENV;
+    try {
+      const { resolveUserAccess, isSubmoduleAllowed } = await import('../src/domain/rbac.js');
+      process.env.NODE_ENV = 'production';
+      const access = resolveUserAccess(db, { id: 'usr_admin_1', portal: 'ADMIN', role: 'SUPER_ADMIN' });
+      assert.ok(!access.allowedSubmodules.some((id: string) => id.startsWith('testing-dashboard')));
+      assert.equal(isSubmoduleAllowed(access, 'testing-dashboard:preview'), false);
+      process.env.MKASH_ENABLE_PERSONA_PREVIEW = 'true';
+      assert.equal(isSubmoduleAllowed(access, 'testing-dashboard:preview'), true);
+    } finally {
+      process.env.NODE_ENV = env;
+      delete process.env.MKASH_ENABLE_PERSONA_PREVIEW;
+    }
+  } finally {
+    server.close();
+  }
+});
+
+test('SEC-LOGIN: forged forwarding headers cannot dodge the per-IP limit, and unknown accounts cost the same as wrong passwords', async () => {
+  setupFreshDb();
+  const server = http.createServer(createApp({ skipSeed: true }));
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const base = `http://127.0.0.1:${(server.address() as { port: number }).port}/api/auth/login`;
+  const login = (identifier: string, headers: Record<string, string> = {}) => fetch(base, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify({ identifier, password: 'Wrong#Password1' }) });
+  try {
+    // Timing: an unknown account must not answer noticeably faster than a real one with a wrong password.
+    await login('warmup@example.invalid');
+    const time = async (id: string) => { const t = performance.now(); await login(id, { 'X-Real-IP': '203.0.113.250' }); return performance.now() - t; };
+    let known = 0, unknown = 0;
+    for (let i = 0; i < 3; i++) { known += await time('admin@ritchcapital.co.ke'); unknown += await time(`nobody${i}@example.invalid`); }
+    assert.ok(unknown > known * 0.5, `unknown ${unknown.toFixed(0)}ms vs known ${known.toFixed(0)}ms`);
+
+    // Per-IP limit: 100 attempts a minute. One real attempt, then the bucket is filled directly
+    // (100 scrypt checks would outlast the one-minute window). Rotating X-Forwarded-For changes nothing.
+    assert.equal((await login('spray0@example.invalid', { 'X-Real-IP': '198.51.100.7', 'X-Forwarded-For': '10.0.0.1' })).status, 401);
+    for (let i = 0; i < 99; i++) limited(getDb(), 'ip:198.51.100.7', 100, 60000);
+    for (const forged of ['10.0.1.1', '198.51.100.99', '127.0.0.1'])
+      assert.equal((await login('spray1@example.invalid', { 'X-Real-IP': '198.51.100.7', 'X-Forwarded-For': forged })).status, 429);
+    // A different client address still gets through.
+    assert.equal((await login('fresh@example.invalid', { 'X-Real-IP': '198.51.100.8' })).status, 401);
+  } finally {
+    server.close();
+  }
+});
+
+test('SEC-CRM: only Convert wins an opportunity, converted records stay closed, and CRM inputs are checked', async () => {
+  const db = setupFreshDb();
+  const server = http.createServer(createApp({ skipSeed: true }));
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const base = `http://127.0.0.1:${(server.address() as { port: number }).port}/api`;
+  try {
+    const token = createSessionForUser('usr_admin_1');
+    const call = (path: string, method = 'GET', data?: object) =>
+      fetch(base + path, { method, headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: data && JSON.stringify(data) });
+    const applications = () => Number(db.prepare('SELECT COUNT(*) AS c FROM credit_applications').get()?.c);
+
+    // 1. Opportunities: WON only through Convert; a converted opportunity cannot be reopened and converted again.
+    const bad = { title: 'Fibre expansion', productFamily: 'WORKING_CAPITAL', proposedAmountKes: 500000, smeId: 'sme_1' };
+    assert.equal((await call('/crm/opportunities', 'POST', { ...bad, stage: 'WON' })).status, 400);
+    assert.equal((await call('/crm/opportunities', 'POST', { ...bad, productFamily: 'CRYPTO_LOAN' })).status, 400);
+    assert.equal((await call('/crm/opportunities', 'POST', { ...bad, expectedCloseDate: '31/12/2026' })).status, 400);
+    const created = await call('/crm/opportunities', 'POST', bad);
+    assert.equal(created.status, 201);
+    const { opportunity } = await created.json() as { opportunity: { id: string; expected_close_date: string } };
+    assert.equal(opportunity.expected_close_date, addCalendarDaysISO(todayNairobiISO(), 90));
+    assert.equal((await call(`/crm/opportunities/${opportunity.id}`, 'PATCH', { stage: 'WON' })).status, 409);
+    const before = applications();
+    const converted = await call(`/crm/opportunities/${opportunity.id}/convert`, 'POST');
+    assert.equal(converted.status, 201);
+    const { application } = await converted.json() as { application: { application_no: string } };
+    assert.ok(application.application_no.startsWith(`APP-${todayNairobiISO().slice(0, 4)}-`));
+    assert.equal((await call(`/crm/opportunities/${opportunity.id}`, 'PATCH', { stage: 'DISCOVERY' })).status, 409);
+    assert.equal((await call(`/crm/opportunities/${opportunity.id}/convert`, 'POST')).status, 400);
+    assert.equal(applications(), before + 1);
+
+    // 2. Leads: phone, email, options and active partners are checked.
+    const lead = { leadType: 'SME', businessOrName: 'Garissa Solar Co', contactName: 'Amina Hassan', phone: '0712 345 678', productInterest: 'WORKING_CAPITAL', source: 'DIRECT' };
+    assert.equal((await call('/crm/leads', 'POST', { ...lead, phone: '12345' })).status, 400);
+    assert.equal((await call('/crm/leads', 'POST', { ...lead, email: 'not-an-email' })).status, 400);
+    assert.equal((await call('/crm/leads', 'POST', { ...lead, productInterest: 'ANYTHING' })).status, 400);
+    assert.equal((await call('/crm/leads', 'POST', { ...lead, leadType: 'ALIEN' })).status, 400);
+    assert.equal((await call('/crm/leads', 'POST', { ...lead, businessOrName: { $gt: '' } })).status, 400);
+    db.prepare("UPDATE affiliates SET status='PAUSED' WHERE id='aff_1'").run();
+    assert.equal((await call('/crm/leads', 'POST', { ...lead, affiliateId: 'aff_1' })).status, 404);
+    const code = String(db.prepare("SELECT affiliate_code FROM affiliates WHERE id='aff_1'").get()?.affiliate_code);
+    const viaCode = await call('/crm/leads', 'POST', { ...lead, referralCode: code });
+    assert.equal(viaCode.status, 201);
+    assert.equal((await viaCode.json() as { lead: { affiliate_id: string | null } }).lead.affiliate_id, null);
+    db.prepare("UPDATE affiliates SET status='ACTIVE' WHERE id='aff_1'").run();
+
+    // 3. A converted lead is final, so its campaign's conversion count cannot be pumped.
+    const cmp = await (await call('/crm/campaigns', 'POST', { name: 'Coast radio', channel: 'RADIO' })).json() as { campaign: { id: string } };
+    const made = await call('/crm/leads', 'POST', { ...lead, campaignId: cmp.campaign.id });
+    assert.equal(made.status, 201);
+    const madeLead = (await made.json() as { lead: { id: string; phone: string } }).lead;
+    assert.equal(madeLead.phone, validateKenyanPhone('0712 345 678'));
+    assert.equal((await call(`/crm/leads/${madeLead.id}/status`, 'PATCH', { status: 'CONVERTED' })).status, 200);
+    assert.equal((await call(`/crm/leads/${madeLead.id}/status`, 'PATCH', { status: 'NEW' })).status, 409);
+    assert.equal((await call(`/crm/leads/${madeLead.id}/status`, 'PATCH', { status: 'CONVERTED' })).status, 200);
+    assert.equal(Number(db.prepare('SELECT conversions_count AS c FROM campaigns WHERE id=?').get(cmp.campaign.id)?.c), 1);
+    await call(`/crm/campaigns/${cmp.campaign.id}/status`, 'PATCH', { status: 'COMPLETED' });
+    assert.equal((await call('/crm/leads', 'POST', { ...lead, campaignId: cmp.campaign.id })).status, 404);
+
+    // 4. Timeline entries: known targets, real dates, bounded text.
+    const act = { entityType: 'SME', entityId: 'sme_1', activityType: 'CALL', subject: 'Check-in', summary: 'Discussed limits' };
+    assert.equal((await call('/crm/activities', 'POST', { ...act, entityType: 'USER' })).status, 400);
+    assert.equal((await call('/crm/activities', 'POST', { ...act, dueDate: 'tomorrow' })).status, 400);
+    assert.equal((await call('/crm/activities', 'POST', { ...act, subject: 'x'.repeat(201) })).status, 400);
+    assert.equal((await call('/crm/activities', 'POST', { ...act, dueDate: '2027-01-15' })).status, 201);
+  } finally {
+    server.close();
+  }
+});
+
+test('SEC-CREDIT: uploads cannot run as pages, decided applications are frozen, and submissions are not self-graded', async () => {
+  const db = setupFreshDb();
+  const previousKey = process.env.GROQ_API_KEY;
+  delete process.env.GROQ_API_KEY; // no live AI calls from this test
+  const server = http.createServer(createApp({ skipSeed: true }));
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const base = `http://127.0.0.1:${(server.address() as { port: number }).port}/api`;
+  try {
+    const token = createSessionForUser('usr_admin_1');
+    const call = (path: string, method = 'GET', data?: object) =>
+      fetch(base + path, { method, headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: data && JSON.stringify(data) });
+    const b64 = (text: string) => Buffer.from(text).toString('base64');
+
+    // 1. Product pick-list carries no full national IDs or phones.
+    const products = await (await call('/credit/products')).json() as { individuals: Array<{ national_id: string; phone?: string }> };
+    assert.ok(products.individuals.length > 0);
+    for (const person of products.individuals) {
+      assert.match(person.national_id, /^\*{4}.{0,4}$/);
+      assert.equal(person.phone, undefined);
+    }
+
+    // 2. Submissions: product minimum enforced, current-year number, no grade from self-reported figures.
+    const apply = { productFamily: 'WORKING_CAPITAL', borrowerType: 'SME', borrowerId: 'sme_1', requestedAmountKes: 1_000_000,
+      purpose: 'Stock for Q1', monthlyRevenueKes: 9_000_000, monthlyExpenseKes: 1 };
+    assert.equal((await call('/credit/applications', 'POST', { ...apply, requestedAmountKes: 1 })).status, 400);
+    assert.equal((await call('/credit/applications', 'POST', { ...apply, purpose: { toString: 1 } })).status, 400);
+    const made = await call('/credit/applications', 'POST', apply);
+    assert.equal(made.status, 201);
+    const { application } = await made.json() as { application: { id: string; application_no: string; risk_score: number | null; risk_grade: string | null; affordability_status: string } };
+    assert.ok(application.application_no.startsWith(`APP-${todayNairobiISO().slice(0, 4)}-`));
+    assert.equal(application.risk_score, null);
+    assert.equal(application.risk_grade, null);
+    assert.equal(application.affordability_status, 'PENDING');
+    const appPath = `/credit/applications/${application.id}`;
+    // With no verified evidence the scorecard draft is provisional and low-confidence, never a strong score.
+    const draft = await (await call(`${appPath}/scorecard`)).json() as { currentVersion: number; scorecard: { is_provisional: boolean; data_confidence: { score: number } } };
+    assert.equal(draft.currentVersion, 0);
+    assert.equal(draft.scorecard.is_provisional, true);
+    assert.ok(draft.scorecard.data_confidence.score < 40, String(draft.scorecard.data_confidence.score));
+
+    // 3. Risk documents: the server picks the type; only PDFs and images open inline, and never as a page.
+    const upload = (fileName: string, text: string, mimeType?: string) =>
+      call(`${appPath}/documents`, 'POST', { docCategory: 'OTHER', title: 'Evidence', fileName, mimeType, contentBase64: b64(text) });
+    assert.equal((await upload('evil.html', '<script>alert(1)</script>', 'text/html')).status, 400);
+    const disguised = await upload('notes.txt', '<script>alert(1)</script>', 'text/html');
+    assert.equal(disguised.status, 201);
+    const txtDoc = (await disguised.json() as { document: { id: string; mime_type: string } }).document;
+    assert.equal(txtDoc.mime_type, 'text/plain');
+    const served = await call(`${appPath}/documents/${txtDoc.id}/file`);
+    assert.equal(served.status, 200);
+    assert.equal(served.headers.get('content-type'), 'application/octet-stream');
+    assert.match(String(served.headers.get('content-disposition')), /^attachment;/);
+    assert.match(String(served.headers.get('content-security-policy')), /sandbox/);
+    const pdf = await upload('statement.pdf', '%PDF-1.4\n%%EOF');
+    const pdfDoc = (await pdf.json() as { document: { id: string } }).document;
+    const pdfServed = await call(`${appPath}/documents/${pdfDoc.id}/file`);
+    assert.match(String(pdfServed.headers.get('content-type')), /^application\/pdf/);
+    assert.match(String(pdfServed.headers.get('content-disposition')), /^inline;/);
+
+    // 4. Overrides are audited; verified evidence cannot be deleted.
+    const override = await call(`${appPath}/scorecard/override`, 'POST', { factorCode: 'DSCR', correctedValue: '1.4', reasonCode: 'STATEMENT_ERROR', rationale: 'Bank statement re-read' });
+    assert.equal(override.status, 201);
+    assert.ok(db.prepare("SELECT 1 FROM audit_events WHERE action='SCORECARD_OVERRIDE_RECORDED' AND entity_id=?").get(application.id));
+    assert.equal((await call(`${appPath}/scorecard/override`, 'POST', { factorCode: 'DSCR', correctedValue: '1.4', reasonCode: 'X', rationale: 'y', assessmentVersion: 99 })).status, 404);
+    const checker = checkerToken();
+    assert.equal((await fetch(base + `${appPath}/documents/${pdfDoc.id}/review`, { method: 'PATCH', headers: { Authorization: 'Bearer ' + checker, 'Content-Type': 'application/json' }, body: JSON.stringify({ reviewStatus: 'VERIFIED' }) })).status, 200);
+    assert.equal((await call(`${appPath}/documents/${pdfDoc.id}`, 'DELETE')).status, 409);
+
+    // 5. Once decided, the scorecard, overrides and evidence are frozen.
+    assert.equal((await call(`${appPath}/decide`, 'POST', { decision: 'DECLINE', rationale: 'Outside appetite' })).status, 200);
+    assert.equal((await call(`${appPath}/scorecard`, 'POST', { inputs: { monthlyOperatingRevenueKes: 1, monthlyOperatingExpenseKes: 0, existingMonthlyDebtServiceKes: 0, proposedMonthlyInstalmentKes: 0, statementCoverageMonths: 12 } })).status, 409);
+    assert.equal((await call(`${appPath}/scorecard/override`, 'POST', { factorCode: 'DSCR', correctedValue: '9', reasonCode: 'X', rationale: 'late change' })).status, 409);
+    assert.equal((await upload('late.pdf', '%PDF-1.4\n%%EOF')).status, 409);
+    assert.equal((await fetch(base + `${appPath}/documents/${txtDoc.id}/review`, { method: 'PATCH', headers: { Authorization: 'Bearer ' + checker, 'Content-Type': 'application/json' }, body: JSON.stringify({ reviewStatus: 'VERIFIED' }) })).status, 409);
+    assert.equal((await call(`${appPath}/documents/${txtDoc.id}`, 'DELETE')).status, 409);
+  } finally {
+    server.close();
+    if (previousKey !== undefined) process.env.GROQ_API_KEY = previousKey;
+  }
+});
+
+test('SEC-FACILITIES: four eyes on approval, disbursement needs bank evidence, honest schedules, and write-off needs arrears', async () => {
+  const db = setupFreshDb();
+  const server = http.createServer(createApp({ skipSeed: true }));
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const base = `http://127.0.0.1:${(server.address() as { port: number }).port}/api`;
+  try {
+    const as = (userId: string) => {
+      const token = createSessionForUser(userId);
+      return (path: string, method = 'GET', data?: object) =>
+        fetch(base + path, { method, headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: data && JSON.stringify(data) });
+    };
+    const admin = as('usr_admin_1');
+    const credit = as('usr_credit_1');
+    const today = todayNairobiISO();
+
+    // 1. The submitter cannot approve their own application on any path; someone else can.
+    const made = await (await admin('/credit/applications', 'POST', { productFamily: 'WORKING_CAPITAL', borrowerType: 'SME', borrowerId: 'sme_1', requestedAmountKes: 300000, purpose: 'Four-eyes check' })).json() as { application: { id: string; borrower_name: string } };
+    const decide = (call: typeof admin, body: object) => call(`/credit/applications/${made.application.id}/decide`, 'POST', { rationale: 'QA', ...body });
+    assert.equal((await decide(admin, { decision: 'APPROVE', disburseImmediately: false })).status, 403);
+    assert.equal((await decide(admin, { decision: 'CONDITIONALLY_APPROVE' })).status, 403);
+
+    // 2. Disbursing at approval needs a matching outbound bank line; a made-up reference is never booked.
+    assert.equal((await decide(credit, { decision: 'APPROVE' })).status, 400);
+    assert.equal((await decide(credit, { decision: 'APPROVE', statementRef: 'RTGS-INVENTED' })).status, 400);
+    db.prepare(`INSERT INTO reconciliation_entries (id,statement_ref,channel,direction,value_date,counterparty,amount_cents,match_status,created_at)
+      VALUES ('qa_out_1','QA-BANK-OUT-1','BANK_TRANSFER','OUTBOUND',?,?,?,'UNMATCHED',?)`).run(today, made.application.borrower_name, kesToCents(300000), today);
+    const approved = await decide(credit, { decision: 'APPROVE', statementRef: 'QA-BANK-OUT-1' });
+    assert.equal(approved.status, 200);
+    const { facility } = await approved.json() as { facility: { id: string; facility_no: string } };
+    assert.ok(facility.facility_no.includes(`-${today.slice(0, 4)}-`));
+    const payout = db.prepare("SELECT provider_ref FROM payment_instructions WHERE source_type='FACILITY_DISBURSEMENT' AND source_id=?").get(facility.id);
+    assert.equal(payout?.provider_ref, 'QA-BANK-OUT-1');
+
+    // 3. A matured revolving line cannot be drawn; restructures must move maturity into the future.
+    db.prepare("UPDATE facilities SET structure='REVOLVING', maturity_date=? WHERE id='fac_wc_1'").run(addCalendarDaysISO(today, -1));
+    const draw = await admin('/credit/facilities/fac_wc_1/drawdown', 'POST', { amountKes: 1000, statementRef: 'X' });
+    assert.equal(draw.status, 400);
+    assert.match((await draw.json() as { error: string }).error, /matured/);
+    assert.equal((await admin('/credit/facilities/fac_wc_1/restructure', 'POST', { newMaturityDate: addCalendarDaysISO(today, -5), reason: 'Backdate' })).status, 400);
+    db.prepare("UPDATE facilities SET days_past_due=45 WHERE id='fac_wc_1'").run();
+    assert.equal((await admin('/credit/facilities/fac_wc_1/restructure', 'POST', { newMaturityDate: addCalendarDaysISO(today, 180), reason: 'Seasonal cash flow' })).status, 200);
+    const restructureAudit = db.prepare("SELECT before_json FROM audit_events WHERE action='FACILITY_RESTRUCTURED' AND entity_id='fac_wc_1'").get();
+    assert.equal(JSON.parse(String(restructureAudit?.before_json)).daysPastDue, 45);
+
+    // 4. Schedules: paid rows are the cleared receipts; a zero-rate facility shows no interest.
+    const sched = await (await admin('/credit/facilities/fac_ind_1/schedule')).json() as { summary: { paidInstalments: number }; instalments: Array<{ status: string; paidCents: number; dueDate: string }> };
+    const cleared = db.prepare("SELECT value_date, amount_cents FROM payment_receipts WHERE facility_id='fac_ind_1' AND clearing_status='CLEARED' ORDER BY value_date, created_at").all();
+    const paidRows = sched.instalments.filter((row) => row.status === 'PAID');
+    assert.equal(sched.summary.paidInstalments, cleared.length);
+    assert.deepEqual(paidRows.map((row) => row.paidCents), cleared.map((row) => Number(row.amount_cents)));
+    db.prepare("UPDATE facilities SET interest_rate_bps=0, accrued_interest_fees_cents=0 WHERE id='fac_ind_1'").run();
+    const zero = await (await admin('/credit/facilities/fac_ind_1/schedule')).json() as { instalments: Array<{ status: string; interestCents: number }> };
+    assert.ok(zero.instalments.filter((row) => row.status !== 'PAID').every((row) => row.interestCents === 0));
+
+    // 5. Write-off needs real arrears (90+ days by default) and returns no ledger dump.
+    db.prepare("UPDATE facilities SET days_past_due=10 WHERE id='fac_ind_1'").run();
+    assert.equal((await admin('/credit/facilities/fac_ind_1/write-off', 'POST', { reason: 'Performing loan' })).status, 409);
+    db.prepare("UPDATE facilities SET days_past_due=120 WHERE id='fac_ind_1'").run();
+    const wo = await admin('/credit/facilities/fac_ind_1/write-off', 'POST', { reason: 'Committee approval after 120 days' });
+    assert.equal(wo.status, 200);
+    assert.equal((await wo.json() as { trialBalance?: unknown }).trialBalance, undefined);
+
+    // 6. Repayment capture rejects non-text identifiers instead of crashing.
+    assert.equal((await admin('/sme/repayments/manual', 'POST', { facilityId: { $ne: '' }, channel: 'MPESA', externalRef: 'X', amountKes: 10 })).status, 400);
+    assert.equal((await admin('/sme/repayments/manual', 'POST', { facilityId: 'fac_wc_1', channel: 'MPESA', externalRef: ['X'], amountKes: 10 })).status, 400);
+  } finally {
+    server.close();
+  }
+});
+
+test('SEC-PRICING: product pricing changes need a second approver before they take effect', async () => {
+  const db = setupFreshDb();
+  const server = http.createServer(createApp({ skipSeed: true }));
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const base = `http://127.0.0.1:${(server.address() as { port: number }).port}/api`;
+  try {
+    const as = (userId: string) => {
+      const token = createSessionForUser(userId);
+      return (path: string, method = 'GET', data?: object) =>
+        fetch(base + path, { method, headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: data && JSON.stringify(data) });
+    };
+    const maker = as('usr_admin_1');
+    const checker = as('usr_credit_1');
+    const product = () => ({ ...(db.prepare("SELECT version, interest_rate_bps FROM products WHERE id='prd_pf'").get() as { version: number; interest_rate_bps: number }) });
+    const before = product();
+
+    assert.equal((await maker('/credit/products/prd_pf/pricing', 'PATCH', { interestRateBps: 400 })).status, 400); // reason required
+    const asked = await maker('/credit/products/prd_pf/pricing', 'PATCH', { interestRateBps: 400, reason: 'Funding cost up' });
+    assert.equal(asked.status, 202);
+    const { request } = await asked.json() as { request: { id: string; status: string } };
+    assert.equal(request.status, 'PENDING');
+    assert.deepEqual(product(), before); // nothing changes yet
+    assert.equal((await maker('/credit/products/prd_pf/pricing', 'PATCH', { interestRateBps: 450, reason: 'Again' })).status, 409);
+
+    const decidePath = `/credit/products/pricing-requests/${request.id}/decide`;
+    assert.equal((await maker(decidePath, 'POST', { decision: 'APPROVE' })).status, 403); // own request
+    const listed = await (await checker('/credit/products')).json() as { pricingRequests: Array<{ id: string; status: string }> };
+    assert.ok(listed.pricingRequests.some((r) => r.id === request.id && r.status === 'PENDING'));
+    assert.equal((await checker(decidePath, 'POST', { decision: 'APPROVE' })).status, 200);
+    assert.deepEqual(product(), { version: before.version + 1, interest_rate_bps: 400 });
+    assert.equal((await checker(decidePath, 'POST', { decision: 'APPROVE' })).status, 404); // already decided
+    assert.ok(db.prepare("SELECT 1 FROM audit_events WHERE action='PRODUCT_PRICING_VERSIONED' AND entity_id='prd_pf' AND reason LIKE '%approved by usr_credit_1%'").get());
+
+    // Rejection leaves the product untouched; a request made against an older version is withdrawn.
+    const second = await (await maker('/credit/products/prd_pf/pricing', 'PATCH', { feeBps: 300, reason: 'Fee review' })).json() as { request: { id: string } };
+    assert.equal((await checker(`/credit/products/pricing-requests/${second.request.id}/decide`, 'POST', { decision: 'REJECT', note: 'Not now' })).status, 200);
+    assert.equal(product().version, before.version + 1);
+    const third = await (await maker('/credit/products/prd_pf/pricing', 'PATCH', { feeBps: 275, reason: 'Fee review 2' })).json() as { request: { id: string } };
+    db.prepare("UPDATE products SET version = version + 1 WHERE id='prd_pf'").run();
+    assert.equal((await checker(`/credit/products/pricing-requests/${third.request.id}/decide`, 'POST', { decision: 'APPROVE' })).status, 409);
+  } finally {
+    server.close();
+  }
+});
+
+test('SEC-PAYROLL: batches cannot pay above the approved roster salary; remittance input is bounded; advance list masks IDs', async () => {
+  const db = setupFreshDb();
+  const server = http.createServer(createApp({ skipSeed: true }));
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const base = `http://127.0.0.1:${(server.address() as { port: number }).port}/api`;
+  const call = (token: string, route: string, body?: unknown) => fetch(base + route, {
+    method: body === undefined ? 'GET' : 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  try {
+    const employer = createSessionForUser('usr_sme1_app');
+    const admin = createSessionForUser('usr_admin_1');
+    const rosterCents = Number(db.prepare(`SELECT ns.net_salary_cents FROM net_salary_snapshots ns
+      JOIN employee_roster_periods rp ON rp.id=ns.roster_period_id WHERE ns.employee_id='emp_2' AND rp.status='CONFIRMED'
+      ORDER BY ns.period_label DESC, ns.created_at DESC LIMIT 1`).get()?.net_salary_cents);
+    assert.ok(rosterCents > 0);
+    const draft = (kes: number) => ({ facilityId: 'fac_pf_1', periodLabel: '2026-12', lines: [{ employeeId: 'emp_2', netSalaryKes: kes }] });
+    const over = await call(employer, '/sme/payroll-batches', draft(rosterCents / 100 + 1));
+    assert.equal(over.status, 400);
+    assert.match((await over.json() as { error: string }).error, /above the approved roster amount/);
+    assert.equal((await call(employer, '/sme/payroll-batches', draft(rosterCents / 100))).status, 201);
+
+    const remit = (body: object) => call(admin, '/sme/salary-advances/remit', { smeId: 'sme_1', channel: 'BANK_TRANSFER', ...body });
+    assert.equal((await remit({ advanceIds: Array.from({ length: 501 }, (_, i) => 'sa_' + i), externalRef: 'REF' })).status, 400);
+    assert.equal((await remit({ advanceIds: ['sa_1'], externalRef: 'R'.repeat(81) })).status, 400);
+
+    const { rows } = await (await call(admin, '/crm/advance-transactions')).json() as { rows: Array<{ national_id: string | null }> };
+    assert.ok(rows.length > 0);
+    assert.ok(rows.every((r) => r.national_id === null || /^\*{4}.{0,4}$/.test(r.national_id)));
+  } finally {
+    server.close();
+  }
+});
+
+test('SEC-PAYMENTS: self-keyed statements are not evidence, makers cannot approve their own records, and invoice links stay on MKASH', async () => {
+  const db = setupFreshDb();
+  const server = http.createServer(createApp({ skipSeed: true }));
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const base = `http://127.0.0.1:${(server.address() as { port: number }).port}/api`;
+  const as = (userId: string) => {
+    const token = createSessionForUser(userId);
+    return (path: string, data?: object) => fetch(base + path, {
+      method: data ? 'POST' : 'GET', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: data && JSON.stringify(data),
+    });
+  };
+  const admin = as('usr_admin_1');
+  const finance = as('usr_finance_1');
+  try {
+    const today = todayNairobiISO();
+    const payer = String(db.prepare("SELECT obligor_name FROM facilities WHERE id='fac_ind_1'").get()?.obligor_name);
+
+    // 1. A statement line keyed in by hand is recorded with its importer and cannot be that person's own evidence.
+    const imported = await admin('/finance/reconciliations/import', { statementRef: 'QA-SELF-1', channel: 'BANK_TRANSFER', direction: 'INBOUND', valueDate: today, counterparty: payer, amountKes: 1000 });
+    assert.equal(imported.status, 201);
+    assert.equal(db.prepare("SELECT imported_by FROM reconciliation_entries WHERE statement_ref='QA-SELF-1'").get()?.imported_by, 'usr_admin_1');
+    const pay = { facilityId: 'fac_ind_1', channel: 'BANK_TRANSFER', externalRef: 'QA-SELF-1', amountKes: 1000, valueDate: today };
+    const own = await admin('/finance/payments/inbound', pay);
+    assert.equal(own.status, 409);
+    assert.match((await own.json() as { error: string }).error, /imported this statement line yourself/);
+    const byOther = await finance('/finance/payments/inbound', pay);
+    assert.equal(byOther.status, 201, await byOther.clone().text());
+
+    // 2. Whoever captured a cheque cannot clear it, on any screen; someone else can try (and still needs a bank line).
+    const cheque = await finance('/finance/payments/inbound', { ...pay, channel: 'CHEQUE', externalRef: 'QA-CHQ-1' });
+    assert.equal(cheque.status, 201);
+    const receiptId = String(db.prepare("SELECT id FROM payment_receipts WHERE external_ref='QA-CHQ-1'").get()?.id);
+    assert.equal((await finance(`/finance/receipts/${receiptId}/clear-cheque`, { action: 'CLEAR' })).status, 403);
+    assert.equal((await admin(`/finance/receipts/${receiptId}/clear-cheque`, { action: 'CLEAR' })).status, 409);
+    assert.equal((await finance(`/finance/receipts/${receiptId}/clear-cheque`, { action: 'RETURN' })).status, 200); // returning stays open
+
+    // 2b. Confirming a failed payout needs the outbound bank line, not just a typed reference.
+    db.prepare(`INSERT INTO payment_instructions (id, direction, channel, source_type, source_id, counterparty_name, account_ref, amount_cents, status, created_by, created_at, updated_at)
+      VALUES ('pi_qa_retry','OUTBOUND','BANK_TRANSFER','FACILITY_DISBURSEMENT','fac_ind_1',?, 'ACC-QA-1', 50000, 'FAILED', 'usr_finance_1', ?, ?)`).run(payer, today, today);
+    assert.equal((await admin('/finance/payments/outbound/pi_qa_retry/retry', { providerRef: 'TYPED-REF-1' })).status, 409);
+    assert.equal((await finance('/finance/reconciliations/import', { statementRef: 'QA-OUT-1', channel: 'BANK_TRANSFER', direction: 'OUTBOUND', valueDate: today, counterparty: payer, amountKes: 500 })).status, 201);
+    const retried = await admin('/finance/payments/outbound/pi_qa_retry/retry', { providerRef: 'QA-OUT-1' });
+    assert.equal(retried.status, 200);
+    assert.equal(db.prepare("SELECT match_status FROM reconciliation_entries WHERE statement_ref='QA-OUT-1'").get()?.match_status, 'MATCHED');
+
+    // 2c. B2C test payments are capped (KES 500 by default).
+    const { initiateB2cDisbursement } = await import('../src/domain/mpesaDaraja.js');
+    await assert.rejects(initiateB2cDisbursement(db, { sourceType: 'B2C_TEST_EXPENSE', phone: '0700000000', amountKes: 501, recipientName: 'Cap test', actorUserId: 'usr_admin_1', actorRole: 'SUPER_ADMIN' }), /at most KES 500/);
+
+    // 3. Shared invoice links ignore a foreign origin, and the public view leaves out internal ids and the share token.
+    const inv = db.prepare("SELECT id, share_token FROM invoices WHERE status NOT IN ('DRAFT','VOID') AND share_token IS NOT NULL LIMIT 1").get() as { id: string; share_token: string };
+    const shared = await (await admin(`/finance/invoices/${inv.id}/share`, { channel: 'LINK', origin: 'https://mkash-pay.example' })).json() as { shareUrl?: string; share?: { shareUrl?: string } };
+    assert.doesNotMatch(JSON.stringify(shared), /mkash-pay\.example/);
+    const pub = await fetch(`${base}/public/invoices/${inv.share_token}`);
+    assert.equal(pub.headers.get('cache-control'), 'private, no-store');
+    const { invoice } = await pub.json() as { invoice: Record<string, unknown> };
+    assert.equal(invoice.id, undefined);
+    assert.equal(invoice.facility_id, undefined);
+    assert.equal(invoice.share_token, undefined);
+  } finally {
+    server.close();
+  }
+});
+
+test('SEC-COLLECTIONS: promises are settled only against imported bank lines, and only loans in arrears are escalated', async () => {
+  const db = setupFreshDb();
+  const server = http.createServer(createApp({ skipSeed: true }));
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const base = `http://127.0.0.1:${(server.address() as { port: number }).port}/api`;
+  const as = (token: string) => (path: string, data?: object, method = 'POST') => fetch(base + path, {
+    method, headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: data && JSON.stringify(data),
+  });
+  const admin = as(createSessionForUser('usr_admin_1'));
+  const checker = as(checkerToken(db));
+  try {
+    const today = todayNairobiISO();
+    const payer = String(db.prepare("SELECT obligor_name FROM facilities WHERE id='fac_ind_1'").get()?.obligor_name);
+    const made = await admin('/finance/collections/ptps', { facilityId: 'fac_ind_1', promisedAmountKes: 2000, promisedDate: addCalendarDaysISO(today, 3), expectedChannel: 'MPESA' });
+    assert.equal(made.status, 201);
+    const { ptp } = await made.json() as { ptp: { id: string } };
+    const settle = (call: typeof admin, ref: string) => call(`/finance/collections/ptps/${ptp.id}/status`, { status: 'KEPT', recordPayment: true, channel: 'MPESA', externalRef: ref }, 'PATCH');
+    const before = Number(db.prepare("SELECT outstanding_principal_cents FROM facilities WHERE id='fac_ind_1'").get()?.outstanding_principal_cents);
+
+    // A typed reference with no imported M-Pesa line books nothing.
+    assert.equal((await settle(admin, 'TYPED-PTP-1')).status, 409);
+    assert.equal(Number(db.prepare("SELECT outstanding_principal_cents FROM facilities WHERE id='fac_ind_1'").get()?.outstanding_principal_cents), before);
+
+    // With the line imported by someone else, the promise settles and the line is matched to the receipt.
+    assert.equal((await checker('/finance/reconciliations/import', { statementRef: 'QA-PTP-MPESA-1', channel: 'MPESA', direction: 'INBOUND', valueDate: today, counterparty: payer, amountKes: 2000 })).status, 201);
+    const kept = await settle(admin, 'QA-PTP-MPESA-1');
+    assert.equal(kept.status, 200);
+    assert.equal(db.prepare("SELECT match_status FROM reconciliation_entries WHERE statement_ref='QA-PTP-MPESA-1'").get()?.match_status, 'MATCHED');
+
+    // Escalation beyond early arrears needs days past due.
+    db.prepare("UPDATE facilities SET days_past_due=0 WHERE id='fac_di_1'").run();
+    assert.equal((await admin('/finance/collections/cases', { facilityId: 'fac_di_1', stage: 'CRB_30DAY_NOTICE' })).status, 409);
+    assert.equal((await admin('/finance/collections/cases', { facilityId: 'fac_di_1', stage: 'EARLY_ARREARS', externalCounsel: 'x'.repeat(201) })).status, 400);
+    db.prepare("UPDATE facilities SET days_past_due=35 WHERE id='fac_di_1'").run();
+    assert.equal((await admin('/finance/collections/cases', { facilityId: 'fac_di_1', stage: 'CRB_30DAY_NOTICE' })).status, 201);
+  } finally {
+    server.close();
+  }
+});
+
+test('SEC-OPERATIONS: statement lines are closed by someone other than their importer, and work-item text is bounded', async () => {
+  const db = setupFreshDb();
+  const server = http.createServer(createApp({ skipSeed: true }));
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const base = `http://127.0.0.1:${(server.address() as { port: number }).port}/api`;
+  const as = (token: string) => (path: string, data?: object, method = 'POST') => fetch(base + path, {
+    method, headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: data && JSON.stringify(data),
+  });
+  const admin = as(createSessionForUser('usr_admin_1'));
+  const checker = as(checkerToken(db));
+  try {
+    const imported = await admin('/finance/reconciliations/import', { statementRef: 'QA-OPS-BREAK-1', channel: 'BANK_TRANSFER', direction: 'INBOUND', valueDate: todayNairobiISO(), counterparty: 'Unknown payer', amountKes: 700 });
+    assert.equal(imported.status, 201);
+    const { entry } = await imported.json() as { entry: { id: string } };
+    // The importer cannot close their own line on either screen.
+    assert.equal((await admin('/operations/exceptions/resolve-recon', { reconciliationId: entry.id, resolutionNotes: 'Mine' })).status, 403);
+    assert.equal((await admin(`/finance/reconciliations/${entry.id}/resolve`, { notes: 'Mine' })).status, 403);
+    assert.equal((await checker(`/finance/reconciliations/${entry.id}/resolve`, { notes: 'x', matchedEntityType: 'JOURNAL', matchedEntityId: 'anything' })).status, 400);
+    assert.equal((await checker('/operations/exceptions/resolve-recon', { reconciliationId: entry.id, resolutionNotes: 'x'.repeat(2001) })).status, 400);
+    const closed = await checker('/operations/exceptions/resolve-recon', { reconciliationId: entry.id, resolutionNotes: 'Bank confirmed a test credit, reversed on 18 Dec.' });
+    assert.equal(closed.status, 200);
+
+    assert.equal((await admin('/operations/work-items', { title: 'x'.repeat(201) })).status, 400);
+    assert.equal((await admin('/operations/work-items', { title: 'Check branch float', description: { nested: true } })).status, 400);
+    assert.equal((await admin('/operations/work-items', { title: 'Check branch float' })).status, 201);
+  } finally {
+    server.close();
+  }
+});
+
+test('SEC-ACCOUNTING: manual journals need a second person to post, and cannot be future-dated', async () => {
+  const db = setupFreshDb();
+  const server = http.createServer(createApp({ skipSeed: true }));
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const base = `http://127.0.0.1:${(server.address() as { port: number }).port}/api`;
+  const as = (token: string) => (path: string, data?: object, method = 'POST') => fetch(base + path, {
+    method, headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: data && JSON.stringify(data),
+  });
+  const admin = as(createSessionForUser('usr_admin_1'));
+  const checker = as(checkerToken(db));
+  try {
+    const journal = { description: 'QA cash to income', postingDate: todayNairobiISO(), debitAccountCode: '1010', creditAccountCode: '4010', amountKes: 1234 };
+    const journalsBefore = Number(db.prepare('SELECT COUNT(*) AS n FROM journals').get()?.n);
+    const submitted = await admin('/finance/accounting/manual-journal', journal);
+    assert.equal(submitted.status, 202);
+    const { request } = await submitted.json() as { request: { id: string; status: string } };
+    assert.equal(request.status, 'PENDING');
+    assert.equal(Number(db.prepare('SELECT COUNT(*) AS n FROM journals').get()?.n), journalsBefore, 'nothing reaches the ledger yet');
+
+    assert.equal((await admin(`/finance/accounting/manual-journal/requests/${request.id}/decide`, { decision: 'APPROVE' })).status, 403);
+    assert.equal((await checker(`/finance/accounting/manual-journal/requests/${request.id}/decide`, { decision: 'REJECT' })).status, 400);
+    const posted = await checker(`/finance/accounting/manual-journal/requests/${request.id}/decide`, { decision: 'APPROVE' });
+    assert.equal(posted.status, 201);
+    const { journal: row } = await posted.json() as { journal: { posted_by: string } };
+    assert.equal(row.posted_by, 'usr_qa_checker');
+    assert.equal((await checker(`/finance/accounting/manual-journal/requests/${request.id}/decide`, { decision: 'APPROVE' })).status, 409);
+
+    assert.equal((await admin('/finance/accounting/manual-journal', { ...journal, postingDate: addCalendarDaysISO(todayNairobiISO(), 2) })).status, 400);
+    assert.equal((await admin('/finance/accounting/manual-journal', { ...journal, debitAccountCode: '9999' })).status, 400);
+  } finally {
+    server.close();
+  }
+});
+
+test('SEC-HR: internal pay and bank changes need a second approver, and makers cannot run payroll for staff they set up', async () => {
+  const db = setupFreshDb();
+  const app = createApp({ skipSeed: true });
+  const server = http.createServer(app);
+  await new Promise<void>((resolve) => server.listen(0, resolve));
+  const baseUrl = `http://127.0.0.1:${(server.address() as { port: number }).port}/api`;
+  const adminHeaders = { Authorization: `Bearer ${createSessionForUser('usr_admin_1')}`, 'Content-Type': 'application/json' };
+  const checkerHeaders = { Authorization: `Bearer ${checkerToken(db)}`, 'Content-Type': 'application/json' };
+  const call = (headers: Record<string, string>, path: string, method: string, body?: unknown) =>
+    fetch(`${baseUrl}/operations${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  try {
+    const base = { department: 'Finance', jobTitle: 'Analyst', payoutChannel: 'BANK', bankName: 'KCB Bank Kenya', payoutAccount: 'ACC-REAL-001', grossSalaryKes: 90000 };
+    assert.equal((await call(adminHeaders, '/internal-hr/staff', 'POST', { ...base, fullName: 'x'.repeat(121) })).status, 400);
+    assert.equal((await call(adminHeaders, '/internal-hr/staff', 'POST', { ...base, fullName: 'Bad Email', email: 'not-an-email' })).status, 400);
+    assert.equal((await call(adminHeaders, '/internal-hr/staff', 'POST', { ...base, fullName: 'Typed Name', department: 42 })).status, 400);
+    const created = await call(adminHeaders, '/internal-hr/staff', 'POST', { ...base, fullName: 'QA Pay Target', email: 'qa.pay@example.invalid' });
+    assert.equal(created.status, 201);
+    const staffId = ((await created.json()) as { staffMember: { id: string } }).staffMember.id;
+
+    // Changing the payout account is held for approval and changes nothing yet.
+    const requested = await call(adminHeaders, `/internal-hr/staff/${staffId}`, 'PATCH', { payoutAccount: 'ACC-OTHER-999' });
+    assert.equal(requested.status, 202);
+    const { requestId } = (await requested.json()) as { requestId: string };
+    assert.equal((db.prepare('SELECT payout_account FROM internal_staff WHERE id=?').get(staffId) as { payout_account: string }).payout_account, 'ACC-REAL-001');
+    // Non-pay edits still apply directly, but not while a pay change is pending.
+    assert.equal((await call(adminHeaders, `/internal-hr/staff/${staffId}`, 'PATCH', { leaveBalanceDays: 10 })).status, 409);
+    // Payroll cannot run while a change is pending, and the maker cannot decide their own request.
+    assert.equal((await call(checkerHeaders, '/internal-hr/payroll-runs', 'POST', { periodLabel: todayNairobiISO().slice(0, 7) })).status, 409);
+    assert.equal((await call(adminHeaders, `/internal-hr/staff-changes/${requestId}/decide`, 'POST', { decision: 'APPROVE' })).status, 403);
+    const approved = await call(checkerHeaders, `/internal-hr/staff-changes/${requestId}/decide`, 'POST', { decision: 'APPROVE' });
+    assert.equal(approved.status, 200);
+    assert.equal((db.prepare('SELECT payout_account FROM internal_staff WHERE id=?').get(staffId) as { payout_account: string }).payout_account, 'ACC-OTHER-999');
+    assert.equal((await call(checkerHeaders, `/internal-hr/staff-changes/${requestId}/decide`, 'POST', { decision: 'APPROVE' })).status, 409);
+    assert.equal((await call(adminHeaders, `/internal-hr/staff/${staffId}`, 'PATCH', { leaveBalanceDays: 10 })).status, 200);
+
+    // A raise can be rejected, with a reason.
+    const raise = await call(adminHeaders, `/internal-hr/staff/${staffId}`, 'PATCH', { grossSalaryKes: 400000 });
+    assert.equal(raise.status, 202);
+    const raiseId = ((await raise.json()) as { requestId: string }).requestId;
+    assert.equal((await call(checkerHeaders, `/internal-hr/staff-changes/${raiseId}/decide`, 'POST', { decision: 'REJECT' })).status, 400);
+    assert.equal((await call(checkerHeaders, `/internal-hr/staff-changes/${raiseId}/decide`, 'POST', { decision: 'REJECT', notes: 'Not budgeted' })).status, 200);
+    assert.equal((db.prepare('SELECT gross_salary_cents FROM internal_staff WHERE id=?').get(staffId) as { gross_salary_cents: number }).gross_salary_cents, kesToCents(90000));
+
+    // The admin added this employee and changed their bank details, so a different approver runs payroll.
+    const ownRun = await call(adminHeaders, '/internal-hr/payroll-runs', 'POST', { periodLabel: todayNairobiISO().slice(0, 7) });
+    assert.equal(ownRun.status, 403);
+    assert.match(((await ownRun.json()) as { error: string }).error, /QA Pay Target/);
+    assert.equal((await call(checkerHeaders, '/internal-hr/payroll-runs', 'POST', { periodLabel: todayNairobiISO().slice(0, 7) })).status, 201);
+
+    // Nobody records a salary advance to themselves.
+    const self = await call(checkerHeaders, '/internal-hr/staff', 'POST', { ...base, fullName: 'Wanjiku Mwangi', email: 'admin@ritchcapital.co.ke', payoutAccount: 'ACC-SELF-1' });
+    assert.equal(self.status, 201);
+    const selfId = ((await self.json()) as { staffMember: { id: string } }).staffMember.id;
+    const selfAdvance = await call(adminHeaders, '/internal-hr/advances', 'POST', { staffId: selfId, amountKes: 1000, providerRef: 'QA-SELF-ADV' });
+    assert.equal(selfAdvance.status, 403);
+    assert.equal((await call(adminHeaders, '/internal-hr/remittances/none/pay', 'POST', { referenceNo: 'R'.repeat(81) })).status, 400);
+  } finally {
+    server.close();
+  }
+});
+
+test('SEC-AFFILIATES: partner payout changes need a second approver and nobody approves their own commission', async () => {
+  const db = setupFreshDb();
+  const server = http.createServer(createApp({ skipSeed: true }));
+  await new Promise<void>((resolve) => server.listen(0, resolve));
+  const baseUrl = `http://127.0.0.1:${(server.address() as { port: number }).port}/api/affiliate`;
+  const adminHeaders = { Authorization: `Bearer ${createSessionForUser('usr_admin_1')}`, 'Content-Type': 'application/json' };
+  const checkerHeaders = { Authorization: `Bearer ${checkerToken(db)}`, 'Content-Type': 'application/json' };
+  const call = (headers: Record<string, string>, path: string, method: string, body?: unknown) =>
+    fetch(baseUrl + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  try {
+    const partner = { fullName: 'QA Partner', phone: '+254711000111', email: 'qa.partner@example.invalid', payoutChannel: 'MPESA', payoutAccount: '+254711000111' };
+    assert.equal((await call(adminHeaders, '/partners', 'POST', { ...partner, fullName: 'P'.repeat(121) })).status, 400);
+    const created = await call(adminHeaders, '/partners', 'POST', partner);
+    assert.equal(created.status, 201);
+    const affId = ((await created.json()) as { affiliate: { id: string } }).affiliate.id;
+
+    // A name change saves at once; the payout account waits for a different approver.
+    const changed = await call(adminHeaders, `/partners/${affId}`, 'PATCH', { fullName: 'QA Partner Ltd', payoutAccount: '+254722000999' });
+    assert.equal(changed.status, 202);
+    const { requestId } = (await changed.json()) as { requestId: string };
+    const row = () => db.prepare('SELECT full_name, payout_account FROM affiliates WHERE id=?').get(affId) as { full_name: string; payout_account: string };
+    assert.deepEqual({ ...row() }, { full_name: 'QA Partner Ltd', payout_account: '+254711000111' });
+    assert.equal((await call(adminHeaders, `/partners/${affId}`, 'PATCH', { retainerMonthlyKes: 5000 })).status, 409);
+    assert.equal((await call(adminHeaders, `/partners/changes/${requestId}/decide`, 'POST', { decision: 'APPROVE' })).status, 403);
+    assert.equal((await call(checkerHeaders, `/partners/changes/${requestId}/decide`, 'POST', { decision: 'APPROVE' })).status, 200);
+    assert.equal(row().payout_account, '+254722000999');
+
+    // Referral text is bounded.
+    assert.equal((await call(adminHeaders, '/referrals', 'POST', { businessName: 'B'.repeat(201), contactPerson: 'Jane', contactPhone: '+254711222333', affiliateId: affId })).status, 400);
+
+    // A checker who is also the earning partner cannot approve that commission.
+    const commission = db.prepare("SELECT id, affiliate_id FROM commission_accruals ORDER BY created_at LIMIT 1").get() as { id: string; affiliate_id: string } | undefined;
+    assert.ok(commission, 'seed has a commission');
+    db.prepare("UPDATE commission_accruals SET status='ACCRUED' WHERE id=?").run(commission.id);
+    db.prepare("UPDATE affiliates SET email='checker@example.invalid' WHERE id=?").run(commission.affiliate_id);
+    const own = await call(checkerHeaders, `/commissions/${commission.id}/status`, 'POST', { status: 'APPROVED' });
+    assert.equal(own.status, 403);
+    assert.match(((await own.json()) as { error: string }).error, /your own partner account/);
+  } finally {
+    server.close();
+  }
+});
+
+test('APPROVAL-TASKS: the approver due to decide sees each pending approval in notifications with a link to it', async () => {
+  const db = setupFreshDb();
+  const server = http.createServer(createApp({ skipSeed: true }));
+  await new Promise<void>((resolve) => server.listen(0, resolve));
+  const baseUrl = `http://127.0.0.1:${(server.address() as { port: number }).port}/api`;
+  const headersFor = (token: string) => ({ Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' });
+  const admin = headersFor(createSessionForUser('usr_admin_1'));
+  const checker = headersFor(checkerToken(db));
+  const credit = headersFor(createSessionForUser('usr_credit_1'));
+  const tasks = async (headers: Record<string, string>) =>
+    ((await (await fetch(`${baseUrl}/auth/notifications`, { headers })).json()) as { notifications: Array<{ kind?: string; link?: string; count?: number; title: string }> })
+      .notifications.filter((n) => n.kind === 'APPROVAL_TASK');
+  try {
+    const staff = (db.prepare("SELECT id FROM internal_staff WHERE status='ACTIVE' ORDER BY staff_no LIMIT 1").get() as { id: string }).id;
+    const before = (await tasks(checker)).find((t) => t.link === 'hr:staff');
+    assert.equal(before, undefined);
+    const requested = await fetch(`${baseUrl}/operations/internal-hr/staff/${staff}`, { method: 'PATCH', headers: admin, body: JSON.stringify({ payoutAccount: 'ACC-NOTIFY-1' }) });
+    assert.equal(requested.status, 202);
+    const { requestId } = (await requested.json()) as { requestId: string };
+
+    // The checker is told, with a shortcut to the screen; the maker and users without that screen are not.
+    const forChecker = (await tasks(checker)).find((t) => t.link === 'hr:staff');
+    assert.ok(forChecker);
+    assert.equal(forChecker.count, 1);
+    assert.match(forChecker.title, /1 staff pay or bank change awaiting your approval/);
+    assert.equal((await tasks(admin)).some((t) => t.link === 'hr:staff'), false);
+    assert.equal((await tasks(credit)).some((t) => t.link === 'hr:staff'), false);
+
+    // Once decided, the reminder disappears.
+    assert.equal((await fetch(`${baseUrl}/operations/internal-hr/staff-changes/${requestId}/decide`, { method: 'POST', headers: checker, body: JSON.stringify({ decision: 'REJECT', notes: 'QA' }) })).status, 200);
+    assert.equal((await tasks(checker)).some((t) => t.link === 'hr:staff'), false);
+
+    // Inbox items point to the Operations approvals screen for users who work that inbox.
+    const inbox = (await tasks(checker)).filter((t) => t.link === 'operations:approvals');
+    assert.ok(inbox.every((t) => (t.count || 0) > 0));
+  } finally {
+    server.close();
+  }
+});
+
+test('SEC-SUPPORT: bulk messages wait for a second approver, support text is bounded, partner changes are listed for approval', async () => {
+  const db = setupFreshDb();
+  const server = http.createServer(createApp({ skipSeed: true }));
+  await new Promise<void>((resolve) => server.listen(0, resolve));
+  const root = `http://127.0.0.1:${(server.address() as { port: number }).port}/api`;
+  const adminHeaders = { Authorization: `Bearer ${createSessionForUser('usr_admin_1')}`, 'Content-Type': 'application/json' };
+  const checkerHeaders = { Authorization: `Bearer ${checkerToken(db)}`, 'Content-Type': 'application/json' };
+  const call = (headers: Record<string, string>, path: string, method: string, body?: unknown) =>
+    fetch(root + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  try {
+    // Bulk send queues a request; nothing reaches any inbox until a different approver signs.
+    const before = (db.prepare('SELECT COUNT(*) AS n FROM notifications').get() as { n: number }).n;
+    const queued = await call(adminHeaders, '/operations/communications/send', 'POST',
+      { mode: 'BULK', channel: 'IN_APP', audienceSegment: 'ALL_SMES', subject: 'Notice', messageBody: 'Hello {{name}}' });
+    assert.equal(queued.status, 202);
+    const { requestId } = (await queued.json()) as { requestId: string };
+    assert.equal((db.prepare('SELECT COUNT(*) AS n FROM notifications').get() as { n: number }).n, before);
+    const hub = (await (await call(checkerHeaders, '/operations/support-hub', 'GET')).json()) as { bulkRequests: Array<{ id: string }> };
+    assert.ok(hub.bulkRequests.some((r) => r.id === requestId), 'support hub lists the pending bulk message');
+    const tasks = ((await (await call(checkerHeaders, '/auth/notifications', 'GET')).json()) as { notifications: Array<{ kind?: string; link?: string }> }).notifications;
+    assert.ok(tasks.some((t) => t.kind === 'APPROVAL_TASK' && t.link === 'support:communications'), 'approver bell links to Communications');
+    assert.equal((await call(adminHeaders, `/operations/communications/bulk-requests/${requestId}/decide`, 'POST', { decision: 'APPROVE' })).status, 403);
+    assert.equal((await call(checkerHeaders, `/operations/communications/bulk-requests/${requestId}/decide`, 'POST', { decision: 'REJECT' })).status, 400);
+    assert.equal((await call(checkerHeaders, `/operations/communications/bulk-requests/${requestId}/decide`, 'POST', { decision: 'REJECT', notes: 'Wrong audience' })).status, 200);
+    assert.equal((db.prepare('SELECT COUNT(*) AS n FROM notifications').get() as { n: number }).n, before, 'a rejected bulk message is never sent');
+
+    // A bulk message nobody in the segment can receive is refused instead of queued.
+    assert.equal((await call(adminHeaders, '/operations/communications/send', 'POST',
+      { mode: 'BULK', channel: 'IN_APP', audienceSegment: 'INTERNAL_STAFF', subject: 'N', messageBody: 'Hi' })).status, 400);
+
+    // Message and support text limits.
+    assert.equal((await call(adminHeaders, '/operations/communications/send', 'POST',
+      { mode: 'INDIVIDUAL', channel: 'SMS', recipients: [{ name: 'A', phone: '+254711000111' }], messageBody: 'x'.repeat(919) })).status, 400);
+    assert.equal((await call(adminHeaders, '/operations/support-cases', 'POST', { subject: 'S'.repeat(201), description: 'd' })).status, 400);
+    assert.equal((await call(adminHeaders, '/operations/support-cases', 'POST', { subject: 'Ok', description: 12345 })).status, 400);
+    assert.equal((await call(adminHeaders, '/operations/support-tasks', 'POST', { title: 'Task', description: { a: 1 } })).status, 400);
+    const created = await call(adminHeaders, '/operations/support-cases', 'POST', { subject: 'Login help', description: 'Cannot sign in' });
+    assert.equal(created.status, 201);
+    const caseId = ((await created.json()) as { caseItem: { id: string } }).caseItem.id;
+    assert.equal((await call(adminHeaders, `/operations/support-cases/${caseId}/messages`, 'POST', { body: 'm'.repeat(4001) })).status, 400);
+
+    // Affiliates overview now carries pending partner payout changes for the Partners screen.
+    const partner = await call(adminHeaders, '/affiliate/partners', 'POST',
+      { fullName: 'QA Partner', phone: '+254711000222', email: 'qa.p2@example.invalid', payoutChannel: 'MPESA', payoutAccount: '+254711000222' });
+    const affId = ((await partner.json()) as { affiliate: { id: string } }).affiliate.id;
+    // A refused edit (bad rate) must not leave a stray pending request.
+    assert.equal((await call(adminHeaders, `/affiliate/partners/${affId}`, 'PATCH', { payoutAccount: '+254722000333', commissionRateBps: 5 })).status, 400);
+    assert.equal((db.prepare("SELECT COUNT(*) AS n FROM affiliate_change_requests WHERE affiliate_id=?").get(affId) as { n: number }).n, 0);
+    assert.equal((await call(adminHeaders, `/affiliate/partners/${affId}`, 'PATCH', { payoutAccount: '+254722000333' })).status, 202);
+    const overview = (await (await call(checkerHeaders, '/affiliate/overview', 'GET')).json()) as { changeRequests: Array<{ affiliate_id: string; affiliate_name: string }> };
+    assert.ok(overview.changeRequests.some((r) => r.affiliate_id === affId && r.affiliate_name === 'QA Partner'));
+  } finally {
+    server.close();
+  }
+});
+
+test('SEC-REPORTS: archive access does not open another report domain', async () => {
+  const db = setupFreshDb();
+  for (const [key, allowed] of [['reports:portfolio', 1], ['reports:archive', 1], ['reports:risk-payroll', 0], ['reports:treasury-compliance', 0]] as const) {
+    db.prepare("INSERT INTO role_permissions VALUES (?, 'rol_credit_mgr','usr_credit_1','reports',?,?,CURRENT_TIMESTAMP)").run('rep-' + key, key, allowed);
+  }
+  db.prepare("UPDATE system_roles SET can_add=1, can_edit=1, can_view=1 WHERE id='rol_credit_mgr'").run();
+  const server = http.createServer(createApp({ skipSeed: true }));
+  await new Promise<void>((resolve) => server.listen(0, resolve));
+  const base = `http://127.0.0.1:${(server.address() as { port: number }).port}/api/operations`;
+  const admin = { Authorization: `Bearer ${createSessionForUser('usr_admin_1')}`, 'Content-Type': 'application/json' };
+  const limited = { Authorization: `Bearer ${createSessionForUser('usr_credit_1')}`, 'Content-Type': 'application/json' };
+  const post = (headers: Record<string, string>, path: string, body: unknown) => fetch(base + path, { method: 'POST', headers, body: JSON.stringify(body) });
+  try {
+    const treasury = await post(admin, '/reports/generate', { reportKey: 'TREASURY_REVENUE' });
+    assert.equal(treasury.status, 201);
+    const treasuryId = ((await treasury.json()) as { report: { id: string } }).report.id;
+    const portfolio = await post(admin, '/reports/generate', { reportKey: 'PORTFOLIO' });
+    const portfolioId = ((await portfolio.json()) as { report: { id: string } }).report.id;
+    const schedule = await post(admin, '/reports/schedules', { reportKey: 'STATUTORY_HR', title: 'HR pack', recipients: 'hr@example.invalid' });
+    assert.equal(schedule.status, 201);
+    const scheduleId = ((await schedule.json()) as { schedule: { id: string } }).schedule.id;
+
+    assert.equal((await fetch(`${base}/reports/archive/${treasuryId}`, { headers: limited })).status, 403);
+    assert.equal((await fetch(`${base}/reports/archive/${portfolioId}`, { headers: limited })).status, 200);
+    const hub = (await (await fetch(`${base}/reports-hub`, { headers: limited })).json()) as { generatedReports: Array<{ id: string }>; schedules: Array<{ id: string }> };
+    assert.ok(hub.generatedReports.some((r) => r.id === portfolioId));
+    assert.ok(!hub.generatedReports.some((r) => r.id === treasuryId), 'treasury snapshot hidden from the archive list');
+    assert.ok(!hub.schedules.some((r) => r.id === scheduleId), 'HR schedule hidden');
+    assert.equal((await post(limited, '/reports/schedules', { reportKey: 'TREASURY_REVENUE', title: 'T', recipients: 'x@example.invalid' })).status, 403);
+    assert.equal((await post(limited, `/reports/schedules/${scheduleId}/run-now`, {})).status, 403);
+    assert.equal((await post(limited, '/reports/schedules', { reportKey: 'PORTFOLIO', title: 'P'.repeat(201), recipients: 'x@example.invalid' })).status, 400);
+    assert.equal((await post(limited, '/reports/schedules', { reportKey: 'PORTFOLIO', title: 'P', recipients: Array.from({ length: 21 }, (_, i) => `u${i}@example.invalid`).join(',') })).status, 400);
+  } finally {
+    server.close();
+  }
+});
+
+test('APPROVAL-CONTROLS: Super Admin sets approvers per action and whether a lone approver may be the initiator', async () => {
+  const db = setupFreshDb();
+  const server = http.createServer(createApp({ skipSeed: true }));
+  await new Promise<void>((resolve) => server.listen(0, resolve));
+  const api = `http://127.0.0.1:${(server.address() as { port: number }).port}/api`;
+  const h = (user: string) => ({ Authorization: `Bearer ${user === 'checker' ? checkerToken(db) : createSessionForUser(user)}`, 'Content-Type': 'application/json' });
+  const call = (user: string, path: string, method = 'GET', body?: unknown) =>
+    fetch(api + path, { method, headers: h(user), body: body === undefined ? undefined : JSON.stringify(body) });
+  const setRule = (user: string, key: string, approvers: number, allowInitiator: boolean) =>
+    call(user, '/approval-rules/controls', 'PUT', { controls: [{ key, approvers, allowInitiator }] });
+  const journal = { description: 'QA accrual', postingDate: todayNairobiISO(), lines: [{ accountCode: '5020', debitKes: 100 }, { accountCode: '1010', creditKes: 100 }] };
+  const prepare = async (user: string) => {
+    const r = await call(user, '/finance/accounting/manual-journal', 'POST', journal);
+    assert.equal(r.status, 202);
+    return ((await r.json()) as { request: { id: string } }).request.id;
+  };
+  const decide = (user: string, id: string, decision = 'APPROVE') =>
+    call(user, `/finance/accounting/manual-journal/requests/${id}/decide`, 'POST', { decision, notes: decision === 'REJECT' ? 'no' : undefined });
+  try {
+    // Only a Super Admin can change the rules; every action is listed with today's default.
+    assert.equal((await setRule('usr_finance_1', 'MANUAL_JOURNAL', 1, true)).status, 403);
+    const listed = (await (await call('usr_admin_1', '/approval-rules')).json()) as { controls: Array<{ key: string; approvers: number; allowInitiator: boolean }> };
+    assert.ok(listed.controls.length >= 14);
+    assert.deepEqual(listed.controls.find((c) => c.key === 'MANUAL_JOURNAL'), { ...listed.controls.find((c) => c.key === 'MANUAL_JOURNAL'), approvers: 1, allowInitiator: false });
+    assert.equal((await setRule('usr_admin_1', 'MANUAL_JOURNAL', 2, true)).status, 400, 'initiator approval only with one approver');
+    assert.equal((await setRule('usr_admin_1', 'NOT_A_THING', 1, false)).status, 400);
+
+    // Default: the preparer cannot post their own journal.
+    const first = await prepare('usr_finance_1');
+    assert.equal((await decide('usr_finance_1', first)).status, 403);
+
+    // One approver, initiator allowed: the preparer may post it themselves.
+    assert.equal((await setRule('usr_admin_1', 'MANUAL_JOURNAL', 1, true)).status, 200);
+    assert.equal((await decide('usr_finance_1', first)).status, 201);
+    const controls = (await (await call('usr_finance_1', '/auth/approval-controls')).json()) as { controls: Record<string, { allowInitiator: boolean }> };
+    assert.equal(controls.controls.MANUAL_JOURNAL.allowInitiator, true);
+
+    // Two approvers: the first signature is recorded, the same person cannot sign twice, the second posts it.
+    assert.equal((await setRule('usr_admin_1', 'MANUAL_JOURNAL', 2, false)).status, 200);
+    const second = await prepare('usr_finance_1');
+    assert.equal((await decide('usr_finance_1', second)).status, 403);
+    const signedOnce = await decide('usr_admin_1', second);
+    assert.equal(signedOnce.status, 202);
+    assert.match(((await signedOnce.json()) as { message: string }).message, /1 of 2/);
+    assert.equal((db.prepare('SELECT status FROM manual_journal_requests WHERE id=?').get(second) as { status: string }).status, 'PENDING');
+    assert.equal((await decide('usr_admin_1', second)).status, 403);
+    const notes = ((await (await call('checker', '/auth/notifications')).json()) as { notifications: Array<{ kind?: string; link?: string }> }).notifications;
+    assert.ok(notes.some((n) => n.kind === 'APPROVAL_TASK' && n.link === 'accounting:journals'), 'next signer still reminded');
+    const adminNotes = ((await (await call('usr_admin_1', '/auth/notifications')).json()) as { notifications: Array<{ link?: string }> }).notifications;
+    assert.ok(!adminNotes.some((n) => n.link === 'accounting:journals'), 'a signer who already approved is not reminded again');
+    assert.equal((await decide('checker', second)).status, 201);
+    assert.equal((db.prepare('SELECT status FROM manual_journal_requests WHERE id=?').get(second) as { status: string }).status, 'POSTED');
+    assert.equal((db.prepare("SELECT COUNT(*) n FROM approval_signatures WHERE record_id=?").get(second) as { n: number }).n, 0);
+
+    // Inbox items follow their own rule too: the person who logged a referral may approve it once allowed.
+    const affId = (db.prepare("SELECT id FROM affiliates LIMIT 1").get() as { id: string }).id;
+    const activation = todayNairobiISO();
+    db.prepare(`INSERT INTO smes (id,legal_name,trading_name,registration_number,kra_pin,sector,county,address,primary_contact_name,primary_contact_phone,primary_contact_email,next_payroll_date,activation_date,created_at)
+      VALUES ('sme_ctl','Ctl Ltd','Ctl','CTL-REG','CTL-PIN','Transport','Nairobi','Road','Jane','+254733112299','ctl@example.invalid',?,?,?)`).run(activation, activation, activation);
+    const ref = await call('usr_admin_1', '/affiliate/referrals', 'POST', { affiliateId: affId, businessName: 'Ctl', contactPerson: 'Jane', contactPhone: '+254733112299' });
+    const referralId = ((await ref.json()) as { referral: { id: string } }).referral.id;
+    const approveReferral = () => call('usr_admin_1', `/affiliate/referrals/${referralId}/approve`, 'POST', { smeId: 'sme_ctl', attributionStatus: 'APPROVED', activationDate: activation });
+    assert.equal((await approveReferral()).status, 403);
+    assert.equal((await setRule('usr_admin_1', 'REFERRAL_APPROVAL', 1, true)).status, 200);
+    assert.equal((await approveReferral()).status, 200);
+  } finally {
+    server.close();
+  }
+});
+
+test('SEC-SETTINGS-2: Rates & Rules changes follow the approval rule; profile, widget and override inputs are checked', async () => {
+  const db = setupFreshDb();
+  const server = http.createServer(createApp({ skipSeed: true }));
+  await new Promise<void>((resolve) => server.listen(0, resolve));
+  const api = `http://127.0.0.1:${(server.address() as { port: number }).port}/api`;
+  const h = (user: string) => ({ Authorization: `Bearer ${user === 'checker' ? checkerToken(db) : createSessionForUser(user)}`, 'Content-Type': 'application/json' });
+  const call = (user: string, path: string, method = 'GET', body?: unknown) =>
+    fetch(api + path, { method, headers: h(user), body: body === undefined ? undefined : JSON.stringify(body) });
+  db.prepare(`INSERT OR IGNORE INTO users(id,email,phone,full_name,password_hash,portal,role,status,created_at)
+    VALUES('usr_qa_checker2','checker2@example.invalid','+254700199198','QA Checker Two','disabled','ADMIN','SUPER_ADMIN','ACTIVE',CURRENT_TIMESTAMP)`).run();
+  const fee = () => (db.prepare("SELECT value FROM config_register WHERE key='SA_PROCESSING_FEE_BPS'").get() as { value: string } | undefined)?.value;
+  try {
+    // Default keeps today's behaviour: the editor's change applies at once.
+    const before = fee();
+    const direct = await call('usr_admin_1', '/operations/settings/rates-rules', 'PUT', { updates: [{ key: 'SA_PROCESSING_FEE_BPS', value: '900' }] });
+    assert.equal(direct.status, 200);
+    assert.equal(fee(), '900');
+    assert.notEqual(before, '900');
+
+    // Super Admin requires two approvers: the change waits and nothing moves.
+    assert.equal((await call('usr_admin_1', '/approval-rules/controls', 'PUT', { controls: [{ key: 'RATES_RULES_CHANGE', approvers: 2, allowInitiator: false }] })).status, 200);
+    assert.equal((await call('usr_admin_1', '/operations/settings/rates-rules', 'PUT', { updates: [{ key: 'SA_PROCESSING_FEE_BPS', value: '900' }] })).status, 400, 'nothing changed');
+    const queued = await call('usr_admin_1', '/operations/settings/rates-rules', 'PUT', { updates: [{ key: 'SA_PROCESSING_FEE_BPS', value: '800' }, { key: 'CBK_CRB_NOTICE_DAYS', value: String((db.prepare("SELECT value FROM config_register WHERE key='CBK_CRB_NOTICE_DAYS'").get() as any)?.value ?? '30') }] });
+    assert.equal(queued.status, 202);
+    const { requestId } = (await queued.json()) as { requestId: string };
+    assert.equal(fee(), '900');
+    const pending = db.prepare('SELECT payload_json FROM settings_change_requests WHERE id=?').get(requestId) as { payload_json: string };
+    assert.deepEqual(JSON.parse(pending.payload_json), [{ key: 'SA_PROCESSING_FEE_BPS', value: '800' }], 'only changed keys are queued');
+    assert.equal((await call('usr_admin_1', '/operations/settings/rates-rules', 'PUT', { updates: [{ key: 'SA_PROCESSING_FEE_BPS', value: '700' }] })).status, 409, 'one pending change at a time');
+    const settings = (await (await call('usr_admin_1', '/operations/settings')).json()) as { rateChangeRequests?: Array<{ id: string }> };
+    assert.ok(settings.rateChangeRequests?.some((r) => r.id === requestId));
+
+    const decide = (user: string, decision = 'APPROVE', notes?: string) =>
+      call(user, `/operations/settings/change-requests/${requestId}/decide`, 'POST', { decision, notes });
+    assert.equal((await decide('usr_admin_1')).status, 403, 'requester cannot approve');
+    assert.equal((await decide('usr_qa_checker2', 'REJECT')).status, 400, 'reject needs a reason');
+    const bell = (await (await call('checker', '/auth/notifications')).json()) as { notifications: Array<{ link?: string; tab?: string }> };
+    assert.ok(JSON.stringify(bell).includes('settings:rates-rules'), 'approver is reminded');
+    assert.equal((await decide('checker')).status, 202, 'first of two approvals');
+    assert.equal(fee(), '900');
+    assert.equal((await decide('checker')).status, 403, 'same approver cannot sign twice');
+    assert.equal((await decide('usr_qa_checker2')).status, 200);
+    assert.equal(fee(), '800');
+    assert.equal((await decide('checker')).status, 409, 'already decided');
+    const audit = db.prepare("SELECT reason FROM audit_events WHERE action='RATES_RULES_UPDATED' ORDER BY created_at DESC, rowid DESC LIMIT 1").get() as { reason: string };
+    assert.match(audit.reason, /requested by .*approved by/);
+
+    // Profile: lengths, email and a safe logo only.
+    assert.equal((await call('usr_admin_1', '/operations/settings/profile', 'PUT', { companyName: 'x'.repeat(201) })).status, 400);
+    assert.equal((await call('usr_admin_1', '/operations/settings/profile', 'PUT', { email: 'not-an-email' })).status, 400);
+    assert.equal((await call('usr_admin_1', '/operations/settings/profile', 'PUT', { logoDataUrl: 'javascript:alert(1)' })).status, 400);
+    assert.equal((await call('usr_admin_1', '/operations/settings/profile', 'PUT', { logoDataUrl: 'data:image/svg+xml;base64,PHN2Zz4=' })).status, 400);
+    assert.equal((await call('usr_admin_1', '/operations/settings/profile', 'PUT', { companyName: 'MKASH QA', logoDataUrl: 'data:image/png;base64,iVBORw0KGgo=' })).status, 200);
+
+    // Widgets need a category and a true/false value.
+    const role = db.prepare('SELECT id FROM system_roles LIMIT 1').get() as { id: string };
+    assert.equal((await call('usr_admin_1', '/operations/settings/widgets', 'PUT', { roleId: role.id, items: [{ widgetKey: 'x', category: 'y', allowed: 'yes' }] })).status, 400);
+
+    // Overrides store the record's real name, not a typed one.
+    const sme = db.prepare('SELECT id, trading_name FROM smes LIMIT 1').get() as { id: string; trading_name: string } | undefined;
+    if (sme) {
+      const ovr = await call('usr_admin_1', '/operations/settings/rate-overrides', 'POST', { entityType: 'SME', entityId: sme.id, entityName: 'Someone Else Ltd', ruleKey: 'CUSTOM_MONTHLY_RATE_PCT', overrideValue: '2.5' });
+      assert.ok([200, 201].includes(ovr.status));
+      assert.equal(((await ovr.json()) as { override: { entity_name: string } }).override.entity_name, sme.trading_name);
+    }
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
+test('SEC-COLLATERAL-2: collateral revaluation follows the approval rule set in Settings', async () => {
+  const db = setupFreshDb();
+  const server = http.createServer(createApp({ skipSeed: true }));
+  await new Promise<void>((resolve) => server.listen(0, resolve));
+  const api = `http://127.0.0.1:${(server.address() as { port: number }).port}/api`;
+  const h = (user: string) => ({ Authorization: `Bearer ${user === 'checker' ? checkerToken(db) : createSessionForUser(user)}`, 'Content-Type': 'application/json' });
+  const call = (user: string, path: string, method = 'GET', body?: unknown) =>
+    fetch(api + path, { method, headers: h(user), body: body === undefined ? undefined : JSON.stringify(body) });
+  const asset = db.prepare("SELECT id, valuation_cents FROM assets_collateral WHERE status != 'RELEASED' LIMIT 1").get() as { id: string; valuation_cents: number };
+  const value = () => Number((db.prepare('SELECT valuation_cents FROM assets_collateral WHERE id=?').get(asset.id) as { valuation_cents: number }).valuation_cents);
+  try {
+    // Default: today's behaviour, applied at once.
+    const first = Math.round(asset.valuation_cents / 100) + 1000;
+    assert.equal((await call('usr_admin_1', `/credit/assets/${asset.id}/revalue`, 'POST', { valuationKes: first, valuerName: 'QA Valuers' })).status, 200);
+    assert.equal(value(), first * 100);
+    assert.equal((await call('usr_admin_1', `/credit/assets/${asset.id}/revalue`, 'POST', { valuationKes: first, valuerName: 'x'.repeat(201) })).status, 400);
+
+    // Stricter rule: it waits for someone else.
+    assert.equal((await call('usr_admin_1', '/approval-rules/controls', 'PUT', { controls: [{ key: 'COLLATERAL_REVALUATION', approvers: 1, allowInitiator: false }] })).status, 200);
+    const queued = await call('usr_admin_1', `/credit/assets/${asset.id}/revalue`, 'POST', { valuationKes: first * 3, valuerName: 'QA Valuers', notes: 'Upward review' });
+    assert.equal(queued.status, 202);
+    const { requestId } = (await queued.json()) as { requestId: string };
+    assert.equal(value(), first * 100, 'value unchanged while pending');
+    assert.equal((await call('usr_admin_1', `/credit/assets/${asset.id}/revalue`, 'POST', { valuationKes: first * 2, valuerName: 'QA Valuers' })).status, 409);
+    const list = (await (await call('usr_admin_1', '/credit/assets')).json()) as { revaluationRequests: Array<{ id: string }> };
+    assert.ok(list.revaluationRequests.some((r) => r.id === requestId));
+    const decide = (user: string, decision = 'APPROVE', notes?: string) =>
+      call(user, `/credit/assets/revaluation-requests/${requestId}/decide`, 'POST', { decision, notes });
+    assert.equal((await decide('usr_admin_1')).status, 403, 'requester cannot approve');
+    const bell = (await (await call('checker', '/auth/notifications')).json()) as unknown;
+    assert.ok(JSON.stringify(bell).includes('collateral revaluation'));
+    assert.equal((await decide('checker', 'REJECT')).status, 400, 'reject needs a reason');
+    assert.equal((await decide('checker')).status, 200);
+    assert.equal(value(), first * 3 * 100);
+    assert.equal((await decide('checker')).status, 409);
+    const ev = db.prepare("SELECT notes FROM collateral_events WHERE asset_id=? AND event_type='REVALUATION' ORDER BY created_at DESC, rowid DESC LIMIT 1").get(asset.id) as { notes: string };
+    assert.match(ev.notes, /approved by QA Checker/);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 });

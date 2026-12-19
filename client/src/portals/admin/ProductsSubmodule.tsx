@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { useInitiatorMayApprove } from '../../hooks/useApprovalControls';
 import {
   Calculator,
   CheckCircle2,
@@ -20,6 +21,7 @@ interface ProductsSubmoduleProps {
   productsData: {
     products: any[];
     pricingHistory: any[];
+    pricingRequests?: any[];
     smes: any[];
     individuals: any[];
   };
@@ -85,6 +87,19 @@ export const ProductsSubmodule: React.FC<ProductsSubmoduleProps> = ({
   const canEdit = caps ? caps.canEdit : true;
   const products = productsData.products || [];
   const pricingHistory = productsData.pricingHistory || [];
+  const pricingRequests = productsData.pricingRequests || [];
+  const canApprove = caps ? caps.canApprove : false;
+  const decidePricing = async (id: string, decision: 'APPROVE' | 'REJECT') => {
+    const note = decision === 'REJECT' ? window.prompt('Reason for rejecting this pricing change?') : '';
+    if (note === null) return;
+    try {
+      const res = await apiFetch<{ pendingApproval?: boolean; message?: string }>(`/credit/products/pricing-requests/${id}/decide`, { method: 'POST', body: JSON.stringify({ decision, note: note || undefined }) });
+      onNotify(res?.pendingApproval ? res.message || 'Approval recorded.' : decision === 'APPROVE' ? 'Pricing change approved and published.' : 'Pricing change rejected.');
+      onReload();
+    } catch (err: unknown) {
+      onError(err instanceof Error ? err.message : 'Pricing decision failed');
+    }
+  };
   const smes = productsData.smes || [];
   const individuals = productsData.individuals || [];
 
@@ -110,6 +125,7 @@ export const ProductsSubmodule: React.FC<ProductsSubmoduleProps> = ({
   const [contractProd, setContractProd] = useState<any | null>(null);
   const [contractTemplate, setContractTemplate] = useState<'OFFER_LETTER' | 'EMPLOYER_MANDATE' | 'FACILITY_AGREEMENT'>('OFFER_LETTER');
   const [contractObligorKey, setContractObligorKey] = useState<string>(smes[0] ? `SME:${smes[0].id}` : '');
+  const pricingSelfOk = useInitiatorMayApprove('PRODUCT_PRICING');
   const [contractAmountKes, setContractAmountKes] = useState(2500000);
 
   const summary = useMemo(() => {
@@ -342,6 +358,70 @@ export const ProductsSubmodule: React.FC<ProductsSubmoduleProps> = ({
         })}
       </div>
 
+      {/* Pricing changes waiting for a second approver */}
+      {pricingRequests.length > 0 && (
+        <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5">
+          <h2 className="mb-3 text-sm font-extrabold text-[#310264]">Pricing changes awaiting approval</h2>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="border-b border-[#E6E0F0] bg-[#FAF8FD] text-[11px] font-bold uppercase text-[#5B4D72]">
+                <tr>
+                  <th className="px-3 py-2">Product</th>
+                  <th className="px-3 py-2">Requested change</th>
+                  <th className="px-3 py-2">Reason</th>
+                  <th className="px-3 py-2">Requested by</th>
+                  <th className="px-3 py-2">Status</th>
+                  <th className="px-3 py-2" />
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#E6E0F0]">
+                {pricingRequests.map((r) => {
+                  let changes: Record<string, unknown> = {};
+                  try { changes = JSON.parse(r.changes_json); } catch { changes = {}; }
+                  const own = r.requested_by === user?.userId && !pricingSelfOk;
+                  // Show only what would change, as "before → after" in the units the editor uses.
+                  const current = products.find((p) => p.id === r.product_id) || {};
+                  const fields: Array<[string, string, unknown, unknown]> = [
+                    ['Interest % / mo', 'interestRateBps', (current.interest_rate_bps ?? 0) / 100, changes.interestRateBps == null ? null : Number(changes.interestRateBps) / 100],
+                    ['Processing fee %', 'feeBps', (current.fee_bps ?? 0) / 100, changes.feeBps == null ? null : Number(changes.feeBps) / 100],
+                    ['Access fee %', 'accessFeeBps', (current.access_fee_bps ?? 0) / 100, changes.accessFeeBps == null ? null : Number(changes.accessFeeBps) / 100],
+                    ['Maintenance fee %', 'maintenanceFeeBps', (current.maintenance_fee_bps ?? 0) / 100, changes.maintenanceFeeBps == null ? null : Number(changes.maintenanceFeeBps) / 100],
+                    ['Min KES', 'minAmountKes', (current.min_amount_cents ?? 0) / 100, changes.minAmountKes ?? null],
+                    ['Max KES', 'maxAmountKes', (current.max_amount_cents ?? 0) / 100, changes.maxAmountKes ?? null],
+                    ['Status', 'status', current.status, changes.status ?? null],
+                  ];
+                  const diff = fields.filter(([, , before, after]) => after !== null && String(after) !== String(before));
+                  return (
+                    <tr key={r.id}>
+                      <td className="px-3 py-2 font-mono-num font-bold text-[#310264]">{r.product_code}</td>
+                      <td className="px-3 py-2 font-mono-num text-[11px] text-[#5B4D72]">
+                        {r.status === 'PENDING'
+                          ? diff.map(([label, , before, after]) => `${label}: ${String(before)} → ${String(after)}`).join(' · ') || 'No change from current pricing'
+                          : Object.entries(changes).filter(([, v]) => v !== undefined && v !== null).map(([k, v]) => `${k}: ${String(v)}`).join(' · ')}
+                      </td>
+                      <td className="px-3 py-2 text-[#5B4D72]">{r.reason}</td>
+                      <td className="px-3 py-2 text-[#5B4D72]">{r.requested_by_name}</td>
+                      <td className="px-3 py-2">
+                        <Badge tone={r.status === 'PENDING' ? 'orange' : r.status === 'APPROVED' ? 'teal' : 'magenta'}>{r.status}</Badge>
+                      </td>
+                      <td className="px-3 py-2 text-right">
+                        {r.status === 'PENDING' && canApprove && !own && (
+                          <span className="inline-flex gap-1">
+                            <button type="button" onClick={() => decidePricing(r.id, 'APPROVE')} className="rounded-lg bg-[#087F8C] px-2 py-1 text-[10px] font-semibold text-white">Approve</button>
+                            <button type="button" onClick={() => decidePricing(r.id, 'REJECT')} className="rounded-lg border border-[#E6E0F0] px-2 py-1 text-[10px] font-semibold text-[#9403AC]">Reject</button>
+                          </span>
+                        )}
+                        {r.status === 'PENDING' && own && <span className="text-[10px] text-[#5B4D72]">Waiting for another approver</span>}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
       {/* Prospective Pricing Version Audit Trail */}
       <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5">
         <div className="mb-3 flex items-center justify-between">
@@ -412,7 +492,7 @@ export const ProductsSubmodule: React.FC<ProductsSubmoduleProps> = ({
                   }),
                 });
                 setEditProd(null);
-                onNotify(`Published ${editProd.code} v${editProd.version + 1} prospectively.`);
+                onNotify(`${editProd.code} pricing change sent for approval. It takes effect when another approver accepts it.`);
                 onReload();
               } catch (err: unknown) {
                 onError(err instanceof Error ? err.message : 'Pricing update failed');
@@ -421,7 +501,7 @@ export const ProductsSubmodule: React.FC<ProductsSubmoduleProps> = ({
             className="space-y-3 text-xs"
           >
             <div className="rounded-xl border border-[#FE9A02]/50 bg-[#FFFBEB] p-3 text-[11px] text-[#9C5C00]">
-              Publishing bumps <strong>{editProd.code}</strong> from <strong>v{editProd.version}</strong> to{' '}
+              Once a second approver accepts it, this bumps <strong>{editProd.code}</strong> from <strong>v{editProd.version}</strong> to{' '}
               <strong>v{editProd.version + 1}</strong>. Interest is calculated <strong>monthly (% p.m.)</strong>. Existing active facilities remain unaffected.
             </div>
             <div className="grid grid-cols-2 gap-2">
@@ -515,7 +595,7 @@ export const ProductsSubmodule: React.FC<ProductsSubmoduleProps> = ({
               />
             </div>
             <button type="submit" className="rc-btn-primary w-full rounded-xl py-2.5 font-semibold">
-              <CheckCircle2 className="mr-1.5 inline h-4 w-4" /> Publish v{editProd.version + 1}
+              <CheckCircle2 className="mr-1.5 inline h-4 w-4" /> Submit v{editProd.version + 1} for approval
             </button>
           </form>
         )}

@@ -28,6 +28,7 @@ function applyIdempotentMigrations(db: DatabaseSync): void {
     db.prepare('UPDATE config_register SET value=?, version=version+1 WHERE key=? AND value<>?').run(value,key,value);
   }
   db.prepare("UPDATE config_register SET value='*658*3#', version=version+1 WHERE key='CONST_USSD_SHORTCODE' AND value='*384*74#'").run();
+  if (!hasColumn(db, 'reconciliation_entries', 'imported_by')) db.exec('ALTER TABLE reconciliation_entries ADD COLUMN imported_by TEXT');
   if (!hasColumn(db, 'split_payment_mandates', 'setup_preferences')) {
     db.exec("ALTER TABLE split_payment_mandates ADD COLUMN setup_preferences TEXT");
   }

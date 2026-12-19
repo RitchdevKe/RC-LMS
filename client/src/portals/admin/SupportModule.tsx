@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { useInitiatorMayApprove } from '../../hooks/useApprovalControls';
 import {
   AlertOctagon,
   BellRing,
@@ -42,6 +43,17 @@ export interface SupportHubPayload {
   }>;
   segments: Array<{ key: string; label: string; count: number }>;
   staffDirectory: Array<{ id: string; full_name: string; role: string; email: string }>;
+  bulkRequests?: Array<{
+    id: string;
+    channel: string;
+    audience_segment: string;
+    subject?: string | null;
+    message_body: string;
+    recipient_count: number;
+    requested_by: string;
+    requested_by_name: string;
+    requested_at: string;
+  }>;
   summary: {
     openCases: number;
     inProgressCases: number;
@@ -61,6 +73,7 @@ interface SupportModuleProps {
   activeNav: string;
   supportData: SupportHubPayload;
   user?: {
+    userId?: string;
     access?: {
       capabilities?: {
         canAdd?: boolean;
@@ -186,6 +199,7 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
   const canAdd = caps ? Boolean(caps.canAdd) : true;
   const canEdit = caps ? Boolean(caps.canEdit) : true;
   const canResolve = caps ? Boolean(caps.canResolve) : true;
+  const canApprove = caps ? Boolean(caps.canApprove) : true;
   const navSub = activeNav.split(':')[1] || 'cases';
   const sub: 'cases' | 'communications' | 'tasks' =
     navSub === 'communications' ? 'communications' : navSub === 'tasks' ? 'tasks' : 'cases';
@@ -245,6 +259,32 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
   const [commSearch, setCommSearch] = useState('');
   const [commFilterChannel, setCommFilterChannel] = useState('ALL');
   const [commFilterMode, setCommFilterMode] = useState('ALL');
+  const [smsStatus, setSmsStatus] = useState<{
+    isLiveConfigured: boolean;
+    shortcode: string;
+    creditBalance: number | null;
+    statusMessage: string;
+  } | null>(null);
+
+  const loadSmsStatus = async () => {
+    try {
+      const res = await apiFetch<{
+        isLiveConfigured: boolean;
+        shortcode: string;
+        creditBalance: number | null;
+        statusMessage: string;
+      }>('/operations/communications/sms-status');
+      setSmsStatus(res);
+    } catch {
+      // ignore if restricted
+    }
+  };
+
+  useEffect(() => {
+    if (sub === 'communications') {
+      loadSmsStatus();
+    }
+  }, [sub]);
 
   // ==================== TASKS STATE ====================
   const [taskSearch, setTaskSearch] = useState('');
@@ -273,6 +313,7 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
     task: any;
     targetStatus: 'ESCALATED' | 'REJECTED';
   } | null>(null);
+  const bulkSelfOk = useInitiatorMayApprove('BULK_MESSAGE');
   const [transitionReason, setTransitionReason] = useState('');
 
   // ==================== DERIVED DATA ====================
@@ -517,7 +558,7 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
         : [];
 
     await runAction('send-comm', async () => {
-      const res = await apiFetch<{ communication: any }>('/operations/communications/send', {
+      const res = await apiFetch<{ communication?: any; pendingApproval?: boolean; message?: string }>('/operations/communications/send', {
         method: 'POST',
         body: JSON.stringify({
           mode: commMode,
@@ -530,6 +571,14 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
           linkedCaseId,
         }),
       });
+      if (res.pendingApproval) {
+        setCommTemplateKey('');
+        setCommSubject('');
+        setCommBody('');
+        onNotify(res.message || 'Bulk message sent to a different approver. Nothing has been sent yet.');
+        onReload();
+        return;
+      }
       setInspectedComm(res.communication.id);
       setCommTemplateKey('');
       setCommSubject('');
@@ -540,6 +589,27 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
       onNotify(
         `${res.communication.comm_no}: ${communicationStatus(res.communication)} for ${res.communication.recipient_count} recipient(s).`
       );
+      onReload();
+    });
+  };
+
+  const decideBulk = async (requestId: string, decision: 'APPROVE' | 'REJECT') => {
+    let notes: string | undefined;
+    if (decision === 'REJECT') {
+      const reason = window.prompt('Reason for rejecting this bulk message');
+      if (!reason || !reason.trim()) return;
+      notes = reason.trim();
+    } else if (!window.confirm('Send this bulk message now? It goes to every recipient in the segment.')) {
+      return;
+    }
+    await runAction(`bulk-${requestId}`, async () => {
+      const res = await apiFetch<{ communication?: any; pendingApproval?: boolean; message?: string }>(`/operations/communications/bulk-requests/${requestId}/decide`, {
+        method: 'POST',
+        body: JSON.stringify({ decision, notes }),
+      });
+      onNotify(res.pendingApproval ? res.message || 'Approval recorded.' : decision === 'APPROVE' && res.communication
+        ? `${res.communication.comm_no}: ${communicationStatus(res.communication)} for ${res.communication.recipient_count} recipient(s).`
+        : 'Bulk message rejected. Nothing was sent.');
       onReload();
     });
   };
@@ -696,13 +766,29 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
               </button>
               <button
                 type="button"
-                onClick={onReload}
+                onClick={() => {
+                  onReload();
+                  loadSmsStatus();
+                }}
                 className="inline-flex items-center gap-1.5 rounded-xl border border-white/25 bg-white/10 px-3 py-2 text-xs font-semibold text-white transition hover:bg-white/20"
               >
                 <RefreshCw className="h-3.5 w-3.5" /> Refresh
               </button>
             </div>
           </div>
+          {smsStatus && (
+            <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-white/15 pt-3 text-xs">
+              <Badge tone={smsStatus.isLiveConfigured ? 'teal' : 'gold'}>
+                {smsStatus.isLiveConfigured ? `TILIL LIVE · Sender ID: ${smsStatus.shortcode}` : `SANDBOX SMS (${smsStatus.shortcode})`}
+              </Badge>
+              {smsStatus.creditBalance !== null && (
+                <span className="rounded-lg bg-white/10 px-2.5 py-1 font-mono-num font-bold text-white">
+                  SMS Balance: {smsStatus.creditBalance.toLocaleString()} units
+                </span>
+              )}
+              <span className="text-white/80">{smsStatus.statusMessage}</span>
+            </div>
+          )}
         </div>
 
         {/* 4 Case-Only KPI Cards */}
@@ -1160,6 +1246,37 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
   if (sub === 'communications') {
     return (
       <div className="space-y-5">
+        {(supportData.bulkRequests?.length ?? 0) > 0 && (
+          <div className="rounded-2xl border border-amber-300 bg-amber-50 p-4">
+            <h2 className="text-sm font-bold text-amber-900">Bulk messages awaiting a second approver</h2>
+            <p className="mt-0.5 text-xs text-amber-800">Nothing is sent until a different approver approves. The person who prepared a message cannot approve it.</p>
+            <div className="mt-3 space-y-2">
+              {supportData.bulkRequests!.map((r) => {
+                const mine = r.requested_by === user?.userId && !bulkSelfOk;
+                return (
+                  <div key={r.id} className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-amber-200 bg-white px-3 py-2">
+                    <div className="min-w-0 flex-1 text-xs text-slate-700">
+                      <div className="font-semibold text-slate-900">
+                        {r.channel} to {r.recipient_count} recipient(s) · {segments.find((g) => g.key === r.audience_segment)?.label || r.audience_segment}
+                      </div>
+                      {r.subject && <div className="font-medium">{r.subject}</div>}
+                      <div className="mt-1 whitespace-pre-wrap break-words text-slate-600">{r.message_body}</div>
+                      <div className="mt-1 text-[11px] text-slate-500">Prepared by {r.requested_by_name} · {formatStamp(r.requested_at)}</div>
+                    </div>
+                    {mine ? (
+                      <span className="text-xs font-semibold text-amber-700">Waiting for another approver</span>
+                    ) : canApprove ? (
+                      <div className="flex gap-2">
+                        <button type="button" disabled={busyId === `bulk-${r.id}`} onClick={() => decideBulk(r.id, 'APPROVE')} className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50">Approve &amp; send</button>
+                        <button type="button" disabled={busyId === `bulk-${r.id}`} onClick={() => decideBulk(r.id, 'REJECT')} className="rounded-lg border border-rose-300 px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50">Reject</button>
+                      </div>
+                    ) : null}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
         {/* Communications-Only Header Banner */}
         <div className="rounded-2xl bg-gradient-to-r from-[#310264] via-[#6B0488] to-[#A30653] p-5 text-white shadow-sm">
           <div className="flex flex-wrap items-start justify-between gap-4">
@@ -1185,13 +1302,29 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
               </button>
               <button
                 type="button"
-                onClick={onReload}
+                onClick={() => {
+                  onReload();
+                  loadSmsStatus();
+                }}
                 className="inline-flex items-center gap-1.5 rounded-xl border border-white/25 bg-white/10 px-3 py-2 text-xs font-semibold text-white transition hover:bg-white/20"
               >
                 <RefreshCw className="h-3.5 w-3.5" /> Refresh
               </button>
             </div>
           </div>
+          {smsStatus && (
+            <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-white/15 pt-3 text-xs">
+              <Badge tone={smsStatus.isLiveConfigured ? 'teal' : 'gold'}>
+                {smsStatus.isLiveConfigured ? `TILIL LIVE · Sender ID: ${smsStatus.shortcode}` : `SANDBOX SMS (${smsStatus.shortcode})`}
+              </Badge>
+              {smsStatus.creditBalance !== null && (
+                <span className="rounded-lg bg-white/10 px-2.5 py-1 font-mono-num font-bold text-white">
+                  SMS Balance: {smsStatus.creditBalance.toLocaleString()} units
+                </span>
+              )}
+              <span className="text-white/80">{smsStatus.statusMessage}</span>
+            </div>
+          )}
         </div>
 
         {/* 4 Comms-Only KPI Cards */}
@@ -1455,7 +1588,7 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
                 className="rc-btn-primary inline-flex w-full items-center justify-center gap-2 rounded-xl py-2.5 font-bold disabled:opacity-50"
               >
                 <Send className="h-4 w-4" />
-                {commChannel === 'IN_APP' ? (commMode === 'BULK' ? 'Post bulk portal alerts' : 'Post portal alert') : `Prepare ${commMode === 'BULK' ? 'bulk' : 'individual'} ${commChannel}`}
+                {commMode === 'BULK' ? `Submit bulk ${commChannel === 'IN_APP' ? 'portal alert' : commChannel} for approval` : commChannel === 'IN_APP' ? 'Post portal alert' : `Prepare individual ${commChannel}`}
               </button>
             </form>
 
@@ -1550,6 +1683,12 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
                               <div>{r.name} · {r.destination || 'No destination'}</div>
                               {r.sourceId && <div>{r.sourceType} {r.sourceId}</div>}
                               {r.notificationId && <div>Notification {r.notificationId}</div>}
+                              {r.provider === 'TILIL_TECH' && (
+                                <div className="font-mono-num text-[10px] text-[#087F8C]">
+                                  Tilil: {r.providerStatus}{r.providerMessageId ? ` · Msg #${r.providerMessageId}` : ''}
+                                </div>
+                              )}
+                              {r.deliveryError && <div className="text-[10px] text-rose-700">{r.deliveryError}</div>}
                               {r.issue && <div>Skipped · {r.issue}</div>}
                               {r.dispatchUrl && canAdd && <a href={r.dispatchUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-[#087F8C] underline">
                                 {c.channel === 'WHATSAPP' ? 'Open WhatsApp' : c.channel === 'EMAIL' ? 'Open Email Client' : 'Open SMS App'} <ExternalLink className="h-3 w-3" />

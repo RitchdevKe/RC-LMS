@@ -191,7 +191,7 @@ export function preparePayrollBatch(
         );
       }
 
-      const snapshot = db.prepare(`SELECT ns.id, ns.employee_status FROM net_salary_snapshots ns
+      const snapshot = db.prepare(`SELECT ns.id, ns.employee_status, ns.net_salary_cents FROM net_salary_snapshots ns
         JOIN employee_roster_periods rp ON rp.id = ns.roster_period_id AND rp.sme_id = ns.sme_id
         WHERE ns.sme_id = ? AND ns.employee_id = ? AND rp.status = 'CONFIRMED' AND ns.period_label <= ?
           AND rp.period_label=ns.period_label
@@ -200,6 +200,10 @@ export function preparePayrollBatch(
         .get(params.smeId, emp.id, params.periodLabel);
       if (params.requireRoster && (!snapshot || snapshot.employee_status !== 'ACTIVE')) {
         throw new Error(`Confirm an active salary roster for ${emp.full_name} before preparing payroll.`);
+      }
+      // The approved roster salary is the ceiling: a batch may pay less (part-month, deductions), never more.
+      if (snapshot && inputLine.netSalaryCents > Number(snapshot.net_salary_cents)) {
+        throw new Error(`Net salary for ${emp.full_name} is above the approved roster amount (${Number(snapshot.net_salary_cents) / 100} KES). Update the monthly roll call first.`);
       }
       resolvedLines.push({
         snapshotId: snapshot ? String(snapshot.id) : null,
@@ -490,7 +494,7 @@ export function releasePayrollBatch(
              AND matched_entity_id IS NULL LIMIT 2`
         ).all(rail, line.net_payout_cents, line.payout_account, batch.batch_no, batch.created_at.slice(0,10), disbursementDate);
         if (candidates.length === 1) {
-          evidence = findOutboundEvidence(db, String(candidates[0].statement_ref), rail, line.net_payout_cents, line.employee_name, line.payout_account);
+          evidence = findOutboundEvidence(db, String(candidates[0].statement_ref), rail, line.net_payout_cents, line.employee_name, line.payout_account, params.siscomApproverUserId);
         }
         if (!evidence) throw new Error(`Import one unmatched outbound statement line for ${line.employee_name}, using the payout account as counterparty and ${batch.batch_no} as notes.`);
       }

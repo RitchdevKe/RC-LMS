@@ -1,4 +1,5 @@
 import { QaAdvanceLedger, type QaStatement } from '../../components/QaAdvanceLedger';
+import { useInitiatorMayApprove } from '../../hooks/useApprovalControls';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
@@ -26,7 +27,23 @@ import { apiFetch } from '../../api/client';
 import { AuthUser, formatKes } from '../../types';
 import { Badge } from '../../components/common/Badge';
 
+export interface ManualJournalRequest {
+  id: string;
+  description: string;
+  posting_date: string;
+  source_reference: string | null;
+  lines_json: string;
+  total_cents: number;
+  status: 'PENDING' | 'POSTED' | 'REJECTED';
+  requested_by: string;
+  requested_by_name: string;
+  requested_at: string;
+  decided_by_name: string | null;
+  decision_notes: string | null;
+}
+
 export interface AccountingPayload {
+  manualJournalRequests?: ManualJournalRequest[];
   qaStatements?: QaStatement[];
   trialBalance: {
     asOfDate: string | null;
@@ -231,6 +248,7 @@ export const AccountingModule: React.FC<AccountingModuleProps> = ({
   const [reverseReason, setReverseReason] = useState('');
 
   const [periodModal, setPeriodModal] = useState<{ periodKey: string; action: 'CLOSE' | 'REOPEN' } | null>(null);
+  const journalSelfOk = useInitiatorMayApprove('MANUAL_JOURNAL');
   const [periodNotes, setPeriodNotes] = useState('');
 
   const tb = accData.trialBalance;
@@ -377,7 +395,20 @@ export const AccountingModule: React.FC<AccountingModuleProps> = ({
       setJrnDesc('');
       setSourceReference('');
       setDraftLines([{ accountCode: '1010', debitKes: 0, creditKes: 0, subledgerRef: '', memo: '' }, { accountCode: '3010', debitKes: 0, creditKes: 0, subledgerRef: '', memo: '' }]);
-      onNotify('Balanced multi-line journal posted to General Ledger.');
+      onNotify('Journal submitted. A different approver must post it before it reaches the General Ledger.');
+      onReload(asOfDate || undefined);
+    });
+  };
+
+  const decideManualJournal = async (request: ManualJournalRequest, decision: 'APPROVE' | 'REJECT') => {
+    const notes = decision === 'REJECT' ? window.prompt('Reason for rejecting this journal')?.trim() : undefined;
+    if (decision === 'REJECT' && !notes) return;
+    await runAction(`mjr-${request.id}`, async () => {
+      const res = await apiFetch<{ pendingApproval?: boolean; message?: string }>(`/finance/accounting/manual-journal/requests/${request.id}/decide`, {
+        method: 'POST',
+        body: JSON.stringify({ decision, notes }),
+      });
+      onNotify(res?.pendingApproval ? res.message || 'Approval recorded.' : decision === 'APPROVE' ? 'Journal posted to the General Ledger.' : 'Journal rejected.');
       onReload(asOfDate || undefined);
     });
   };
@@ -821,6 +852,52 @@ export const AccountingModule: React.FC<AccountingModuleProps> = ({
       {sub === 'journals' && (
         <div className="space-y-5">
           <QaAdvanceLedger records={accData.qaStatements || []} />
+          {(accData.manualJournalRequests || []).some((r) => r.status === 'PENDING') && (
+            <div className="rounded-2xl border border-[#FE9A02]/40 bg-amber-50/60 p-4 text-xs">
+              <h2 className="font-display text-sm font-bold text-[#310264]">Manual journals awaiting a second approver</h2>
+              <p className="mt-0.5 text-[11px] text-[#5B4D72]">A journal reaches the General Ledger only after someone other than its preparer posts it.</p>
+              <div className="mt-3 space-y-2">
+                {(accData.manualJournalRequests || []).filter((r) => r.status === 'PENDING').map((r) => {
+                  const lines = (() => { try { return JSON.parse(r.lines_json) as Array<{ accountCode: string; debitCents?: number; creditCents?: number }>; } catch { return []; } })();
+                  const mine = user?.userId === r.requested_by && !journalSelfOk;
+                  return (
+                    <div key={r.id} className="rounded-xl border border-[#E6E0F0] bg-white p-3">
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div>
+                          <div className="font-semibold text-[#310264]">{r.description}</div>
+                          <div className="text-[11px] text-[#5B4D72]">
+                            Dated {r.posting_date} · KES {(r.total_cents / 100).toLocaleString()} · prepared by {r.requested_by_name}
+                            {r.source_reference ? ` · ref ${r.source_reference}` : ''}
+                          </div>
+                        </div>
+                        {canApprove && (mine ? (
+                          <span className="rounded-lg bg-[#F4F0FA] px-2 py-1 text-[11px] text-[#5B4D72]">Waiting for another approver</span>
+                        ) : (
+                          <div className="flex gap-2">
+                            <button type="button" disabled={busyId === `mjr-${r.id}`} onClick={() => decideManualJournal(r, 'APPROVE')}
+                              className="rounded-lg bg-[#087F8C] px-3 py-1.5 text-[11px] font-semibold text-white disabled:opacity-50">Post journal</button>
+                            <button type="button" disabled={busyId === `mjr-${r.id}`} onClick={() => decideManualJournal(r, 'REJECT')}
+                              className="rounded-lg border border-rose-300 px-3 py-1.5 text-[11px] font-semibold text-rose-700 disabled:opacity-50">Reject</button>
+                          </div>
+                        ))}
+                      </div>
+                      <table className="mt-2 w-full text-[11px]">
+                        <tbody>
+                          {lines.map((l, i) => (
+                            <tr key={i} className="border-t border-[#F4F0FA]">
+                              <td className="py-1 font-mono-num">{l.accountCode}</td>
+                              <td className="py-1 text-right font-mono-num">{l.debitCents ? `Dr ${(l.debitCents / 100).toLocaleString()}` : ''}</td>
+                              <td className="py-1 text-right font-mono-num">{l.creditCents ? `Cr ${(l.creditCents / 100).toLocaleString()}` : ''}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
           <div className="rounded-2xl bg-gradient-to-r from-[#9403AC] via-[#6b0382] to-[#310264] p-5 text-white shadow-sm">
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div>
@@ -842,7 +919,7 @@ export const AccountingModule: React.FC<AccountingModuleProps> = ({
                     onClick={() => setNewJrnOpen(true)}
                     className="inline-flex items-center gap-1.5 rounded-xl bg-[#F86805] px-3.5 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-[#E05C00]"
                   >
-                    <Plus className="h-3.5 w-3.5" /> Post Multi-Line Journal
+                    <Plus className="h-3.5 w-3.5" /> Prepare Multi-Line Journal
                   </button>
                 )}
                 <button
@@ -1491,7 +1568,7 @@ export const AccountingModule: React.FC<AccountingModuleProps> = ({
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1A0D2E]/50 p-4 backdrop-blur-xs">
           <div className="max-h-[92vh] w-full max-w-3xl overflow-y-auto rounded-2xl border border-[#E6E0F0] bg-white p-6 shadow-2xl">
             <div className="flex items-center justify-between border-b border-[#E6E0F0] pb-3">
-              <h3 className="font-display text-base font-extrabold text-[#310264]">Post Multi-Line Balanced Journal</h3>
+              <h3 className="font-display text-base font-extrabold text-[#310264]">Prepare Balanced Journal for Approval</h3>
               <button type="button" aria-label="Close journal composer" onClick={() => setNewJrnOpen(false)} className="text-[#5B4D72]"><X className="h-4 w-4" /></button>
             </div>
             <form onSubmit={handlePostMultiLine} className="mt-4 space-y-4 text-xs">
@@ -1629,7 +1706,7 @@ export const AccountingModule: React.FC<AccountingModuleProps> = ({
               <div className="flex justify-end gap-2">
                 <button type="button" onClick={() => setNewJrnOpen(false)} className="rounded-xl border border-[#E6E0F0] px-4 py-2 font-semibold text-[#5B4D72]">Cancel</button>
                 <button type="submit" disabled={!sourceReference.trim() || !jrnDesc.trim() || !isDraftBalanced || busyId === 'post-jrn'} className="rc-btn-primary rounded-xl px-4 py-2 font-bold disabled:opacity-50">
-                  Post Balanced Journal
+                  Submit for Approval
                 </button>
               </div>
             </form>

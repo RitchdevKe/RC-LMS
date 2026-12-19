@@ -1,13 +1,15 @@
 import { qaAdvanceStatements } from '../domain/qaAdvanceStatements.js';
-import { queueGate } from '../middleware/approvalAccess.js';
+import { approvalCount, queueGate } from '../middleware/approvalAccess.js';
 import { ALLOWED_SME_ROLES, TEAM_SELECT, BRANCH_SELECT } from '../domain/employerOrganisation.js';
 import { SUPPORT_CASE_SELECT, SUPPORT_MESSAGE_SELECT } from '../domain/supportEvidence.js';
 import { COLLATERAL_SELECT, computeFsvCents, defaultHaircutFor, effectiveFsvCents, hasUnreleasedCollateral, validCollateralDate } from '../domain/collateral.js';
 import { RECEIPT_EVIDENCE_SELECT } from '../domain/receiptEvidence.js';
 import { applyDrawdownPayment, drawdownPaymentError, facilityStatement, matchFacilityStatement } from '../domain/drawdownSettlement.js';
+import { selfImportedEvidence } from '../domain/outboundEvidence.js';
 import { Router } from 'express';
 import { getDb, newId, runInTx } from '../db/index.js';
 import { hashPassword } from '../db/seed.js';
+import { PASSWORD_RULE, passwordPolicyError } from '../domain/passwords.js';
 import { isSubmoduleAllowed, resolveUserAccess, resolveRoleIdForCode } from '../domain/rbac.js';
 import { requireAuth, requireCapability, requirePortal, requireSubmodule, resolveScopedSmeId } from '../middleware/auth.js';
 import { kesToCents, nowNairobiISO, todayNairobiISO, validateKenyanPhone } from '../domain/money.js';
@@ -274,9 +276,9 @@ smeRouter.post('/team', requirePortal('SME', 'ADMIN'), requireSubmodule('setting
     res.status(400).json({ error: `Invalid SME role: ${role}` });
     return;
   }
-  const cleanPassword = typeof password === 'string' ? password.trim() : '';
-  if (cleanPassword.length < 6) {
-    res.status(400).json({ error: 'Password must be at least 6 characters long.' });
+  const cleanPassword = typeof password === 'string' ? password : '';
+  if (passwordPolicyError(cleanPassword, email)) {
+    res.status(400).json({ error: PASSWORD_RULE });
     return;
   }
 
@@ -353,8 +355,8 @@ smeRouter.patch('/team/:userId', requirePortal('SME', 'ADMIN'), requireSubmodule
     return;
   }
 
-  if (password !== undefined && (typeof password !== 'string' || password.trim().length < 6)) {
-    res.status(400).json({ error: 'Password must be at least 6 characters long.' });
+  if (password !== undefined && passwordPolicyError(password, target.email)) {
+    res.status(400).json({ error: PASSWORD_RULE });
     return;
   }
 
@@ -369,7 +371,7 @@ smeRouter.patch('/team/:userId', requirePortal('SME', 'ADMIN'), requireSubmodule
   if (!mayManageTeamRole(db, req.auth!, target.role) || !mayManageTeamRole(db, req.auth!, nextRole)) return void res.status(403).json({error:'You cannot manage an account above your authority.'});
   const nextRoleId = role !== undefined ? resolveRoleIdForCode(db, nextRole) : target.role_id || resolveRoleIdForCode(db, nextRole);
   const nextStatus = status ?? target.status;
-  const nextHash = password !== undefined ? hashPassword(password.trim()) : target.password_hash;
+  const nextHash = password !== undefined ? hashPassword(password) : target.password_hash;
   const nextName = fullName?.trim() || target.full_name;
   const nextPhone = phone !== undefined ? phone.trim() : target.phone;
   const nextEmail = req.auth!.portal==='ADMIN' && typeof req.body.email==='string' ? req.body.email.trim().toLowerCase() : target.email;
@@ -592,7 +594,7 @@ smeRouter.post(
     if (typeof facilityId !== 'string' || !facilityId.trim() || (periodLabel !== undefined && (typeof periodLabel !== 'string' || !/^\d{4}-(0[1-9]|1[0-2])$/.test(periodLabel)))) {
       return void res.status(400).json({error:'Select a payroll facility and a valid monthly period (YYYY-MM).'});
     }
-    if (!Array.isArray(lines) || !lines.length || lines.some((l) => !l || typeof l.employeeId !== 'string' || !l.employeeId || typeof l.netSalaryKes !== 'number' || !Number.isFinite(l.netSalaryKes) || !Number.isSafeInteger(kesToCents(l.netSalaryKes)) || kesToCents(l.netSalaryKes) < 1)) {
+    if (!Array.isArray(lines) || !lines.length || lines.length > 5000 || lines.some((l) => !l || typeof l.employeeId !== 'string' || !l.employeeId || l.employeeId.length > 64 || typeof l.netSalaryKes !== 'number' || !Number.isFinite(l.netSalaryKes) || !Number.isSafeInteger(kesToCents(l.netSalaryKes)) || kesToCents(l.netSalaryKes) < 1)) {
       res.status(400).json({ error: 'All payroll batch lines must specify a positive finite netSalaryKes.' });
       return;
     }
@@ -655,6 +657,7 @@ smeRouter.post(
     : requireSubmodule('payroll:batches', 'operations:approvals', 'operations:queues')(req, res, next),
   requireCapability('canApprove'),
   queueGate('batch'),
+  approvalCount('batch'),
   (req, res) => {
   if (req.body.exceptionRetry === true) {
     const batch = getDb().prepare('SELECT status FROM payroll_batches WHERE id=?').get(String(req.params.batchId));
@@ -702,9 +705,12 @@ smeRouter.post(
     };
 
     if (
-      !facilityId ||
+      typeof facilityId !== 'string' || !facilityId ||
+      (drawdownId !== undefined && drawdownId !== null && typeof drawdownId !== 'string') ||
+      (proofNotes !== undefined && proofNotes !== null && (typeof proofNotes !== 'string' || proofNotes.length > 1000)) ||
+      (valueDate !== undefined && typeof valueDate !== 'string') ||
       !['BANK_TRANSFER', 'MPESA', 'CHEQUE'].includes(channel) ||
-      !externalRef?.trim() ||
+      typeof externalRef !== 'string' || !externalRef.trim() || externalRef.length > 80 ||
       typeof amountKes !== 'number' ||
       !Number.isFinite(amountKes) ||
       amountKes <= 0
@@ -774,8 +780,8 @@ smeRouter.post(
       if (db.prepare('SELECT 1 FROM payment_receipts WHERE channel = ? AND UPPER(TRIM(external_ref)) = UPPER(?)').get(channel, externalRef.trim())) {
         return void res.status(409).json({ error: 'This payment reference is already recorded for the selected channel.' });
       }
-      const statement = isCheque ? undefined : facilityStatement(db,fac.id,'INBOUND',channel,externalRef.trim(),amountCents,vDate);
-      if (!isCheque && !statement) return void res.status(409).json({error:'Import one unmatched inbound statement with this reference, borrower, channel, value date and amount in Main Payments.'});
+      const statement = isCheque ? undefined : facilityStatement(db,fac.id,'INBOUND',channel,externalRef.trim(),amountCents,vDate,undefined,req.auth!.userId);
+      if (!isCheque && !statement) return void res.status(409).json({error:selfImportedEvidence(db,externalRef,req.auth!.userId) || 'Import one unmatched inbound statement with this reference, borrower, channel, value date and amount in Main Payments.'});
       let rSeq = (db.prepare(`SELECT COUNT(*) AS cnt FROM payment_receipts`).get() as { cnt: number }).cnt + 1;
       const rcpYear = todayNairobiISO().slice(0, 4);
       let rcpNo = `RCP-${rcpYear}-${String(rSeq).padStart(4, '0')}`;
@@ -902,15 +908,16 @@ smeRouter.post(
   if (
     !Array.isArray(advanceIds) ||
     advanceIds.length === 0 ||
-    !advanceIds.every((id) => typeof id === 'string' && id.trim().length > 0)
+    advanceIds.length > 500 ||
+    !advanceIds.every((id) => typeof id === 'string' && id.trim().length > 0 && id.length <= 64)
   ) {
-    res.status(400).json({ error: 'advanceIds must be a non-empty array of advance IDs.' });
+    res.status(400).json({ error: 'advanceIds must list 1 to 500 advance IDs.' });
     return;
   }
 
   const trimmedRef = typeof externalRef === 'string' ? externalRef.trim() : '';
-  if (!trimmedRef) {
-    res.status(400).json({ error: 'externalRef is required.' });
+  if (!trimmedRef || trimmedRef.length > 80) {
+    res.status(400).json({ error: 'externalRef is required (up to 80 characters).' });
     return;
   }
 
@@ -1204,6 +1211,7 @@ smeRouter.post('/support-cases/:caseId/reply', requirePortal('SME', 'ADMIN'), re
   const caseId = String(req.params.caseId);
   const { body } = req.body as { body?: string };
   const trimmedBody = typeof body === 'string' ? body.trim() : '';
+  if (trimmedBody.length > 4000) return void res.status(400).json({ error: 'Reply must be 4,000 characters or fewer.' });
   if (!trimmedBody) {
     res.status(400).json({ error: 'Reply body is required.' });
     return;

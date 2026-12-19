@@ -16,6 +16,7 @@ import { Modal } from '../../components/common/Modal';
 
 interface DarajaStatusInfo {
   simulationEnabled: boolean;
+  directPayoutsEnabled?: boolean;
   env: string;
   shortcode: string;
   b2cShortcode: string;
@@ -120,10 +121,12 @@ export const MpesaOutboundB2cPanel: React.FC<{
     onNotify('');
   };
 
+  // Direct payouts (no loan, advance or payroll record behind them) are off unless the server enables them.
+  const directAllowed = statusInfo?.directPayoutsEnabled !== false;
   const submitB2c = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!statusInfo?.isB2cLiveConfigured && statusInfo?.b2cEnv==='production') return onError('B2C is unavailable.');
-    if (statusInfo?.b2cEnv==='production' && !window.confirm('Send a REAL payment of KES '+form.amountKes+' to '+form.recipientName+' ('+form.phone+') from '+statusInfo.b2cShortcode+'? '+(testExpense ? 'Debit 5050 B2C Test Expense.' : 'Debit 1230 SME Working Capital Receivable.'))) return;
+    if (statusInfo?.b2cEnv==='production' && !window.confirm('Send a REAL payment of KES '+form.amountKes+' to '+form.recipientName+' ('+form.phone+') from '+statusInfo.b2cShortcode+'? '+(testExpense || !directAllowed ? 'Debit 5050 B2C Test Expense.' : 'Debit 1230 SME Working Capital Receivable.'))) return;
     setBusyKey('b2c-send');
     try {
       const res = await apiFetch<{ transaction: any; responseMessage: string }>('/mpesa/b2c/disburse', {
@@ -133,7 +136,7 @@ export const MpesaOutboundB2cPanel: React.FC<{
           recipientName: form.recipientName,
           phone: form.phone,
           amountKes: Number(form.amountKes),
-          sourceType: testExpense ? 'B2C_TEST_EXPENSE' : 'DIRECT_DISBURSEMENT',
+          sourceType: testExpense || !directAllowed ? 'B2C_TEST_EXPENSE' : 'DIRECT_DISBURSEMENT',
           commandId: form.commandId,
           occasion: form.occasion,
           remarks: form.remarks || undefined,
@@ -328,12 +331,12 @@ export const MpesaOutboundB2cPanel: React.FC<{
       >
         <form onSubmit={submitB2c} className="space-y-3 text-xs">
           <label className="block rounded-xl bg-amber-50 p-3 text-[#310264]">
-            <input type="checkbox" className="mr-2" checked={testExpense} onChange={e=>{
+            <input type="checkbox" className="mr-2" checked={testExpense || !directAllowed} disabled={!directAllowed} onChange={e=>{
               setTestExpense(e.target.checked);
               setForm({...form,commandId:'BusinessPayment',occasion:e.target.checked?'B2C TEST':'PAYOUT'});
             }} />
             <strong>Book as B2C test expense (5050)</strong>
-            <span className="mt-1 block">{testExpense ? 'Real funds will be sent. No loan or payroll deduction will be created.' : 'Standard payments debit SME working capital receivable (1230).'}</span>
+            <span className="mt-1 block">{!directAllowed ? 'Only small test payments can be sent here. Pay loans, salary advances and payroll from their own screens.' : testExpense ? 'Real funds will be sent. No loan or payroll deduction will be created.' : 'Standard payments debit SME working capital receivable (1230).'}</span>
           </label>
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
@@ -372,7 +375,7 @@ export const MpesaOutboundB2cPanel: React.FC<{
             <div>
               <label className="mb-1 block font-bold text-[#310264]">Daraja CommandID</label>
               <select
-                disabled={testExpense}
+                disabled={testExpense || !directAllowed}
                 value={form.commandId}
                 onChange={(e) => setForm({ ...form, commandId: e.target.value as any })}
                 className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"

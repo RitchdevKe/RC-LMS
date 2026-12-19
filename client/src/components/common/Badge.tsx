@@ -41,7 +41,7 @@ export const Badge: React.FC<{
   const resolved = tone || (typeof children === 'string' ? statusTone(children) : 'purple');
   return (
     <span
-      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold tracking-wide ${TONE_MAP[resolved]} ${className}`}
+      className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[11px] font-semibold tracking-wide ${TONE_MAP[resolved]} ${className}`}
     >
       {children}
     </span>

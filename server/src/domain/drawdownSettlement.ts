@@ -31,16 +31,18 @@ export const FACILITY_COUNTERPARTY_SQL = `lower(trim(r.counterparty)) IN (
       AND NOT EXISTS (SELECT 1 FROM individual_customers WHERE (f.obligor_type<>'INDIVIDUAL' OR id<>f.obligor_id)
         AND lower(trim(full_name))=lower(trim(r.counterparty)))`;
 
-export function facilityStatement(db: DatabaseSync, facilityId: string, direction: 'INBOUND' | 'OUTBOUND', channel: string, ref: string, cents: number, date: string, pendingCheque?: { id: string; latestDate: string }) {
+// actorId: whoever is using the evidence. A statement line they keyed in themselves never counts as evidence for them.
+export function facilityStatement(db: DatabaseSync, facilityId: string, direction: 'INBOUND' | 'OUTBOUND', channel: string, ref: string, cents: number, date: string, pendingCheque?: { id: string; latestDate: string }, actorId?: string) {
   const entries = db.prepare(`SELECT r.id, r.statement_ref, r.value_date FROM reconciliation_entries r
     JOIN facilities f ON f.id=?
     WHERE upper(trim(r.statement_ref))=upper(trim(?)) AND r.direction=? AND r.channel=?
       AND r.amount_cents=? AND r.value_date BETWEEN ? AND ?
+      AND (r.imported_by IS NULL OR r.imported_by <> ?)
       AND NOT EXISTS (SELECT 1 FROM payment_instructions p WHERE r.direction='OUTBOUND' AND p.direction=r.direction AND p.channel=r.channel AND upper(trim(p.provider_ref))=upper(trim(r.statement_ref)))
       AND NOT EXISTS (SELECT 1 FROM journal_lines l JOIN journals j ON j.id=l.journal_id WHERE r.direction='INBOUND' AND j.status='POSTED' AND l.account_code=CASE WHEN r.channel='MPESA' THEN '1020' ELSE '1010' END AND l.debit_cents>0 AND upper(trim(l.subledger_ref))=upper(trim(r.statement_ref))) AND ((r.match_status='UNMATCHED' AND r.matched_entity_id IS NULL) OR
         (r.matched_entity_type='PAYMENT_RECEIPT' AND r.matched_entity_id=? AND r.match_status='VARIANCE'))
       AND ${FACILITY_COUNTERPARTY_SQL}`)
-    .all(facilityId,ref,direction,channel,cents,date,pendingCheque?.latestDate ?? date,pendingCheque?.id ?? null);
+    .all(facilityId,ref,direction,channel,cents,date,pendingCheque?.latestDate ?? date,actorId ?? '',pendingCheque?.id ?? null);
   return entries.length===1 ? entries[0] : undefined;
 }
 

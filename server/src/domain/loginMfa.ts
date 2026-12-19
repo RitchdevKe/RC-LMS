@@ -238,7 +238,9 @@ export async function sendCode(db:DatabaseSync,phone:string,item:Challenge,resca
   item.otp=undefined;
 
   try {
-    const response=await fetch('https://api.tililtech.com/sms/v3/sendsms',{
+    // Same gateway as every other SMS (Settings > Constants or TILIL_API_URL), so test runs can point at a local stand-in.
+    const url=(process.env.TILIL_API_URL || setting('CONST_TILIL_API_URL') || 'https://api.tililtech.com/sms/v3/sendsms').trim();
+    const response=await fetch(url,{
       method:'POST',redirect:'error',signal:AbortSignal.timeout(12000),
       headers:{'Content-Type':'application/json'},
       body:JSON.stringify({api_key:apiKey,service_id:Number(process.env.TILIL_SERVICE_ID || setting('CONST_TILIL_SERVICE_ID') || 0),

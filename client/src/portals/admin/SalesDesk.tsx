@@ -38,7 +38,7 @@ function Password({ name, label, required }: { name: string; label: string; requ
           minLength={8}
           required={required}
           autoComplete="new-password"
-          placeholder={required ? 'Min. 8 characters' : 'Leave blank to keep password'}
+          placeholder={required ? 'Min. 12 characters' : 'Leave blank to keep password'}
         />
       </label>
       <button
