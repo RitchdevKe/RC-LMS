@@ -145,11 +145,16 @@ employeeRouter.get('/me', (req, res) => {
   }
 });
 
+// Only the employee can request an advance or use the menu: MKASH staff never act on their behalf.
+function employeeOnly(req: any, res: any) {
+  if (req.auth!.portal === 'EMPLOYEE') return true;
+  res.status(403).json({ error: 'Only the employee can request an advance from their own Staff login.' });
+  return false;
+}
+
 employeeRouter.post('/salary-advance/request', (req, res) => {
-  const employeeId =
-    req.auth!.portal === 'ADMIN'
-      ? String(req.body.employeeId || '')
-      : req.auth!.employeeId;
+  if (!employeeOnly(req, res)) return;
+  const employeeId = req.auth!.employeeId;
 
   if (!employeeId) {
     res.status(403).json({ error: 'Employee identity required' });
@@ -163,6 +168,10 @@ employeeRouter.post('/salary-advance/request', (req, res) => {
     idempotencyKey?: string;
   };
 
+  if (idempotencyKey !== undefined && (typeof idempotencyKey !== 'string' || idempotencyKey.length > 100)) {
+    res.status(400).json({ error: 'Invalid request reference.' });
+    return;
+  }
   if (!matchesRosterIdentity(employeeId, req.body.nationalId)) {
     res.status(403).json({error:'Unable to verify your identity.'});
     return;
@@ -202,10 +211,8 @@ employeeRouter.post('/salary-advance/request', (req, res) => {
  * Interactive USSD *658*3# Gateway Simulation (Section 6.3 & 10)
  */
 employeeRouter.post('/ussd', (req, res) => {
-  const employeeId =
-    req.auth!.portal === 'ADMIN'
-      ? String(req.body.employeeId || '')
-      : req.auth!.employeeId;
+  if (!employeeOnly(req, res)) return;
+  const employeeId = req.auth!.employeeId;
 
   if (!employeeId) {
     res.status(403).json({ error: 'No employee beneficiary profile linked to this account.' });
@@ -219,6 +226,13 @@ employeeRouter.post('/ussd', (req, res) => {
     inputSequence: string; // e.g., "" | "1" | "2" | "1*15000" | "1*15000*1"
     overrideDayOfMonth?: number;
   };
+  const text = (v: unknown, max: number) => v === undefined || v === null || (typeof v === 'string' && v.length <= max);
+  const cancelling = req.body?.cancelSession === true && inputSequence === undefined;
+  if ((!cancelling && (typeof inputSequence !== 'string' || inputSequence.length > 120 || !/^[0-9*#]*$/.test(inputSequence)))
+      || !text(nationalId, 20) || !text(quoteId, 80) || !text(sessionId, 80)) {
+    res.status(400).json({ error: 'Invalid menu input.' });
+    return;
+  }
   const parsedOverrideDay = parseOverrideDay(overrideDayOfMonth);
 
   const {status = 200, ...reply} = advanceMenu(employeeId, req.auth!.userId, {

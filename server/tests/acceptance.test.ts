@@ -10114,3 +10114,25 @@ test('SETUP-LINK: an emailed one-time link lets the login owner set and confirm 
     server.close();
   }
 });
+
+test('SEC-STAFF-PORTAL: only the employee can request an advance or use the menu, and menu input is checked', async () => {
+  setupFreshDb();
+  const server = http.createServer(createApp({ skipSeed: true }));
+  await new Promise<void>((resolve) => server.listen(0, resolve));
+  const api = `http://127.0.0.1:${(server.address() as { port: number }).port}/api/employee`;
+  const call = (user: string, path: string, method = 'GET', body?: unknown) => fetch(api + path, { method,
+    headers: { Authorization: `Bearer ${createSessionForUser(user)}`, 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
+  try {
+    assert.equal((await call('usr_admin_1', '/salary-advance/request', 'POST', { employeeId: 'emp_1', amountKes: 3000, nationalId: '1' })).status, 403);
+    assert.equal((await call('usr_admin_1', '/ussd', 'POST', { employeeId: 'emp_1', inputSequence: '' })).status, 403);
+    assert.equal((await call('usr_admin_1', '/me?employeeId=emp_1')).status, 200);
+    assert.equal((await call('usr_emp_1', '/ussd', 'POST', { inputSequence: { x: 1 } })).status, 400);
+    assert.equal((await call('usr_emp_1', '/ussd', 'POST', { inputSequence: '1;DROP' })).status, 400);
+    assert.equal((await call('usr_emp_1', '/salary-advance/request', 'POST', { amountKes: 3000, nationalId: '1', idempotencyKey: 'x'.repeat(200) })).status, 400);
+    assert.equal((await call('usr_emp_1', '/ussd', 'POST', { inputSequence: '' })).status, 200);
+    assert.equal((await call('usr_emp_1', '/ussd', 'POST', { cancelSession: true, sessionId: 'none' })).status, 200);
+    assert.equal((await call('usr_emp_1', '/ussd', 'POST', { cancelSession: true, sessionId: null })).status, 200);
+  } finally {
+    server.close();
+  }
+});
