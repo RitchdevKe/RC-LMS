@@ -10000,3 +10000,27 @@ test('SEC-EMPLOYER: employer roles get least-privilege rights; sanctions screeni
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 });
+
+test('ROLLCALL-HR: HR Managers can prepare the monthly roll call; view-only roles cannot', async () => {
+  const db = setupFreshDb();
+  const addUser = (id: string, role: string, phone: string) => db.prepare(`INSERT INTO users(id,email,phone,full_name,password_hash,portal,role,sme_id,status,created_at)
+    VALUES(?,?,?,?, 'disabled','SME',?,'sme_1','ACTIVE',CURRENT_TIMESTAMP)`).run(id, `${id}@example.invalid`, phone, `QA ${role}`, role);
+  addUser('usr_qa_hr2', 'HR_MANAGER', '+254700199311');
+  addUser('usr_qa_acc2', 'ACCOUNTS_OFFICER', '+254700199312');
+  const server = http.createServer(createApp({ skipSeed: true }));
+  await new Promise<void>((resolve) => server.listen(0, resolve));
+  const api = `http://127.0.0.1:${(server.address() as { port: number }).port}/api`;
+  const h = (user: string) => ({ Authorization: `Bearer ${createSessionForUser(user)}`, 'Content-Type': 'application/json' });
+  try {
+    const view = (await (await fetch(`${api}/sme/roster/monthly`, { headers: h('usr_qa_hr2') })).json()) as { period: string; revision: number; rows: unknown[]; canAdd: boolean };
+    assert.equal(view.canAdd, true, 'HR may add employees to the roll call');
+    const draft = (user: string) => fetch(`${api}/sme/roster/monthly`, { method: 'POST', headers: h(user),
+      body: JSON.stringify({ action: 'DRAFT', period: view.period, revision: view.revision, rows: view.rows }) });
+    const hr = await draft('usr_qa_hr2');
+    assert.notEqual(hr.status, 403, await hr.clone().text());
+    const acc = await draft('usr_qa_acc2');
+    assert.equal(acc.status, 403);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});

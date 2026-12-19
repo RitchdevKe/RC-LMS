@@ -10,7 +10,7 @@ import { updateEmployeeStatusWithObligorProtection } from '../domain/salaryAdvan
 export const monthlyRosterRouter=Router();
 type DB=ReturnType<typeof getDb>;
 type Member={id:string;name:string;idNo:string;phone:string;salary:string;email:string;status:string;channel:string;account:string;bank:string};
-const managers=['PRIMARY_OWNER','PAYROLL_PREPARER','PAYROLL_APPROVER','DIRECTOR'];
+const managers=['PRIMARY_OWNER','HR_MANAGER','PAYROLL_PREPARER','PAYROLL_APPROVER','DIRECTOR'];
 function periodInfo(requestLate=false){
   const t=getNairobiDateParts();
   const current=t.isoDate.slice(0,7);

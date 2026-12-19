@@ -62,7 +62,7 @@ export const SmeWorkforceModule: React.FC<SmeWorkforceModuleProps> = ({
   const sub: 'roster' | 'upload' | 'history' =
     activeNav === 'sme:roster-upload' ? 'upload' : activeNav === 'sme:roster-history' ? 'history' : 'roster';
 
-  const managesRoster = !user.isPreview && (user.portal === 'SME' && ['PRIMARY_OWNER','PAYROLL_PREPARER','PAYROLL_APPROVER','DIRECTOR'].includes(user.role));
+  const managesRoster = !user.isPreview && (user.portal === 'SME' && ['PRIMARY_OWNER','HR_MANAGER','PAYROLL_PREPARER','PAYROLL_APPROVER','DIRECTOR'].includes(user.role));
   const canAdd = managesRoster && !!user.access?.capabilities.canAdd;
   const canEdit = managesRoster && !!user.access?.capabilities.canEdit;
   const employees = data.employees || [];
