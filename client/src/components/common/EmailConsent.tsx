@@ -56,3 +56,51 @@ export function EmailLanding({path,token,proceed,cancel}:{path:string;token:stri
     </form>
   </main>;
 }
+
+export function FinanceRegistration({token}:{token:string}){
+  const consent=useConsent();
+  const [purpose,setPurpose]=useState<'PAYROLL'|'WORKING_CAPITAL'>();
+  const [error,setError]=useState(''),[busy,setBusy]=useState(false),[done,setDone]=useState(false);
+  const payroll=purpose==='PAYROLL';
+  const path='/public/finance-registration';
+  useEffect(()=>{
+    let active=true;
+    apiFetch<{purpose:'PAYROLL'|'WORKING_CAPITAL'}>(path,{method:'POST',body:JSON.stringify({token,check:true})})
+      .then(r=>{if(active)setPurpose(r.purpose);})
+      .catch(e=>{if(active)setError(e.message||'Reopen the link in your email.');});
+    return ()=>{active=false;};
+  },[token]);
+  async function submit(e:React.FormEvent<HTMLFormElement>){
+    e.preventDefault();
+    if(!consent.ready||busy||!purpose)return;
+    const form=new FormData(e.currentTarget);
+    setBusy(true);setError('');
+    try{
+      await apiFetch(path,{method:'POST',body:JSON.stringify({token,name:form.get('name'),business:form.get('business'),...consent.values})});
+      setDone(true);
+    }catch(e){setError(e instanceof Error?e.message:'Please try again.');}
+    finally{setBusy(false);}
+  }
+  return <main className="grid min-h-screen place-items-center bg-[#230249] px-4 py-6 text-white">
+    <section className="w-full min-w-0 max-w-sm space-y-4 rounded-3xl border-2 border-orange-400 bg-[#2c083f] p-5 shadow-xl">
+      <img alt="MKASH" src="/images/mkash-logo.png" className="mx-auto h-12 w-48 object-contain"/>
+      <h1 className="text-center text-xl font-bold">{done?'Registration received':!purpose?'Financing registration':payroll?'Payroll Financing':'Working Capital'}</h1>
+      {done?<div role="status" className="space-y-4 text-center">
+        <p>MKASH will review your details and contact you about completing your {payroll?'Payroll Financing':'Working Capital'} application.</p>
+        <a className="block text-amber-300 underline" href="/">Go to sign in</a>
+      </div>:purpose?<form className="space-y-4" onSubmit={submit}>
+        <p className="text-sm">{payroll?'Register your interest for the employer linked to your USSD profile.':'Register your business for Working Capital through the SME portal.'} MKASH will verify your details before granting access.</p>
+        <label className="block text-sm font-semibold">Your full name
+          <input required name="name" autoComplete="name" minLength={2} maxLength={160} className="mt-1 w-full rounded-xl bg-white p-3 text-base text-slate-900"/>
+        </label>
+        {!payroll&&<label className="block text-sm font-semibold">Business name
+          <input required name="business" autoComplete="organization" minLength={2} maxLength={160} className="mt-1 w-full rounded-xl bg-white p-3 text-base text-slate-900"/>
+        </label>}
+        {consent.controls}
+        <button disabled={!consent.ready||busy} className="w-full rounded-xl bg-gradient-to-r from-[#9604a4] to-[#e75010] p-3 font-bold disabled:opacity-50">{busy?'Sending...':'Submit registration'}</button>
+      </form>:!error&&<p role="status">Checking your activation link...</p>}
+      {error&&<p role="alert" className="text-sm text-amber-200">{error}</p>}
+      <p className="text-center text-sm">Need help? <a href="tel:+254722592592" className="text-amber-300 underline">0722 592 592</a></p>
+    </section>
+  </main>;
+}

@@ -33,40 +33,55 @@ async function mail(to:string,subject:string,text:string,key:string){
 }
 export const end=(screen:string):MenuReply=>({type:'END',screen});
 export const con=(screen:string):MenuReply=>({type:'CON',screen});
-const noMatch='Use your registered account email. For help call MKASH on 0722 592 592.';
-export async function inviteFinance(db:DatabaseSync,actor:Caller,purpose:'PAYROLL'|'WORKING_CAPITAL',input:string){
+export async function inviteFinance(db:DatabaseSync,actor:Caller,purpose:'PAYROLL'|'WORKING_CAPITAL',input:string,phone:string){
   const email=input.trim().toLowerCase();
-  if(!validMailbox(email)||email.includes('..'))return end('Invalid email address. Dial again and enter your registered email.');
-  if(limited(db,'finance-invite:'+actor.user,3,900000))return end('Please wait 15 minutes before trying again.');
+  if(!validMailbox(email)||email.includes('..')||email.startsWith('.')||email.includes('.@')||
+    email.split('@')[1].split('.').some(label=>label.startsWith('-')||label.endsWith('-')||label.length>63))
+    return end('Invalid email address. Dial again and enter your email.');
   const payroll=purpose==='PAYROLL';
-  // Resolve the destination from a linked profile. An email never creates a user, company or grant.
-  const user=actor.portal==='CLIENT'&&!payroll?
-    db.prepare(`SELECT id,portal,email,individual_id owner FROM users WHERE id=? AND individual_id=?
-      AND portal='CLIENT' AND status='ACTIVE' AND lower(email)=?`).get(actor.user,actor.owner,email):
-    actor.sme && actor.portal==='SME'?
-    db.prepare(`SELECT u.id,u.portal,u.email,u.sme_id owner FROM users u JOIN smes s ON s.id=u.sme_id
-      WHERE u.id=? AND u.portal='SME' AND u.status='ACTIVE' AND s.id=? AND lower(u.email)=?
-      AND s.status IN ('ONBOARDING','ACTIVE') AND u.role IN ('PRIMARY_OWNER','DIRECTOR','PAYROLL_APPROVER')`).get(actor.user,actor.sme,email):undefined;
-  if(!user)return end(actor.portal==='EMPLOYEE'?'Use the registered borrower or authorised company contact ID, phone and email. Employee access alone cannot register a business.':noMatch);
-  if(!policies())return end('Registration is paused until MKASH publishes the Terms and Data Policy. Call 0722 592 592.');
+  if(payroll&&!actor.sme)return end('Payroll financing requires an existing MKASH employer. Call 0722 592 592.');
   if(!emailEnabled())return end('Email is unavailable. Please try later.');
-  if(limited(db,'finance-mail:'+email,1,60000))return end('Check your inbox or retry in one minute.');
+  if(limited(db,'finance-invite:'+actor.user,3,900000))return end('Please wait 15 minutes before trying again.');
+  if(limited(db,'finance-mail:'+purpose+':'+email,1,60000))return end('Check your inbox or retry in one minute.');
+
+  // Only an exact, authorised match may deep-link into an existing account.
+  // All other addresses receive a separate registration form with no account access.
+  const account=payroll && actor.portal==='SME'?
+    db.prepare(`SELECT id FROM users WHERE id=? AND portal='SME' AND status='ACTIVE' AND sme_id=?
+      AND role IN ('PRIMARY_OWNER','DIRECTOR','PAYROLL_APPROVER') AND lower(email)=?`).get(actor.user,actor.sme,email):
+    !payroll && actor.portal==='CLIENT'?
+    db.prepare(`SELECT id FROM users WHERE id=? AND portal='CLIENT' AND status='ACTIVE'
+      AND individual_id=? AND lower(email)=?`).get(actor.user,actor.owner,email):undefined;
   const raw=randomBytes(32).toString('hex'),id=newId('finlink');
-  const base=user.portal==='SME'?'https://payroll.mkash.co.ke':'https://sme.mkash.co.ke';
-  db.prepare(`INSERT INTO financing_invitations(id,purpose,user_id,portal,owner_id,caller_id,caller_source,email,token_hash,expires_ms,requested_at)
-    VALUES(?,?,?,?,?,?,?,?,?,?,?)`).run(id,purpose,user.id,user.portal,user.owner,actor.user,actor.source,email,invitationDigest(raw),Date.now()+86400000,nowNairobiISO());
+  const base=payroll?'https://payroll.mkash.co.ke':'https://sme.mkash.co.ke';
+  const product=payroll?'Payroll Financing':'Working Capital';
+  const portal=payroll?'Payroll':'SME';
+  const link=base+(account?'/financing#':'/register-financing#')+raw;
+  const details=[email,invitationDigest(raw),Date.now()+86400000,nowNairobiISO()];
+  if(account){
+    db.prepare(`INSERT INTO financing_invitations(id,purpose,user_id,portal,owner_id,caller_id,caller_source,email,token_hash,expires_ms,requested_at)
+      VALUES(?,?,?,?,?,?,?,?,?,?,?)`).run(id,purpose,actor.user,actor.portal,actor.owner,actor.user,actor.source,...details);
+  }else{
+    db.prepare(`INSERT INTO financing_registrations(id,purpose,caller_id,caller_source,caller_portal,owner_id,employer_id,phone,email,token_hash,expires_ms,requested_at)
+      VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`).run(id,purpose,actor.user,actor.source,actor.portal,actor.owner,actor.sme,phone,...details);
+  }
+  const table=account?'financing_invitations':'financing_registrations';
   try{
-    const receipt=await mail(email,payroll?'Register for MKASH payroll financing':'Apply for MKASH working capital',
-      [payroll?'Sign in to Payroll to register your organisation for payroll financing and upload company KYB documents.':'Sign in to complete your working capital application.',
-      base+'/financing#'+raw,'This private link expires in 24 hours. Review both policies after signing in.',
-      'If you did not request this, ignore this message or call MKASH on 0722 592 592.'].join('\n\n'),id);
+    const receipt=await mail(email,'MKASH '+portal+' activation link for '+product,
+      ['You requested '+product+' via *658*3#.',
+       'Open the secure '+portal+' portal link below within 24 hours.',link,
+       account?(payroll?'Sign in, accept both policies and upload your company KYB documents.':'Sign in, accept both policies and complete your Working Capital application.'):
+         'Complete the registration form and accept both policies. MKASH will review your registration and contact you about completing your application.',
+       ...(!policies()?['The Terms and Conditions and Data Policy are pending publication. If your link expires before they are available, request a new one via *658*3#.']:[]),
+       'Do not forward this link. If you did not request it, ignore this email or call MKASH on 0722 592 592.'].join('\n\n'),id);
     runInTx(db,()=>{
-      db.prepare('UPDATE financing_invitations SET delivery_id=? WHERE id=?').run(receipt,id);
-      db.prepare('UPDATE financing_invitations SET token_hash=NULL WHERE user_id=? AND purpose=? AND id<>? AND accepted_at IS NULL').run(user.id,purpose,id);
+      db.prepare('UPDATE '+table+' SET delivery_id=? WHERE id=?').run(receipt,id);
+      db.prepare('UPDATE '+table+' SET token_hash=NULL WHERE caller_id=? AND purpose=? AND email=? AND id<>? AND accepted_at IS NULL')
+        .run(actor.user,purpose,email,id);
     });
-    return end('Check your registered email for the MKASH link. Sign in within 24 hours.');
+    return end('An activation email has been sent. Open the link to the '+portal+' portal and follow the steps to apply for '+product+'.');
   }catch{
-    db.prepare('UPDATE financing_invitations SET token_hash=NULL WHERE id=?').run(id);
+    db.prepare('UPDATE '+table+' SET token_hash=NULL WHERE id=?').run(id);
     return end('Email delivery could not be confirmed. Please try later.');
   }
 }

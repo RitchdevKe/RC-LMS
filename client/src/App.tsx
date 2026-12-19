@@ -1,5 +1,5 @@
 import {ApprovalRules} from './portals/admin/ApprovalRules';
-import {EmailLanding} from './components/common/EmailConsent';
+import {EmailLanding, FinanceRegistration} from './components/common/EmailConsent';
 import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { AuthUser, PersonaItem, PortalType } from './types';
 import { apiFetch, clearStoredAuth, endSession, getDeadline, getStoredToken, setDeadline, setStoredAuth } from './api/client';
@@ -80,11 +80,12 @@ function defaultNavForPortal(portal: PortalType): string {
 
 const linkPath=location.pathname;
 let linkToken='';
-if(['/email-invoice','/financing'].includes(linkPath)){
+if(['/email-invoice','/financing','/register-financing'].includes(linkPath)){
   linkToken=location.hash.slice(1);
   history.replaceState(null,'',linkPath);
 }
 export function App() {
+  if(linkPath==='/register-financing')return <FinanceRegistration token={linkToken}/>;
   if(linkPath==='/email-invoice')return <EmailLanding path={linkPath} token={linkToken}/>;
   const publicInvoiceMatch = window.location.pathname.match(/^\/invoice\/([a-zA-Z0-9_-]+)/);
   if (publicInvoiceMatch) {

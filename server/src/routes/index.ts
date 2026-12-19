@@ -1,3 +1,4 @@
+import { registerFinancing } from './financeRegistration.js';
 import { staffSetup } from './staffSetup.js';
 import { passwordSetupRouter } from './passwordSetup.js';
 import { resolveDarajaConfig } from '../domain/mpesaStk.js';
@@ -78,6 +79,7 @@ apiRouter.get('/public/invoices/:token', (req, res) => {
   });
 });
 
+apiRouter.post('/public/finance-registration',registerFinancing);
 apiRouter.get('/public/policies',(_req,res)=>{res.set('Cache-Control','no-store').json({documents:policies()});});
 const consentError={error:'Review and accept the current Terms and Conditions and Data Policy.'};
 apiRouter.post('/public/email-invoice',(req,res)=>{

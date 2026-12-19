@@ -705,6 +705,16 @@ CREATE TABLE IF NOT EXISTS email_link_consents (
  id TEXT PRIMARY KEY, actor TEXT NOT NULL, purpose TEXT NOT NULL, source TEXT NOT NULL,
  terms_url TEXT NOT NULL, policy_url TEXT NOT NULL, version TEXT NOT NULL, accepted_at TEXT NOT NULL
 );
+-- Registration requests convey no existing portal privileges. A confirmed
+-- payroll caller may have a roster identity but no users row.
+CREATE TABLE IF NOT EXISTS financing_registrations (
+ id TEXT PRIMARY KEY, purpose TEXT NOT NULL CHECK(purpose IN ('PAYROLL','WORKING_CAPITAL')),
+ caller_id TEXT NOT NULL, caller_source TEXT NOT NULL, caller_portal TEXT NOT NULL,
+ owner_id TEXT NOT NULL, employer_id TEXT REFERENCES smes(id), phone TEXT NOT NULL, email TEXT NOT NULL,
+ token_hash TEXT UNIQUE, expires_ms INTEGER NOT NULL, requested_at TEXT NOT NULL, delivery_id TEXT,
+ accepted_at TEXT, lead_id TEXT UNIQUE REFERENCES leads(id)
+);
+CREATE INDEX IF NOT EXISTS registration_caller ON financing_registrations(caller_id,purpose,email);
 CREATE TABLE IF NOT EXISTS financing_invitations (
  id TEXT PRIMARY KEY, purpose TEXT NOT NULL CHECK(purpose IN ('PAYROLL','WORKING_CAPITAL')),
  user_id TEXT NOT NULL REFERENCES users(id), portal TEXT NOT NULL, owner_id TEXT NOT NULL,

@@ -34,18 +34,18 @@ export async function financeMenu(db:DatabaseSync,row:Caller,sequence:string,pho
   const director=row.portal==='SME' && ['DIRECTOR','PRIMARY_OWNER','PAYROLL_APPROVER'].includes(row.role);
   const active=row.portal!=='SME'||(director && db.prepare("SELECT 1 FROM smes WHERE id=? AND status='ACTIVE' AND kyb_status='VERIFIED'").get(row.owner));
   if(option==='3'){
-    if(!action)return con('Payroll financing\nEnter your registered email for a link.'+(active?'\nOr Enter amount in KES for overdraft review.':'')+'\n0. Cancel');
-    if(!/^\d+$/.test(action))return answers.length?invalid:inviteFinance(db,row,'PAYROLL',action);
+    if(!action)return con('Payroll financing\nEnter your email for a Payroll activation link.'+(active?'\nOr Enter amount in KES for overdraft review.':'')+'\n0. Cancel');
+    if(!/^\d+$/.test(action))return answers.length?invalid:inviteFinance(db,row,'PAYROLL',action,phone);
     return active?reviewMenu(db,row,session,sequence,quote):invalid;
   }
   if(option!=='2')return invalid;
   if(!action)return con('Working Capital\n1. Apply for Working Capital\n2. Repay Working Capital\n0. Exit');
-  if(!active)return end('Complete company verification through Payroll financing first. Call 0722 592 592 for help.');
   if(action==='1'){
-    if(!answers.length)return con('Apply for Working Capital\nEnter your registered email address:\n0. Cancel');
-    return answers.length!==1?invalid:answers[0]==='0'?cancel:inviteFinance(db,row,'WORKING_CAPITAL',answers[0]);
+    if(!answers.length)return con('Apply for Working Capital\nEnter your email for an SME activation link:\n0. Cancel');
+    return answers.length!==1?invalid:answers[0]==='0'?cancel:inviteFinance(db,row,'WORKING_CAPITAL',answers[0],phone);
   }
   if(action!=='2')return invalid;
+  if(!active)return end('Complete company verification through Payroll financing first. Call 0722 592 592 for help.');
   if(row.portal!=='CLIENT'&&!director)return end('Use the registered borrower number and ID. Employee access does not include employer loan balances.');
   const user=db.prepare("SELECT id,role,role_id,portal FROM users WHERE id=? AND status='ACTIVE'").get(row.user);
   if(!user || !resolveUserAccess(db,user as {id:string;portal:string;role:string;role_id:string|null}).capabilities.canPay)

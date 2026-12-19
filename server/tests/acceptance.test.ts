@@ -7816,12 +7816,13 @@ test('Financing links bind USSD identity, consent and KYB review, STK posts only
     };
     db.exec("UPDATE directors_signatories SET phone='+254722889900' WHERE id='dir_1'");
     const inbox='approver@savannafiber.co.ke';
-    assert.match(await dial('paused',['3',inbox],true),/paused/);
-    Object.assign(process.env,{MKASH_TERMS_URL:'https://example.org/terms',MKASH_DATA_POLICY_URL:'https://example.org/data',MKASH_POLICY_VERSION:'v1'});
-    assert.match(await dial('wrong',['3','wrong@example.org'],true),/registered account/);
-    assert.equal(receipts.length,0);
-    assert.match(await dial('payroll',['3',inbox],true),/Check your registered email/);
+    assert.match(await dial('pending',['3',inbox],true),/activation email has been sent.*Payroll portal/);
     const token=receipts[0].text.match(/payroll\.mkash\.co\.ke\/financing#(\w{64})/)[1];
+    assert.match(receipts[0].text,/pending publication/);
+    Object.assign(process.env,{MKASH_TERMS_URL:'https://example.org/terms',MKASH_DATA_POLICY_URL:'https://example.org/data',MKASH_POLICY_VERSION:'v1'});
+    assert.match(await dial('wrong',['3','wrong@example.org'],true),/activation email has been sent/);
+    assert.match(receipts.pop().text,/payroll\.mkash\.co\.ke\/register-financing#/);
+    assert.equal(receipts.length,1);
     const accept={terms:true,policy:true,token,version:'v1'};
     const approver=createSessionForUser('usr_sme1_app'),admin=createSessionForUser('usr_admin_1'),client=createSessionForUser('usr_client_1');
     const visit=(b:object,user=approver,host='payroll')=>api(host,'email-links/accept',b,user);
@@ -7842,7 +7843,7 @@ test('Financing links bind USSD identity, consent and KYB review, STK posts only
     await deliverApprovals(db);await deliverApprovals(db);
     assert.equal(receipts.length,2);assert.match(receipts[1].text,/physical due diligence/);
     assert.deepEqual(receipts[1].to,[inbox]);
-    assert.match(await dial('apply',['2','1','client@ritchcapital.co.ke']),/Check your registered email/);
+    assert.match(await dial('apply',['2','1','client@ritchcapital.co.ke']),/activation email has been sent.*SME portal/);
     const wc=receipts[2].text.match(/sme\.mkash\.co\.ke\/financing#(\w{64})/)[1];
     assert.match((await visit({...accept,token:wc},client,'sme')).text,/client:apply/);
     assert.equal(db.prepare('SELECT count(*) n FROM email_link_consents').get()?.n,2);
@@ -10166,4 +10167,69 @@ test('SEC-PARTNER-PORTAL: partners see only their own records, cannot use staff 
   } finally {
     server.close();
   }
+});
+
+test('USSD financing registration for a verified employee uses product-specific, single-use links without granting company access',async()=>{
+  const db=setupFreshDb(),env=process.env,original=globalThis.fetch;
+  const server=createApp({skipSeed:true}).listen(0,'127.0.0.1');
+  await new Promise<void>(resolve=>server.once('listening',resolve));
+  const port=(server.address() as {port:number}).port;
+  const before=()=>['users','salary_advances','payment_instructions','credit_applications','smes'].map(t=>db.prepare('SELECT count(*) n FROM '+t).get()?.n);
+  const counts=before();
+  const messages:any[]=[];
+  const api=async(host:string,path:string,body?:object)=>{
+    const r=await new Promise<http.IncomingMessage>((ok,fail)=>{
+      const q=http.request({hostname:'127.0.0.1',port,path:'/api/'+path,method:body?'POST':'GET',headers:{host:host+'.mkash.co.ke',
+        'X-Real-IP':'185.240.51.122','Content-Type':'application/json'}},ok);
+      q.on('error',fail);q.end(JSON.stringify(body));
+    });
+    let text='';for await(const part of r)text+=part;
+    return {status:r.statusCode,text};
+  };
+  async function dial(sid:string,steps:string[]){
+    let input='',text='';
+    for(const answer of ['3','32445566',...steps]){
+      input+=input?'*'+answer:answer;
+      const path='ussd/tilil?'+new URLSearchParams({SESSIONID:'reg'+sid,USSDCODE:'*658#',INPUT:input,NETWORK:'saf',MSISDN:'0714556677'});
+      text=(await api('app',path)).text;
+      if(text.startsWith('END')){assert.equal((await api('app',path)).text,text);break;}
+    }
+    return text;
+  }
+  try{
+    process.env={...env,TILIL_USSD_INPUT:'cumulative',TILIL_USSD_REVIEW_ONLY:'true',MKASH_EMAIL_OTP_ENABLED:'true',
+      RESEND_API_KEY:'re_local_test_only_0000000000000',MKASH_POLICY_VERSION:''};
+    globalThis.fetch=async(url,init)=>{
+      assert.equal(url,'https://api.resend.com/emails');
+      const msg=JSON.parse(String(init?.body));messages.push(msg);
+      return Response.json(msg.to[0]==='failure@example.org'?{}:{id:'receipt-'+messages.length});
+    };
+    const address='employee+finance@example.org';
+    assert.match(await dial('invalid',['3','invalid']),/Invalid email/);
+    assert.match(await dial('payroll',['3',address]),/^END An activation email has been sent.*Payroll portal/);
+    assert.match(await dial('capital',['2','1',address]),/^END An activation email has been sent.*SME portal/);
+    assert.match(await dial('fail',['3','failure@example.org']),/could not be confirmed/);
+    assert.equal(messages.length,3);
+    assert.equal(db.prepare("SELECT token_hash FROM financing_registrations WHERE delivery_id IS NULL").get()?.token_hash,null);
+    const form={name:'Test Owner',business:'Test Company',terms:true,policy:true,version:'current'};
+    const send=(host:string,token:string,extra={})=>api(host,'public/finance-registration',{...form,token,...extra});
+    const payroll=messages[0].text.match(/https:\/\/payroll\.mkash\.co\.ke\/register-financing#(\w{64})/)[1];
+    const wc=messages[1].text.match(/https:\/\/sme\.mkash\.co\.ke\/register-financing#(\w{64})/)[1];
+    assert.deepEqual(messages[0].to,[address]);assert.deepEqual(messages[1].to,[address]);
+    assert.equal((await send('payroll',payroll)).status,400);
+    Object.assign(process.env,{MKASH_TERMS_URL:'https://example.org/terms',MKASH_DATA_POLICY_URL:'https://example.org/data',MKASH_POLICY_VERSION:'current'});
+    assert.equal((await send('sme',payroll)).status,410);
+    assert.equal((await send('payroll',wc)).status,410);
+    for(const [host,token] of [['payroll',payroll],['sme',wc]]){
+      assert.equal((await send(host,token,{check:true})).status,200);
+      for(const fail of [{terms:false},{policy:false},{version:'old'}])assert.equal((await send(host,token,fail)).status,400);
+      const result=await send(host,token);
+      assert.equal(result.status,201,result.text);
+      assert.equal((await send(host,token)).status,410);
+    }
+    assert.equal(db.prepare(`SELECT count(*) n FROM financing_registrations r JOIN leads l ON l.id=r.lead_id
+      JOIN email_link_consents c ON c.source=r.id JOIN audit_events a ON a.entity_id=l.id AND a.correlation_id=r.id
+      WHERE l.source='USSD' AND r.token_hash IS NULL AND r.caller_id='usr_emp_1'`).get()?.n,2);
+    assert.deepEqual(before(),counts);
+  }finally{globalThis.fetch=original;process.env=env;server.close();}
 });
