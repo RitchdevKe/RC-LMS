@@ -1,4 +1,5 @@
 import { staffSetup } from './staffSetup.js';
+import { passwordSetupRouter } from './passwordSetup.js';
 import { resolveDarajaConfig } from '../domain/mpesaStk.js';
 import { tililUssd } from './tililUssd.js';
 import { approvalRules } from './approvalRules.js';
@@ -124,6 +125,7 @@ apiRouter.post('/email-links/accept',requireAuth,(req,res)=>{
 
 apiRouter.get('/ussd/tilil', tililUssd);
 apiRouter.use('/staff-setup', staffSetup);
+apiRouter.use('/password-setup', passwordSetupRouter);
 apiRouter.use('/auth', authRouter);
 apiRouter.use('/dashboard', dashboardRouter);
 apiRouter.use('/crm', crmRouter);

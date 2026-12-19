@@ -1,4 +1,5 @@
 import { StaffSetup } from './pages/StaffSetup';
+import { PasswordSetup } from './pages/PasswordSetup';
 import { clearStoredAuth } from './api/client';
 import React from 'react';
 import ReactDOM from 'react-dom/client';
@@ -65,6 +66,11 @@ if (location.pathname==='/staff-setup') {
   const invitation=location.hash.slice(1);
   history.replaceState(null,'',location.pathname);
   root.render(<StaffSetup token={invitation}/>);
+} else if (location.pathname==='/setup-password') {
+  // Same handling as Staff invitations: the token never reaches logs, storage or history.
+  const link=location.hash.slice(1);
+  history.replaceState(null,'',location.pathname);
+  root.render(<PasswordSetup token={link}/>);
 } else if (/^\/invoice\/[a-zA-Z0-9_-]+/.test(location.pathname)) {
   openPortal();
 } else if (!navigator.locks) {

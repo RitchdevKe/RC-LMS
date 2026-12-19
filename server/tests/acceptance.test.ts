@@ -9,6 +9,8 @@ import { seedDatabase } from '../src/db/seed.js';
 import { createApp } from '../src/app.js';
 import { sessionKey, createSessionForUser } from '../src/middleware/auth.js';
 import { limited } from '../src/domain/loginMfa.js';
+import { sendPasswordSetupLink } from '../src/domain/passwordSetup.js';
+import { checkPassword } from '../src/domain/passwords.js';
 import { addCalendarDaysISO, kesToCents, todayNairobiISO, validateKenyanPhone } from '../src/domain/money.js';
 import {
   checkSalaryAdvanceEligibility,
@@ -10069,6 +10071,45 @@ test('SEC-CLIENT: client team roles get least-privilege rights and the account o
     assert.equal((await call('usr_client_1', '/client-team', 'POST', { fullName: 'QA New', email: 'not-an-email', role: 'VIEWER', password: 'Another-Strong-Pass-91!' })).status, 400);
     // The account owner keeps full control.
     assert.equal((await call('usr_client_1', '/client-team/usr_qa_cadmin', 'PATCH', { role: 'VIEWER' })).status, 200);
+  } finally {
+    server.close();
+  }
+});
+
+test('SETUP-LINK: an emailed one-time link lets the login owner set and confirm a password', async () => {
+  const db = setupFreshDb();
+  const sent: string[] = [];
+  const link = await sendPasswordSetupLink(db, 'usr_sme1_app', { id: 'usr_admin_1', role: 'SUPER_ADMIN' },
+    async (_user, subject, text) => { sent.push(subject + '\n' + text); });
+  assert.match(sent[0], /Set up your MKASH Payroll password/);
+  const token = /https:\/\/payroll\.mkash\.co\.ke\/setup-password#([0-9a-f]{64})/.exec(sent[0])![1];
+  const server = http.createServer(createApp({ skipSeed: true }));
+  await new Promise<void>((resolve) => server.listen(0, resolve));
+  const api = `http://127.0.0.1:${(server.address() as { port: number }).port}/api/password-setup`;
+  const post = (path: string, body: unknown, auth?: string) => fetch(api + path, { method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...(auth ? { Authorization: `Bearer ${createSessionForUser(auth)}` } : {}) }, body: JSON.stringify(body) });
+  try {
+    assert.equal(link.email, db.prepare("SELECT email FROM users WHERE id='usr_sme1_app'").get()!.email);
+    const check = await post('/check', { token });
+    assert.equal(check.status, 200);
+    assert.equal(((await check.json()) as { portal: string }).portal, 'Payroll');
+    assert.equal((await post('/complete', { token, password: 'Strong-Setup-Pass-71', confirm: 'Strong-Setup-Pass-72' })).status, 400);
+    assert.equal((await post('/complete', { token, password: 'short', confirm: 'short' })).status, 400);
+    assert.equal((await post('/complete', { token, password: 'Strong-Setup-Pass-71', confirm: 'Strong-Setup-Pass-71' })).status, 200);
+    const user = db.prepare("SELECT password_hash, must_change_password FROM users WHERE id='usr_sme1_app'").get() as { password_hash: string; must_change_password: number };
+    assert.ok(checkPassword('Strong-Setup-Pass-71', user.password_hash));
+    assert.equal(user.must_change_password, 0);
+    // One use only, and a bad token reveals nothing.
+    assert.equal((await post('/complete', { token, password: 'Another-Setup-Pass-9', confirm: 'Another-Setup-Pass-9' })).status, 410);
+    assert.equal((await post('/check', { token: 'f'.repeat(64) })).status, 410);
+    // A newer link replaces an older unused one.
+    await sendPasswordSetupLink(db, 'usr_sme1_app', { id: 'usr_admin_1', role: 'SUPER_ADMIN' }, async (_u, _s, text) => { sent.push(text); });
+    const first = /#([0-9a-f]{64})/.exec(sent[1])![1];
+    await sendPasswordSetupLink(db, 'usr_sme1_app', { id: 'usr_admin_1', role: 'SUPER_ADMIN' }, async (_u, _s, text) => { sent.push(text); });
+    assert.equal((await post('/check', { token: first })).status, 410);
+    // Only a Super Admin may send links.
+    assert.equal((await post('/send', { userId: 'usr_sme1_app' }, 'usr_credit_1')).status, 403);
+    assert.ok(db.prepare("SELECT 1 FROM audit_events WHERE action='PASSWORD_SETUP_COMPLETED' AND entity_id='usr_sme1_app'").get());
   } finally {
     server.close();
   }

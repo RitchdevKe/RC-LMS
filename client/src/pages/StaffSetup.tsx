@@ -5,7 +5,7 @@ import { Eye, EyeOff } from 'lucide-react';
 
 const field='mt-1 block w-full min-w-0 rounded-xl bg-[#e8f0fe] px-3 py-3 text-base text-[#132a47]';
 
-function SetupPassword({label,value,onChange}:{label:string;value:string;onChange:(value:string)=>void}) {
+export function SetupPassword({label,value,onChange}:{label:string;value:string;onChange:(value:string)=>void}) {
   const id=React.useId();
   const [visible,setVisible]=useState(false);
   const Icon=visible ? EyeOff : Eye;
