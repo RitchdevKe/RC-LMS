@@ -2156,7 +2156,7 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
                   <input
                     value={taskForm.linkedEntityLabel}
                     onChange={(e) => setTaskForm({ ...taskForm, linkedEntityLabel: e.target.value })}
-                    placeholder="e.g., Savanna Fiber Ltd"
+                    placeholder="Company name"
                     className="w-full rounded-xl border border-[#E6E0F0] px-2.5 py-2"
                   />
                 </div>

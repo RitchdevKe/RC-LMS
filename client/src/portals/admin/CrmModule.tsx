@@ -1170,7 +1170,7 @@ export const CrmModule: React.FC<CrmModuleProps> = ({
         >
           <input
             required
-            placeholder="Opportunity Title (e.g. Kifaru Cloud Phase-2 Rack Capex)"
+            placeholder="Opportunity title"
             value={oppForm.title}
             onChange={(e) => setOppForm({ ...oppForm, title: e.target.value })}
             className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"

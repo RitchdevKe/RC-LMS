@@ -1687,7 +1687,7 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
                 </div>
                 <div>
                   <label className="mb-1 block font-bold text-[#310264]">Work Email</label>
-                  <input type="email" value={staffForm.email} onChange={(e) => setStaffForm({ ...staffForm, email: e.target.value })} placeholder="name@ritchcapital.co.ke" className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2" />
+                  <input type="email" value={staffForm.email} onChange={(e) => setStaffForm({ ...staffForm, email: e.target.value })} placeholder="name@mkash.co.ke" className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2" />
                 </div>
               </div>
               <div className="grid gap-3 sm:grid-cols-3">

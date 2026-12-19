@@ -3171,9 +3171,9 @@ operationsRouter.get(
   const constants = {
     softwareName: cfgMap.get('CONST_SOFTWARE_NAME') || 'MKASH CORE',
     platformVersion: cfgMap.get('CONST_PLATFORM_VERSION') || 'MKASH Lending Hub v2.6',
-    supportTel: cfgMap.get('CONST_SUPPORT_TEL') || '+254 700 100 100',
-    senderEmail: cfgMap.get('CONST_SENDER_EMAIL') || 'notifications@ritchcapital.co.ke',
-    replyEmail: cfgMap.get('CONST_REPLY_EMAIL') || 'support@ritchcapital.co.ke',
+    supportTel: cfgMap.get('CONST_SUPPORT_TEL') || '+254 722 592 592',
+    senderEmail: cfgMap.get('CONST_SENDER_EMAIL') || 'signin@noreply.mkash.co.ke',
+    replyEmail: cfgMap.get('CONST_REPLY_EMAIL') || '',
     emailPassword: cfgMap.get('CONST_EMAIL_PASSWORD') ? SECRET_MASK : '',
     botKey: cfgMap.get('CONST_BOT_KEY') ? SECRET_MASK : '',
     firebaseKey: cfgMap.get('CONST_FIREBASE_KEY') ? SECRET_MASK : '',

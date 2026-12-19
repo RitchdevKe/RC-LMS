@@ -2233,7 +2233,7 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
                   required
                   value={taskForm.title}
                   onChange={(e) => setTaskForm({ ...taskForm, title: e.target.value })}
-                  placeholder="e.g., Verify KCB RTGS settlement confirmation for Kifaru Cloud"
+                  placeholder="Describe the work to be done"
                   className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
                 />
               </div>

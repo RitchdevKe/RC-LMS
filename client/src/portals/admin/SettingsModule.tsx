@@ -1323,7 +1323,7 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
                       type="email"
                       value={newUserForm.email}
                       onChange={(e) => setNewUserForm({ ...newUserForm, email: e.target.value })}
-                      placeholder="name@ritchcapital.co.ke"
+                      placeholder="name@mkash.co.ke"
                       className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
                     />
                   </div>

@@ -177,9 +177,9 @@ export const ProductsSubmodule: React.FC<ProductsSubmoduleProps> = ({
       const ind = individuals.find((i) => i.id === id);
       return ind
         ? { name: ind.full_name, reg: `ID: ${ind.national_id}`, contact: ind.phone, type: 'Individual Borrower' }
-        : { name: 'Amina Hassan', reg: 'ID: 29884512', contact: '+254712345678', type: 'Individual Borrower' };
+        : null;
     }
-    const sme = smes.find((s) => s.id === id) || smes[0];
+    const sme = type === 'SME' && smes.find((s) => s.id === id);
     return sme
       ? {
           name: sme.legal_name,
@@ -187,7 +187,7 @@ export const ProductsSubmodule: React.FC<ProductsSubmoduleProps> = ({
           contact: `${sme.primary_contact_name} (${sme.county})`,
           type: 'Corporate / Employer Obligor',
         }
-      : { name: 'Savanna Fiber Communications Ltd', reg: 'PVT-2021-08421', contact: 'David Kamau', type: 'Corporate / Employer Obligor' };
+      : null;
   }, [contractObligorKey, smes, individuals]);
 
   return (
@@ -705,10 +705,11 @@ export const ProductsSubmodule: React.FC<ProductsSubmoduleProps> = ({
                 <option value="FACILITY_AGREEMENT">Master Facility Agreement</option>
               </select>
               <select
-                value={contractObligorKey}
+                value={selectedContractParty ? contractObligorKey : ''}
                 onChange={(e) => setContractObligorKey(e.target.value)}
                 className="rounded-xl border border-[#E6E0F0] px-2.5 py-2"
               >
+                <option value="" disabled>Select a registered borrower</option>
                 <optgroup label="SMEs & Employers">
                   {smes.map((s) => (
                     <option key={s.id} value={`SME:${s.id}`}>
@@ -741,9 +742,11 @@ export const ProductsSubmodule: React.FC<ProductsSubmoduleProps> = ({
                   {contractProd.code} v{contractProd.version}
                 </span>
               </div>
+              {selectedContractParty ? <>
               <div><strong>Obligor:</strong> {selectedContractParty.name} ({selectedContractParty.type})</div>
               <div><strong>Registration / ID:</strong> {selectedContractParty.reg}</div>
               <div><strong>Primary Contact:</strong> {selectedContractParty.contact}</div>
+              </> : <p role="alert">Select a registered borrower to prepare this document.</p>}
               <div><strong>Facility Limit:</strong> <span className="font-mono-num font-bold text-[#310264]">KES {contractAmountKes.toLocaleString()}</span></div>
               <div><strong>Pricing Schedule:</strong> {(Number(contractProd.interest_rate_bps || 0) / 100).toFixed(2)}% p.m. (monthly) • Processing Fee {(Number(contractProd.fee_bps || 0) / 100).toFixed(2)}% • Access Fee {(Number(contractProd.access_fee_bps || 0) / 100).toFixed(2)}% • Maintenance Fee {(Number(contractProd.maintenance_fee_bps || 0) / 100).toFixed(2)}% p.m.</div>
               <div><strong>Governing Law & Currency:</strong> Republic of Kenya • Kenya Shillings (KES)</div>
@@ -755,6 +758,7 @@ export const ProductsSubmodule: React.FC<ProductsSubmoduleProps> = ({
             <div className="flex justify-end gap-2">
               <button
                 type="button"
+                disabled={!selectedContractParty}
                 onClick={() => window.print()}
                 className="rc-btn-primary inline-flex items-center gap-1.5 rounded-xl px-4 py-2 font-semibold"
               >

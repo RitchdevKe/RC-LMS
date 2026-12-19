@@ -99,8 +99,10 @@ export function postJournal(
   }
 
   const journalId = newId('jrn');
-  const countRow = db.prepare(`SELECT COUNT(*) AS cnt FROM journals`).get() as { cnt: number };
-  const journalNo = `JRN-${String(countRow.cnt + 1).padStart(6, '0')}`;
+  // Archived journals can leave gaps. Never renumber or collide with retained entries.
+  const last = db.prepare(`SELECT COALESCE(MAX(CAST(substr(journal_no,5) AS INTEGER)),0) AS seq
+    FROM journals WHERE journal_no GLOB 'JRN-[0-9]*' AND substr(journal_no,5) NOT GLOB '*[^0-9]*'`).get()!;
+  const journalNo = 'JRN-' + String(Number(last.seq) + 1).padStart(6,'0');
   const now = nowNairobiISO();
   const periodKey = postingDate.slice(0, 7);
 

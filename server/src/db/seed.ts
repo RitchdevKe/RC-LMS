@@ -52,9 +52,14 @@ function logSeedAudit(db: DatabaseSync, entry: SeedAuditInput): void {
  * 8. Signed Baseline Report Snapshot (computed live from seeded portfolio totals)
  */
 export function seedDatabase(db: DatabaseSync): void {
+  if (db.prepare("SELECT file FROM pragma_database_list WHERE name='main'").get()?.file !== '') {
+    throw new Error('Sample data requires an in-memory test database.');
+  }
   const existingUsers = db.prepare(`SELECT COUNT(*) AS cnt FROM users`).get() as { cnt: number };
   if (existingUsers.cnt > 0) return;
 
+  // A value exists only in the in-memory fixture for the credential masking test.
+  db.prepare("UPDATE config_register SET value='test-only-mask-fixture' WHERE key='CONST_EMAIL_PASSWORD'").run();
   ensureChartOfAccounts(db);
 
   const now = nowNairobiISO();
