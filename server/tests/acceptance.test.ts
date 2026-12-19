@@ -10108,6 +10108,11 @@ test('SETUP-LINK: an emailed one-time link lets the login owner set and confirm 
     const first = /#([0-9a-f]{64})/.exec(sent[1])![1];
     await sendPasswordSetupLink(db, 'usr_sme1_app', { id: 'usr_admin_1', role: 'SUPER_ADMIN' }, async (_u, _s, text) => { sent.push(text); });
     assert.equal((await post('/check', { token: first })).status, 410);
+    // Sales logins get a link to the Main site.
+    await sendPasswordSetupLink(db, 'usr_aff_1', { id: 'usr_admin_1', role: 'SUPER_ADMIN' }, async (_u, subject, text) => { sent.push(subject + '\n' + text); });
+    assert.match(sent[sent.length - 1], /Set up your MKASH Sales password[\s\S]*https:\/\/app\.mkash\.co\.ke\/setup-password#[0-9a-f]{64}[\s\S]*choose Sales portal/);
+    const salesToken = /#([0-9a-f]{64})/.exec(sent[sent.length - 1])![1];
+    assert.equal((await post('/complete', { token: salesToken, password: 'Sales-Setup-Pass-44', confirm: 'Sales-Setup-Pass-44' })).status, 200);
     // Only a Super Admin may send links.
     assert.equal((await post('/send', { userId: 'usr_sme1_app' }, 'usr_credit_1')).status, 403);
     assert.ok(db.prepare("SELECT 1 FROM audit_events WHERE action='PASSWORD_SETUP_COMPLETED' AND entity_id='usr_sme1_app'").get());

@@ -15,6 +15,8 @@ const portalSites: Record<string, { name: string; base: string }> = {
   SME: { name: 'Payroll', base: 'https://payroll.mkash.co.ke' },
   CLIENT: { name: 'SME', base: 'https://sme.mkash.co.ke' },
   ADMIN: { name: 'Main', base: 'https://app.mkash.co.ke' },
+  // Sales logins sign in on the Main site with the Sales portal button.
+  AFFILIATE: { name: 'Sales', base: 'https://app.mkash.co.ke' },
 };
 
 export function setupSite(portal: string) {
@@ -51,7 +53,7 @@ export async function sendPasswordSetupLink(db: DatabaseSync, userId: string, ac
       'Your MKASH ' + site.name + ' login is ready for ' + user.email + '. Open this private link to choose your password:',
       link,
       'You will enter your new password twice to confirm it. The link works once and expires in 24 hours.',
-      'Afterwards, sign in at ' + site.base + ' with this email and the verification code we send you.',
+      'Afterwards, sign in at ' + site.base + (user.portal === 'AFFILIATE' ? ' (choose Sales portal)' : '') + ' with this email and the verification code we send you.',
       'If you did not expect this email, ignore it or call MKASH on 0722 592 592.',
     ].join('\n\n'));
   } catch (error) {

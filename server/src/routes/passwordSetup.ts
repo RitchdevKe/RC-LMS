@@ -9,6 +9,7 @@ export const passwordSetupRouter = Router();
 // A link opens only on its own portal's site (any local site outside production).
 function rightSite(req: Request, portal: string) {
   const host = portalHost(req);
+  if (portal === 'AFFILIATE') return host ? host === 'ADMIN' : process.env.NODE_ENV !== 'production';
   return host ? host === portal : process.env.NODE_ENV !== 'production';
 }
 
