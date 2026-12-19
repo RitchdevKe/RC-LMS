@@ -109,6 +109,13 @@ export const AppShell: React.FC<{
   const activeParentId =
     modules.find((m) => m.children.some((c) => c.id === activeNav))?.id || modules[0]?.id;
 
+  const payroll = user.portal === 'SME';
+  const features = payroll ? modules.find(m => m.id === activeParentId) : undefined;
+  const workspace = React.useRef<HTMLElement>(null);
+  React.useLayoutEffect(() => {
+    if (payroll && workspace.current) workspace.current.scrollTop = 0;
+  }, [activeNav, payroll]);
+
   const [expandedModules, setExpandedModules] = useState<Record<string, boolean>>(() => ({
     [activeParentId]: true,
   }));
@@ -211,13 +218,20 @@ export const AppShell: React.FC<{
         {modules.map((mod) => {
           const IconComp = ICON_MAP[mod.iconName] || LayoutDashboard;
           const isParentActive = mod.id === activeParentId;
-          const isExpanded = !!expandedModules[mod.id];
+          const isExpanded = !payroll && !!expandedModules[mod.id];
 
           return (
             <div key={mod.id} className="space-y-0.5">
               <button
                 type="button"
+                aria-current={payroll && isParentActive ? 'page' : undefined}
                 onClick={() => {
+                  if (payroll) {
+                    if (!isParentActive) onSelectNav(mod.children[0].id);
+                    else if (workspace.current) workspace.current.scrollTop = 0;
+                    if (isMobile) setMobileMenuOpen(false);
+                    return;
+                  }
                   if (mod.children.length === 1 && (!isExpanded || activeNav !== mod.children[0].id)) {
                     onSelectNav(mod.children[0].id);
                     if (isMobile) setMobileMenuOpen(false);
@@ -225,7 +239,7 @@ export const AppShell: React.FC<{
                   toggleModule(mod.id);
                 }}
                 title={sidebarCollapsed && !isMobile ? mod.label : undefined}
-                className={`flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-left text-xs font-semibold transition-all ${
+                className={`${payroll ? "min-h-11" : ""} flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-left text-xs font-semibold transition-all ${
                   isParentActive
                     ? 'bg-gradient-to-r from-[#9403AC] via-[#A30653] to-[#F86805] text-white shadow-md'
                     : 'text-white/80 hover:bg-white/10 hover:text-white'
@@ -237,7 +251,7 @@ export const AppShell: React.FC<{
                     <span className="truncate">{mod.label}</span>
                   )}
                 </span>
-                {(!sidebarCollapsed || isMobile) && (
+                {!payroll && (!sidebarCollapsed || isMobile) && (
                   <span className="flex items-center gap-1.5 shrink-0">
                     {mod.badge && (
                       <span className="rounded bg-[#FE9A02] px-1.5 py-0.5 text-[9px] font-bold text-[#310264]">
@@ -536,7 +550,7 @@ export const AppShell: React.FC<{
         )}
 
         {/* Scrollable Workspace Content */}
-        <main className="rc-workspace min-w-0 flex-1 overflow-y-auto rounded-2xl px-2 py-1 lg:px-4">
+        <main ref={workspace} className="rc-workspace min-w-0 flex-1 overflow-y-auto rounded-2xl px-2 py-1 lg:px-4">
           <div className="mx-auto max-w-[1440px]">
             {user.isPreview && (
               <div className="sticky top-0 z-20 mb-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#9403AC]/30 bg-[#FAF5FD] px-4 py-2 text-sm text-[#310264]">
@@ -551,6 +565,23 @@ export const AppShell: React.FC<{
                   }}>Return to Portal Preview</button>
                 {previewError && <p role="alert" className="w-full text-rose-800">{previewError}</p>}
               </div>
+            )}
+            {features && features.children.length > 1 && (
+              <nav aria-label={features.label + ' features'}
+                className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#e4ddec] bg-white p-2 shadow-sm sm:pl-5">
+                <h2 className="px-2 py-1 text-base font-bold text-[#310264] sm:px-0">{features.label}</h2>
+                <div className="flex w-full min-w-0 flex-wrap gap-1 rounded-xl bg-[#f5f1fa] p-1 sm:w-auto">
+                  {features.children.map(feature => (
+                    <button key={feature.id} type="button" aria-current={feature.id === activeNav ? 'page' : undefined}
+                      onClick={() => onSelectNav(feature.id)}
+                      className={`min-h-11 grow rounded-lg px-3 py-2 text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-purple-700 ${
+                        feature.id === activeNav ? 'bg-[#410572] text-white shadow-sm' : 'text-[#56466a] hover:bg-white hover:text-[#310264]'
+                      }`}>
+                      {feature.label}
+                    </button>
+                  ))}
+                </div>
+              </nav>
             )}
             {children}
           </div>

@@ -1,4 +1,5 @@
-import {useEffect,useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
+import {Check, Download, Plus, RefreshCw, Save, Send, Undo2, Upload} from 'lucide-react';
 import {apiFetch} from '../../api/client';
 import {downloadRollCall,importRollCall,type Member} from './rollCallFile';
 
@@ -17,8 +18,17 @@ const blank=():Member=>({id:'',name:'',idNo:'',phone:'',salary:'',email:'',statu
 const input='mt-1 block min-h-11 w-full min-w-0 rounded-lg border border-[#d8cce4] bg-white p-2 text-base font-normal text-[#29143f] disabled:bg-slate-50';
 const endpoint='/sme/roster/monthly';
 const limit=20;
+const button='flex w-full min-w-0 min-h-12 items-center justify-center gap-2 rounded-xl border px-4 py-3 text-sm font-bold shadow-sm transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-purple-700 disabled:cursor-wait disabled:opacity-70';
+const secondary=button+' border-[#bba7d6] bg-white text-[#500684] hover:bg-[#f7f1ff]';
+const primary=button+' rc-btn-primary border-transparent text-white';
+type Action='DRAFT'|'SUBMITTED'|'RETURNED'|'APPROVED';
 
 export function MonthlyRoster({scope,focus,onReload}:{scope?:string;focus:string;onReload:()=>void}){
+  const picker=useRef<HTMLInputElement>(null);
+  const [fileNotice,setFileNotice]=useState<{error:boolean;text:string}>();
+  const reason=useRef<HTMLTextAreaElement>(null);
+  const [pending,setPending]=useState<Action>();
+  const [reasonError,setReasonError]=useState(false);
   const [late,setLate]=useState(false);
   const [review,setReview]=useState<Review>();
   const [rows,setRows]=useState<Member[]>([]);
@@ -27,14 +37,15 @@ export function MonthlyRoster({scope,focus,onReload}:{scope?:string;focus:string
   const [reload,refresh]=useState(0),[dirty,edit]=useState(false);
   useEffect(()=>{
     const controller=new AbortController();
-    wait(true);fail('');
+    wait(true);fail('');setFileNotice(undefined);
     apiFetch<Review>(endpoint+'?late='+(late?'1':'0')+(scope?'&smeId='+encodeURIComponent(scope):''),{signal:controller.signal})
       .then(data=>{
         if(controller.signal.aborted)return;
         const add=!reload&&focus==='new'&&data.canEdit&&data.canAdd;
         const index=add?data.rows.length:!reload&&focus?data.rows.findIndex(r=>r.id===focus):0;
         setReview(data);setRows(add?[...data.rows,blank()]:data.rows);
-        setNote('');edit(add);search('');go(Math.max(0,Math.floor(index/limit)));
+        setNote(data.canEdit && data.state==='DRAFT' ? data.timeline[0]?.note ?? '' : '');
+        setReasonError(false);edit(add);search('');go(Math.max(0,Math.floor(index/limit)));
         if(index>=0&&!reload&&focus)requestAnimationFrame(()=>document.getElementById('entry-'+index)?.scrollIntoView({block:'center'}));
       }).catch(e=>{if(!controller.signal.aborted)fail(e.message);})
       .finally(()=>{if(!controller.signal.aborted)wait(false);});
@@ -48,22 +59,46 @@ export function MonthlyRoster({scope,focus,onReload}:{scope?:string;focus:string
   const total=active.reduce((sum,r)=>sum+(Number(r.salary)||0),0);
   const visible=rows.map((r,i)=>({r,i})).filter(({r})=>[r.name,r.idNo,r.phone,r.status||'unmarked'].join(' ').toLowerCase().includes(query.trim().toLowerCase()));
   const current=Math.min(page,Math.max(0,Math.ceil(visible.length/limit)-1));
-  function change(next:Member[]){setRows(next);edit(true);notify('');fail('');}
+  function change(next:Member[]){setFileNotice(undefined);setRows(next);edit(true);notify('');fail('');}
   function patch(i:number,values:Partial<Member>){change(rows.map((r,n)=>i===n?{...r,...values}:r));}
+  function download(){
+    try{
+      downloadRollCall(period,rows);
+      setFileNotice({error:false,text:'Download requested for '+period+' · '+rows.length+' staff. Check your browser downloads.'});
+    }catch{setFileNotice({error:true,text:'Excel download failed. Reload the roll call and try again.'});}
+  }
   async function upload(file:File){
-    wait(true);fail('');
-    try{change(await importRollCall(file,rows,canAdd));search('');go(0);notify('Imported for review. Check each row before saving.');}
-    catch(e){fail((e as Error).message);}
+    wait(true);fail('');setFileNotice(undefined);
+    try{
+      const next=await importRollCall(file,rows,canAdd);
+      const added=next.length-rows.length;
+      change(next);search('');go(0);
+      setFileNotice({error:false,text:'Imported for review · '+next.length+' staff in this roll call, '+added+' added. Check the entries, then save your draft.'});
+    }catch(e){setFileNotice({error:true,text:(e as Error).message});}
     finally{wait(false);}
   }
-  async function send(action:string){
+  const needsReason=review.late && note.trim().length<10;
+  const reasonHelp=review.late
+    ? 'Enter at least 10 characters to '+(canEdit?'submit. You can save a draft without a reason.':'approve or return this payroll.')
+    : canReview?'Enter a reason to return payroll to HR.':'Optional';
+  async function send(action:Action){
+    if(busy||pending)return;
+    fail('');notify('');setReasonError(false);
+    if(canEdit&&!rows.length){fail('Add at least one employee before saving or submitting.');return;}
+    if(action==='SUBMITTED'&&unmarked){
+      fail('Choose a status for '+unmarked+' unmarked '+(unmarked===1?'employee.':'employees.'));return;
+    }
+    if(action!=='DRAFT'&&(needsReason||(action==='RETURNED'&&!note.trim()))){
+      setReasonError(true);reason.current?.focus();return;
+    }
     if(action==='APPROVED'&&!window.confirm('Approve '+period+' for '+active.length+' active employees with total net salary KES '+total.toLocaleString('en-KE')+'?'+(review?.automaticUssd?' Final approval enables automatic M-Pesa payouts when employees confirm their USSD requests.':'')))return;
-    wait(true);fail('');notify('');
+    setPending(action);wait(true);
     try{
       const result=await apiFetch<{state:string}>(endpoint,{method:'POST',body:JSON.stringify({smeId:scope,period,late:review?.late,revision,action,note,rows:canEdit?rows:undefined})});
-      edit(false);setReview(undefined);notify(result.state==='PARTIAL'?'Signature saved. Waiting for the next approver.':action==='DRAFT'?'Draft saved.':action==='SUBMITTED'?'Sent to MKASH for approval.':action==='RETURNED'?'Returned to employer HR.':review?.automaticUssd?'Payroll approved. Employees can now confirm advances by USSD.':'Payroll approved. Salary snapshots saved.');
+      edit(false);notify(result.state==='PARTIAL'?'Signature saved. Waiting for the next approver.':action==='DRAFT'?'Draft saved. You can keep editing or submit when ready.':action==='SUBMITTED'?'Sent to MKASH for approval. This payroll is now read only.':action==='RETURNED'?'Returned to employer HR.':review?.automaticUssd?'Payroll approved. Employees can now confirm advances by USSD.':'Payroll approved. Salary snapshots saved.');
       refresh(n=>n+1);onReload();
     }catch(e){fail((e as Error).message);wait(false);}
+    finally{setPending(undefined);}
   }
   return <fieldset disabled={busy} className="min-w-0 space-y-4 text-sm text-[#29143f]">
     <header className="rounded-2xl bg-gradient-to-r from-[#300458] to-[#940555] p-5 text-white">
@@ -92,30 +127,40 @@ export function MonthlyRoster({scope,focus,onReload}:{scope?:string;focus:string
         <span>{rows.length-active.length-unmarked} inactive</span><span className="text-amber-800">{unmarked} unmarked</span>
         <span>Net KES {total.toLocaleString('en-KE',{maximumFractionDigits:2})}</span>
       </div>
-      <div className="flex flex-wrap gap-2">
-        <button className="rc-btn-soft" onClick={()=>downloadRollCall(period,rows)}>Download prefilled Excel</button>
+      <div className="grid min-w-0 gap-3 sm:grid-cols-2 2xl:grid-cols-4">
+        <button type="button" className={secondary} onClick={download}>
+          <Download aria-hidden="true" size={18}/>{rows.length?'Download prefilled Excel':'Download blank Excel template'}
+        </button>
         {canEdit&&<>
-          <button className="rc-btn-soft" onClick={()=>document.getElementById('roll-file')?.click()}>Upload Excel or CSV</button>
-          <input id="roll-file" type="file" hidden accept=".xlsx,.csv" onChange={e=>{const file=e.target.files?.[0];if(file)void upload(file);e.target.value='';}}/>
-          {canAdd&&<button className="rc-btn-primary" onClick={()=>{search('');go(Math.floor(rows.length/limit));change([...rows,blank()]);requestAnimationFrame(()=>document.getElementById('entry-'+rows.length)?.scrollIntoView({block:'center'}));}}>Add employee</button>}
+          <button type="button" className={primary} onClick={()=>picker.current?.click()}>
+            <Upload aria-hidden="true" size={18}/>Upload Excel or CSV
+          </button>
+          <input ref={picker} id="roll-file" type="file" hidden accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" onChange={e=>{const file=e.target.files?.[0];e.target.value='';if(file)void upload(file);}}/>
+          {canAdd&&<button type="button" className={secondary} onClick={()=>{search('');go(Math.floor(rows.length/limit));change([...rows,blank()]);requestAnimationFrame(()=>document.getElementById('entry-'+rows.length)?.scrollIntoView({block:'center'}));}}>
+            <Plus aria-hidden="true" size={18}/>Add employee
+          </button>}
         </>}
-        <button className="rc-btn-soft" onClick={()=>{if(!dirty||window.confirm('Discard unsaved changes?')){notify('');refresh(n=>n+1);}}}>Reload</button>
+        <button type="button" className={secondary} onClick={()=>{if(!dirty||window.confirm('Discard unsaved changes?')){notify('');refresh(n=>n+1);}}}>
+          <RefreshCw aria-hidden="true" size={17}/>Reload
+        </button>
       </div>
-      {canEdit&&<p>Mark each employee Active or Left. In Excel, keep employee references unchanged and leave them empty for new staff. Use ACTIVE or LEFT in Status. Uploading preserves omitted employees.</p>}
-      {timeline[0]?.note&&<p className="break-words rounded-lg bg-amber-50 p-3">{timeline[0].actor} &middot; {timeline[0].note}</p>}
+      {fileNotice&&<p role={fileNotice.error?'alert':'status'} className={'rounded-lg p-3 text-sm font-semibold '+(fileNotice.error?'bg-red-50 text-red-800':'bg-teal-50 text-teal-900')}>{fileNotice.text}</p>}
+      {!rows.length&&review.lateAvailable&&!review.late&&<p className="text-amber-800">This month has no entries. For {review.current}, select “Late payroll for {review.current}” above before downloading.</p>}
+      {canEdit&&<p className="text-xs leading-5 text-slate-600">Use the template for {period} (.xlsx or .csv, up to 5 MB). Keep the column headings and existing employee references. Leave the reference blank for new staff. Mark staff ACTIVE or LEFT. Omitted employees stay on the list.</p>}
+      {timeline[0]?.note&&state!=='DRAFT'&&<p className="break-words rounded-lg bg-amber-50 p-3">{timeline[0].actor} &middot; {timeline[0].note}</p>}
       <input type="search" className={input} aria-label="Find employees" placeholder="Search name, ID, phone or unmarked" value={query} onChange={e=>{search(e.target.value);go(0);}}/>
     </div>
     {visible.slice(current*limit,(current+1)*limit).map(({r,i})=>{
       const old=base.get(r.id);
       return <section key={i} id={'entry-'+i} className="space-y-3 rounded-xl border bg-white p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <strong className="break-all">#{i+1} {old?.name||'New employee'}</strong>
+          <strong className="break-all">#{i+1} {old?.name||r.name||'New employee'}</strong>
           <div className="flex flex-wrap items-center gap-2">
             {canEdit&&<label className="flex min-h-11 items-center gap-2"><input type="checkbox" className="h-5 w-5" checked={r.status==='ACTIVE'} onChange={e=>patch(i,{status:e.target.checked?'ACTIVE':'LEFT'})}/>Active</label>}
             <select disabled={!canEdit} aria-label={'Status for row '+(i+1)} className="min-h-11 rounded-lg border px-2" value={r.status} onChange={e=>patch(i,{status:e.target.value})}>
               <option value="">Unmarked</option>{['ACTIVE','LEFT','SUSPENDED','DEACTIVATED','FIRED'].map(s=><option key={s}>{s}</option>)}
             </select>
-            {!old&&canEdit&&<button className="rc-btn-soft" onClick={()=>change(rows.filter((_,n)=>n!==i))}>Remove</button>}
+            {!old&&canEdit&&<button type="button" className="min-h-11 rounded-lg border border-rose-200 px-3 font-semibold text-rose-800 hover:bg-rose-50" onClick={()=>change(rows.filter((_,n)=>n!==i))}>Remove</button>}
           </div>
         </div>
         {old&&old.status!==r.status&&r.status&&<p className="text-amber-800">Previous status &middot; {old.status}</p>}
@@ -152,25 +197,38 @@ export function MonthlyRoster({scope,focus,onReload}:{scope?:string;focus:string
       {canReview&&!review.canSignTerms&&(!review.progress||review.progress.votes.length+1===review.progress.steps.length)&&
         <p className="mt-2 font-bold">A MKASH approver with payment authority must sign the final step.</p>}
     </div>}
-    {(canReview||canEdit)&&<label className="block font-semibold">{review.late?'Reason for late payroll (at least 10 characters)':'Review note'} {review.late?'':canReview?'(required to return)':'(optional)'}
-      <textarea className={input} maxLength={500} value={note} onChange={e=>setNote(e.target.value)}/>
-    </label>}
-    <div className="sticky bottom-0 z-10 space-y-2 rounded-xl border bg-white p-3 shadow-md">
-      {message&&<p role="status" className="text-teal-800">{message}</p>}
-      {error&&<p role="alert" className="text-red-800">{error}</p>}
-      <div className="flex flex-wrap items-center gap-2">
-        {canEdit&&<>
-          <button className="rc-btn-soft" disabled={!rows.length} onClick={()=>send('DRAFT')}>Save draft</button>
-          {canDecide&&<button className="rc-btn-primary" disabled={!rows.length||!!unmarked||(review.late&&note.trim().length<10)} onClick={()=>send('SUBMITTED')}>{review.late?'Submit late payroll':'Submit to MKASH'}</button>}
-          {!!unmarked&&<span>Mark {unmarked} remaining</span>}
-        </>}
-        {canReview&&<>
-          <button className="rc-btn-soft" disabled={review.late?note.trim().length<10:!note.trim()} onClick={()=>send('RETURNED')}>Return to HR</button>
-          <button className="rc-btn-primary" disabled={review.late&&note.trim().length<10} onClick={()=>send('APPROVED')}>{review.progress&&review.progress.steps.length>review.progress.votes.length+1?'Sign this step':review.late?'Approve late payroll':'Approve payroll'}</button>
-        </>}
-        {!canReview&&!canEdit&&<span>Read only &middot; {state}</span>}
-      </div>
-    </div>
+    {(canReview||canEdit)&&<div className="space-y-1.5">
+      <label htmlFor="roster-note" className="block font-semibold">{review.late?'Reason for late payroll':'Review note'}</label>
+      <textarea id="roster-note" ref={reason} className={input+(reasonError?' border-red-600':'')} rows={2}
+        aria-invalid={reasonError} aria-describedby="roster-note-help" maxLength={500} value={note}
+        onChange={e=>{setNote(e.target.value);edit(true);setReasonError(false);notify('');fail('');}}/>
+      <p id="roster-note-help" role={reasonError?'alert':undefined}
+        className={'text-xs '+(reasonError?'font-semibold text-red-800':'text-slate-600')}>
+        {review.late ? needsReason ? reasonHelp+' ('+note.trim().length+'/10)' : 'Reason ready.' : reasonHelp}
+      </p>
+    </div>}
+    {message&&<p role="status" className="rounded-lg border border-teal-200 bg-teal-50 p-3 font-semibold text-teal-900">{message}</p>}
+    {error&&<p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 font-semibold text-red-800">{error}</p>}
+    {canEdit&&!!unmarked&&<p className="text-amber-900">{unmarked} unmarked. Choose a status for everyone before submitting.</p>}
+    {(canEdit||canReview)?<div role="group" aria-label="Payroll actions" aria-busy={busy}
+      className="grid min-w-0 gap-3 sm:grid-cols-2 lg:max-w-xl">
+      {canEdit&&<>
+        <button type="button" className={secondary} onClick={()=>send('DRAFT')}>
+          <Save aria-hidden="true" size={18}/>{pending==='DRAFT'?'Saving…':'Save draft'}
+        </button>
+        {canDecide&&<button type="button" className={primary} aria-describedby="roster-note-help" onClick={()=>send('SUBMITTED')}>
+          <Send aria-hidden="true" size={18}/>{pending==='SUBMITTED'?'Submitting…':review.late?'Submit late payroll':'Submit to MKASH'}
+        </button>}
+      </>}
+      {canReview&&<>
+        <button type="button" className={secondary} onClick={()=>send('RETURNED')}>
+          <Undo2 aria-hidden="true" size={18}/>{pending==='RETURNED'?'Returning…':'Return to HR'}
+        </button>
+        <button type="button" className={primary} onClick={()=>send('APPROVED')}>
+          <Check aria-hidden="true" size={18}/>{pending==='APPROVED'?'Signing…':review.progress&&review.progress.steps.length>review.progress.votes.length+1?'Sign this step':review.late?'Approve late payroll':'Approve payroll'}
+        </button>
+      </>}
+    </div>:<p className="font-semibold text-slate-600">{state==='SUBMITTED'?'Awaiting MKASH approval.':'Read only · '+state}</p>}
     {!!timeline.length&&<details className="rounded-xl border bg-white p-4"><summary className="cursor-pointer font-bold">Review history</summary>
       {timeline.map(t=><p key={t.revision} className="mt-2 break-words">#{t.revision} {t.state} &middot; {t.actor} &middot; {t.created_at.slice(0,16).replace('T',' ')} EAT {t.note}</p>)}
     </details>}

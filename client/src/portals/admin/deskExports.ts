@@ -16,14 +16,20 @@ export function workbook(name: string, rows: Cell[][]) {
     strToU8(
       `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${rel}/${type}" Target="${target}"/></Relationships>`,
     );
+  const column = (n:number) => {
+    let name='';
+    while(n>0){n--;name=String.fromCharCode(65+n%26)+name;n=Math.floor(n/26);}
+    return name;
+  };
   const data = rows
     .map(
       (row, i) =>
         `<row r="${i + 1}">` +
         row
-          .map((c) =>
-            typeof c === 'number' ? `<c><v>${c}</v></c>` : `<c t="inlineStr"><is><t>${xml(c)}</t></is></c>`,
-          )
+          .map((c,j) => {
+            const ref=column(j+1)+(i+1);
+            return typeof c==='number' ? `<c r="${ref}"><v>${c}</v></c>` : `<c r="${ref}" t="inlineStr"><is><t xml:space="preserve">${xml(c)}</t></is></c>`;
+          })
           .join('') +
         '</row>',
     )
@@ -46,8 +52,10 @@ export function workbook(name: string, rows: Cell[][]) {
     new Blob([new Uint8Array(bytes)], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }),
   );
   a.download = name + '.xlsx';
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+  a.hidden=true;
+  document.body.appendChild(a);
+  try { a.click(); }
+  finally { a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 30000); }
 }
 
 export async function report(rows: Cell[][]) {
