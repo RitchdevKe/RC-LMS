@@ -8,10 +8,28 @@ import { apiRouter } from './routes/index.js';
 import { allowsDemoData, getDb } from './db/index.js';
 import { seedDatabase } from './db/seed.js';
 
+// Scripts may only come from this site: no inline or third-party script can run in a portal.
+// Styles allow inline attributes and Google Fonts; files and previews use blob: and data: URLs.
+export const CONTENT_SECURITY_POLICY = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+  "font-src 'self' https://fonts.gstatic.com data:",
+  "img-src 'self' data: blob:",
+  "connect-src 'self'",
+  "frame-src 'self' blob:",
+  "worker-src 'self' blob:",
+  "media-src 'self' blob:",
+  "form-action 'self'",
+  "frame-ancestors 'self'",
+  "base-uri 'self'",
+  "object-src 'none'",
+].join('; ');
+
 export const securityHeaders:RequestHandler=(req,res,next)=>{
   res.set('X-Content-Type-Options','nosniff');
   res.set('Referrer-Policy','no-referrer');
-  res.set('Content-Security-Policy',"frame-ancestors 'self'; base-uri 'self'; object-src 'none'");
+  res.set('Content-Security-Policy',CONTENT_SECURITY_POLICY + (process.env.NODE_ENV==='production' ? '; upgrade-insecure-requests' : ''));
   if (req.path.startsWith('/api/')) res.set('Cache-Control','private, no-store');
   next();
 };

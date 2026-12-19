@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import { getDb, resetDbForTests } from '../src/db/index.js';
 import { seedDatabase } from '../src/db/seed.js';
-import { createApp } from '../src/app.js';
+import { createApp, CONTENT_SECURITY_POLICY } from '../src/app.js';
 import { sessionKey, createSessionForUser } from '../src/middleware/auth.js';
 import { limited } from '../src/domain/loginMfa.js';
 import { sendPasswordSetupLink } from '../src/domain/passwordSetup.js';
@@ -10237,4 +10237,21 @@ test('USSD financing registration for a verified employee uses product-specific,
       WHERE l.source='USSD' AND r.token_hash IS NULL AND r.caller_id='usr_emp_1'`).get()?.n,2);
     assert.deepEqual(before(),counts);
   }finally{globalThis.fetch=original;process.env=env;server.close();}
+});
+
+test('SEC-CSP: every response carries a script-restricting content security policy', async () => {
+  setupFreshDb();
+  const server = http.createServer(createApp({ skipSeed: true }));
+  await new Promise<void>((resolve) => server.listen(0, resolve));
+  const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  try {
+    const csp = (await fetch(base + '/api/health')).headers.get('content-security-policy') || '';
+    assert.equal(csp, CONTENT_SECURITY_POLICY);
+    assert.match(csp, /script-src 'self'(;|$)/);
+    assert.doesNotMatch(csp, /script-src[^;]*unsafe/);
+    assert.match(csp, /object-src 'none'/);
+    assert.match(csp, /frame-ancestors 'self'/);
+  } finally {
+    server.close();
+  }
 });
