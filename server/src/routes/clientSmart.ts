@@ -5,7 +5,7 @@ import { latestCrbEvidence } from '../domain/crbEvidence.js';
 import crypto from 'node:crypto';
 import { Router, type Request, type Response } from 'express';
 import { getDb, newId, runInTx } from '../db/index.js';
-import { requireAuth, requirePortal } from '../middleware/auth.js';
+import { requireAuth, requirePortal, requireSubmodule, requireCapability } from '../middleware/auth.js';
 import {
   addCalendarDaysISO,
   kesToCents,
@@ -21,7 +21,8 @@ import {
 } from '../domain/creditScoringEngine.js';
 
 export const clientSmartRouter = Router();
-clientSmartRouter.use(requireAuth, requirePortal('CLIENT', 'SME', 'ADMIN'));
+// MKASH staff need credit access; customer roles need the right for each change.
+clientSmartRouter.use(requireAuth, requirePortal('CLIENT', 'SME', 'ADMIN'), requireSubmodule('credit:applications', 'credit:affordability', 'credit:decisions'));
 
 const MAX_DOC_BYTES = 12 * 1024 * 1024;
 const SECRET_MASK = '••••••••••••';
@@ -151,7 +152,7 @@ clientSmartRouter.get('/scoring', (req, res) => {
   });
 });
 
-clientSmartRouter.post('/scoring/documents', async (req, res) => {
+clientSmartRouter.post('/scoring/documents', requireCapability('canAdd'), async (req, res) => {
   const owner = resolveSmartOwner(req, res);
   if (!owner) return;
 
@@ -273,7 +274,7 @@ clientSmartRouter.get('/scoring/documents/:docId/source', (req,res) => {
   res.set('Cache-Control','private, no-store').type('application/pdf').send(Buffer.from(row.content));
 });
 
-clientSmartRouter.delete('/scoring/documents/:docId', (req, res) => {
+clientSmartRouter.delete('/scoring/documents/:docId', requireCapability('canEdit'), (req, res) => {
   const owner = resolveSmartOwner(req, res);
   if (!owner) return;
 
@@ -299,7 +300,7 @@ clientSmartRouter.delete('/scoring/documents/:docId', (req, res) => {
   res.json({ deleted: true });
 });
 
-clientSmartRouter.post('/scoring/assess', async (req, res) => {
+clientSmartRouter.post('/scoring/assess', requireCapability('canAdd'), async (req, res) => {
   const owner = resolveSmartOwner(req, res);
   if (!owner) return;
 
@@ -847,7 +848,7 @@ clientSmartRouter.get('/split-payments', (req, res) => {
   });
 });
 
-clientSmartRouter.put('/split-payments/mandate', (req, res) => {
+clientSmartRouter.put('/split-payments/mandate', requireCapability('canEdit'), (req, res) => {
   const owner = resolveSmartOwner(req, res);
   if (!owner) return;
 
@@ -868,8 +869,23 @@ clientSmartRouter.put('/split-payments/mandate', (req, res) => {
     status?: 'DRAFT' | 'ACTIVE' | 'PAUSED';
   };
 
+  const textOk = (v: unknown, max: number) => v === undefined || v === null || (typeof v === 'string' && v.length <= max);
+  if (!textOk(b.companyPaybillNo, 20) || !textOk(b.companyAccountName, 120) || !textOk(b.darajaConsumerKey, 200)
+    || !textOk(b.darajaConsumerSecret, 200) || !textOk(b.darajaPasskey, 200) || !textOk(b.darajaInitiatorName, 80)
+    || !textOk(b.webhookUrl, 300) || !textOk(b.facilityId, 64)) {
+    res.status(400).json({ error: 'Mandate fields must be text within their length limits.' });
+    return;
+  }
   if (!b.companyPaybillNo?.trim() || !b.companyAccountName?.trim()) {
     res.status(400).json({ error: 'companyPaybillNo and companyAccountName are required.' });
+    return;
+  }
+  if (!/^\d{5,7}$/.test(b.companyPaybillNo.trim())) {
+    res.status(400).json({ error: 'Company Paybill or Till number must be 5 to 7 digits.' });
+    return;
+  }
+  if (b.webhookUrl?.trim() && !/^https:\/\/[^\s]+$/i.test(b.webhookUrl.trim())) {
+    res.status(400).json({ error: 'Webhook URL must start with https://.' });
     return;
   }
   if (!splitSimulationEnabled() && (b.darajaConsumerSecret || b.darajaPasskey)) {
@@ -1022,7 +1038,7 @@ clientSmartRouter.put('/split-payments/mandate', (req, res) => {
   res.json({ mandate: maskMandate(saved) });
 });
 
-clientSmartRouter.post('/split-payments/test-connection', (req, res) => {
+clientSmartRouter.post('/split-payments/test-connection', requireCapability('canEdit'), (req, res) => {
   const owner = resolveSmartOwner(req, res);
   if (!owner) return;
   if (!splitSimulationEnabled()) {
@@ -1090,7 +1106,7 @@ clientSmartRouter.post('/split-payments/test-connection', (req, res) => {
   res.json(payload);
 });
 
-clientSmartRouter.post('/split-payments/inflow', (req, res) => {
+clientSmartRouter.post('/split-payments/inflow', requireCapability('canPay'), (req, res) => {
   const owner = resolveSmartOwner(req, res);
   if (!owner) return;
   if (!splitSimulationEnabled()) {
@@ -1286,7 +1302,7 @@ clientSmartRouter.post('/split-payments/inflow', (req, res) => {
   res.json(out);
 });
 
-clientSmartRouter.post('/split-payments/run-11pm-sweep', (req, res) => {
+clientSmartRouter.post('/split-payments/run-11pm-sweep', requireCapability('canPay'), (req, res) => {
   const owner = resolveSmartOwner(req, res);
   if (!owner) return;
   if (!splitSimulationEnabled()) {

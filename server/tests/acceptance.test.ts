@@ -10024,3 +10024,52 @@ test('ROLLCALL-HR: HR Managers can prepare the monthly roll call; view-only role
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 });
+
+test('SEC-CLIENT: client team roles get least-privilege rights and the account owner is protected', async () => {
+  const db = setupFreshDb();
+  const addUser = (id: string, role: string, phone: string) => db.prepare(`INSERT INTO users(id,email,phone,full_name,password_hash,portal,role,individual_id,status,created_at)
+    VALUES(?,?,?,?, 'disabled','CLIENT',?,'ind_1','ACTIVE',CURRENT_TIMESTAMP)`).run(id, `${id}@example.invalid`, phone, `QA ${role}`, role);
+  addUser('usr_qa_cviewer', 'VIEWER', '+254700199401');
+  addUser('usr_qa_cops', 'OPERATIONS_OFFICER', '+254700199402');
+  addUser('usr_qa_cadmin', 'CLIENT_ADMIN', '+254700199403');
+  addUser('usr_qa_cfin', 'FINANCE_MANAGER', '+254700199404');
+  const server = http.createServer(createApp({ skipSeed: true }));
+  await new Promise<void>((resolve) => server.listen(0, resolve));
+  const api = `http://127.0.0.1:${(server.address() as { port: number }).port}/api`;
+  const h = (user: string) => ({ Authorization: `Bearer ${createSessionForUser(user)}`, 'Content-Type': 'application/json' });
+  const call = (user: string, path: string, method = 'GET', body?: unknown) =>
+    fetch(api + path, { method, headers: h(user), body: body === undefined ? undefined : JSON.stringify(body) });
+  const mandate = { companyPaybillNo: '123456', companyAccountName: 'QA Shop', monthlyInstalmentKes: 30000 };
+  try {
+    // View-only users cannot change Split Payments or credit scoring.
+    assert.equal((await call('usr_qa_cviewer', '/client-smart/split-payments/mandate', 'PUT', mandate)).status, 403);
+    assert.equal((await call('usr_qa_cviewer', '/client-smart/scoring/assess', 'POST', { requestedAmountKes: 100000 })).status, 403);
+    assert.equal((await call('usr_qa_cviewer', '/client-smart/scoring/documents', 'POST', {})).status, 403);
+    assert.equal((await call('usr_qa_cviewer', '/client-smart/scoring')).status, 200);
+    // Operations Officers can keep records but cannot move money or apply for credit.
+    assert.equal((await call('usr_qa_cops', '/client-smart/split-payments/inflow', 'POST', { amountKes: 100 })).status, 403);
+    assert.equal((await call('usr_qa_cops', '/credit/applications', 'POST', { productFamily: 'WORKING_CAPITAL' })).status, 403);
+    // Mandate fields are checked.
+    assert.equal((await call('usr_client_1', '/client-smart/split-payments/mandate', 'PUT', { ...mandate, companyPaybillNo: 'abc' })).status, 400);
+    assert.equal((await call('usr_client_1', '/client-smart/split-payments/mandate', 'PUT', { ...mandate, webhookUrl: 'http://evil.example' })).status, 400);
+    assert.equal((await call('usr_client_1', '/client-smart/split-payments/mandate', 'PUT', { ...mandate, companyAccountName: 42 })).status, 400);
+    assert.equal((await call('usr_client_1', '/client-smart/split-payments/mandate', 'PUT', mandate)).status, 200);
+    // MKASH staff need credit access to act on a borrower's scoring.
+    assert.equal((await call('usr_finance_1', '/client-smart/scoring?ownerType=CLIENT&ownerId=ind_1')).status, 403);
+    assert.equal((await call('usr_credit_1', '/client-smart/scoring?ownerType=CLIENT&ownerId=ind_1')).status, 200);
+    // A client admin cannot lock out, demote, reset or remove the account owner.
+    assert.equal((await call('usr_qa_cadmin', '/client-team/usr_client_1', 'PATCH', { status: 'SUSPENDED' })).status, 403);
+    assert.equal((await call('usr_qa_cadmin', '/client-team/usr_client_1', 'PATCH', { role: 'VIEWER' })).status, 403);
+    assert.equal((await call('usr_qa_cadmin', '/client-team/usr_client_1', 'PATCH', { password: 'Another-Strong-Pass-91!' })).status, 403);
+    assert.equal((await call('usr_qa_cadmin', '/client-team/usr_client_1', 'DELETE')).status, 403);
+    assert.equal((await call('usr_qa_cadmin', '/client-team/usr_qa_cops', 'PATCH', { role: 'INDIVIDUAL_BORROWER' })).status, 403);
+    // ...but can still manage fellow team members, with field checks.
+    assert.equal((await call('usr_qa_cadmin', '/client-team/usr_qa_cops', 'PATCH', { status: 'SUSPENDED' })).status, 200);
+    assert.equal((await call('usr_qa_cadmin', '/client-team/usr_qa_cfin', 'PATCH', { phone: 12345 })).status, 400);
+    assert.equal((await call('usr_client_1', '/client-team', 'POST', { fullName: 'QA New', email: 'not-an-email', role: 'VIEWER', password: 'Another-Strong-Pass-91!' })).status, 400);
+    // The account owner keeps full control.
+    assert.equal((await call('usr_client_1', '/client-team/usr_qa_cadmin', 'PATCH', { role: 'VIEWER' })).status, 200);
+  } finally {
+    server.close();
+  }
+});

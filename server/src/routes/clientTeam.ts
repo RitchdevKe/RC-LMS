@@ -76,6 +76,17 @@ clientTeamRouter.get('/', requirePortal('CLIENT', 'ADMIN'), requireSubmodule('se
   });
 });
 
+function ownerOrStaff(req: any) {
+  return req.auth!.portal === 'ADMIN' || req.auth!.role === 'INDIVIDUAL_BORROWER';
+}
+
+function teamFieldError(f: { fullName?: unknown; email?: unknown; phone?: unknown }) {
+  if (f.fullName !== undefined && (typeof f.fullName !== 'string' || f.fullName.length > 120)) return 'Full name must be text of at most 120 characters.';
+  if (f.email !== undefined && (typeof f.email !== 'string' || f.email.length > 200 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.email.trim()))) return 'Enter a valid email address.';
+  if (f.phone !== undefined && f.phone !== null && (typeof f.phone !== 'string' || !/^\+?[0-9 ]{0,20}$/.test(f.phone.trim()))) return 'Phone must be digits only, at most 20 characters.';
+  return null;
+}
+
 clientTeamRouter.post('/', requirePortal('CLIENT', 'ADMIN'), requireSubmodule('settings:roles'), requireCapability('canAdd'), (req, res) => {
   const indId = resolveScopedIndividualId(req, res, req.body?.individualId as string | undefined);
   if (!indId) return;
@@ -105,6 +116,10 @@ clientTeamRouter.post('/', requirePortal('CLIENT', 'ADMIN'), requireSubmodule('s
     res.status(400).json({ error: `Invalid client portal role: ${role}` });
     return;
   }
+  const fieldError = teamFieldError({ fullName, email, phone });
+  if (fieldError) return void res.status(400).json({ error: fieldError });
+  if (role === 'INDIVIDUAL_BORROWER' && !ownerOrStaff(req))
+    return void res.status(403).json({ error: 'Only the account owner can add another account owner.' });
 
   const db = getDb();
   const cleanEmail = email.trim().toLowerCase();
@@ -165,6 +180,13 @@ clientTeamRouter.patch('/:userId', requirePortal('CLIENT', 'ADMIN'), requireSubm
     res.status(400).json({ error: `Invalid client portal role: ${role}` });
     return;
   }
+  const fieldError = teamFieldError({ fullName, phone });
+  if (fieldError) return void res.status(400).json({ error: fieldError });
+  if (!ownerOrStaff(req) && (target.role === 'INDIVIDUAL_BORROWER' || role === 'INDIVIDUAL_BORROWER')
+    && (status === 'SUSPENDED' || (role !== undefined && role !== target.role)))
+    return void res.status(403).json({ error: 'Only the account owner can suspend, demote or appoint an account owner.' });
+  if (!ownerOrStaff(req) && target.role === 'INDIVIDUAL_BORROWER' && target.id !== req.auth!.userId && (password !== undefined || phone !== undefined))
+    return void res.status(403).json({ error: 'Only the account owner can change the account owner\'s password or phone.' });
   if (status !== undefined && !['ACTIVE', 'SUSPENDED'].includes(status)) {
     res.status(400).json({ error: 'Status must be ACTIVE or SUSPENDED.' });
     return;
@@ -229,6 +251,8 @@ clientTeamRouter.delete('/:userId', requirePortal('CLIENT', 'ADMIN'), requireSub
     res.status(404).json({ error: 'Client portal team user not found.' });
     return;
   }
+  if (target.role === 'INDIVIDUAL_BORROWER' && !ownerOrStaff(req))
+    return void res.status(403).json({ error: 'Only the account owner can remove an account owner.' });
 
   runInTx(db, () => {
     db.prepare(`DELETE FROM sessions WHERE user_id = ?`).run(userId);

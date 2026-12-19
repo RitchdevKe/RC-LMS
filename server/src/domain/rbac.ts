@@ -227,6 +227,19 @@ export function resolveUserAccess(
     };
     Object.assign(capabilities, sets[String(user.role).toUpperCase()] || grant());
   }
+  // Client team roles without a stored role also get fixed sets; unknown roles are view-only.
+  if (!roleRow && user.portal === 'CLIENT') {
+    const none = Object.fromEntries(Object.keys(FULL_CAPABILITIES).map((k) => [k, false])) as unknown as UserCapabilities;
+    const grant = (...keys: Array<keyof UserCapabilities>) => { const c = { ...none, canView: true }; for (const k of keys) c[k] = true; return c; };
+    const owner = { ...FULL_CAPABILITIES };
+    const sets: Record<string, UserCapabilities> = {
+      INDIVIDUAL_BORROWER: owner, PRIMARY_OWNER: owner, CLIENT_ADMIN: owner, DIRECTOR: owner,
+      FINANCE_MANAGER: grant('canAdd', 'canEdit', 'canImport', 'canPay'),
+      OPERATIONS_OFFICER: grant('canAdd', 'canEdit', 'canImport'),
+      VIEWER: grant(),
+    };
+    Object.assign(capabilities, sets[String(user.role).toUpperCase()] || grant());
+  }
   if (user.portal === 'CLIENT' && user.role === 'VIEWER') {
     for (const capability of Object.keys(capabilities) as Array<keyof UserCapabilities>) {
       capabilities[capability] = capability === 'canView';

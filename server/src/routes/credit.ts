@@ -430,6 +430,7 @@ creditRouter.get(
 );
 
 const SME_CREDIT_ROLES = new Set(['PRIMARY_OWNER', 'DIRECTOR', 'FINANCE_MANAGER']);
+const CLIENT_CREDIT_ROLES = new Set(['INDIVIDUAL_BORROWER', 'PRIMARY_OWNER', 'CLIENT_ADMIN', 'DIRECTOR', 'FINANCE_MANAGER']);
 
 creditRouter.post(
   '/applications',
@@ -439,6 +440,8 @@ creditRouter.post(
   (req, res) => {
     if (req.auth!.portal === 'SME' && !SME_CREDIT_ROLES.has(req.auth!.role))
       return void res.status(403).json({ error: 'Only the Primary Owner, a Director or the Finance Manager can apply for company credit.' });
+    if (req.auth!.portal === 'CLIENT' && !CLIENT_CREDIT_ROLES.has(req.auth!.role))
+      return void res.status(403).json({ error: 'Only the account owner, a client admin or the Finance Manager can apply for credit.' });
     const b = req.body as {
       productFamily: 'SALARY_ADVANCE' | 'PAYROLL_FINANCING' | 'WORKING_CAPITAL' | 'DIGITAL_INFRASTRUCTURE';
       productSubtype?: string;
@@ -632,6 +635,8 @@ creditRouter.post(
 creditRouter.patch('/applications/:id/withdraw', requirePortal('CLIENT', 'SME'), requireCapability('canEdit'), (req, res) => {
   if (req.auth!.portal === 'SME' && !SME_CREDIT_ROLES.has(req.auth!.role))
     return void res.status(403).json({ error: 'Only the Primary Owner, a Director or the Finance Manager can withdraw a company application.' });
+  if (req.auth!.portal === 'CLIENT' && !CLIENT_CREDIT_ROLES.has(req.auth!.role))
+    return void res.status(403).json({ error: 'Only the account owner, a client admin or the Finance Manager can withdraw an application.' });
   const appId = String(req.params.id);
   const { reason } = (req.body || {}) as { reason?: string };
   if (!optionalText(reason, 500)) {

@@ -245,7 +245,8 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
   onError,
 }) => {
   const lastDraftForm = React.useRef(applyForm);
-  const readOnly = user.role === 'VIEWER' || user.isPreview;
+  // Applying for or withdrawing credit is limited to the account owner, client admins and the Finance Manager.
+  const readOnly = user.isPreview || !['INDIVIDUAL_BORROWER', 'PRIMARY_OWNER', 'CLIENT_ADMIN', 'DIRECTOR', 'FINANCE_MANAGER'].includes(String(user.role));
   const draftStorageKey = `ritch_client_apply_draft_${user.userId}`;
 
   const [aiRun, setAiRun] = useState<ScoringRunLite | null>(null);
@@ -1964,7 +1965,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                     </button>
                     <button
                       type="submit"
-                      disabled={readOnly || submitting || !declaredTruth}
+                      disabled={readOnly || submitting || !declaredTruth} title={readOnly ? 'Only the account owner, a client admin or the Finance Manager can apply for credit.' : undefined}
                       className="inline-flex items-center gap-2 rounded-xl bg-[#F86805] hover:bg-[#e05b00] px-6 py-2.5 font-bold text-white shadow-sm disabled:opacity-50"
                     >
                       <CheckCircle2 className="w-4 h-4" />
@@ -2741,7 +2742,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
               </button>
               <button
                 type="submit"
-                disabled={readOnly || quickApplySubmitting}
+                disabled={readOnly || quickApplySubmitting} title={readOnly ? 'Only the account owner, a client admin or the Finance Manager can apply for credit.' : undefined}
                 className="rounded-xl bg-[#F86805] hover:bg-[#e05b00] px-5 py-2 font-bold text-white disabled:opacity-50"
               >
                 {quickApplySubmitting ? 'Submitting...' : 'Submit Application'}
