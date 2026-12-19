@@ -429,12 +429,16 @@ creditRouter.get(
   }
 );
 
+const SME_CREDIT_ROLES = new Set(['PRIMARY_OWNER', 'DIRECTOR', 'FINANCE_MANAGER']);
+
 creditRouter.post(
   '/applications',
   requirePortal('ADMIN', 'CLIENT', 'SME'),
   requireSubmodule('credit:applications'),
   requireCapability('canAdd'),
   (req, res) => {
+    if (req.auth!.portal === 'SME' && !SME_CREDIT_ROLES.has(req.auth!.role))
+      return void res.status(403).json({ error: 'Only the Primary Owner, a Director or the Finance Manager can apply for company credit.' });
     const b = req.body as {
       productFamily: 'SALARY_ADVANCE' | 'PAYROLL_FINANCING' | 'WORKING_CAPITAL' | 'DIGITAL_INFRASTRUCTURE';
       productSubtype?: string;
@@ -626,6 +630,8 @@ creditRouter.post(
  * Borrower-initiated withdrawal of a pending application prior to conditional offer / approval
  */
 creditRouter.patch('/applications/:id/withdraw', requirePortal('CLIENT', 'SME'), requireCapability('canEdit'), (req, res) => {
+  if (req.auth!.portal === 'SME' && !SME_CREDIT_ROLES.has(req.auth!.role))
+    return void res.status(403).json({ error: 'Only the Primary Owner, a Director or the Finance Manager can withdraw a company application.' });
   const appId = String(req.params.id);
   const { reason } = (req.body || {}) as { reason?: string };
   if (!optionalText(reason, 500)) {

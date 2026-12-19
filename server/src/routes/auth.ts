@@ -6,7 +6,7 @@ import { Router, type Response, type Request } from 'express';
 import { getDb, newId, runInTx } from '../db/index.js';
 import { startReplacement, sendAccountMail, passwordProof, portalHost, begin, current, end, limited, loginPortal, loginUser, mobile, emailEnabled, sendEmailCode, validMailbox, sendCode, checkSms, checkApp, setupKey, type LoginUser } from '../domain/loginMfa.js';
 import { checkPassword, hashPassword } from '../db/seed.js';
-import { resolveUserAccess } from '../domain/rbac.js';
+import { previewWithinOwnerAccess, resolveUserAccess } from '../domain/rbac.js';
 import { sessionKey, IDLE_LIMIT_MS, createSessionForUser, requireAuth, requirePortal, requireSubmodule } from '../middleware/auth.js';
 import { nowNairobiISO, validateKenyanPhone } from '../domain/money.js';
 
@@ -355,6 +355,10 @@ authRouter.post(
     const access = resolveUserAccess(db, user);
     if (access.roleCode === 'SUPER_ADMIN' && req.auth!.access.roleCode !== 'SUPER_ADMIN') {
       res.status(403).json({ error: 'Only SUPER_ADMIN may switch into a SUPER_ADMIN persona.' });
+      return;
+    }
+    if (!previewWithinOwnerAccess(req.auth!.access, access, user.portal)) {
+      res.status(403).json({ error: 'You can only preview staff whose access is within your own.' });
       return;
     }
     const sourceToken = sessionKey(req.headers.authorization!.slice(7).trim());

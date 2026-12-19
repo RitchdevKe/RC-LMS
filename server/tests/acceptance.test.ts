@@ -9925,3 +9925,78 @@ test('SEC-COLLATERAL-2: collateral revaluation follows the approval rule set in 
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 });
+
+test('SEC-DASHBOARD: quick search matches whole national IDs only; preview cannot reach wider staff access', async () => {
+  const db = setupFreshDb();
+  db.prepare("INSERT INTO role_permissions VALUES (?, 'rol_credit_mgr','usr_credit_1','testing-dashboard','testing-dashboard:preview',1,CURRENT_TIMESTAMP)").run('qa-preview-grant');
+  const server = http.createServer(createApp({ skipSeed: true }));
+  await new Promise<void>((resolve) => server.listen(0, resolve));
+  const api = `http://127.0.0.1:${(server.address() as { port: number }).port}/api`;
+  const h = (user: string) => ({ Authorization: `Bearer ${createSessionForUser(user)}`, 'Content-Type': 'application/json' });
+  try {
+    const person = db.prepare("SELECT full_name, national_id FROM individual_customers WHERE length(national_id) >= 6 LIMIT 1").get() as { full_name: string; national_id: string };
+    const search = async (q: string) => (await fetch(`${api}/dashboard/quick-search?q=${encodeURIComponent(q)}`, { headers: h('usr_admin_1') }));
+    const hits = async (q: string) => ((await (await search(q)).json()) as { results: Array<{ type: string; title: string }> }).results.filter((r) => r.type === 'INDIVIDUAL');
+    assert.equal((await hits(person.national_id.slice(1, -1))).length, 0, 'ID fragments do not match');
+    assert.ok((await hits(person.national_id)).some((r) => r.title === person.full_name), 'full ID matches');
+    assert.equal((await hits('%')).length, 0, '% is not a wildcard');
+    assert.equal((await search('x'.repeat(101))).status, 400);
+    assert.equal((await fetch(`${api}/dashboard/seer-ai`, { method: 'POST', headers: h('usr_admin_1'), body: JSON.stringify({ prompt: 'x'.repeat(501) }) })).status, 400);
+
+    // A credit manager with preview rights cannot open finance's wider view, but can preview a customer.
+    const toFinance = await fetch(`${api}/auth/switch-persona`, { method: 'POST', headers: h('usr_credit_1'), body: JSON.stringify({ userId: 'usr_finance_1' }) });
+    assert.equal(toFinance.status, 403);
+    const customer = db.prepare("SELECT id FROM users WHERE portal='CLIENT' AND status='ACTIVE' LIMIT 1").get() as { id: string } | undefined;
+    if (customer) {
+      const toCustomer = await fetch(`${api}/auth/switch-persona`, { method: 'POST', headers: h('usr_credit_1'), body: JSON.stringify({ userId: customer.id }) });
+      assert.equal(toCustomer.status, 200);
+    }
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
+test('SEC-EMPLOYER: employer roles get least-privilege rights; sanctions screening stays internal', async () => {
+  const db = setupFreshDb();
+  const addUser = (id: string, role: string, phone: string) => db.prepare(`INSERT INTO users(id,email,phone,full_name,password_hash,portal,role,sme_id,status,created_at)
+    VALUES(?,?,?,?, 'disabled','SME',?,'sme_1','ACTIVE',CURRENT_TIMESTAMP)`).run(id, `${id}@example.invalid`, phone, `QA ${role}`, role);
+  addUser('usr_qa_accounts', 'ACCOUNTS_OFFICER', '+254700199301');
+  addUser('usr_qa_hr', 'HR_MANAGER', '+254700199302');
+  db.prepare(`INSERT INTO verification_checks(id,subject_type,subject_id,provider,reference_no,result_status,summary,checked_by,checked_at)
+    VALUES('vc_qa_sanctions','SME','sme_1','SANCTIONS','QA-SAN-1','MISMATCH','Possible watchlist match under review','Compliance',CURRENT_TIMESTAMP)`).run();
+  const server = http.createServer(createApp({ skipSeed: true }));
+  await new Promise<void>((resolve) => server.listen(0, resolve));
+  const api = `http://127.0.0.1:${(server.address() as { port: number }).port}/api`;
+  const h = (user: string) => ({ Authorization: `Bearer ${createSessionForUser(user)}`, 'Content-Type': 'application/json' });
+  const call = (user: string, path: string, method = 'GET', body?: unknown) =>
+    fetch(api + path, { method, headers: h(user), body: body === undefined ? undefined : JSON.stringify(body) });
+  try {
+    // Accounts Officer is view-only.
+    assert.equal((await call('usr_qa_accounts', '/sme/branches', 'POST', { branchName: 'QA Site', county: 'Nairobi' })).status, 403);
+    assert.equal((await call('usr_qa_accounts', '/sme/assets', 'POST', { title: 'QA', category: 'NETWORK_EQUIPMENT' })).status, 403);
+    assert.equal((await call('usr_qa_accounts', '/sme/salary-advances/remit', 'POST', { advanceIds: ['x'], channel: 'MPESA', externalRef: 'QA1' })).status, 403);
+    const overview = (await (await call('usr_qa_accounts', '/sme/overview')).json()) as { verificationChecks: Array<{ provider: string }>; teamRolePermissions: Record<string, { canPay: boolean; canAdd: boolean }> };
+    assert.equal(overview.teamRolePermissions.ACCOUNTS_OFFICER.canAdd, false);
+    assert.equal(overview.teamRolePermissions.FINANCE_MANAGER.canPay, true);
+    assert.equal(overview.teamRolePermissions.HR_MANAGER.canPay, false);
+    // Sanctions screening is hidden from the company, visible to Main.
+    assert.ok(!overview.verificationChecks.some((c) => c.provider === 'SANCTIONS'));
+    const kyc = (await (await call('usr_qa_accounts', '/crm/kyc')).json()) as { checks: Array<{ provider: string }> };
+    assert.ok(!kyc.checks.some((c) => c.provider === 'SANCTIONS'));
+    const adminView = (await (await call('usr_admin_1', '/sme/overview?smeId=sme_1')).json()) as { verificationChecks: Array<{ provider: string }> };
+    assert.ok(adminView.verificationChecks.some((c) => c.provider === 'SANCTIONS'));
+    // Any team member may reply on their own company's case.
+    const own = db.prepare("SELECT id FROM support_cases WHERE portal='SME' AND requester_id='sme_1' LIMIT 1").get() as { id: string } | undefined;
+    if (own) assert.equal((await call('usr_qa_accounts', `/sme/support-cases/${own.id}/reply`, 'POST', { body: 'Following up' })).status, 201);
+
+    // Only senior roles take on company credit.
+    const apply = { productFamily: 'WORKING_CAPITAL', requestedAmountKes: 300000, tenorDays: 90 };
+    assert.equal((await call('usr_qa_hr', '/credit/applications', 'POST', apply)).status, 403);
+    assert.equal((await call('usr_sme1_prep', '/credit/applications', 'POST', apply)).status, 403);
+    // Employer forms are bounded.
+    assert.equal((await call('usr_qa_hr', '/sme/branches', 'POST', { branchName: 'x'.repeat(121), county: 'Nairobi', address: 'Mombasa Rd' })).status, 400);
+    assert.equal((await call('usr_qa_hr', '/sme/assets', 'POST', { title: 'QA rack', identifierOrSerial: 'S'.repeat(121), assetCategory: 'NETWORK_EQUIPMENT', valuationKes: 1000 })).status, 400);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});

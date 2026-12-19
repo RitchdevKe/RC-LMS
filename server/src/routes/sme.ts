@@ -108,11 +108,12 @@ smeRouter.get('/overview', requirePortal('SME', 'ADMIN'), requireCapability('can
     .all(smeId);
   const verificationChecks = db
     .prepare(
+      // Sanctions screening stays internal so a company under review is not tipped off.
       `SELECT * FROM verification_checks
-       WHERE subject_type = 'SME' AND subject_id = ?
+       WHERE subject_type = 'SME' AND subject_id = ? AND (? = 'ADMIN' OR provider <> 'SANCTIONS')
        ORDER BY checked_at DESC`
     )
-    .all(smeId);
+    .all(smeId, req.auth!.portal);
   const branches = db
     .prepare(`${BRANCH_SELECT} WHERE b.sme_id = ? ORDER BY b.branch_name,b.id`)
     .all(smeId);
@@ -983,6 +984,10 @@ smeRouter.post('/assets', requirePortal('SME', 'ADMIN'), requireSubmodule('asset
     notes?: string;
   };
 
+  const assetLimits: Array<[string, unknown, number]> = [['Title', b.title, 200], ['Identifier or serial', b.identifierOrSerial, 120], ['Counterparty', b.counterpartyOrIssuer, 200],
+    ['Insurance policy', b.insurancePolicy, 120], ['Location', b.location, 300], ['Notes', b.notes, 1000], ['Category', b.assetCategory, 60], ['Facility', b.facilityId, 64]];
+  for (const [label, value, max] of assetLimits)
+    if (value !== undefined && value !== null && (typeof value !== 'string' || value.length > max)) return void res.status(400).json({ error: `${label} must be text of ${max} characters or fewer.` });
   if (typeof b.title !== 'string' || !b.title.trim() || typeof b.identifierOrSerial !== 'string' || !b.identifierOrSerial.trim()) {
     res.status(400).json({ error: 'title and identifierOrSerial are required.' });
     return;
@@ -1087,6 +1092,7 @@ smeRouter.patch('/assets/:assetId/insurance', requirePortal('SME', 'ADMIN'), req
     insuranceExpiryDate?: string | null;
   };
 
+  if (insurancePolicy !== undefined && (typeof insurancePolicy !== 'string' || insurancePolicy.length > 120)) return void res.status(400).json({ error: 'Insurance policy must be 120 characters or fewer.' });
   const trimmedPolicy = typeof insurancePolicy === 'string' ? insurancePolicy.trim() : '';
   if (!trimmedPolicy) {
     res.status(400).json({ error: 'insurancePolicy is required.' });
@@ -1172,6 +1178,9 @@ smeRouter.post('/branches', requirePortal('SME', 'ADMIN'), requireSubmodule('reg
     res.status(400).json({ error: 'branchName, county, and address are required.' });
     return;
   }
+  const branchLimits: Array<[string, unknown, number]> = [['Branch name', branchName, 120], ['Branch type', branchType, 40], ['County', county, 60], ['Address', address, 300], ['GPS', gpsCoords, 60], ['Contact person', contactPerson, 120]];
+  for (const [label, value, max] of branchLimits)
+    if (typeof value === 'string' && value.length > max) return void res.status(400).json({ error: `${label} must be ${max} characters or fewer.` });
 
   const db = getDb();
   if (!db.prepare('SELECT id FROM smes WHERE id=?').get(smeId)) return void res.status(404).json({error:'Employer not found.'});
@@ -1203,8 +1212,9 @@ smeRouter.post('/branches', requirePortal('SME', 'ADMIN'), requireSubmodule('reg
 /**
  * Post a non-internal follow-up reply to an SME Support Case
  */
-smeRouter.post('/support-cases/:caseId/reply', requirePortal('SME', 'ADMIN'), requireSubmodule('support:cases'), requireCapability('canEdit'), (req, res) => {
-  if (!req.auth!.access.capabilities.canEdit) return void res.status(403).json({error:'Your role cannot reply to support cases.'});
+smeRouter.post('/support-cases/:caseId/reply', requirePortal('SME', 'ADMIN'), requireSubmodule('support:cases'), (req, res) => {
+  // Any employer team member may reply on their own company's cases; Main staff need edit rights.
+  if (req.auth!.portal === 'ADMIN' ? !req.auth!.access.capabilities.canEdit : !req.auth!.access.capabilities.canView) return void res.status(403).json({error:'Your role cannot reply to support cases.'});
   const smeId = resolveScopedSmeId(req, res, req.body?.smeId as string | undefined);
   if (!smeId) return;
 

@@ -477,26 +477,29 @@ dashboardRouter.get('/overview', requireSubmodule('dashboard:overview', 'dashboa
 });
 
 dashboardRouter.get('/quick-search', requireSubmodule('dashboard:quick-search'), (req, res) => {
+  if (req.query.q !== undefined && typeof req.query.q !== 'string') return void res.status(400).json({ error: 'Search text must be a single value.' });
   const q = String(req.query.q || '').trim();
   if (!q) {
     res.json({ results: [] });
     return;
   }
+  if (q.length > 100) return void res.status(400).json({ error: 'Search text must be 100 characters or fewer.' });
   const db = getDb();
   const can = (id: string) => isSubmoduleAllowed(req.auth!.access, id);
-  const like = `%${q}%`;
+  // Treat % and _ as plain characters, not wildcards.
+  const like = `%${q.replace(/[\\%_]/g, (c) => '\\' + c)}%`;
 
   const smes = !can('registration:smes') ? [] : db
-    .prepare(`SELECT id, trading_name AS title, registration_number AS subtitle, 'SME' AS type FROM smes WHERE trading_name LIKE ? OR legal_name LIKE ? OR registration_number LIKE ? LIMIT 8`)
+    .prepare(`SELECT id, trading_name AS title, registration_number AS subtitle, 'SME' AS type FROM smes WHERE trading_name LIKE ? ESCAPE '\\' OR legal_name LIKE ? ESCAPE '\\' OR registration_number LIKE ? ESCAPE '\\' LIMIT 8`)
     .all(like, like, like);
   const facilities = !can('loans:register') ? [] : db
-    .prepare(`SELECT id, facility_no AS title, obligor_name || ' • ' || product_family AS subtitle, 'FACILITY' AS type FROM facilities WHERE facility_no LIKE ? OR obligor_name LIKE ? LIMIT 8`)
+    .prepare(`SELECT id, facility_no AS title, obligor_name || ' • ' || product_family AS subtitle, 'FACILITY' AS type FROM facilities WHERE facility_no LIKE ? ESCAPE '\\' OR obligor_name LIKE ? ESCAPE '\\' LIMIT 8`)
     .all(like, like);
   const individuals = !can('registration:individuals') ? [] : db
-    .prepare(`SELECT id, full_name AS title, 'ID: ****' || SUBSTR(national_id, -4) AS subtitle, 'INDIVIDUAL' AS type FROM individual_customers WHERE full_name LIKE ? OR national_id LIKE ? LIMIT 8`)
-    .all(like, like);
+    .prepare(`SELECT id, full_name AS title, 'ID: ****' || SUBSTR(national_id, -4) AS subtitle, 'INDIVIDUAL' AS type FROM individual_customers WHERE full_name LIKE ? ESCAPE '\\' OR national_id = ? LIMIT 8`)
+    .all(like, q);
   const batches = !can('payroll:batches') ? [] : db
-    .prepare(`SELECT id, batch_no AS title, period_label || ' • ' || status AS subtitle, 'PAYROLL_BATCH' AS type FROM payroll_batches WHERE batch_no LIKE ? OR period_label LIKE ? LIMIT 8`)
+    .prepare(`SELECT id, batch_no AS title, period_label || ' • ' || status AS subtitle, 'PAYROLL_BATCH' AS type FROM payroll_batches WHERE batch_no LIKE ? ESCAPE '\\' OR period_label LIKE ? ESCAPE '\\' LIMIT 8`)
     .all(like, like);
 
   db.prepare(
@@ -518,6 +521,7 @@ dashboardRouter.post('/seer-ai', requireSubmodule('dashboard:seer-ai'), (req, re
     res.status(400).json({error:'Enter a question.'});
     return;
   }
+  if (prompt.length > 500) return void res.status(400).json({ error: 'Questions must be 500 characters or fewer.' });
   const text = prompt.toLowerCase();
   const can = (id: string) => isSubmoduleAllowed(req.auth!.access, id);
   const wantsRisk = /overdue|par\b|arrears|risk/.test(text);

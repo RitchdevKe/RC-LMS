@@ -1582,7 +1582,7 @@ crmRouter.get('/kyc', requirePortal('ADMIN', 'CLIENT', 'SME'), (req, res) => {
       .prepare(`SELECT d.*, f.sha256 FROM documents d LEFT JOIN kyc_document_files f ON f.document_id=d.id WHERE d.subject_type = 'INDIVIDUAL' AND d.subject_id = ? ORDER BY d.created_at DESC, d.version DESC`)
       .all(req.auth!.individualId || '');
     const checks = db
-      .prepare(`SELECT * FROM verification_checks WHERE subject_type = 'INDIVIDUAL' AND subject_id = ?`)
+      .prepare(`SELECT * FROM verification_checks WHERE subject_type = 'INDIVIDUAL' AND subject_id = ? AND provider <> 'SANCTIONS'`)
       .all(req.auth!.individualId || '');
     const profile = db
       .prepare(`SELECT * FROM individual_customers WHERE id = ?`)
@@ -1595,7 +1595,7 @@ crmRouter.get('/kyc', requirePortal('ADMIN', 'CLIENT', 'SME'), (req, res) => {
       .prepare(`SELECT * FROM documents WHERE subject_type = 'SME' AND subject_id = ?`)
       .all(req.auth!.smeId || '');
     const checks = db
-      .prepare(`SELECT * FROM verification_checks WHERE subject_type = 'SME' AND subject_id = ?`)
+      .prepare(`SELECT * FROM verification_checks WHERE subject_type = 'SME' AND subject_id = ? AND provider <> 'SANCTIONS'`)
       .all(req.auth!.smeId || '');
     res.json({ documents: docs, checks });
     return;

@@ -10,6 +10,7 @@ import {
   resolveUserAccess,
   type UserAccessContext,
   type UserCapabilities,
+  previewWithinOwnerAccess,
 } from '../domain/rbac.js';
 
 export const IDLE_LIMIT_MS = 10 * 60 * 1000;
@@ -123,7 +124,8 @@ export function requireAuth(req: Request, res: Response, next: NextFunction): vo
     const ownerAccess = owner && resolveUserAccess(db, owner);
     const targetAccess = resolveUserAccess(db, { id: row.user_id, role: row.role, role_id: row.role_id, portal: row.portal });
     if (!ownerAccess || !isSubmoduleAllowed(ownerAccess, 'testing-dashboard:preview') ||
-        (targetAccess.roleCode === 'SUPER_ADMIN' && ownerAccess.roleCode !== 'SUPER_ADMIN')) {
+        (targetAccess.roleCode === 'SUPER_ADMIN' && ownerAccess.roleCode !== 'SUPER_ADMIN') ||
+        !previewWithinOwnerAccess(ownerAccess, targetAccess, row.portal)) {
       db.prepare('DELETE FROM sessions WHERE token=?').run(token);
       res.status(401).json({ error: 'Preview authorization has ended. Please sign in.' });
       return;

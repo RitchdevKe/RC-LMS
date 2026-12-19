@@ -24,6 +24,15 @@ export interface UserAccessContext {
   allowedWidgets: string[];
 }
 
+/** A staff persona may only be previewed by someone who already sees everything that persona sees. */
+export function previewWithinOwnerAccess(owner: UserAccessContext, target: UserAccessContext, targetPortal: string): boolean {
+  if (targetPortal !== 'ADMIN') return true;
+  if (target.roleCode === 'SUPER_ADMIN' && owner.roleCode !== 'SUPER_ADMIN') return false;
+  const own = new Set(owner.allowedSubmodules);
+  if (!target.allowedSubmodules.every((id) => own.has(id))) return false;
+  return (Object.keys(target.capabilities) as Array<keyof UserCapabilities>).every((k) => !target.capabilities[k] || owner.capabilities[k]);
+}
+
 export const ALL_ADMIN_SUBMODULES: Array<{ moduleKey: string; submoduleId: string }> = [
   { moduleKey: 'dashboard', submoduleId: 'dashboard:overview' },
   { moduleKey: 'dashboard', submoduleId: 'dashboard:quick-stats' },
@@ -206,6 +215,18 @@ export function resolveUserAccess(
         }
       : { ...FULL_CAPABILITIES };
 
+  // Employer roles without a stored role get a fixed, least-privilege set instead of full access.
+  if (!roleRow && user.portal === 'SME') {
+    const none = Object.fromEntries(Object.keys(FULL_CAPABILITIES).map((k) => [k, false])) as unknown as UserCapabilities;
+    const grant = (...keys: Array<keyof UserCapabilities>) => { const c = { ...none, canView: true }; for (const k of keys) c[k] = true; return c; };
+    const sets: Record<string, UserCapabilities> = {
+      DIRECTOR: grant('canAdd', 'canEdit', 'canApprove', 'canImport', 'canActivate', 'canPay', 'canResolve', 'canCancel'),
+      FINANCE_MANAGER: grant('canAdd', 'canEdit', 'canImport', 'canPay'),
+      HR_MANAGER: grant('canAdd', 'canEdit', 'canImport'),
+      ACCOUNTS_OFFICER: grant(),
+    };
+    Object.assign(capabilities, sets[String(user.role).toUpperCase()] || grant());
+  }
   if (user.portal === 'CLIENT' && user.role === 'VIEWER') {
     for (const capability of Object.keys(capabilities) as Array<keyof UserCapabilities>) {
       capabilities[capability] = capability === 'canView';

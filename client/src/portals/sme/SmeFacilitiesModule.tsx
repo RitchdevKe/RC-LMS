@@ -151,7 +151,7 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
   onNotify,
   onError,
 }) => {
-  const canApply = !user.isPreview && Boolean(user.access?.capabilities.canAdd);
+  const canApply = !user.isPreview && Boolean(user.access?.capabilities.canAdd) && ['PRIMARY_OWNER', 'DIRECTOR', 'FINANCE_MANAGER'].includes(String(user.role));
   const sme = data?.sme || {};
   const facilities: any[] = data?.facilities || [];
   const drawdowns: any[] = data?.drawdowns || [];
@@ -1553,7 +1553,7 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
               <button
                 type="submit"
                 disabled={submittingApp || !canApply}
-                title={canApply ? undefined : 'Submitting requires application access outside preview.'}
+                title={canApply ? undefined : 'Only the Primary Owner, a Director or the Finance Manager can apply for company credit.'}
                 className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#0B5C5F] px-4 py-3 text-xs font-bold text-white shadow-sm transition hover:bg-[#0F766E] disabled:opacity-50"
               >
                 <Send className="h-3.5 w-3.5" />
