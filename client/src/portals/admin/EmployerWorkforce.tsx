@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { ArrowLeft, ClipboardCheck, History, Users } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import { useVisibleRefresh } from '../../api/useVisibleRefresh';
 import { apiFetch } from '../../api/client';
 import type { AuthUser } from '../../types';
@@ -7,14 +8,27 @@ import { SmeWorkforceModule } from '../sme/SmeWorkforceModule';
 interface Props {
   employer: { id: string; trading_name: string };
   user: AuthUser;
+  initialReview?: {period:string;revision:number;late:boolean};
   close: () => void;
   reload: () => void;
   notify: (message: string) => void;
   error: (message: string) => void;
 }
 
-export function EmployerWorkforce({ employer, user, close, reload, notify, error }: Props) {
-  const [section, setSection] = useState('sme:roster');
+export function EmployerWorkforce({ employer, user, initialReview, close, reload, notify, error }: Props) {
+  const [section, setSection] = useState(initialReview ? 'sme:roster-upload' : 'sme:roster');
+  const [review, setReview] = useState(initialReview);
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(()=>{
+    const main=heading.current?.closest('main');
+    if(main)main.scrollTop=0;
+    heading.current?.focus({preventScroll:true});
+  },[]);
+  const tabs=[
+    {id:'sme:roster',label:'Roster',Icon:Users},
+    {id:'sme:roster-upload',label:'Monthly roll call',Icon:ClipboardCheck},
+    {id:'sme:roster-history',label:'Snapshots',Icon:History},
+  ];
   const [revision, setRevision] = useState(0);
   const [data, setData] = useState<React.ComponentProps<typeof SmeWorkforceModule>['data']>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -31,12 +45,22 @@ export function EmployerWorkforce({ employer, user, close, reload, notify, error
     return () => controller.abort();
   }, [employer.id, revision]);
   return <section aria-label="Employer workforce" className="space-y-4">
-    <button type="button" className="rc-btn-soft" onClick={close}>Back to employers</button>
-    <h2 className="text-lg font-bold">{employer.trading_name} · Workforce</h2>
-    <div className="flex flex-wrap gap-3">{[['sme:roster','Roster'],['sme:roster-upload','Monthly roll call'],['sme:roster-history','Snapshots']].map(([id,label]) =>
-      <button key={id} type="button" aria-pressed={section===id} className={section===id?'rc-btn-primary':'rc-btn-soft'} onClick={() => setSection(id)}>{label}</button>)}</div>
+    <div className="flex flex-wrap items-center gap-3">
+      <button type="button" className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-[#cfc0e4] bg-white px-4 py-2 text-sm font-semibold text-[#500684] shadow-sm hover:bg-[#f7f1ff]" onClick={close}>
+        <ArrowLeft size={17} aria-hidden="true"/>Back to employers
+      </button>
+      <h2 ref={heading} tabIndex={-1} className="min-w-0 break-words text-lg font-bold text-[#310264] outline-none">{employer.trading_name} · Workforce</h2>
+    </div>
+    <nav aria-label="Workforce features" className="flex flex-wrap gap-2.5">
+      {tabs.map(({id,label,Icon})=>
+        <button key={id} type="button" aria-pressed={section===id}
+          className={`inline-flex min-h-11 grow items-center justify-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-bold shadow-sm transition-colors sm:grow-0 ${section===id?'rc-btn-primary border-transparent':'border-[#cfc0e4] bg-white text-[#500684] hover:bg-[#f7f1ff]'}`}
+          onClick={() => { if(section!==id){setReview(undefined);setSection(id);} }}>
+          <Icon size={17} aria-hidden="true"/>{label}
+        </button>)}
+    </nav>
     {failure ? <p role="alert">{failure} <button onClick={() => setRevision(n=>n+1)}>Retry</button></p> :
-      data ? <fieldset disabled={refreshing} aria-busy={refreshing} className="min-w-0 border-0 p-0"><SmeWorkforceModule activeNav={section} data={data} user={user} employerScope={employer.id}
+      data ? <fieldset disabled={refreshing} aria-busy={refreshing} className="min-w-0 border-0 p-0"><SmeWorkforceModule activeNav={section} data={data} user={user} employerScope={employer.id} initialReview={review}
         onNavigate={setSection} onReload={() => {setRevision(n=>n+1); reload();}} onNotify={notify} onError={error}/></fieldset> :
         <p>Loading workforce…</p>}
   </section>;

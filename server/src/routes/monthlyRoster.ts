@@ -2,8 +2,8 @@ import { Router } from 'express';
 import { ApprovalError,authorizeStep,reviewState } from '../domain/approvalRules.js';
 import { liveEmployer } from '../domain/ussdServices.js';
 import { allowsDemoData,getDb,newId,runInTx } from '../db/index.js';
-import { requirePortal,requireSubmodule,resolveScopedSmeId,requireCapability } from '../middleware/auth.js';
-import { nowNairobiISO,validateKenyanPhone,getNairobiDateParts } from '../domain/money.js';
+import { type AuthContext,requirePortal,requireSubmodule,resolveScopedSmeId,requireCapability } from '../middleware/auth.js';
+import { kesToCents,nowNairobiISO,validateKenyanPhone,getNairobiDateParts } from '../domain/money.js';
 import { validMailbox } from '../domain/loginMfa.js';
 import { updateEmployeeStatusWithObligorProtection } from '../domain/salaryAdvance.js';
 
@@ -34,6 +34,34 @@ function sameOperator(db:DB,maker:unknown,checker:string) {
   return maker===checker || !!db.prepare('SELECT 1 FROM payroll_operator_links WHERE payroll_user_id=? AND admin_user_id=?')
     .get(String(maker),checker);
 }
+// Only advertise the active submission. A draft for next month may already exist.
+// authorizeStep checks the current policy without signing until commit() is called.
+export function pendingRosterReviews(db:DB,actor:AuthContext){
+  const pending=new Map<string,{period:string;revision:number;late:boolean;canApprove:boolean;activeCount:number;netCents:number}>();
+  const clock=periodInfo(true);
+  if(!clock.canDecide || actor.portal!=='ADMIN')return pending;
+  const submissions=db.prepare(`SELECT r.* FROM monthly_roll_calls r
+    WHERE r.period=? AND r.state='SUBMITTED' AND NOT EXISTS (
+      SELECT 1 FROM monthly_roll_calls newer WHERE newer.sme_id=r.sme_id AND newer.period=r.period
+        AND newer.revision>r.revision)`).all(clock.period);
+  for(const row of submissions){
+    const sme=String(row.sme_id);
+    if(clock.late&&published(db,sme,clock.period))continue;
+    const active=(JSON.parse(String(row.rows_json)) as Member[]).filter(member=>member.status==='ACTIVE');
+    const info={period:clock.period,revision:Number(row.revision),late:clock.late,canApprove:false,
+      activeCount:active.length,netCents:active.reduce((total,member)=>total+kesToCents(member.salary),0)};
+    pending.set(sme,info);
+    if(!actor.access.capabilities.canApprove||actor.isPreview||actor.profileUserId||sameOperator(db,row.submitted_by,actor.userId))continue;
+    try {
+      const step=authorizeStep(db,actor,clock.late?'LATE':'MONTHLY','roster',String(row.id),String(row.submitted_by),row);
+      info.canApprove=!step.final||!clock.late||!handsetOffer(db,sme,clock.period)||actor.access.capabilities.canPay;
+    }catch(e){
+      if(!(e instanceof ApprovalError))throw e;
+    }
+  }
+  return pending;
+}
+
 function progress(db:DB,late:boolean,prev:any){
   if(!prev||prev.state!=='SUBMITTED')return null;
   const {steps,votes,next}=reviewState(db,late?'LATE':'MONTHLY','roster',prev.id,prev);

@@ -26,6 +26,7 @@ interface SmeWorkforceModuleProps {
   activeNav: string;
   user: AuthUser;
   employerScope?: string;
+  initialReview?: {period:string;revision:number;late:boolean};
   data: any;
   onReload: () => void;
   onNavigate?: (navId: string) => void;
@@ -54,6 +55,7 @@ export const SmeWorkforceModule: React.FC<SmeWorkforceModuleProps> = ({
   activeNav,
   user,
   employerScope,
+  initialReview,
   data,
   onReload,
   onNavigate,
@@ -520,7 +522,7 @@ export const SmeWorkforceModule: React.FC<SmeWorkforceModuleProps> = ({
       {/* ===================================================================== */}
       {/* SUBMODULE 3: WORKFORCE > SNAPSHOTS (sme:roster-history)               */}
       {/* ===================================================================== */}
-      {sub==='upload' && <MonthlyRoster key={employerScope} scope={employerScope} focus={focus} onReload={onReload}/>}
+      {sub==='upload' && <MonthlyRoster key={employerScope} scope={employerScope} initialReview={initialReview} focus={focus} onReload={onReload}/>}
       {sub === 'history' && (
         <div className="space-y-5">
           <div className="rounded-2xl bg-gradient-to-r from-[#A30653] via-[#7c0440] to-[#310264] p-5 text-white shadow-sm">

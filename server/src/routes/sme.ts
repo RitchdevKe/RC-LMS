@@ -13,7 +13,7 @@ import { PASSWORD_RULE, passwordPolicyError } from '../domain/passwords.js';
 import { isSubmoduleAllowed, resolveUserAccess, resolveRoleIdForCode } from '../domain/rbac.js';
 import { requireAuth, requireCapability, requirePortal, requireSubmodule, resolveScopedSmeId } from '../middleware/auth.js';
 import { kesToCents, nowNairobiISO, todayNairobiISO, validateKenyanPhone } from '../domain/money.js';
-import { monthlyRosterRouter } from './monthlyRoster.js';
+import { monthlyRosterRouter, pendingRosterReviews } from './monthlyRoster.js';
 import { getConfigNumber } from '../domain/salaryAdvance.js';
 import {
   ADVANCE_REMAINING_CENTS_SQL,
@@ -534,10 +534,14 @@ smeRouter.get(
       .all();
     const access = req.auth!.access;
     const showRosters = isSubmoduleAllowed(access, 'payroll:rosters');
+    const reviews = showRosters ? pendingRosterReviews(db,req.auth!) : undefined;
     res.json({
       batches: isSubmoduleAllowed(access, 'payroll:batches', 'operations:queues', 'operations:approvals') ? batches : [],
       drawdowns: isSubmoduleAllowed(access, 'payroll:maturity') ? drawdowns : [],
-      employerProfiles: showRosters ? employerProfiles : [],
+      employerProfiles: reviews ? employerProfiles.map(employer => {
+        const review = reviews.get(String(employer.id));
+        return review ? {...employer,monthly_review:review.period+' SUBMITTED',pendingReview:review} : employer;
+      }) : [],
       rosterPeriods: showRosters ? rosterPeriods : [],
       statusHistory: showRosters ? statusHistory : [],
     });

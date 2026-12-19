@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  Users,
   CalendarClock,
   CheckCircle2,
   CreditCard,
@@ -92,7 +93,7 @@ export const PayrollOpsModule: React.FC<PayrollOpsModuleProps> = ({
   onNotify,
   onError,
 }) => {
-  const [employerId,setEmployerId] = useState('');
+  const [workspace,setWorkspace] = useState<{id:string;review?:{period:string;revision:number;late:boolean}}>();
   const caps = user?.access?.capabilities;
   const canApprove = caps ? caps.canApprove : true;
   const canPay = caps ? caps.canPay : true;
@@ -199,9 +200,9 @@ export const PayrollOpsModule: React.FC<PayrollOpsModuleProps> = ({
     setRepayModal(drw);
   };
 
-  const employer = employerProfiles.find(item => item.id === employerId);
+  const employer = employerProfiles.find(item => item.id === workspace?.id);
   if (sub === 'rosters' && employer && user) return <EmployerWorkforce key={employer.id} employer={employer} user={user}
-    close={() => setEmployerId('')} reload={onReload} notify={onNotify} error={onError}/>;
+    initialReview={workspace?.review} close={() => setWorkspace(undefined)} reload={onReload} notify={onNotify} error={onError}/>;
   return (
     <div className="space-y-5">
       {/* ==================== 1. BATCHES — DISBURSEMENT & NETTING COMMAND CENTER ==================== */}
@@ -606,35 +607,50 @@ export const PayrollOpsModule: React.FC<PayrollOpsModuleProps> = ({
             <Badge tone="purple">{employerProfiles.length} Enrolled Employers</Badge>
           </div>
 
-          <div className="grid gap-4 md:grid-cols-3">
+          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
             {employerProfiles.map((emp) => {
               const headroom = Math.max(0, Number(emp.pf_limit_cents || 0) - Number(emp.pf_outstanding_cents || 0));
               return (
-                <div key={emp.id} className="rounded-2xl border border-[#E6E0F0] border-t-4 border-t-[#310264] bg-white p-5 text-xs">
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <h3 className="text-sm font-extrabold text-[#310264]">{emp.trading_name}</h3>
-                      {emp.monthly_review && <p className="font-bold text-[#087F8C]">{emp.monthly_review}</p>}
-                      {user && <button type="button" className="font-semibold text-[#740788]" onClick={() => setEmployerId(emp.id)}>Open workforce</button>}
-                      <div className="text-[11px] text-[#5B4D72] whitespace-nowrap">
-                        Payroll Day: <strong>Day {emp.payroll_day_of_month}</strong> • Next:{' '}
-                        <strong className="font-mono-num text-[#F86805]">{emp.next_payroll_date}</strong>
-                      </div>
-                    </div>
-                    <Badge tone={payTone(emp.latest_roster_status || 'DRAFT')} className="shrink-0 whitespace-nowrap">
+                <div key={emp.id} className="min-w-0 rounded-2xl border border-[#E6E0F0] border-t-4 border-t-[#310264] bg-white p-4 text-xs sm:p-5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="min-w-0 break-words text-base font-extrabold text-[#310264]">{emp.trading_name}</h3>
+                    {!emp.pendingReview && <Badge tone={payTone(emp.latest_roster_status || 'DRAFT')} className="shrink-0 whitespace-nowrap">
                       {emp.latest_roster_status || 'NO ROSTER'}
-                    </Badge>
+                    </Badge>}
+                  </div>
+                  {emp.monthly_review && (
+                    <span className={`mt-2 inline-flex rounded-lg border px-2.5 py-1.5 text-xs font-bold ${emp.pendingReview
+                      ? 'border-amber-200 bg-amber-50 text-amber-900' : 'border-teal-200 bg-teal-50 text-teal-900'}`}>
+                      {emp.monthly_review}
+                    </span>
+                  )}
+                  {user && <div className="mt-3 flex flex-wrap gap-2">
+                    {canApprove && !user.isPreview && emp.pendingReview?.canApprove && (
+                      <button type="button" className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-[#08766f] px-4 py-2 text-sm font-bold text-white shadow-sm hover:bg-[#075e58] focus-visible:outline-offset-2"
+                        title={'Review '+emp.pendingReview.period+' payroll for '+emp.trading_name}
+                        onClick={()=>setWorkspace({id:emp.id,review:emp.pendingReview})}>
+                        <CheckCircle2 size={17} aria-hidden="true"/>Approve
+                      </button>
+                    )}
+                    <button type="button" className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-[#bba7d6] bg-[#f9f6ff] px-4 py-2 text-sm font-bold text-[#530685] shadow-sm hover:bg-[#eee5fb] focus-visible:outline-offset-2"
+                      onClick={()=>setWorkspace({id:emp.id})}>
+                      <Users size={17} aria-hidden="true"/>Open workforce
+                    </button>
+                  </div>}
+                  <div className="mt-3 flex flex-wrap gap-x-3 gap-y-1 text-xs text-[#5B4D72]">
+                    <span>Payroll day <strong>Day {emp.payroll_day_of_month}</strong></span>
+                    <span>Next <strong className="text-[#a84106]">{emp.next_payroll_date}</strong></span>
                   </div>
 
                   <div className="mt-3 grid grid-cols-2 gap-2 rounded-xl bg-[#FAF8FD] p-3">
                     <div>
-                      <div className="text-[10px] text-[#5B4D72]">Active Roster</div>
-                      <div className="font-bold text-[#310264]">{emp.active_employees || 0} staff</div>
+                      <div className="text-[10px] text-[#5B4D72]">{emp.pendingReview?'Submitted staff':'Active Roster'}</div>
+                      <div className="font-bold text-[#310264]">{emp.pendingReview?.activeCount ?? emp.active_employees ?? 0} staff</div>
                     </div>
                     <div>
-                      <div className="text-[10px] text-[#5B4D72]">Monthly Net Payroll</div>
+                      <div className="text-[10px] text-[#5B4D72]">{emp.pendingReview?'Submitted net pay':'Monthly Net Payroll'}</div>
                       <div className="font-mono-num font-bold text-[#310264]">
-                        {formatKes(emp.monthly_net_payroll_cents || 0)}
+                        {formatKes(emp.pendingReview?.netCents ?? emp.monthly_net_payroll_cents ?? 0)}
                       </div>
                     </div>
                     <div>

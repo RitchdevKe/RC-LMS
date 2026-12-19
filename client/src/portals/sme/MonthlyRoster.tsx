@@ -23,13 +23,14 @@ const secondary=button+' border-[#bba7d6] bg-white text-[#500684] hover:bg-[#f7f
 const primary=button+' rc-btn-primary border-transparent text-white';
 type Action='DRAFT'|'SUBMITTED'|'RETURNED'|'APPROVED';
 
-export function MonthlyRoster({scope,focus,onReload}:{scope?:string;focus:string;onReload:()=>void}){
+export function MonthlyRoster({scope,focus,onReload,initialReview}:{scope?:string;focus:string;onReload:()=>void;initialReview?:{period:string;revision:number;late:boolean}}){
   const picker=useRef<HTMLInputElement>(null);
   const [fileNotice,setFileNotice]=useState<{error:boolean;text:string}>();
   const reason=useRef<HTMLTextAreaElement>(null);
   const [pending,setPending]=useState<Action>();
   const [reasonError,setReasonError]=useState(false);
-  const [late,setLate]=useState(false);
+  const [late,setLate]=useState(initialReview?.late??false);
+  const [stale,setStale]=useState(false);
   const [review,setReview]=useState<Review>();
   const [rows,setRows]=useState<Member[]>([]);
   const [query,search]=useState(''),[page,go]=useState(0),[note,setNote]=useState('');
@@ -41,6 +42,9 @@ export function MonthlyRoster({scope,focus,onReload}:{scope?:string;focus:string
     apiFetch<Review>(endpoint+'?late='+(late?'1':'0')+(scope?'&smeId='+encodeURIComponent(scope):''),{signal:controller.signal})
       .then(data=>{
         if(controller.signal.aborted)return;
+        if(initialReview && !reload && (data.period!==initialReview.period || data.revision!==initialReview.revision || data.state!=='SUBMITTED')){
+          setStale(true);return;
+        }
         const add=!reload&&focus==='new'&&data.canEdit&&data.canAdd;
         const index=add?data.rows.length:!reload&&focus?data.rows.findIndex(r=>r.id===focus):0;
         setReview(data);setRows(add?[...data.rows,blank()]:data.rows);
@@ -50,7 +54,8 @@ export function MonthlyRoster({scope,focus,onReload}:{scope?:string;focus:string
       }).catch(e=>{if(!controller.signal.aborted)fail(e.message);})
       .finally(()=>{if(!controller.signal.aborted)wait(false);});
     return ()=>controller.abort();
-  },[scope,reload,focus,late]);
+  },[scope,reload,focus,late,initialReview]);
+  if(stale)return <p role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-amber-900">This submission changed or the approval window closed. Go back to employers and check the latest payroll status.</p>;
   if(!review)return <div role="status">{error||'Loading roll call...'} {error&&<button className="rc-btn-soft" onClick={()=>refresh(n=>n+1)}>Retry</button>}</div>;
   const {period,state,revision,canAdd,canEdit,canReview,canDecide,timeline}=review;
   const base=new Map(review.base.map(r=>[r.id,r]));
