@@ -1,3 +1,4 @@
+import { companyClient } from '../domain/clientOwner.js';
 import { queuedReview, startPageReviews } from '../domain/pageReviewQueue.js';
 import { reviewDocument, readPdfStatement } from '../domain/documentReview.js';
 import { explainCredit } from '../domain/creditExplanation.js';
@@ -51,6 +52,7 @@ interface SmartOwner {
 }
 
 function resolveSmartOwner(req: Request, res: Response): SmartOwner | null {
+  if (companyClient(req.auth!)) return {ownerType:'SME',ownerId:req.auth!.smeId!};
   if (req.auth!.portal === 'CLIENT') {
     if (!req.auth!.individualId) {
       res.status(403).json({ error: 'Individual profile not linked to this session.' });

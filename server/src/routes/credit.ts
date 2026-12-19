@@ -1,3 +1,4 @@
+import { companyClient, clientOwner, ownsClientRecord } from '../domain/clientOwner.js';
 import { queuedReview, startPageReviews } from '../domain/pageReviewQueue.js';
 import { approvalControl, gateDecision } from '../domain/approvalControls.js';
 import { safeUploadName } from '../domain/uploadNames.js';
@@ -381,9 +382,10 @@ creditRouter.get(
   (req, res) => {
     const db = getDb();
     if (req.auth!.portal === 'CLIENT') {
+      const owner = clientOwner(req.auth!);
       const apps = db
-        .prepare(`SELECT * FROM credit_applications WHERE borrower_type = 'INDIVIDUAL' AND borrower_id = ? ORDER BY created_at DESC`)
-        .all(req.auth!.individualId || '');
+        .prepare(`SELECT * FROM credit_applications WHERE borrower_type = ? AND borrower_id = ? ORDER BY created_at DESC`)
+        .all(owner.type, owner.id);
       res.json({ applications: apps });
       return;
     }
@@ -525,7 +527,7 @@ creditRouter.post(
     let borrowerId = b.borrowerId || '';
     let borrowerName = '';
 
-    if (req.auth!.portal === 'CLIENT') {
+    if (req.auth!.portal === 'CLIENT' && !companyClient(req.auth!)) {
       borrowerType = 'INDIVIDUAL';
       borrowerId = req.auth!.individualId || '';
       const ind = db.prepare(`SELECT full_name FROM individual_customers WHERE id = ?`).get(borrowerId) as { full_name: string } | undefined;
@@ -534,7 +536,7 @@ creditRouter.post(
         return;
       }
       borrowerName = ind.full_name;
-    } else if (req.auth!.portal === 'SME') {
+    } else if (req.auth!.portal === 'SME' || companyClient(req.auth!)) {
       borrowerType = 'SME';
       borrowerId = req.auth!.smeId || '';
       const sme = db.prepare(`SELECT trading_name FROM smes WHERE id = ?`).get(borrowerId) as { trading_name: string } | undefined;
@@ -662,7 +664,7 @@ creditRouter.patch('/applications/:id/withdraw', requirePortal('CLIENT', 'SME'),
 
   const isOwner =
     req.auth!.portal === 'CLIENT'
-      ? app.borrower_type === 'INDIVIDUAL' && app.borrower_id === req.auth!.individualId
+      ? ownsClientRecord(req.auth!, app.borrower_type, app.borrower_id)
       : app.borrower_type === 'SME' && app.borrower_id === req.auth!.smeId;
 
   if (!isOwner) {
@@ -1999,15 +2001,16 @@ creditRouter.get(
   (req, res) => {
     const db = getDb();
     if (req.auth!.portal === 'CLIENT') {
+      const owner = clientOwner(req.auth!);
       const facilities = db
-        .prepare(`SELECT * FROM facilities WHERE obligor_type = 'INDIVIDUAL' AND obligor_id = ? ORDER BY created_at DESC`)
-        .all(req.auth!.individualId || '');
+        .prepare(`SELECT * FROM facilities WHERE obligor_type = ? AND obligor_id = ? ORDER BY created_at DESC`)
+        .all(owner.type, owner.id);
       const receipts = db
-        .prepare(`SELECT * FROM payment_receipts WHERE obligor_type = 'INDIVIDUAL' AND obligor_id = ? ORDER BY created_at DESC`)
-        .all(req.auth!.individualId || '');
+        .prepare(`SELECT * FROM payment_receipts WHERE obligor_type = ? AND obligor_id = ? ORDER BY created_at DESC`)
+        .all(owner.type, owner.id);
       const drawdowns = db.prepare(
-        "SELECT d.* FROM facility_drawdowns d JOIN facilities f ON f.id=d.facility_id WHERE f.obligor_type='INDIVIDUAL' AND f.obligor_id=? ORDER BY d.disbursement_date, d.drawdown_no"
-      ).all(req.auth!.individualId || '');
+        "SELECT d.* FROM facility_drawdowns d JOIN facilities f ON f.id=d.facility_id WHERE f.obligor_type=? AND f.obligor_id=? ORDER BY d.disbursement_date, d.drawdown_no"
+      ).all(owner.type, owner.id);
       const gateway = resolveDarajaConfig(db);
       const stkAvailable = allowsDemoData(db) || (gateway.baseUrl === 'https://api.safaricom.co.ke' && canSettleStk(gateway, 'FACILITY_REPAYMENT'));
       res.json({ facilities, receipts, drawdowns, stkAvailable });
@@ -2295,7 +2298,7 @@ creditRouter.get(
       res.status(403).json({ error: 'Tenant isolation violation' });
       return;
     }
-    if (req.auth!.portal === 'CLIENT' && (facility.obligor_type !== 'INDIVIDUAL' || facility.obligor_id !== req.auth!.individualId)) {
+    if (req.auth!.portal === 'CLIENT' && (!ownsClientRecord(req.auth!, facility.obligor_type, facility.obligor_id))) {
       res.status(403).json({ error: 'Access denied' });
       return;
     }
@@ -2356,7 +2359,7 @@ creditRouter.get(
   }
 
   if (req.auth!.portal === 'CLIENT') {
-    if (facility.obligor_type !== 'INDIVIDUAL' || facility.obligor_id !== req.auth!.individualId) {
+    if (!ownsClientRecord(req.auth!, facility.obligor_type, facility.obligor_id)) {
       res.status(403).json({ error: 'Access denied' });
       return;
     }

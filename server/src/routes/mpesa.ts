@@ -1,3 +1,4 @@
+import { ownsClientRecord, clientOwner } from '../domain/clientOwner.js';
 import { drawdownPaymentError } from '../domain/drawdownSettlement.js';
 import { recoveryBalance } from '../domain/payrollEngine.js';
 import { payrollReservation } from '../domain/payrollEngine.js';
@@ -86,7 +87,7 @@ function canAccessStkRequest(
     return row.obligor_type === 'SME' && row.obligor_id === req.auth.smeId;
   }
   if (req.auth.portal === 'CLIENT') {
-    return row.obligor_type === 'INDIVIDUAL' && row.obligor_id === req.auth.individualId;
+    return ownsClientRecord(req.auth,row.obligor_type,row.obligor_id);
   }
   return false;
 }
@@ -405,13 +406,14 @@ mpesaRouter.get('/stk', requirePortal('CLIENT', 'SME', 'ADMIN'), (req, res) => {
 
   let rows: StkPushRecord[] = [];
   if (req.auth!.portal === 'CLIENT') {
+    const owner = clientOwner(req.auth!);
     rows = db
       .prepare(
         `SELECT * FROM mpesa_stk_requests
-         WHERE obligor_type = 'INDIVIDUAL' AND obligor_id = ?
+         WHERE obligor_type = ? AND obligor_id = ?
          ORDER BY created_at DESC LIMIT 50`
       )
-      .all(req.auth!.individualId || '') as unknown as StkPushRecord[];
+      .all(owner.type,owner.id) as unknown as StkPushRecord[];
   } else if (req.auth!.portal === 'SME') {
     rows = db
       .prepare(
@@ -598,7 +600,7 @@ mpesaRouter.post(
         });
         return;
       }
-      if (req.auth!.portal === 'CLIENT' && fac.obligor_id !== req.auth!.individualId) {
+      if (req.auth!.portal === 'CLIENT' && !ownsClientRecord(req.auth!,fac.obligor_type,fac.obligor_id)) {
         res.status(403).json({
           error: 'Cannot push M-Pesa STK on another borrower facility.',
         });

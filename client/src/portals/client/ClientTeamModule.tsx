@@ -102,6 +102,7 @@ export const ClientTeamModule: React.FC<{
   onNotify: (msg: string) => void;
   onError: (err: string) => void;
 }> = ({ user, onNotify, onError }) => {
+  const roleOptions = user.smeId ? CLIENT_ROLE_OPTIONS.filter(r=>r.value!=='INDIVIDUAL_BORROWER') : CLIENT_ROLE_OPTIONS;
   const [teamUsers, setTeamUsers] = useState<any[]>([]);
   const [canManageTeam, setCanManageTeam] = useState<boolean>(false);
   const [loading, setLoading] = useState<boolean>(true);
@@ -436,7 +437,7 @@ export const ClientTeamModule: React.FC<{
                                 onChange={(e) => handleUpdateUser(u.id, { role: e.target.value })}
                                 className="rounded-lg border border-[#E6E0F0] bg-white px-2.5 py-1.5 text-[11px] font-semibold text-[#310264]"
                               >
-                                {CLIENT_ROLE_OPTIONS.map((opt) => (
+                                {roleOptions.map((opt) => (
                                   <option key={opt.value} value={opt.value}>
                                     {opt.label}
                                   </option>
@@ -508,7 +509,7 @@ export const ClientTeamModule: React.FC<{
                   </tr>
                 </thead>
                 <tbody>
-                  {CLIENT_ROLE_OPTIONS.map((r) => (
+                  {roleOptions.map((r) => (
                     <tr key={r.value} className="border-b border-[#E6E0F0]/70">
                       <td className="py-2 pr-3 font-semibold text-[#310264]">{r.label}</td>
                       {[r.manageUsers, r.applyLoans, r.makePayments, r.viewReports].map(
@@ -595,7 +596,7 @@ export const ClientTeamModule: React.FC<{
                   onChange={(e) => setForm({ ...form, role: e.target.value })}
                   className="w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FC] px-3 py-2 font-semibold text-[#310264]"
                 >
-                  {CLIENT_ROLE_OPTIONS.map((r) => (
+                  {roleOptions.map((r) => (
                     <option key={r.value} value={r.value}>
                       {r.label}
                     </option>

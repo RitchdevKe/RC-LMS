@@ -1146,7 +1146,7 @@ function lookupTargetUserId(
   requesterId: string
 ): string | null {
   if (portal === 'SME' || !requesterId) return null;
-  const sourceColumn = { CLIENT: 'individual_id', EMPLOYEE: 'employee_id', AFFILIATE: 'affiliate_id' }[portal];
+  const sourceColumn = { CLIENT: requesterType==='SME' ? 'sme_id' : 'individual_id', EMPLOYEE: 'employee_id', AFFILIATE: 'affiliate_id' }[portal];
   const match = sourceColumn ? `(u.${sourceColumn} = ? OR u.id = ?)`
     : portal === 'ADMIN' && requesterType === 'INTERNAL_STAFF'
       ? 'lower(u.email) = (SELECT lower(email) FROM internal_staff WHERE id = ?)'
@@ -1260,7 +1260,7 @@ operationsRouter.get('/support-cases', requireSubmodule('support:cases'), requir
   }
   if (['CLIENT', 'EMPLOYEE'].includes(req.auth!.portal) && req.query.includeMessages === 'true') {
     const auth = req.auth!;
-    const owner = auth.portal === 'EMPLOYEE' ? auth.employeeId : auth.individualId;
+    const owner = auth.portal === 'EMPLOYEE' ? auth.employeeId : auth.individualId ?? auth.smeId;
     const scope = 'c.portal=? AND c.requester_id IN (?, ?)';
     const cases = db.prepare(`${SUPPORT_CASE_SELECT} WHERE ${scope} ORDER BY c.created_at DESC, c.rowid DESC`).all(auth.portal, owner ?? auth.userId, auth.userId);
     const messages = db.prepare(`${SUPPORT_MESSAGE_SELECT} WHERE ${scope} AND m.is_internal=0 ORDER BY m.created_at, m.rowid`).all(auth.portal, owner ?? auth.userId, auth.userId);
@@ -1277,7 +1277,7 @@ operationsRouter.get('/support-cases', requireSubmodule('support:cases'), requir
     .prepare(`SELECT * FROM support_cases WHERE portal = ? AND (requester_id = ? OR requester_id = ?) ORDER BY created_at DESC`)
     .all(
       req.auth!.portal,
-      req.auth!.portal === 'EMPLOYEE' ? req.auth!.employeeId : req.auth!.portal === 'CLIENT' ? req.auth!.individualId
+      req.auth!.portal === 'EMPLOYEE' ? req.auth!.employeeId : req.auth!.portal === 'CLIENT' ? (req.auth!.individualId ?? req.auth!.smeId)
         : req.auth!.portal === 'SME' ? req.auth!.smeId : req.auth!.portal === 'AFFILIATE' ? req.auth!.affiliateId : req.auth!.userId,
       req.auth!.userId
     );
@@ -1312,11 +1312,11 @@ operationsRouter.post('/support-cases', requireSubmodule('support:cases'), requi
     item.id === requesterId && (!portal || item.portal === portal) && (!requesterType || item.type === requesterType)) : null;
   if (onBehalf && !contact) return void res.status(400).json({ error: 'Choose a registered requester matching the selected portal.' });
   const targetPortal = contact?.portal ?? req.auth!.portal;
-  const reqId = contact?.id ?? (req.auth!.portal === 'EMPLOYEE' ? req.auth!.employeeId : req.auth!.portal === 'CLIENT' ? req.auth!.individualId
+  const reqId = contact?.id ?? (req.auth!.portal === 'EMPLOYEE' ? req.auth!.employeeId : req.auth!.portal === 'CLIENT' ? (req.auth!.individualId ?? req.auth!.smeId)
         : req.auth!.portal === 'SME' ? req.auth!.smeId : req.auth!.portal === 'AFFILIATE' ? req.auth!.affiliateId : req.auth!.userId) ?? req.auth!.userId;
   if (req.auth!.portal === 'SME' && (!req.auth!.smeId || !db.prepare('SELECT 1 FROM smes WHERE id=?').get(req.auth!.smeId))) return void res.status(403).json({error:'An employer is required to create this case.'});
   const reqName = contact?.name ?? req.auth!.fullName;
-  const reqType = contact?.type ?? req.auth!.portal;
+  const reqType = contact?.type ?? (req.auth!.portal==='CLIENT' && req.auth!.smeId ? 'SME' : req.auth!.portal);
   const id = newId('cas');
   const messageId = newId('cmsg');
   const now = nowNairobiISO();

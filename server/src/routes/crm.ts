@@ -1,3 +1,4 @@
+import { clientOwner, ownsClientRecord } from '../domain/clientOwner.js';
 import { safeUploadName } from '../domain/uploadNames.js';
 import { ADVANCE_REMAINING_CENTS_SQL } from '../domain/payrollEngine.js';
 import { createHash } from 'node:crypto';
@@ -1578,15 +1579,18 @@ crmRouter.delete('/directors/:directorId', requirePortal('ADMIN'), requireSubmod
 crmRouter.get('/kyc', requirePortal('ADMIN', 'CLIENT', 'SME'), (req, res) => {
   const db = getDb();
   if (req.auth!.portal === 'CLIENT') {
+    const owner = clientOwner(req.auth!);
     const docs = db
-      .prepare(`SELECT d.*, f.sha256 FROM documents d LEFT JOIN kyc_document_files f ON f.document_id=d.id WHERE d.subject_type = 'INDIVIDUAL' AND d.subject_id = ? ORDER BY d.created_at DESC, d.version DESC`)
-      .all(req.auth!.individualId || '');
+      .prepare(`SELECT d.*, f.sha256 FROM documents d LEFT JOIN kyc_document_files f ON f.document_id=d.id WHERE d.subject_type = ? AND d.subject_id = ? ORDER BY d.created_at DESC, d.version DESC`)
+      .all(owner.type, owner.id);
     const checks = db
-      .prepare(`SELECT * FROM verification_checks WHERE subject_type = 'INDIVIDUAL' AND subject_id = ? AND provider <> 'SANCTIONS'`)
-      .all(req.auth!.individualId || '');
-    const profile = db
-      .prepare(`SELECT * FROM individual_customers WHERE id = ?`)
-      .get(req.auth!.individualId || '');
+      .prepare(`SELECT * FROM verification_checks WHERE subject_type = ? AND subject_id = ? AND provider <> 'SANCTIONS'`)
+      .all(owner.type, owner.id);
+    const profile = owner.type==='SME'
+      ? db.prepare(`SELECT id,legal_name AS full_name,trading_name,registration_number,sector AS business_activity,
+          primary_contact_phone AS phone,kra_pin,kyb_status AS kyc_status,risk_grade AS risk_rating
+          FROM smes WHERE id=?`).get(owner.id)
+      : db.prepare('SELECT * FROM individual_customers WHERE id=?').get(owner.id);
     res.json({ profile, documents: docs, checks });
     return;
   }
@@ -1650,7 +1654,7 @@ crmRouter.get('/kyc/documents/:id/original', requirePortal('ADMIN', 'CLIENT', 'S
     return void res.status(403).json({error: 'Document access denied.'});
   }
   if (!doc || (req.auth!.portal === 'SME' && (!req.auth!.access.capabilities.canView || doc.subject_type !== 'SME' || doc.subject_id !== req.auth!.smeId)) ||
-      (req.auth!.portal === 'CLIENT' && (doc.subject_type !== 'INDIVIDUAL' || doc.subject_id !== req.auth!.individualId))) {
+      (req.auth!.portal === 'CLIENT' && (!ownsClientRecord(req.auth!, doc.subject_type, doc.subject_id)))) {
     return void res.status(404).json({error: 'Document unavailable.'});
   }
   const original = db.prepare('SELECT content, sha256 FROM kyc_document_files WHERE document_id=?').get(String(req.params.id));
@@ -1681,10 +1685,10 @@ crmRouter.post('/kyc/documents', requirePortal('ADMIN', 'CLIENT', 'SME'), requir
     return;
   }
   const resolvedType =
-    req.auth!.portal === 'CLIENT' ? 'INDIVIDUAL' : req.auth!.portal === 'SME' ? 'SME' : subjectType || 'SME';
+    req.auth!.portal === 'CLIENT' ? clientOwner(req.auth!).type : req.auth!.portal === 'SME' ? 'SME' : subjectType || 'SME';
   const resolvedId =
     req.auth!.portal === 'CLIENT'
-      ? req.auth!.individualId!
+      ? clientOwner(req.auth!).id
       : req.auth!.portal === 'SME'
       ? req.auth!.smeId!
       : subjectId?.trim();

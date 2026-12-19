@@ -117,6 +117,10 @@ export function requireAuth(req: Request, res: Response, next: NextFunction): vo
     return;
   }
   if (grant) Object.assign(row,grant);
+  if (row.portal==='CLIENT' && Boolean(row.sme_id)===Boolean(row.individual_id)) {
+    res.status(403).json({error:'Your SME login needs one linked borrower profile. Contact MKASH.'});
+    return;
+  }
 
   if (row.preview_owner_id) {
     const owner = db.prepare("SELECT id,role,role_id,portal FROM users WHERE id=? AND status='ACTIVE' AND portal='ADMIN'").get(row.preview_owner_id) as

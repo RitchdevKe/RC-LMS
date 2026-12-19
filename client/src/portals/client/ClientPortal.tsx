@@ -326,11 +326,11 @@ export const ClientPortal: React.FC<{
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h1 className="font-display text-xl font-extrabold text-[#310264]">
-              Client Borrower Portal — {user.fullName}
+              {user.smeId ? (kyc.profile?.full_name || 'SME Portal') : 'Client Borrower Portal - '+user.fullName}
             </h1>
             <p className="text-xs text-[#5B4D72]">
-              Individual & Sole-Proprietor Workspace • Activity:{' '}
-              <strong>{kyc.profile?.business_activity || 'Individual Borrower'}</strong> • KRA:{' '}
+              {user.smeId ? 'Company workspace' : 'Individual & Sole-Proprietor Workspace'} • Activity:{' '}
+              <strong>{kyc.profile?.business_activity || (user.smeId ? 'Company' : 'Individual Borrower')}</strong> • KRA:{' '}
               <strong>{kyc.profile?.kra_pin || '—'}</strong>
             </p>
           </div>
@@ -600,12 +600,12 @@ export const ClientPortal: React.FC<{
           {kyc.profile && (
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 rounded-xl bg-[#FAF8FD] p-4 border border-[#E6E0F0]">
               <div>
-                <div className="text-[#5B4D72]">Full Name</div>
+                <div className="text-[#5B4D72]">{user.smeId ? 'Legal name' : 'Full Name'}</div>
                 <div className="mt-0.5 font-bold text-[#310264]">{kyc.profile.full_name}</div>
               </div>
               <div>
-                <div className="text-[#5B4D72]">National ID</div>
-                <div className="mt-0.5 font-mono font-bold text-[#310264]">{kyc.profile.national_id}</div>
+                <div className="text-[#5B4D72]">{user.smeId ? 'Registration number' : 'National ID'}</div>
+                <div className="mt-0.5 font-mono font-bold text-[#310264]">{user.smeId ? kyc.profile.registration_number : kyc.profile.national_id}</div>
               </div>
               <div>
                 <div className="text-[#5B4D72]">KRA PIN</div>

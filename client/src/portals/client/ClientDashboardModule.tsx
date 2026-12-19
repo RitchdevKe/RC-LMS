@@ -271,7 +271,7 @@ export const ClientDashboardModule: React.FC<ClientDashboardModuleProps> = ({
         'Value',
       ],
       [
-        ['Borrower', user.fullName],
+        ['Borrower', user.smeId ? kyc.profile?.full_name : user.fullName],
         ['KYC Status', kyc.profile?.kyc_status || 'Not verified'],
         ['Risk Rating', kyc.profile?.risk_rating || 'Not assessed'],
         ['Approved Credit Limit', formatKes(metrics.totalLimit)],
@@ -319,7 +319,7 @@ export const ClientDashboardModule: React.FC<ClientDashboardModuleProps> = ({
                   Welcome back, {user.fullName}
                 </h1>
                 <p className="max-w-2xl text-xs text-purple-100/90">
-                  {kyc.profile?.business_activity || 'Individual Credit Portfolio'} &bull;{' '}
+                  {user.smeId ? kyc.profile?.full_name : (kyc.profile?.business_activity || 'Individual Credit Portfolio')} &bull;{' '}
                   {metrics.earliestDueDate
                     ? `Earliest upcoming instalment due ${metrics.earliestDueDate}`
                     : 'All facilities in good standing'}
@@ -562,7 +562,7 @@ export const ClientDashboardModule: React.FC<ClientDashboardModuleProps> = ({
                   Personal Credit &amp; Repayment Intelligence
                 </div>
                 <h1 className="font-display text-2xl font-extrabold tracking-tight">
-                  Credit &amp; Payoff Analytics — {user.fullName}
+                  Credit &amp; Payoff Analytics — {user.smeId ? kyc.profile?.full_name : user.fullName}
                 </h1>
                 <p className="max-w-2xl text-xs text-teal-50/90">
                   Track principal paydown velocity, payment channel distribution, early-payoff

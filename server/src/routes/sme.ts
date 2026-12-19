@@ -1,3 +1,4 @@
+import { ownsClientRecord } from '../domain/clientOwner.js';
 import { qaAdvanceStatements } from '../domain/qaAdvanceStatements.js';
 import { approvalCount, queueGate } from '../middleware/approvalAccess.js';
 import { ALLOWED_SME_ROLES, TEAM_SELECT, BRANCH_SELECT } from '../domain/employerOrganisation.js';
@@ -747,7 +748,7 @@ smeRouter.post(
       res.status(403).json({ error: 'Tenant isolation violation: cannot record repayment on another SME facility.' });
       return;
     }
-    if (req.auth!.portal === 'CLIENT' && (fac.obligor_type !== 'INDIVIDUAL' || fac.obligor_id !== req.auth!.individualId)) {
+    if (req.auth!.portal === 'CLIENT' && (!ownsClientRecord(req.auth!,fac.obligor_type,fac.obligor_id))) {
       res.status(403).json({ error: 'Cannot record repayment on another borrower facility.' });
       return;
     }
