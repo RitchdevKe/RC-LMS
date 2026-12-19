@@ -2,8 +2,8 @@ import {ApprovalRules} from './portals/admin/ApprovalRules';
 import {EmailLanding} from './components/common/EmailConsent';
 import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { AuthUser, PersonaItem, PortalType } from './types';
-import { apiFetch, clearStoredAuth, endSession, getDeadline, getStoredToken, setStoredAuth } from './api/client';
-import { useSessionActivity } from './api/useSessionActivity';
+import { apiFetch, clearStoredAuth, endSession, getDeadline, getStoredToken, setDeadline, setStoredAuth } from './api/client';
+import { SessionActivity } from './SessionActivity';
 import { canOpenNav } from './components/layout/navConfig';
 import { LoginPage } from './pages/LoginPage';
 import { getPortalMode, isUserAllowedInMode, portalTitleForMode } from './portalMode';
@@ -103,7 +103,6 @@ export function App() {
   const [activeNav, setActiveNav] = useState<string>('dashboard:overview');
   const [booting, setBooting] = useState(() => Boolean(getStoredToken()));
 
-  useSessionActivity(user ? getStoredToken() : null);
 
   useEffect(() => {
     document.title = portalTitleForMode(portalMode);
@@ -118,8 +117,10 @@ export function App() {
     }
     const init = async () => {
       try {
-        const me = await apiFetch<{ user: AuthUser }>('/auth/me');
+        const started = Date.now();
+        const me = await apiFetch<{ user: AuthUser; remainingMs: number }>('/auth/me');
         if (getStoredToken() !== token) return;
+        if (Number.isFinite(me.remainingMs)) setDeadline(Math.min(getDeadline(), started + me.remainingMs));
         if (isUserAllowedInMode(me.user.portal, portalMode)) {
           setUser(me.user);
           setActiveNav(defaultNavForPortal(me.user.portal));
@@ -204,11 +205,8 @@ export function App() {
   };
 
   const handleLogout = async () => {
-    try {
-      await apiFetch('/auth/logout', { method: 'POST' });
-    } catch {
-      // ignore
-    }
+    // Clear the local session immediately, even on an unresponsive connection.
+    void apiFetch('/auth/logout', { method: 'POST', keepalive: true }).catch(() => {});
     clearStoredAuth();
     setUser(null);
   };
@@ -224,8 +222,10 @@ export function App() {
   if (!user) {
     return <LoginPage onAuthenticated={handleAuthenticated} />;
   }
-  if(linkPending)return <EmailLanding path={linkPath} token={linkToken} cancel={handleLogout}
-    proceed={nav=>{linkToken='';setActiveNav(nav);setLinkPending(false);}}/>;
+  const token = getStoredToken();
+  const activity = token && <SessionActivity key={token} token={token} onLogout={handleLogout}/>;
+  if(linkPending)return <>{activity}<EmailLanding path={linkPath} token={linkToken} cancel={handleLogout}
+    proceed={nav=>{linkToken='';setActiveNav(nav);setLinkPending(false);}}/></>;
 
   const renderAdminContent = () => {
     if (
@@ -289,24 +289,27 @@ export function App() {
   };
 
   return (
-    <Suspense fallback={<PortalLoader />}>
-      <AppShell
-        user={user}
-        activeNav={activeNav}
-        onSelectNav={setActiveNav}
-        onLogout={handleLogout}
-        key={user.userId}
-        onReturnFromPreview={handleReturnFromPreview}
-      >
-        {user.portal === 'ADMIN' && renderAdminContent()}
-        {user.portal === 'CLIENT' && (
-          <ClientPortal user={user} activeNav={activeNav} onNavigate={setActiveNav} />
-        )}
-        {user.portal === 'SME' && <SmePortal user={user} activeNav={activeNav} onNavigate={setActiveNav} />}
-        {user.portal === 'EMPLOYEE' && <EmployeePortal user={user} activeNav={activeNav} onNavigate={setActiveNav} />}
-        {user.portal === 'AFFILIATE' && <AffiliatePortal user={user} />}
-      </AppShell>
-    </Suspense>
+    <>
+      {activity}
+      <Suspense fallback={<PortalLoader />}>
+        <AppShell
+          user={user}
+          activeNav={activeNav}
+          onSelectNav={setActiveNav}
+          onLogout={handleLogout}
+          key={user.userId}
+          onReturnFromPreview={handleReturnFromPreview}
+        >
+          {user.portal === 'ADMIN' && renderAdminContent()}
+          {user.portal === 'CLIENT' && (
+            <ClientPortal user={user} activeNav={activeNav} onNavigate={setActiveNav} />
+          )}
+          {user.portal === 'SME' && <SmePortal user={user} activeNav={activeNav} onNavigate={setActiveNav} />}
+          {user.portal === 'EMPLOYEE' && <EmployeePortal user={user} activeNav={activeNav} onNavigate={setActiveNav} />}
+          {user.portal === 'AFFILIATE' && <AffiliatePortal user={user} />}
+        </AppShell>
+      </Suspense>
+    </>
   );
 }
 
