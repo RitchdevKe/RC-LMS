@@ -1,3 +1,4 @@
+import { NumberField } from '../../components/common/NumberField';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Activity,
@@ -962,7 +963,7 @@ export const ClientSplitPaymentsModule: React.FC<ClientSplitPaymentsModuleProps>
                   <div className="grid grid-cols-3 gap-3">
                     <div>
                       <label className="block font-semibold text-slate-600 mb-1.5">Monthly (KES)</label>
-                      <input
+                      <NumberField
                         type="number"
                         min={1000}
                         value={monthlyInstalmentKes}
@@ -972,7 +973,7 @@ export const ClientSplitPaymentsModule: React.FC<ClientSplitPaymentsModuleProps>
                     </div>
                     <div>
                       <label className="block font-semibold text-slate-600 mb-1.5">Days / Month</label>
-                      <input
+                      <NumberField
                         type="number"
                         min={1}
                         max={31}
@@ -983,7 +984,7 @@ export const ClientSplitPaymentsModule: React.FC<ClientSplitPaymentsModuleProps>
                     </div>
                     <div>
                       <label className="block font-semibold text-slate-600 mb-1.5">M-Pesa Fee (KES)</label>
-                      <input
+                      <NumberField
                         type="number"
                         min={0}
                         value={mpesaChargeKes}
@@ -1700,7 +1701,7 @@ export const ClientSplitPaymentsModule: React.FC<ClientSplitPaymentsModuleProps>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1 border-t border-slate-100">
                 <div>
                   <label className="block text-[11px] font-semibold text-slate-500 mb-1">Custom Amount (KES)</label>
-                  <input
+                  <NumberField
                     type="number"
                     min={1}
                     value={inflowAmountKes}

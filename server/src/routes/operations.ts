@@ -269,6 +269,7 @@ operationsRouter.get(
   const creditApplications = db
     .prepare(
       `SELECT id, application_no, product_family, product_subtype, borrower_name, requested_amount_cents,
+              (SELECT interest_rate_bps FROM application_submission_sources src WHERE src.application_id=credit_applications.id) AS submission_interest_bps,
               tenor_days, risk_score, risk_grade, affordability_status, assigned_officer, status, created_at
        FROM credit_applications
        WHERE status IN ('SUBMITTED','UNDERWRITING','CONDITIONALLY_APPROVED')

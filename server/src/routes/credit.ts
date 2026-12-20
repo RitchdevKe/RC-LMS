@@ -1,3 +1,5 @@
+import { dueMonth, productError } from '../domain/borrowerProducts.js';
+import { withPayrollCapacity } from '../domain/employerLimits.js';
 import { companyClient, clientOwner, ownsClientRecord } from '../domain/clientOwner.js';
 import { queuedReview, startPageReviews } from '../domain/pageReviewQueue.js';
 import { approvalControl, gateDecision } from '../domain/approvalControls.js';
@@ -129,7 +131,14 @@ creditRouter.get(
       const catalogue = db.prepare(`SELECT p.* FROM products p
         WHERE p.id = (SELECT v.id FROM products v WHERE v.family=p.family ORDER BY v.version DESC,v.id LIMIT 1)
         ORDER BY p.family`).all();
-      res.json({ products: catalogue });
+      const a=req.auth!;
+      const allowed=catalogue.filter(p=>{
+        if(a.portal==='CLIENT'&&!companyClient(a))return p.family==='INDIVIDUAL_LOAN';
+        if(a.portal==='CLIENT')return p.family==='WORKING_CAPITAL'&&!productError(db,'SME',a.smeId||'',String(p.family));
+        const s=db.prepare('SELECT payroll_financing_enabled,salary_advance_enabled FROM smes WHERE id=?').get(a.smeId||'');
+        return (p.family==='PAYROLL_FINANCING'&&s?.payroll_financing_enabled)||(p.family==='SALARY_ADVANCE'&&s?.salary_advance_enabled);
+      });
+      res.json({ products: allowed });
       return;
     }
 
@@ -222,6 +231,9 @@ creditRouter.patch(
       return;
     }
     const now = nowNairobiISO();
+    if(prod.family==='INDIVIDUAL_LOAN'&&((interestRateBps!==undefined&&(!Number.isInteger(interestRateBps)||interestRateBps*3>=10000))||feeBps||accessFeeBps||maintenanceFeeBps)){
+      return void res.status(400).json({error:'Individual Loans use monthly interest only. Three months must leave a positive payout.'});
+    }
     const nextMin = minAmountKes !== undefined ? kesToCents(minAmountKes) : prod.min_amount_cents;
     const nextMax = maxAmountKes !== undefined ? kesToCents(maxAmountKes) : prod.max_amount_cents;
     if (nextMin > nextMax) {
@@ -384,7 +396,7 @@ creditRouter.get(
     if (req.auth!.portal === 'CLIENT') {
       const owner = clientOwner(req.auth!);
       const apps = db
-        .prepare(`SELECT * FROM credit_applications WHERE borrower_type = ? AND borrower_id = ? ORDER BY created_at DESC`)
+        .prepare(`SELECT ca.*,(SELECT interest_rate_bps FROM application_submission_sources WHERE application_id=ca.id) submission_interest_bps FROM credit_applications ca WHERE borrower_type = ? AND borrower_id = ? ORDER BY created_at DESC`)
         .all(owner.type, owner.id);
       res.json({ applications: apps });
       return;
@@ -423,7 +435,7 @@ creditRouter.get(
          ORDER BY ca.created_at DESC`
       )
       .all();
-    const smes = db.prepare(`SELECT id, legal_name, trading_name, sector, is_isp_telecom, kyb_status FROM smes ORDER BY legal_name ASC`).all();
+    const smes = db.prepare(`SELECT id, legal_name, trading_name, sector, is_isp_telecom, kyb_status,working_capital_enabled,payroll_financing_enabled,salary_advance_enabled FROM smes ORDER BY legal_name ASC`).all();
     const individuals = db
       .prepare(`SELECT id, full_name, business_activity, kyc_status FROM individual_customers ORDER BY full_name ASC`)
       .all();
@@ -445,7 +457,7 @@ creditRouter.post(
     if (req.auth!.portal === 'CLIENT' && !CLIENT_CREDIT_ROLES.has(req.auth!.role))
       return void res.status(403).json({ error: 'Only the account owner, a client admin or the Finance Manager can apply for credit.' });
     const b = req.body as {
-      productFamily: 'SALARY_ADVANCE' | 'PAYROLL_FINANCING' | 'WORKING_CAPITAL' | 'DIGITAL_INFRASTRUCTURE';
+      productFamily: 'INDIVIDUAL_LOAN' | 'SALARY_ADVANCE' | 'PAYROLL_FINANCING' | 'WORKING_CAPITAL' | 'DIGITAL_INFRASTRUCTURE';
       productSubtype?: string;
       structure?: 'TERM' | 'REVOLVING' | 'ADVANCE';
       borrowerType?: 'INDIVIDUAL' | 'SME';
@@ -462,7 +474,7 @@ creditRouter.post(
       technicalNotes?: string;
     };
 
-    const validFamilies = ['SALARY_ADVANCE', 'PAYROLL_FINANCING', 'WORKING_CAPITAL', 'DIGITAL_INFRASTRUCTURE'];
+    const validFamilies = ['INDIVIDUAL_LOAN', 'SALARY_ADVANCE', 'PAYROLL_FINANCING', 'WORKING_CAPITAL', 'DIGITAL_INFRASTRUCTURE'];
     if (!b.productFamily || !validFamilies.includes(b.productFamily) || typeof b.purpose !== 'string' || !b.purpose.trim() || b.purpose.length > 1000) {
       res.status(400).json({ error: 'Valid productFamily, requestedAmountKes, and purpose are required' });
       return;
@@ -499,12 +511,14 @@ creditRouter.post(
 
     const db = getDb();
     const product = db
-      .prepare(`SELECT name, status, min_amount_cents, max_amount_cents FROM products WHERE family = ? ORDER BY version DESC, id LIMIT 1`)
-      .get(b.productFamily) as { name: string; status: string; min_amount_cents: number; max_amount_cents: number } | undefined;
+      .prepare(`SELECT name, version, status, min_amount_cents, max_amount_cents FROM products WHERE family = ? ORDER BY version DESC, id LIMIT 1`)
+      .get(b.productFamily) as { version:number; name: string; status: string; min_amount_cents: number; max_amount_cents: number } | undefined;
     if (!product) {
       res.status(400).json({ error: 'No configured product matches this application' });
       return;
     }
+    if(req.body.expectedVersion!=null&&req.body.expectedVersion!==product.version)
+      return void res.status(409).json({error:'Pricing changed. Refresh the form to see the updated terms.'});
     if (product.status === 'PAUSED') {
       res.status(400).json({ error: `${product.name} is currently PAUSED and cannot accept new applications.` });
       return;
@@ -523,6 +537,8 @@ creditRouter.post(
       return;
     }
 
+    if(req.auth!.portal==='ADMIN'&&!['INDIVIDUAL','SME','EMPLOYER','BOTH'].includes(String(b.borrowerType)))
+      return void res.status(400).json({error:'Choose a borrower type.'});
     let borrowerType: 'INDIVIDUAL' | 'SME' = b.borrowerType === 'INDIVIDUAL' ? 'INDIVIDUAL' : 'SME';
     let borrowerId = b.borrowerId || '';
     let borrowerName = '';
@@ -563,6 +579,17 @@ creditRouter.post(
       }
     }
 
+    if(req.auth!.portal==='ADMIN'&&borrowerType==='SME'&&req.body.expectedVersion!=null){
+      const company=db.prepare('SELECT * FROM smes WHERE id=?').get(borrowerId)!;
+      const current=!company.working_capital_enabled?'EMPLOYER':company.payroll_financing_enabled||company.salary_advance_enabled?'BOTH':'SME';
+      if(b.borrowerType!==current)return void res.status(409).json({error:'Borrower type changed. Refresh the application.'});
+    }
+    const issue=productError(db,borrowerType,borrowerId,b.productFamily);
+    if(issue)return void res.status(400).json({error:issue});
+    if(b.productFamily==='INDIVIDUAL_LOAN'&&(![30,60,90].includes(b.tenorDays??0)||b.structure!=='TERM'))
+      return void res.status(400).json({error:'Select an individual term loan of 1, 2 or 3 months.'});
+    if(b.productFamily==='PAYROLL_FINANCING'&&db.prepare("SELECT 1 FROM employer_limit_requests WHERE sme_id=? AND kind='PAYROLL' AND target_id='NEW' AND status='PENDING'").get(borrowerId))
+      return void res.status(409).json({error:'Review the pending first payroll limit before applying.'});
     const cnt = (db.prepare(`SELECT COUNT(*) AS cnt FROM credit_applications`).get() as { cnt: number }).cnt;
     const id = newId('app');
     const appNo = `APP-${todayNairobiISO().slice(0, 4)}-${String(cnt + 104).padStart(4, '0')}`;
@@ -574,7 +601,7 @@ creditRouter.post(
     // Figures entered at submission are unverified, so they flag obvious problems but never grade the
     // applicant: the score and grade come from underwriting (assessment or scorecard).
     void netMargin;
-    const affordabilityStatus = !scoreable
+    const affordabilityStatus = b.productFamily==='INDIVIDUAL_LOAN'?'PENDING':!scoreable
       ? 'FULLY_SECURED'
       : arrCents > 0 && reqCents > Math.round(arrCents * 0.7)
       ? 'REVIEW_70PCT_ARR_CAP'
@@ -611,7 +638,7 @@ creditRouter.post(
       b.collateralSummary || null,
       b.technicalNotes || null,
       null,
-      scoreable ? null : 'EXEMPT',
+      scoreable || b.productFamily==='INDIVIDUAL_LOAN' ? null : 'EXEMPT',
       affordabilityStatus,
       assignedOfficer,
       now
@@ -1776,10 +1803,24 @@ creditRouter.post(
       }
     }
 
+    const individual=app.product_family==='INDIVIDUAL_LOAN';
+    const source=individual?db.prepare('SELECT * FROM application_submission_sources WHERE application_id=?').get(app.id):undefined;
+    if(['APPROVE','CONDITIONALLY_APPROVE'].includes(decision)){
+      const issue=productError(db,app.borrower_type,app.borrower_id,app.product_family);
+      if(issue)return void res.status(409).json({error:issue});
+      if(individual&&(!source||![30,60,90].includes(app.tenor_days)||app.structure!=='TERM'))
+        return void res.status(409).json({error:'Individual loan terms or rate evidence missing.'});
+      if(individual&&decision==='APPROVE'&&disburseImmediately!==true)
+        return void res.status(400).json({error:'Use conditional approval until bank evidence of the net payout is available.'});
+    }
+    const withheld=source?Math.round(app.requested_amount_cents*Number(source.interest_rate_bps)*(app.tenor_days/30)/10000):0;
+    const netPayout=app.requested_amount_cents-withheld;
+    if(individual&&decision==='APPROVE'&&netPayout<=0)return void res.status(400).json({error:'Net payout must be positive.'});
+
     // Booking a disbursement needs the bank's own record of it, whichever screen approves.
     const immediatePayment = decision === 'APPROVE' && disburseImmediately !== false && app.product_family !== 'PAYROLL_FINANCING';
     const evidence = immediatePayment
-      ? findOutboundEvidence(db, String(req.body.statementRef || ''), 'BANK_TRANSFER', app.requested_amount_cents, app.borrower_name, undefined, req.auth!.userId)
+      ? findOutboundEvidence(db, String(req.body.statementRef || ''), 'BANK_TRANSFER', netPayout, app.borrower_name, undefined, req.auth!.userId)
       : null;
     if (immediatePayment && !evidence) {
       res.status(400).json({ error: selfImportedEvidence(db, String(req.body.statementRef || ''), req.auth!.userId) || 'To disburse now, enter the reference of an unmatched outbound bank statement line for this borrower and amount, or approve without disbursing.' });
@@ -1843,7 +1884,7 @@ creditRouter.post(
       // APPROVE -> Create Master Facility (and optionally disburse)
       const fCnt = (db.prepare(`SELECT COUNT(*) AS cnt FROM facilities`).get() as { cnt: number }).cnt;
       const facId = newId('fac');
-      const prefix =
+      const prefix = individual?'IL':
         app.product_family === 'PAYROLL_FINANCING'
           ? 'PF'
           : app.product_family === 'WORKING_CAPITAL'
@@ -1860,8 +1901,8 @@ creditRouter.post(
       }
     const shouldDisburse = disburseImmediately !== false && app.product_family !== 'PAYROLL_FINANCING';
     const disbursed = shouldDisburse ? app.requested_amount_cents : 0;
-    const maturityDate = addCalendarDaysISO(today, app.tenor_days || 180);
-    const nextDue = addCalendarDaysISO(today, 30);
+    const maturityDate = individual?dueMonth(today,app.tenor_days/30):addCalendarDaysISO(today, app.tenor_days || 180);
+    const nextDue = individual?maturityDate:addCalendarDaysISO(today, 30);
 
     const prodCfg = db
       .prepare(`SELECT interest_rate_bps, fee_bps, access_fee_bps, maintenance_fee_bps, version FROM products WHERE family = ? LIMIT 1`)
@@ -1869,11 +1910,11 @@ creditRouter.post(
       | { interest_rate_bps: number; fee_bps: number; access_fee_bps: number; maintenance_fee_bps: number; version: number }
       | undefined;
 
-    const facRateBps = prodCfg?.interest_rate_bps ?? (app.product_family === 'PAYROLL_FINANCING' ? 350 : app.product_family === 'SALARY_ADVANCE' ? 0 : 300);
+    const facRateBps = source?Number(source.interest_rate_bps):prodCfg?.interest_rate_bps ?? (app.product_family === 'PAYROLL_FINANCING' ? 350 : app.product_family === 'SALARY_ADVANCE' ? 0 : 300);
     const facFeeBps = prodCfg?.fee_bps ?? (app.product_family === 'SALARY_ADVANCE' ? 1000 : 200);
     const facAccessFeeBps = prodCfg?.access_fee_bps ?? 0;
     const facMaintFeeBps = prodCfg?.maintenance_fee_bps ?? 0;
-    const prodVersion = prodCfg?.version ?? 1;
+    const prodVersion = source?Number(source.product_version):prodCfg?.version ?? 1;
 
     db.prepare(
       `INSERT INTO facilities (
@@ -1926,7 +1967,8 @@ creditRouter.post(
         postedBy: req.auth!.userId,
         lines: [
           { accountCode: recAcct, debitCents: disbursed, subledgerRef: `FAC:${facId}`, memo: 'Facility principal disbursed' },
-          { accountCode: '1010', creditCents: disbursed, subledgerRef: facNo, memo: 'Bank transfer disbursement' },
+          { accountCode: '1010', creditCents: netPayout, subledgerRef: facNo, memo: 'Bank transfer disbursement' },
+          ...(withheld?[{accountCode:'4020',creditCents:withheld,subledgerRef:'FAC:'+facId,memo:'Interest deducted upfront'}]:[]),
         ],
       });
 
@@ -1943,7 +1985,7 @@ creditRouter.post(
         facId,
         app.borrower_name,
         facNo,
-        disbursed,
+        netPayout,
         evidence!.statement_ref,
         req.auth!.userId,
         now,
@@ -2004,7 +2046,7 @@ creditRouter.get(
       const owner = clientOwner(req.auth!);
       const facilities = db
         .prepare(`SELECT * FROM facilities WHERE obligor_type = ? AND obligor_id = ? ORDER BY created_at DESC`)
-        .all(owner.type, owner.id);
+        .all(owner.type, owner.id).map(f=>withPayrollCapacity(db,f));
       const receipts = db
         .prepare(`SELECT * FROM payment_receipts WHERE obligor_type = ? AND obligor_id = ? ORDER BY created_at DESC`)
         .all(owner.type, owner.id);
@@ -2020,7 +2062,7 @@ creditRouter.get(
       const smeId = req.auth!.smeId || '';
       const facilities = db
         .prepare(`SELECT * FROM facilities WHERE obligor_type = 'SME' AND obligor_id = ? ORDER BY created_at DESC`)
-        .all(smeId);
+        .all(smeId).map(f=>withPayrollCapacity(db,f));
       const drawdowns = db
         .prepare(
           `SELECT d.*
@@ -2033,7 +2075,7 @@ creditRouter.get(
       res.json({ facilities, drawdowns });
       return;
     }
-    const facilities = db.prepare(`SELECT * FROM facilities ORDER BY created_at DESC`).all();
+    const facilities = db.prepare(`SELECT * FROM facilities ORDER BY created_at DESC`).all().map(f=>withPayrollCapacity(db,f));
     const drawdowns = db
       .prepare(
         `SELECT d.*, f.facility_no, f.obligor_name, f.product_family
@@ -2459,7 +2501,7 @@ creditRouter.get(
       ? remainingOutstandingToAssign
       : Math.round(outstandingCents / remainingMonths);
     remainingOutstandingToAssign = Math.max(0, remainingOutstandingToAssign - principalCents);
-    const monthlyInterest = Math.round(runningOpening * (rateBps / 10000));
+    const monthlyInterest = facility.product_family==='INDIVIDUAL_LOAN'?0:Math.round(runningOpening * (rateBps / 10000));
     const interestCents = j === 0 && accruedCents > 0 ? Math.max(accruedCents, monthlyInterest) : monthlyInterest;
     const totalDueCents = principalCents + interestCents;
     const closingBalanceCents = Math.max(0, runningOpening - principalCents);

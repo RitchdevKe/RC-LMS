@@ -1,3 +1,4 @@
+import { employerLimits } from './employerLimits.js';
 import { registerFinancing } from './financeRegistration.js';
 import { staffSetup } from './staffSetup.js';
 import { passwordSetupRouter } from './passwordSetup.js';
@@ -130,6 +131,7 @@ apiRouter.use('/staff-setup', staffSetup);
 apiRouter.use('/password-setup', passwordSetupRouter);
 apiRouter.use('/auth', authRouter);
 apiRouter.use('/dashboard', dashboardRouter);
+apiRouter.use('/employer-limits', employerLimits);
 apiRouter.use('/crm', crmRouter);
 apiRouter.use('/credit', creditRouter);
 apiRouter.use('/sme', smeRouter);

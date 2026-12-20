@@ -101,7 +101,9 @@ export function App() {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [personaStatus, setPersonaStatus] = useState('');
   const [personas, setPersonas] = useState<PersonaItem[]>([]);
+  const [creditStart,setCreditStart]=useState<{id:string;family:string}>();
   const [activeNav, setActiveNav] = useState<string>('dashboard:overview');
+  useEffect(()=>{if(activeNav!=='credit:applications')setCreditStart(undefined)},[activeNav]);
   const [booting, setBooting] = useState(() => Boolean(getStoredToken()));
 
 
@@ -250,7 +252,7 @@ export function App() {
       return (
         <WorkspaceViews key={activeNav} labels={['Companies', 'SME Directory']}>
           <EmployerDesk user={user} page="companies" navigate={setActiveNav} />
-          <AdminModulesPart1 activeNav={activeNav} user={user} onNavigate={setActiveNav} />
+          <AdminModulesPart1 creditStart={creditStart} setCreditStart={setCreditStart} activeNav={activeNav} user={user} onNavigate={setActiveNav} />
         </WorkspaceViews>
       );
     }
@@ -284,7 +286,7 @@ export function App() {
       return <DashboardOverview subTab={activeNav} user={user} onNavigate={setActiveNav} />;
     }
     if (['marketing', 'crm', 'registration', 'kyc', 'credit', 'products', 'loans', 'payroll'].includes(mod)) {
-      return <AdminModulesPart1 activeNav={activeNav} user={user} onNavigate={setActiveNav} />;
+      return <AdminModulesPart1 creditStart={creditStart} setCreditStart={setCreditStart} activeNav={activeNav} user={user} onNavigate={setActiveNav} />;
     }
     return operations;
   };

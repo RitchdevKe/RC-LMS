@@ -1,3 +1,4 @@
+import { NumberField } from '../../components/common/NumberField';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
@@ -1047,7 +1048,7 @@ export const CrmModule: React.FC<CrmModuleProps> = ({
               onChange={(e) => setLeadForm({ ...leadForm, location: e.target.value })}
               className="rounded-xl border border-[#E6E0F0] px-3 py-2"
             />
-            <input
+            <NumberField
               type="number"
               placeholder="Estimated Value (KES)"
               value={leadForm.estimatedValueKes}
@@ -1137,7 +1138,7 @@ export const CrmModule: React.FC<CrmModuleProps> = ({
           </div>
           <div>
             <label className="mb-1 block font-bold text-[#310264]">Budget (KES)</label>
-            <input
+            <NumberField
               type="number"
               min={0}
               value={cmpForm.budgetKes}
@@ -1227,7 +1228,7 @@ export const CrmModule: React.FC<CrmModuleProps> = ({
           <div className="grid grid-cols-2 gap-2">
             <div>
               <label className="mb-1 block font-bold text-[#310264]">Amount (KES)</label>
-              <input
+              <NumberField
                 type="number"
                 required
                 min={50000}
@@ -1262,7 +1263,7 @@ export const CrmModule: React.FC<CrmModuleProps> = ({
             </div>
             <div>
               <label className="mb-1 block font-bold text-[#310264]">Prob (%)</label>
-              <input
+              <NumberField
                 type="number"
                 min={5}
                 max={100}

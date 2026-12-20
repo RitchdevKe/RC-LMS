@@ -1,3 +1,4 @@
+import { productError } from '../domain/borrowerProducts.js';
 import { clientOwner, ownsClientRecord } from '../domain/clientOwner.js';
 import { safeUploadName } from '../domain/uploadNames.js';
 import { ADVANCE_REMAINING_CENTS_SQL } from '../domain/payrollEngine.js';
@@ -485,6 +486,7 @@ crmRouter.post('/opportunities/:id/convert', requirePortal('ADMIN'), requireSubm
     }
     if (candidates.length !== 1 || !PRODUCT_FAMILIES.has(opp.product_family)) return null;
     const { id: borrowerId, name: borrowerName } = candidates[0];
+    if (productError(db,borrowerType,String(borrowerId),String(opp.product_family)))return null;
     if (borrowerType === 'SME') db.prepare('UPDATE opportunities SET sme_id = ? WHERE id = ?').run(borrowerId, oppId);
 
     const cnt = (db.prepare(`SELECT COUNT(*) AS cnt FROM credit_applications`).get() as { cnt: number }).cnt;
@@ -887,6 +889,8 @@ crmRouter.post('/smes', requirePortal('ADMIN'), requireSubmodule('registration:s
     createPortalUser?: boolean;
     portalPassword?: string;
   };
+  const category=req.body.borrowerCategory??'BOTH';
+  if(!['SME','EMPLOYER','BOTH'].includes(category))return void res.status(400).json({error:'Invalid borrower type.'});
   if (![b.legalName, b.registrationNumber, b.kraPin, b.county, b.address, b.sector, b.nextPayrollDate, b.primaryContactName, b.primaryContactPhone, b.primaryContactEmail].every(v => typeof v === 'string' && v.trim())) {
     res.status(400).json({ error: 'Enter legal name, registration number, KRA PIN, sector, county, physical address, contact details and next payroll date' });
     return;
@@ -925,9 +929,9 @@ crmRouter.post('/smes', requirePortal('ADMIN'), requireSubmodule('registration:s
       `INSERT INTO smes (
         id, legal_name, trading_name, registration_number, kra_pin, sector, is_isp_telecom,
         county, address, primary_contact_name, primary_contact_phone, primary_contact_email,
-        payroll_day_of_month, next_payroll_date, salary_advance_enabled, payroll_financing_enabled,
+        payroll_day_of_month, next_payroll_date, salary_advance_enabled, payroll_financing_enabled, working_capital_enabled,
         kyb_status, risk_grade, relationship_manager, referred_by_affiliate_id, created_by, status, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 1, 'PENDING', 'B', ?, ?, ?, 'ACTIVE', ?)`
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', 'B', ?, ?, ?, 'ACTIVE', ?)`
     ).run(
       id,
       b.legalName.trim(),
@@ -943,6 +947,7 @@ crmRouter.post('/smes', requirePortal('ADMIN'), requireSubmodule('registration:s
       contactEmail,
       b.payrollDayOfMonth || 28,
       b.nextPayrollDate.trim(),
+      Number(category!=='SME'),Number(category!=='SME'),Number(category!=='EMPLOYER'),
       b.relationshipManager?.trim() || req.auth!.fullName,
       b.referredByAffiliateId || null,
       req.auth!.userId,
@@ -1132,6 +1137,7 @@ crmRouter.patch('/smes/:id', requirePortal('ADMIN'), requireSubmodule('registrat
     payrollDayOfMonth?: number;
     nextPayrollDate?: string;
     salaryAdvanceEnabled?: boolean;
+    workingCapitalEnabled?: boolean;
     payrollFinancingEnabled?: boolean;
     kybStatus?: string;
     riskGrade?: string;
@@ -1195,6 +1201,8 @@ crmRouter.patch('/smes/:id', requirePortal('ADMIN'), requireSubmodule('registrat
       return void res.status(409).json({error:'Settle outstanding facilities and salary advances before closing.'});
   }
 
+  if(!(b.workingCapitalEnabled??existing.working_capital_enabled)&&!(b.payrollFinancingEnabled??existing.payroll_financing_enabled)&&!(b.salaryAdvanceEnabled??existing.salary_advance_enabled))
+    return void res.status(400).json({error:'Choose at least one borrower programme.'});
   db.prepare(
     `UPDATE smes SET
       registration_number = ?, kra_pin = ?,
@@ -1210,6 +1218,7 @@ crmRouter.patch('/smes/:id', requirePortal('ADMIN'), requireSubmodule('registrat
       payroll_day_of_month = ?,
       next_payroll_date = ?,
       salary_advance_enabled = ?,
+      working_capital_enabled = ?,
       payroll_financing_enabled = ?,
       kyb_status = ?,
       risk_grade = ?,
@@ -1232,6 +1241,7 @@ crmRouter.patch('/smes/:id', requirePortal('ADMIN'), requireSubmodule('registrat
     b.payrollDayOfMonth ?? existing.payroll_day_of_month,
     b.nextPayrollDate ?? existing.next_payroll_date,
     b.salaryAdvanceEnabled !== undefined ? (b.salaryAdvanceEnabled ? 1 : 0) : existing.salary_advance_enabled,
+    b.workingCapitalEnabled !== undefined ? (b.workingCapitalEnabled ? 1 : 0) : existing.working_capital_enabled,
     b.payrollFinancingEnabled !== undefined ? (b.payrollFinancingEnabled ? 1 : 0) : existing.payroll_financing_enabled,
     nextKyb,
     b.riskGrade ?? existing.risk_grade,

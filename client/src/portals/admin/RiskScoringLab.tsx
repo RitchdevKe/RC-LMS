@@ -1,3 +1,4 @@
+import { NumberField } from '../../components/common/NumberField';
 import React, { useEffect, useState } from 'react';
 import {
   Activity,
@@ -468,7 +469,7 @@ export const RiskScoringLab: React.FC<RiskScoringLabProps> = ({
                   ].map((item) => (
                     <div key={item.key} className="flex items-center justify-between gap-2">
                       <span className="text-[#5B4D72]">{item.label}</span>
-                      <input
+                      <NumberField
                         type="number"
                         min={0}
                         max={item.max}
@@ -546,7 +547,7 @@ export const RiskScoringLab: React.FC<RiskScoringLabProps> = ({
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[#5B4D72]">5.1 Verified Trading Years</span>
                     <div className="flex items-center gap-1.5">
-                      <input
+                      <NumberField
                         type="number"
                         step="0.5"
                         min={0}
@@ -743,7 +744,7 @@ export const RiskScoringLab: React.FC<RiskScoringLabProps> = ({
                   </div>
                   <div>
                     <label className="mb-1 block font-bold text-[#310264]">Peak / Adjacent Window Repeatability (%)</label>
-                    <input
+                    <NumberField
                       type="number"
                       min={0}
                       max={100}
@@ -756,7 +757,7 @@ export const RiskScoringLab: React.FC<RiskScoringLabProps> = ({
                     <label className="mb-1 block font-bold text-[#310264]">
                       Months w/ Liquidity Shortfall Near Obligations
                     </label>
-                    <input
+                    <NumberField
                       type="number"
                       min={0}
                       max={12}
@@ -791,7 +792,7 @@ export const RiskScoringLab: React.FC<RiskScoringLabProps> = ({
                         <td className="px-4 py-2.5 font-bold text-[#310264]">W{w.windowId}: {w.label}</td>
                         <td className="px-4 py-2.5 font-mono-num">{w.calendarDays}d</td>
                         <td className="px-4 py-2.5">
-                          <input
+                          <NumberField
                             type="number"
                             min={0}
                             value={inputs.paymentWindows[idx]?.verifiedReceiptsKes ?? w.verifiedReceiptsKes}
@@ -808,7 +809,7 @@ export const RiskScoringLab: React.FC<RiskScoringLabProps> = ({
                         </td>
                         <td className="px-4 py-2.5 font-mono-num">{w.sharePct}%</td>
                         <td className="px-4 py-2.5">
-                          <input
+                          <NumberField
                             type="number"
                             min={0}
                             value={inputs.paymentWindows[idx]?.txCount ?? w.txCount}
@@ -843,7 +844,7 @@ export const RiskScoringLab: React.FC<RiskScoringLabProps> = ({
                 <div className="grid gap-3 sm:grid-cols-3">
                   <div>
                     <label className="mb-1 block font-bold text-[#310264]">Coverage Months (Min 6)</label>
-                    <input
+                    <NumberField
                       type="number"
                       min={1}
                       max={24}
@@ -854,7 +855,7 @@ export const RiskScoringLab: React.FC<RiskScoringLabProps> = ({
                   </div>
                   <div>
                     <label className="mb-1 block font-bold text-[#310264]">Excluded Transfers (KES)</label>
-                    <input
+                    <NumberField
                       type="number"
                       min={0}
                       value={inputs.excludedTransfersKes}
@@ -864,7 +865,7 @@ export const RiskScoringLab: React.FC<RiskScoringLabProps> = ({
                   </div>
                   <div>
                     <label className="mb-1 block font-bold text-[#310264]">Verified Inflows (%)</label>
-                    <input
+                    <NumberField
                       type="number"
                       min={0}
                       max={100}
@@ -898,7 +899,7 @@ export const RiskScoringLab: React.FC<RiskScoringLabProps> = ({
                 <div className="grid gap-3 sm:grid-cols-2">
                   <div>
                     <label className="mb-1 block font-bold text-[#310264]">Monthly Operating Revenue (KES)</label>
-                    <input
+                    <NumberField
                       type="number"
                       min={0}
                       value={inputs.monthlyOperatingRevenueKes}
@@ -911,7 +912,7 @@ export const RiskScoringLab: React.FC<RiskScoringLabProps> = ({
                   </div>
                   <div>
                     <label className="mb-1 block font-bold text-[#310264]">Monthly Operating Expense (KES)</label>
-                    <input
+                    <NumberField
                       type="number"
                       min={0}
                       value={inputs.monthlyOperatingExpenseKes}
@@ -921,7 +922,7 @@ export const RiskScoringLab: React.FC<RiskScoringLabProps> = ({
                   </div>
                   <div>
                     <label className="mb-1 block font-bold text-[#310264]">Existing Monthly Debt Service (KES)</label>
-                    <input
+                    <NumberField
                       type="number"
                       min={0}
                       value={inputs.existingMonthlyDebtServiceKes}
@@ -931,7 +932,7 @@ export const RiskScoringLab: React.FC<RiskScoringLabProps> = ({
                   </div>
                   <div>
                     <label className="mb-1 block font-bold text-[#310264]">Proposed Monthly Instalment (KES)</label>
-                    <input
+                    <NumberField
                       type="number"
                       min={0}
                       value={inputs.proposedMonthlyInstalmentKes}
@@ -944,7 +945,7 @@ export const RiskScoringLab: React.FC<RiskScoringLabProps> = ({
                 <div className="grid gap-3 sm:grid-cols-3">
                   <div>
                     <label className="mb-1 block font-bold text-[#310264]">Liquidity Buffer (Days)</label>
-                    <input
+                    <NumberField
                       type="number"
                       min={0}
                       value={inputs.liquidityBufferDays ?? 0}
@@ -954,7 +955,7 @@ export const RiskScoringLab: React.FC<RiskScoringLabProps> = ({
                   </div>
                   <div>
                     <label className="mb-1 block font-bold text-[#310264]">Top-Customer Share (%)</label>
-                    <input
+                    <NumberField
                       type="number"
                       min={0}
                       max={100}
@@ -965,7 +966,7 @@ export const RiskScoringLab: React.FC<RiskScoringLabProps> = ({
                   </div>
                   <div>
                     <label className="mb-1 block font-bold text-[#310264]">Positive Cash Months (0–6)</label>
-                    <input
+                    <NumberField
                       type="number"
                       min={0}
                       max={6}
@@ -988,7 +989,7 @@ export const RiskScoringLab: React.FC<RiskScoringLabProps> = ({
                   {inputs.recurringRevenueEvidenced && (
                     <div>
                       <label className="mb-1 block font-bold text-[#310264]">Verified MRR (KES) → auto computes DRR (÷30.4) & ARR (×12)</label>
-                      <input
+                      <NumberField
                         type="number"
                         min={0}
                         value={inputs.mrrVerifiedKes ?? 0}
@@ -1095,7 +1096,7 @@ export const RiskScoringLab: React.FC<RiskScoringLabProps> = ({
                     <div className="flex items-center justify-between">
                       <span className="font-semibold text-[#310264]">{c.label}</span>
                       <div className="flex items-center gap-1.5 font-mono-num">
-                        <input
+                        <NumberField
                           type="number"
                           min={0}
                           max={c.max}

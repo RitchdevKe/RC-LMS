@@ -1,3 +1,4 @@
+import { NumberField } from '../../components/common/NumberField';
 import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
@@ -186,7 +187,7 @@ export const FacilitiesModule: React.FC<FacilitiesModuleProps> = ({
     const revHeadroom = facilities
       .filter((f) => f.structure === 'REVOLVING' && f.status === 'ACTIVE')
       .reduce(
-        (s, f) => s + Math.max(0, Number(f.approved_limit_cents || 0) - Number(f.outstanding_principal_cents || 0)),
+        (s, f) => s + (f.available_limit_cents ?? Math.max(0, Number(f.approved_limit_cents || 0) - Number(f.outstanding_principal_cents || 0))),
         0
       );
     const watchCount = facilities.filter((f) => f.status === 'OVERDUE' || f.status === 'RESTRUCTURED' || Number(f.days_past_due || 0) > 0).length;
@@ -595,7 +596,7 @@ export const FacilitiesModule: React.FC<FacilitiesModuleProps> = ({
           <div className="grid gap-4 md:grid-cols-2">
             {pfFacilities.map((f) => {
               const util = pctOf(f.outstanding_principal_cents, f.approved_limit_cents);
-              const avail = Math.max(0, Number(f.approved_limit_cents || 0) - Number(f.outstanding_principal_cents || 0));
+              const avail = (f.available_limit_cents ?? Math.max(0, Number(f.approved_limit_cents || 0) - Number(f.outstanding_principal_cents || 0)));
               return (
                 <div key={f.id} className="rounded-2xl border-t-4 border-t-[#9403AC] border border-[#E6E0F0] bg-white p-5 text-xs">
                   <div className="flex items-start justify-between">
@@ -700,7 +701,7 @@ export const FacilitiesModule: React.FC<FacilitiesModuleProps> = ({
           <div className="grid gap-4 md:grid-cols-2">
             {wcFacilities.map((f) => {
               const util = pctOf(f.outstanding_principal_cents, f.approved_limit_cents);
-              const avail = Math.max(0, Number(f.approved_limit_cents || 0) - Number(f.outstanding_principal_cents || 0));
+              const avail = (f.available_limit_cents ?? Math.max(0, Number(f.approved_limit_cents || 0) - Number(f.outstanding_principal_cents || 0)));
               return (
                 <div
                   key={f.id}
@@ -914,7 +915,7 @@ export const FacilitiesModule: React.FC<FacilitiesModuleProps> = ({
               </div>
               <div>
                 <label className="mb-1 block font-bold text-[#310264]">Drawdown Amount (KES)</label>
-                <input
+                <NumberField
                   type="number"
                   required
                   min={0.01}

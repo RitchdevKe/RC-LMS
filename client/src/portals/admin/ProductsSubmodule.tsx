@@ -1,3 +1,5 @@
+import {IndividualQuote} from './IndividualQuote';
+import { NumberField } from '../../components/common/NumberField';
 import React, { useMemo, useState } from 'react';
 import { useInitiatorMayApprove } from '../../hooks/useApprovalControls';
 import {
@@ -126,6 +128,7 @@ export const ProductsSubmodule: React.FC<ProductsSubmoduleProps> = ({
   const [contractTemplate, setContractTemplate] = useState<'OFFER_LETTER' | 'EMPLOYER_MANDATE' | 'FACILITY_AGREEMENT'>('OFFER_LETTER');
   const [contractObligorKey, setContractObligorKey] = useState<string>(smes[0] ? `SME:${smes[0].id}` : '');
   const pricingSelfOk = useInitiatorMayApprove('PRODUCT_PRICING');
+  const [term,setTerm]=useState(1);
   const [contractAmountKes, setContractAmountKes] = useState(2500000);
 
   const summary = useMemo(() => {
@@ -155,15 +158,15 @@ export const ProductsSubmodule: React.FC<ProductsSubmoduleProps> = ({
     const minK = Math.round(Number(p.min_amount_cents || 0) / 100);
     const maxK = Math.round(Number(p.max_amount_cents || 0) / 100);
     setQuotePrincipalKes(Math.min(maxK, Math.max(minK, p.family === 'SALARY_ADVANCE' ? 20000 : 1500000)));
-    setQuoteTenorDays(p.family === 'SALARY_ADVANCE' || p.family === 'PAYROLL_FINANCING' ? 30 : 180);
+    setQuoteTenorDays(p.family==='INDIVIDUAL_LOAN'||p.family === 'SALARY_ADVANCE' || p.family === 'PAYROLL_FINANCING' ? 30 : 180);
   };
 
   const openContract = (p: any) => {
     setContractProd(p);
-    if (!contractObligorKey && smes[0]) {
-      setContractObligorKey(`SME:${smes[0].id}`);
-    }
-    setContractAmountKes(p.family === 'SALARY_ADVANCE' ? 20000 : 2500000);
+    const personal=p.family==='INDIVIDUAL_LOAN';
+    setContractObligorKey(personal?(individuals[0]?'IND:'+individuals[0].id:''):(smes[0]?'SME:'+smes[0].id:''));
+    setContractAmountKes(personal?0:p.family==='SALARY_ADVANCE'?20000:2500000);
+    setTerm(1);
     setContractTemplate(
       p.family === 'SALARY_ADVANCE' || p.family === 'PAYROLL_FINANCING'
         ? 'EMPLOYER_MANDATE'
@@ -507,7 +510,7 @@ export const ProductsSubmodule: React.FC<ProductsSubmoduleProps> = ({
             <div className="grid grid-cols-2 gap-2">
               <div>
                 <label className="mb-1 block font-bold text-[#310264]">Monthly Interest (% / mo)</label>
-                <input
+                <NumberField
                   type="number"
                   step="0.05"
                   min={0}
@@ -518,7 +521,7 @@ export const ProductsSubmodule: React.FC<ProductsSubmoduleProps> = ({
               </div>
               <div>
                 <label className="mb-1 block font-bold text-[#310264]">Processing Fee (%)</label>
-                <input
+                <NumberField
                   type="number"
                   step="0.05"
                   min={0}
@@ -531,7 +534,7 @@ export const ProductsSubmodule: React.FC<ProductsSubmoduleProps> = ({
             <div className="grid grid-cols-2 gap-2">
               <div>
                 <label className="mb-1 block font-bold text-[#310264]">Access Fee (%)</label>
-                <input
+                <NumberField
                   type="number"
                   step="0.05"
                   min={0}
@@ -542,7 +545,7 @@ export const ProductsSubmodule: React.FC<ProductsSubmoduleProps> = ({
               </div>
               <div>
                 <label className="mb-1 block font-bold text-[#310264]">Maintenance Fee (% / mo)</label>
-                <input
+                <NumberField
                   type="number"
                   step="0.05"
                   min={0}
@@ -555,7 +558,7 @@ export const ProductsSubmodule: React.FC<ProductsSubmoduleProps> = ({
             <div className="grid grid-cols-2 gap-2">
               <div>
                 <label className="mb-1 block font-bold text-[#310264]">Min Limit (KES)</label>
-                <input
+                <NumberField
                   type="number"
                   min={500}
                   value={editForm.minAmountKes}
@@ -565,7 +568,7 @@ export const ProductsSubmodule: React.FC<ProductsSubmoduleProps> = ({
               </div>
               <div>
                 <label className="mb-1 block font-bold text-[#310264]">Max Limit (KES)</label>
-                <input
+                <NumberField
                   type="number"
                   min={1000}
                   value={editForm.maxAmountKes}
@@ -609,16 +612,17 @@ export const ProductsSubmodule: React.FC<ProductsSubmoduleProps> = ({
       >
         {quoteProd && (() => {
           const months = quoteTenorDays / 30;
+          const invalidTerm=quoteProd.family==='INDIVIDUAL_LOAN'&&![1,2,3].includes(months);
           const feeAmt = Math.round((quotePrincipalKes * Number(quoteProd.fee_bps || 0)) / 10000);
           const accessAmt = Math.round((quotePrincipalKes * Number(quoteProd.access_fee_bps || 0)) / 10000);
           const maintAmt = Math.round(quotePrincipalKes * (Number(quoteProd.maintenance_fee_bps || 0) / 10000) * months);
-          const interestAmt = Math.round(
+          const interestAmt = quoteProd.family==='INDIVIDUAL_LOAN'?Math.round(quotePrincipalKes*Number(quoteProd.interest_rate_bps)*months/100)/100:Math.round(
             quotePrincipalKes * (Number(quoteProd.interest_rate_bps || 0) / 10000) * months
           );
           const totalFeesAndInterest = feeAmt + accessAmt + maintAmt + interestAmt;
-          const netDisbursed =
+          const netDisbursed = quoteProd.family==='INDIVIDUAL_LOAN'?quotePrincipalKes-interestAmt:
             quoteProd.family === 'SALARY_ADVANCE' ? quotePrincipalKes - feeAmt - accessAmt : quotePrincipalKes;
-          const totalRepay =
+          const totalRepay = quoteProd.family==='INDIVIDUAL_LOAN'?quotePrincipalKes:
             quoteProd.family === 'SALARY_ADVANCE'
               ? quotePrincipalKes + maintAmt + interestAmt
               : quotePrincipalKes + totalFeesAndInterest;
@@ -630,7 +634,7 @@ export const ProductsSubmodule: React.FC<ProductsSubmoduleProps> = ({
               <div className="grid grid-cols-2 gap-2">
                 <div>
                   <label className="mb-1 block font-bold text-[#310264]">Principal Amount (KES)</label>
-                  <input
+                  <NumberField
                     type="number"
                     min={1000}
                     value={quotePrincipalKes}
@@ -640,10 +644,11 @@ export const ProductsSubmodule: React.FC<ProductsSubmoduleProps> = ({
                 </div>
                 <div>
                   <label className="mb-1 block font-bold text-[#310264]">Tenor (Days — {months.toFixed(1)} mos)</label>
-                  <input
+                  <NumberField
                     type="number"
-                    min={1}
-                    max={1095}
+                    min={quoteProd.family==='INDIVIDUAL_LOAN'?30:1}
+                    max={quoteProd.family==='INDIVIDUAL_LOAN'?90:1095}
+                    step={quoteProd.family==='INDIVIDUAL_LOAN'?30:1}
                     value={quoteTenorDays}
                     onChange={(e) => setQuoteTenorDays(Number(e.target.value))}
                     className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num"
@@ -651,7 +656,8 @@ export const ProductsSubmodule: React.FC<ProductsSubmoduleProps> = ({
                 </div>
               </div>
 
-              <div className="rounded-2xl border border-[#E6E0F0] bg-[#FAF8FD] p-4 space-y-2">
+              {invalidTerm&&<p role="alert">Choose 30, 60 or 90 days for an individual loan quote.</p>}
+              <div hidden={invalidTerm} className="rounded-2xl border border-[#E6E0F0] bg-[#FAF8FD] p-4 space-y-2">
                 <div className="flex justify-between">
                   <span className="text-[#5B4D72]">Monthly Interest ({(Number(quoteProd.interest_rate_bps || 0) / 100).toFixed(2)}% p.m. × {months.toFixed(1)}m):</span>
                   <strong className="font-mono-num text-[#310264]">KES {interestAmt.toLocaleString()}</strong>
@@ -701,7 +707,7 @@ export const ProductsSubmodule: React.FC<ProductsSubmoduleProps> = ({
                 className="rounded-xl border border-[#E6E0F0] px-2.5 py-2 font-semibold text-[#310264]"
               >
                 <option value="OFFER_LETTER">Facility Offer Letter</option>
-                <option value="EMPLOYER_MANDATE">Employer Payroll Mandate</option>
+                {contractProd.family!=='INDIVIDUAL_LOAN'&&<option value="EMPLOYER_MANDATE">Employer Payroll Mandate</option>}
                 <option value="FACILITY_AGREEMENT">Master Facility Agreement</option>
               </select>
               <select
@@ -711,21 +717,21 @@ export const ProductsSubmodule: React.FC<ProductsSubmoduleProps> = ({
               >
                 <option value="" disabled>Select a registered borrower</option>
                 <optgroup label="SMEs & Employers">
-                  {smes.map((s) => (
+                  {contractProd.family!=='INDIVIDUAL_LOAN'&&smes.map((s) => (
                     <option key={s.id} value={`SME:${s.id}`}>
                       {s.legal_name}
                     </option>
                   ))}
                 </optgroup>
                 <optgroup label="Individuals">
-                  {individuals.map((i) => (
+                  {contractProd.family==='INDIVIDUAL_LOAN'&&individuals.map((i) => (
                     <option key={i.id} value={`IND:${i.id}`}>
                       {i.full_name}
                     </option>
                   ))}
                 </optgroup>
               </select>
-              <input
+              <NumberField
                 type="number"
                 value={contractAmountKes}
                 onChange={(e) => setContractAmountKes(Number(e.target.value))}
@@ -748,6 +754,10 @@ export const ProductsSubmodule: React.FC<ProductsSubmoduleProps> = ({
               <div><strong>Primary Contact:</strong> {selectedContractParty.contact}</div>
               </> : <p role="alert">Select a registered borrower to prepare this document.</p>}
               <div><strong>Facility Limit:</strong> <span className="font-mono-num font-bold text-[#310264]">KES {contractAmountKes.toLocaleString()}</span></div>
+              {contractProd.family==='INDIVIDUAL_LOAN'&&<>
+                <label>Term in months <select value={term} onChange={e=>setTerm(Number(e.target.value))}>{[1,2,3].map(n=><option key={n}>{n}</option>)}</select></label>
+                <IndividualQuote amount={Math.round(contractAmountKes*100)} rate={contractProd.interest_rate_bps} days={term*30}/>
+              </>}
               <div><strong>Pricing Schedule:</strong> {(Number(contractProd.interest_rate_bps || 0) / 100).toFixed(2)}% p.m. (monthly) • Processing Fee {(Number(contractProd.fee_bps || 0) / 100).toFixed(2)}% • Access Fee {(Number(contractProd.access_fee_bps || 0) / 100).toFixed(2)}% • Maintenance Fee {(Number(contractProd.maintenance_fee_bps || 0) / 100).toFixed(2)}% p.m.</div>
               <div><strong>Governing Law & Currency:</strong> Republic of Kenya • Kenya Shillings (KES)</div>
               <div className="pt-1 text-[11px] text-[#5B4D72]">
@@ -758,7 +768,7 @@ export const ProductsSubmodule: React.FC<ProductsSubmoduleProps> = ({
             <div className="flex justify-end gap-2">
               <button
                 type="button"
-                disabled={!selectedContractParty}
+                disabled={!selectedContractParty||contractAmountKes*100<contractProd.min_amount_cents||contractAmountKes*100>contractProd.max_amount_cents}
                 onClick={() => window.print()}
                 className="rc-btn-primary inline-flex items-center gap-1.5 rounded-xl px-4 py-2 font-semibold"
               >

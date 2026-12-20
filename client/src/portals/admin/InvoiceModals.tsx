@@ -1,3 +1,4 @@
+import { NumberField } from '../../components/common/NumberField';
 import React, { useEffect, useState } from 'react';
 import {
   Check,
@@ -384,7 +385,7 @@ export const GenerateInvoiceModal: React.FC<GenerateInvoiceModalProps> = ({
             <div className="grid grid-cols-2 gap-2">
               <div>
                 <label className="mb-1 block font-bold text-[#310264]">Principal Due (KES)</label>
-                <input
+                <NumberField
                   type="number"
                   min={0}
                   value={principalDueKes}
@@ -394,7 +395,7 @@ export const GenerateInvoiceModal: React.FC<GenerateInvoiceModalProps> = ({
               </div>
               <div>
                 <label className="mb-1 block font-bold text-[#310264]">Monthly Interest (KES)</label>
-                <input
+                <NumberField
                   type="number"
                   min={0}
                   value={interestDueKes}
@@ -406,7 +407,7 @@ export const GenerateInvoiceModal: React.FC<GenerateInvoiceModalProps> = ({
             <div className="grid grid-cols-3 gap-2">
               <div>
                 <label className="mb-1 block text-[11px] font-bold text-[#5B4D72]">Processing Fee</label>
-                <input
+                <NumberField
                   type="number"
                   min={0}
                   value={processingFeeKes}
@@ -416,7 +417,7 @@ export const GenerateInvoiceModal: React.FC<GenerateInvoiceModalProps> = ({
               </div>
               <div>
                 <label className="mb-1 block text-[11px] font-bold text-[#5B4D72]">Access Fee</label>
-                <input
+                <NumberField
                   type="number"
                   min={0}
                   value={accessFeeKes}
@@ -426,7 +427,7 @@ export const GenerateInvoiceModal: React.FC<GenerateInvoiceModalProps> = ({
               </div>
               <div>
                 <label className="mb-1 block text-[11px] font-bold text-[#5B4D72]">Maintenance Fee</label>
-                <input
+                <NumberField
                   type="number"
                   min={0}
                   value={maintenanceFeeKes}
@@ -476,7 +477,7 @@ export const GenerateInvoiceModal: React.FC<GenerateInvoiceModalProps> = ({
                 }}
                 className="col-span-2 rounded-lg border border-[#E6E0F0] px-2 py-1.5 font-mono-num text-right"
               />
-              <input
+              <NumberField
                 type="number"
                 min={0}
                 placeholder="Unit KES"

@@ -1,3 +1,5 @@
+import {IndividualQuote} from './IndividualQuote';
+import { NumberField } from '../../components/common/NumberField';
 import { ApprovalPending } from '../../api/client';
 import { downloadCollateralEvidence } from '../../api/collateralEvidence';
 import React, { useMemo, useState } from 'react';
@@ -1350,7 +1352,7 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
                             onClick={() => {
                               setCreditDecisionModal(a);
                               setCreditDecisionForm(opsData.approvalProgress?.find(p=>p.kind==='credit'&&p.id===a.id)?.proposal ??
-                                { decision: 'APPROVE', rationale: '', disburseImmediately: false, statementRef: '' });
+                                { decision: 'APPROVE', rationale: '', disburseImmediately: a.product_family==='INDIVIDUAL_LOAN', statementRef: '' });
                             }}
                             className="rounded-xl bg-[#087F8C] px-3 py-1.5 font-bold text-white hover:bg-[#06636D]"
                           >
@@ -2332,7 +2334,7 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
                 </div>
                 <div>
                   <label className="mb-1 block font-bold text-[#310264]">SLA (Hours)</label>
-                  <input
+                  <NumberField
                     type="number"
                     min={1}
                     max={720}
@@ -2548,10 +2550,12 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
                 </select>
               </div>
 
+              {creditDecisionModal.product_family==='INDIVIDUAL_LOAN'&&<IndividualQuote amount={creditDecisionModal.requested_amount_cents} days={creditDecisionModal.tenor_days} rate={creditDecisionModal.submission_interest_bps}/>}
               {creditDecisionForm.decision === 'APPROVE' && creditDecisionModal.product_family !== 'PAYROLL_FINANCING' && (
                 <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-2.5">
                   <input
                     type="checkbox"
+                    disabled={creditDecisionModal.product_family==='INDIVIDUAL_LOAN'&&creditDecisionForm.disburseImmediately}
                     checked={creditDecisionForm.disburseImmediately}
                     onChange={(e) => setCreditDecisionForm({ ...creditDecisionForm, disburseImmediately: e.target.checked })}
                     className="h-4 w-4 accent-[#310264]"

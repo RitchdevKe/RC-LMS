@@ -495,7 +495,7 @@ BEGIN SELECT RAISE(ABORT, 'Unknown verification subject'); END;
 CREATE TABLE IF NOT EXISTS products (
   id TEXT PRIMARY KEY,
   code TEXT UNIQUE NOT NULL,
-  family TEXT NOT NULL CHECK (family IN ('SALARY_ADVANCE','PAYROLL_FINANCING','WORKING_CAPITAL','DIGITAL_INFRASTRUCTURE')),
+  family TEXT NOT NULL CHECK (family IN ('SALARY_ADVANCE','PAYROLL_FINANCING','WORKING_CAPITAL','DIGITAL_INFRASTRUCTURE','INDIVIDUAL_LOAN')),
   name TEXT NOT NULL,
   version INTEGER NOT NULL DEFAULT 1,
   audience TEXT NOT NULL,
@@ -552,7 +552,7 @@ CREATE TABLE IF NOT EXISTS manual_journal_requests (
 CREATE TABLE IF NOT EXISTS credit_applications (
   id TEXT PRIMARY KEY,
   application_no TEXT UNIQUE NOT NULL,
-  product_family TEXT NOT NULL CHECK (product_family IN ('SALARY_ADVANCE','PAYROLL_FINANCING','WORKING_CAPITAL','DIGITAL_INFRASTRUCTURE')),
+  product_family TEXT NOT NULL CHECK (product_family IN ('SALARY_ADVANCE','PAYROLL_FINANCING','WORKING_CAPITAL','DIGITAL_INFRASTRUCTURE','INDIVIDUAL_LOAN')),
   product_subtype TEXT,
   structure TEXT NOT NULL CHECK (structure IN ('TERM','REVOLVING','ADVANCE')),
   borrower_type TEXT NOT NULL CHECK (borrower_type IN ('INDIVIDUAL','SME')),
@@ -671,7 +671,7 @@ CREATE TABLE IF NOT EXISTS facilities (
   id TEXT PRIMARY KEY,
   facility_no TEXT UNIQUE NOT NULL,
   application_id TEXT,
-  product_family TEXT NOT NULL CHECK (product_family IN ('SALARY_ADVANCE','PAYROLL_FINANCING','WORKING_CAPITAL','DIGITAL_INFRASTRUCTURE')),
+  product_family TEXT NOT NULL CHECK (product_family IN ('SALARY_ADVANCE','PAYROLL_FINANCING','WORKING_CAPITAL','DIGITAL_INFRASTRUCTURE','INDIVIDUAL_LOAN')),
   product_subtype TEXT,
   structure TEXT NOT NULL CHECK (structure IN ('TERM','REVOLVING','ADVANCE')),
   obligor_type TEXT NOT NULL CHECK (obligor_type IN ('INDIVIDUAL','SME')),
@@ -696,6 +696,22 @@ CREATE TABLE IF NOT EXISTS facilities (
   agreement_ref TEXT,
   created_at TEXT NOT NULL
 );
+
+-- Limit decisions are immutable after review. The last approval is effective,
+-- even if expired (an older limit must never become active again).
+CREATE TABLE IF NOT EXISTS employer_limit_requests (
+  id TEXT PRIMARY KEY, sme_id TEXT NOT NULL REFERENCES smes(id),
+  kind TEXT NOT NULL CHECK(kind IN ('PAYROLL','AGGREGATE','EMPLOYEE')),
+  target_id TEXT NOT NULL, previous_cents INTEGER, amount_cents INTEGER NOT NULL CHECK(amount_cents>=0),
+  expires_on TEXT NOT NULL, review_on TEXT NOT NULL, reason TEXT NOT NULL,
+  requested_by TEXT NOT NULL REFERENCES users(id), created_at TEXT NOT NULL,
+  product_id TEXT NOT NULL, product_version INTEGER NOT NULL, product_snapshot TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'PENDING' CHECK(status IN ('PENDING','APPROVED','REJECTED','WITHDRAWN')),
+  decided_by TEXT REFERENCES users(id), decided_at TEXT, decision_note TEXT, facility_id TEXT REFERENCES facilities(id)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS employer_limit_pending ON employer_limit_requests(sme_id,kind,target_id) WHERE status='PENDING';
+CREATE INDEX IF NOT EXISTS employer_limit_history ON employer_limit_requests(sme_id,kind,target_id,status);
+CREATE INDEX IF NOT EXISTS employer_limit_facility ON employer_limit_requests(facility_id,status);
 
 -- 8. Salary Advance Requests (Employer is Obligor, Employee is Beneficiary)
 CREATE TABLE IF NOT EXISTS invoice_email_links (

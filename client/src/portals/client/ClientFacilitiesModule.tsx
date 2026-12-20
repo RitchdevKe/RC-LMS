@@ -1,3 +1,4 @@
+import { NumberField } from '../../components/common/NumberField';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
@@ -1565,7 +1566,7 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
             </div>
             <div>
               <label className="block font-semibold text-slate-600 mb-1">Amount (KES)</label>
-              <input
+              <NumberField
                 type="number"
                 min={0.01}
                 step={0.01}

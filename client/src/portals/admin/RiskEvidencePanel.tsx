@@ -1,3 +1,4 @@
+import { NumberField } from '../../components/common/NumberField';
 import { DocumentReview } from '../../components/common/DocumentReview';
 import React, { useMemo, useRef, useState } from 'react';
 import {
@@ -493,7 +494,7 @@ export const RiskEvidencePanel: React.FC<RiskEvidencePanelProps> = ({
               {selectedCategoryMeta?.isStatement ? (
                 <div>
                   <label className="mb-1 block font-bold text-[#310264]">Coverage Months</label>
-                  <input
+                  <NumberField
                     type="number"
                     min={0}
                     max={36}

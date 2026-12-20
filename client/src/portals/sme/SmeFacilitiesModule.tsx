@@ -94,7 +94,7 @@ const PRODUCT_META: Record<
 
 function drawdownHeadroom(facility: any): number {
   if (facility.status !== 'ACTIVE' || facility.structure !== 'REVOLVING') return 0;
-  return Math.max(0, Number(facility.approved_limit_cents || 0) - Number(facility.outstanding_principal_cents || 0));
+  return (facility.available_limit_cents ?? Math.max(0, Number(facility.approved_limit_cents || 0) - Number(facility.outstanding_principal_cents || 0)));
 }
 
 function productLabel(family: string): string {

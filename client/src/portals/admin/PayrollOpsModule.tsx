@@ -1,3 +1,4 @@
+import { NumberField } from '../../components/common/NumberField';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
@@ -609,7 +610,7 @@ export const PayrollOpsModule: React.FC<PayrollOpsModuleProps> = ({
 
           <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
             {employerProfiles.map((emp) => {
-              const headroom = Math.max(0, Number(emp.pf_limit_cents || 0) - Number(emp.pf_outstanding_cents || 0));
+              const headroom = (emp.pf_available_cents ?? Math.max(0, Number(emp.pf_limit_cents || 0) - Number(emp.pf_outstanding_cents || 0)));
               return (
                 <div key={emp.id} className="min-w-0 rounded-2xl border border-[#E6E0F0] border-t-4 border-t-[#310264] bg-white p-4 text-xs sm:p-5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -773,7 +774,7 @@ export const PayrollOpsModule: React.FC<PayrollOpsModuleProps> = ({
               </div>
               <div>
                 <label className="mb-1 block font-bold text-[#310264]">Amount (KES)</label>
-                <input
+                <NumberField
                   type="number"
                   required
                   aria-label="Amount (KES)" min={0.01} step={0.01} max={repayModal.outstanding_cents / 100}

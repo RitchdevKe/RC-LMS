@@ -1,3 +1,4 @@
+import { NumberField } from '../../components/common/NumberField';
 import { DrawdownAllocation, type OpenDrawdown } from './DrawdownAllocation';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
@@ -1475,7 +1476,7 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
             className="space-y-3 text-xs"
           >
             <div className="grid grid-cols-2 gap-2">
-              <input
+              <NumberField
                 type="number"
                 required
                 min="0.01" step="0.01"
@@ -1720,7 +1721,7 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
             </div>
             <div>
               <label className="mb-1 block font-bold text-[#310264]">Provision Amount (KES)</label>
-              <input
+              <NumberField
                 type="number"
                 required
                 min={0.01}

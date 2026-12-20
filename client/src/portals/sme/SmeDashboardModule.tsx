@@ -77,7 +77,7 @@ export const SmeDashboardModule: React.FC<SmeDashboardModuleProps> = ({
     const totalExposure = facilities.reduce((s: number, f: any) => s + Number(f.outstanding_principal_cents || 0), 0);
     const pfFacility = facilities.find((f: any) => f.product_family === 'PAYROLL_FINANCING');
     const pfAvailable = pfFacility
-      ? Math.max(0, Number(pfFacility.approved_limit_cents || 0) - Number(pfFacility.outstanding_principal_cents || 0))
+      ? (pfFacility.available_limit_cents ?? Math.max(0, Number(pfFacility.approved_limit_cents || 0) - Number(pfFacility.outstanding_principal_cents || 0)))
       : 0;
     const activeAdvances = salaryAdvances.filter((a: any) =>
       ['DISBURSED', 'EMPLOYER_OVERDUE'].includes(a.status)

@@ -1,3 +1,4 @@
+import { NumberField } from '../../components/common/NumberField';
 import { DrawdownAllocation, type OpenDrawdown } from './DrawdownAllocation';
 import React, { useMemo, useState } from 'react';
 import {
@@ -1664,7 +1665,7 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
                 <option value="BANK_TRANSFER">Bank EFT / RTGS</option>
                 <option value="MPESA">M-Pesa Paybill</option>
               </select>
-              <input
+              <NumberField
                 type="number"
                 required
                 min={0.01}
@@ -1837,7 +1838,7 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
               onChange={(e) => setReconForm({ ...reconForm, counterparty: e.target.value })}
               className="rounded-xl border border-[#E6E0F0] px-3 py-2"
             />
-            <input
+            <NumberField
               type="number"
               required
               min={1}

@@ -1,3 +1,4 @@
+import { payrollCapacity } from './employerLimits.js';
 import { financialAuditActor } from './financialAuditActor.js';
 import { findOutboundEvidence, matchOutboundEvidence } from './outboundEvidence.js';
 import type { DatabaseSync } from 'node:sqlite';
@@ -223,7 +224,9 @@ export function preparePayrollBatch(
     const totalSaDeductionCents = resolvedLines.reduce((s, l) => s + l.saDeductionCents, 0);
     const totalPayoutCents = resolvedLines.reduce((s, l) => s + l.netPayoutCents, 0);
 
-    const availableLimitCents = facility.approved_limit_cents - facility.outstanding_principal_cents;
+    const capacity = payrollCapacity(db,facility.id);
+    if(capacity.expired) throw new Error('Payroll financing limit expired. Request a renewal before preparing payroll.');
+    const availableLimitCents = capacity.available;
     if (totalNetSalaryCents > availableLimitCents) {
       throw new Error(
         `Batch funding total (${totalNetSalaryCents / 100} KES) exceeds available Payroll Financing limit (${availableLimitCents / 100} KES).`
@@ -580,7 +583,9 @@ export function releasePayrollBatch(
         (err as Error & { statusCode?: number }).statusCode = 400;
         throw err;
       }
-      if (pfFac.outstanding_principal_cents + totalDrawdownDelta > pfFac.approved_limit_cents) {
+      const free = payrollCapacity(db,batch.facility_id,batch.id);
+      if(free.expired) throw Object.assign(new Error('Payroll financing limit expired. Request a renewal before releasing payroll.'),{statusCode:400});
+      if (totalDrawdownDelta > free.available) {
         const err = new Error('Batch release exceeds available Payroll Financing facility headroom.');
         (err as Error & { statusCode?: number }).statusCode = 400;
         throw err;

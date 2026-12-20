@@ -1,3 +1,4 @@
+import { approvedLimit, advanceUsage, available } from './employerLimits.js';
 import { findOutboundEvidence, matchOutboundEvidence } from './outboundEvidence.js';
 import { financialAuditActor } from './financialAuditActor.js';
 import type { DatabaseSync } from 'node:sqlite';
@@ -137,23 +138,18 @@ export function checkSalaryAdvanceEligibility(
   const netSalaryCents = snapshot?.net_salary_cents ?? 0;
   const oneThirdLimitCents = oneThirdCapCents(netSalaryCents, 'WHOLE_SHILLING_FLOOR');
 
-  const activeUsedRow = db
-    .prepare(
-      `SELECT COALESCE(SUM(requested_amount_cents), 0) AS used_cents
-       FROM salary_advances
-       WHERE employee_id = ?
-         AND status IN ('REQUESTED','APPROVED','DISBURSED','EMPLOYER_OVERDUE')`
-    )
-    .get(employeeId) as { used_cents: number };
-
-  const usedThisCycleCents = activeUsedRow.used_cents;
+  const usedThisCycleCents = advanceUsage(db,emp.sme_id,employeeId);
+  const employeeLimit = approvedLimit(db,emp.sme_id,'EMPLOYEE',employeeId);
+  const aggregateLimit = approvedLimit(db,emp.sme_id,'AGGREGATE',emp.sme_id);
+  const individualFree = available(employeeLimit,usedThisCycleCents);
+  const aggregateFree = aggregateLimit ? available(aggregateLimit,advanceUsage(db,emp.sme_id)) : Infinity;
   const permit=snapshot && db.prepare('SELECT * FROM ussd_permitted_sources WHERE id=?').get(snapshot.id);
   // A settled advance still counts against the exceptional total. A timeout
   // is unresolved and must reserve capacity until a definitive provider result.
   const consumed=permit && db.prepare(`SELECT COALESCE(sum(requested_amount_cents),0) cents FROM salary_advances
     WHERE snapshot_id=? AND status<>'FAILED'`).get(snapshot!.id);
   const remaining=permit ? Number(permit.max_cents)-Number(consumed!.cents) : oneThirdLimitCents;
-  const availableLimitCents = Math.max(0,Math.min(remaining,oneThirdLimitCents-usedThisCycleCents));
+  const availableLimitCents = Math.max(0,Math.min(remaining,oneThirdLimitCents-usedThisCycleCents,individualFree,aggregateFree));
 
   const product = db.prepare("SELECT status, min_amount_cents, max_amount_cents FROM products WHERE family = 'SALARY_ADVANCE' ORDER BY version DESC LIMIT 1").get();
   const minimumRequestCents = permit ? 2000 : Number(product?.min_amount_cents ?? 0);
@@ -198,7 +194,9 @@ export function checkSalaryAdvanceEligibility(
     );
   }
   if (snapshot && availableLimitCents <= 0) {
-    reasons.push('One-third net salary eligibility limit has been fully utilised for this cycle.');
+    if(aggregateFree===0) reasons.push(aggregateLimit!.expires_on<todayNairobiISO() ? 'Your employer salary advance limit has expired.' : 'Your employer salary advance limit is fully used.');
+    else if(individualFree===0) reasons.push(employeeLimit!.expires_on<todayNairobiISO() ? 'Your personal salary advance limit has expired.' : 'Your personal salary advance limit is fully used.');
+    else reasons.push('One-third net salary eligibility limit has been fully utilised for this cycle.');
   }
 
   return {
@@ -272,7 +270,7 @@ export function requestSalaryAdvance(
     }
     if (params.requestedAmountCents > elig.availableLimitCents) {
       const err = new Error(
-        `Requested amount exceeds available one-third net salary limit (${elig.availableLimitCents / 100} KES).`
+        `Requested amount exceeds the available salary advance limit (${elig.availableLimitCents / 100} KES).`
       );
       (err as Error & { statusCode?: number }).statusCode = 400;
       throw err;

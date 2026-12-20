@@ -1,3 +1,4 @@
+import { EmployerCreditLimits } from './EmployerCreditLimits';
 import React, { useState, useEffect, useRef } from 'react';
 import { Building2, Copy, Download, Search, X } from 'lucide-react';
 import { apiFetch, downloadKycOriginal } from '../../api/client';
@@ -1012,6 +1013,10 @@ export default function EmployerDesk({ user, page, navigate }: Props) {
                   ))}
               </details>
             )}
+            <details className="my-4 rounded-xl border border-[#ded5ef] bg-white p-4">
+              <summary className="cursor-pointer font-bold">Credit Limits</summary>
+              <EmployerCreditLimits key={s.id} employerId={s.id} />
+            </details>
             <Evidence profile={profile} user={user} save={save} notify={notify} />
             <details>
               <summary>Payments · Salary advance recovery</summary>

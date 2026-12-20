@@ -1,3 +1,5 @@
+import {EmployerCreditLimits} from './EmployerCreditLimits';
+import { NumberField } from '../../components/common/NumberField';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Building2,
@@ -30,6 +32,7 @@ interface RegistryModuleProps {
   custData: { individuals: any[]; smes: any[]; branches: any[]; directors: any[]; affiliates?: any[] };
   onReload: () => void;
   onNavigate?: (nav: string) => void;
+  apply?:(id:string,family:string)=>void;
   onOpenRegisterSme: () => void;
   onOpenRegisterInd: () => void;
   onNotify: (msg: string) => void;
@@ -66,7 +69,7 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
   user,
   custData,
   onReload,
-  onOpenRegisterSme,
+  apply,onOpenRegisterSme,
   onOpenRegisterInd,
   onNotify,
   onError,
@@ -75,6 +78,14 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
   const caps = user?.access?.capabilities;
   const canAdd = caps ? caps.canAdd : true;
   const canEdit = caps ? caps.canEdit : true;
+  const [limitsFor,showLimits]=useState<any>(null);
+  const shortcuts=(s:any)=><div className="mt-2 flex flex-wrap gap-2">
+    {!!(s.payroll_financing_enabled||s.salary_advance_enabled)&&<button type="button" className="rounded-lg border border-[#d7c6e7] px-3 py-2 text-xs font-semibold text-[#500684]" onClick={()=>showLimits(s)}>{s.payroll_financing_enabled?'Payroll & credit limits':'Salary advance limits'}</button>}
+    {canAdd&&user?.access?.allowedSubmodules.includes('credit:applications')&&<>
+      {!!s.working_capital_enabled&&<button type="button" className="rounded-lg bg-[#087F8C] px-3 py-2 text-xs font-semibold text-white" onClick={()=>apply?.(s.id,'WORKING_CAPITAL')}>Apply for working capital</button>}
+      {!!s.payroll_financing_enabled&&<button type="button" className="rounded-lg border border-[#d7c6e7] px-3 py-2 text-xs font-semibold text-[#500684]" onClick={()=>apply?.(s.id,'PAYROLL_FINANCING')}>Apply for payroll financing</button>}
+    </>}
+  </div>;
   const canDelete = caps ? caps.canDelete : true;
   const canApprove = caps ? caps.canApprove : true;
 
@@ -111,7 +122,7 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
   const [editSmeForm, setEditSmeForm] = useState({
     payrollDayOfMonth: 28,
     nextPayrollDate: '2026-11-28',
-    salaryAdvanceEnabled: true,
+    workingCapitalEnabled:true,salaryAdvanceEnabled: true,
     payrollFinancingEnabled: true,
     kybStatus: 'VERIFIED',
     riskGrade: 'B+',
@@ -196,7 +207,7 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
     setEditSmeForm({
       payrollDayOfMonth: sme.payroll_day_of_month || 28,
       nextPayrollDate: sme.next_payroll_date || '2026-11-28',
-      salaryAdvanceEnabled: !!sme.salary_advance_enabled,
+      workingCapitalEnabled:!!sme.working_capital_enabled,salaryAdvanceEnabled: !!sme.salary_advance_enabled,
       payrollFinancingEnabled: !!sme.payroll_financing_enabled,
       kybStatus: sme.kyb_status || 'PENDING',
       riskGrade: sme.risk_grade || 'B',
@@ -291,6 +302,9 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
 
   return (
     <div className="space-y-5">
+      <Modal open={!!limitsFor} onClose={()=>showLimits(null)} title={limitsFor?.legal_name||'Employer'}>
+        {limitsFor&&<EmployerCreditLimits key={limitsFor.id} employerId={limitsFor.id}/>}
+      </Modal>
       {/* ==================== 1. SMEs & EMPLOYERS ==================== */}
       {sub === 'smes' && (
         <>
@@ -492,6 +506,7 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
                     </div>
                   </div>
 
+                  {shortcuts(s)}
                   <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[#E6E0F0] pt-3">
                     <div className="flex gap-1.5">
                       {canEdit && (
@@ -577,6 +592,7 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
                         >
                           360°
                         </button>
+                        {shortcuts(s)}
                       </td>
                     </tr>
                   ))}
@@ -1514,7 +1530,7 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
             <div className="grid grid-cols-2 gap-2">
               <div>
                 <label className="mb-1 block font-bold text-[#310264]">Payroll Day</label>
-                <input
+                <NumberField
                   type="number"
                   min={1}
                   max={31}
@@ -1585,7 +1601,13 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
                 className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
               />
             </div>
-            <div className="flex gap-4 rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-3">
+            <label className="block font-bold">Borrower Type
+              <select className="mt-1 block w-full rounded-xl border p-3" value={!editSmeForm.workingCapitalEnabled?'EMPLOYER':editSmeForm.salaryAdvanceEnabled||editSmeForm.payrollFinancingEnabled?'BOTH':'SME'}
+                onChange={e=>setEditSmeForm({...editSmeForm,workingCapitalEnabled:e.target.value!=='EMPLOYER',salaryAdvanceEnabled:e.target.value!=='SME',payrollFinancingEnabled:e.target.value!=='SME'})}>
+                <option value="SME">SME</option><option value="EMPLOYER">Employer</option><option value="BOTH">SME/Employer</option>
+              </select>
+            </label>
+            <div className="flex flex-wrap gap-4 rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-3">
               <label className="flex items-center gap-2 font-semibold text-[#310264]">
                 <input
                   type="checkbox"
@@ -1830,7 +1852,7 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
               />
             </div>
             <div className="grid grid-cols-2 items-center gap-2">
-              <input
+              <NumberField
                 type="number"
                 min={0}
                 max={100}

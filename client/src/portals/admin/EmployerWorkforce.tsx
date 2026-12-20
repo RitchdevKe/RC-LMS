@@ -1,4 +1,5 @@
-import { ArrowLeft, ClipboardCheck, History, Users } from 'lucide-react';
+import { EmployerCreditLimits } from './EmployerCreditLimits';
+import { Wallet, ArrowLeft, ClipboardCheck, History, Users } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useVisibleRefresh } from '../../api/useVisibleRefresh';
 import { apiFetch } from '../../api/client';
@@ -27,6 +28,7 @@ export function EmployerWorkforce({ employer, user, initialReview, close, reload
   const tabs=[
     {id:'sme:roster',label:'Roster',Icon:Users},
     {id:'sme:roster-upload',label:'Monthly roll call',Icon:ClipboardCheck},
+    {id:'limits',label:'Credit Limits',Icon:Wallet},
     {id:'sme:roster-history',label:'Snapshots',Icon:History},
   ];
   const [revision, setRevision] = useState(0);
@@ -59,7 +61,7 @@ export function EmployerWorkforce({ employer, user, initialReview, close, reload
           <Icon size={17} aria-hidden="true"/>{label}
         </button>)}
     </nav>
-    {failure ? <p role="alert">{failure} <button onClick={() => setRevision(n=>n+1)}>Retry</button></p> :
+    {section==='limits'?<EmployerCreditLimits employerId={employer.id} changed={reload}/> : failure ? <p role="alert">{failure} <button onClick={() => setRevision(n=>n+1)}>Retry</button></p> :
       data ? <fieldset disabled={refreshing} aria-busy={refreshing} className="min-w-0 border-0 p-0"><SmeWorkforceModule activeNav={section} data={data} user={user} employerScope={employer.id} initialReview={review}
         onNavigate={setSection} onReload={() => {setRevision(n=>n+1); reload();}} onNotify={notify} onError={error}/></fieldset> :
         <p>Loading workforce…</p>}

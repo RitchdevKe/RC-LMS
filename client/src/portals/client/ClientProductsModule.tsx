@@ -1,3 +1,5 @@
+import {IndividualProduct} from './IndividualProduct';
+import { NumberField } from '../../components/common/NumberField';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
@@ -836,6 +838,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
 
   const isCatalogueView = activeNav === 'client:products';
   const isApplyView = activeNav === 'client:apply';
+  if(!user.smeId&&(isCatalogueView||isApplyView))return <IndividualProduct product={products.find(p=>p.family==='INDIVIDUAL_LOAN')} reload={onReload} />;
   if ((isCatalogueView || isApplyView) && !clientProducts.length) return (
     <section className="space-y-3 rounded-2xl bg-white p-5 text-sm">
       <h2 className="font-bold">No active financing products</h2>
@@ -1610,7 +1613,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                         desc: 'Fibre, routers & network capex',
                         icon: Server,
                       },
-                    ].map((card) => {
+                    ].filter(card=>clientProducts.some(p=>p.family===card.family)).map((card) => {
                       const active = applyForm.productFamily === card.family;
                       const Icon = card.icon;
                       return (
@@ -1655,7 +1658,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                     </div>
                     <div>
                       <label className="block font-semibold text-slate-600 mb-1.5">Requested Amount (KES)</label>
-                      <input
+                      <NumberField
                         type="number"
                         min={10000}
                         value={applyForm.requestedAmountKes}
@@ -1754,7 +1757,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                   <div className="grid sm:grid-cols-2 gap-4">
                     <div>
                       <label className="block font-semibold text-slate-600 mb-1.5">Monthly Revenue (KES)</label>
-                      <input
+                      <NumberField
                         type="number"
                         min={0}
                         value={applyForm.monthlyRevenueKes}
@@ -1766,7 +1769,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                     </div>
                     <div>
                       <label className="block font-semibold text-slate-600 mb-1.5">Monthly Expenses (KES)</label>
-                      <input
+                      <NumberField
                         type="number"
                         min={0}
                         value={applyForm.monthlyExpenseKes}
@@ -1794,7 +1797,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                           <label className="block text-[11px] font-semibold text-slate-600 mb-1">
                             Monthly Recurring Revenue (MRR KES)
                           </label>
-                          <input
+                          <NumberField
                             type="number"
                             min={0}
                             value={applyForm.mrrKes}
@@ -2674,7 +2677,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
               </div>
               <div>
                 <label className="block font-semibold text-slate-600 mb-1">Requested Amount (KES)</label>
-                <input
+                <NumberField
                   type="number"
                   min={50000}
                   required
@@ -2697,7 +2700,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
               </div>
               <div>
                 <label className="block font-semibold text-slate-600 mb-1">Monthly Revenue (KES)</label>
-                <input
+                <NumberField
                   type="number"
                   min={0}
                   required
@@ -2710,7 +2713,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
               </div>
               <div>
                 <label className="block font-semibold text-slate-600 mb-1">Monthly Expense (KES)</label>
-                <input
+                <NumberField
                   type="number"
                   min={0}
                   required
@@ -2809,7 +2812,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
               </div>
               <div>
                 <label className="block font-semibold text-slate-600 mb-1">Requested Amount (KES)</label>
-                <input
+                <NumberField
                   type="number"
                   min={50000}
                   required
@@ -2832,7 +2835,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
               </div>
               <div>
                 <label className="block font-semibold text-slate-600 mb-1">Monthly Revenue (KES)</label>
-                <input
+                <NumberField
                   type="number"
                   min={0}
                   required
@@ -2845,7 +2848,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
               </div>
               <div>
                 <label className="block font-semibold text-slate-600 mb-1">Monthly Expense (KES)</label>
-                <input
+                <NumberField
                   type="number"
                   min={0}
                   required

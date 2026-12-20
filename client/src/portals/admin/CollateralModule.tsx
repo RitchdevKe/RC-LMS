@@ -1,3 +1,4 @@
+import { NumberField } from '../../components/common/NumberField';
 import { downloadCollateralEvidence } from '../../api/collateralEvidence';
 import React, { useMemo, useState } from 'react';
 import {
@@ -1855,7 +1856,7 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
                 </div>
                 <div>
                   <label className="mb-1 block font-bold text-[#310264]">FSV Haircut (%)</label>
-                  <input
+                  <NumberField
                     type="number"
                     min={0}
                     max={100} step="any" required
@@ -2021,7 +2022,7 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="mb-1 block font-bold text-[#310264]">New Appraised OMV (KES)</label>
-                  <input
+                  <NumberField
                     type="number"
                     min="0.01" step="0.01"
                     required
@@ -2032,7 +2033,7 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
                 </div>
                 <div>
                   <label className="mb-1 block font-bold text-[#310264]">Haircut (%)</label>
-                  <input
+                  <NumberField
                     type="number"
                     min={0}
                     max={100} step="any" required

@@ -11,10 +11,10 @@ import { ProductsSubmodule } from './ProductsSubmodule';
 import { FacilitiesModule } from './FacilitiesModule';
 import { PayrollOpsModule } from './PayrollOpsModule';
 
-export const AdminModulesPart1: React.FC<{ activeNav: string; user?: AuthUser; onNavigate?: (nav: string) => void }> = ({
+export const AdminModulesPart1: React.FC<{creditStart?:{id:string;family:string};setCreditStart?:(value?:{id:string;family:string})=>void; activeNav: string; user?: AuthUser; onNavigate?: (nav: string) => void }> = ({
   activeNav,
   user,
-  onNavigate,
+  onNavigate,creditStart,setCreditStart,
 }) => {
   const [loading, setLoading] = useState(true);
   const [msg, setMsg] = useState<string | null>(null);
@@ -79,7 +79,7 @@ export const AdminModulesPart1: React.FC<{ activeNav: string; user?: AuthUser; o
   const [newSmeOpen, setNewSmeOpen] = useState(false);
   const [newIndOpen, setNewIndOpen] = useState(false);
   const [smeForm, setSmeForm] = useState({
-    legalName: '',
+    borrowerCategory:'BOTH',legalName: '',
     tradingName: '',
     registrationNumber: '',
     kraPin: '',
@@ -211,6 +211,7 @@ export const AdminModulesPart1: React.FC<{ activeNav: string; user?: AuthUser; o
       {/* 4. REGISTRATION & CUSTOMER 360 */}
       {mod === 'registration' && (
         <RegistryModule
+          apply={(id,family)=>{setCreditStart?.({id,family});onNavigate?.('credit:applications')}}
           activeNav={activeNav}
           user={user}
           custData={custData}
@@ -238,7 +239,7 @@ export const AdminModulesPart1: React.FC<{ activeNav: string; user?: AuthUser; o
 
       {/* 6. CREDIT & UNDERWRITING */}
       {mod === 'credit' && activeNav !== 'credit:products' && (
-        <CreditModule
+        <CreditModule openApprovals={()=>onNavigate?.('operations:approvals')} creditStart={creditStart} clearStart={()=>setCreditStart?.(undefined)}
           activeNav={activeNav}
           user={user}
           creditData={creditData}
@@ -304,7 +305,7 @@ export const AdminModulesPart1: React.FC<{ activeNav: string; user?: AuthUser; o
                   : `SME ${smeForm.legalName} registered.`
               );
               setSmeForm({
-                legalName: '',
+                borrowerCategory:'BOTH',legalName: '',
                 tradingName: '',
                 registrationNumber: '',
                 kraPin: '',
@@ -327,6 +328,7 @@ export const AdminModulesPart1: React.FC<{ activeNav: string; user?: AuthUser; o
           }}
           className="space-y-3 text-xs"
         >
+          <label className="block font-bold">Borrower Type<select className="mt-1 block w-full rounded-xl border p-3" value={smeForm.borrowerCategory} onChange={e=>setSmeForm({...smeForm,borrowerCategory:e.target.value})}><option value="SME">SME</option><option value="EMPLOYER">Employer</option><option value="BOTH">SME/Employer</option></select></label>
           <input required placeholder="Legal Name" value={smeForm.legalName} onChange={(e) => setSmeForm({ ...smeForm, legalName: e.target.value, tradingName: e.target.value })} className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2" />
           <div className="grid grid-cols-2 gap-2">
             <input required placeholder="Reg No (PVT-...)" value={smeForm.registrationNumber} onChange={(e) => setSmeForm({ ...smeForm, registrationNumber: e.target.value })} className="rounded-xl border border-[#E6E0F0] px-3 py-2" />

@@ -10,6 +10,7 @@ import { nowNairobiISO } from './money.js';
  * Defaults keep the stricter rule: one approver who is not the initiator.
  */
 export const APPROVAL_ACTIONS = [
+  { key: 'EMPLOYER_LIMIT', label: 'Employer and employee credit limits', module: 'Credit' },
   { key: 'CREDIT_DECISION', label: 'Credit application approval', module: 'Credit' },
   { key: 'PRODUCT_PRICING', label: 'Product pricing change', module: 'Credit' },
   { key: 'PAYROLL_BATCH_RELEASE', label: 'Employer payroll batch release', module: 'External Payroll' },

@@ -1,3 +1,4 @@
+import { payrollCapacity, withPayrollCapacity } from '../domain/employerLimits.js';
 import { ownsClientRecord } from '../domain/clientOwner.js';
 import { qaAdvanceStatements } from '../domain/qaAdvanceStatements.js';
 import { approvalCount, queueGate } from '../middleware/approvalAccess.js';
@@ -51,7 +52,7 @@ smeRouter.get('/overview', requirePortal('SME', 'ADMIN'), requireCapability('can
       `SELECT *, MAX(0, approved_limit_cents - outstanding_principal_cents) AS available_limit_cents
        FROM facilities WHERE obligor_type = 'SME' AND obligor_id = ? ORDER BY created_at DESC`
     )
-    .all(smeId);
+    .all(smeId).map(f=>withPayrollCapacity(db,f));
   const drawdowns = db
     .prepare(`SELECT * FROM facility_drawdowns WHERE sme_id = ? ORDER BY effective_due_date ASC`)
     .all(smeId);
@@ -541,6 +542,8 @@ smeRouter.get(
       drawdowns: isSubmoduleAllowed(access, 'payroll:maturity') ? drawdowns : [],
       employerProfiles: reviews ? employerProfiles.map(employer => {
         const review = reviews.get(String(employer.id));
+        employer.pf_available_cents = db.prepare("SELECT id FROM facilities WHERE obligor_type='SME' AND obligor_id=? AND status='ACTIVE' AND product_family='PAYROLL_FINANCING'")
+          .all(employer.id).reduce((sum,f)=>sum+payrollCapacity(db,String(f.id)).available,0);
         return review ? {...employer,monthly_review:review.period+' SUBMITTED',pendingReview:review} : employer;
       }) : [],
       rosterPeriods: showRosters ? rosterPeriods : [],

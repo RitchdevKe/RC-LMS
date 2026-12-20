@@ -3776,18 +3776,20 @@ test('PRD-CL-01: Client Portal Products Catalogue, Full-Field Application Submis
     assert.equal(prodResp.status, 200);
     const { products } = (await prodResp.json()) as { products: Array<{ family: string }> };
     const families = new Set(products.map((p) => p.family));
-    assert.ok(families.has('WORKING_CAPITAL'));
-    assert.ok(families.has('DIGITAL_INFRASTRUCTURE'));
+    assert.deepEqual([...families],['INDIVIDUAL_LOAN']);
+    const wrongProduct=await fetch(baseUrl+'/credit/applications',{method:'POST',headers:clientHeaders,
+      body:JSON.stringify({productFamily:'DIGITAL_INFRASTRUCTURE',structure:'TERM',requestedAmountKes:500000,tenorDays:270,purpose:'Equipment'})});
+    assert.equal(wrongProduct.status,400);
 
-    // 2. Submit full-field DIGITAL_INFRASTRUCTURE application
+    // 2. Submit a full-field individual loan application
     const appResp = await fetch(`${baseUrl}/credit/applications`, {
       method: 'POST',
       headers: clientHeaders,
       body: JSON.stringify({
-        productFamily: 'DIGITAL_INFRASTRUCTURE',
+        productFamily: 'INDIVIDUAL_LOAN',
         structure: 'TERM',
-        requestedAmountKes: 500000, // product minimum
-        tenorDays: 270,
+        requestedAmountKes: 50000,
+        tenorDays: 90,
         monthlyRevenueKes: 520000,
         monthlyExpenseKes: 240000,
         mrrKes: 400000,
@@ -3807,8 +3809,8 @@ test('PRD-CL-01: Client Portal Products Catalogue, Full-Field Application Submis
         status: string;
       };
     };
-    assert.equal(application.product_family, 'DIGITAL_INFRASTRUCTURE');
-    assert.equal(application.tenor_days, 270);
+    assert.equal(application.product_family, 'INDIVIDUAL_LOAN');
+    assert.equal(application.tenor_days, 90);
     assert.equal(application.mrr_cents, kesToCents(400000));
     assert.equal(application.collateral_summary, 'Fibre OLT hardware & receivables');
     assert.equal(application.status, 'SUBMITTED');
@@ -4717,7 +4719,7 @@ test('CRM-01: CRM & Affiliates RBAC, Interlinked Conversion (Lead -> Opp -> Regi
         contactName: 'Faith Eregae',
         phone: '+254711908877',
         location: 'Lodwar',
-        productInterest: 'DIGITAL_INFRASTRUCTURE',
+        productInterest: 'WORKING_CAPITAL',
         source: 'AFFILIATE',
         campaignId: campaign.id,
         affiliateId: 'aff_1',

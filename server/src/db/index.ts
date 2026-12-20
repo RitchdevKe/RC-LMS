@@ -1027,6 +1027,9 @@ function applyIdempotentMigrations(db: DatabaseSync): void {
   if (!hasColumn(db, 'individual_customers', 'created_by')) {
     db.exec(`ALTER TABLE individual_customers ADD COLUMN created_by TEXT`);
   }
+  if (!hasColumn(db, 'smes', 'working_capital_enabled')) {
+    db.exec('ALTER TABLE smes ADD COLUMN working_capital_enabled INTEGER NOT NULL DEFAULT 1 CHECK(working_capital_enabled IN (0,1))');
+  }
   if (!hasColumn(db, 'smes', 'created_by')) {
     db.exec(`ALTER TABLE smes ADD COLUMN created_by TEXT`);
   }
@@ -1186,9 +1189,41 @@ export function isIsolatedDatabase(db: DatabaseSync) {
   return isolatedHandles.has(db);
 }
 
+// SQLite CHECK lists cannot be extended in place. Retain the actual columns,
+// indexes, triggers and rowids, including columns installed by older releases.
+function installIndividualLoans(db:DatabaseSync){
+  const tables=['products','credit_applications','facilities'];
+  const ddl=(name:string)=>String(db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name=?").get(name)!.sql);
+  const update=tables.filter(t=>!ddl(t).includes("'INDIVIDUAL_LOAN'"));
+  if(update.length){
+    db.exec('PRAGMA foreign_keys=OFF; PRAGMA legacy_alter_table=ON');
+    try{
+      runInTx(db,()=>{
+        for(const t of update){
+          const sql=ddl(t).replace('CREATE TABLE '+t,'CREATE TABLE extend_'+t)
+            .replace("'DIGITAL_INFRASTRUCTURE'))","'DIGITAL_INFRASTRUCTURE','INDIVIDUAL_LOAN'))");
+          if(!sql.includes("'INDIVIDUAL_LOAN'"))throw new Error('Unexpected product constraint on '+t);
+          const dependent=db.prepare("SELECT sql FROM sqlite_master WHERE tbl_name=? AND type IN ('trigger','index') AND sql IS NOT NULL").all(t);
+          db.exec(sql);
+          const cols=db.prepare('PRAGMA table_info('+t+')').all().map(c=>'"'+String(c.name).replaceAll('"','""')+'"').join(',');
+          db.exec('INSERT INTO extend_'+t+'(rowid,'+cols+') SELECT rowid,'+cols+' FROM '+t);
+          db.exec('DROP TABLE '+t+'; ALTER TABLE extend_'+t+' RENAME TO '+t);
+          for(const item of dependent)db.exec(String(item.sql));
+        }
+        if(db.prepare('PRAGMA foreign_key_check').get())throw new Error('Individual loan migration failed its reference check.');
+      });
+    }finally{ db.exec('PRAGMA legacy_alter_table=OFF; PRAGMA foreign_keys=ON'); }
+  }
+  db.prepare(`INSERT INTO products(id,code,family,name,version,audience,structure,min_amount_cents,max_amount_cents,
+    interest_rate_bps,interest_period,rules_json,status)
+    SELECT 'prd_individual','IL-V1','INDIVIDUAL_LOAN','Individual Loan',1,'INDIVIDUAL','TERM',100000,10000000,1500,'MONTHLY',
+    '{"months":[1,2,3],"interest":"UPFRONT"}','ACTIVE' WHERE NOT EXISTS(SELECT 1 FROM products WHERE family='INDIVIDUAL_LOAN')`).run();
+}
+
 function openDatabase(resolved: string): DatabaseSync {
   const db = new DatabaseSync(resolved);
   db.exec(SCHEMA_SQL);
+  installIndividualLoans(db);
   applyIdempotentMigrations(db);
   followUpOwnershipReview(db);
   db.exec(APPLICATION_SOURCE_TRIGGER);

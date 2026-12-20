@@ -1,3 +1,4 @@
+import { NumberField } from '../../components/common/NumberField';
 import React, { useMemo, useState } from 'react';
 import { useInitiatorMayApprove } from '../../hooks/useApprovalControls';
 import {
@@ -794,7 +795,7 @@ export const AffiliatesModule: React.FC<AffiliatesModuleProps> = ({
                     </div>
                     <div className="flex items-center justify-between gap-2 text-[11px]">
                       <span className="text-[#5B4D72]">Referred Monthly Payroll/SA Volume:</span>
-                      <input
+                      <NumberField
                         type="number"
                         aria-label="Eligible monthly volume (KES)" min={0}
                         step="0.01"
@@ -1287,7 +1288,7 @@ export const AffiliatesModule: React.FC<AffiliatesModuleProps> = ({
               <div className="grid grid-cols-3 gap-3">
                 <div>
                   <label className="mb-1 block font-bold text-[#310264]">Yr-1 Rate (25–100 bps)</label>
-                  <input
+                  <NumberField
                     type="number"
                     min={25}
                     max={100}
@@ -1300,7 +1301,7 @@ export const AffiliatesModule: React.FC<AffiliatesModuleProps> = ({
                 </div>
                 <div>
                   <label className="mb-1 block font-bold text-[#310264]">Retainer (KES/mo)</label>
-                  <input
+                  <NumberField
                     type="number"
                     min={0}
                     step="0.01" aria-label="retainerMonthlyKes" value={partnerForm.retainerMonthlyKes}

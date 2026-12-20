@@ -1,3 +1,4 @@
+import { NumberField } from '../../components/common/NumberField';
 import React, { useEffect, useMemo, useState } from 'react';
 import { useInitiatorMayApprove } from '../../hooks/useApprovalControls';
 import {
@@ -735,7 +736,7 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
               <div className="grid gap-3 sm:grid-cols-6 items-center text-xs">
                 <div className="sm:col-span-2">
                   <label className="mb-1 block font-bold text-[#310264]">Proposed Gross Salary (KES)</label>
-                  <input
+                  <NumberField
                     type="number"
                     min={1000}
                     step={0.01}
@@ -1726,7 +1727,7 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
               <div className="grid gap-3 sm:grid-cols-3">
                 <div>
                   <label className="mb-1 block font-bold text-[#310264]">Monthly Gross Salary (KES)</label>
-                  <input type="number" required min={1000} step={0.01} value={staffForm.grossSalaryKes} onChange={(e) => setStaffForm({ ...staffForm, grossSalaryKes: Number(e.target.value) })} className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num" />
+                  <NumberField type="number" required min={1000} step={0.01} value={staffForm.grossSalaryKes} onChange={(e) => setStaffForm({ ...staffForm, grossSalaryKes: Number(e.target.value) })} className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num" />
                 </div>
                 <div>
                   <label className="mb-1 block font-bold text-[#310264]">Payout Channel</label>
@@ -1737,7 +1738,7 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
                 </div>
                 <div>
                   <label className="mb-1 block font-bold text-[#310264]">Leave Balance (Days)</label>
-                  <input type="number" min={0} step="any" value={staffForm.leaveBalanceDays} onChange={(e) => setStaffForm({ ...staffForm, leaveBalanceDays: Number(e.target.value) })} className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num" />
+                  <NumberField type="number" min={0} step="any" value={staffForm.leaveBalanceDays} onChange={(e) => setStaffForm({ ...staffForm, leaveBalanceDays: Number(e.target.value) })} className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num" />
                 </div>
               </div>
               <div className="grid gap-3 sm:grid-cols-2">

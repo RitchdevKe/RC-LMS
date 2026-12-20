@@ -52,6 +52,8 @@ const QUEUES: Array<{ kind: string; key: ApprovalActionKey; noun: [string, strin
 const REQUESTS: Array<{ key: ApprovalActionKey; noun: [string, string]; tab: string; cap: 'canApprove' | 'canEdit'; sql: string }> = [
   { key: 'MANUAL_JOURNAL', noun: ['manual journal to post', 'manual journals to post'], tab: 'accounting:journals', cap: 'canApprove',
     sql: `SELECT id, requested_by AS maker, description AS label, requested_at AS created_at FROM manual_journal_requests WHERE status='PENDING'` },
+  { key: 'EMPLOYER_LIMIT', noun: ['credit limit request','credit limit requests'], tab:'registration:smes', cap:'canApprove',
+    sql: `SELECT r.id,r.requested_by maker,s.legal_name label,r.created_at FROM employer_limit_requests r JOIN smes s ON s.id=r.sme_id WHERE r.status='PENDING'` },
   { key: 'PRODUCT_PRICING', noun: ['product pricing change', 'product pricing changes'], tab: 'credit:products', cap: 'canApprove',
     sql: `SELECT id, requested_by AS maker, COALESCE((SELECT name FROM products WHERE id=product_id), product_id) AS label, created_at FROM product_pricing_requests WHERE status='PENDING'` },
   { key: 'STAFF_PAY_CHANGE', noun: ['staff pay or bank change', 'staff pay or bank changes'], tab: 'hr:staff', cap: 'canApprove',
@@ -123,6 +125,7 @@ export function approvalTasksFor(db: DatabaseSync, auth: AuthContext): ApprovalT
       current.id !== 'default' ? ' · your signature is next' : ''));
   }
   for (const r of REQUESTS) {
+    if(r.key==='EMPLOYER_LIMIT'&&!isSubmoduleAllowed(access,'credit:decisions'))continue;
     if (!isSubmoduleAllowed(access, r.tab) || !hasCapability(access, r.cap)) continue;
     const rows = safeAll(db, r.sql).filter((row) => signable(r.key, row));
     if (rows.length) tasks.push(task(r.tab, r.noun, rows, r.tab));
