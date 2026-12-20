@@ -6,7 +6,7 @@ import { Router } from 'express';
 import { getDb, newId, runInTx } from '../db/index.js';
 import { requireAuth, requirePortal, requireSubmodule } from '../middleware/auth.js';
 import { ADVANCE_TIERS_CENTS, checkSalaryAdvanceEligibility, requestSalaryAdvance } from '../domain/salaryAdvance.js';
-import { ADVANCE_REMITTANCE_EVIDENCE_SQL } from '../domain/payrollEngine.js';
+import { ADVANCE_REMAINING_CENTS_SQL, ADVANCE_REMITTANCE_EVIDENCE_SQL } from '../domain/payrollEngine.js';
 import { formatKes, kesToCents, nowNairobiISO } from '../domain/money.js';
 
 export const employeeRouter = Router();
@@ -75,6 +75,7 @@ employeeRouter.get('/me', (req, res) => {
                 a.requested_amount_cents, a.processing_fee_cents, a.net_payout_cents, a.channel,
                 a.payout_destination, a.auto_approved, a.approval_reason, a.status, a.provider_ref,
                 a.requested_at, a.settled_at, s.period_label AS salary_period, rp.id AS confirmed_roster_id,
+                ${ADVANCE_REMAINING_CENTS_SQL} AS remaining_recovery_cents,
                 ${ADVANCE_REMITTANCE_EVIDENCE_SQL},
                 b.batch_no AS recovery_batch_no, bj.journal_no AS payroll_netting_journal_no,
                 j.journal_no AS disbursement_journal_no, j.id AS disbursement_journal_id,

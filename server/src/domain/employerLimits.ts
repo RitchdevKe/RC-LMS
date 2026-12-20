@@ -11,7 +11,8 @@ export function approvedLimit(db:DatabaseSync,sme:string,kind:LimitKind,target:s
 }
 
 export function advanceUsage(db:DatabaseSync,sme:string,employee?:string){
-  return Number(db.prepare(`SELECT COALESCE(SUM(requested_amount_cents),0) used FROM salary_advances
+  return Number(db.prepare(`SELECT COALESCE(SUM(MAX(0,requested_amount_cents-COALESCE((SELECT SUM(i.paid_amount_cents) FROM invoices i
+      WHERE i.salary_advance_id=salary_advances.id AND i.status<>'VOID'),0))),0) used FROM salary_advances
     WHERE sme_id=? AND (? IS NULL OR employee_id=?) AND status IN ('REQUESTED','APPROVED','DISBURSED','EMPLOYER_OVERDUE')`)
     .get(sme,employee??null,employee??null)!.used);
 }

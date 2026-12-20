@@ -1105,6 +1105,40 @@ CREATE TABLE IF NOT EXISTS journals (
   created_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS manual_repayments (
+  id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL CHECK(kind IN ('LOAN','ADVANCES','INVOICE','PROMISE')),
+  record_id TEXT,
+  reference TEXT NOT NULL COLLATE NOCASE,
+  channel TEXT NOT NULL,
+  amount_cents INTEGER NOT NULL CHECK(amount_cents>0),
+  borrower_id TEXT NOT NULL,
+  family TEXT NOT NULL,
+  summary_json TEXT NOT NULL,
+  payload_json TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'PENDING' CHECK(status IN ('PENDING','APPROVED','REJECTED','WITHDRAWN')),
+  maker TEXT NOT NULL REFERENCES users(id),
+  created_at TEXT NOT NULL,
+  checker TEXT REFERENCES users(id),
+  decided_at TEXT,
+  note TEXT,
+  CHECK(status<>'APPROVED' OR (checker IS NOT NULL AND checker<>maker))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS manual_repayment_pending ON manual_repayments(channel,reference) WHERE status='PENDING';
+
+-- One inbound payment may clear several advances or cover part of one.
+CREATE TABLE IF NOT EXISTS advance_payment_allocations (
+  statement_id TEXT NOT NULL REFERENCES reconciliation_entries(id),
+  journal_id TEXT NOT NULL REFERENCES journals(id),
+  advance_id TEXT NOT NULL REFERENCES salary_advances(id),
+  amount_cents INTEGER NOT NULL CHECK(amount_cents>0),
+  remaining_cents INTEGER NOT NULL CHECK(remaining_cents>=0),
+  actor_id TEXT NOT NULL,
+  posted_at TEXT NOT NULL,
+  PRIMARY KEY(statement_id,advance_id)
+);
+CREATE INDEX IF NOT EXISTS advance_allocations_by_advance ON advance_payment_allocations(advance_id,posted_at);
+
 CREATE TABLE IF NOT EXISTS journal_lines (
   id TEXT PRIMARY KEY,
   journal_id TEXT NOT NULL REFERENCES journals(id),

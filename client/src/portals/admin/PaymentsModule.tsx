@@ -1,3 +1,4 @@
+import { RepaymentCards } from './RepaymentCards';
 import { NumberField } from '../../components/common/NumberField';
 import { DrawdownAllocation, type OpenDrawdown } from './DrawdownAllocation';
 import React, { useMemo, useState } from 'react';
@@ -256,7 +257,7 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
     }
     setBusyKey(`rem-${sa.id}`);
     try {
-      const res = await apiFetch<{ results: Array<{ status: string; reason: string }> }>(
+      const res = await apiFetch<{ pendingApproval?:boolean;message?:string;results: Array<{ status: string; reason: string }> }> (
         '/finance/salary-advance-remittance',
         {
           method: 'POST',
@@ -268,6 +269,7 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
           }),
         }
       );
+      if(res.pendingApproval){onNotify(res.message!);onReload();return;}
       const r = res.results[0];
       if (r.status === 'DUPLICATE_REJECTED') {
         onError(`Remittance blocked: ${r.reason}`);
@@ -411,6 +413,7 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
       {/* ==================== 1. INBOUND PAYMENTS ==================== */}
       {(sub === 'inbound' || sub === 'receipts' || sub === 'remittance') && (
         <>
+          <RepaymentCards queueOnly user={user} refresh={onReload} version={payData} />
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h1 className="font-display text-xl font-extrabold text-[#310264] inline-flex items-center gap-2">
@@ -619,7 +622,7 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
                         onClick={() => allocateRemittance(sa)}
                         className="rounded-lg border border-[#9403AC]/35 bg-white px-3 py-1 text-[11px] font-semibold text-[#9403AC] hover:bg-[#9403AC] hover:text-white transition disabled:opacity-50"
                       >
-                        {busyKey === `rem-${sa.id}` ? 'Allocating...' : 'Allocate Remittance'}
+                        {busyKey === `rem-${sa.id}` ? 'Allocating...' : 'Submit remittance'}
                       </button>
                     )}
                   </div>
@@ -1462,11 +1465,7 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
               });
               setInboundModalOpen(false);
               setInboundForm((p) => ({ ...p, externalRef: '', proofNotes: '', invoiceId: '' }));
-              onNotify(
-                inboundForm.channel === 'CHEQUE'
-                  ? 'Cheque logged as PENDING_CLEARING (PF-06: balance unaffected until cleared).'
-                  : 'Inbound payment cleared, GL posted & facility balance updated.'
-              );
+              onNotify('Payment submitted for independent approval in Inbound Payments.');
               onReload();
             } catch (err: unknown) {
               onError(err instanceof Error ? err.message : 'Failed to record inbound payment');
@@ -1552,7 +1551,7 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
             className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
           />
           <button type="submit" disabled={submittingModal} className="rc-btn-primary w-full rounded-xl py-2.5 font-semibold disabled:opacity-50">
-            {submittingModal ? 'Posting Receipt...' : 'Post Inbound Receipt'}
+            {submittingModal ? 'Submitting...' : 'Submit for approval'}
           </button>
         </form>
       </Modal>
@@ -1635,12 +1634,12 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
               e.preventDefault();
               setSubmittingModal(true);
               try {
-                await apiFetch(`/finance/invoices/${payInvoiceModal.id}/record-payment`, {
+                const payment=await apiFetch<{pendingApproval?:boolean}>(`/finance/invoices/${payInvoiceModal.id}/record-payment`, {
                   method: 'POST',
                   body: JSON.stringify(payInvoiceForm),
                 });
                 setPayInvoiceModal(null);
-                onNotify(`Payment allocated against ${payInvoiceModal.invoice_no} and GL updated.`);
+                onNotify(payment.pendingApproval ? "Submitted for approval in Inbound Payments." : `Payment allocated against ${payInvoiceModal.invoice_no} and GL updated.`);
                 onReload();
               } catch (err: unknown) {
                 onError(err instanceof Error ? err.message : 'Payment allocation failed');
@@ -1684,7 +1683,7 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
               className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num"
             />
             <button type="submit" disabled={submittingModal} className="rc-btn-primary w-full rounded-xl py-2.5 font-semibold disabled:opacity-50">
-              {submittingModal ? 'Posting Payment...' : 'Confirm & Post Payment'}
+              {submittingModal ? 'Submitting...' : 'Submit payment'}
             </button>
           </form>
         )}

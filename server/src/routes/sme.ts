@@ -728,6 +728,7 @@ smeRouter.post(
       return;
     }
 
+    if(req.auth!.portal==='ADMIN')return void res.status(403).json({error:'Use Facilities to submit loan repayments for review.'});
     const db = getDb();
     const fac = db.prepare(`SELECT * FROM facilities WHERE id = ?`).get(facilityId) as
       | {
@@ -901,7 +902,7 @@ smeRouter.post(
  */
 smeRouter.post(
   '/salary-advances/remit',
-  requirePortal('SME', 'ADMIN'),
+  requirePortal('SME'),
   requireSubmodule('loans:salary-advance', 'payroll:batches', 'payments:inbound'),
   requireCapability('canPay'),
   (req, res) => {

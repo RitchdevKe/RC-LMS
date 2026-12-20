@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { payrollCapacity } from './employerLimits.js';
 import { financialAuditActor } from './financialAuditActor.js';
 import { findOutboundEvidence, matchOutboundEvidence } from './outboundEvidence.js';
@@ -770,6 +771,9 @@ export function processEmployerSalaryAdvanceRemittance(
   params: {
     smeId: string;
     advanceIds: string[];
+    allocations?: Map<string,{amountCents:number;balanceCents:number}>;
+    statementId?: string;
+    hold?: (statement:{id:string;value_date:string;amount_cents:number},items:Array<{id:string;advance_no:string;amountCents:number;remaining:number}>)=>boolean;
     channel: 'BANK_TRANSFER' | 'MPESA';
     externalRef: string;
     actorUserId: string;
@@ -777,10 +781,10 @@ export function processEmployerSalaryAdvanceRemittance(
 ) {
   const { smeId, channel, externalRef, actorUserId } = params;
   const now = nowNairobiISO();
-  type Result = { advanceId: string; status: 'ALLOCATED' | 'DUPLICATE_REJECTED'; reason: string; amountCents: number };
+  type Result = { advanceId: string; remainingCents?:number;journalNo?:string; status: 'ALLOCATED' | 'DUPLICATE_REJECTED'; reason: string; amountCents: number };
   return runInTx(db, () => {
     const results: Result[] = [];
-    const candidates: Array<{ id: string; advance_no: string; amountCents: number }> = [];
+    const candidates: Array<{ id: string; advance_no: string; amountCents: number; remaining:number }> = [];
     for (const id of new Set(params.advanceIds)) {
       const adv = db.prepare('SELECT id, advance_no, requested_amount_cents, status, settlement_ref FROM salary_advances WHERE sme_id=? AND id=?')
         .get(smeId, id) as { id: string; advance_no: string; requested_amount_cents: number; status: string; settlement_ref: string | null } | undefined;
@@ -799,7 +803,13 @@ export function processEmployerSalaryAdvanceRemittance(
         const amountCents = recoveryBalance(db, id, adv.requested_amount_cents);
         if (reserved) reason = 'Already reserved for payroll batch ' + reserved.batch_no;
         else if (!amountCents) reason = 'Recovery invoice already paid in full.';
-        else candidates.push({ id, advance_no: adv.advance_no, amountCents });
+        else {
+          const requested=params.allocations?.get(id);
+          const amount=requested?.amountCents??amountCents;
+          if(params.allocations&&requested?.balanceCents!==amountCents)reason='Balance changed for '+adv.advance_no+'. Refresh and review the payment.';
+          else if(!Number.isSafeInteger(amount)||amount<=0||amount>amountCents)reason='Invalid allocation for '+adv.advance_no+'.';
+          else candidates.push({id,advance_no:adv.advance_no,amountCents:amount,remaining:amountCents-amount});
+        }
       }
       if (reason) results.push({ advanceId:id, status:'DUPLICATE_REJECTED', reason, amountCents:0 });
     }
@@ -820,34 +830,61 @@ export function processEmployerSalaryAdvanceRemittance(
     if (results.length) evidenceError = 'Review the rejected selections and resubmit the outstanding advances.';
     else if (used) evidenceError = 'Payment reference already posted to the ledger.';
     else if (statement.length !== 1) evidenceError = 'Main Payments must have one unmatched inbound statement for this employer, channel and reference.';
+    else if(params.statementId && statement[0].id!==params.statementId)evidenceError='Statement changed. Refresh and review the payment.';
     else if (statement[0].amount_cents !== total) evidenceError = 'Inbound statement amount must equal the selected remaining recovery amount.';
     if (evidenceError) {
       for (const adv of candidates) results.push({ advanceId:adv.id, status:'DUPLICATE_REJECTED', reason:evidenceError, amountCents:0 });
       return results;
     }
-    const evidence = statement[0];
-    const ref = 'REM-' + externalRef + '-' + candidates[0].id;
+    const evidence = statement[0]; // Matched in full before any balance is changed.
+    if(params.hold?.(evidence,candidates))return [];
+    const ref = params.allocations?'REM-ALLOC-'+evidence.id:'REM-' + externalRef + '-' + candidates[0].id;
     const journalId = postJournal(db, {
       sourceModule:'PAYMENTS', sourceEventId:ref,
       description:'Employer remittance ' + externalRef + ' for ' + candidates.map(adv => adv.advance_no).join(', '),
       postedBy:actorUserId, postingDate:evidence.value_date,
       lines:[{ accountCode, debitCents:total, subledgerRef:externalRef, memo:'Employer remittance received' },
-        ...candidates.map(adv => ({ accountCode:'1210', creditCents:adv.amountCents, subledgerRef:'SME:' + smeId + '|' + adv.advance_no, memo:'Salary Advance receivable settled' }))],
+        ...candidates.map(adv => ({ accountCode:'1210', creditCents:adv.amountCents, subledgerRef:'SME:' + smeId + '|' + adv.advance_no, memo:adv.remaining?'Partial Salary Advance recovery':'Salary Advance receivable settled' }))],
     });
     const journal = db.prepare('SELECT journal_no FROM journals WHERE id=?').get(journalId)!;
     db.prepare(`UPDATE reconciliation_entries SET matched_entity_type='JOURNAL',matched_entity_id=?,matched_ref=?,
       variance_cents=0,match_status='MATCHED',reconciled_by=? WHERE id=?`).run(journalId,journal.journal_no,actorUserId,evidence.id);
     const actor = financialAuditActor(db, actorUserId);
     for (const adv of candidates) {
-      db.prepare(`UPDATE salary_advances SET status='SETTLED_BY_EMPLOYER_REMITTANCE',
-        settlement_ref=?, settled_at=?, employer_followup_flag=0 WHERE id=? AND sme_id=?`).run(ref,now,adv.id,smeId);
-      closeRecoveryInvoices(db,adv.id);
-      results.push({ advanceId:adv.id,status:'ALLOCATED',reason:'Settled by employer remittance',amountCents:adv.amountCents });
+      if(!adv.remaining){
+        db.prepare(`UPDATE salary_advances SET status='SETTLED_BY_EMPLOYER_REMITTANCE',
+          settlement_ref=?, settled_at=?, employer_followup_flag=0 WHERE id=? AND sme_id=?`).run(ref,now,adv.id,smeId);
+        closeRecoveryInvoices(db,adv.id);
+      }else{
+        // Payroll deductions, future remittances and invoices all read the same
+        // paid amount. A first partial payment needs a recovery invoice.
+        const invoice=db.prepare("SELECT id FROM invoices WHERE salary_advance_id=? AND status<>'VOID'").get(adv.id);
+        if(invoice){
+          const result=db.prepare(`UPDATE invoices SET paid_amount_cents=paid_amount_cents+?,status='PARTIALLY_PAID'
+            WHERE id=? AND obligor_id=? AND total_amount_cents-paid_amount_cents=?`)
+            .run(adv.amountCents,invoice.id,smeId,adv.amountCents+adv.remaining);
+          if(!result.changes)throw new Error('Recovery invoice balance changed. Review this advance.');
+        }else{
+          const inv=newId('inv'),today=todayNairobiISO();
+          db.prepare(`INSERT INTO invoices(id,invoice_no,salary_advance_id,obligor_type,obligor_id,obligor_name,product_family,
+            billing_period,issue_date,due_date,principal_due_cents,total_amount_cents,paid_amount_cents,status,notes,
+            share_token,recipient_email,recipient_phone,line_items_json,created_by,created_at)
+            SELECT ?,?,a.id,'SME',s.id,s.legal_name,'SALARY_ADVANCE',?,?,?,a.requested_amount_cents,a.requested_amount_cents,?,
+              'PARTIALLY_PAID',?,?,s.primary_contact_email,s.primary_contact_phone,
+              json_array(json_object('description','Salary advance recovery '||a.advance_no,'quantity',1,'unitPriceCents',a.requested_amount_cents,'amountCents',a.requested_amount_cents)),?,?
+            FROM salary_advances a JOIN smes s ON s.id=a.sme_id WHERE a.id=?`)
+            .run(inv,'INV-SA-'+inv.slice(4).toUpperCase(),today.slice(0,7),today,addCalendarDaysISO(today,7),adv.amountCents,
+              'Partial recovery for '+adv.advance_no+' against '+externalRef,'rcinv_'+randomBytes(9).toString('hex'),actorUserId,now,adv.id);
+        }
+      }
+      db.prepare('INSERT INTO advance_payment_allocations(statement_id,journal_id,advance_id,amount_cents,remaining_cents,actor_id,posted_at) VALUES(?,?,?,?,?,?,?)')
+        .run(evidence.id,journalId,adv.id,adv.amountCents,adv.remaining,actorUserId,now);
+      results.push({ advanceId:adv.id,status:'ALLOCATED',reason:adv.remaining?'Partially paid':'Settled by employer remittance',amountCents:adv.amountCents,remainingCents:adv.remaining,journalNo:String(journal.journal_no) });
       db.prepare(`INSERT INTO audit_events (id,correlation_id,actor_user_id,actor_role,portal,sme_id,action,entity_type,entity_id,after_json,reason,created_at)
         VALUES (?,?,?,?,?,?,'SALARY_ADVANCE_REMITTANCE_ALLOCATED','SALARY_ADVANCE',?,?,?,?)`)
         .run(newId('aud'),externalRef,actorUserId,actor.role,actor.portal,smeId,adv.id,
-          JSON.stringify({ externalRef, channel, journalId, statementId:evidence.id, amountCents:adv.amountCents }),
-          'Settled ' + adv.advance_no + ' against inbound statement ' + externalRef,now);
+          JSON.stringify({ externalRef, channel, journalId, statementId:evidence.id, amountCents:adv.amountCents, remainingCents:adv.remaining }),
+          (adv.remaining?'Partially paid ':'Settled ') + adv.advance_no + ' against inbound statement ' + externalRef,now);
     }
     return results;
   });

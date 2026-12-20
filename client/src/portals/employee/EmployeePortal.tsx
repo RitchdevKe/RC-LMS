@@ -668,6 +668,7 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
                         {h.disbursement_journal_status === 'REVERSED' && <div>Reversed</div>}
                       </td>
                       <td data-label="Repayment" className="px-3 py-2.5 [overflow-wrap:anywhere]">
+                        {h.remaining_recovery_cents>0&&<div>Outstanding {formatKes(h.remaining_recovery_cents)}</div>}
                         {h.recovery_statement_ref && <div>{h.recovery_statement_ref}</div>}
                         {h.recovery_amount_cents != null && <div>{formatKes(h.recovery_amount_cents)}</div>}
                         {h.recovery_batch_no && <div>{h.recovery_batch_no}</div>}

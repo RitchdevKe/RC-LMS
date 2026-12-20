@@ -1,3 +1,4 @@
+import {manualPayment,repaymentReview} from './manualRepayments.js';
 import { qaAdvanceStatements } from '../domain/qaAdvanceStatements.js';
 import { gateDecision } from '../domain/approvalControls.js';
 import { RECEIPT_EVIDENCE_SELECT } from '../domain/receiptEvidence.js';
@@ -26,6 +27,7 @@ function openDrawdowns(db: ReturnType<typeof getDb>) {
 
 export const financeRouter = Router();
 financeRouter.use(requireAuth, requirePortal('ADMIN'));
+financeRouter.use('/repayments',repaymentReview);
 
 function logFinanceAudit(
   db: ReturnType<typeof getDb>,
@@ -99,7 +101,11 @@ financeRouter.get(
 
   const unsettledSalaryAdvances = db
     .prepare(
-      `SELECT a.*, s.trading_name AS sme_name, ${ADVANCE_REMAINING_CENTS_SQL} AS remaining_recovery_cents, ${ADVANCE_REMITTANCE_EVIDENCE_SQL}
+      `SELECT a.*, s.trading_name AS sme_name,
+          (SELECT pb.batch_no FROM payroll_lines pl JOIN payroll_batches pb ON pb.id=pl.batch_id
+             JOIN json_each(pl.linked_advance_ids) ids ON ids.value=a.id
+             WHERE pb.sme_id=a.sme_id AND pb.status IN ('PREPARED','SME_APPROVED','RELEASE_PENDING','PARTIALLY_DISBURSED') LIMIT 1) reserved_batch,
+          ${ADVANCE_REMAINING_CENTS_SQL} AS remaining_recovery_cents, ${ADVANCE_REMITTANCE_EVIDENCE_SQL}
          FROM salary_advances a
          JOIN smes s ON s.id = a.sme_id
          ORDER BY a.requested_at DESC`
@@ -244,6 +250,12 @@ financeRouter.get(
     receipts,
     openDrawdowns: openDrawdowns(db),
     unsettledSalaryAdvances,
+    advancePayments: db.prepare(`SELECT x.statement_id,x.amount_cents,x.remaining_cents,x.posted_at,
+        a.sme_id,a.advance_no,a.employee_name,s.legal_name,r.channel,r.statement_ref,r.value_date,
+        j.journal_no,j.status journal_status FROM advance_payment_allocations x
+        JOIN salary_advances a ON x.advance_id=a.id JOIN smes s ON a.sme_id=s.id
+        JOIN reconciliation_entries r ON r.id=x.statement_id JOIN journals j ON j.id=x.journal_id
+        ORDER BY x.posted_at DESC,a.requested_at,a.id`).all(),
     facilities,
     invoices,
     smes,
@@ -264,9 +276,9 @@ financeRouter.get(
  */
 financeRouter.post(
   '/payments/inbound',
-  requireSubmodule('payments:inbound', 'collections:arrears'),
+  requireSubmodule('payments:inbound', 'collections:arrears','payroll:maturity','loans:register','loans:payroll-financing','loans:working-capital','loans:digital-infra'),
   requireCapability('canPay'),
-  (req, res) => {
+  manualPayment('LOAN',(req, res, hold, review) => {
     const { facilityId, channel, externalRef, amountKes, valueDate, proofNotes, invoiceId, drawdownId } = req.body as {
       facilityId: string;
       channel: 'BANK_TRANSFER' | 'MPESA' | 'CHEQUE';
@@ -294,6 +306,8 @@ financeRouter.post(
       return;
     }
 
+    const tab=({PAYROLL_FINANCING:'loans:payroll-financing',WORKING_CAPITAL:'loans:working-capital',DIGITAL_INFRASTRUCTURE:'loans:digital-infra'} as Record<string,string>)[fac.product_family]||'loans:register';
+    if(!review&&!(fac.product_family==='PAYROLL_FINANCING'&&isSubmoduleAllowed(req.auth!.access,'payroll:maturity'))&&!isSubmoduleAllowed(req.auth!.access,tab,'loans:register','payments:inbound','collections:arrears'))return void res.sendStatus(403);
     const amountCents = kesToCents(parsedAmt);
     const invoice = invoiceId ? db.prepare('SELECT * FROM invoices WHERE id = ?').get(invoiceId) : null;
     const error = invoiceId && invoicePaymentError(invoice, fac.id, amountCents);
@@ -314,6 +328,8 @@ financeRouter.post(
     }
     const now = nowNairobiISO();
     const vDate = valueDate || todayNairobiISO();
+    if(!/^\d{4}-\d\d-\d\d$/.test(vDate)||!Number.isFinite(Date.parse(vDate))||new Date(vDate).toISOString().slice(0,10)!==vDate||vDate>todayNairobiISO())return void res.status(400).json({error:'Enter a valid payment date no later than today.'});
+    req.body.valueDate=vDate;
     const isCheque = channel === 'CHEQUE';
 
     return runInTx(db, () => {
@@ -322,8 +338,14 @@ financeRouter.post(
         res.status(409).json({ error: 'This payment reference is already recorded on receipt ' + existing.receipt_no + '.' });
         return;
       }
-      const statement = isCheque ? undefined : facilityStatement(db,fac.id,'INBOUND',channel,externalRef.trim(),amountCents,vDate,undefined,req.auth!.userId);
+      const statement = isCheque ? undefined : facilityStatement(db,fac.id,'INBOUND',channel,externalRef.trim(),amountCents,vDate,undefined,review||!req.body.statementId?req.auth!.userId:undefined);
       if (!isCheque && !statement) return void res.status(409).json({error:selfImportedEvidence(db,externalRef,req.auth!.userId) || 'Import one unmatched inbound statement with this reference, borrower, channel, value date and amount in Main Payments.'});
+      if(req.body.statementId&&statement?.id!==req.body.statementId)return void res.status(409).json({error:'Statement changed. Review the payment.'});
+      req.body.valueDate=vDate;
+      if(hold({reference:externalRef.trim(),channel,amount:amountCents,date:vDate,borrowerId:fac.obligor_id,borrower:fac.obligor_name,
+        family:fac.product_family,statement:statement?String(statement.id):undefined,invoice:invoice?String(invoice.invoice_no):undefined,
+        drawdown:drawdownId?String(db.prepare('SELECT drawdown_no FROM facility_drawdowns WHERE id=?').get(drawdownId)?.drawdown_no):undefined,
+        items:[{ref:fac.facility_no,name:fac.obligor_name,amount:amountCents,balance:outstandingCents}]}))return;
       const cnt = (db.prepare(`SELECT COUNT(*) AS cnt FROM payment_receipts`).get() as { cnt: number }).cnt;
       const rcpId = newId('rcp');
       const rcpNo = `RCP-${vDate.slice(0, 4)}-${String(cnt + 1).padStart(4, '0')}`;
@@ -349,7 +371,7 @@ financeRouter.post(
         isCheque ? 'PENDING_CLEARING' : 'CLEARED',
         isCheque ? 0 : amountCents,
         proofNotes || `Inbound ${channel} recorded by Treasury`,
-        req.auth!.userId,
+        review!,
         isCheque ? null : req.auth!.userId,
         now
       );
@@ -402,7 +424,7 @@ financeRouter.post(
         facility: db.prepare(`SELECT * FROM facilities WHERE id = ?`).get(fac.id),
       });
     });
-  }
+  })
 );
 
 /**
@@ -845,7 +867,7 @@ financeRouter.post(
   '/invoices/:id/record-payment',
   requireSubmodule('payments:invoices', 'payments:inbound'),
   requireCapability('canPay'),
-  (req, res) => {
+  manualPayment('INVOICE',(req, res, hold, review) => {
     const invId = String(req.params.id);
     const { channel, externalRef, amountKes } = req.body as {
       channel: 'BANK_TRANSFER' | 'MPESA';
@@ -883,7 +905,8 @@ financeRouter.post(
       return;
     }
 
-    const today = todayNairobiISO();
+    const today = review ? req.body.collectionDate : todayNairobiISO();
+    req.body.collectionDate=today;
     const now = nowNairobiISO();
 
     return runInTx(db, () => {
@@ -899,7 +922,7 @@ financeRouter.post(
       const duplicate = db.prepare(
         `SELECT 1 FROM payment_receipts WHERE channel = ? AND UPPER(external_ref) = UPPER(?)
          UNION ALL SELECT 1 FROM journal_lines l JOIN journals j ON j.id = l.journal_id
-         WHERE j.source_module = 'INVOICE_SETTLEMENT' AND l.account_code = ? AND UPPER(l.subledger_ref) = UPPER(?) LIMIT 1`
+         WHERE j.status='POSTED' AND l.debit_cents>0 AND l.account_code = ? AND UPPER(TRIM(l.subledger_ref)) = UPPER(?) LIMIT 1`
       ).get(ch, externalRef.trim(), cashAccount, externalRef.trim());
       if (duplicate) {
         res.status(409).json({ error: 'This payment reference has already been posted.' });
@@ -909,7 +932,7 @@ financeRouter.post(
       let receiptRow: any = null;
       let journalId: string;
       if (fac) {
-        const allocation = receiptAllocation(fac, inv, amountCents);
+        const allocation = receiptAllocation(fac, inv, amountCents); // Invoice principal and fees are allocated together.
         const { principalCents } = allocation;
         if (principalCents > Number(fac.outstanding_principal_cents || 0)) {
           res.status(400).json({
@@ -917,6 +940,13 @@ financeRouter.post(
           });
           return;
         }
+        const openDraws=db.prepare('SELECT id,drawdown_no,outstanding_cents FROM facility_drawdowns WHERE facility_id=? AND outstanding_cents>0').all(fac.id);
+        const draw=principalCents>0&&openDraws.length===1&&openDraws[0].outstanding_cents===fac.outstanding_principal_cents?openDraws[0]:undefined;
+        const invalidDraw=drawdownPaymentError(db,fac.id,draw?String(draw.id):undefined,principalCents);
+        if(invalidDraw)return void res.status(400).json({error:invalidDraw+' Use Facilities to allocate the payment.'});
+        if(hold({reference:externalRef.trim(),channel:ch,amount:amountCents,date:today,borrowerId:fac.obligor_id,drawdown:draw?String(draw.drawdown_no):undefined,
+          borrower:fac.obligor_name,family:fac.product_family,invoice:inv.invoice_no,
+          items:[{ref:fac.facility_no,name:inv.invoice_no,amount:amountCents,balance:balanceRemaining}]}))return;
         const cnt = (db.prepare(`SELECT COUNT(*) AS cnt FROM payment_receipts`).get() as { cnt: number }).cnt;
         const rcpId = newId('rcp');
         const rcpNo = `RCP-${today.slice(0, 4)}-${String(cnt + 1).padStart(4, '0')}`;
@@ -940,13 +970,14 @@ financeRouter.post(
           today,
           amountCents,
           `Settlement against ${inv.invoice_no}`,
-          req.auth!.userId,
+          review!,
           req.auth!.userId,
           now
         );
 
         applyFacilityPayment(db, fac, allocation);
-        db.prepare('UPDATE payment_receipts SET invoice_id = ? WHERE id = ?').run(inv.id, rcpId);
+        if(draw)applyDrawdownPayment(db,fac.id,String(draw.id),principalCents);
+        db.prepare('UPDATE payment_receipts SET invoice_id = ?,drawdown_id=? WHERE id = ?').run(inv.id,draw?.id??null,rcpId);
 
         journalId = postJournal(db, {
           sourceModule: 'INVOICE_SETTLEMENT',
@@ -969,6 +1000,9 @@ financeRouter.post(
           }
           const due = recoveryBalance(db, advance.id, advance.requested_amount_cents);
           if (amountCents > due) return void res.status(409).json({ error: 'Payment exceeds the outstanding advance.' });
+          if(hold({reference:externalRef.trim(),channel:ch,amount:amountCents,date:today,borrowerId:advance.sme_id,
+            borrower:inv.obligor_name,family:'SALARY_ADVANCE',invoice:inv.invoice_no,
+            items:[{ref:String(db.prepare('SELECT advance_no FROM salary_advances WHERE id=?').get(advance.id)!.advance_no),name:inv.invoice_no,amount:amountCents,balance:due}]}))return;
           if (amountCents === due) {
             db.prepare(`UPDATE salary_advances SET status = 'SETTLED_BY_EMPLOYER_REMITTANCE', settlement_ref = ?, settled_at = ?, employer_followup_flag = 0 WHERE id = ?`)
               .run('INV-' + inv.invoice_no + '-' + externalRef.trim(), now, advance.id);
@@ -1011,7 +1045,7 @@ financeRouter.post(
         receipt: receiptRow,
       });
     });
-  }
+  })
 );
 
 financeRouter.patch(
@@ -1452,9 +1486,9 @@ financeRouter.post(
  */
 financeRouter.post(
   '/salary-advance-remittance',
-  requireSubmodule('payments:inbound', 'collections:employer-followups'),
+  requireSubmodule('payments:inbound', 'collections:employer-followups','loans:salary-advance'),
   requireCapability('canPay'),
-  (req, res) => {
+  manualPayment('ADVANCES',(req, res, hold, review) => {
     const { smeId, advanceIds, channel, externalRef } = req.body as {
       smeId: string;
       advanceIds: string[];
@@ -1465,15 +1499,47 @@ financeRouter.post(
       res.status(400).json({ error: 'smeId, advanceIds, and externalRef are required.' });
       return;
     }
+    if(req.auth!.isPreview)return void res.status(403).json({error:'Preview cannot record payments.'});
+    const {allocations,statementId}=req.body;
+    const ids=advanceIds.map(id=>id.trim());
+    const amounts=new Map<string,{amountCents:number;balanceCents:number}>();
+    if(allocations!==undefined){
+      if(!Array.isArray(allocations)||allocations.length!==ids.length||new Set(ids).size!==ids.length||
+          typeof statementId!=='string'||!statementId.trim()||!channel)
+        return void res.status(400).json({error:'Select one statement and one allocation per advance.'});
+      for(const row of allocations){
+        if(!row||!ids.includes(row.advanceId)||amounts.has(row.advanceId)||!Number.isSafeInteger(row.amountCents)||
+            row.amountCents<1||!Number.isSafeInteger(row.balanceCents)||row.amountCents>row.balanceCents)
+          return void res.status(400).json({error:'Each amount must be positive and within its advance balance.'});
+        amounts.set(row.advanceId,row);
+      }
+    }
     const results = processEmployerSalaryAdvanceRemittance(getDb(), {
+      ...(allocations!==undefined?{allocations:amounts,statementId}:{}),
+      hold:(statement,items)=>{
+        const db=getDb();
+        const company=String(db.prepare('SELECT legal_name FROM smes WHERE id=?').get(smeId)!.legal_name);
+        if(review&&db.prepare('SELECT 1 FROM reconciliation_entries WHERE id=? AND imported_by=?').get(statement.id,req.auth!.userId)){
+          res.status(403).json({error:'Someone other than the statement importer must approve.'});return true;
+        }
+        return hold({reference:externalRef.trim(),channel:channel||'BANK_TRANSFER',amount:statement.amount_cents,date:statement.value_date,
+          borrowerId:smeId,borrower:company,family:'SALARY_ADVANCE',statement:statement.id,
+          items:items.map(row=>({ref:row.advance_no,name:String(db.prepare('SELECT employee_name FROM salary_advances WHERE id=?').get(row.id)!.employee_name),
+            amount:row.amountCents,balance:row.remaining+row.amountCents}))});
+      },
       smeId,
       advanceIds: advanceIds.map(id => id.trim()),
       channel: channel || 'BANK_TRANSFER',
       externalRef: externalRef.trim(),
       actorUserId: req.auth!.userId,
     });
+    if(res.writableEnded)return;
+    if(allocations!==undefined||review){
+      const failed=results.find(r=>r.status!=='ALLOCATED');
+      if(failed)return void res.status(409).json({error:failed.reason});
+    }
     res.json({ results });
-  }
+  })
 );
 
 
@@ -1876,7 +1942,7 @@ financeRouter.post(
 financeRouter.patch(
   '/collections/ptps/:id/status',
   requireSubmodule('collections:arrears', 'collections:ptp'),
-  (req, res) => {
+  manualPayment('PROMISE',(req, res, hold, review) => {
     const ptpId = String(req.params.id);
     const { status, recordPayment, paidAmountKes, channel, externalRef, notes } = req.body as {
       status: 'KEPT' | 'PARTIALLY_KEPT' | 'BROKEN' | 'CANCELLED';
@@ -1895,7 +1961,7 @@ financeRouter.patch(
     let ptpChannel = '';
     let ptpStatement: Record<string, unknown> | undefined;
     const requiredCap = wantsPayment ? 'canPay' : 'canEdit';
-    if (req.auth!.portal === 'ADMIN' && !hasCapability(req.auth!.access, requiredCap)) {
+    if (review===undefined && req.auth!.portal === 'ADMIN' && !hasCapability(req.auth!.access, requiredCap)) {
       res.status(403).json({
         error: `Role capability denied: ${req.auth!.role} does not have '${requiredCap}' permission.`,
       });
@@ -1964,6 +2030,11 @@ financeRouter.patch(
           'Import the inbound bank or M-Pesa line for this borrower, amount, reference and value date before settling the promise.' });
         return;
       }
+      req.body.valueDate=ptpValueDate;
+      const owner=db.prepare('SELECT * FROM facilities WHERE id=?').get(ptp.facility_id)!;
+      if(hold({reference:externalRef!.trim(),channel:ptpChannel,amount:payAmtCents,date:ptpValueDate,borrowerId:String(owner.obligor_id),
+        borrower:String(owner.obligor_name),family:String(owner.product_family),promise:ptp.ptp_no,statement:String(ptpStatement.id),
+        items:[{ref:String(owner.facility_no),name:ptp.ptp_no,amount:payAmtCents,balance:Number(owner.outstanding_principal_cents)}]}))return;
     }
 
     const now = nowNairobiISO();
@@ -2070,7 +2141,7 @@ financeRouter.patch(
         receipt,
       });
     });
-  }
+  })
 );
 
 /**

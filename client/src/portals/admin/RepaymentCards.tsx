@@ -1,0 +1,341 @@
+import { useEffect, useState } from 'react';
+import { apiFetch } from '../../api/client';
+import { formatKes, type AuthUser } from '../../types';
+import { DrawdownAllocation } from './DrawdownAllocation';
+import { Modal } from '../../components/common/Modal';
+import { CheckCircle2, Download, ChevronDown } from 'lucide-react';
+
+const field='block min-h-11 min-w-0 w-full rounded-xl border border-[#dcd4eb] bg-white px-3 py-2 text-sm font-normal text-[#25163c]';
+const secondary='min-h-10 rounded-xl border border-[#dcd4eb] bg-white px-3 py-2 font-semibold text-[#490574] hover:bg-purple-50';
+const primary='rc-btn-primary min-h-11 rounded-xl px-5 py-2 text-sm font-bold disabled:opacity-50';
+const normalize=(s:string)=>s?.trim().toLowerCase();
+const money=(s:string)=>/^\d+(\.\d{1,2})?$/.test(s)?Math.round(Number(s)*100):s===''?0:NaN;
+const amount=(cents:number)=>(cents/100).toFixed(2);
+type Advance={employee_id:string;status:string;requested_amount_cents:number;id:string;employee_name:string;advance_no:string;requested_at:string;remaining_recovery_cents:number;reserved_batch?:string};
+type Paid={advance_no:string;employee_name:string;amount_cents:number;remaining_cents:number};
+type Receipt={company:string;reference:string;number:string;date:string;channel:string;rows:Paid[]};
+
+
+export function suggestOldest(advances:Advance[],total:number){
+  const result:Record<string,string>={};
+  for(const a of advances){
+    if(!total)break;
+    if(a.reserved_batch)continue;
+    const used=Math.min(total,a.remaining_recovery_cents);
+    result[a.id]=amount(used);
+    total-=used;
+  }
+  return result;
+}
+
+function ReceiptView({receipt,close}:{receipt:Receipt;close:()=>void}){
+  const total=receipt.rows.reduce((sum,r)=>sum+r.amount_cents,0);
+  const save=()=>{
+    const lines=['MKASH | Payment receipt',receipt.number,receipt.company,receipt.date+' | '+receipt.channel+' | '+receipt.reference,
+      ...receipt.rows.map(r=>r.advance_no+' | '+r.employee_name+' | Paid '+formatKes(r.amount_cents)+' | Balance '+formatKes(r.remaining_cents)),
+      'Total received '+formatKes(total)];
+    const url=URL.createObjectURL(new Blob([lines.join('\r\n')],{type:'text/plain;charset=utf-8'}));
+    const a=document.createElement('a');a.href=url;a.download='MKASH-'+receipt.number.replace(/[^A-Za-z0-9_-]/g,'')+'.txt';a.click();
+    setTimeout(()=>URL.revokeObjectURL(url),1000);
+  };
+  return <Modal open title="Payment receipt" onClose={close}>
+    <section className="space-y-4 break-words text-sm">
+      <div className="rounded-xl bg-teal-50 p-4 text-teal-900">
+        <CheckCircle2 className="mb-1"/><strong>{receipt.company}</strong>
+        <p className="text-xl font-bold">{formatKes(total)}</p>
+        <p>{receipt.date} &middot; {receipt.channel.replace('_',' ')} &middot; {receipt.reference}</p>
+        <p>{receipt.number}</p>
+      </div>
+      {receipt.rows.map(row=><div key={row.advance_no} className="flex flex-wrap justify-between gap-2 border-b pb-2">
+        <div>{row.employee_name}<p>{row.advance_no}</p></div>
+        <div>Paid {formatKes(row.amount_cents)}<p>Balance {formatKes(row.remaining_cents)}</p></div>
+      </div>)}
+      <div className="flex flex-wrap justify-end gap-2"><button className={secondary} onClick={close}>Done</button>
+        <button className={primary} onClick={save}><Download className="mr-2 inline h-4 w-4"/>Download receipt</button></div>
+    </section>
+  </Modal>
+}
+
+
+type Row=Record<string,any>;
+type Context={companies:Row[];statements:Row[];invoices:Row[];requests:Row[]};
+const labels:Record<string,string>={SALARY_ADVANCE:'Salary Advance',PAYROLL_FINANCING:'Payroll Credit',WORKING_CAPITAL:'Working Capital',DIGITAL_INFRASTRUCTURE:'Digital Infra',INDIVIDUAL_LOAN:'Individual Loan'};
+const endpoint='/finance/repayments';
+const due=(r:Row)=>Number(r.remaining_recovery_cents??r.outstanding_principal_cents??0);
+const sum=(rows:Row[])=>rows.reduce((n,r)=>n+due(r),0);
+const issued=(a:Row)=>['DISBURSED','EMPLOYER_OVERDUE','SETTLED_BY_PAYROLL_NETTING','SETTLED_BY_EMPLOYER_REMITTANCE'].includes(a.status);
+const ordered=(a:Row,b:Row)=>a.requested_at.localeCompare(b.requested_at)||a.advance_no.localeCompare(b.advance_no);
+
+function Review({rows,refresh}:{rows:Row[];refresh:()=>void}){
+ const [current,setCurrent]=useState<Row>(),[note,setNote]=useState(''),[error,setError]=useState(''),[saving,wait]=useState(false);
+ const [receipt,setReceipt]=useState<Receipt>();
+ const pending=rows.filter(r=>r.status==='PENDING');
+ const s=current?.summary;
+ async function decide(decision:string){
+   if(!current||!note.trim()||saving)return;
+   wait(true);setError('');
+   try{
+     await apiFetch(endpoint+'/'+current.id,{method:'POST',body:JSON.stringify({decision,note})});
+     setCurrent(undefined);refresh();
+   }catch(e:any){setError(e.message)}finally{wait(false)}
+ }
+ if(!rows.length)return null;
+ return <section className="space-y-2 rounded-2xl border border-[#e6def2] bg-white p-4 text-xs">
+  <h3 className="text-sm font-bold text-[#310264]">Payment approvals &middot; {pending.length} pending</h3>
+  {rows.map(r=>{
+    const x=r.summary;
+    if(r.status!=='PENDING')return null;
+    return <div key={r.id} className="flex flex-wrap items-center justify-between gap-2 border-t py-2">
+      <div className="min-w-0 break-words"><strong>{x.borrower} &middot; {formatKes(x.amount)}</strong>
+        <p>{labels[x.family]} &middot; {x.reference} &middot; Submitted by {r.submitted_by}</p>
+      </div>
+      <button className={secondary} onClick={()=>{setCurrent(r);setError('');setNote('')}}>{r.canReview?'Review payment':r.mine?'Awaiting another staff member':'View request'}</button>
+    </div>
+  })}
+  <details><summary className="cursor-pointer font-semibold">Payment history ({rows.length-pending.length})</summary>
+   {rows.filter(r=>r.status!=='PENDING').map(r=>{
+     const x=r.summary;
+     return <div className="flex flex-wrap items-center justify-between gap-2 border-t py-2" key={r.id}>
+       <div className="min-w-0 break-words"><b>{x.borrower} &middot; {formatKes(x.amount)}</b>
+         <p>{x.reference} &middot; {r.status} &middot; {r.decided_by} &middot; {r.decided_at?.slice(0,10)}</p>
+         <p>{r.note}</p></div>
+       {r.status==='APPROVED'&&x.family==='SALARY_ADVANCE'&&<button className={secondary} onClick={()=>setReceipt({
+         company:x.borrower,reference:x.reference,number:r.id,date:x.date,channel:x.channel,rows:x.items.map((i:Row)=>({
+           advance_no:i.ref,employee_name:i.name,amount_cents:i.amount,remaining_cents:i.balance-i.amount
+         }))})}>View receipt</button>}
+     </div>
+   })}
+  </details>
+  {receipt&&<ReceiptView receipt={receipt} close={()=>setReceipt(undefined)}/>}
+  <Modal open={!!current} title="Review payment" onClose={()=>{if(!saving)setCurrent(undefined)}}>
+    {current&&<div className="space-y-3 break-words text-sm">
+     <strong>{s.borrower} &middot; {labels[s.family]}</strong>
+     <div className="rounded-xl bg-[#f6f3fb] p-3"><b>{formatKes(s.amount)}</b> &middot; {s.channel} &middot; {s.reference}
+       <p>{s.invoice&&!s.statement?'Invoice':'Value date'} {s.invoice&&!s.statement?s.invoice:s.date} &middot; {s.statement?'Statement linked':s.channel==='CHEQUE'?'Subject to clearing':'Manual entry'}</p>
+       <p>Submitted by {current.submitted_by}</p>{s.drawdown&&<p>Drawdown {s.drawdown}</p>}{s.promise&&<p>Promise {s.promise}</p>}{s.invoice&&<p>{s.invoice}</p>}
+     </div>
+     {s.items.map((i:Row)=><div key={i.ref} className="flex flex-wrap justify-between gap-2 border-b pb-2">
+       <span>{i.name} &middot; {i.ref}</span><strong>{formatKes(i.amount)}</strong></div>)}
+     {(current.canReview||current.mine)&&<label className="block">Review note<textarea className={field} value={note} maxLength={500} onChange={e=>setNote(e.target.value)}/></label>}
+     {error&&<p role="alert" className="text-red-800">{error}</p>}
+     <div className="flex flex-wrap justify-end gap-2">
+       {current.mine&&<button className={secondary} disabled={saving||!note.trim()} onClick={()=>decide('WITHDRAW')}>Withdraw request</button>}
+       {current.canReview&&<><button className={secondary} disabled={saving||!note.trim()} onClick={()=>decide('REJECT')}>Reject</button>
+         <button className={primary} disabled={saving||!note.trim()} onClick={()=>decide('APPROVE')}>Approve payment</button></>}
+     </div>
+    </div>}
+  </Modal>
+ </section>
+}
+
+type Target={owner:Row;advances?:Advance[];loan?:Row;title:string};
+function Pay({target,context,drawdowns,close,done,user}:{target:Target;context:Context;drawdowns:any[];close:()=>void;done:(m:string)=>void;user?:AuthUser}){
+ const [channel,method]=useState('BANK_TRANSFER'),[reference,ref]=useState(''),[value,change]=useState(''),[date,setDate]=useState('');
+ const draws=drawdowns.filter(d=>d.facility_id===target.loan?.id);
+ const outside=target.loan?Math.max(0,due(target.loan)-draws.reduce((n,d)=>n+d.outstanding_cents,0)):0;
+ const [values,setValues]=useState<Record<string,string>>({}),[invoice,setInvoice]=useState('');
+ const [drawdown,setDrawdown]=useState(draws.length===1&&!outside?draws[0].id:'');
+ const currentDraw=draws.find(d=>d.id===drawdown);
+ const [error,setError]=useState(''),[busy,setBusy]=useState(false),[review,setReview]=useState(false);
+ const [imported,setImported]=useState<Row>();
+ const {owner,loan}=target;
+ const advances=(target.advances||[]).filter(a=>due(a)>0).sort(ordered);
+ const salary=!!target.advances;
+ const available=sum(advances.filter(a=>!a.reserved_batch));
+ const bills=context.invoices.filter(i=>i.facility_id===loan?.id);
+ const bill=bills.find(i=>i.id===invoice);
+ const max=salary?available:bill?bill.total_amount_cents-bill.paid_amount_cents:currentDraw?.outstanding_cents??outside;
+ const total=money(value);
+ const names=[owner.legal_name,owner.trading_name,loan?.obligor_name].filter(Boolean).map(normalize);
+ const lines=[...(imported?[imported]:[]),...context.statements].filter(r=>r.channel===channel&&names.includes(normalize(r.counterparty)));
+ const statement=lines.find(r=>normalize(r.statement_ref)===normalize(reference));
+ const cheque=channel==='CHEQUE';
+ const selected=advances.filter(a=>money(values[a.id]||'')>0);
+ const allocated=selected.reduce((n,a)=>n+money(values[a.id]),0);
+ const balanced=!salary||(total===allocated&&advances.every(a=>{
+   const n=money(values[a.id]||'');return Number.isSafeInteger(n)&&n>=0&&n<=due(a)&&(!a.reserved_batch||!n)
+ }));
+ const valid=Number.isSafeInteger(total)&&total>0&&total<=max&&balanced&&reference.trim()&&date&&
+   (cheque||(statement&&statement.amount_cents===total&&statement.value_date===date));
+ const canImport=!!user?.access?.capabilities.canImport&&user.access.allowedSubmodules.includes('payments:reconciliations');
+ function enter(s:string){
+   change(s);setError('');
+   if(salary)setValues(suggestOldest(advances,Math.max(0,money(s)||0)));
+ }
+ function selectRef(r:string){
+   ref(r);setError('');
+   const l=lines.find(x=>normalize(x.statement_ref)===normalize(r));
+   if(l){enter(amount(l.amount_cents));setDate(l.value_date)}
+ }
+ async function addLine(){
+   setBusy(true);setError('');
+   try{
+     const {entry}=await apiFetch<{entry:Row}>('/finance/reconciliations/import',{method:'POST',body:JSON.stringify({
+       direction:'INBOUND',channel,counterparty:owner.legal_name,statementRef:reference.trim(),valueDate:date,amountKes:total/100,notes:'Statement imported from Facilities'
+     })});
+     if(entry.match_status!=='UNMATCHED')setError('This line already matched a payment. Review it in Reconciliations.');
+     else setImported(entry);
+   }catch(e:any){setError(e.message)}finally{setBusy(false)}
+ }
+ async function post(){
+   if(!valid||busy)return;
+   setBusy(true);setError('');
+   try{
+     const base={channel,externalRef:reference.trim(),statementId:statement?.id};
+     const body=salary?{...base,smeId:owner.id,advanceIds:selected.map(a=>a.id),allocations:selected.map(a=>({
+       advanceId:a.id,balanceCents:due(a),amountCents:money(values[a.id])
+     }))}:{...base,facilityId:loan!.id,amountKes:total/100,valueDate:date,invoiceId:invoice||undefined,drawdownId:drawdown||undefined};
+     const response=await apiFetch<{message:string;pendingApproval:boolean}>(salary?'/finance/salary-advance-remittance':'/finance/payments/inbound',
+       {method:'POST',body:JSON.stringify(body)});
+     done(response.message||'Check payment status in Payments.');
+   }catch(e:any){setError(e.message);setReview(false)}finally{setBusy(false)}
+ }
+ return <Modal open title={review?'Review repayment':'Record payment'} onClose={()=>{if(!busy)close()}}>
+  <fieldset disabled={busy} className="min-w-0 space-y-4 text-sm text-[#310264]">
+   <div className="rounded-xl bg-[#f7f4fc] p-3"><strong>{owner.legal_name}</strong><p>{target.title}</p>
+    <p>Available to repay <b>{formatKes(max)}</b></p></div>
+   {!review?<><div className="grid gap-3 sm:grid-cols-2">
+     <label>Payment method<select className={field} value={channel} onChange={e=>{method(e.target.value);ref('');setDate('');enter('')}}>
+       <option value="BANK_TRANSFER">Bank transfer</option><option value="MPESA">M-Pesa</option>{!salary&&<option value="CHEQUE">Cheque</option>}
+     </select></label>
+     <label>Amount (KES)<input className={field} type="number" inputMode="decimal" min="0.01" step="0.01" max={max/100} value={value} onChange={e=>enter(e.target.value)}/></label>
+    </div>
+    <button className={secondary} onClick={()=>enter(amount(max))}>Pay full balance</button>
+    {!!bills.length&&<label className="block">Apply to<select className={field} value={invoice} onChange={e=>setInvoice(e.target.value)}>
+      <option value="">Facility principal</option>{bills.map(i=><option key={i.id} value={i.id}>{i.invoice_no} &middot; {formatKes(i.total_amount_cents-i.paid_amount_cents)}</option>)}</select></label>}
+    {loan&&<DrawdownAllocation rows={drawdowns} facilityId={loan.id} value={drawdown} onChange={setDrawdown}/>}
+    {loan&&draws.length>0&&!drawdown&&!outside&&<p className="text-amber-800">Select a drawdown to allocate principal.</p>}
+    {lines.length>0&&<label className="block">Unmatched payment<select className={field} value={statement?.statement_ref||''} onChange={e=>selectRef(e.target.value)}>
+      <option value="">Choose a statement line</option>{lines.map(r=><option key={r.id} value={r.statement_ref}>{r.statement_ref} &middot; {formatKes(r.amount_cents)} &middot; {r.value_date}</option>)}</select></label>}
+    <div className="grid gap-3 sm:grid-cols-2">
+      <label>Payment reference<input className={field} value={reference} maxLength={80} onChange={e=>selectRef(e.target.value)}/></label>
+      <label className="min-w-0">Value date<input type="date" className={field} value={date} onChange={e=>setDate(e.target.value)}/></label>
+    </div>
+    {!cheque&&!statement&&<div className="space-y-2 rounded-xl bg-amber-50 p-3 text-xs text-amber-950">
+      Use an unmatched statement for this borrower. Only import a line you have verified on the actual statement.
+      {canImport&&<button disabled={!reference.trim()||!date||!(total>0&&total<=max)} className={'block '+secondary} onClick={addLine}>Import statement line</button>}
+    </div>}
+    {statement&&<p className="text-xs">Statement {statement.statement_ref} &middot; {formatKes(statement.amount_cents)} &middot; {statement.value_date}
+      {statement.amount_cents!==total||statement.value_date!==date?' — amount and date must match.':''}</p>}
+    {total>max&&<p role="alert" className="text-red-800">Amount exceeds the outstanding balance.</p>}
+   </>:<p>{channel.replace('_',' ')} &middot; {reference} &middot; {date} {currentDraw&&' · '+currentDraw.drawdown_no} {bill&&' · '+bill.invoice_no} &middot; <strong>{formatKes(total)}</strong></p>}
+   {salary&&<>
+    {!review&&<div className="flex flex-wrap items-center justify-between gap-2"><b>Oldest advances first</b>
+      <button className={secondary} onClick={()=>enter(value)}>Reset allocations</button></div>}
+    {(review?selected:advances).map(a=><div key={a.id} className="grid items-center gap-2 border-t py-2 sm:grid-cols-[1fr_10rem]">
+     <div><b>{a.employee_name}</b><p className="text-xs">{a.advance_no} &middot; {a.requested_at.slice(0,10)} &middot; Due {formatKes(due(a))}</p></div>
+     {a.reserved_batch?<span>Reserved for {a.reserved_batch}</span>:review?<div>Pay {formatKes(money(values[a.id]))}<p>Left {formatKes(due(a)-money(values[a.id]))}</p></div>:
+       <input aria-label={'Allocate to '+a.advance_no} className={field} type="number" inputMode="decimal" min={0} step="0.01" max={due(a)} placeholder="0.00" value={values[a.id]??''} onChange={e=>setValues({...values,[a.id]:e.target.value})}/>}
+    </div>)}
+    <p className={balanced?'text-teal-800':'text-red-800'}>Allocated {formatKes(allocated)} &middot; {allocated>total?'Over by':'Unallocated'} {formatKes(Math.abs((total||0)-allocated))}
+     {!balanced&&' — check each amount.'}</p>
+   </>}
+   {error&&<p role="alert" className="text-red-800">{error}</p>}
+   <p className="text-xs text-[#625476]">Another staff member must approve this payment before balances change.{cheque?' Cheques also require clearing.':''}</p>
+   <div className="flex flex-wrap justify-end gap-2">
+     <button className={secondary} onClick={()=>review?setReview(false):close()}>{review?'Edit':'Cancel'}</button>
+     <button className={primary} disabled={!valid} onClick={()=>review?post():setReview(true)}>{review?'Submit for approval':'Review payment'}</button>
+   </div>
+  </fieldset>
+ </Modal>
+}
+
+const emptyRows:any[]=[];
+export function RepaymentCards({family,user,facilities=emptyRows,advances=emptyRows,drawdowns=emptyRows,refresh,queueOnly=false,version}:{
+  family?:string;user?:AuthUser;facilities?:any[];advances?:any[];drawdowns?:any[];refresh:()=>void;queueOnly?:boolean;version?:unknown
+}){
+ const [ctx,setCtx]=useState<Context>(),[selected,open]=useState(''),[pay,setPay]=useState<Target>();
+ const [search,filter]=useState(''),[notice,message]=useState(''),[error,fail]=useState('');
+ const [revision,update]=useState(0);
+ useEffect(()=>{let alive=true;apiFetch<Context>(endpoint).then(d=>{if(alive){setCtx(d);fail('')}}).catch(e=>{if(alive)fail(e.message)});
+   return ()=>{alive=false}
+ },[revision,facilities,advances,version]);
+ function reload(){update(v=>v+1);refresh()}
+ if(!ctx)return <p role="status">{error||'Loading repayments...'}{error&&<button onClick={reload}>Retry</button>}</p>;
+ const salary=family==='SALARY_ADVANCE', canPay=user?.access?.capabilities.canPay&&!user?.isPreview;
+ const pending=ctx.requests.filter(r=>(!family||r.family===family)&&(!selected||r.summary.borrowerId===selected));
+ const portfolio=salary?advances:facilities.filter(f=>f.product_family===family);
+ const companies=new Map(ctx.companies.map(c=>[c.id,c]));
+ for(const f of portfolio)if(!salary&&!companies.has(f.obligor_id))companies.set(f.obligor_id,{id:f.obligor_id,legal_name:f.obligor_name,individual:true});
+ const groups=Array.from(companies.values()).map(c=>({company:c,rows:portfolio.filter(f=>(salary?f.sme_id:f.obligor_id)===c.id)}))
+   .filter(({company:c,rows})=>rows.length||(salary&&c.salary_advance_enabled)||(family==='PAYROLL_FINANCING'&&c.payroll_financing_enabled))
+   .filter(({company:c})=>selected?c.id===selected:[c.legal_name,c.trading_name,c.registration_number].join(' ').toLowerCase().includes(search.trim().toLowerCase()));
+ return <div className="space-y-3 text-xs text-[#310264]">
+  {notice&&<p className="rounded-xl bg-teal-50 p-3 font-semibold text-teal-900" role="status">{notice}</p>}
+  {error&&<p role="alert">{error}</p>}
+  <Review rows={pending} refresh={()=>{message('Payment request updated.');reload()}}/>
+  {!queueOnly&&<>
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      {selected?<button className={secondary} onClick={()=>open('')}>&larr; All companies</button>:
+      <input aria-label="Search companies" type="search" className={field+' max-w-sm'} value={search} onChange={e=>filter(e.target.value)} placeholder="Search company or registration number"/>}
+      <button className={secondary} onClick={reload}>Refresh</button>
+    </div>
+    {!groups.length&&<p className="rounded-xl bg-white p-4">No matching {labels[family!]} accounts.</p>}
+    <div className={'grid min-w-0 gap-4 '+(selected?'':'xl:grid-cols-2')}>
+     {groups.map(({company:c,rows})=>{
+       const expanded=selected===c.id;
+       const openRows=rows.filter(r=>due(r)>0);
+       const active=salary?rows.filter(issued):rows;
+       const staff=new Map<string,any[]>();
+       if(salary)for(const row of rows)staff.set(row.employee_id,[...(staff.get(row.employee_id)||[]),row]);
+       const start=(list:any[],title:string)=>setPay({owner:c,title,...(salary?{advances:list}:{loan:list[0]})});
+       const payable=openRows.filter(r=>!r.reserved_batch&&!['WRITTEN_OFF','SETTLED'].includes(r.status));
+       return <article key={c.id} className="min-w-0 space-y-4 rounded-2xl border border-[#d699ef] bg-white p-4 shadow-sm sm:p-5">
+        <div className="flex items-start justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-3">
+           <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-[#310264] font-bold text-white">{c.legal_name.split(/\s+/).slice(0,2).map((n:string)=>n[0]).join('')}</span>
+           <div className="min-w-0 break-words"><h3 className="text-sm font-extrabold">{c.legal_name}</h3><p className="text-[#675579]">{c.individual?'Individual borrower':c.county+' · '+c.registration_number}</p></div>
+          </div>
+          {!c.individual&&<div className="text-right"><span className="inline-block rounded-full bg-[#e3f4f5] px-2 py-1 font-bold text-[#00636e]">{c.kyb_status}</span><p>Grade {c.risk_grade}</p></div>}
+        </div>
+        <div className="grid grid-cols-2 gap-3 rounded-xl border border-[#e6def2] bg-[#faf8fd] p-3 sm:grid-cols-4">
+          {Object.entries({'Outstanding':formatKes(sum(rows)),[salary?'Advances':'Facilities']:openRows.length+' open',
+            [salary?'Employees':'Total drawn']:salary?staff.size+' borrowing':formatKes(rows.reduce((n,r)=>n+Number(r.disbursed_principal_cents),0)),
+            [salary?'Total advanced':'Credit limit']:formatKes(active.reduce((n,r)=>n+Number(salary?r.requested_amount_cents:r.approved_limit_cents),0))}).map(([label,value])=>
+            <div key={label} className="min-w-0 break-words"><p className="text-[#675579]">{label}</p><strong className="text-sm">{value}</strong></div>)}
+        </div>
+        {!c.individual&&<div className="flex flex-wrap gap-2 text-[#665574]">
+          <b className="rounded-full bg-teal-50 px-2 text-teal-800">{c.staff} staff</b>
+          {c.next_payroll_date&&<span>Next payroll {c.next_payroll_date}</span>}
+          {c.relationship_manager&&<span className="ml-auto">RM {c.relationship_manager}</span>}
+        </div>}
+        <div className="flex flex-wrap items-center justify-end gap-2 border-t pt-3">
+          {canPay&&payable.length>0&&(salary||payable.length===1)&&<button className={secondary} onClick={()=>start(payable,salary?'Company salary advances':payable[0].facility_no)}>{salary?'Pay salary advances':'Pay facility'}</button>}
+          {!expanded&&<button className={primary} onClick={()=>open(c.id)}>Open 360° &rarr;</button>}
+        </div>
+        {expanded&&<>
+         {!rows.length&&<p>No facilities recorded for this company.</p>}
+         {salary?Array.from(staff.entries()).map(([id,list])=>{
+           const sorted=list.sort(ordered);
+           return <details className="group min-w-0 rounded-xl border border-[#e5dcf1]" key={id}>
+            <summary className="flex cursor-pointer list-none flex-wrap items-center gap-2 p-3">
+             <ChevronDown className="h-4 w-4 transition-transform group-open:rotate-180"/>
+             <div><b className="text-sm">{list[0].employee_name}</b><p>{list.length} advances &middot; Issued {formatKes(list.filter(issued).reduce((n,a)=>n+a.requested_amount_cents,0))}</p></div>
+             <strong className="ml-auto">Due {formatKes(sum(list))}</strong>
+            </summary>
+            <div className="space-y-2 px-3 pb-3">
+             {canPay&&list.some(r=>due(r)>0&&!r.reserved_batch)&&<button className={secondary} onClick={()=>start(sorted,list[0].employee_name)}>Pay employee balance</button>}
+             {sorted.map(a=><div key={a.id} className="flex flex-wrap items-center justify-between gap-2 border-t py-3">
+              <div className="min-w-0 break-words"><strong>{a.advance_no} &middot; {a.requested_at.slice(0,10)}</strong>
+               <p>{a.status.replaceAll('_',' ')} &middot; {a.channel} &middot; Roster {a.roster_period||'unavailable'}</p>
+               <p>Principal {formatKes(a.requested_amount_cents)} &middot; Fee {formatKes(a.processing_fee_cents)} &middot; Net {formatKes(a.net_payout_cents)}</p>
+               <p>Outstanding <b>{formatKes(due(a))}</b></p>
+               <p>{[a.provider_ref,a.recovery_statement_ref,a.recovery_journal_no,a.settlement_batch_no].filter(Boolean).join(' · ')}</p></div>
+              {a.reserved_batch?<span>Reserved for {a.reserved_batch}</span>:canPay&&due(a)>0&&<button className={secondary} onClick={()=>start([a],a.employee_name+' · '+a.advance_no)}>Pay advance</button>}
+             </div>)}
+            </div>
+           </details>
+         }):rows.map(f=><details className="group rounded-xl border p-3" key={f.id}>
+           <summary className="flex cursor-pointer flex-wrap items-center gap-2"><ChevronDown className="h-4 w-4 group-open:rotate-180"/><strong>{f.facility_no}</strong> {f.status}<b className="ml-auto">Due {formatKes(due(f))}</b></summary>
+           <div className="mt-3 space-y-2 border-t pt-3"><p>Limit {formatKes(f.approved_limit_cents)} &middot; Drawn {formatKes(f.disbursed_principal_cents)} &middot; Maturity {f.maturity_date||'Unset'}</p>
+           {drawdowns.filter(d=>d.facility_id===f.id).map(d=><p key={d.id}>{d.drawdown_no} &middot; {formatKes(d.outstanding_cents)} outstanding</p>)}
+           {canPay&&payable.includes(f)&&<button className={primary} onClick={()=>start([f],f.facility_no)}>Pay facility</button>}</div>
+         </details>)}
+        </>}
+       </article>
+     })}
+    </div>
+    {pay&&<Pay user={user} target={pay} context={ctx} drawdowns={drawdowns.filter(d=>d.outstanding_cents>0)} close={()=>setPay(undefined)} done={m=>{message(m);setPay(undefined);update(v=>v+1)}}/>}
+  </>}
+ </div>
+}

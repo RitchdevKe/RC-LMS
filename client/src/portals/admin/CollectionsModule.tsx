@@ -608,7 +608,7 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
                           }}
                           className="rc-btn-primary inline-flex items-center justify-center gap-1.5 rounded-xl py-2 font-semibold"
                         >
-                          <CheckCircle2 className="h-3.5 w-3.5" /> Post Payment
+                          <CheckCircle2 className="h-3.5 w-3.5" /> Record payment
                         </button>
                       )}
                     </div>
@@ -945,7 +945,7 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
                             }
                             setBusyKey(`emp-rem-${sa.id}`);
                             try {
-                              const res = await apiFetch<{ results: Array<{ status: string; reason: string }> }>(
+                              const res = await apiFetch<{ pendingApproval?:boolean;message?:string;results: Array<{ status: string; reason: string }> }> (
                                 '/finance/salary-advance-remittance',
                                 {
                                   method: 'POST',
@@ -957,6 +957,7 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
                                   }),
                                 }
                               );
+                              if(res.pendingApproval){onNotify(res.message!);onReload();return;}
                               const r = res.results[0];
                               if (r.status === 'DUPLICATE_REJECTED') onError(`SA-07 Duplicate Blocked: ${r.reason}`);
                               else {
@@ -972,7 +973,7 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
                           }}
                           className="rounded-lg bg-[#087F8C] px-3 py-1.5 font-semibold text-white hover:bg-[#06636D] disabled:opacity-50"
                         >
-                          Allocate Remittance
+                          Submit remittance
                         </button>
                       )}
                     </div>
@@ -1447,7 +1448,7 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
         </form>
       </Modal>
 
-      {/* 4. Mark PTP Kept & Post Receipt Modal */}
+      {/* 4. Mark PTP Kept for review Modal */}
       <Modal open={!!settlePtpModal} onClose={() => setSettlePtpModal(null)} title={settlePtpModal ? `Settle ${settlePtpModal.ptp_no} & Post Receipt` : ''}>
         {settlePtpModal && (
           <form
@@ -1465,7 +1466,7 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
                   }),
                 });
                 setSettlePtpModal(null);
-                onNotify(`Marked ${settlePtpModal.ptp_no} as ${full ? 'KEPT' : 'PARTIALLY_KEPT'} and posted balanced recovery journal.`);
+                onNotify('Recovery submitted for approval in Inbound Payments.');
                 onReload();
               } catch (err: unknown) {
                 onError(err instanceof Error ? err.message : 'Settlement failed');
@@ -1520,7 +1521,7 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
               className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
             />
             <button type="submit" disabled={submittingModal} className="rc-btn-primary w-full rounded-xl py-2.5 font-semibold disabled:opacity-50">
-              {submittingModal ? 'Posting Recovery...' : 'Confirm Kept & Post Balanced GL Recovery'}
+              {submittingModal ? 'Submitting...' : 'Submit for approval'}
             </button>
           </form>
         )}
@@ -1542,7 +1543,7 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
                   }),
                 });
                 setRecoveryPayModal(null);
-                onNotify(`Posted recovery payment against ${recoveryPayModal.facility_no}.`);
+                onNotify(`Submitted recovery for approval against ${recoveryPayModal.facility_no}.`);
                 onReload();
               } catch (err: unknown) {
                 onError(err instanceof Error ? err.message : 'Recovery payment failed');
@@ -1578,7 +1579,7 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
               className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num"
             />
             <button type="submit" className="rc-btn-primary w-full rounded-xl py-2.5 font-semibold">
-              Post Recovery Receipt
+              Submit for approval
             </button>
           </form>
         )}

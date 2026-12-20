@@ -1,3 +1,4 @@
+import { RepaymentCards } from './RepaymentCards';
 import { NumberField } from '../../components/common/NumberField';
 import React, { useMemo, useState } from 'react';
 import {
@@ -208,24 +209,6 @@ export const FacilitiesModule: React.FC<FacilitiesModuleProps> = ({
       return matchQ && matchFam && matchStr && matchSt;
     });
   }, [facilities, search, familyFilter, structureFilter, statusFilter]);
-
-  // Salary Advance grouped by Employer Obligor
-  const saByEmployer = useMemo(() => {
-    const map: Record<string, { smeName: string; count: number; totalReq: number; activeOut: number; flagged: number }> = {};
-    salaryAdvances.forEach((sa) => {
-      const key = sa.sme_id;
-      if (!map[key]) {
-        map[key] = { smeName: sa.sme_name || sa.sme_id, count: 0, totalReq: 0, activeOut: 0, flagged: 0 };
-      }
-      map[key].count += 1;
-      if (isIssuedAdvance(sa.status)) map[key].totalReq += Number(sa.requested_amount_cents || 0);
-      if (sa.status === 'DISBURSED' || sa.status === 'EMPLOYER_OVERDUE') {
-        map[key].activeOut += Number(sa.remaining_recovery_cents || 0);
-      }
-      if (sa.employer_followup_flag === 1) map[key].flagged += 1;
-    });
-    return Object.values(map);
-  }, [salaryAdvances]);
 
   const departureFollowups = useMemo(
     () => salaryAdvances.filter((sa) => sa.employer_followup_flag === 1),
@@ -470,29 +453,7 @@ export const FacilitiesModule: React.FC<FacilitiesModuleProps> = ({
             </div>
           </div>
 
-          {/* Employer Obligor Exposure Cards */}
-          <div className="grid gap-3 md:grid-cols-3">
-            {saByEmployer.map((emp, idx) => (
-              <div key={`${emp.smeName}-${idx}`} className="rounded-2xl border-l-4 border-[#087F8C] bg-white p-4 shadow-xs text-xs">
-                <div className="flex items-center justify-between">
-                  <span className="font-extrabold text-[#310264]">{emp.smeName}</span>
-                  <Badge tone="teal">{emp.count} advances</Badge>
-                </div>
-                <div className="mt-2 font-mono-num text-base font-extrabold text-[#F86805]">
-                  {formatKes(emp.activeOut)}
-                </div>
-                <div className="mt-0.5 text-[11px] text-[#5B4D72]">
-                  Active Employer Obligor Exposure (Total Issued: {formatKes(emp.totalReq)})
-                </div>
-                {emp.flagged > 0 && (
-                  <div className="mt-2 inline-flex items-center gap-1 rounded-lg bg-[#FDF2F8] px-2 py-1 text-[10px] font-bold text-[#A30653]">
-                    <AlertTriangle className="h-3 w-3" /> {emp.flagged} Departure Obligor Follow-up(s)
-                  </div>
-                )}
-              </div>
-            ))}
-          </div>
-
+          <RepaymentCards key="SALARY_ADVANCE" family="SALARY_ADVANCE" user={user} facilities={facilities} advances={salaryAdvances} drawdowns={drawdowns} refresh={onReload} />
           {/* Departure Obligor Alert Panel (SA-04 / SA-05) */}
           {departureFollowups.length > 0 && (
             <div className="rounded-2xl border border-[#A30653]/40 bg-[#FDF2F8] p-4 text-xs">
@@ -505,6 +466,7 @@ export const FacilitiesModule: React.FC<FacilitiesModuleProps> = ({
             </div>
           )}
 
+          <details className="space-y-4"><summary className="cursor-pointer rounded-xl border bg-white p-3 text-sm font-bold text-[#310264]">All advance records</summary>
           {/* Beneficiary Ledger Table */}
           <div className="overflow-x-auto rounded-2xl border border-[#E6E0F0] bg-white">
             <table className="w-full text-left text-xs">
@@ -572,6 +534,7 @@ export const FacilitiesModule: React.FC<FacilitiesModuleProps> = ({
               </tbody>
             </table>
           </div>
+          </details>
         </>
       )}
 
@@ -592,6 +555,8 @@ export const FacilitiesModule: React.FC<FacilitiesModuleProps> = ({
             </div>
           </div>
 
+          <RepaymentCards key="PAYROLL_FINANCING" family="PAYROLL_FINANCING" user={user} facilities={facilities} advances={salaryAdvances} drawdowns={drawdowns} refresh={onReload} />
+          <details className="space-y-4"><summary className="cursor-pointer rounded-xl border bg-white p-3 text-sm font-bold text-[#310264]">Facility servicing and account details</summary>
           {/* Revolving Payroll Overdraft Cards */}
           <div className="grid gap-4 md:grid-cols-2">
             {pfFacilities.map((f) => {
@@ -680,6 +645,7 @@ export const FacilitiesModule: React.FC<FacilitiesModuleProps> = ({
               </table>
             </div>
           </div>
+          </details>
         </>
       )}
 
@@ -698,6 +664,8 @@ export const FacilitiesModule: React.FC<FacilitiesModuleProps> = ({
             <Badge tone="purple">{wcFacilities.filter((f) => f.status === 'ACTIVE').length} Active Accounts</Badge>
           </div>
 
+          <RepaymentCards key="WORKING_CAPITAL" family="WORKING_CAPITAL" user={user} facilities={facilities} advances={salaryAdvances} drawdowns={drawdowns} refresh={onReload} />
+          <details className="space-y-4"><summary className="cursor-pointer rounded-xl border bg-white p-3 text-sm font-bold text-[#310264]">Facility servicing and account details</summary>
           <div className="grid gap-4 md:grid-cols-2">
             {wcFacilities.map((f) => {
               const util = pctOf(f.outstanding_principal_cents, f.approved_limit_cents);
@@ -764,6 +732,7 @@ export const FacilitiesModule: React.FC<FacilitiesModuleProps> = ({
               );
             })}
           </div>
+          </details>
         </>
       )}
 
@@ -782,6 +751,8 @@ export const FacilitiesModule: React.FC<FacilitiesModuleProps> = ({
             <Badge tone="orange">{diFacilities.length} Infra Facilities</Badge>
           </div>
 
+          <RepaymentCards key="DIGITAL_INFRASTRUCTURE" family="DIGITAL_INFRASTRUCTURE" user={user} facilities={facilities} advances={salaryAdvances} drawdowns={drawdowns} refresh={onReload} />
+          <details className="space-y-4"><summary className="cursor-pointer rounded-xl border bg-white p-3 text-sm font-bold text-[#310264]">Facility servicing and account details</summary>
           <div className="space-y-4">
             {diFacilities.map((f) => {
               const linkedAssets = assets.filter(
@@ -876,6 +847,7 @@ export const FacilitiesModule: React.FC<FacilitiesModuleProps> = ({
               );
             })}
           </div>
+          </details>
         </>
       )}
 

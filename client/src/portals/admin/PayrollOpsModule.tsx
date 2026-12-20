@@ -733,7 +733,7 @@ export const PayrollOpsModule: React.FC<PayrollOpsModuleProps> = ({
               if (posting) return;
               setPosting(true);
               try {
-                const res = await apiFetch<{ receipt: any }>('/sme/repayments/manual', {
+                const res = await apiFetch<{message:string}>('/finance/payments/inbound', {
                   method: 'POST',
                   body: JSON.stringify({
                     facilityId: repayModal.facility_id,
@@ -742,9 +742,7 @@ export const PayrollOpsModule: React.FC<PayrollOpsModuleProps> = ({
                   }),
                 });
                 setRepayModal(null);
-                onNotify(
-                  `Recorded ${repayForm.channel} receipt ${res.receipt.receipt_no} (${res.receipt.clearing_status}).`
-                );
+                onNotify(res.message);
                 onReload();
               } catch (err: unknown) {
                 onError(err instanceof Error ? err.message : 'Failed to record manual repayment');
@@ -816,7 +814,7 @@ export const PayrollOpsModule: React.FC<PayrollOpsModuleProps> = ({
             />
 
             <button disabled={posting} type="submit" className="rc-btn-primary w-full rounded-xl py-2.5 font-semibold">
-              <CheckCircle2 className="mr-1.5 inline h-4 w-4" /> Post Manual Repayment Receipt
+              <CheckCircle2 className="mr-1.5 inline h-4 w-4" /> Submit repayment for approval
             </button>
           </form>
         )}

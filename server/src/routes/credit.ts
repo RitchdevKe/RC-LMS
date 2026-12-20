@@ -2087,6 +2087,9 @@ creditRouter.get(
     const salaryAdvances = db
       .prepare(
         `SELECT a.*, ${ADVANCE_REMITTANCE_EVIDENCE_SQL},
+                (SELECT pb.batch_no FROM payroll_lines pl JOIN payroll_batches pb ON pb.id=pl.batch_id
+                 JOIN json_each(pl.linked_advance_ids) ids ON ids.value=a.id WHERE pb.sme_id=a.sme_id AND
+                 pb.status IN ('PREPARED','SME_APPROVED','RELEASE_PENDING','PARTIALLY_DISBURSED') LIMIT 1) AS reserved_batch,
                 ${ADVANCE_REMAINING_CENTS_SQL} AS remaining_recovery_cents, s.trading_name AS sme_name, roster.period_label AS roster_period,
                 roster.id AS roster_id, batch.batch_no AS settlement_batch_no
          FROM salary_advances a

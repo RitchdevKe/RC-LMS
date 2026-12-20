@@ -33,6 +33,19 @@ import {
   type AlternativeDataInputs,
 } from '../src/domain/creditScoringEngine.js';
 
+// Complete a pending manual payment as a distinct checker before testing downstream effects.
+async function approveRecordedPayment(response:Response){
+  assert.equal(response.status,202,await response.clone().text());
+  const {id,pendingApproval}=await response.json() as {id:string;pendingApproval:boolean};
+  assert.equal(pendingApproval,true);
+  getDb().exec(`INSERT OR IGNORE INTO users(id,email,phone,full_name,password_hash,portal,role,role_id,status,created_at)
+    SELECT 'usr_checker_qa','paymentcheck@example.test','+254711111111','QA Payment Checker',password_hash,portal,role,role_id,status,created_at
+    FROM users WHERE id='usr_admin_1'`);
+  const checker=createSessionForUser('usr_checker_qa');
+  return fetch(new URL('/api/finance/repayments/'+id,response.url),{method:'POST',headers:{Authorization:'Bearer '+checker,'Content-Type':'application/json'},
+    body:JSON.stringify({decision:'APPROVE',note:'Checked evidence and allocations'})});
+}
+
 test('Authenticator replacement requires a separate, single-use proof and leaves the first device working until confirmation',async()=>{
   const db=setupFreshDb(),server=http.createServer(createApp());
   const {totp}=await import('../src/domain/loginMfa.js');
@@ -1800,7 +1813,7 @@ test('PAY-01: Monthly Credit Pricing (Access/Maintenance Fees), Invoices, Reconc
     const { invoice } = (await invResp.json()) as { invoice: { id: string; total_amount_cents: number } };
     assert.equal(invoice.total_amount_cents, kesToCents(326000));
 
-    const payInvResp = await fetch(`${baseUrl}/finance/invoices/${invoice.id}/record-payment`, {
+    const payInvResp = await approveRecordedPayment(await fetch(`${baseUrl}/finance/invoices/${invoice.id}/record-payment`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -1808,7 +1821,7 @@ test('PAY-01: Monthly Credit Pricing (Access/Maintenance Fees), Invoices, Reconc
         externalRef: 'KCB-INV-MATCH-771',
         amountKes: 326000,
       }),
-    });
+    }));
     assert.equal(payInvResp.status, 200);
     const paidInv = (await payInvResp.json()) as { invoice: { status: string } };
     assert.equal(paidInv.invoice.status, 'PAID');
@@ -2135,7 +2148,7 @@ test('COL-01: Collections PAR Ageing, PTP Settlement, WhatsApp Reminders, CBK 30
     const { ptp } = (await ptpResp.json()) as { ptp: { id: string } };
 
     seedFacilityStatement(db, 'fac_wc_2', 'KCB-PTP-SETTLE-01', 'INBOUND', 25000000);
-    const settlePtp = await fetch(`${baseUrl}/finance/collections/ptps/${ptp.id}/status`, {
+    const settlePtp = await approveRecordedPayment(await fetch(`${baseUrl}/finance/collections/ptps/${ptp.id}/status`, {
       method: 'PATCH',
       headers: authHeader,
       body: JSON.stringify({
@@ -2145,7 +2158,7 @@ test('COL-01: Collections PAR Ageing, PTP Settlement, WhatsApp Reminders, CBK 30
         channel: 'BANK_TRANSFER',
         externalRef: 'KCB-PTP-SETTLE-01',
       }),
-    });
+    }));
     assert.equal(settlePtp.status, 200);
     const facAfterPtp = db.prepare(`SELECT outstanding_principal_cents FROM facilities WHERE id = 'fac_wc_2'`).get() as {
       outstanding_principal_cents: number;
@@ -5145,7 +5158,7 @@ test('FAC-01: Phase 4 Loans & Payroll Ops RBAC, Cross-Portal Isolation, 100%-Net
     assert.equal(audDrw?.action, 'FACILITY_DRAWDOWN_POSTED');
 
     const repayDraw = (ref:string, amountKes:number) => fetch(`${baseUrl}/sme/repayments/manual`, {
-      method:'POST', headers:adminHeaders, body:JSON.stringify({ facilityId:'fac_wc_1', drawdownId, channel:'BANK_TRANSFER', externalRef:ref, amountKes }),
+      method:'POST', headers:sme1Headers, body:JSON.stringify({ facilityId:'fac_wc_1', drawdownId, channel:'BANK_TRANSFER', externalRef:ref, amountKes }),
     });
     const inboundRef = 'QA-DRAW-REPAYMENT';
     assert.equal((await repayDraw(inboundRef, 501.23)).status,409);
@@ -5408,11 +5421,11 @@ test('PAYCOL-01: Phase 5 Payments & Collections RBAC, State-Machine, Custom-Invo
     assert.equal(revertInvStatus.status, 400);
 
     // 3. Cheque clearing / action validation + Reconciliation duplicate & re-resolve guards
-    const chqInResp = await fetch(`${baseUrl}/finance/payments/inbound`, {
+    const chqInResp = await approveRecordedPayment(await fetch(`${baseUrl}/finance/payments/inbound`, {
       method: 'POST',
       headers: adminHeaders,
       body: JSON.stringify({ facilityId: 'fac_wc_1', channel: 'CHEQUE', externalRef: 'CHQ-PHASE5-01', amountKes: 25000 }),
-    });
+    }));
     assert.equal(chqInResp.status, 201);
     const { receipt: chqRcp } = (await chqInResp.json()) as { receipt: { id: string } };
 
@@ -5489,11 +5502,11 @@ test('PAYCOL-01: Phase 5 Payments & Collections RBAC, State-Machine, Custom-Invo
     seedFacilityStatement(db, 'fac_wc_2', 'PTP-P5-01', 'INBOUND', 5000000);
     assert.equal(
       (
-        await fetch(`${baseUrl}/finance/collections/ptps/${newPtp.id}/status`, {
+        await approveRecordedPayment(await fetch(`${baseUrl}/finance/collections/ptps/${newPtp.id}/status`, {
           method: 'PATCH',
           headers: adminHeaders,
           body: JSON.stringify({ status: 'KEPT', recordPayment: true, paidAmountKes: 50000, externalRef: 'PTP-P5-01' }),
-        })
+        }))
       ).status,
       200
     );
@@ -5543,11 +5556,11 @@ test('PAYCOL-01: Phase 5 Payments & Collections RBAC, State-Machine, Custom-Invo
     db.prepare(`INSERT INTO reconciliation_entries (id,statement_ref,channel,direction,value_date,counterparty,amount_cents,match_status,created_at)
       SELECT 'rec_emp_p5','EMP-P5-CLEAN','BANK_TRANSFER','INBOUND',?,s.legal_name,a.requested_amount_cents,'UNMATCHED',CURRENT_TIMESTAMP
       FROM salary_advances a JOIN smes s ON s.id=a.sme_id WHERE a.id='sa_seed_1'`).run(todayNairobiISO());
-    const remitResp = await fetch(`${baseUrl}/finance/salary-advance-remittance`, {
+    const remitResp = await approveRecordedPayment(await fetch(`${baseUrl}/finance/salary-advance-remittance`, {
       method: 'POST',
       headers: adminHeaders,
       body: JSON.stringify({ smeId: 'sme_1', advanceIds: ['sa_seed_1'], channel: 'BANK_TRANSFER', externalRef: 'EMP-P5-CLEAN' }),
-    });
+    }));
     assert.equal(remitResp.status, 200);
     const saSettled = db.prepare(`SELECT employer_followup_flag, status FROM salary_advances WHERE id = 'sa_seed_1'`).get() as {
       employer_followup_flag: number;
@@ -7280,7 +7293,7 @@ test('An invoice bank transfer reconciles to its receipt and balanced principal 
   });
   try {
     const payment = { channel: 'BANK_TRANSFER', amountKes: 1192000, externalRef: 'QA-EFT-DI-001' };
-    const settlement = await post('invoices/inv_seed_3/record-payment', payment);
+    const settlement = await approveRecordedPayment(await post('invoices/inv_seed_3/record-payment', payment));
     assert.equal(settlement.status, 200);
     const { receipt, invoice } = await settlement.json() as { receipt: { id: string }, invoice: { status: string } };
     assert.equal(invoice.status, 'PAID');
@@ -7328,9 +7341,9 @@ test('Invoice payments separate principal and charges on direct settlement, inbo
       const { invoice } = await issued.json() as { invoice: { id: string } };
       const input = { amountKes: 12.25, externalRef: 'QA-MIXED-' + channel };
       if (channel==='BANK_TRANSFER' || channel==='CHEQUE') seedFacilityStatement(db,facilityId,input.externalRef,'INBOUND',1225,channel);
-      const posted = channel === 'DIRECT'
+      const posted = await approveRecordedPayment(channel === 'DIRECT'
         ? await post(`/invoices/${invoice.id}/record-payment`, { ...input, channel: 'MPESA' })
-        : await post('/payments/inbound', { ...input, facilityId, invoiceId: invoice.id, channel });
+        : await post('/payments/inbound', { ...input, facilityId, invoiceId: invoice.id, channel }));
       assert.equal(posted.status, channel === 'DIRECT' ? 200 : 201);
       const { receipt } = await posted.json() as { receipt: { id: string; invoice_id: string } };
       assert.equal(receipt.invoice_id, invoice.id);
@@ -7372,7 +7385,7 @@ test('Employer recovery invoice partial payment and payroll netting settle the s
     assert.equal(invoice.salary_advance_id, source.salaryAdvanceId);
     assert.equal((await post('/collections/employer-followup/invoice', source)).status, 409);
     const payRoute = '/invoices/' + invoice.id + '/record-payment';
-    assert.equal((await post(payRoute, { amountKes: 125.25, channel: 'BANK_TRANSFER', externalRef: 'QA-PARTIAL' })).status, 200);
+    assert.equal((await approveRecordedPayment(await post(payRoute, { amountKes: 125.25, channel: 'BANK_TRANSFER', externalRef: 'QA-PARTIAL' }))).status, 200);
     const { batch, lines } = preparePayrollBatch(db, {
       smeId: 'sme_1', facilityId: 'fac_pf_1', preparedBy: 'usr_sme1_prep', periodLabel: '2026-12',
       lines: [{ employeeId: 'emp_2', netSalaryCents: 4800000 }],
@@ -8230,9 +8243,9 @@ test('Employer remittance links one exact inbound payment to each advance and it
     const issued = await post('/finance/collections/employer-followup/invoice',admin,{ salaryAdvanceId:'sa_seed_1' });
     assert.equal(issued.status,201);
     const { invoice } = await issued.json() as { invoice:{ id:string } };
-    assert.equal((await post('/finance/invoices/' + invoice.id + '/record-payment',admin,{
+    assert.equal((await approveRecordedPayment(await post('/finance/invoices/' + invoice.id + '/record-payment',admin,{
       amountKes:125.25,channel:'BANK_TRANSFER',externalRef:'QA-PART-EMP',
-    })).status,200);
+    }))).status,200);
     const advances = ['sa_seed_1',extra.id];
     const remittance = { advanceIds:advances,channel:'BANK_TRANSFER',externalRef:'QA-EXACT-GROUP' };
     const remit = async (overrides:object = {}) => post('/sme/salary-advances/remit',employer,{ ...remittance,...overrides });
@@ -9332,7 +9345,8 @@ test('SEC-PAYROLL: batches cannot pay above the approved roster salary; remittan
     assert.match((await over.json() as { error: string }).error, /above the approved roster amount/);
     assert.equal((await call(employer, '/sme/payroll-batches', draft(rosterCents / 100))).status, 201);
 
-    const remit = (body: object) => call(admin, '/sme/salary-advances/remit', { smeId: 'sme_1', channel: 'BANK_TRANSFER', ...body });
+    assert.equal((await call(admin,'/sme/salary-advances/remit',{smeId:'sme_1',advanceIds:['sa_seed_1'],externalRef:'DIRECT'})).status,403);
+    const remit = (body: object) => call(employer, '/sme/salary-advances/remit', { smeId: 'sme_1', channel: 'BANK_TRANSFER', ...body });
     assert.equal((await remit({ advanceIds: Array.from({ length: 501 }, (_, i) => 'sa_' + i), externalRef: 'REF' })).status, 400);
     assert.equal((await remit({ advanceIds: ['sa_1'], externalRef: 'R'.repeat(81) })).status, 400);
 
@@ -9369,11 +9383,11 @@ test('SEC-PAYMENTS: self-keyed statements are not evidence, makers cannot approv
     const own = await admin('/finance/payments/inbound', pay);
     assert.equal(own.status, 409);
     assert.match((await own.json() as { error: string }).error, /imported this statement line yourself/);
-    const byOther = await finance('/finance/payments/inbound', pay);
+    const byOther = await approveRecordedPayment(await finance('/finance/payments/inbound', pay));
     assert.equal(byOther.status, 201, await byOther.clone().text());
 
     // 2. Whoever captured a cheque cannot clear it, on any screen; someone else can try (and still needs a bank line).
-    const cheque = await finance('/finance/payments/inbound', { ...pay, channel: 'CHEQUE', externalRef: 'QA-CHQ-1' });
+    const cheque = await approveRecordedPayment(await finance('/finance/payments/inbound', { ...pay, channel: 'CHEQUE', externalRef: 'QA-CHQ-1' }));
     assert.equal(cheque.status, 201);
     const receiptId = String(db.prepare("SELECT id FROM payment_receipts WHERE external_ref='QA-CHQ-1'").get()?.id);
     assert.equal((await finance(`/finance/receipts/${receiptId}/clear-cheque`, { action: 'CLEAR' })).status, 403);
@@ -9433,7 +9447,7 @@ test('SEC-COLLECTIONS: promises are settled only against imported bank lines, an
 
     // With the line imported by someone else, the promise settles and the line is matched to the receipt.
     assert.equal((await checker('/finance/reconciliations/import', { statementRef: 'QA-PTP-MPESA-1', channel: 'MPESA', direction: 'INBOUND', valueDate: today, counterparty: payer, amountKes: 2000 })).status, 201);
-    const kept = await settle(admin, 'QA-PTP-MPESA-1');
+    const kept = await approveRecordedPayment(await settle(admin, 'QA-PTP-MPESA-1'));
     assert.equal(kept.status, 200);
     assert.equal(db.prepare("SELECT match_status FROM reconciliation_entries WHERE statement_ref='QA-PTP-MPESA-1'").get()?.match_status, 'MATCHED');
 
