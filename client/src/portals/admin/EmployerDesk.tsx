@@ -1,4 +1,4 @@
-import { EmployerCreditLimits } from './EmployerCreditLimits';
+import { CompanyCreditActions } from './CompanyCreditActions';
 import React, { useState, useEffect, useRef } from 'react';
 import { Building2, Copy, Download, Search, X } from 'lucide-react';
 import { apiFetch, downloadKycOriginal } from '../../api/client';
@@ -7,7 +7,7 @@ import { workbook, report } from './deskExports';
 import './EmployerDesk.css';
 
 type Row = Record<string, any>;
-type Props = { user: AuthUser; page: 'companies' | 'transactions'; navigate: (id: string) => void };
+type Props = { user: AuthUser; page: 'companies' | 'transactions'; apply?: (id: string, family: string) => void; navigate: (id: string) => void };
 type Column = [string, (r: Row) => React.ReactNode];
 const money = (n: number) => 'Ksh ' + (n / 100).toLocaleString('en-KE', { maximumFractionDigits: 2 });
 const date = (v: string) =>
@@ -794,7 +794,7 @@ function Evidence({
   );
 }
 
-export default function EmployerDesk({ user, page, navigate }: Props) {
+export default function EmployerDesk({ user, page, navigate, apply }: Props) {
   const [rows, setRows] = useState<Row[]>([]),
     [affiliates, setAff] = useState<Row[]>([]),
     [profile, setProfile] = useState<Row>();
@@ -951,6 +951,7 @@ export default function EmployerDesk({ user, page, navigate }: Props) {
                 </button>
               )}
             </div>
+            <CompanyCreditActions company={s} user={user} apply={apply} />
             <Tiles
               values={[
                 ['Contact Person', s.primary_contact_name],
@@ -1013,10 +1014,6 @@ export default function EmployerDesk({ user, page, navigate }: Props) {
                   ))}
               </details>
             )}
-            <details className="my-4 rounded-xl border border-[#ded5ef] bg-white p-4">
-              <summary className="cursor-pointer font-bold">Credit Limits</summary>
-              <EmployerCreditLimits key={s.id} employerId={s.id} />
-            </details>
             <Evidence profile={profile} user={user} save={save} notify={notify} />
             <details>
               <summary>Payments · Salary advance recovery</summary>
@@ -1096,7 +1093,10 @@ export default function EmployerDesk({ user, page, navigate }: Props) {
               rows={list}
               name="Companies"
               cols={[
-                ['Company', title],
+                ['Company', (r) => <>
+                  {title(r)}
+                  <CompanyCreditActions company={r} user={user} apply={apply} />
+                </>],
                 ['Reg.Number', (r) => r.registration_number],
                 ['Phone Number', (r) => r.primary_contact_phone],
                 ['Contact Person', (r) => r.primary_contact_name],

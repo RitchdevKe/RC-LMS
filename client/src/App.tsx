@@ -251,7 +251,11 @@ export function App() {
     if (activeNav === 'registration:smes') {
       return (
         <WorkspaceViews key={activeNav} labels={['Companies', 'SME Directory']}>
-          <EmployerDesk user={user} page="companies" navigate={setActiveNav} />
+          <EmployerDesk user={user} page="companies" navigate={setActiveNav}
+            apply={(id, family) => {
+              setCreditStart({ id, family });
+              setActiveNav('credit:applications');
+            }} />
           <AdminModulesPart1 creditStart={creditStart} setCreditStart={setCreditStart} activeNav={activeNav} user={user} onNavigate={setActiveNav} />
         </WorkspaceViews>
       );

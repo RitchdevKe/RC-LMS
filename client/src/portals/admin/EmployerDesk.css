@@ -244,3 +244,27 @@
     font-size: 16px;
   }
 }
+
+.employer-desk .company-credit-actions {
+  margin-bottom: 12px;
+}
+.employer-desk .company-credit-actions button {
+  color: #064abe;
+  border-color: #c5d6ee;
+  font-size: 12px;
+  white-space: normal;
+}
+.employer-desk .company-credit-actions button:first-child {
+  background: #054ac0;
+  border-color: #054ac0;
+  color: white;
+}
+.employer-desk td .company-credit-actions {
+  display: grid;
+  margin-bottom: 0;
+}
+@media (min-width: 769px) {
+  .employer-desk td .company-credit-actions {
+    min-width: 185px;
+  }
+}

@@ -1,4 +1,4 @@
-import {EmployerCreditLimits} from './EmployerCreditLimits';
+import { CompanyCreditActions } from './CompanyCreditActions';
 import { NumberField } from '../../components/common/NumberField';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
@@ -78,14 +78,7 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
   const caps = user?.access?.capabilities;
   const canAdd = caps ? caps.canAdd : true;
   const canEdit = caps ? caps.canEdit : true;
-  const [limitsFor,showLimits]=useState<any>(null);
-  const shortcuts=(s:any)=><div className="mt-2 flex flex-wrap gap-2">
-    {!!(s.payroll_financing_enabled||s.salary_advance_enabled)&&<button type="button" className="rounded-lg border border-[#d7c6e7] px-3 py-2 text-xs font-semibold text-[#500684]" onClick={()=>showLimits(s)}>{s.payroll_financing_enabled?'Payroll & credit limits':'Salary advance limits'}</button>}
-    {canAdd&&user?.access?.allowedSubmodules.includes('credit:applications')&&<>
-      {!!s.working_capital_enabled&&<button type="button" className="rounded-lg bg-[#087F8C] px-3 py-2 text-xs font-semibold text-white" onClick={()=>apply?.(s.id,'WORKING_CAPITAL')}>Apply for working capital</button>}
-      {!!s.payroll_financing_enabled&&<button type="button" className="rounded-lg border border-[#d7c6e7] px-3 py-2 text-xs font-semibold text-[#500684]" onClick={()=>apply?.(s.id,'PAYROLL_FINANCING')}>Apply for payroll financing</button>}
-    </>}
-  </div>;
+  const shortcuts = (s: any) => <CompanyCreditActions company={s} user={user} apply={apply} />;
   const canDelete = caps ? caps.canDelete : true;
   const canApprove = caps ? caps.canApprove : true;
 
@@ -302,9 +295,6 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
 
   return (
     <div className="space-y-5">
-      <Modal open={!!limitsFor} onClose={()=>showLimits(null)} title={limitsFor?.legal_name||'Employer'}>
-        {limitsFor&&<EmployerCreditLimits key={limitsFor.id} employerId={limitsFor.id}/>}
-      </Modal>
       {/* ==================== 1. SMEs & EMPLOYERS ==================== */}
       {sub === 'smes' && (
         <>
