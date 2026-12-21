@@ -1,3 +1,4 @@
+import {StatementButton} from '../../components/LoanStatement';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
@@ -724,7 +725,7 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
                         <div className="flex flex-wrap items-start justify-between gap-2">
                           <div>
                             <div className="font-mono-num text-sm font-extrabold text-[#310264]">
-                              {f.facility_no}
+                              {f.facility_no} {(f as any).account_no&&' · Loan account '+(f as any).account_no}
                             </div>
                             <div className="mt-0.5 text-[11px] text-[#5B4D72]">
                               <strong>{productLabel(f.product_family)}</strong> &bull; {f.structure}
@@ -802,6 +803,7 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
                   </div>
                 ) : (
                   <div className="space-y-5">
+                    <StatementButton id={selectedFacility.id} account={(selectedFacility as any).account_no}/>
                     {/* Dossier Header */}
                     <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#E6E0F0] pb-4">
                       <div>

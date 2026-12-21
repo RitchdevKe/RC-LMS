@@ -1,3 +1,4 @@
+import {PaymentRegister,type Movement} from './PaymentRegister';
 import { RepaymentCards } from './RepaymentCards';
 import { NumberField } from '../../components/common/NumberField';
 import { DrawdownAllocation, type OpenDrawdown } from './DrawdownAllocation';
@@ -30,6 +31,7 @@ import { GenerateInvoiceModal, ShareInvoiceModal } from './InvoiceModals';
 import { MpesaInboundPanel, MpesaOutboundB2cPanel, MpesaReconcilePullPanel } from './MpesaPaymentsPanels';
 
 export interface PaymentsPayload {
+  movements?:Movement[];
   instructions: any[];
   receipts: any[];
   unsettledSalaryAdvances: any[];
@@ -410,6 +412,7 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
 
   return (
     <div className="space-y-5">
+      {['inbound','outbound','reconciliations'].includes(sub)&&<PaymentRegister key={sub} items={payData.movements||[]} view={sub}/>}
       {/* ==================== 1. INBOUND PAYMENTS ==================== */}
       {(sub === 'inbound' || sub === 'receipts' || sub === 'remittance') && (
         <>
@@ -417,7 +420,7 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h1 className="font-display text-xl font-extrabold text-[#310264] inline-flex items-center gap-2">
-                <ArrowDownLeft className="h-5 w-5 text-[#087F8C]" /> Inbound Payments & Employer Remittances
+                <ArrowDownLeft className="h-5 w-5 text-[#087F8C]" /> Loan receipts & employer remittances
               </h1>
               <p className="text-xs text-[#5B4D72]">
                 Customer loan repayments (Bank EFT, M-Pesa Paybill, Cheque) & Employer Salary Advance collections with SA-07 duplicate protection
@@ -648,7 +651,7 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h1 className="font-display text-xl font-extrabold text-[#310264] inline-flex items-center gap-2">
-                <ArrowUpRight className="h-5 w-5 text-[#F86805]" /> Outbound Disbursements & Payout Queue
+                <ArrowUpRight className="h-5 w-5 text-[#F86805]" /> Payout instructions
               </h1>
               <p className="text-xs text-[#5B4D72]">
                 Unified idempotent rail for Facility Disbursements, External Payroll Batches, Salary Advances & Affiliate Commission Payouts
@@ -1018,7 +1021,7 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h1 className="font-display text-xl font-extrabold text-[#310264] inline-flex items-center gap-2">
-                <Scale className="h-5 w-5 text-[#087F8C]" /> Treasury Reconciliations & Cheque Clearing
+                <Scale className="h-5 w-5 text-[#087F8C]" /> Statements & cheque clearing
               </h1>
               <p className="text-xs text-[#5B4D72]">
                 Bank/M-Pesa statement auto-matching, PF-06 uncleared cheque control & live General Ledger treasury verification
@@ -1742,7 +1745,7 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
                 <span>{formatKes(Math.max(0, viewInvoice.total_amount_cents - viewInvoice.paid_amount_cents))}</span>
               </div>
               <div className="rounded-xl bg-white p-2.5 text-[11px] text-[#5B4D72] border border-[#E6E0F0]">
-                <strong>Remittance Instructions:</strong> KCB Bank Kenya (A/C 1102998811 — MKASH Settlement) or M-Pesa Paybill <strong>{viewInvoice.mpesaPaybill || 'See invoice link'}</strong> (Account: <strong>{viewInvoice.invoice_no}</strong>).
+                <strong>Remittance Instructions:</strong> KCB Bank Kenya (A/C 1102998811 — MKASH Settlement) or M-Pesa Paybill <strong>{viewInvoice.mpesaPaybill || 'See invoice link'}</strong> (Account: <strong>{viewInvoice.mpesaAccount||viewInvoice.invoice_no}</strong>).
               </div>
             </div>
             <div className="flex flex-wrap justify-end gap-2">

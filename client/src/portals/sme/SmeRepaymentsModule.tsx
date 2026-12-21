@@ -595,7 +595,7 @@ export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <div>
                               <span className="font-mono-num text-sm font-extrabold text-[#310264]">
-                                {f.facility_no}
+                                {f.facility_no} {(f as any).account_no&&' · Loan account '+(f as any).account_no}
                               </span>{' '}
                               <span className="text-[#5B4D72]">
                                 &bull; {productLabel(f.product_family)} ({f.structure})

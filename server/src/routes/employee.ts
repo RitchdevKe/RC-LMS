@@ -1,3 +1,4 @@
+import {statement as loanStatement} from '../domain/loanStatement.js';
 import { welcomeScreen, services, reviewMenu, submitReview, type Caller, type MenuReply } from '../domain/ussdServices.js';
 import { qaAdvanceStatements } from '../domain/qaAdvanceStatements.js';
 import { initiateB2cDisbursement, resolveB2cConfig } from '../domain/mpesaDaraja.js';
@@ -35,6 +36,13 @@ employeeRouter.use((req, res, next) => {
   next();
 });
 
+employeeRouter.get('/advances/:id/statement',(req,res)=>{
+  const actor=req.auth!,db=getDb(),id=String(req.params.id);
+  const row=db.prepare('SELECT employee_id,sme_id FROM salary_advances WHERE id=?').get(id);
+  if(!row||(actor.portal!=='ADMIN'&&(actor.employeeId!==row.employee_id||actor.smeId!==row.sme_id)))return void res.sendStatus(404);
+  res.json({statement:loanStatement(db,id,true)});
+});
+
 function matchesRosterIdentity(employeeId: string, nationalId: unknown, db = getDb()): boolean {
   return typeof nationalId === 'string' && /^\d{1,20}$/.test(nationalId) &&
     Boolean(db.prepare('SELECT id FROM staff_employee_profiles WHERE id=? AND national_id=?').get(employeeId, nationalId));
@@ -70,7 +78,7 @@ employeeRouter.get('/me', (req, res) => {
     const eligibility = checkSalaryAdvanceEligibility(db, employeeId, overrideDay);
     const history = db
       .prepare(
-        `SELECT a.id, a.advance_no, a.employee_id, a.sme_id, a.snapshot_id, a.settled_via_batch_id,
+        `SELECT (SELECT account_no FROM loan_accounts WHERE advance_id=a.id) account_no,a.id, a.advance_no, a.employee_id, a.sme_id, a.snapshot_id, a.settled_via_batch_id,
                 a.settlement_ref, a.net_salary_snapshot_cents, a.one_third_limit_cents,
                 a.requested_amount_cents, a.processing_fee_cents, a.net_payout_cents, a.channel,
                 a.payout_destination, a.auto_approved, a.approval_reason, a.status, a.provider_ref,

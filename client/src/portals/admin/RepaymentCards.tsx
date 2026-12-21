@@ -1,3 +1,4 @@
+import {StatementButton} from '../../components/LoanStatement';
 import { useEffect, useState } from 'react';
 import { apiFetch } from '../../api/client';
 import { formatKes, type AuthUser } from '../../types';
@@ -300,7 +301,7 @@ export function RepaymentCards({family,user,facilities=emptyRows,advances=emptyR
  for(const f of portfolio)if(!salary&&!companies.has(f.obligor_id))companies.set(f.obligor_id,{id:f.obligor_id,legal_name:f.obligor_name,individual:true});
  const groups=Array.from(companies.values()).map(c=>({company:c,rows:portfolio.filter(f=>(salary?f.sme_id:f.obligor_id)===c.id)}))
    .filter(({company:c,rows})=>rows.length||(salary&&c.salary_advance_enabled)||(family==='PAYROLL_FINANCING'&&c.payroll_financing_enabled))
-   .filter(({company:c})=>selected?c.id===selected:[c.legal_name,c.trading_name,c.registration_number].join(' ').toLowerCase().includes(search.trim().toLowerCase()));
+   .filter(({company:c})=>selected?c.id===selected:[c.legal_name,c.trading_name,c.registration_number,...portfolio.filter(r=>(salary?r.sme_id:r.obligor_id)===c.id).map(r=>r.account_no)].join(' ').toLowerCase().includes(search.trim().toLowerCase()));
  return <div className="space-y-3 text-xs text-[#310264]">
   {notice&&<p className="rounded-xl bg-teal-50 p-3 font-semibold text-teal-900" role="status">{notice}</p>}
   {error&&<p role="alert">{error}</p>}
@@ -308,7 +309,7 @@ export function RepaymentCards({family,user,facilities=emptyRows,advances=emptyR
   {!queueOnly&&<>
     <div className="flex flex-wrap items-center justify-between gap-2">
       {selected?<button className={secondary} onClick={()=>open('')}>&larr; All companies</button>:
-      <input aria-label="Search companies" type="search" className={field+' max-w-sm'} value={search} onChange={e=>filter(e.target.value)} placeholder="Search company or registration number"/>}
+      <input aria-label="Search companies" type="search" className={field+' max-w-sm'} value={search} onChange={e=>filter(e.target.value)} placeholder="Search company, registration or loan account"/>}
       <button className={secondary} onClick={reload}>Refresh</button>
     </div>
     {!groups.length&&<p className="rounded-xl bg-white p-4">No matching {labels[family!]} accounts.</p>}
@@ -360,6 +361,7 @@ export function RepaymentCards({family,user,facilities=emptyRows,advances=emptyR
              {sorted.map(a=><div key={a.id} className="flex flex-wrap items-center justify-between gap-2 border-t py-3">
               <div className="min-w-0 break-words"><strong>{a.advance_no} &middot; {a.requested_at.slice(0,10)}</strong>
                <p>{a.status.replaceAll('_',' ')} &middot; {a.channel} &middot; Roster {a.roster_period||'unavailable'}</p>
+               <p>Loan account <b>{a.account_no}</b></p><StatementButton id={a.id} advance/>
                <p>Principal {formatKes(a.requested_amount_cents)} &middot; Fee {formatKes(a.processing_fee_cents)} &middot; Net {formatKes(a.net_payout_cents)}</p>
                <p>Outstanding <b>{formatKes(due(a))}</b></p>
                <p>{[a.provider_ref,a.recovery_statement_ref,a.recovery_journal_no,a.settlement_batch_no].filter(Boolean).join(' · ')}</p></div>
@@ -368,8 +370,8 @@ export function RepaymentCards({family,user,facilities=emptyRows,advances=emptyR
             </div>
            </details>
          }):rows.map(f=><details className="group rounded-xl border p-3" key={f.id}>
-           <summary className="flex cursor-pointer flex-wrap items-center gap-2"><ChevronDown className="h-4 w-4 group-open:rotate-180"/><strong>{f.facility_no}</strong> {f.status}<b className="ml-auto">Due {formatKes(due(f))}</b></summary>
-           <div className="mt-3 space-y-2 border-t pt-3"><p>Limit {formatKes(f.approved_limit_cents)} &middot; Drawn {formatKes(f.disbursed_principal_cents)} &middot; Maturity {f.maturity_date||'Unset'}</p>
+           <summary className="flex cursor-pointer flex-wrap items-center gap-2"><ChevronDown className="h-4 w-4 group-open:rotate-180"/><strong>{f.facility_no}</strong> · Loan account {f.account_no} · {f.status}<b className="ml-auto">Due {formatKes(due(f))}</b></summary>
+           <div className="mt-3 space-y-2 border-t pt-3"><StatementButton id={f.id}/><p>Limit {formatKes(f.approved_limit_cents)} &middot; Drawn {formatKes(f.disbursed_principal_cents)} &middot; Maturity {f.maturity_date||'Unset'}</p>
            {drawdowns.filter(d=>d.facility_id===f.id).map(d=><p key={d.id}>{d.drawdown_no} &middot; {formatKes(d.outstanding_cents)} outstanding</p>)}
            {canPay&&payable.length>1&&payable.includes(f)&&<button className={secondary} onClick={()=>start([f],f.facility_no)}>Pay this facility</button>}</div>
          </details>)}

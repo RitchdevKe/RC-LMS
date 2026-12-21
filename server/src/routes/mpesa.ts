@@ -1,3 +1,6 @@
+import {manualPayment} from './manualRepayments.js';
+import {planPayment} from '../domain/loanAccounts.js';
+import {todayNairobiISO as paymentDay} from '../domain/money.js';
 import { ownsClientRecord, clientOwner } from '../domain/clientOwner.js';
 import { drawdownPaymentError } from '../domain/drawdownSettlement.js';
 import { recoveryBalance } from '../domain/payrollEngine.js';
@@ -965,7 +968,8 @@ mpesaRouter.post(
   requirePortal('ADMIN'),
   requireSubmodule('payments:inbound', 'payments:reconciliations'),
   requireCapability('canEdit'),
-  (req, res) => {
+  requireCapability('canPay'),
+  manualPayment('LOAN',(req,res,hold,review)=>{
     const db = getDb();
     const { facilityId, notes } = req.body as { facilityId?: string; notes?: string };
     if (!facilityId) {
@@ -973,7 +977,18 @@ mpesaRouter.post(
       return;
     }
     try {
+      const payment=db.prepare("SELECT * FROM mpesa_c2b_transactions WHERE id=? AND allocation_status='SUSPENSE' AND receipt_id IS NULL").get(String(req.params.id)) as any;
+      const fac=db.prepare("SELECT f.*,a.account_no FROM facilities f JOIN loan_accounts a ON a.facility_id=f.id WHERE f.id=?").get(String(facilityId)) as any;
+      if(!payment||!fac)return void res.status(409).json({error:'Payment or facility unavailable. Refresh and review.'});
+      const plan=planPayment(db,fac,payment.amount_cents,paymentDay());
+      if(!plan)return void res.status(409).json({error:'The amount exceeds the outstanding loan or the account is closed. Keep the payment pending.'});
+      const items=plan.parts.map(p=>({ref:p.invoice?.invoice_no||fac.facility_no,name:p.invoice?.due_date||'Principal',amount:p.amount,balance:p.invoice!.total_amount_cents-p.invoice!.paid_amount_cents}));
+      if(plan.held)items.push({ref:fac.account_no,name:'Customer credit · '+plan.creditPeriod,amount:plan.held,balance:fac.outstanding_principal_cents});
+      if(hold({reference:payment.trans_id,amount:payment.amount_cents,channel:'MPESA',date:payment.created_at.slice(0,10),
+        borrowerId:fac.obligor_id,borrower:fac.obligor_name,family:fac.product_family,statement:payment.reconciliation_id,
+        invoice:fac.account_no,items}))return;
       const out = allocateSuspenseC2b(db, {
+        maker:review,
         c2bId: String(req.params.id),
         facilityId: String(facilityId),
         notes,
@@ -985,7 +1000,7 @@ mpesaRouter.post(
       const status = (err as Error & { statusCode?: number }).statusCode || 400;
       res.status(status).json({ error: err instanceof Error ? err.message : 'Suspense allocation failed' });
     }
-  }
+  },'C2B')
 );
 
 // ==================== PULL TRANSACTIONS & TX STATUS & RECONCILE ====================
