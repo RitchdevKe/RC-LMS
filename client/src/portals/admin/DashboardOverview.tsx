@@ -308,8 +308,6 @@ export const DashboardOverview: React.FC<{
         </div>
       </div>
 
-      {user?.access?.allowedSubmodules.includes('dashboard:quick-search') && <QuickSearch user={user} compact/>}
-
       {/* TIER 1: 10 Core Metric Cards (Section 4.3) */}
       {hasWidget('wgt_core_kpis') && (
         <section aria-label="Core Portfolio Metrics">
