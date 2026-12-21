@@ -13,7 +13,6 @@ import {
   FileText,
   Filter,
   Landmark,
-  Printer,
   RefreshCw,
   Search,
   ShieldCheck,
@@ -1244,7 +1243,7 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
       {/* SLIDE-OVER FACILITY STATEMENT DRAWER */}
       {(statementData || loadingStatement) && (
         <div className="fixed inset-0 z-50 flex justify-end bg-slate-900/45 backdrop-blur-xs">
-          <div className="w-full max-w-xl bg-white h-full shadow-2xl border-l border-[#E6E0F0] p-6 overflow-y-auto flex flex-col justify-between space-y-6 text-xs">
+          <div className="w-full max-w-4xl bg-white h-full shadow-2xl border-l border-[#E6E0F0] p-4 sm:p-6 overflow-y-auto flex flex-col justify-between space-y-6 text-xs">
             {loadingStatement || !statementData ? (
               <div className="py-20 text-center space-y-2">
                 <RefreshCw className="w-6 h-6 animate-spin text-[#310264] mx-auto" />
@@ -1253,8 +1252,7 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
             ) : (
               <>
                 <div className="space-y-5">
-                  <LoanStatement data={statementData.statement}/>
-                  <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-4">
+                  <div className="flex flex-nowrap items-start justify-between gap-3 border-b border-slate-100 pb-4">
                     <div>
                       <div className="flex items-center gap-2">
                         <span className="font-mono font-bold text-base text-[#310264]">
@@ -1278,26 +1276,7 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
                     </button>
                   </div>
 
-                  <div className="rounded-2xl bg-[#FAF8FD] border border-[#E6E0F0] p-4 grid grid-cols-3 gap-3">
-                    <div>
-                      <span className="text-[#5B4D72]">Disbursed</span>
-                      <p className="font-mono font-bold text-sm text-[#0f172a] mt-0.5">
-                        {formatKes(statementData.facility.disbursed_principal_cents)}
-                      </p>
-                    </div>
-                    <div>
-                      <span className="text-[#5B4D72]">Outstanding</span>
-                      <p className="font-mono font-bold text-sm text-[#F86805] mt-0.5">
-                        {formatKes(statementData.facility.outstanding_principal_cents)}
-                      </p>
-                    </div>
-                    <div>
-                      <span className="text-[#5B4D72]">Accrued Int/Fees</span>
-                      <p className="font-mono font-bold text-sm text-[#087F8C] mt-0.5">
-                        {formatKes(statementData.facility.accrued_interest_fees_cents)}
-                      </p>
-                    </div>
-                  </div>
+                  <LoanStatement data={statementData.statement}/>
 
                   <div>
                     <h4 className="font-bold text-[#310264] uppercase tracking-wider mb-2">
@@ -1375,14 +1354,6 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
                     >
                       <Download className="w-3.5 h-3.5" />
                       Export CSV
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => window.print()}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 px-3.5 py-2 font-semibold text-slate-700 hover:bg-slate-50"
-                    >
-                      <Printer className="w-3.5 h-3.5" />
-                      Print
                     </button>
                   </div>
                   <button

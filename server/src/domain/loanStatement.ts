@@ -1,7 +1,9 @@
 import type {DatabaseSync} from 'node:sqlite';
 import {companyDetails} from './loanAccounts.js';
 import {todayNairobiISO} from './money.js';
-type Entry={date:string;ref:string;detail:string;debit:number;credit:number;balance:number};
+type Kind='ADVANCE'|'CHARGE'|'PAYMENT';
+type Entry={kind:Kind;date:string;ref:string;detail:string;debit:number;credit:number;balance:number};
+const CHANNELS:Record<string,string>={BANK_TRANSFER:'Bank transfer',MPESA:'M-Pesa',CHEQUE:'Cheque'};
 export function statement(db:DatabaseSync,id:string,advance=false){
  const account=db.prepare('SELECT * FROM loan_accounts WHERE '+(advance?'advance_id':'facility_id')+'=?').get(id);
  const loan=db.prepare(advance?
@@ -10,7 +12,7 @@ export function statement(db:DatabaseSync,id:string,advance=false){
  if(!loan||!account)return;
  const entries:Entry[]=[];
  const add=(date:string,ref:string,detail:string,debit=0,credit=0)=>{
-   if(debit||credit)entries.push({date:date.slice(0,10),ref,detail,debit,credit,balance:0});
+   if(debit||credit)entries.push({kind:credit?'PAYMENT':detail==='Interest and charges'?'CHARGE':'ADVANCE',date:date.slice(0,10),ref,detail,debit,credit,balance:0});
  };
  let creditHeld=0;
  const bills=db.prepare('SELECT * FROM invoices WHERE '+(advance?'salary_advance_id':'facility_id')+"=? AND status NOT IN ('DRAFT','VOID') ORDER BY due_date,id").all(id) as any[];
@@ -37,7 +39,7 @@ export function statement(db:DatabaseSync,id:string,advance=false){
       WHERE r.facility_id=? AND r.clearing_status='CLEARED' ORDER BY r.value_date,r.created_at`).all(id) as any[]){
      const parts=db.prepare(`SELECT s.*,i.invoice_no FROM loan_payment_splits s JOIN invoices i ON i.id=s.invoice_id WHERE s.receipt_id=?`).all(r.id) as any[];
      const explanation=parts.map(p=>p.invoice_no+(p.prepaid_cents?' (prepaid)':'')).join(', ');
-     add(r.value_date,r.external_ref,r.channel+' · '+r.receipt_no+(explanation?' · '+explanation:''),0,r.amount_cents-(r.original_cents||0));
+     add(r.value_date,r.external_ref,(CHANNELS[r.channel]||r.channel)+' · '+r.receipt_no+(explanation?' · '+explanation:''),0,r.amount_cents-(r.original_cents||0));
      if(r.original_cents)add(r.value_date,r.external_ref,'Prepaid for '+r.period,0,r.original_cents);
      creditHeld+=r.available_cents||0;
    }
@@ -48,7 +50,12 @@ export function statement(db:DatabaseSync,id:string,advance=false){
  const principal=advance?(loan.status==='DISBURSED'||loan.status==='EMPLOYER_OVERDUE'?loan.requested_amount_cents-bills.reduce((n,i)=>n+i.paid_amount_cents,0):0):loan.outstanding_principal_cents;
  const uses=db.prepare(`SELECT u.amount_cents,i.invoice_no,j.posting_date,p.external_ref FROM loan_credit_uses u JOIN invoices i ON i.id=u.invoice_id
     JOIN journals j ON j.id=u.journal_id JOIN payment_receipts p ON p.id=u.receipt_id WHERE p.facility_id=? ORDER BY j.created_at`).all(id);
- return {account:account.account_no,loan:loan.advance_no||loan.facility_no,owner:advance?loan.employee_name+' · '+loan.legal_name:loan.obligor_name,
+ const contact=(advance?db.prepare('SELECT phone,NULL email FROM sme_employees WHERE id=?').get(loan.employee_id)
+   :loan.obligor_type==='SME'?db.prepare('SELECT primary_contact_phone phone,primary_contact_email email FROM smes WHERE id=?').get(loan.obligor_id)
+   :db.prepare('SELECT phone,email FROM individual_customers WHERE id=?').get(loan.obligor_id)) as any;
+ const nextDue=bills.filter(b=>b.total_amount_cents>b.paid_amount_cents).map(b=>b.due_date)[0]||(advance?null:loan.next_due_date||loan.maturity_date);
+ return {account:account.account_no,loan:loan.advance_no||loan.facility_no,owner:advance?loan.employee_name:loan.obligor_name,employer:advance?loan.legal_name:undefined,
+   phone:contact?.phone||undefined,email:contact?.email||undefined,limit:advance?undefined:loan.approved_limit_cents,nextDue:nextDue||undefined,
    family:advance?'SALARY_ADVANCE':loan.product_family,asOf:todayNairobiISO(),status:loan.status,entries,creditHeld,principal,uses,company:companyDetails(db),
    fee:advance?loan.processing_fee_cents:undefined,net:advance?loan.net_payout_cents:undefined};
 }

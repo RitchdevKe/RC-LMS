@@ -68,11 +68,14 @@ test('Numeric loan accounts, oldest invoice first, deferred customer credit and 
   const pf=await api('credit/facilities/fac_pf_1/statement');
   assert.equal(pf.statement.account,other);
   assert.equal(pf.statement.entries.filter((e:any)=>e.detail==='Drawdown').length,2);
+  assert.ok(pf.statement.owner&&pf.statement.phone&&pf.statement.limit>0);
+  assert.ok(pf.statement.entries.every((e:any)=>e.kind===(e.credit?'PAYMENT':e.detail==='Interest and charges'?'CHARGE':'ADVANCE')));
   const report=(await api('credit/facilities/fac_wc_1/statement')).statement;
   assert.equal(report.account,account);
   assert.ok(report.company.logoDataUrl);
   assert.equal(report.uses[0].amount_cents,10000);
   const advance=(await api('employee/advances/sa_seed_1/statement')).statement;
+  assert.ok(advance.owner&&advance.employer&&!advance.owner.includes(advance.employer)&&advance.limit===undefined);
   assert.equal(advance.entries[0].debit,1000000);
   assert.match(advance.account,/^8[0-9]{7}$/);
   const foreign=await fetch(base+'employee/advances/sa_seed_1/statement',{headers:{Authorization:'Bearer '+createSessionForUser('usr_sme1_app')}});

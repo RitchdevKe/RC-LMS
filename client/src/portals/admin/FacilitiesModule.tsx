@@ -10,7 +10,6 @@ import {
   LayoutGrid,
   List,
   Plus,
-  Printer,
   RefreshCw,
   Search,
   Server,
@@ -920,17 +919,13 @@ export const FacilitiesModule: React.FC<FacilitiesModuleProps> = ({
       <Modal
         open={!!statementModal}
         onClose={() => setStatementModal(null)}
-        title={statementModal ? `Facility Statement — ${statementModal.facility.facility_no}` : ''}
+        title={statementModal ? `Loan statement · ${statementModal.facility.facility_no}` : ''}
+        maxWidthClass="max-w-4xl"
       >
         {statementModal && (
-          <div className="print-document space-y-4 text-xs">
+          <div className="space-y-4 text-xs">
             <LoanStatement data={statementModal.statement}/>
-            <h2 className="hidden print:block">Facility Statement — {statementModal.facility.facility_no} · {statementModal.facility.obligor_name}</h2>
-            <div className="grid grid-cols-3 gap-2 rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-3.5">
-              <div>Limit: <strong className="font-mono-num">{formatKes(statementModal.facility.approved_limit_cents)}</strong></div>
-              <div>Disbursed: <strong className="font-mono-num">{formatKes(statementModal.facility.disbursed_principal_cents)}</strong></div>
-              <div>Outstanding: <strong className="font-mono-num text-[#F86805]">{formatKes(statementModal.facility.outstanding_principal_cents)}</strong></div>
-            </div>
+            <h3 className="text-sm font-extrabold text-[#310264]">Staff record</h3>
             <div>
               <h4 className="mb-1.5 font-bold text-[#310264]">Linked collateral ({statementModal.collateral.length})</h4>
               {statementModal.collateral.length === 0 && <p>No collateral linked to this facility and obligor.</p>}
@@ -964,15 +959,6 @@ export const FacilitiesModule: React.FC<FacilitiesModuleProps> = ({
                   </span>
                 </div>
               ))}
-            </div>
-            <div className="flex justify-end">
-              <button
-                type="button"
-                onClick={() => window.print()}
-                className="rc-btn-primary inline-flex items-center gap-1.5 rounded-xl px-4 py-2 font-semibold"
-              >
-                <Printer className="h-3.5 w-3.5" /> Print Statement
-              </button>
             </div>
           </div>
         )}
