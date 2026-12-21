@@ -330,6 +330,9 @@ export function App() {
           {user.portal === 'ADMIN' && (
             <SubmoduleTabs activeNav={activeNav} allowed={user.access?.allowedSubmodules} onSelect={setActiveNav} />
           )}
+          <Suspense fallback={<div role="status" className="rounded-2xl border border-[#E6E0F0] bg-white p-6 text-sm font-semibold text-[#310264]">
+            Loading module…
+          </div>}>
           {user.portal === 'ADMIN' && renderAdminContent()}
           {user.portal === 'CLIENT' && (
             <ClientPortal user={user} activeNav={activeNav} onNavigate={setActiveNav} />
@@ -337,6 +340,7 @@ export function App() {
           {user.portal === 'SME' && <SmePortal user={user} activeNav={activeNav} onNavigate={setActiveNav} />}
           {user.portal === 'EMPLOYEE' && <EmployeePortal user={user} activeNav={activeNav} onNavigate={setActiveNav} />}
           {user.portal === 'AFFILIATE' && <AffiliatePortal user={user} />}
+          </Suspense>
         </AppShell>
       </Suspense>
     </>

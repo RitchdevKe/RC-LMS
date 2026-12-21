@@ -1,3 +1,4 @@
+import { BatchStatus, batchLabel, employerApprover } from '../../components/BatchStatus';
 import { BatchPay,salaryMethod } from '../../components/PayrollDestination';
 import { PayrollBreakdown } from '../../components/PayrollQuote';
 import { grossPayroll } from '../../components/PayrollQuote';
@@ -42,7 +43,6 @@ type ChannelFilter = 'ALL' | 'MPESA' | 'BANK' | 'AIRTEL' | 'WITH_SA';
 type BatchFilter = 'ALL' | 'PREPARED' | 'SME_APPROVED' | 'DISBURSED';
 
 const SA_OPEN_STATUSES = ['DISBURSED', 'EMPLOYER_OVERDUE'];
-const APPROVER_ROLES = ['PRIMARY_OWNER', 'PAYROLL_APPROVER', 'DIRECTOR'];
 
 function csvCell(value: unknown): string {
   const s = value === null || value === undefined ? '' : String(value);
@@ -71,12 +71,6 @@ function defaultPeriodLabel(nextPayrollDate?: string): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Nairobi', year: 'numeric', month: '2-digit' }).format(new Date());
 }
 
-function lifecycleStepIndex(status: string): number {
-  const s = (status || '').toUpperCase();
-  if (['DISBURSED','PARTIALLY_DISBURSED','SETTLED'].includes(s)) return 3;
-  if (s === 'SME_APPROVED' || s === 'RELEASE_PENDING') return 2;
-  return 1;
-}
 
 export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
   user,
@@ -488,7 +482,7 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
   const isPrepareView = activeNav === 'sme:payroll-prepare';
   const activeBatch = batchDetail?.batch?.id === visibleBatchId ? batchDetail?.batch : null;
   const activeLines = batchDetail?.lines || [];
-  const canApproveRole = APPROVER_ROLES.includes(user.role) && !!user.access?.capabilities.canApprove;
+  const canApproveRole = employerApprover(user);
   const isMakerSameAsChecker = activeBatch ? activeBatch.prepared_by === user.userId : false;
   const isBlockedAccountOfficer = user.role === 'ACCOUNTS_OFFICER';
 
@@ -512,7 +506,7 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
                 <p className="max-w-2xl text-xs text-purple-100/90">
                   Compose your payroll cycle, adjust individual employee net salaries if needed,
                   preview live Salary Advance recovery deductions, and check PF facility headroom
-                  before submitting for 4-eyes approval.
+                  before submitting for independent approval.
                 </p>
               </div>
 
@@ -959,14 +953,13 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
               <div className="space-y-2">
                 <div className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-teal-100">
                   <ShieldCheck className="h-3.5 w-3.5 text-emerald-300" />
-                  4-Eyes Approval Queue &amp; Payout Dossiers
+                  Employer approval
                 </div>
                 <h1 className="font-display text-2xl font-extrabold tracking-tight">
                   Payroll Batches &amp; Approvals — {sme?.legal_name || 'SME Employer'}
                 </h1>
                 <p className="max-w-2xl text-xs text-teal-50/90">
-                  Review submitted batches, enforce independent SME Maker-Checker lock-in, inspect
-                  per-employee payout outcomes, and export audit-ready schedules.
+                  Review employee amounts and payment details before locking a batch. Only someone other than the preparer can approve it.
                 </p>
               </div>
 
@@ -1013,13 +1006,13 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
                 </span>
               </div>
               <div className="mt-1 text-[11px] tabular-nums text-amber-800/90">
-                {formatKes(batchMetrics.preparedPayoutCents)} pending 4-eyes lock
+                {formatKes(batchMetrics.preparedPayoutCents)} awaiting employer approval
               </div>
             </div>
 
             <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-sm">
               <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[#5B4D72]">
-                <span>SME Approved (Locked)</span>
+                <span>Employer approved</span>
                 <Lock className="h-4 w-4 text-[#5B06B8]" />
               </div>
               <div className="mt-2 font-display text-2xl font-extrabold tabular-nums text-[#310264]">
@@ -1027,7 +1020,7 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
                 <span className="text-xs font-semibold text-[#5B4D72]">ready</span>
               </div>
               <div className="mt-1 text-[11px] tabular-nums text-[#5B4D72]">
-                {formatKes(batchMetrics.smeApprovedPayoutCents)} queued for Ritch release
+                {formatKes(batchMetrics.smeApprovedPayoutCents)} awaiting MKASH release
               </div>
             </div>
 
@@ -1060,9 +1053,9 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
           </div>
 
           {/* 2C. SPLIT-PANE QUEUE & BATCH LINE DOSSIER */}
-          <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+          <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
             {/* Left Pane: Batch Filter Pills, Search & Cards */}
-            <div className="space-y-3 lg:col-span-5">
+            <div className="min-w-0 space-y-3 xl:col-span-5">
               <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-sm">
                 <div className="relative">
                   <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-[#5B4D72]" />
@@ -1078,14 +1071,15 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
                   {(
                     [
                       ['ALL', 'All'],
-                      ['PREPARED', 'Prepared'],
-                      ['SME_APPROVED', 'SME Approved'],
+                      ['PREPARED', 'Awaiting approval'],
+                      ['SME_APPROVED', 'Employer approved'],
                       ['DISBURSED', 'Disbursed'],
                     ] as [BatchFilter, string][]
                   ).map(([key, label]) => (
                     <button
                       key={key}
                       type="button"
+                      aria-pressed={batchFilter === key}
                       onClick={() => setBatchFilter(key)}
                       className={`rounded-lg px-2.5 py-1.5 text-xs font-semibold transition ${
                         batchFilter === key
@@ -1101,17 +1095,17 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
 
               {filteredBatches.length === 0 ? (
                 <div className="rounded-2xl border border-[#E6E0F0] bg-white p-8 text-center text-xs text-[#5B4D72]">
-                  No payroll batches match the selected filter.
+                  {sortedBatches.length ? 'No payroll batches match the selected filter.' : 'No payroll batches have been prepared yet.'}
                 </div>
               ) : (
                 <div className="space-y-3">
                   {filteredBatches.map((b) => {
                     const isSelected = b.id === visibleBatchId;
-                    const stepIdx = lifecycleStepIndex(b.status);
                     return (
                       <button
                         key={b.id}
                         type="button"
+                        aria-pressed={isSelected}
                         onClick={() => setSelectedBatchId(b.id)}
                         className={`w-full rounded-2xl border p-4 text-left transition ${
                           isSelected
@@ -1129,8 +1123,8 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
                               staff
                             </div>
                           </div>
-                          <Badge>{b.status}</Badge>
                         </div>
+                        <div className="mt-3"><BatchStatus batch={b} user={user}/></div>
 
                         <div className="mt-3 grid grid-cols-3 gap-2 rounded-xl bg-[#FAF8FC] p-2.5 text-[11px]">
                           <div>
@@ -1140,7 +1134,7 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
                             </div>
                           </div>
                           <div>
-                            <div className="text-[#5B4D72]">SA Netted</div>
+                            <div className="text-[#5B4D72]">Advances deducted</div>
                             <div className="font-bold tabular-nums text-amber-700">
                               {formatKes(b.total_sa_deduction_cents)}
                             </div>
@@ -1153,32 +1147,6 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
                           </div>
                         </div>
 
-                        {/* 3-Step Lifecycle Progress */}
-                        <div className="mt-3 flex items-center gap-1.5 text-[10px] font-semibold">
-                          {[
-                            [1, '1. Prepared'],
-                            [2, '2. SME Approved'],
-                            [3, '3. Released'],
-                          ].map(([idx, lbl]) => {
-                            const reached = stepIdx >= Number(idx);
-                            return (
-                              <div key={String(idx)} className="flex-1">
-                                <div
-                                  className={`h-1.5 rounded-full ${
-                                    reached ? 'bg-[#0B5C5F]' : 'bg-[#E6E0F0]'
-                                  }`}
-                                />
-                                <div
-                                  className={`mt-1 ${
-                                    reached ? 'text-[#0B5C5F]' : 'text-[#5B4D72]/70'
-                                  }`}
-                                >
-                                  {lbl}
-                                </div>
-                              </div>
-                            );
-                          })}
-                        </div>
                       </button>
                     );
                   })}
@@ -1187,16 +1155,15 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
             </div>
 
             {/* Right Sticky Pane: Batch Line Dossier */}
-            <div className="lg:col-span-7">
+            <div className="min-w-0 xl:col-span-7">
               <div className="sticky top-4 rounded-2xl border border-[#E6E0F0] bg-white p-5 shadow-sm">
                 {loadingDetail && !activeBatch ? (
-                  <div className="py-12 text-center text-xs text-[#5B4D72]">
-                    Loading payroll batch dossier...
+                  <div role="status" className="py-12 text-center text-xs text-[#5B4D72]">
+                    Loading employee payouts…
                   </div>
                 ) : !activeBatch ? (
                   <div className="py-12 text-center text-xs text-[#5B4D72]">
-                    Select a payroll batch from the queue to inspect approval governance and
-                    employee payout outcomes.
+                    {filteredBatches.length ? 'Select a batch to review employee payouts and deductions.' : 'No employee payouts to display.'}
                   </div>
                 ) : (
                   <div className="print-document space-y-4">
@@ -1207,7 +1174,7 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
                           <h2 className="font-display text-lg font-extrabold text-[#310264]">
                             {activeBatch.batch_no} · v{activeBatch.version}
                           </h2>
-                          <Badge>{activeBatch.status}</Badge>
+
                           {loadingDetail && (
                             <span className="text-[11px] text-[#5B4D72]">Syncing...</span>
                           )}
@@ -1274,6 +1241,7 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
                     </div>
 
                     {/* Maker-Checker 4-Eyes Approval Governance Box */}
+                    <BatchStatus batch={activeBatch} user={user}/>
                     <PayrollBreakdown batch={activeBatch}/>
                     {activeBatch.status === 'PREPARED' ? (
                       <div className="rounded-2xl border border-amber-300 bg-amber-50/70 p-4">
@@ -1281,7 +1249,7 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
                           <div className="space-y-1">
                             <div className="flex items-center gap-1.5 text-xs font-bold text-amber-900">
                               <ShieldAlert className="h-4 w-4 text-amber-700" />
-                              4-Eyes Maker-Checker Approval Gate
+                              Employer approval
                             </div>
                             <p className="text-[11px] text-amber-900/85">
                               Prepared by User ID <code>{activeBatch.prepared_by}</code>. Signed in
@@ -1289,14 +1257,12 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
                             </p>
                             {isMakerSameAsChecker && (
                               <p className="text-[11px] font-semibold text-rose-700">
-                                Blocked: You prepared this batch — a different Authorised SME
-                                Approver must lock it.
+                                You prepared this batch. Another authorised person must approve it.
                               </p>
                             )}
                             {!isMakerSameAsChecker && !canApproveRole && (
                               <p className="text-[11px] font-semibold text-rose-700">
-                                Blocked: Role {user.role} cannot approve batches. Requires
-                                PRIMARY_OWNER, PAYROLL_APPROVER, or DIRECTOR.
+                                Only the employer owner, a payroll approver or a director with approval rights can lock this batch.
                               </p>
                             )}
                           </div>
@@ -1323,7 +1289,7 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
                         <div className="flex items-center gap-2">
                           <Lock className="h-3.5 w-3.5 text-emerald-700" />
                           <span>
-                            {activeBatch.approved_by_sme ? 'SME Approved' : activeBatch.status}{activeBatch.locked_at ? ` on ${activeBatch.locked_at}` : ''}
+                            {activeBatch.approved_by_sme ? 'Employer approved' : batchLabel(activeBatch.status)}{activeBatch.locked_at ? ` on ${activeBatch.locked_at}` : ''}
                             {activeBatch.approved_by_sme
                               ? ` (Approver: ${activeBatch.approved_by_sme})`
                               : ''}
@@ -1338,7 +1304,7 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
                     )}
 
                     {/* Employee Payout Lines Table */}
-                    <div className="overflow-x-auto">
+                    <div role="region" aria-label="Employee payouts" tabIndex={0} className="employee-lines overflow-x-auto">
                       <table className="w-full text-left text-xs">
                         <thead>
                           <tr className="border-b border-[#E6E0F0] text-[10px] font-bold uppercase tracking-wider text-[#5B4D72]">
@@ -1351,26 +1317,27 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
                           </tr>
                         </thead>
                         <tbody>
+                          {!activeLines.length && <tr><td colSpan={6} className="p-3">No employee payouts recorded for this batch.</td></tr>}
                           {activeLines.map((l) => (
                             <tr key={l.id} className="border-b border-[#E6E0F0]/70">
-                              <td className="py-2.5 pr-3">
+                              <td data-label="Employee" className="py-2.5 pr-3">
                                 <div className="font-semibold text-[#310264]">{l.employee_name}</div>
                                 <div className="text-[10px] text-[#5B4D72]">{l.employee_id}</div>
                                 <div className="text-[10px] text-[#5B4D72]">{l.roster_period ? 'Roster '+l.roster_period+' · '+formatKes(l.roster_salary_cents) : 'Historical roster source unavailable'}</div>
                               </td>
-                              <td className="py-2.5 pr-3">
+                              <td data-label="Payment account" className="py-2.5 pr-3">
                                 <BatchPay batch={activeBatch} line={l} editable={isMakerSameAsChecker&&!user.isPreview&&!!user.access?.capabilities.canEdit} onSaved={m=>{onNotify(m);onReload()}}/>
                               </td>
-                              <td className="py-2.5 pr-3 text-right tabular-nums text-[#310264]">
+                              <td data-label="Net salary" className="py-2.5 pr-3 text-right tabular-nums text-[#310264]">
                                 {formatKes(l.net_salary_cents)}
                               </td>
-                              <td className="py-2.5 pr-3 text-right font-semibold tabular-nums text-amber-700">
+                              <td data-label="Advance deduction" className="py-2.5 pr-3 text-right font-semibold tabular-nums text-amber-700">
                                 {formatKes(l.sa_deduction_cents)}{l.advance_refs&&<small className="block max-w-44 whitespace-normal break-words">{l.advance_refs}</small>}
                               </td>
-                              <td className="py-2.5 pr-3 text-right font-bold tabular-nums text-emerald-700">
+                              <td data-label="Net payout" className="py-2.5 pr-3 text-right font-bold tabular-nums text-emerald-700">
                                 {formatKes(l.net_payout_cents)}
                               </td>
-                              <td className="py-2.5">
+                              <td data-label="Payment status" className="py-2.5">
                                 <Badge>{l.payout_status}</Badge>
                                 {l.provider_ref && (
                                   <div className="mt-0.5 text-[10px] text-[#5B4D72]">

@@ -337,7 +337,7 @@ export const AppShell: React.FC<{
   );
 
   return (
-    <div data-portal={user.portal} className="rc-shell flex h-dvh w-full flex-col gap-2.5 overflow-hidden bg-[#F6F4FA] p-2.5">
+    <div data-portal={user.portal} className="rc-shell flex h-dvh w-full flex-col gap-2.5 overflow-clip bg-[#F6F4FA] p-2.5">
       {/* Preserved Global Top Header — End-to-End above Sidebar & Content, Curved Corners, Uniform Primary Colour & Secondary Border */}
       <header className="relative z-40 flex h-16 w-full shrink-0 items-center justify-between rounded-2xl border-2 border-[#FE9A02] bg-[#310264] px-4 lg:px-6 text-white shadow-lg">
         {/* Left: Sidebar Toggle & Brand */}
@@ -528,7 +528,7 @@ export const AppShell: React.FC<{
       </header>
 
       {/* Bottom Row: Sidebar + Main Workspace (separated from header by gap-2.5) */}
-      <div className={`flex min-h-0 flex-1 overflow-hidden ${sidebarCollapsed ? 'gap-0' : 'gap-2.5'}`}>
+      <div className={`flex min-h-0 flex-1 overflow-clip ${sidebarCollapsed ? 'gap-0' : 'gap-2.5'}`}>
         {/* Desktop Sidebar — completely hidden when toggled off */}
         {!sidebarCollapsed && (
           <aside className="hidden md:block shrink-0 w-[216px]">
@@ -555,7 +555,7 @@ export const AppShell: React.FC<{
         )}
 
         {/* Scrollable Workspace Content */}
-        <main ref={workspace} className="rc-workspace min-w-0 flex-1 overflow-y-auto rounded-2xl px-2 py-1 lg:px-4">
+        <main data-module={activeNav} ref={workspace} className="rc-workspace min-w-0 flex-1 overflow-y-auto rounded-2xl px-2 py-1 lg:px-4">
           <div className="mx-auto max-w-[1440px]">
             {user.isPreview && (
               <div className="sticky top-0 z-20 mb-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#9403AC]/30 bg-[#FAF5FD] px-4 py-2 text-sm text-[#310264]">

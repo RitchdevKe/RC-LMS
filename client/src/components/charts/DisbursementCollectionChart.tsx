@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { formatKes } from '../../types';
 
 export interface MonthlyPerfPoint {
   month: string;
@@ -8,134 +9,71 @@ export interface MonthlyPerfPoint {
   collectedKes: number;
 }
 
+const series = [
+  ['disbursedKes', 'Disbursed', '#390777'],
+  ['expectedKes', 'Expected', '#a30653'],
+  ['collectedKes', 'Collected', '#08717c'],
+  ['targetKes', 'Target', '#934800'],
+] as const;
+const kes = (value: number) => formatKes(Math.round(value * 100));
+const compact = new Intl.NumberFormat('en-GB', { notation: 'compact', maximumSignificantDigits: 3 });
+
 export const DisbursementCollectionChart: React.FC<{ data: MonthlyPerfPoint[] }> = ({ data }) => {
-  const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
-  const maxVal = Math.max(
-    ...data.flatMap((d) => [d.targetKes, d.disbursedKes, d.expectedKes, d.collectedKes]),
-    1000000
-  );
+  const [selected, select] = useState<number | null>(null);
+  const peak = Math.max(0, ...data.flatMap(d => series.map(([key]) => d[key])));
+  if (!peak) return <p className="py-6 text-sm text-[#514367]">No lending or collection activity in this period.</p>;
 
-  const chartH = 190;
-  const chartW = 560;
-  const padL = 48;
-  const padR = 16;
-  const padT = 16;
-  const padB = 28;
-  const innerW = chartW - padL - padR;
-  const innerH = chartH - padT - padB;
-  const groupW = innerW / Math.max(data.length, 1);
+  // Round up to four equal, readable intervals in the actual range of the data.
+  const power = 10 ** Math.floor(Math.log10(peak / 4));
+  const step = Math.ceil(peak / (4 * power)) * power;
+  const height = 156;
+  const y = (value: number) => height * (1 - value / (4 * step));
+  const width = 492;
+  const group = width / data.length;
+  const bar = group * 0.2;
+  const current = data[selected ?? -1] ?? data[data.length - 1];
 
-  const yFor = (val: number) => padT + innerH - (val / maxVal) * innerH;
-
-  const targetPoints = data
-    .map((d, i) => `${(padL + i * groupW + groupW / 2).toFixed(1)},${yFor(d.targetKes).toFixed(1)}`)
-    .join(' ');
-
-  return (
-    <div className="flex flex-col">
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-4 text-xs">
-          <span className="inline-flex items-center gap-1.5 font-medium text-[#310264]">
-            <span className="h-2.5 w-2.5 rounded-xs bg-[#310264]" /> Disbursed Principal
-          </span>
-          <span className="inline-flex items-center gap-1.5 font-medium text-[#A30653]">
-            <span className="h-2.5 w-2.5 rounded-xs bg-[#A30653]" /> Expected Repayment
-          </span>
-          <span className="inline-flex items-center gap-1.5 font-medium text-[#087F8C]">
-            <span className="h-2.5 w-2.5 rounded-xs bg-[#087F8C]" /> Collected Cash
-          </span>
-          <span className="inline-flex items-center gap-1.5 font-medium text-[#FE9A02]">
-            <span className="h-0.5 w-4 bg-[#FE9A02]" /> Disbursement Target
-          </span>
-        </div>
-        {hoveredIdx !== null && data[hoveredIdx] && (
-          <div className="rounded-lg bg-[#310264] px-3 py-1 text-[11px] font-medium text-white shadow-sm">
-            {data[hoveredIdx].month}: Disbursed KES {(data[hoveredIdx].disbursedKes / 1e6).toFixed(2)}M • Collected KES {(data[hoveredIdx].collectedKes / 1e6).toFixed(2)}M
-          </div>
-        )}
-      </div>
-
-      <svg viewBox={`0 0 ${chartW} ${chartH}`} className="w-full h-56 overflow-visible">
-        {[0, 0.25, 0.5, 0.75, 1].map((frac) => {
-          const y = padT + innerH - frac * innerH;
-          const labelVal = ((maxVal * frac) / 1e6).toFixed(1);
-          return (
-            <g key={frac}>
-              <line x1={padL} y1={y} x2={chartW - padR} y2={y} stroke="#E6E0F0" strokeDasharray="3 3" />
-              <text x={padL - 8} y={y + 4} textAnchor="end" className="fill-[#5B4D72] text-[10px]">
-                {labelVal}M
-              </text>
-            </g>
-          );
-        })}
-
-        {data.map((d, i) => {
-          const cx = padL + i * groupW + groupW / 2;
-          const bw = Math.min(14, groupW * 0.22);
-          const hDisb = (d.disbursedKes / maxVal) * innerH;
-          const hExp = (d.expectedKes / maxVal) * innerH;
-          const hCol = (d.collectedKes / maxVal) * innerH;
-
-          return (
-            <g
-              key={d.month}
-              onMouseEnter={() => setHoveredIdx(i)}
-              onMouseLeave={() => setHoveredIdx(null)}
-              className="cursor-pointer"
-            >
-              <rect
-                x={cx - bw * 1.65}
-                y={padT + innerH - hDisb}
-                width={bw}
-                height={Math.max(2, hDisb)}
-                rx={3}
-                fill="#310264"
-                opacity={hoveredIdx === null || hoveredIdx === i ? 1 : 0.45}
-              />
-              <rect
-                x={cx - bw * 0.45}
-                y={padT + innerH - hExp}
-                width={bw}
-                height={Math.max(2, hExp)}
-                rx={3}
-                fill="#A30653"
-                opacity={hoveredIdx === null || hoveredIdx === i ? 0.85 : 0.4}
-              />
-              <rect
-                x={cx + bw * 0.75}
-                y={padT + innerH - hCol}
-                width={bw}
-                height={Math.max(2, hCol)}
-                rx={3}
-                fill="#087F8C"
-                opacity={hoveredIdx === null || hoveredIdx === i ? 1 : 0.45}
-              />
-              <text x={cx} y={chartH - 8} textAnchor="middle" className="fill-[#5B4D72] text-[11px] font-medium">
-                {d.month}
-              </text>
-            </g>
-          );
-        })}
-
-        <polyline
-          fill="none"
-          stroke="#FE9A02"
-          strokeWidth="2.5"
-          strokeDasharray="5 3"
-          points={targetPoints}
-        />
-        {data.map((d, i) => (
-          <circle
-            key={d.month}
-            cx={padL + i * groupW + groupW / 2}
-            cy={yFor(d.targetKes)}
-            r={3.5}
-            fill="#FE9A02"
-            stroke="#FFFFFF"
-            strokeWidth={1.5}
-          />
-        ))}
-      </svg>
+  return <div className="space-y-3">
+    <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs font-semibold">
+      {series.map(([key, label, color], i) => <span key={key} className="inline-flex items-center gap-1.5" style={{ color }}>
+        <span aria-hidden="true" style={{ borderColor: color, backgroundColor: i === 3 ? 'transparent' : color }}
+          className={i === 3 ? 'w-5 border-t-2 border-dashed' : 'h-2.5 w-2.5 rounded-sm'} />
+        {label}
+      </span>)}
     </div>
-  );
+    <div className="grid grid-cols-[auto_1fr] gap-x-2 gap-y-1 pt-2 text-xs text-[#514367]">
+      <div className="flex flex-col justify-between text-right tabular-nums" style={{height: height + 20, marginTop: -10}}>
+        {[4,3,2,1,0].map(i => <span key={i} className="leading-5">{compact.format(i * step)}</span>)}
+      </div>
+      <div className="relative min-w-0">
+        <svg aria-hidden="true" viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" className="w-full overflow-visible" height={height}>
+          {[4,3,2,1,0].map(i => <line key={i} x2={width} y1={y(step*i)} y2={y(step*i)} stroke="#ded7e9" strokeDasharray={i ? '4 3' : undefined}/>)}
+          {data.map((d,i) => <g key={d.month}>
+            {series.slice(0,3).map(([key,,color], j) =>
+              <rect key={key} x={group*(i+0.5)+bar*(1.2*j-1.7)} y={y(d[key])} width={bar}
+                height={height-y(d[key])} rx="2" fill={color}/>)}
+          </g>)}
+          <polyline points={data.map((d,i) => group*(i+0.5)+','+y(d.targetKes)).join(' ')}
+            stroke={series[3][2]} strokeWidth="2" strokeDasharray="5 4" fill="none"/>
+        </svg>
+        <div className="absolute inset-x-0 top-0 flex" style={{height}}>
+          {data.map((d,i) => <button key={d.month} type="button" aria-pressed={current===d}
+            className="flex-1 rounded-sm hover:bg-purple-900/5 focus-visible:outline-2 focus-visible:outline-purple-700"
+            aria-label={d.month+' · '+series.map(([key,label]) => label+' '+kes(d[key])).join(', ')}
+            onMouseEnter={()=>select(i)} onFocus={()=>select(i)} onClick={()=>select(i)}/>)}
+        </div>
+      </div>
+      <strong>KES</strong>
+      <div className="flex">{data.map(d => <span key={d.month} className={'flex-1 text-center '+(current===d?'font-bold underline underline-offset-4':'')}>{d.month}</span>)}</div>
+    </div>
+    <div className="rounded-xl bg-[#f7f5fb] p-3">
+      <strong className="text-sm text-[#310264]">{current.month} · Amounts in KES</strong>
+      <dl className="mt-1 grid grid-cols-2 gap-2">
+        {series.map(([key,label]) => <div key={key} className="flex flex-wrap justify-between gap-x-2">
+          <dt className="text-xs text-[#514367]">{label}</dt>
+          <dd className="font-mono-num text-sm font-semibold">{kes(current[key])}</dd>
+        </div>)}
+      </dl>
+    </div>
+  </div>;
 };

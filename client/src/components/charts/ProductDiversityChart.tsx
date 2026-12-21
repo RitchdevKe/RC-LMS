@@ -8,18 +8,16 @@ export interface DiversitySlice {
 }
 
 export const ProductDiversityChart: React.FC<{ slices: DiversitySlice[] }> = ({ slices }) => {
-  const total = Math.max(
-    slices.reduce((s, x) => s + x.valueCents, 0),
-    1
-  );
+  const total = slices.reduce((s, x) => s + x.valueCents, 0);
+  if (!total) return <p className="py-6 text-sm text-[#514367]">No outstanding exposure across these products.</p>;
   const r = 56;
   const c = 2 * Math.PI * r;
   let offset = 0;
 
   return (
     <div className="flex flex-wrap items-center justify-center gap-4">
-      <div className="relative h-40 w-40 shrink-0">
-        <svg viewBox="0 0 150 150" className="h-full w-full -rotate-90">
+      <div title={formatKes(total)} className="relative h-44 w-44 shrink-0">
+        <svg aria-hidden="true" viewBox="0 0 150 150" className="h-full w-full -rotate-90">
           <circle cx="75" cy="75" r={r} fill="none" stroke="#F1ECF8" strokeWidth="20" />
           {slices.map((slice) => {
             const pct = slice.valueCents / total;
@@ -45,8 +43,8 @@ export const ProductDiversityChart: React.FC<{ slices: DiversitySlice[] }> = ({ 
           <span className="text-[10px] font-semibold uppercase tracking-wider text-[#5B4D72]">
             Exposure
           </span>
-          <span className="font-mono-num text-sm font-bold text-[#310264]">
-            KES {(total / 100 / 1e6).toFixed(2)}M
+          <span className="max-w-28 break-words font-mono-num text-sm font-bold text-[#310264]">
+            {total < 100000000 ? formatKes(total) : 'KES ' + new Intl.NumberFormat('en-GB', { notation: 'compact', maximumSignificantDigits: 4 }).format(total / 100)}
           </span>
         </div>
       </div>

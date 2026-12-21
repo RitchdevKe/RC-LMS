@@ -4,6 +4,7 @@ import { formatKes } from '../../types';
 export const OriginationFunnel: React.FC<{
   stages: Array<{ stage: string; count: number; pct: number }>;
 }> = ({ stages }) => {
+  if (!stages.some(s => s.count > 0)) return <p className="py-4 text-sm text-[#514367]">No originations recorded yet.</p>;
   const colors = ['#310264', '#9403AC', '#A30653', '#F86805', '#087F8C'];
   return (
     <div className="space-y-2.5">
@@ -18,7 +19,7 @@ export const OriginationFunnel: React.FC<{
           <div className="h-2.5 w-full overflow-hidden rounded-full bg-[#F1ECF8]">
             <div
               className="h-full rounded-full transition-all duration-500"
-              style={{ width: `${Math.max(8, s.pct)}%`, backgroundColor: colors[idx % colors.length] }}
+              style={{ width: `${Math.min(100, Math.max(0, s.pct))}%`, backgroundColor: colors[idx % colors.length] }}
             />
           </div>
         </div>
@@ -30,10 +31,8 @@ export const OriginationFunnel: React.FC<{
 export const ParAgeingChart: React.FC<{
   buckets: Array<{ bucket: string; amountCents: number; color: string }>;
 }> = ({ buckets }) => {
-  const total = Math.max(
-    buckets.reduce((s, b) => s + b.amountCents, 0),
-    1
-  );
+  const total = buckets.reduce((s, b) => s + b.amountCents, 0);
+  if (!total) return <p className="py-4 text-sm text-[#514367]">No outstanding amounts in these ageing bands.</p>;
   return (
     <div className="space-y-2.5">
       {buckets.map((b) => {
@@ -49,7 +48,7 @@ export const ParAgeingChart: React.FC<{
             <div className="h-2.5 w-full overflow-hidden rounded-full bg-[#F1ECF8]">
               <div
                 className="h-full rounded-full transition-all duration-500"
-                style={{ width: `${b.amountCents > 0 ? Math.max(4, pct) : 0}%`, backgroundColor: b.color }}
+                style={{ width: `${pct}%`, backgroundColor: b.color }}
               />
             </div>
           </div>

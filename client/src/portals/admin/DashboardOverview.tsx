@@ -107,7 +107,7 @@ export const DashboardOverview: React.FC<{
   const loadOverview = async () => {
     if (fetching.current) return;
     fetching.current = true;
-    if (!data) setLoading(true);
+    setLoading(true);
     try {
       const res = await apiFetch<OverviewPayload>('/dashboard/overview', {cache:'no-store'});
       setData(res);
@@ -215,7 +215,7 @@ export const DashboardOverview: React.FC<{
                 disabled={searchStatus === 'Searching…'}
                 value={globalQuery}
                 onChange={(e) => {setGlobalQuery(e.target.value); setSearchResults([]); setSearchStatus('');}}
-                placeholder="Search by SME name, facility number (e.g. RC-PF), national ID, or batch ID (PB-00001)..."
+                placeholder="Search by customer, facility, national ID or batch"
                 className="w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] py-2.5 pl-10 pr-4 text-sm focus:border-[#9403AC] focus:outline-none"
               />
             </div>
@@ -306,23 +306,23 @@ export const DashboardOverview: React.FC<{
     );
   }
 
-  if (!loading && overviewError) return (
+  if (!data && !loading && overviewError) return (
     <section role="alert" className="space-y-3 rounded-2xl bg-white p-5 text-sm">
       <p>Could not refresh the portfolio. Check your connection and try again.</p>
       <button className="rc-btn-primary rounded-xl px-4 py-3" onClick={loadOverview}>Retry dashboard</button>
     </section>
   );
 
-  if (loading || !data) {
+  if (!data) {
     return (
-      <div className="rounded-2xl border border-[#E6E0F0] bg-white p-12 text-center text-sm text-[#5B4D72]">
-        Loading live portfolio command center...
+      <div role="status" className="rounded-2xl border border-[#E6E0F0] bg-white p-12 text-center text-sm text-[#5B4D72]">
+        Loading portfolio overview…
       </div>
     );
   }
 
   return (
-    <div className="space-y-4">
+    <div className="portfolio-overview space-y-5">
       {/* Page Title Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
@@ -332,6 +332,7 @@ export const DashboardOverview: React.FC<{
           {data.asOf && <p className="mt-1 text-xs text-[#5B4D72]">
             Updated <time dateTime={data.asOf}>{new Date(data.asOf).toLocaleTimeString('en-GB',{timeZone:'Africa/Nairobi'})}</time> EAT · Refreshes every 15 seconds
           </p>}
+          {overviewError && <p role="alert" className="text-sm font-semibold text-rose-800">Refresh failed. Showing the last successful update.</p>}
           {!!data.readiness?.seedMarkers && <p className="mt-1 text-xs font-semibold text-amber-800">
             This database still contains seed records. Review balances before using these figures for reporting.
           </p>}
@@ -340,9 +341,10 @@ export const DashboardOverview: React.FC<{
           <button
             type="button"
             onClick={loadOverview}
+            disabled={loading}
             className="rounded-xl border border-[#E6E0F0] bg-white px-3 py-1.5 text-xs font-semibold text-[#310264] hover:bg-[#FAF8FD]"
           >
-            Refresh Live Metrics
+            {loading ? 'Refreshing…' : 'Refresh Live Metrics'}
           </button>
           {!user?.isPreview && user?.access?.allowedSubmodules.includes('testing-dashboard:preview') && (
           <button
@@ -357,6 +359,104 @@ export const DashboardOverview: React.FC<{
       </div>
 
       {user?.access?.allowedSubmodules.includes('dashboard:quick-search') && searchPanel}
+
+      {/* TIER 1: 10 Core Metric Cards (Section 4.3) */}
+      {hasWidget('wgt_core_kpis') && (
+        <section aria-label="Core Portfolio Metrics">
+          <div className="portfolio-cards grid gap-3">
+            {!data.coreMetrics.length && <p className="col-span-full rounded-xl bg-white p-4">No portfolio metrics available yet.</p>}
+            {data.coreMetrics.map((m) => (
+              <MetricCard
+                key={m.id}
+                label={m.label}
+                value={m.formattedValue}
+                tone={m.tone}
+                sparkline={m.sparkline}
+              />
+            ))}
+          </div>
+        </section>
+      )}
+
+      {hasWidget('wgt_4eyes_approvals') && (
+        <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-xs">
+          <div className="flex flex-wrap gap-3 items-center justify-between">
+            <h2 className="text-sm font-bold text-[#310264]">Priority Actions</h2>
+            <button
+              type="button"
+              onClick={() => onNavigate('operations:queues')}
+              className="text-[11px] font-semibold text-[#9403AC] hover:underline"
+            >
+              View all actions
+            </button>
+          </div>
+          <div className="mt-3 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+            {!data.priorityActions.length && <p className="col-span-full text-sm text-[#514367]">No priority actions are waiting for you.</p>}
+            {data.priorityActions.map((act) => (
+              <div key={act.id} className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] px-3 py-2 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <Badge>{act.priority}</Badge>
+                  <span className="text-[13px] font-semibold text-[#5B4D72]">{act.assigned_role?.replaceAll('_', ' ')}</span>
+                </div>
+                <div className="mt-1 font-medium text-[#1A0D2E]">{act.title}</div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* TIER 2: Performance Visualisations */}
+      {(hasWidget('wgt_disbursement_velocity') || hasWidget('wgt_product_mix')) && (
+        <section className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+          {hasWidget('wgt_disbursement_velocity') && (
+            <div className={`${hasWidget('wgt_product_mix') ? 'lg:col-span-7' : 'lg:col-span-12'} rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-xs`}>
+              <div className="mb-2.5 flex flex-wrap gap-2 items-center justify-between">
+                <h2 className="text-sm font-bold text-[#310264]">Disbursement vs. Collection Performance</h2>
+                <Badge tone="purple">Portfolio data</Badge>
+              </div>
+              <DisbursementCollectionChart data={data.monthlyPerformance} />
+            </div>
+          )}
+
+          {hasWidget('wgt_product_mix') && (
+            <div className={`${hasWidget('wgt_disbursement_velocity') ? 'lg:col-span-5' : 'lg:col-span-12'} rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-xs`}>
+              <div className="mb-2.5 flex flex-wrap gap-2 items-center justify-between">
+                <h2 className="text-sm font-bold text-[#310264]">Exposure by product</h2>
+                <Badge tone="orange">{data.productDiversity.length} products</Badge>
+              </div>
+              <ProductDiversityChart slices={data.productDiversity} />
+            </div>
+          )}
+        </section>
+      )}
+
+      {hasWidget('wgt_par_funnel') && (
+        <section className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-xs">
+                <h2 className="mb-3 text-sm font-bold text-[#310264]">Origination Funnel</h2>
+                <OriginationFunnel stages={data.originationFunnel} />
+              </div>
+
+              <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-xs">
+                <h2 className="mb-3 text-sm font-bold text-[#310264]">Arrears / PAR Ageing</h2>
+                <ParAgeingChart buckets={data.parAgeing} />
+              </div>
+
+        </section>
+      )}
+
+      {widgetSet &&
+        !hasWidget('wgt_core_kpis') &&
+        !hasWidget('wgt_disbursement_velocity') &&
+        !hasWidget('wgt_product_mix') &&
+        !hasWidget('wgt_par_funnel') &&
+        !hasWidget('wgt_4eyes_approvals') && (
+          <div className="rounded-2xl border border-[#E6E0F0] bg-white p-8 text-center text-xs text-[#5B4D72]">
+            All executive dashboard widgets are currently disabled for role{' '}
+            <strong className="text-[#310264]">{user?.access?.roleName || user?.role}</strong>. An administrator can
+            enable widgets under <strong>Settings &rsaquo; Widgets</strong>.
+          </div>
+        )}
 
       {data.readiness && (
         <details className="rounded-2xl border border-[#E6E0F0] bg-white px-4 text-sm text-[#310264]">
@@ -386,133 +486,33 @@ export const DashboardOverview: React.FC<{
 
       {/* Quick stats: the server sends these only to roles allowed to see them. */}
       {data.quickStats && (
-        <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
           <div className="rounded-2xl border border-[#E6E0F0] bg-white px-4 py-3 text-xs shadow-xs">
             <div className="font-bold uppercase text-[#5B4D72]">SA Auto-Approval Rate</div>
             <div className="mt-2 font-mono-num text-base font-extrabold text-[#310264]">
-              {data.quickStats.autoApprovalRatePct}% ({data.quickStats.totalSalaryAdvances} advances)
+              {data.quickStats.totalSalaryAdvances ? data.quickStats.autoApprovalRatePct + '% · ' + data.quickStats.totalSalaryAdvances + (data.quickStats.totalSalaryAdvances === 1 ? ' advance' : ' advances') : 'No advances yet'}
             </div>
           </div>
           <div className="rounded-2xl border border-[#E6E0F0] bg-white px-4 py-3 text-xs shadow-xs">
             <div className="font-bold uppercase text-[#5B4D72]">Pending Clearing</div>
-            <div className="mt-2 font-mono-num text-base font-extrabold text-[#F86805]">
-              {data.quickStats.pendingClearingCount} Uncleared ({formatKes(data.quickStats.pendingClearingCents)})
+            <div className="mt-2 font-mono-num text-base font-extrabold text-[#973b06]">
+              {data.quickStats.pendingClearingCount ? data.quickStats.pendingClearingCount + ' pending · ' + formatKes(data.quickStats.pendingClearingCents) : 'Nothing pending'}
             </div>
           </div>
           <div className="rounded-2xl border border-[#E6E0F0] bg-white px-4 py-3 text-xs shadow-xs">
             <div className="font-bold uppercase text-[#5B4D72]">Collection Efficiency</div>
-            <div className="mt-2 font-mono-num text-base font-extrabold text-[#087F8C]">
+            <div className="mt-2 font-mono-num text-base font-extrabold text-[#086371]">
               {data.quickStats.collectionEfficiencyPct}%
             </div>
           </div>
           <div className="rounded-2xl border border-[#E6E0F0] bg-white px-4 py-3 text-xs shadow-xs">
             <div className="font-bold uppercase text-[#5B4D72]">Payroll Batch Turnaround</div>
             <div className="mt-2 font-mono-num text-base font-extrabold text-[#9403AC]">
-              {data.quickStats.avgBatchTurnaroundMins} mins avg ({data.quickStats.payrollBatchesCount} locked)
+              {data.quickStats.payrollBatchesCount ? data.quickStats.avgBatchTurnaroundMins + ' min avg · ' + data.quickStats.payrollBatchesCount + ' locked' : 'No locked batches'}
             </div>
           </div>
         </section>
       )}
-
-      {/* TIER 1: 10 Core Metric Cards (Section 4.3) */}
-      {hasWidget('wgt_core_kpis') && (
-        <section aria-label="Core Portfolio Metrics">
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
-            {data.coreMetrics.map((m) => (
-              <MetricCard
-                key={m.id}
-                label={m.label}
-                value={m.formattedValue}
-                tone={m.tone}
-                sparkline={m.sparkline}
-              />
-            ))}
-          </div>
-        </section>
-      )}
-
-      {/* TIER 2: Performance Visualisations */}
-      {(hasWidget('wgt_disbursement_velocity') || hasWidget('wgt_product_mix')) && (
-        <section className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-          {hasWidget('wgt_disbursement_velocity') && (
-            <div className={`${hasWidget('wgt_product_mix') ? 'lg:col-span-7' : 'lg:col-span-12'} rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-xs`}>
-              <div className="mb-2.5 flex items-center justify-between">
-                <h2 className="text-sm font-bold text-[#310264]">Disbursement vs. Collection Performance</h2>
-                <Badge tone="purple">Portfolio data</Badge>
-              </div>
-              <DisbursementCollectionChart data={data.monthlyPerformance} />
-            </div>
-          )}
-
-          {hasWidget('wgt_product_mix') && (
-            <div className={`${hasWidget('wgt_disbursement_velocity') ? 'lg:col-span-5' : 'lg:col-span-12'} rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-xs`}>
-              <div className="mb-2.5 flex items-center justify-between">
-                <h2 className="text-sm font-bold text-[#310264]">Product & Sector Diversity</h2>
-                <Badge tone="orange">4 Products</Badge>
-              </div>
-              <ProductDiversityChart slices={data.productDiversity} />
-            </div>
-          )}
-        </section>
-      )}
-
-      {/* TIER 3: Diagnostic Triad */}
-      {(hasWidget('wgt_par_funnel') || hasWidget('wgt_4eyes_approvals')) && (
-        <section className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-          {hasWidget('wgt_par_funnel') && (
-            <>
-              <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-xs">
-                <h2 className="mb-3 text-sm font-bold text-[#310264]">Origination Funnel</h2>
-                <OriginationFunnel stages={data.originationFunnel} />
-              </div>
-
-              <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-xs">
-                <h2 className="mb-3 text-sm font-bold text-[#310264]">Arrears / PAR Ageing</h2>
-                <ParAgeingChart buckets={data.parAgeing} />
-              </div>
-            </>
-          )}
-
-          {hasWidget('wgt_4eyes_approvals') && (
-            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-xs">
-              <div className="mb-3 flex items-center justify-between">
-                <h2 className="text-sm font-bold text-[#310264]">Priority Actions</h2>
-                <button
-                  type="button"
-                  onClick={() => onNavigate('operations:queues')}
-                  className="text-[11px] font-semibold text-[#9403AC] hover:underline"
-                >
-                  View All
-                </button>
-              </div>
-              <div className="space-y-2">
-                {data.priorityActions.map((act) => (
-                  <div key={act.id} className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] px-3 py-2 text-xs">
-                    <div className="flex items-center justify-between gap-2">
-                      <Badge>{act.priority}</Badge>
-                      <span className="text-[10px] font-semibold text-[#5B4D72]">{act.assigned_role}</span>
-                    </div>
-                    <div className="mt-1 font-medium text-[#1A0D2E]">{act.title}</div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-        </section>
-      )}
-
-      {widgetSet &&
-        !hasWidget('wgt_core_kpis') &&
-        !hasWidget('wgt_disbursement_velocity') &&
-        !hasWidget('wgt_product_mix') &&
-        !hasWidget('wgt_par_funnel') &&
-        !hasWidget('wgt_4eyes_approvals') && (
-          <div className="rounded-2xl border border-[#E6E0F0] bg-white p-8 text-center text-xs text-[#5B4D72]">
-            All executive dashboard widgets are currently disabled for role{' '}
-            <strong className="text-[#310264]">{user?.access?.roleName || user?.role}</strong>. An administrator can
-            enable widgets under <strong>Settings &rsaquo; Widgets</strong>.
-          </div>
-        )}
 
       {data.canViewLedger && <>
       <section className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-xs">
@@ -561,7 +561,7 @@ export const DashboardOverview: React.FC<{
           </div>
         </div>
 
-        <div className="overflow-x-auto">
+        <div role="region" aria-label="Portfolio detail ledger" tabIndex={0} className="ledger-lines overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead>
               <tr className="border-b border-[#E6E0F0] bg-[#FAF8FD] text-[11px] font-bold uppercase tracking-wider text-[#5B4D72]">
@@ -576,25 +576,25 @@ export const DashboardOverview: React.FC<{
               </tr>
             </thead>
             <tbody className="divide-y divide-[#E6E0F0]">
-              {!filteredLedger.length && <tr><td colSpan={8} className="p-4 text-sm">No facilities match the selected filters.</td></tr>}
+              {!filteredLedger.length && <tr><td colSpan={8} className="p-4 text-sm">{data.portfolioLedger.length ? 'No facilities match the selected filters.' : 'No facilities are available in this ledger yet.'}</td></tr>}
               {filteredLedger.map((f) => (
                 <tr key={f.id} className="hover:bg-[#FAF8FD]">
-                  <td className="px-3 py-3 font-mono-num font-semibold text-[#310264]">{f.facility_no}</td>
-                  <td className="px-3 py-3">
+                  <td data-label="Facility ID" className="px-3 py-3 font-mono-num font-semibold text-[#310264]">{f.facility_no}</td>
+                  <td data-label="Borrower" className="px-3 py-3">
                     <div className="font-semibold text-[#1A0D2E]">{f.obligor_name}</div>
                     <div className="text-[10px] text-[#5B4D72]">
                       {f.obligor_type} • Ref: {maskId(f.obligor_id, masked)}
                     </div>
                   </td>
-                  <td className="px-3 py-3">
+                  <td data-label="Product" className="px-3 py-3">
                     <div className="font-medium text-[#1A0D2E]">{f.product_family.replace(/_/g, ' ')}</div>
                     <div className="text-[10px] text-[#5B4D72]">{f.structure}</div>
                   </td>
-                  <td className="px-3 py-3 font-mono-num">{formatKes(f.approved_limit_cents)}</td>
-                  <td className="px-3 py-3 font-mono-num font-bold text-[#310264]">
+                  <td data-label="Approved limit" className="px-3 py-3 font-mono-num">{formatKes(f.approved_limit_cents)}</td>
+                  <td data-label="Outstanding" className="px-3 py-3 font-mono-num font-bold text-[#310264]">
                     {formatKes(f.outstanding_principal_cents)}
                   </td>
-                  <td className="px-3 py-3">
+                  <td data-label="Due date" className="px-3 py-3">
                     <div className="font-mono-num">{f.effective_due_date || f.next_due_date || '—'}</div>
                     {f.controlling_constraint && (
                       <div className="text-[10px] font-semibold text-[#A30653]">
@@ -602,13 +602,13 @@ export const DashboardOverview: React.FC<{
                       </div>
                     )}
                   </td>
-                  <td className="px-3 py-3">
+                  <td data-label="Status" className="px-3 py-3">
                     <Badge>{f.status}</Badge>
                     {f.days_past_due > 0 && (
                       <span className="ml-1.5 text-[10px] font-bold text-rose-600">{f.days_past_due} DPD</span>
                     )}
                   </td>
-                  <td className="px-3 py-3 text-right">
+                  <td data-label="Action" className="px-3 py-3 text-right">
                     <button
                       type="button"
                       onClick={() => setSelectedFacility(f)}

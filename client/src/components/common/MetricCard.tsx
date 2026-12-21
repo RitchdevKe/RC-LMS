@@ -87,7 +87,7 @@ export const MetricCard: React.FC<{
 
       {/* Foreground Card Content */}
       <div className="relative z-10 flex min-h-[88px] flex-col justify-between">
-        <div className="flex items-center justify-between gap-2">
+        <div className="metric-title flex items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-1.5">
             <span className={`h-2 w-2 shrink-0 rounded-full ${accent.dot}`} />
             <span className="truncate text-[10.5px] font-bold uppercase tracking-wider text-[#5B4D72]">

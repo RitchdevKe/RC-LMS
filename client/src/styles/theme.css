@@ -204,3 +204,77 @@ h1, h2, h3, .font-display {
   .rc-workspace [data-instalments] td > :is(span,button) { justify-self: end; max-width: 100%; }
   .rc-workspace [data-instalments] td button { min-height: 44px; padding-inline: 1rem; }
 }
+
+/* Portfolio and payroll workspaces. Keep login, navigation and printed statements independent. */
+@media screen {
+  .rc-workspace:is([data-module^="dashboard:"], [data-module^="payroll:"], [data-module^="sme:payroll"], [data-module^="sme:roster"]) {
+    font-size: .9375rem;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+    & :is(.text-xs, [class*="text-[9"], [class*="text-[10"], [class*="text-[11"], [class*="text-[12"], small) {
+      font-size: .8125rem;
+      line-height: 1.45;
+    }
+    & :is(.text-sm, table, td, button) { font-size: .875rem; line-height: 1.45; }
+    & :is(h1,h2,h3)[class] { line-height: 1.4; font-size: 1.125rem; }
+    & h1[class] { font-size: 1.25rem; }
+    & .font-mono-num { font-variant-numeric: tabular-nums; line-height: 1.4; }
+    & .truncate { white-space: normal; overflow-wrap: anywhere; }
+    & .tracking-wider { letter-spacing: .025em; }
+    & :is(.grid, .flex) > :is(div, section, button, form) { min-width: 0; }
+    & :is(button, summary):focus-visible, & [tabindex="0"]:focus-visible { outline: 3px solid #8746c3; outline-offset: 2px; }
+    & [aria-pressed="true"].rounded-2xl { box-shadow: inset 4px 0 #481479; }
+    & .overflow-x-auto { max-width: 100%; overscroll-behavior-inline: contain; }
+    & table { overflow-wrap: normal; }
+    & th { font-size: .8125rem; text-transform: none; letter-spacing: normal; }
+    & :is(th,td) { padding-block: .8rem; }
+    & td.font-mono-num { white-space: nowrap; }
+    /* Keep visually hidden column headers inside the scrollable workspace. */
+    & :is(.employee-lines, .ledger-lines) { position: relative; container-type: inline-size; }
+    & .employee-lines td { vertical-align: top; font-variant-numeric: tabular-nums; }
+    & .employee-lines td:first-child > div:first-child,
+    & .employee-lines td:nth-child(5) { font-weight: 700; color: #28084d; font-size: .9375rem; }
+    & .employee-lines td:nth-child(4) { color: #8c3700; }
+    & .employee-lines td:nth-child(2) { font-weight: 500; color: #312442; }
+    & .employee-lines :is(td, th):is(:nth-child(3),:nth-child(4),:nth-child(5)) { text-align: right; }
+    & .employee-lines small { white-space: normal; }
+    & .text-white\/75, & .text-white\/80, & .text-white\/70 { color: white; }
+    & .bg-gradient-to-r .text-\[\#FE9A02\] { color: #ffdc91; }
+    & .text-\[\#F86805\] { color: #973b06; }
+    & .text-\[\#087F8C\] { color: #086371; }
+    & .text-\[\#5B4D72\] { color: #514462; }
+    & .text-\[\#9C5C00\] { color: #744300; }
+    & .portfolio-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    & .portfolio-cards .metric-title { align-items: start; flex-direction: column; gap: .375rem; }
+    & .portfolio-cards .metric-title .font-mono-num { font-size: .8125rem; color: #402652; }
+    & .portfolio-cards .font-mono-num.text-lg { font-size: 1.125rem; }
+    & .portfolio-cards .truncate { overflow-wrap: normal; }
+    & .portfolio-overview .rc-btn-orange { background: #9b3902; }
+    & .portfolio-overview input::placeholder { color: #62536f; }
+    & .portfolio-overview :is(.text-xs, [class*="text-[10"]) { line-height: 1.45; }
+    & [aria-label="Payroll financing breakdown"] strong, & .tabular-nums.font-bold { font-size: .9375rem; font-variant-numeric: tabular-nums; }
+    & .payout-summary .font-mono-num { font-size: 1.0625rem; }
+    & .payout-summary { grid-template-columns: repeat(auto-fit, minmax(min(100%, 10.75rem), 1fr)); }
+    & .portfolio-cards .pointer-events-none { opacity: .35; }
+    & .portfolio-cards .truncate { text-transform: none; font-size: .875rem; letter-spacing: normal; }
+  }
+  @media (min-width: 1280px) {
+    .rc-workspace[data-module^="dashboard:"] .portfolio-cards { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  }
+  @media (max-width: 420px) {
+    .rc-workspace[data-module^="dashboard:"] .portfolio-cards { grid-template-columns: minmax(0, 1fr); }
+  }
+  @container (max-width: 60rem) {
+    .rc-workspace :is(.employee-lines, .ledger-lines) table, .rc-workspace :is(.employee-lines, .ledger-lines) tbody { display: block; }
+    :is(.employee-lines, .ledger-lines) thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    :is(.employee-lines, .ledger-lines) tr { display: block; padding: .5rem .875rem; margin-block: .75rem; border: 1px solid #dfd7ed; border-radius: .875rem; }
+    .rc-workspace[data-module] :is(.employee-lines, .ledger-lines) td[data-label] {
+      display: grid; grid-template-columns: minmax(6rem, 34%) minmax(0, 1fr); gap: .125rem .625rem;
+      text-align: left; padding: .6rem 0; white-space: normal; overflow-wrap: anywhere;
+    }
+    :is(.employee-lines, .ledger-lines) td[data-label] + td { border-top: 1px solid #eee9f5; }
+    :is(.employee-lines, .ledger-lines) td[data-label]::before { content: attr(data-label); grid-column: 1; color: #514462; font-size: .8125rem; font-weight: 600; }
+    :is(.employee-lines, .ledger-lines) td[data-label] > * { grid-column: 2; justify-self: start; max-width: 100%; min-width: 0; }
+    :is(.employee-lines, .ledger-lines) td[data-label] > span { white-space: normal; }
+  }
+}

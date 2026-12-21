@@ -1,3 +1,4 @@
+import { batchLabel, BatchStatus, canReleaseBatch, releaseStage } from '../../components/BatchStatus';
 import { BatchPay } from '../../components/PayrollDestination';
 import { PayrollBreakdown } from '../../components/PayrollQuote';
 import { NumberField } from '../../components/common/NumberField';
@@ -164,7 +165,7 @@ export const PayrollOpsModule: React.FC<PayrollOpsModuleProps> = ({
   const batchMetrics = useMemo(() => {
     const totalFunded = batches.reduce((s, b) => s + Number(b.paid_payout_cents || 0), 0);
     const totalSaNetting = batches.reduce((s, b) => s + Number(b.paid_sa_cents || 0), 0);
-    const actionable = batches.filter((b) => ['SME_APPROVED', 'RELEASE_PENDING', 'PARTIALLY_DISBURSED'].includes(b.status)).length;
+    const actionable = batches.filter(releaseStage).length;
     const totalStaff = batches.reduce((s, b) => s + Number(b.paid_employee_count || 0), 0);
     return { totalFunded, totalSaNetting, actionable, totalStaff };
   }, [batches]);
@@ -183,7 +184,7 @@ export const PayrollOpsModule: React.FC<PayrollOpsModuleProps> = ({
       });
 
       setBatchDetail(res);
-      onNotify(`Batch ${res.batch.batch_no} processed — Status: ${res.batch.status}`);
+      onNotify(`Batch ${res.batch.batch_no} processed — Status: ${batchLabel(res.batch.status)}`);
       await onReload();
     } catch (e: unknown) {
       onError(e instanceof Error ? e.message : 'Batch release failed');
@@ -217,7 +218,7 @@ export const PayrollOpsModule: React.FC<PayrollOpsModuleProps> = ({
                 External SME Payroll — Batch Disbursement & Netting
               </h1>
               <p className="text-xs text-[#5B4D72]">
-                Client companies&apos; funded payroll batches (separate from Internal MKASH Payroll) • Single-use SA netting & idempotent retries
+                Review employer approvals, salary advance deductions and employee payouts.
               </p>
             </div>
             <div className="flex flex-wrap gap-1.5 text-xs">
@@ -229,8 +230,9 @@ export const PayrollOpsModule: React.FC<PayrollOpsModuleProps> = ({
               </button>
               {['ALL', 'PREPARED', 'SME_APPROVED', 'RELEASE_PENDING', 'PARTIALLY_DISBURSED', 'DISBURSED', 'SETTLED', 'REJECTED'].map((st) => (
                 <button
-                  key={st}
+                  key={batchLabel(st)}
                   type="button"
+                  aria-pressed={batchStatusFilter === st}
                   onClick={() => setBatchStatusFilter(st)}
                   className={`rounded-xl px-2.5 py-1.5 font-semibold transition ${
                     batchStatusFilter === st
@@ -267,15 +269,17 @@ export const PayrollOpsModule: React.FC<PayrollOpsModuleProps> = ({
             />
           </div>
 
-          <div className="grid gap-5 lg:grid-cols-12">
+          <div className="grid gap-5 xl:grid-cols-12">
             {/* Left Batch Queue (4 cols) */}
-            <div className="space-y-2.5 lg:col-span-4">
+            <div className="min-w-0 space-y-2.5 xl:col-span-4">
+              {!filteredBatches.length && <p className="rounded-xl bg-white p-4 text-sm">{batches.length ? 'No batches match this status.' : 'No payroll batches have been prepared yet.'}</p>}
               {filteredBatches.map((b) => {
                 const active = selectedBatchId === b.id;
                 return (
                   <button
                     key={b.id}
                     type="button"
+                    aria-pressed={active}
                     onClick={() => setSelectedBatchId(b.id)}
                     className={`w-full rounded-2xl border p-4 text-left text-xs transition ${
                       active
@@ -294,8 +298,8 @@ export const PayrollOpsModule: React.FC<PayrollOpsModuleProps> = ({
                           Period {b.period_label} • {b.total_employees} staff
                         </div>
                       </div>
-                      <Badge tone={payTone(b.status)}>{b.status}</Badge>
                     </div>
+                    <div className="mt-3"><BatchStatus batch={b} user={user}/></div>
                     <div className="mt-3 flex items-center justify-between border-t border-[#E6E0F0] pt-2 font-mono-num">
                       <span className="text-[#5B4D72]">Net Payout:</span>
                       <strong className="text-[#310264]">{formatKes(b.total_payout_cents)}</strong>
@@ -306,10 +310,10 @@ export const PayrollOpsModule: React.FC<PayrollOpsModuleProps> = ({
             </div>
 
             {/* Right Beneficiary Lines & Release Console (8 cols) */}
-            <div className="lg:col-span-8">
+            <div className="min-w-0 xl:col-span-8">
               {loadingLines ? (
-                <div className="rounded-2xl border border-[#E6E0F0] bg-white p-8 text-center text-xs text-[#5B4D72]">
-                  Loading payroll batch lines...
+                <div role="status" className="rounded-2xl border border-[#E6E0F0] bg-white p-8 text-center text-xs text-[#5B4D72]">
+                  Loading employee payouts…
                 </div>
               ) : batchDetail?.batch && batchDetail.batch.id === selectedBatchId ? (
                 <div className="overflow-hidden rounded-2xl border border-[#E6E0F0] bg-white shadow-xs">
@@ -320,12 +324,10 @@ export const PayrollOpsModule: React.FC<PayrollOpsModuleProps> = ({
                           <span className="font-mono-num text-xs font-bold text-[#FE9A02]">
                             {batchDetail.batch.batch_no} · v{batchDetail.batch.version}
                           </span>
-                          <span className="rounded-full bg-white/15 px-2.5 py-0.5 text-[10px] font-bold">
-                            {batchDetail.batch.status}
-                          </span>
+
                         </div>
                         <h2 className="mt-1 font-display text-base font-extrabold">
-                          Period {batchDetail.batch.period_label} • {batchDetail.batch.total_employees} Employee Payout Lines
+                          Period {batchDetail.batch.period_label} · {batchDetail.batch.total_employees} employee {batchDetail.batch.total_employees === 1 ? 'payout' : 'payouts'}
                         </h2>
                       </div>
                       <div className="text-right text-xs">
@@ -337,21 +339,21 @@ export const PayrollOpsModule: React.FC<PayrollOpsModuleProps> = ({
                     </div>
 
                     {/* Visual Netting Waterfall */}
-                    <div className="mt-4 grid grid-cols-3 gap-2 rounded-xl bg-white/10 p-3 text-xs backdrop-blur-sm">
+                    <div className="payout-summary mt-4 grid gap-3 rounded-xl bg-white/10 p-3 text-xs backdrop-blur-sm">
                       <div>
-                        <div className="text-[10px] text-white/75">Gross Net Salary</div>
+                        <div className="text-[10px] text-white/75">Net salaries before deductions</div>
                         <div className="font-mono-num font-extrabold">
                           {formatKes(batchDetail.batch.total_net_salary_cents)}
                         </div>
                       </div>
                       <div>
-                        <div className="text-[10px] text-[#FE9A02]">− Single-Use SA Netting</div>
+                        <div className="text-[10px] text-[#FE9A02]">− Salary advances</div>
                         <div className="font-mono-num font-extrabold text-[#FE9A02]">
                           {formatKes(batchDetail.batch.total_sa_deduction_cents)}
                         </div>
                       </div>
                       <div>
-                        <div className="text-[10px] text-white/75">= Direct Employee Payout</div>
+                        <div className="text-[10px] text-white/75">= Employee payouts</div>
                         <div className="font-mono-num font-extrabold text-emerald-300">
                           {formatKes(batchDetail.batch.total_payout_cents)}
                         </div>
@@ -359,8 +361,9 @@ export const PayrollOpsModule: React.FC<PayrollOpsModuleProps> = ({
                     </div>
                   </div>
 
-                  <PayrollBreakdown batch={batchDetail.batch}/>
-                  {canApprove && user?.userId !== batchDetail.batch.prepared_by && user?.userId !== batchDetail.batch.approved_by_sme && ['SME_APPROVED', 'RELEASE_PENDING', 'PARTIALLY_DISBURSED'].includes(batchDetail.batch.status) && (
+                  <div className="p-4 pb-0"><BatchStatus batch={batchDetail.batch} user={user}/></div>
+                  <div className="px-4"><PayrollBreakdown batch={batchDetail.batch}/></div>
+                  {canReleaseBatch(batchDetail.batch, user) && (
                     <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E6E0F0] bg-[#FFFBEB] px-5 py-3 text-xs">
                       <span>Import an outbound statement per employee with the payout account as counterparty and the batch number as notes.</span>
                       <button
@@ -383,7 +386,7 @@ export const PayrollOpsModule: React.FC<PayrollOpsModuleProps> = ({
                   )}
 
                   {/* Line-by-Line Beneficiary Table */}
-                  <div className="overflow-x-auto p-4">
+                  <div role="region" aria-label="Employee payouts" tabIndex={0} className="employee-lines overflow-x-auto p-4">
                     <table className="w-full text-left text-xs">
                       <thead className="border-b border-[#E6E0F0] bg-[#FAF8FD] text-[10px] font-bold uppercase text-[#5B4D72]">
                         <tr>
@@ -405,23 +408,23 @@ export const PayrollOpsModule: React.FC<PayrollOpsModuleProps> = ({
                         ) : (
                           batchDetail.lines.map((l) => (
                             <tr key={l.id} className="hover:bg-[#FAF8FD]">
-                              <td className="px-3 py-2.5">
+                              <td data-label="Employee" className="px-3 py-2.5">
                                 <div className="font-bold text-[#310264]">{l.employee_name}</div>
                                 <div className="font-mono-num text-[10px] text-[#5B4D72]">ID: {l.national_id}</div>
                                 <div className="text-[10px]">{l.roster_period ? `Confirmed roster ${l.roster_period} · ${formatKes(l.roster_salary_cents)}` : 'Historical roster source unavailable'}</div>
                               </td>
-                              <td className="px-3 py-2.5 font-mono-num text-[11px] text-[#5B4D72]">
+                              <td data-label="Payment account" className="px-3 py-2.5 font-mono-num text-[11px] text-[#5B4D72]">
                                 <BatchPay line={l} batch={batchDetail.batch} editable={!!user?.access?.capabilities.canEdit&&!user.isPreview&&batchDetail.batch.prepared_by===user.userId}
                                   onSaved={m=>{onNotify(m);onReload()}}/>
                               </td>
-                              <td className="px-3 py-2.5 font-mono-num">{formatKes(l.net_salary_cents)}</td>
-                              <td className="px-3 py-2.5 font-mono-num font-semibold text-[#A30653]">
+                              <td data-label="Net salary" className="px-3 py-2.5 font-mono-num">{formatKes(l.net_salary_cents)}</td>
+                              <td data-label="Advance deduction" className="px-3 py-2.5 font-mono-num font-semibold text-[#A30653]">
                                 {formatKes(l.sa_deduction_cents)}{l.advance_refs&&<small className="block max-w-44 whitespace-normal break-words">{l.advance_refs}</small>}
                               </td>
-                              <td className="px-3 py-2.5 font-mono-num font-bold text-[#310264]">
+                              <td data-label="Net payout" className="px-3 py-2.5 font-mono-num font-bold text-[#310264]">
                                 {formatKes(l.net_payout_cents)}
                               </td>
-                              <td className="px-3 py-2.5">
+                              <td data-label="Payment status" className="px-3 py-2.5">
                                 <Badge tone={payTone(l.payout_status)}>{l.payout_status}</Badge>
                                 {l.provider_ref && (
                                   <div className="mt-0.5 font-mono-num text-[10px] text-[#5B4D72]">{l.provider_ref}</div>
@@ -436,7 +439,7 @@ export const PayrollOpsModule: React.FC<PayrollOpsModuleProps> = ({
                 </div>
               ) : (
                 <div className="rounded-2xl border border-[#E6E0F0] bg-white p-8 text-center text-xs text-[#5B4D72]">
-                  Select a payroll batch to inspect employee lines and netting breakdown.
+                  {filteredBatches.length ? 'Select a batch to review employee payouts and deductions.' : 'No employee payouts to display.'}
                 </div>
               )}
             </div>
