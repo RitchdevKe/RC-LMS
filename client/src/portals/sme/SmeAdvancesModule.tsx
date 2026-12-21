@@ -24,6 +24,7 @@ import {
   Wallet,
 } from 'lucide-react';
 import { apiFetch } from '../../api/client';
+import { SalaryStatement, STATEMENT_STATUSES } from '../../components/SalaryStatement';
 import { AuthUser, formatKes } from '../../types';
 import { Badge } from '../../components/common/Badge';
 import { MpesaStkPushModal, StkPushSession } from '../../components/common/MpesaStkPushModal';
@@ -93,7 +94,7 @@ export const SmeAdvancesModule: React.FC<SmeAdvancesModuleProps> = ({
     enabled: Boolean(sme?.salary_advance_enabled ?? 1),
     windowStartDay: 15,
     windowEndDay: 20,
-    feeBps: 750,
+    feeBps: 1000,
   };
 
   // Ledger state (sme:sa-ledger)
@@ -500,7 +501,7 @@ export const SmeAdvancesModule: React.FC<SmeAdvancesModuleProps> = ({
   };
 
   const isLedgerView = activeNav === 'sme:sa-ledger';
-  const feePctText = `${(Number(saConfig.feeBps ?? 750) / 100).toFixed(1)}% Fee`;
+  const feePctText = `${Number(saConfig.feeBps ?? 1000) / 100}% Fee`;
 
   return (
     <div className="space-y-6">
@@ -546,6 +547,7 @@ export const SmeAdvancesModule: React.FC<SmeAdvancesModuleProps> = ({
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
+                {salaryAdvances.some((a) => STATEMENT_STATUSES.includes(a.status)) && user.portal === 'SME' && <SalaryStatement own="employer" />}
                 {onNavigate && (
                   <>
                     <button

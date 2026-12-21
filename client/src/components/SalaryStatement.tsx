@@ -61,18 +61,21 @@ async function download(report:Report,scope:string){
   doc.save('salary-advances-'+scope+'-'+asOf+'.pdf');
 }
 
-export function SalaryStatement({smeId,employeeId}:{smeId?:string;employeeId?:string}){
+/** Advances that were paid out, so they belong on a statement. */
+export const STATEMENT_STATUSES=['DISBURSED','EMPLOYER_OVERDUE','SETTLED_BY_EMPLOYER_REMITTANCE','SETTLED_BY_PAYROLL_NETTING'];
+
+export function SalaryStatement({smeId,employeeId,own}:{smeId?:string;employeeId?:string;own?:'employee'|'employer'}){
  const [busy,setBusy]=useState(false),[error,setError]=useState('');
  const query=new URLSearchParams();
  if(smeId)query.set('smeId',smeId);
  if(employeeId)query.set('employeeId',employeeId);
  const run=async()=>{
    setBusy(true);setError('');
-   try{await download(await apiFetch<Report>('/credit/salary-statements?'+query),employeeId?'employee':smeId?'company':'all')}
+   try{await download(await apiFetch<Report>(own?(own==='employee'?'/employee/salary-statement':'/sme/salary-statement'):'/credit/salary-statements?'+query),employeeId||own==='employee'?'employee':smeId||own?'company':'all')}
    catch(err){setError(err instanceof Error?err.message:'Unable to download this statement.')}
    finally{setBusy(false)}
  };
  return <div><button type="button" disabled={busy} onClick={run} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-purple-200 bg-purple-50 px-3 py-2 font-bold text-purple-900 hover:bg-purple-100">
-   <Download size={15}/>{busy?'Preparing PDF…':employeeId?'Employee statement · all batches':smeId?'Company statement · all employees':'All employers · PDF'}
+   <Download size={15}/>{busy?'Preparing PDF…':own?(own==='employee'?'Download my statement':'Download statement'):employeeId?'Employee statement · all batches':smeId?'Company statement · all employees':'All employers · PDF'}
  </button>{error&&<p role="alert" className="text-rose-800">{error}</p>}</div>
 }

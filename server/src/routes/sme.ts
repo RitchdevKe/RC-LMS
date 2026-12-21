@@ -20,6 +20,7 @@ import { isSubmoduleAllowed, resolveUserAccess, resolveRoleIdForCode } from '../
 import { requireAuth, requireCapability, requirePortal, requireSubmodule, resolveScopedSmeId } from '../middleware/auth.js';
 import { kesToCents, nowNairobiISO, todayNairobiISO, validateKenyanPhone } from '../domain/money.js';
 import { monthlyRosterRouter, pendingRosterReviews } from './monthlyRoster.js';
+import { salaryStatement } from '../domain/salaryStatement.js';
 import { salaryAdvanceFeeBps } from '../domain/advanceFee.js';
 import { getConfigNumber } from '../domain/salaryAdvance.js';
 import {
@@ -46,6 +47,15 @@ smeRouter.use(requireAuth);
 /**
  * SME Business Dashboard & Tenant-Isolated Overview (TEN-01)
  */
+/** The employer's own salary advance statement. The company always comes from the login. */
+smeRouter.get('/salary-statement', requirePortal('SME'), requireSubmodule('loans:salary-advance'), requireCapability('canView'), (req, res) => {
+  const smeId = req.auth!.smeId;
+  if (!smeId) return void res.status(403).json({ error: 'No company is linked to this login.' });
+  const report = salaryStatement(getDb(), smeId, null);
+  if (!report) return void res.status(404).json({ error: 'No salary advances have been paid out yet.' });
+  res.set('Cache-Control', 'no-store').json(report);
+});
+
 smeRouter.get('/overview', requirePortal('SME', 'ADMIN'), requireCapability('canView'), (req, res) => {
   const smeId = resolveScopedSmeId(req, res, req.query.smeId as string | undefined);
   if (!smeId) return;

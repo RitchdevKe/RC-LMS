@@ -1,5 +1,6 @@
 import {salaryMethod} from '../../components/PayrollDestination';
 import {StatementButton} from '../../components/LoanStatement';
+import {SalaryStatement,STATEMENT_STATUSES} from '../../components/SalaryStatement';
 import { CustomerCare } from '../../components/common/CustomerCare';
 import { QaAdvanceLedger, type QaStatement } from '../../components/QaAdvanceLedger';
 import React, { useEffect, useRef, useState } from 'react';
@@ -621,8 +622,7 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
             </div>
           </div>
           <button type="button" className="mb-3 mr-2 rounded-lg border px-3 py-2" onClick={() => loadData()}>Refresh history</button>
-          {historyReady && history.length > 0 && <button type="button" className="mb-3 rounded-lg border px-3 py-2"
-            onClick={() => downloadStatement('my-advance-statements.json', history)}>Download all statements</button>}
+          {historyReady && user.portal === 'EMPLOYEE' && history.some(h => STATEMENT_STATUSES.includes(h.status)) && <div className="mb-3"><SalaryStatement own="employee" /></div>}
           {historyReady && <QaAdvanceLedger records={qaStatements} download={record=>downloadStatement(record.advance_no+'_statement.json',record)} />}
           {!historyReady ? <p role="status">{err ? 'History unavailable. Refresh to retry.' : 'Loading advance history…'}</p> : history.length === 0 ? (
             <p className="text-xs text-[#5B4D72]">{qaStatements.length ? 'No production salary advances.' : 'No Salary Advances requested yet.'}</p>

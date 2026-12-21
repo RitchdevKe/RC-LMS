@@ -1,4 +1,5 @@
 import {payrollEmployees,salaryDestination} from '../domain/payrollDestinations.js';
+import {salaryStatement} from '../domain/salaryStatement.js';
 import {statement as loanStatement} from '../domain/loanStatement.js';
 import { welcomeScreen, services, reviewMenu, submitReview, type Caller, type MenuReply } from '../domain/ussdServices.js';
 import { qaAdvanceStatements } from '../domain/qaAdvanceStatements.js';
@@ -35,6 +36,14 @@ employeeRouter.use((req, res, next) => {
     if(rows.length===1) actor.employeeId=String(rows[0].id);
   }
   next();
+});
+
+employeeRouter.get('/salary-statement',(req,res)=>{
+  const actor=req.auth!;
+  if(actor.portal!=='EMPLOYEE'||!actor.employeeId||!actor.smeId)return void res.sendStatus(403);
+  const report=salaryStatement(getDb(),actor.smeId,actor.employeeId);
+  if(!report)return void res.status(404).json({error:'You have no paid salary advances yet.'});
+  res.set('Cache-Control','no-store').json(report);
 });
 
 employeeRouter.get('/advances/:id/statement',(req,res)=>{

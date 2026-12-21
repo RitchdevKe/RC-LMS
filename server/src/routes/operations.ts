@@ -3307,7 +3307,7 @@ operationsRouter.get(
     widgets:visible('permissions','widgets')?widgets:[],
     rateOverrides:visible('rates-rules')?rateOverrides:[],
     rateChangeRequests:visible('rates-rules')?db.prepare("SELECT id, summary_json, reason, requested_by, requested_by_name, requested_at FROM settings_change_requests WHERE kind='RATES_RULES' AND status='PENDING' ORDER BY requested_at").all():[],
-    payrollRateBps:db.prepare("SELECT interest_rate_bps FROM products WHERE family='PAYROLL_FINANCING' LIMIT 1").get()?.interest_rate_bps,
+    payrollRateBps:db.prepare("SELECT interest_rate_bps FROM products WHERE family='PAYROLL_FINANCING' ORDER BY is_default DESC,version DESC LIMIT 1").get()?.interest_rate_bps,
     overrideTargets:visible('rates-rules','roles')?[...affTargets, ...smeTargets]:[],
     loginActivity,
     auditEvents,

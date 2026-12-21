@@ -876,7 +876,7 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
                             Interest Rate
                           </div>
                           <div className="mt-1 font-bold text-[#310264]">
-                            {formatBpsPct(selectedFacility.interest_rate_bps)} /{' '}
+                            {formatBpsPct((selectedFacility as any).batch_rate_bps ?? selectedFacility.interest_rate_bps)} /{' '}
                             {selectedFacility.interest_period || 'MONTHLY'}
                           </div>
                         </div>

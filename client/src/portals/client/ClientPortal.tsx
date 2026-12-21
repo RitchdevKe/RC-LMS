@@ -73,8 +73,9 @@ export const ClientPortal: React.FC<{
   const [stkSession, setStkSession] = useState<StkPushSession | null>(null);
   const [submittingPayment, setSubmittingPayment] = useState(false);
   const [docForm, setDocForm] = useState({
-    docType: 'MPESA_STATEMENT',
+    docType: user.smeId ? 'BUSINESS_CERTIFICATE' : 'MPESA_STATEMENT',
     title: '',
+    expiryDate: '',
   });
   const [uploadingDoc, setUploadingDoc] = useState(false);
   const [receiptChannelFilter, setReceiptChannelFilter] = useState<'ALL' | 'MPESA' | 'BANK_TRANSFER' | 'CHEQUE'>('ALL');
@@ -705,7 +706,7 @@ export const ClientPortal: React.FC<{
                     body: JSON.stringify({...docForm, fileName:file.name, contentBase64}),
                   });
                   form.reset();
-                  setDocForm({docType:'MPESA_STATEMENT', title:''});
+                  setDocForm({docType:user.smeId?'BUSINESS_CERTIFICATE':'MPESA_STATEMENT', title:'', expiryDate:''});
                   setMsg(`Document "${docForm.title}" uploaded for review.`);
                   await loadAll();
                 } catch (error) {
@@ -742,6 +743,17 @@ export const ClientPortal: React.FC<{
                 onChange={(e) => setDocForm({ ...docForm, title: e.target.value })}
                 className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
               />
+              {/* MKASH can only verify a CR12 that shows when it expires. */}
+              <label className="block font-semibold text-[#5B4D72]">
+                Expiry date {docForm.docType === 'CR12_OWNERSHIP' ? '(required for a CR12)' : '(optional)'}
+                <input
+                  type="date"
+                  required={docForm.docType === 'CR12_OWNERSHIP'}
+                  value={docForm.expiryDate}
+                  onChange={(e) => setDocForm({ ...docForm, expiryDate: e.target.value })}
+                  className="mt-1 w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-normal"
+                />
+              </label>
               <input
                 required
                 type="file" name="original" aria-label="Original file (up to 8 MiB)"

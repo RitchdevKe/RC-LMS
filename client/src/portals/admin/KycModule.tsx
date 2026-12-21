@@ -87,7 +87,7 @@ export const KycModule: React.FC<KycModuleProps> = ({
   const [uploadForm, setUploadForm] = useState({
     subjectType: 'SME' as 'SME' | 'INDIVIDUAL',
     subjectId: '',
-    docType: 'CR12',
+    docType: 'CR12_OWNERSHIP',
     title: '',
     fileName: '',
     expiryDate: '',
@@ -994,6 +994,7 @@ export const KycModule: React.FC<KycModuleProps> = ({
                   setUploadForm({
                     ...uploadForm,
                     subjectType: nextType,
+                    docType: nextType === 'SME' ? 'CR12_OWNERSHIP' : 'NATIONAL_ID',
                     subjectId: nextType === 'SME' ? smes[0]?.id || '' : individuals[0]?.id || '',
                   });
                 }}
@@ -1027,8 +1028,11 @@ export const KycModule: React.FC<KycModuleProps> = ({
                 onChange={(e) => setUploadForm({ ...uploadForm, docType: e.target.value })}
                 className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
               >
-                <option value="CR12">CR12 Ownership Return</option>
-                <option value="CERT_OF_INCORP">Certificate of Incorporation</option>
+                {uploadForm.subjectType === 'SME' && <>
+                  <option value="CR12_OWNERSHIP">CR12 and ownership</option>
+                  <option value="BUSINESS_CERTIFICATE">Company registration certificate</option>
+                  <option value="OWNER_ID">Owner ID</option>
+                </>}
                 <option value="KRA_TCC">KRA Tax Compliance Certificate</option>
                 <option value="CA_ISP_LICENCE">CA Kenya ISP Licence</option>
                 <option value="NATIONAL_ID">National ID / Passport</option>
@@ -1036,9 +1040,10 @@ export const KycModule: React.FC<KycModuleProps> = ({
               </select>
             </div>
             <div>
-              <label className="mb-1 block font-bold text-[#310264]">Expiry Date (optional)</label>
+              <label className="mb-1 block font-bold text-[#310264]">Expiry Date {uploadForm.docType === 'CR12_OWNERSHIP' ? '(required)' : '(optional)'}</label>
               <input
                 type="date"
+                required={uploadForm.docType === 'CR12_OWNERSHIP'}
                 value={uploadForm.expiryDate}
                 onChange={(e) => setUploadForm({ ...uploadForm, expiryDate: e.target.value })}
                 className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"

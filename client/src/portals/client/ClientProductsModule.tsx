@@ -38,6 +38,8 @@ import { Badge } from '../../components/common/Badge';
 
 export interface ClientApplyFormState {
   productFamily: 'WORKING_CAPITAL' | 'DIGITAL_INFRASTRUCTURE';
+  /** Product chosen from those MKASH offers; empty means the standard one. */
+  productId?: string;
   structure: 'TERM' | 'REVOLVING';
   requestedAmountKes: number;
   tenorDays: number;
@@ -68,8 +70,14 @@ interface ProductRow {
   active_facility_count?: number;
 }
 
+type Structure = 'TERM' | 'REVOLVING';
+/** Repayment structures a product offers, for example TERM_OR_REVOLVING. */
+const structuresOf = (p?: { structure: string }) => (p?.structure || 'TERM').split('_OR_') as Structure[];
+const fitStructure = (p: { structure: string }, wanted: Structure) => structuresOf(p).includes(wanted) ? wanted : structuresOf(p)[0];
+
 interface ApplicationRow {
   id: string;
+  product_id?: string | null;
   application_no: string;
   product_family: string;
   product_subtype?: string | null;
@@ -263,7 +271,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
   const [selectedUseCase, setSelectedUseCase] = useState<'ALL' | 'INVENTORY' | 'INFRA' | 'INVOICE' | 'FLOAT'>('ALL');
   const [showCompareMatrix, setShowCompareMatrix] = useState(false);
   const [showSmeProducts, setShowSmeProducts] = useState(false);
-  const [simFamily, setSimFamily] = useState<'WORKING_CAPITAL' | 'DIGITAL_INFRASTRUCTURE'>('WORKING_CAPITAL');
+  const [simProductId, setSimProductId] = useState('');
   const [simStructure, setSimStructure] = useState<'TERM' | 'REVOLVING'>('TERM');
   const [simAmountKes, setSimAmountKes] = useState<number>(350000);
   const [simTenorDays, setSimTenorDays] = useState<number>(180);
@@ -290,7 +298,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
 
   // In-place Quick Apply Modal (Catalogue), Submission Banner (Apply Now), & Clone Modal (Applications)
   const [quickApplyModal, setQuickApplyModal] = useState<{
-    family: 'WORKING_CAPITAL' | 'DIGITAL_INFRASTRUCTURE';
+    productId: string;
     structure: 'TERM' | 'REVOLVING';
     amountKes: number;
     tenorDays: number;
@@ -302,7 +310,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
   const [submittedApp, setSubmittedApp] = useState<ApplicationRow | null>(null);
   const [cloneModal, setCloneModal] = useState<{
     sourceAppNo: string;
-    family: 'WORKING_CAPITAL' | 'DIGITAL_INFRASTRUCTURE';
+    productId: string;
     structure: 'TERM' | 'REVOLVING';
     amountKes: number;
     tenorDays: number;
@@ -383,16 +391,14 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
     return found ? found.family : null;
   }, [selectedUseCase]);
 
-  useEffect(() => {
-    if (!clientProducts.length) return;
-    const first = clientProducts[0].family as ClientApplyFormState['productFamily'];
-    if (!clientProducts.some(p=>p.family===simFamily)) setSimFamily(first);
-  }, [clientProducts,simFamily]);
-
   const simProduct = useMemo(
-    () => clientProducts.find((p) => p.family === simFamily) || clientProducts[0],
-    [clientProducts, simFamily]
+    () => clientProducts.find((p) => p.id === simProductId) || clientProducts[0],
+    [clientProducts, simProductId]
   );
+  const pickSimProduct = (p: ProductRow) => {
+    setSimProductId(p.id);
+    setSimStructure((current) => fitStructure(p, current));
+  };
 
   const simMetrics = useMemo(() => {
     const rateBps = simProduct?.interest_rate_bps ?? 0;
@@ -446,8 +452,8 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
   }, [simProduct, simAmountKes, simTenorDays, aiLimitKes]);
 
   const applyProduct = useMemo(
-    () => clientProducts.find((p) => p.family === applyForm.productFamily),
-    [clientProducts, applyForm.productFamily]
+    () => clientProducts.find((p) => applyForm.productId ? p.id === applyForm.productId : p.family === applyForm.productFamily),
+    [clientProducts, applyForm.productFamily, applyForm.productId]
   );
 
   const applyMetrics = useMemo(() => {
@@ -567,27 +573,31 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
     setSelectedUseCase(goalId);
     const match = USE_CASE_MATCHES.find((u) => u.id === goalId);
     if (match) {
-      setSimFamily(match.family);
-      setSimStructure(match.structure);
+      const suited = clientProducts.filter((p) => p.family === match.family);
+      const pick = suited.find((p) => structuresOf(p).includes(match.structure)) || suited[0];
+      if (pick) {
+        setSimProductId(pick.id);
+        setSimStructure(fitStructure(pick, match.structure));
+      }
       setSimTenorDays(match.tenor);
     }
   };
 
   const startApplicationWith = (opts: {
-    family: 'WORKING_CAPITAL' | 'DIGITAL_INFRASTRUCTURE';
+    product?: ProductRow;
     structure: 'TERM' | 'REVOLVING';
     amountKes?: number;
     tenorDays?: number;
   }) => {
-    const prod = clientProducts.find((p) => p.family === opts.family);
+    const prod = opts.product;
     if (!prod) return onError('This product is not currently available. Refresh the catalogue.');
     const minKes = prod.min_amount_cents / 100;
     const maxKes = prod.max_amount_cents / 100;
     const fallbackAmt = aiLimitKes > 0 ? Math.min(maxKes, Math.max(minKes, aiLimitKes)) : Math.max(minKes, 350000);
     const nextAmt = opts.amountKes !== undefined ? Math.min(maxKes, Math.max(minKes, opts.amountKes)) : fallbackAmt;
     setQuickApplyModal({
-      family: opts.family,
-      structure: opts.structure,
+      productId: prod.id,
+      structure: fitStructure(prod, opts.structure),
       amountKes: nextAmt,
       tenorDays: opts.tenorDays || applyForm.tenorDays || 180,
       purpose: applyForm.purpose,
@@ -603,12 +613,15 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
       onError('Please enter a financing purpose.');
       return;
     }
+    const chosen = clientProducts.find((p) => p.id === quickApplyModal.productId);
+    if (!chosen) return onError('This product is not currently available. Refresh the catalogue.');
     setQuickApplySubmitting(true);
     try {
       const res = await apiFetch<{ application: ApplicationRow }>('/credit/applications', {
         method: 'POST',
         body: JSON.stringify({
-          productFamily: quickApplyModal.family,
+          productFamily: chosen.family,
+          productId: chosen.id,
           structure: quickApplyModal.structure,
           requestedAmountKes: quickApplyModal.amountKes,
           tenorDays: quickApplyModal.tenorDays,
@@ -693,8 +706,9 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
       const res = await apiFetch<{ application: ApplicationRow }>('/credit/applications', {
         method: 'POST',
         body: JSON.stringify({
-          productFamily: applyForm.productFamily,
-          structure: applyForm.structure,
+          productFamily: applyProduct.family,
+          productId: applyProduct.id,
+          structure: fitStructure(applyProduct, applyForm.structure),
           requestedAmountKes: applyForm.requestedAmountKes,
           tenorDays: applyForm.tenorDays,
           purpose: applyForm.purpose.trim(),
@@ -747,13 +761,14 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
   };
 
   const handleCloneApp = (app: ApplicationRow) => {
-    const family: 'WORKING_CAPITAL' | 'DIGITAL_INFRASTRUCTURE' =
-      app.product_family === 'DIGITAL_INFRASTRUCTURE' ? 'DIGITAL_INFRASTRUCTURE' : 'WORKING_CAPITAL';
-    const structure: 'TERM' | 'REVOLVING' = app.structure === 'REVOLVING' ? 'REVOLVING' : 'TERM';
+    const product = clientProducts.find((p) => p.id === app.product_id)
+      || clientProducts.find((p) => p.family === app.product_family);
+    if (!product) return onError('This product is not currently available. Choose another from the catalogue.');
+    const structure = fitStructure(product, app.structure === 'REVOLVING' ? 'REVOLVING' : 'TERM');
     setSelectedApp(null);
     setCloneModal({
       sourceAppNo: app.application_no,
-      family,
+      productId: product.id,
       structure,
       amountKes: Math.round(Number(app.requested_amount_cents || 0) / 100),
       tenorDays: app.tenor_days || 180,
@@ -771,12 +786,15 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
       onError('Please enter the financing purpose.');
       return;
     }
+    const chosen = clientProducts.find((p) => p.id === cloneModal.productId);
+    if (!chosen) return onError('This product is not currently available. Refresh the catalogue.');
     setCloneSubmitting(true);
     try {
       const res = await apiFetch<{ application: ApplicationRow }>('/credit/applications', {
         method: 'POST',
         body: JSON.stringify({
-          productFamily: cloneModal.family,
+          productFamily: chosen.family,
+          productId: chosen.id,
           structure: cloneModal.structure,
           requestedAmountKes: cloneModal.amountKes,
           tenorDays: cloneModal.tenorDays,
@@ -838,7 +856,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
 
   const isCatalogueView = activeNav === 'client:products';
   const isApplyView = activeNav === 'client:apply';
-  if(!user.smeId&&(isCatalogueView||isApplyView))return <IndividualProduct product={products.find(p=>p.family==='INDIVIDUAL_LOAN')} reload={onReload} />;
+  if(!user.smeId&&(isCatalogueView||isApplyView))return <IndividualProduct products={products.filter(p=>p.family==='INDIVIDUAL_LOAN'&&p.status==='ACTIVE')} reload={onReload} />;
   if ((isCatalogueView || isApplyView) && !clientProducts.length) return (
     <section className="space-y-3 rounded-2xl bg-white p-5 text-sm">
       <h2 className="font-bold">No active financing products</h2>
@@ -850,7 +868,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
     <section className="space-y-3 rounded-2xl bg-white p-5 text-sm">
       <p>The selected product is unavailable. Select an active product to review its terms.</p>
       {clientProducts.map(p=><button key={p.id} className="rounded-xl border px-4 py-3" type="button"
-        onClick={()=>{setDeclaredTruth(false);setApplyForm(prev=>({...prev,productFamily:p.family as ClientApplyFormState['productFamily']}));}}>{p.name}</button>)}
+        onClick={()=>{setDeclaredTruth(false);setApplyForm(prev=>({...prev,productFamily:p.family as ClientApplyFormState['productFamily'],productId:p.id,structure:fitStructure(p,prev.structure)}));}}>{p.name}</button>)}
     </section>
   );
 
@@ -902,7 +920,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                     type="button"
                     onClick={() =>
                       startApplicationWith({
-                        family: simFamily,
+                        product: simProduct,
                         structure: simStructure,
                         amountKes: simAmountKes,
                         tenorDays: simTenorDays,
@@ -1072,7 +1090,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                       <button
                         type="button"
                         onClick={() => {
-                          setSimFamily(isInfra ? 'DIGITAL_INFRASTRUCTURE' : 'WORKING_CAPITAL');
+                          pickSimProduct(p);
                           onNotify(`Loaded ${p.name} into the deal simulator.`);
                         }}
                         className="text-xs font-semibold text-[#5B4D72] hover:text-[#310264] inline-flex items-center gap-1.5"
@@ -1090,7 +1108,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                       type="button"
                       onClick={() =>
                         startApplicationWith({
-                          family: isInfra ? 'DIGITAL_INFRASTRUCTURE' : 'WORKING_CAPITAL',
+                          product: p,
                           structure: 'TERM',
                         })
                       }
@@ -1140,15 +1158,15 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                   <div>
                     <label className="block font-semibold text-slate-600 mb-1.5">Product</label>
                     <select
-                      value={simFamily}
-                      onChange={(e) =>
-                        setSimFamily(
-                          e.target.value === 'DIGITAL_INFRASTRUCTURE' ? 'DIGITAL_INFRASTRUCTURE' : 'WORKING_CAPITAL'
-                        )
-                      }
+                      aria-label="Product"
+                      value={simProduct?.id || ''}
+                      onChange={(e) => {
+                        const p = clientProducts.find((x) => x.id === e.target.value);
+                        if (p) pickSimProduct(p);
+                      }}
                       className="w-full rounded-xl border border-[#E6E0F0] bg-white px-3 py-2.5 font-medium text-[#0f172a]"
                     >
-                      {clientProducts.map(p=><option key={p.id} value={p.family}>{p.name}</option>)}
+                      {clientProducts.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}
                     </select>
                   </div>
                   <div>
@@ -1321,7 +1339,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                     type="button"
                     onClick={() =>
                       startApplicationWith({
-                        family: simFamily,
+                        product: simProduct,
                         structure: simStructure,
                         amountKes: simAmountKes,
                         tenorDays: simTenorDays,
@@ -1465,7 +1483,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                   )}
                 </div>
                 <h2 className="text-2xl sm:text-3xl font-bold tracking-tight">
-                  Apply for Individual / Sole-Proprietor Credit
+                  Apply for Business Credit
                 </h2>
                 <p className="text-sm text-teal-50/90">
                   Progress saves automatically as you complete product terms, cashflow metrics, and final review.
@@ -1600,27 +1618,14 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                   </div>
 
                   <div className="grid sm:grid-cols-2 gap-3">
-                    {[
-                      {
-                        family: 'WORKING_CAPITAL' as const,
-                        title: 'Working Capital',
-                        desc: 'Stock, inventory & supplier liquidity',
-                        icon: Wallet,
-                      },
-                      {
-                        family: 'DIGITAL_INFRASTRUCTURE' as const,
-                        title: 'Digital Infrastructure',
-                        desc: 'Fibre, routers & network capex',
-                        icon: Server,
-                      },
-                    ].filter(card=>clientProducts.some(p=>p.family===card.family)).map((card) => {
-                      const active = applyForm.productFamily === card.family;
-                      const Icon = card.icon;
+                    {clientProducts.map((p) => {
+                      const active = applyProduct?.id === p.id;
+                      const Icon = p.family === 'DIGITAL_INFRASTRUCTURE' ? Server : Wallet;
                       return (
                         <button
-                          key={card.family} disabled={!clientProducts.some(p=>p.family===card.family)}
+                          key={p.id}
                           type="button"
-                          onClick={() => setApplyForm((prev) => ({ ...prev, productFamily: card.family }))}
+                          onClick={() => setApplyForm((prev) => ({ ...prev, productFamily: p.family as ClientApplyFormState['productFamily'], productId: p.id, structure: fitStructure(p, prev.structure) }))}
                           className={`text-left rounded-2xl border p-4 transition-all ${
                             active
                               ? 'border-[#087F8C] bg-[#087F8C]/5 ring-2 ring-[#087F8C]/20'
@@ -1631,8 +1636,8 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                             <Icon className={`w-5 h-5 ${active ? 'text-[#087F8C]' : 'text-slate-400'}`} />
                             {active && <Badge tone="teal">Selected</Badge>}
                           </div>
-                          <p className="mt-2 font-bold text-sm text-[#0f172a]">{card.title}</p>
-                          <p className="mt-0.5 text-[11px] text-[#5B4D72]">{card.desc}</p>
+                          <p className="mt-2 font-bold text-sm text-[#0f172a]">{p.name}</p>
+                          <p className="mt-0.5 text-[11px] text-[#5B4D72]">{(p.interest_rate_bps / 100).toFixed(2)}% a month &bull; {formatKes(p.min_amount_cents)} to {formatKes(p.max_amount_cents)}</p>
                         </button>
                       );
                     })}
@@ -1642,7 +1647,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                     <div>
                       <label className="block font-semibold text-slate-600 mb-1.5">Facility Structure</label>
                       <div className="grid grid-cols-2 gap-2 rounded-xl bg-slate-100 p-1">
-                        {(['TERM', 'REVOLVING'] as const).map((st) => (
+                        {structuresOf(applyProduct).map((st) => (
                           <button
                             key={st}
                             type="button"
@@ -2417,7 +2422,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                   MKASH Limited &bull; Indicative Credit Term Sheet
                 </p>
                 <h3 className="font-display text-lg font-extrabold text-[#310264] mt-1">
-                  {simProduct?.name || simFamily.replace(/_/g, ' ')} ({simStructure})
+                  {simProduct?.name || 'Loan'} ({simStructure})
                 </h3>
                 <p className="text-[#5B4D72]">Prepared for {user.fullName}</p>
               </div>
@@ -2644,19 +2649,17 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block font-semibold text-slate-600 mb-1">Product Family</label>
+                <label className="block font-semibold text-slate-600 mb-1">Product</label>
                 <select
-                  value={quickApplyModal.family}
-                  onChange={(e) =>
-                    setQuickApplyModal({
-                      ...quickApplyModal,
-                      family: e.target.value as 'WORKING_CAPITAL' | 'DIGITAL_INFRASTRUCTURE',
-                    })
-                  }
+                  aria-label="Product"
+                  value={quickApplyModal.productId}
+                  onChange={(e) => {
+                    const p = clientProducts.find((x) => x.id === e.target.value);
+                    if (p) setQuickApplyModal({ ...quickApplyModal, productId: p.id, structure: fitStructure(p, quickApplyModal.structure) });
+                  }}
                   className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-semibold"
                 >
-                  <option value="WORKING_CAPITAL">Working Capital</option>
-                  <option value="DIGITAL_INFRASTRUCTURE">Digital Infrastructure</option>
+                  {clientProducts.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
                 </select>
               </div>
               <div>
@@ -2671,8 +2674,9 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                   }
                   className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-semibold"
                 >
-                  <option value="TERM">Term Loan</option>
-                  <option value="REVOLVING">Revolving Line</option>
+                  {structuresOf(clientProducts.find((p) => p.id === quickApplyModal.productId)).map((st) => (
+                    <option key={st} value={st}>{st === 'TERM' ? 'Term Loan' : 'Revolving Line'}</option>
+                  ))}
                 </select>
               </div>
               <div>
@@ -2779,19 +2783,17 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block font-semibold text-slate-600 mb-1">Product Family</label>
+                <label className="block font-semibold text-slate-600 mb-1">Product</label>
                 <select
-                  value={cloneModal.family}
-                  onChange={(e) =>
-                    setCloneModal({
-                      ...cloneModal,
-                      family: e.target.value as 'WORKING_CAPITAL' | 'DIGITAL_INFRASTRUCTURE',
-                    })
-                  }
+                  aria-label="Product"
+                  value={cloneModal.productId}
+                  onChange={(e) => {
+                    const p = clientProducts.find((x) => x.id === e.target.value);
+                    if (p) setCloneModal({ ...cloneModal, productId: p.id, structure: fitStructure(p, cloneModal.structure) });
+                  }}
                   className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-semibold"
                 >
-                  <option value="WORKING_CAPITAL">Working Capital</option>
-                  <option value="DIGITAL_INFRASTRUCTURE">Digital Infrastructure</option>
+                  {clientProducts.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
                 </select>
               </div>
               <div>
@@ -2806,8 +2808,9 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                   }
                   className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-semibold"
                 >
-                  <option value="TERM">Term Loan</option>
-                  <option value="REVOLVING">Revolving Line</option>
+                  {structuresOf(clientProducts.find((p) => p.id === cloneModal.productId)).map((st) => (
+                    <option key={st} value={st}>{st === 'TERM' ? 'Term Loan' : 'Revolving Line'}</option>
+                  ))}
                 </select>
               </div>
               <div>

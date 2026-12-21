@@ -3,6 +3,7 @@ import { payrollRateBps } from '../domain/advanceFee.js';
 import { OPEN_LOAN_DEMAND } from '../domain/loanDemand.js';
 import { isSubmoduleAllowed } from '../domain/rbac.js';
 import { applicationProduct, createError, deleteBlocker, familyProduct, FAMILY_RULES, makeStandard, productLoanCount, termsError, type ProductChanges } from '../domain/products.js';
+import {salaryStatement} from '../domain/salaryStatement.js';
 import {statement as loanStatement} from '../domain/loanStatement.js';
 import {companyDetails,facilityAccounts} from '../domain/loanAccounts.js';
 import { dueMonth, productError } from '../domain/borrowerProducts.js';
@@ -135,10 +136,12 @@ creditRouter.get(
       .map((p) => (isAdmin ? { ...p, loan_count: productLoanCount(db, p), delete_blocker: deleteBlocker(db, p) } : p));
 
     if (!isAdmin) {
-      // Portals offer the standard product of each loan type, without other borrowers' exposure.
+      // Portals offer every active product Main registers, standard first, without other borrowers' exposure.
+      // Payroll and salary advance terms always follow the standard product.
       const catalogue = db.prepare(`SELECT p.* FROM products p
         WHERE p.id = (SELECT v.id FROM products v WHERE v.family=p.family ORDER BY v.is_default DESC,v.version DESC,v.id LIMIT 1)
-        ORDER BY p.family`).all();
+          OR (p.family IN ('WORKING_CAPITAL','INDIVIDUAL_LOAN') AND p.status='ACTIVE')
+        ORDER BY p.family,p.is_default DESC,p.name`).all();
       const a=req.auth!;
       const allowed=catalogue.filter(p=>{
         if(a.portal==='CLIENT'&&!companyClient(a))return p.family==='INDIVIDUAL_LOAN';
@@ -550,8 +553,8 @@ creditRouter.post(
 
     const db = getDb();
     if (b.productId !== undefined && typeof b.productId !== 'string') return void res.status(400).json({ error: 'productId is not valid' });
-    // Officers choose any product of the loan type; customer portals apply for the standard one.
-    const chosen = b.productId && req.auth!.portal === 'ADMIN'
+    // Without a choice, the application is for the standard product of the loan type.
+    const chosen = b.productId
       ? db.prepare('SELECT * FROM products WHERE id = ? AND family = ?').get(b.productId, b.productFamily) : familyProduct(db, b.productFamily);
     const product = chosen as { fee_bps:number; id: string; structure: string; version:number; name: string; status: string; min_amount_cents: number; max_amount_cents: number } | undefined;
     if (!product) {
@@ -2199,36 +2202,12 @@ creditRouter.get(
 );
 
 creditRouter.get('/salary-statements', requirePortal('ADMIN'), requireSubmodule('loans:salary-advance'), requireCapability('canView'), (req,res)=>{
-  const db=getDb();
   const {smeId,employeeId}=req.query;
   if ([smeId,employeeId].some(v=>v!==undefined && (typeof v!=='string'||!v.trim())) || (employeeId&&!smeId))
     return void res.status(400).json({error:'Select an employer and employee.'});
-  const rows=db.prepare(`SELECT s.legal_name company,a.sme_id,a.employee_id,a.employee_name,a.advance_no,
-    l.account_no,substr(a.requested_at,1,10) requested,a.requested_amount_cents gross,a.processing_fee_cents fee,
-    a.net_payout_cents net,${ADVANCE_REMAINING_CENTS_SQL} balance,
-    COALESCE(pb.batch_no,a.settlement_ref) recovery,a.provider_ref
-    FROM salary_advances a JOIN smes s ON s.id=a.sme_id
-    JOIN loan_accounts l ON l.advance_id=a.id
-    LEFT JOIN payroll_batches pb ON pb.id=a.settled_via_batch_id AND pb.sme_id=a.sme_id
-    WHERE a.status IN ('DISBURSED','EMPLOYER_OVERDUE','SETTLED_BY_EMPLOYER_REMITTANCE','SETTLED_BY_PAYROLL_NETTING')
-      AND (? IS NULL OR a.sme_id=?) AND (? IS NULL OR a.employee_id=?)
-    ORDER BY s.legal_name,a.sme_id,a.employee_id,a.requested_at,a.advance_no`)
-    .all(smeId as string??null,smeId as string??null,employeeId as string??null,employeeId as string??null) as any[];
-  if(!rows.length)return void res.status(404).json({error:'No disbursed salary advances for this selection.'});
-  const totals=()=>({gross:0,fee:0,net:0,recovered:0,balance:0});
-  const total=totals();
-  const staff=new Map<string,{company:string;name:string;totals:ReturnType<typeof totals>;batches:any[]}>();
-  for(const r of rows){
-    const key=JSON.stringify([r.sme_id,r.employee_id]);
-    if(!staff.has(key))staff.set(key,{company:r.company,name:r.employee_name,totals:totals(),batches:[]});
-    const employee=staff.get(key)!;
-    const recovered=r.gross-r.balance;
-    for(const t of [total,employee.totals]){
-      t.gross+=r.gross;t.fee+=r.fee;t.net+=r.net;t.recovered+=recovered;t.balance+=r.balance;
-    }
-    employee.batches.push({...r,recovered,accumulated:employee.totals.gross});
-  }
-  res.set('Cache-Control','no-store').json({issuer:companyDetails(db),asOf:todayNairobiISO(),employees:[...staff.values()],total,count:rows.length});
+  const report=salaryStatement(getDb(),smeId as string??null,employeeId as string??null);
+  if(!report)return void res.status(404).json({error:'No disbursed salary advances for this selection.'});
+  res.set('Cache-Control','no-store').json(report);
 });
 
 creditRouter.post(
