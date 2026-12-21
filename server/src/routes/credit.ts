@@ -1,3 +1,4 @@
+import { applicationProduct, createError, deleteBlocker, familyProduct, FAMILY_RULES, makeStandard, productLoanCount, termsError, type ProductChanges } from '../domain/products.js';
 import {statement as loanStatement} from '../domain/loanStatement.js';
 import {facilityAccounts} from '../domain/loanAccounts.js';
 import { dueMonth, productError } from '../domain/borrowerProducts.js';
@@ -14,7 +15,7 @@ import { ADVANCE_REMAINING_CENTS_SQL, ADVANCE_REMITTANCE_EVIDENCE_SQL } from '..
 import { findOutboundEvidence, matchOutboundEvidence, selfImportedEvidence } from '../domain/outboundEvidence.js';
 import { approvalAccess } from '../middleware/approvalAccess.js';
 import { recordFacilityWriteOff } from './recordFacilityWriteOff.js';
-import { Router } from 'express';
+import { Router, type Request, type Response } from 'express';
 import { getConfigNumber } from '../domain/salaryAdvance.js';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -121,17 +122,18 @@ creditRouter.get(
     const products = db
       .prepare(
         `SELECT p.*,
-           (SELECT COUNT(*) FROM facilities f WHERE f.product_family = p.family AND f.status IN ('ACTIVE','OVERDUE','RESTRUCTURED')) AS active_facility_count,
-           (SELECT COALESCE(SUM(f.outstanding_principal_cents), 0) FROM facilities f WHERE f.product_family = p.family AND f.status IN ('ACTIVE','OVERDUE','RESTRUCTURED')) AS active_exposure_cents
+           (SELECT COUNT(*) FROM facilities f WHERE f.product_id = p.id AND f.status IN ('ACTIVE','OVERDUE','RESTRUCTURED')) AS active_facility_count,
+           (SELECT COALESCE(SUM(f.outstanding_principal_cents), 0) FROM facilities f WHERE f.product_id = p.id AND f.status IN ('ACTIVE','OVERDUE','RESTRUCTURED')) AS active_exposure_cents
          FROM products p
-         ORDER BY p.family`
+         ORDER BY p.family, p.is_default DESC, p.name`
       )
-      .all();
+      .all()
+      .map((p) => (isAdmin ? { ...p, loan_count: productLoanCount(db, p), delete_blocker: deleteBlocker(db, p) } : p));
 
     if (!isAdmin) {
-      // Catalogue users need the current product version, not other borrowers' exposure.
+      // Portals offer the standard product of each loan type, without other borrowers' exposure.
       const catalogue = db.prepare(`SELECT p.* FROM products p
-        WHERE p.id = (SELECT v.id FROM products v WHERE v.family=p.family ORDER BY v.version DESC,v.id LIMIT 1)
+        WHERE p.id = (SELECT v.id FROM products v WHERE v.family=p.family ORDER BY v.is_default DESC,v.version DESC,v.id LIMIT 1)
         ORDER BY p.family`).all();
       const a=req.auth!;
       const allowed=catalogue.filter(p=>{
@@ -146,13 +148,14 @@ creditRouter.get(
 
     const pricingHistory = db
       .prepare(
-        `SELECT * FROM audit_events WHERE action = 'PRODUCT_PRICING_VERSIONED' ORDER BY created_at DESC LIMIT 20`
+        `SELECT * FROM audit_events WHERE action IN ('PRODUCT_PRICING_VERSIONED','PRODUCT_REGISTERED','PRODUCT_DELETED') ORDER BY created_at DESC LIMIT 20`
       )
       .all();
     const pricingRequests = db
       .prepare(
-        `SELECT r.*, p.code AS product_code, p.name AS product_name FROM product_pricing_requests r
-         JOIN products p ON p.id = r.product_id
+        `SELECT r.*, COALESCE(p.code, json_extract(r.changes_json,'$.code')) AS product_code,
+           COALESCE(p.name, json_extract(r.changes_json,'$.name')) AS product_name FROM product_pricing_requests r
+         LEFT JOIN products p ON p.id = r.product_id
          WHERE r.status = 'PENDING' OR r.created_at >= datetime('now', '-90 days')
          ORDER BY CASE r.status WHEN 'PENDING' THEN 0 ELSE 1 END, r.created_at DESC LIMIT 50`
       )
@@ -167,106 +170,86 @@ creditRouter.get(
   }
 );
 
+function requestProductChange(req: Request, res: Response, product: { id: string; code: string; version: number }, changes: ProductChanges, before?: unknown) {
+  const db = getDb();
+  const reason = req.body?.reason;
+  if (typeof reason !== 'string' || !reason.trim() || reason.length > 500)
+    return void res.status(400).json({ error: 'Give a reason of up to 500 characters for this change.' });
+  // Four eyes: the change is recorded as a request; it takes effect only when it is approved.
+  if (db.prepare("SELECT 1 FROM product_pricing_requests WHERE product_id = ? AND status = 'PENDING'").get(product.id))
+    return void res.status(409).json({ error: 'This product already has a change waiting for approval.' });
+  const requestId = newId('ppr');
+  db.prepare(
+    `INSERT INTO product_pricing_requests (id, product_id, product_version, changes_json, reason, status, requested_by, requested_by_name, created_at)
+     VALUES (?, ?, ?, ?, ?, 'PENDING', ?, ?, ?)`
+  ).run(requestId, product.id, product.version, JSON.stringify(changes), reason.trim(), req.auth!.userId, req.auth!.fullName, nowNairobiISO());
+  logCreditAudit(db, req, {
+    correlationId: product.code,
+    action: 'PRODUCT_PRICING_REQUESTED',
+    entityType: 'PRODUCT',
+    entityId: product.id,
+    before,
+    after: { requestId, ...changes },
+    reason: reason.trim(),
+  });
+  res.status(202).json({ request: db.prepare('SELECT * FROM product_pricing_requests WHERE id = ?').get(requestId) });
+}
+
+const productTerms = (b: ProductChanges): ProductChanges => ({
+  feeBps: b.feeBps, accessFeeBps: b.accessFeeBps, maintenanceFeeBps: b.maintenanceFeeBps, interestRateBps: b.interestRateBps,
+  minAmountKes: b.minAmountKes, maxAmountKes: b.maxAmountKes, status: b.status,
+  name: typeof b.name === 'string' ? b.name.trim() : b.name, structure: b.structure, isDefault: b.isDefault,
+});
+
+creditRouter.post(
+  '/products',
+  requirePortal('ADMIN'),
+  requireSubmodule('credit:products'),
+  requireCapability('canAdd'),
+  (req, res) => {
+    const b = (req.body || {}) as ProductChanges;
+    const db = getDb();
+    const changes: ProductChanges = { ...productTerms(b), action: 'CREATE', family: b.family,
+      code: typeof b.code === 'string' ? b.code.trim().toUpperCase() : undefined };
+    const issue = createError(db, changes);
+    if (issue) return void res.status(400).json({ error: issue });
+    if (db.prepare("SELECT 1 FROM product_pricing_requests WHERE status='PENDING' AND json_extract(changes_json,'$.code')=?").get(changes.code!))
+      return void res.status(409).json({ error: `Product code ${changes.code} is already waiting for approval.` });
+    requestProductChange(req, res, { id: newId('prd'), code: changes.code!, version: 0 }, changes);
+  }
+);
+
+creditRouter.delete(
+  '/products/:id',
+  requirePortal('ADMIN'),
+  requireSubmodule('credit:products'),
+  requireCapability('canDelete'),
+  (req, res) => {
+    const db = getDb();
+    const prod = db.prepare('SELECT * FROM products WHERE id = ?').get(String(req.params.id)) as Record<string, any> | undefined;
+    if (!prod) return void res.status(404).json({ error: 'Product not found' });
+    const blocker = deleteBlocker(db, prod);
+    if (blocker) return void res.status(409).json({ error: blocker });
+    requestProductChange(req, res, prod as { id: string; code: string; version: number }, { action: 'DELETE', code: prod.code, name: prod.name });
+  }
+);
+
 creditRouter.patch(
   '/products/:id/pricing',
   requirePortal('ADMIN'),
   requireSubmodule('credit:products'),
   requireCapability('canEdit'),
   (req, res) => {
-    const prodId = String(req.params.id);
-    const { feeBps, accessFeeBps, maintenanceFeeBps, interestRateBps, minAmountKes, maxAmountKes, status, reason } = req.body as {
-      feeBps?: number;
-      accessFeeBps?: number;
-      maintenanceFeeBps?: number;
-      interestRateBps?: number;
-      minAmountKes?: number;
-      maxAmountKes?: number;
-      status?: 'ACTIVE' | 'PAUSED';
-      reason?: string;
-    };
-    const bpsFields = [
-      ['feeBps', feeBps],
-      ['accessFeeBps', accessFeeBps],
-      ['maintenanceFeeBps', maintenanceFeeBps],
-      ['interestRateBps', interestRateBps],
-    ] as const;
-    for (const [label, val] of bpsFields) {
-      if (val !== undefined && (typeof val !== 'number' || !Number.isFinite(val) || val < 0 || val > 10000)) {
-        res.status(400).json({ error: `${label} must be between 0 and 10000 bps` });
-        return;
-      }
-    }
-    if (minAmountKes !== undefined && (typeof minAmountKes !== 'number' || !Number.isFinite(minAmountKes) || minAmountKes <= 0)) {
-      res.status(400).json({ error: 'minAmountKes must be a positive number' });
-      return;
-    }
-    if (maxAmountKes !== undefined && (typeof maxAmountKes !== 'number' || !Number.isFinite(maxAmountKes) || maxAmountKes <= 0)) {
-      res.status(400).json({ error: 'maxAmountKes must be a positive number' });
-      return;
-    }
-    if (status !== undefined && !['ACTIVE', 'PAUSED'].includes(status)) {
-      res.status(400).json({ error: "status must be 'ACTIVE' or 'PAUSED'" });
-      return;
-    }
-    if (!optionalText(reason, 500)) {
-      res.status(400).json({ error: 'reason must be text of up to 500 characters' });
-      return;
-    }
     const db = getDb();
-    const prod = db.prepare(`SELECT * FROM products WHERE id = ?`).get(prodId) as
-      | {
-          id: string;
-          code: string;
-          family: string;
-          version: number;
-          fee_bps: number;
-          access_fee_bps: number;
-          maintenance_fee_bps: number;
-          interest_rate_bps: number;
-          min_amount_cents: number;
-          max_amount_cents: number;
-          status: string;
-        }
-      | undefined;
-    if (!prod) {
-      res.status(404).json({ error: 'Product not found' });
-      return;
-    }
-    const now = nowNairobiISO();
-    if(prod.family==='INDIVIDUAL_LOAN'&&((interestRateBps!==undefined&&(!Number.isInteger(interestRateBps)||interestRateBps*3>=10000))||feeBps||accessFeeBps||maintenanceFeeBps)){
-      return void res.status(400).json({error:'Individual Loans use monthly interest only. Three months must leave a positive payout.'});
-    }
-    const nextMin = minAmountKes !== undefined ? kesToCents(minAmountKes) : prod.min_amount_cents;
-    const nextMax = maxAmountKes !== undefined ? kesToCents(maxAmountKes) : prod.max_amount_cents;
-    if (nextMin > nextMax) {
-      res.status(400).json({ error: 'Minimum amount cannot exceed maximum amount' });
-      return;
-    }
-    if (typeof reason !== 'string' || !reason.trim()) {
-      res.status(400).json({ error: 'Give a reason for the pricing change' });
-      return;
-    }
-    // Four eyes: the change is recorded as a request; it takes effect only when someone else approves it.
-    if (db.prepare(`SELECT 1 FROM product_pricing_requests WHERE product_id = ? AND status = 'PENDING'`).get(prodId)) {
-      res.status(409).json({ error: 'This product already has a pricing change waiting for approval.' });
-      return;
-    }
-    const changes = { feeBps, accessFeeBps, maintenanceFeeBps, interestRateBps, minAmountKes, maxAmountKes, status };
-    const requestId = newId('ppr');
-    db.prepare(
-      `INSERT INTO product_pricing_requests (id, product_id, product_version, changes_json, reason, status, requested_by, requested_by_name, created_at)
-       VALUES (?, ?, ?, ?, ?, 'PENDING', ?, ?, ?)`
-    ).run(requestId, prodId, prod.version, JSON.stringify(changes), reason.trim(), req.auth!.userId, req.auth!.fullName, now);
-    logCreditAudit(db, req, {
-      correlationId: prod.code,
-      action: 'PRODUCT_PRICING_REQUESTED',
-      entityType: 'PRODUCT',
-      entityId: prodId,
-      before: { version: prod.version, feeBps: prod.fee_bps, interestRateMonthlyBps: prod.interest_rate_bps, status: prod.status },
-      after: { requestId, ...changes },
-      reason: reason.trim(),
-    });
-    res.status(202).json({ request: db.prepare(`SELECT * FROM product_pricing_requests WHERE id = ?`).get(requestId) });
+    const prod = db.prepare('SELECT * FROM products WHERE id = ?').get(String(req.params.id)) as Record<string, any> | undefined;
+    if (!prod) return void res.status(404).json({ error: 'Product not found' });
+    const changes = productTerms((req.body || {}) as ProductChanges);
+    const issue = termsError(prod.family, changes, prod);
+    if (issue) return void res.status(400).json({ error: issue });
+    if (changes.isDefault === false && prod.is_default)
+      return void res.status(400).json({ error: 'Make another product of this loan type the standard one instead.' });
+    requestProductChange(req, res, prod as { id: string; code: string; version: number }, changes,
+      { version: prod.version, feeBps: prod.fee_bps, interestRateMonthlyBps: prod.interest_rate_bps, status: prod.status, name: prod.name });
   }
 );
 
@@ -293,15 +276,20 @@ creditRouter.post(
       const prodId = request.product_id;
       const prod = db.prepare(`SELECT * FROM products WHERE id = ?`).get(prodId) as
         | { id: string; code: string; family: string; version: number; fee_bps: number; access_fee_bps: number; maintenance_fee_bps: number;
-            interest_rate_bps: number; min_amount_cents: number; max_amount_cents: number; status: string }
+            interest_rate_bps: number; min_amount_cents: number; max_amount_cents: number; status: string; name: string }
         | undefined;
       const now = nowNairobiISO();
       const close = (status: 'APPROVED' | 'REJECTED' | 'WITHDRAWN', why: string | null) =>
         db.prepare(`UPDATE product_pricing_requests SET status = ?, decided_by = ?, decided_by_name = ?, decision_note = ?, decided_at = ? WHERE id = ?`)
           .run(status, req.auth!.userId, req.auth!.fullName, why, now, request.id);
-      if (!prod || prod.version !== request.product_version) {
-        close('WITHDRAWN', 'Product changed since the request was made');
-        res.status(409).json({ error: 'The product changed after this request was made. Ask for a fresh request.' });
+      const changes = JSON.parse(request.changes_json) as ProductChanges;
+      // Rejecting is always possible; approving rechecks what may have changed since the request.
+      const stale = changes.action === 'CREATE' ? createError(db, changes)
+        : !prod || prod.version !== request.product_version ? 'The product changed after this request was made. Ask for a fresh request.'
+        : changes.action === 'DELETE' ? deleteBlocker(db, prod) : null;
+      if (stale && (decision === 'APPROVE' || (!prod && changes.action !== 'CREATE'))) {
+        close('WITHDRAWN', stale);
+        res.status(409).json({ error: stale });
         return;
       }
       const gate = gateDecision(db, 'PRODUCT_PRICING', request.id, req.auth!, request.requested_by, decision as 'APPROVE' | 'REJECT', request.changes_json);
@@ -312,14 +300,36 @@ creditRouter.post(
       gate.proceed();
       if (decision === 'REJECT') {
         close('REJECTED', note?.trim() || null);
-        logCreditAudit(db, req, { correlationId: prod.code, action: 'PRODUCT_PRICING_REJECTED', entityType: 'PRODUCT', entityId: prodId,
-          after: { requestId: request.id }, reason: note?.trim() || 'Pricing change rejected' });
+        logCreditAudit(db, req, { correlationId: prod?.code ?? changes.code!, action: 'PRODUCT_PRICING_REJECTED', entityType: 'PRODUCT', entityId: prodId,
+          after: { requestId: request.id }, reason: note?.trim() || 'Product change rejected' });
         res.json({ request: db.prepare(`SELECT * FROM product_pricing_requests WHERE id = ?`).get(request.id) });
         return;
       }
-      const { feeBps, accessFeeBps, maintenanceFeeBps, interestRateBps, minAmountKes, maxAmountKes, status } = JSON.parse(request.changes_json) as {
-        feeBps?: number; accessFeeBps?: number; maintenanceFeeBps?: number; interestRateBps?: number; minAmountKes?: number; maxAmountKes?: number; status?: string;
-      };
+      const approvedBy = `${request.reason.trim()} (requested by ${request.requested_by}, approved by ${req.auth!.userId})`;
+      const finished = () => db.prepare('SELECT * FROM product_pricing_requests WHERE id = ?').get(request.id);
+      if (changes.action === 'CREATE') {
+        const family = changes.family!;
+        db.prepare(`INSERT INTO products (id, code, family, name, version, audience, structure, min_amount_cents, max_amount_cents,
+          fee_bps, access_fee_bps, maintenance_fee_bps, interest_rate_bps, interest_period, rules_json, status)
+          VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, 'MONTHLY', ?, ?)`)
+          .run(prodId, changes.code!, family, changes.name!, FAMILY_RULES[family].audience, changes.structure!,
+            kesToCents(changes.minAmountKes!), kesToCents(changes.maxAmountKes!), changes.feeBps ?? 0, changes.accessFeeBps ?? 0,
+            changes.maintenanceFeeBps ?? 0, changes.interestRateBps!, JSON.stringify(FAMILY_RULES[family].rules), changes.status ?? 'ACTIVE');
+        if (changes.isDefault) makeStandard(db, prodId, family);
+        if (family === 'SALARY_ADVANCE') db.prepare("UPDATE config_register SET value = ?, version = version + 1, updated_by = ?, updated_at = ? WHERE key = 'SA_PROCESSING_FEE_BPS'")
+          .run(String(changes.feeBps ?? 0), req.auth!.userId, now);
+        close('APPROVED', note?.trim() || null);
+        logCreditAudit(db, req, { correlationId: changes.code!, action: 'PRODUCT_REGISTERED', entityType: 'PRODUCT', entityId: prodId, after: changes, reason: approvedBy });
+        return void res.json({ product: db.prepare('SELECT * FROM products WHERE id = ?').get(prodId), request: finished() });
+      }
+      if (!prod) return void res.status(404).json({ error: 'Product not found' });
+      if (changes.action === 'DELETE') {
+        db.prepare('DELETE FROM products WHERE id = ?').run(prodId);
+        close('APPROVED', note?.trim() || null);
+        logCreditAudit(db, req, { correlationId: prod.code, action: 'PRODUCT_DELETED', entityType: 'PRODUCT', entityId: prodId, before: prod, reason: approvedBy });
+        return void res.json({ product: null, request: finished() });
+      }
+      const { feeBps, accessFeeBps, maintenanceFeeBps, interestRateBps, minAmountKes, maxAmountKes, status } = changes;
       const reason = request.reason;
       const nextMin = minAmountKes !== undefined ? kesToCents(minAmountKes) : prod.min_amount_cents;
       const nextMax = maxAmountKes !== undefined ? kesToCents(maxAmountKes) : prod.max_amount_cents;
@@ -336,6 +346,8 @@ creditRouter.post(
          min_amount_cents = ?,
          max_amount_cents = ?,
          status = ?,
+         name = COALESCE(?, name),
+         structure = COALESCE(?, structure),
          version = version + 1
      WHERE id = ?`
   ).run(
@@ -346,8 +358,11 @@ creditRouter.post(
     nextMin,
     nextMax,
     nextStatus,
+    changes.name ?? null,
+    changes.structure ?? null,
     prodId
   );
+  if (changes.isDefault) makeStandard(db, prodId, prod.family);
 
   // Keep Salary Advance engine processing fee config synchronized
   if (prod.family === 'SALARY_ADVANCE' && feeBps !== undefined) {
@@ -372,9 +387,13 @@ creditRouter.post(
       maintenanceFeeBps: prod.maintenance_fee_bps ?? 0,
       interestRateMonthlyBps: prod.interest_rate_bps,
       status: prod.status,
+      ...(changes.name ? { name: prod.name } : {}),
     }),
     JSON.stringify({
       version: prod.version + 1,
+      ...(changes.name ? { name: changes.name } : {}),
+      ...(changes.structure ? { structure: changes.structure } : {}),
+      ...(changes.isDefault ? { standard: true } : {}),
       feeBps: feeBps ?? prod.fee_bps,
       accessFeeBps: accessFeeBps ?? (prod.access_fee_bps ?? 0),
       maintenanceFeeBps: maintenanceFeeBps ?? (prod.maintenance_fee_bps ?? 0),
@@ -413,6 +432,7 @@ creditRouter.get(
     const apps = db
       .prepare(
         `SELECT ca.*, src.product_id AS submission_product_id, src.product_version AS submission_product_version,
+           (SELECT name FROM products WHERE id = ca.product_id) AS product_name,
            src.interest_rate_bps AS submission_interest_bps, src.interest_period AS submission_interest_period,
            src.fee_bps AS submission_fee_bps, src.access_fee_bps AS submission_access_bps,
            src.maintenance_fee_bps AS submission_maintenance_bps, src.documents_json AS submission_documents,
@@ -460,6 +480,7 @@ creditRouter.post(
       return void res.status(403).json({ error: 'Only the account owner, a client admin or the Finance Manager can apply for credit.' });
     const b = req.body as {
       productFamily: 'INDIVIDUAL_LOAN' | 'SALARY_ADVANCE' | 'PAYROLL_FINANCING' | 'WORKING_CAPITAL' | 'DIGITAL_INFRASTRUCTURE';
+      productId?: string;
       productSubtype?: string;
       structure?: 'TERM' | 'REVOLVING' | 'ADVANCE';
       borrowerType?: 'INDIVIDUAL' | 'SME';
@@ -512,9 +533,11 @@ creditRouter.post(
     }
 
     const db = getDb();
-    const product = db
-      .prepare(`SELECT name, version, status, min_amount_cents, max_amount_cents FROM products WHERE family = ? ORDER BY version DESC, id LIMIT 1`)
-      .get(b.productFamily) as { version:number; name: string; status: string; min_amount_cents: number; max_amount_cents: number } | undefined;
+    if (b.productId !== undefined && typeof b.productId !== 'string') return void res.status(400).json({ error: 'productId is not valid' });
+    // Officers choose any product of the loan type; customer portals apply for the standard one.
+    const chosen = b.productId && req.auth!.portal === 'ADMIN'
+      ? db.prepare('SELECT * FROM products WHERE id = ? AND family = ?').get(b.productId, b.productFamily) : familyProduct(db, b.productFamily);
+    const product = chosen as { id: string; structure: string; version:number; name: string; status: string; min_amount_cents: number; max_amount_cents: number } | undefined;
     if (!product) {
       res.status(400).json({ error: 'No configured product matches this application' });
       return;
@@ -525,6 +548,8 @@ creditRouter.post(
       res.status(400).json({ error: `${product.name} is currently PAUSED and cannot accept new applications.` });
       return;
     }
+    if (b.productId && !product.structure.split('_OR_').includes(b.structure || 'TERM'))
+      return void res.status(400).json({ error: `${product.name} does not offer that repayment structure.` });
     const reqCents = kesToCents(b.requestedAmountKes);
     if (reqCents < product.min_amount_cents) {
       res.status(400).json({
@@ -618,8 +643,8 @@ creditRouter.post(
         id, application_no, product_family, product_subtype, structure, borrower_type, borrower_id, borrower_name,
         requested_amount_cents, tenor_days, purpose, drr_cents, mrr_cents, arr_cents,
         monthly_revenue_cents, monthly_expense_cents, collateral_summary, technical_notes,
-        risk_score, risk_grade, affordability_status, assigned_officer, status, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'SUBMITTED', ?)`
+        risk_score, risk_grade, affordability_status, assigned_officer, status, created_at, product_id
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'SUBMITTED', ?, ?)`
     ).run(
       id,
       appNo,
@@ -643,7 +668,8 @@ creditRouter.post(
       scoreable || b.productFamily==='INDIVIDUAL_LOAN' ? null : 'EXEMPT',
       affordabilityStatus,
       assignedOfficer,
-      now
+      now,
+      product.id
     );
 
     logCreditAudit(db, req, {
@@ -1758,6 +1784,7 @@ creditRouter.post(
           id: string;
           application_no: string;
           product_family: string;
+          product_id: string | null;
           product_subtype: string | null;
           structure: string;
           borrower_type: 'INDIVIDUAL' | 'SME';
@@ -1796,9 +1823,7 @@ creditRouter.post(
     const today = todayNairobiISO();
 
     if (decision === 'APPROVE') {
-      const prodStatusRow = db
-        .prepare(`SELECT name, status FROM products WHERE family = ? ORDER BY version DESC LIMIT 1`)
-        .get(app.product_family) as { name: string; status: string } | undefined;
+      const prodStatusRow = applicationProduct(db, app) as { name: string; status: string } | undefined;
       if (prodStatusRow?.status === 'PAUSED') {
         res.status(400).json({ error: `${prodStatusRow.name} is currently PAUSED and cannot originate new facilities.` });
         return;
@@ -1906,9 +1931,7 @@ creditRouter.post(
     const maturityDate = individual?dueMonth(today,app.tenor_days/30):addCalendarDaysISO(today, app.tenor_days || 180);
     const nextDue = individual?maturityDate:addCalendarDaysISO(today, 30);
 
-    const prodCfg = db
-      .prepare(`SELECT interest_rate_bps, fee_bps, access_fee_bps, maintenance_fee_bps, version FROM products WHERE family = ? LIMIT 1`)
-      .get(app.product_family) as
+    const prodCfg = applicationProduct(db, app) as
       | { interest_rate_bps: number; fee_bps: number; access_fee_bps: number; maintenance_fee_bps: number; version: number }
       | undefined;
 

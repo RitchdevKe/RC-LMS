@@ -151,7 +151,7 @@ export function checkSalaryAdvanceEligibility(
   const remaining=permit ? Number(permit.max_cents)-Number(consumed!.cents) : oneThirdLimitCents;
   const availableLimitCents = Math.max(0,Math.min(remaining,oneThirdLimitCents-usedThisCycleCents,individualFree,aggregateFree));
 
-  const product = db.prepare("SELECT status, min_amount_cents, max_amount_cents FROM products WHERE family = 'SALARY_ADVANCE' ORDER BY version DESC LIMIT 1").get();
+  const product = db.prepare("SELECT status, min_amount_cents, max_amount_cents FROM products WHERE family = 'SALARY_ADVANCE' ORDER BY is_default DESC, version DESC LIMIT 1").get();
   const minimumRequestCents = permit ? 2000 : Number(product?.min_amount_cents ?? 0);
   const maximumRequestCents = Math.min(availableLimitCents, Number(product?.max_amount_cents ?? 0));
   const tierCents=(permit?[2000,...ADVANCE_TIERS_CENTS]:ADVANCE_TIERS_CENTS).filter(cents=>

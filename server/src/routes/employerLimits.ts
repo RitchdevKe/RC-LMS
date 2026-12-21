@@ -18,7 +18,7 @@ function writable(a:AuthContext,review=false){
 }
 employerLimits.use(requireAuth,requirePortal('ADMIN'),requireSubmodule('registration:smes','registration:customer360','payroll:rosters'),requireCapability('canView'));
 function product(db:Db,payroll:boolean):Row|undefined{
-  return db.prepare('SELECT * FROM products WHERE family=? ORDER BY version DESC LIMIT 1').get(payroll?'PAYROLL_FINANCING':'SALARY_ADVANCE');
+  return db.prepare('SELECT * FROM products WHERE family=? ORDER BY is_default DESC, version DESC, id LIMIT 1').get(payroll?'PAYROLL_FINANCING':'SALARY_ADVANCE');
 }
 function limits(db:Db,s:Row){
   const today=todayNairobiISO();

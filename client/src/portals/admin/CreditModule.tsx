@@ -99,6 +99,7 @@ export const CreditModule: React.FC<CreditModuleProps> = ({
   const [appForm, setAppForm] = useState({
     borrowerType: 'SME' as 'SME' | 'INDIVIDUAL',
     borrowerId: '',
+    productId: '',
     productFamily: 'WORKING_CAPITAL' as
       | 'INDIVIDUAL_LOAN'
       | 'SALARY_ADVANCE'
@@ -124,18 +125,10 @@ export const CreditModule: React.FC<CreditModuleProps> = ({
   const [disburseImmediately, setDisburseImmediately] = useState(true);
   const [statementRef, setStatementRef] = useState('');
   // Each product's own limits, so the form checks the same minimum and maximum as the server.
-  const [productLimits, setProductLimits] = useState<Record<string, { min: number;version:number;rate:number; max: number }>>({});
+  const [products, setProducts] = useState<Array<{ id: string; name: string; family: string; structure: string; status: string; is_default: number;
+    version: number; interest_rate_bps: number; min_amount_cents: number; max_amount_cents: number }>>([]);
   useEffect(() => {
-    apiFetch<{ products: Array<{ family: string; version: number;interest_rate_bps:number; min_amount_cents: number; max_amount_cents: number }> }>('/credit/products')
-      .then((d) => {
-        const limits: Record<string, { min: number;rate:number; max: number; version: number }> = {};
-        for (const p of d.products || []) {
-          if (!limits[p.family] || p.version > limits[p.family].version)
-            limits[p.family] = { rate:p.interest_rate_bps,min: p.min_amount_cents / 100, max: p.max_amount_cents / 100, version: p.version };
-        }
-        setProductLimits(limits);
-      })
-      .catch(() => undefined);
+    apiFetch<{ products: typeof products }>('/credit/products').then((d) => setProducts(d.products || [])).catch(() => undefined);
   }, []);
   const [selectedConditions, setSelectedConditions] = useState<string[]>([]);
 
@@ -149,15 +142,18 @@ export const CreditModule: React.FC<CreditModuleProps> = ({
   const individual=group==='INDIVIDUAL';
   const borrowers=individual?individuals:smes.filter(s=>category(s)===group);
   const company=individual?null:borrowers.find(s=>s.id===appForm.borrowerId);
-  const choose=(next:string,id?:string,family?:string)=>{
+  const offered=(family:string)=>products.filter(p=>p.family===family&&p.status!=='PAUSED');
+  const choose=(next:string,id?:string,family?:string,productId?:string)=>{
     const person=next==='INDIVIDUAL';
     const items=person?individuals:smes.filter(s=>category(s)===next);
     const borrower=id?items.find(s=>s.id===id):items[0];
     setGroup(next);
     const pf=family==='PAYROLL_FINANCING'||next==='EMPLOYER';
+    const type=person?'INDIVIDUAL_LOAN':pf?'PAYROLL_FINANCING':'WORKING_CAPITAL';
+    const pick=offered(type).find(p=>p.id===productId)||offered(type).find(p=>p.is_default)||offered(type)[0];
     setAppForm(prev=>({...prev,borrowerType:person?'INDIVIDUAL':'SME',borrowerId:borrower?.id||'',
-      productFamily:person?'INDIVIDUAL_LOAN':pf?'PAYROLL_FINANCING':'WORKING_CAPITAL',
-      structure:pf?'REVOLVING':'TERM',requestedAmountKes:0,tenorDays:person?30:0,purpose:'',monthlyRevenueKes:0,monthlyExpenseKes:0}));
+      productFamily:type,productId:pick?.id||'',
+      structure:pf||pick?.structure==='REVOLVING'?'REVOLVING':'TERM',requestedAmountKes:0,tenorDays:person?30:0,purpose:'',monthlyRevenueKes:0,monthlyExpenseKes:0}));
   };
   useEffect(()=>{
     if(!creditStart||!smes.length)return;
@@ -166,7 +162,12 @@ export const CreditModule: React.FC<CreditModuleProps> = ({
     else onError('This borrower is no longer available.');
     clearStart?.();
   },[creditStart,smes]);
-  const blocked=!appForm.borrowerId||!productLimits[appForm.productFamily]||(!individual&&!(appForm.productFamily==='PAYROLL_FINANCING'?company?.payroll_financing_enabled:company?.working_capital_enabled));
+  // Products can finish loading after the form opens, so fall back to the standard one.
+  const product=offered(appForm.productFamily).find(p=>p.id===appForm.productId)||offered(appForm.productFamily).find(p=>p.is_default)||offered(appForm.productFamily)[0];
+  const minKes=product?product.min_amount_cents/100:1,maxKes=product?product.max_amount_cents/100:undefined;
+  const structures=product?.structure.split('_OR_')||['TERM'];
+  const structure=(structures.includes(appForm.structure)?appForm.structure:structures[0]) as 'TERM'|'REVOLVING'|'ADVANCE';
+  const blocked=!appForm.borrowerId||!product||(!individual&&!(appForm.productFamily==='PAYROLL_FINANCING'?company?.payroll_financing_enabled:company?.working_capital_enabled));
 
   const selectedApp = useMemo(
     () => apps.find((a) => a.id === selectedAppId) || apps[0] || null,
@@ -367,7 +368,7 @@ export const CreditModule: React.FC<CreditModuleProps> = ({
                           <span className="font-mono-num text-xs font-extrabold text-[#310264]">
                             {app.application_no}
                           </span>
-                          <Badge tone="purple">{app.product_family}</Badge>
+                          <Badge tone="purple">{app.product_name||app.product_family}</Badge>
                         </div>
                         <div className="mt-1 truncate text-sm font-bold text-[#1A0D2E]">{app.borrower_name}</div>
                         <div className="mt-0.5 line-clamp-1 text-[11px] text-[#5B4D72]">{app.purpose}</div>
@@ -720,7 +721,7 @@ export const CreditModule: React.FC<CreditModuleProps> = ({
             try {
               await apiFetch('/credit/applications', {
                 method: 'POST',
-                body: JSON.stringify({...appForm,borrowerType:group,expectedVersion:productLimits[appForm.productFamily]?.version}),
+                body: JSON.stringify({...appForm,structure,productId:product?.id,borrowerType:group,expectedVersion:product?.version}),
               });
               setNewAppOpen(false);
               setAppForm((prev) => ({ ...prev, purpose: '', collateralSummary: '', technicalNotes: '' }));
@@ -762,24 +763,24 @@ export const CreditModule: React.FC<CreditModuleProps> = ({
 
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             <div>
-              <label className="mb-1 block font-bold text-[#310264]">Product Family</label>
+              <label className="mb-1 block font-bold text-[#310264]">Product</label>
               <select
-                aria-label="Product Family" value={appForm.productFamily}
-                onChange={e=>choose(group,appForm.borrowerId,e.target.value)} className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2">
-                {individual&&<option value="INDIVIDUAL_LOAN">Individual Loan</option>}
-                {!!company?.working_capital_enabled&&<option value="WORKING_CAPITAL">Working Capital</option>}
-                {!!company?.payroll_financing_enabled&&<option value="PAYROLL_FINANCING">Payroll Financing</option>}
+                aria-label="Product" value={product?.id||''}
+                onChange={e=>{const p=products.find(x=>x.id===e.target.value);if(p)choose(group,appForm.borrowerId,p.family,p.id)}} className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2">
+                {!product&&<option value="">No product available</option>}
+                {[individual&&'INDIVIDUAL_LOAN',!!company?.working_capital_enabled&&'WORKING_CAPITAL',!!company?.payroll_financing_enabled&&'PAYROLL_FINANCING']
+                  .flatMap(f=>f?offered(f):[]).map(p=><option key={p.id} value={p.id}>{p.name}</option>)}
               </select>
             </div>
             <div>
               <label className="mb-1 block font-bold text-[#310264]">Facility Structure</label>
               <select
-                disabled={individual} value={appForm.structure}
+                aria-label="Facility Structure" disabled={structures.length<2} value={structure}
                 onChange={(e) => setAppForm({ ...appForm, structure: e.target.value as any })}
                 className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
               >
-                <option value="TERM">Term Facility</option>
-                {!individual&&<option value="REVOLVING">Revolving Limit</option>}
+                {structures.includes('TERM')&&<option value="TERM">Term Facility</option>}
+                {structures.includes('REVOLVING')&&<option value="REVOLVING">Revolving Limit</option>}
               </select>
             </div>
           </div>
@@ -790,8 +791,8 @@ export const CreditModule: React.FC<CreditModuleProps> = ({
               <NumberField
                 type="number"
                 required
-                min={productLimits[appForm.productFamily]?.min ?? 1}
-                max={productLimits[appForm.productFamily]?.max}
+                min={minKes}
+                max={maxKes}
                 aria-label="Requested Amount (KES)" value={appForm.requestedAmountKes||''}
                 onChange={(e) => setAppForm({ ...appForm, requestedAmountKes: Number(e.target.value) })}
                 className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num"
@@ -816,8 +817,8 @@ export const CreditModule: React.FC<CreditModuleProps> = ({
           />
 
           {!!company?.salary_advance_enabled&&<p>Employees can request salary advances through Staff or USSD after payroll approval.</p>}
-          {individual&&<IndividualQuote amount={Math.round(appForm.requestedAmountKes*100)} days={appForm.tenorDays} rate={productLimits.INDIVIDUAL_LOAN?.rate}/>}
-          {individual&&productLimits.INDIVIDUAL_LOAN&&<p>Principal from KES {productLimits.INDIVIDUAL_LOAN.min.toLocaleString()} to KES {productLimits.INDIVIDUAL_LOAN.max.toLocaleString()}.</p>}
+          {individual&&<IndividualQuote amount={Math.round(appForm.requestedAmountKes*100)} days={appForm.tenorDays} rate={product?.interest_rate_bps??0}/>}
+          {product&&maxKes&&<p>{(product.interest_rate_bps/100).toFixed(2)}% a month. Amounts from KES {minKes.toLocaleString()} to KES {maxKes.toLocaleString()}.</p>}
           {!individual&&!isScorecardApplicable(appForm.productFamily) && (
             <div className="rounded-xl border border-[#087F8C]/35 bg-[#F0FAFB] px-3 py-2 text-[11px] text-[#06636D]">
               <strong>Fully Secured Product:</strong> {appForm.productFamily.replace('_', ' ')} is exempt from Alternative-Data Risk Scoring (which applies only to Working Capital & Digital Infrastructure Financing).
@@ -860,7 +861,7 @@ export const CreditModule: React.FC<CreditModuleProps> = ({
               <div>
                 <div className="font-bold text-[#310264]">{decisionModal.borrower_name}</div>
                 <div className="text-[11px] text-[#5B4D72]">
-                  {decisionModal.product_family} • {formatKes(decisionModal.requested_amount_cents)}
+                  {decisionModal.product_name||decisionModal.product_family} • {formatKes(decisionModal.requested_amount_cents)}
                 </div>
               </div>
               <div className="text-right">

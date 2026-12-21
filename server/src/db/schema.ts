@@ -1877,10 +1877,11 @@ CREATE TABLE IF NOT EXISTS mpesa_pull_logs (
 );
 `;
 
-export const APPLICATION_SOURCE_TRIGGER = `CREATE TRIGGER IF NOT EXISTS capture_application_submission_sources
+export const APPLICATION_SOURCE_TRIGGER = `DROP TRIGGER IF EXISTS capture_application_submission_sources;
+CREATE TRIGGER capture_application_submission_sources
 AFTER INSERT ON credit_applications
 BEGIN
-  SELECT CASE WHEN NOT EXISTS (SELECT 1 FROM products WHERE family = NEW.product_family)
+  SELECT CASE WHEN NOT EXISTS (SELECT 1 FROM products WHERE family = NEW.product_family AND (NEW.product_id IS NULL OR id = NEW.product_id))
     THEN RAISE(ABORT, 'Missing application product') END;
   SELECT CASE WHEN NOT EXISTS (SELECT 1 FROM smes WHERE NEW.borrower_type='SME' AND id=NEW.borrower_id)
     AND NOT EXISTS (SELECT 1 FROM individual_customers WHERE NEW.borrower_type='INDIVIDUAL' AND id=NEW.borrower_id)
@@ -1892,5 +1893,8 @@ BEGIN
       WHERE subject_type=NEW.borrower_type AND subject_id=NEW.borrower_id),
     (SELECT json_group_array(json_object('id',id,'reference',reference_no,'status',result_status)) FROM verification_checks
       WHERE subject_type=NEW.borrower_type AND subject_id=NEW.borrower_id)
-  FROM products p WHERE p.family=NEW.product_family ORDER BY p.version DESC, p.id LIMIT 1;
+  FROM products p WHERE p.family=NEW.product_family AND (NEW.product_id IS NULL OR p.id=NEW.product_id)
+    ORDER BY p.is_default DESC, p.version DESC, p.id LIMIT 1;
+  UPDATE credit_applications SET product_id=(SELECT product_id FROM application_submission_sources WHERE application_id=NEW.id)
+    WHERE id=NEW.id AND product_id IS NULL;
 END;`;

@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { followUpOwnershipReview } from './followupOwnership.js';
+import { installProductLinks } from '../domain/products.js';
 import { SCHEMA_SQL, APPLICATION_SOURCE_TRIGGER } from './schema.js';
 import { calculateKenyaPayroll } from '../domain/kenyaPayroll.js';
 
@@ -1218,7 +1219,8 @@ function installIndividualLoans(db:DatabaseSync){
   db.prepare(`INSERT INTO products(id,code,family,name,version,audience,structure,min_amount_cents,max_amount_cents,
     interest_rate_bps,interest_period,rules_json,status)
     SELECT 'prd_individual','IL-V1','INDIVIDUAL_LOAN','Individual Loan',1,'INDIVIDUAL','TERM',100000,10000000,1500,'MONTHLY',
-    '{"months":[1,2,3],"interest":"UPFRONT"}','ACTIVE' WHERE NOT EXISTS(SELECT 1 FROM products WHERE family='INDIVIDUAL_LOAN')`).run();
+    '{"months":[1,2,3],"interest":"UPFRONT"}','ACTIVE' WHERE NOT EXISTS(SELECT 1 FROM products WHERE family='INDIVIDUAL_LOAN')
+      AND NOT EXISTS(SELECT 1 FROM audit_events WHERE action='PRODUCT_DELETED' AND entity_id='prd_individual')`).run();
 }
 
 function openDatabase(resolved: string): DatabaseSync {
@@ -1227,6 +1229,7 @@ function openDatabase(resolved: string): DatabaseSync {
   installIndividualLoans(db);
   applyIdempotentMigrations(db);
   followUpOwnershipReview(db);
+  installProductLinks(db);
   db.exec(APPLICATION_SOURCE_TRIGGER);
   installRecordProvenance(db);
   installLoanAccounts(db);

@@ -235,7 +235,7 @@ const SYSTEM_WIDGETS: Array<{ key: string; label: string; category: string; desc
 const FLAT_SUBMODULES = ADMIN_NAV_MODULES.flatMap((m) =>
   // Merged tabs keep their own permission, so each is listed under the submodule it now sits in.
   m.children.flatMap((ch) =>
-    [{ id: ch.id, label: ch.tabLabel || ch.label, moduleKey: m.id }, ...(ch.tabs || [])].map((tab) => ({
+    [{ id: ch.id, label: ch.tabLabel || ch.label, moduleKey: ch.moduleKey || m.id }, ...(ch.tabs || [])].map((tab) => ({
       navId: m.id,
       moduleKey: tab.moduleKey || m.id,
       moduleLabel: m.label,

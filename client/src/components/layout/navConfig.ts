@@ -13,6 +13,8 @@ export interface NavTab {
 export interface NavChild {
   id: string;
   label: string;
+  /** Module key its permission is stored under, when it differs from the menu it appears in. */
+  moduleKey?: string;
   /** Tab name for the main screen when the submodule has tabs. */
   tabLabel?: string;
   tabs?: NavTab[];
@@ -102,27 +104,31 @@ export const ADMIN_NAV_MODULES: NavModule[] = [
     label: 'Credit',
     iconName: 'Scale',
     children: [
-      { id: 'credit:applications', label: 'Assessments' },
-      { id: 'credit:affordability', label: 'Risk Scoring' },
-      { id: 'credit:decisions', label: 'Committee' },
-      { id: 'credit:products', label: 'Products' },
-    ],
-  },
-  {
-    id: 'loans',
-    label: 'Facilities',
-    iconName: 'Landmark',
-    children: [
-      { id: 'loans:register', label: 'Register' },
-      { id: 'loans:salary-advance', label: 'Salary Advance' },
+      {
+        id: 'credit:applications',
+        label: 'Assessments',
+        tabLabel: 'Applications',
+        tabs: [
+          { id: 'credit:affordability', label: 'Risk Scoring' },
+          { id: 'credit:decisions', label: 'Committee' },
+        ],
+      },
+      {
+        id: 'credit:products',
+        label: 'Products',
+        tabLabel: 'Products',
+        tabs: [{ id: 'loans:register', label: 'Loan Register', moduleKey: 'loans' }],
+      },
+      { id: 'loans:salary-advance', label: 'Salary Advance', moduleKey: 'loans' },
       {
         id: 'loans:payroll-financing',
         label: 'Payroll Credit',
+        moduleKey: 'loans',
         tabLabel: 'Facilities',
         tabs: [{ id: 'payroll:maturity', label: 'Maturities', moduleKey: 'payroll' }],
       },
-      { id: 'loans:working-capital', label: 'Working Capital' },
-      { id: 'loans:digital-infra', label: 'Digital Infra' },
+      { id: 'loans:working-capital', label: 'Working Capital', moduleKey: 'loans' },
+      { id: 'loans:digital-infra', label: 'Digital Infra', moduleKey: 'loans' },
     ],
   },
   {

@@ -1,11 +1,13 @@
 import {IndividualQuote} from './IndividualQuote';
+import {ProductForm, LOAN_TYPES} from './ProductForm';
 import { NumberField } from '../../components/common/NumberField';
 import React, { useMemo, useState } from 'react';
 import { useInitiatorMayApprove } from '../../hooks/useApprovalControls';
 import {
   Calculator,
-  CheckCircle2,
   Edit3,
+  Plus,
+  Trash2,
   FileText,
   History,
   Layers,
@@ -87,36 +89,40 @@ export const ProductsSubmodule: React.FC<ProductsSubmoduleProps> = ({
 }) => {
   const caps = user?.access?.capabilities;
   const canEdit = caps ? caps.canEdit : true;
+  const canAdd = caps ? caps.canAdd : true;
+  const canDelete = caps ? caps.canDelete : true;
   const products = productsData.products || [];
   const pricingHistory = productsData.pricingHistory || [];
   const pricingRequests = productsData.pricingRequests || [];
   const canApprove = caps ? caps.canApprove : false;
   const decidePricing = async (id: string, decision: 'APPROVE' | 'REJECT') => {
-    const note = decision === 'REJECT' ? window.prompt('Reason for rejecting this pricing change?') : '';
+    const note = decision === 'REJECT' ? window.prompt('Reason for rejecting this product change?') : '';
     if (note === null) return;
     try {
       const res = await apiFetch<{ pendingApproval?: boolean; message?: string }>(`/credit/products/pricing-requests/${id}/decide`, { method: 'POST', body: JSON.stringify({ decision, note: note || undefined }) });
-      onNotify(res?.pendingApproval ? res.message || 'Approval recorded.' : decision === 'APPROVE' ? 'Pricing change approved and published.' : 'Pricing change rejected.');
+      onNotify(res?.pendingApproval ? res.message || 'Approval recorded.' : decision === 'APPROVE' ? 'Product change approved.' : 'Product change rejected.');
       onReload();
     } catch (err: unknown) {
-      onError(err instanceof Error ? err.message : 'Pricing decision failed');
+      onError(err instanceof Error ? err.message : 'Product decision failed');
+      onReload();
+    }
+  };
+  const deleteProduct = async (p: any) => {
+    const reason = window.prompt(`Why should ${p.name} be deleted? It is removed for good once approved.`)?.trim();
+    if (!reason) return;
+    try {
+      await apiFetch(`/credit/products/${p.id}`, { method: 'DELETE', body: JSON.stringify({ reason }) });
+      onNotify(`Deleting ${p.name} was sent for approval.`);
+      onReload();
+    } catch (err: unknown) {
+      onError(err instanceof Error ? err.message : 'The product could not be deleted');
     }
   };
   const smes = productsData.smes || [];
   const individuals = productsData.individuals || [];
 
-  // Edit Pricing Modal
-  const [editProd, setEditProd] = useState<any | null>(null);
-  const [editForm, setEditForm] = useState({
-    feePct: 2,
-    accessFeePct: 0,
-    maintenanceFeePct: 0,
-    ratePct: 3,
-    minAmountKes: 100000,
-    maxAmountKes: 25000000,
-    status: 'ACTIVE' as 'ACTIVE' | 'PAUSED',
-    reason: 'Prospective monthly pricing & fee calibration',
-  });
+  // Product being edited, or 'new' while registering one
+  const [editProd, setEditProd] = useState<any | 'new' | null>(null);
 
   // Quote & Cost Simulator Modal
   const [quoteProd, setQuoteProd] = useState<any | null>(null);
@@ -138,20 +144,6 @@ export const ProductsSubmodule: React.FC<ProductsSubmoduleProps> = ({
     const versionsCount = products.reduce((s, p) => s + Number(p.version || 1), 0);
     return { activeFamilies, liveFacilities, totalExposure, versionsCount };
   }, [products]);
-
-  const openEdit = (p: any) => {
-    setEditProd(p);
-    setEditForm({
-      feePct: Number((Number(p.fee_bps || 0) / 100).toFixed(2)),
-      accessFeePct: Number((Number(p.access_fee_bps || 0) / 100).toFixed(2)),
-      maintenanceFeePct: Number((Number(p.maintenance_fee_bps || 0) / 100).toFixed(2)),
-      ratePct: Number((Number(p.interest_rate_bps || 0) / 100).toFixed(2)),
-      minAmountKes: Math.round(Number(p.min_amount_cents || 0) / 100),
-      maxAmountKes: Math.round(Number(p.max_amount_cents || 0) / 100),
-      status: p.status === 'PAUSED' ? 'PAUSED' : 'ACTIVE',
-      reason: 'Prospective monthly pricing & fee calibration',
-    });
-  };
 
   const openQuote = (p: any) => {
     setQuoteProd(p);
@@ -198,27 +190,34 @@ export const ProductsSubmodule: React.FC<ProductsSubmoduleProps> = ({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="font-display text-xl font-extrabold text-[#310264]">
-            Products, Pricing & Contract Studio
+            Loan Products
           </h1>
           <p className="text-xs text-[#5B4D72]">
-            Versioned credit product rules, prospective fee/rate governance, total-cost quotes & printable agreements
+            Register, price, pause and delete loan products. Changes take effect once approved.
           </p>
         </div>
+        <div className="flex flex-wrap gap-2">
+        {canAdd && (
+          <button type="button" onClick={() => setEditProd('new')} className="rc-btn-primary inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold">
+            <Plus className="h-4 w-4" /> Register Product
+          </button>
+        )}
         {products[0] && (
           <button
             type="button"
             onClick={() => openQuote(products[0])}
             className="rc-btn-orange inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold"
           >
-            <Calculator className="h-4 w-4" /> Total-Cost Quote Simulator
+            <Calculator className="h-4 w-4" /> Quote Simulator
           </button>
         )}
+        </div>
       </div>
 
       {/* 4 Lean Product KPIs */}
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <MetricCard
-          label="Active Product Families"
+          label="Active Products"
           value={`${summary.activeFamilies} / ${products.length}`}
           tone="purple"
         />
@@ -259,7 +258,10 @@ export const ProductsSubmodule: React.FC<ProductsSubmoduleProps> = ({
                       {p.code} • v{p.version}
                     </Badge>
                   </div>
-                  <Badge tone={p.status === 'ACTIVE' ? 'teal' : 'magenta'}>{p.status}</Badge>
+                  <span className="flex gap-1">
+                    {Boolean(p.is_default) && <Badge tone="purple">STANDARD</Badge>}
+                    <Badge tone={p.status === 'ACTIVE' ? 'teal' : 'magenta'}>{p.status}</Badge>
+                  </span>
                 </div>
 
                 <h3 className="mt-3 text-base font-extrabold text-[#310264]">{p.name}</h3>
@@ -330,14 +332,14 @@ export const ProductsSubmodule: React.FC<ProductsSubmoduleProps> = ({
                   </span>
                 </div>
 
-                <div className={`grid gap-2 ${canEdit ? 'grid-cols-3' : 'grid-cols-2'}`}>
+                <div className="flex flex-wrap gap-2 [&>button]:grow [&>button]:px-3">
                   {canEdit && (
                     <button
                       type="button"
-                      onClick={() => openEdit(p)}
+                      onClick={() => setEditProd(p)}
                       className="inline-flex items-center justify-center gap-1 rounded-xl border border-[#E6E0F0] bg-white py-2 text-[11px] font-semibold text-[#310264] hover:bg-[#FAF5FD]"
                     >
-                      <Edit3 className="h-3.5 w-3.5" /> Edit Pricing
+                      <Edit3 className="h-3.5 w-3.5" /> Edit
                     </button>
                   )}
                   <button
@@ -354,7 +356,18 @@ export const ProductsSubmodule: React.FC<ProductsSubmoduleProps> = ({
                   >
                     <FileText className="h-3.5 w-3.5" /> Contract
                   </button>
+                  {canDelete && (
+                    <button
+                      type="button"
+                      disabled={Boolean(p.delete_blocker)}
+                      onClick={() => deleteProduct(p)}
+                      className="inline-flex items-center justify-center gap-1 rounded-xl border border-[#A30653]/35 bg-white py-2 text-[11px] font-semibold text-[#A30653] hover:bg-[#FDF2F8] disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" /> Delete
+                    </button>
+                  )}
                 </div>
+                {canDelete && p.delete_blocker && <p className="text-[11px] text-[#5B4D72]">{p.delete_blocker}</p>}
               </div>
             </div>
           );
@@ -364,7 +377,7 @@ export const ProductsSubmodule: React.FC<ProductsSubmoduleProps> = ({
       {/* Pricing changes waiting for a second approver */}
       {pricingRequests.length > 0 && (
         <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5">
-          <h2 className="mb-3 text-sm font-extrabold text-[#310264]">Pricing changes awaiting approval</h2>
+          <h2 className="mb-3 text-sm font-extrabold text-[#310264]">Product changes and approvals</h2>
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead className="border-b border-[#E6E0F0] bg-[#FAF8FD] text-[11px] font-bold uppercase text-[#5B4D72]">
@@ -392,6 +405,9 @@ export const ProductsSubmodule: React.FC<ProductsSubmoduleProps> = ({
                     ['Min KES', 'minAmountKes', (current.min_amount_cents ?? 0) / 100, changes.minAmountKes ?? null],
                     ['Max KES', 'maxAmountKes', (current.max_amount_cents ?? 0) / 100, changes.maxAmountKes ?? null],
                     ['Status', 'status', current.status, changes.status ?? null],
+                    ['Name', 'name', current.name, changes.name ?? null],
+                    ['Structure', 'structure', current.structure, changes.structure ?? null],
+                    ['Standard', 'isDefault', current.is_default ? 'Yes' : 'No', changes.isDefault ? 'Yes' : null],
                   ];
                   const diff = fields.filter(([, , before, after]) => after !== null && String(after) !== String(before));
                   return (
@@ -399,7 +415,9 @@ export const ProductsSubmodule: React.FC<ProductsSubmoduleProps> = ({
                       <td className="px-3 py-2 font-mono-num font-bold text-[#310264]">{r.product_code}</td>
                       <td className="px-3 py-2 font-mono-num text-[11px] text-[#5B4D72]">
                         {r.status === 'PENDING'
-                          ? diff.map(([label, , before, after]) => `${label}: ${String(before)} → ${String(after)}`).join(' · ') || 'No change from current pricing'
+                          ? changes.action === 'DELETE' ? `Delete ${String(changes.name)}`
+                            : changes.action === 'CREATE' ? `Register ${String(changes.name)} (${LOAN_TYPES[String(changes.family)]?.label}): ` + fields.filter(([label, , , after]) => after !== null && label !== 'Name').map(([label, , , after]) => `${label}: ${String(after)}`).join(' · ')
+                            : diff.map(([label, , before, after]) => `${label}: ${String(before)} → ${String(after)}`).join(' · ') || 'No change from current terms'
                           : Object.entries(changes).filter(([, v]) => v !== undefined && v !== null).map(([k, v]) => `${k}: ${String(v)}`).join(' · ')}
                       </td>
                       <td className="px-3 py-2 text-[#5B4D72]">{r.reason}</td>
@@ -437,7 +455,7 @@ export const ProductsSubmodule: React.FC<ProductsSubmoduleProps> = ({
         </div>
         {pricingHistory.length === 0 ? (
           <p className="text-xs text-[#5B4D72]">
-            All products are on initial v1 baselines. Use <strong>Edit Pricing</strong> on any product card to publish a prospective version update.
+            All products are on initial v1 baselines. Use <strong>Edit</strong> on any product card to publish a prospective version update.
           </p>
         ) : (
           <div className="overflow-x-auto">
@@ -470,139 +488,11 @@ export const ProductsSubmodule: React.FC<ProductsSubmoduleProps> = ({
       </div>
 
       {/* ==================== MODALS ==================== */}
-      {/* 1. Prospective Pricing Editor Modal */}
-      <Modal
-        open={!!editProd}
-        onClose={() => setEditProd(null)}
-        title={editProd ? `Prospective Pricing Update — ${editProd.name}` : ''}
-      >
-        {editProd && (
-          <form
-            onSubmit={async (e) => {
-              e.preventDefault();
-              try {
-                await apiFetch(`/credit/products/${editProd.id}/pricing`, {
-                  method: 'PATCH',
-                  body: JSON.stringify({
-                    feeBps: Math.round(editForm.feePct * 100),
-                    accessFeeBps: Math.round(editForm.accessFeePct * 100),
-                    maintenanceFeeBps: Math.round(editForm.maintenanceFeePct * 100),
-                    interestRateBps: Math.round(editForm.ratePct * 100),
-                    minAmountKes: editForm.minAmountKes,
-                    maxAmountKes: editForm.maxAmountKes,
-                    status: editForm.status,
-                    reason: editForm.reason,
-                  }),
-                });
-                setEditProd(null);
-                onNotify(`${editProd.code} pricing change sent for approval. It takes effect when another approver accepts it.`);
-                onReload();
-              } catch (err: unknown) {
-                onError(err instanceof Error ? err.message : 'Pricing update failed');
-              }
-            }}
-            className="space-y-3 text-xs"
-          >
-            <div className="rounded-xl border border-[#FE9A02]/50 bg-[#FFFBEB] p-3 text-[11px] text-[#9C5C00]">
-              Once a second approver accepts it, this bumps <strong>{editProd.code}</strong> from <strong>v{editProd.version}</strong> to{' '}
-              <strong>v{editProd.version + 1}</strong>. Interest is calculated <strong>monthly (% p.m.)</strong>. Existing active facilities remain unaffected.
-            </div>
-            <div className="grid grid-cols-2 gap-2">
-              <div>
-                <label className="mb-1 block font-bold text-[#310264]">Monthly Interest (% / mo)</label>
-                <NumberField
-                  type="number"
-                  step="0.05"
-                  min={0}
-                  value={editForm.ratePct}
-                  onChange={(e) => setEditForm({ ...editForm, ratePct: Number(e.target.value) })}
-                  className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num"
-                />
-              </div>
-              <div>
-                <label className="mb-1 block font-bold text-[#310264]">Processing Fee (%)</label>
-                <NumberField
-                  type="number"
-                  step="0.05"
-                  min={0}
-                  value={editForm.feePct}
-                  onChange={(e) => setEditForm({ ...editForm, feePct: Number(e.target.value) })}
-                  className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num"
-                />
-              </div>
-            </div>
-            <div className="grid grid-cols-2 gap-2">
-              <div>
-                <label className="mb-1 block font-bold text-[#310264]">Access Fee (%)</label>
-                <NumberField
-                  type="number"
-                  step="0.05"
-                  min={0}
-                  value={editForm.accessFeePct}
-                  onChange={(e) => setEditForm({ ...editForm, accessFeePct: Number(e.target.value) })}
-                  className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num"
-                />
-              </div>
-              <div>
-                <label className="mb-1 block font-bold text-[#310264]">Maintenance Fee (% / mo)</label>
-                <NumberField
-                  type="number"
-                  step="0.05"
-                  min={0}
-                  value={editForm.maintenanceFeePct}
-                  onChange={(e) => setEditForm({ ...editForm, maintenanceFeePct: Number(e.target.value) })}
-                  className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num"
-                />
-              </div>
-            </div>
-            <div className="grid grid-cols-2 gap-2">
-              <div>
-                <label className="mb-1 block font-bold text-[#310264]">Min Limit (KES)</label>
-                <NumberField
-                  type="number"
-                  min={500}
-                  value={editForm.minAmountKes}
-                  onChange={(e) => setEditForm({ ...editForm, minAmountKes: Number(e.target.value) })}
-                  className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num"
-                />
-              </div>
-              <div>
-                <label className="mb-1 block font-bold text-[#310264]">Max Limit (KES)</label>
-                <NumberField
-                  type="number"
-                  min={1000}
-                  value={editForm.maxAmountKes}
-                  onChange={(e) => setEditForm({ ...editForm, maxAmountKes: Number(e.target.value) })}
-                  className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num"
-                />
-              </div>
-            </div>
-            <div>
-              <label className="mb-1 block font-bold text-[#310264]">Product Status</label>
-              <select
-                value={editForm.status}
-                onChange={(e) => setEditForm({ ...editForm, status: e.target.value as 'ACTIVE' | 'PAUSED' })}
-                className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
-              >
-                <option value="ACTIVE">ACTIVE</option>
-                <option value="PAUSED">PAUSED</option>
-              </select>
-            </div>
-            <div>
-              <label className="mb-1 block font-bold text-[#310264]">Audit Rationale</label>
-              <input
-                required
-                value={editForm.reason}
-                onChange={(e) => setEditForm({ ...editForm, reason: e.target.value })}
-                className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
-              />
-            </div>
-            <button type="submit" className="rc-btn-primary w-full rounded-xl py-2.5 font-semibold">
-              <CheckCircle2 className="mr-1.5 inline h-4 w-4" /> Submit v{editProd.version + 1} for approval
-            </button>
-          </form>
-        )}
-      </Modal>
+      {/* 1. Register or edit a product */}
+      {editProd && (
+        <ProductForm product={editProd === 'new' ? undefined : editProd} products={products} close={() => setEditProd(null)}
+          done={(message) => { setEditProd(null); onNotify(message); onReload(); }} />
+      )}
 
       {/* 2. Total-Cost Quotation Simulator Modal */}
       <Modal
