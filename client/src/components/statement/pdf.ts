@@ -7,7 +7,7 @@ const GOOD: Rgb = [6, 105, 92], BAD: Rgb = [176, 16, 60], PURPLE: Rgb = [73, 5, 
 // The PDF's built-in fonts cover Western characters only, so look-alikes are swapped for plain ones.
 const safe = (s: string) => String(s).replace(/[\u2018\u2019]/g, "'").replace(/[\u201c\u201d]/g, '"').replace(/\u2013/g, '-').replace(/[\u00a0\u202f]/g, ' ').replace(/ • /g, ' · ');
 
-async function picture(url: string) {
+export async function picture(url: string) {
   const img = new Image();
   img.src = url;
   await img.decode();

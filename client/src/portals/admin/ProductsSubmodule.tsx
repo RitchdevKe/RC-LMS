@@ -69,7 +69,7 @@ function parseRuleChips(rulesJson: string): string[] {
     if (r.obligor === 'EMPLOYER') chips.push('Employer Obligor');
     if (r.autoApprove) chips.push('Auto-Approved');
     if (r.maturityRule === 'EARLIEST_OF_30D_24TH_NEXT_PAYROLL')
-      chips.push('Maturity: Earliest(30d, 24th, Next Payroll)');
+      chips.push('Principal and interest due in 30 days');
     if (r.manualRepaymentOnly) chips.push('Manual Bank/M-Pesa/Cheque Only');
     if (r.supportsDrrMrrArr) chips.push('Supports DRR / MRR / ARR');
     if (r.arrCoverageCeilingPct) chips.push(`${r.arrCoverageCeilingPct}% ARR Ceiling`);

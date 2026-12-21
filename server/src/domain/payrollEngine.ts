@@ -1,3 +1,4 @@
+import { grossPayroll, billPayroll, payrollBills, savePayrollTerms } from './payrollBilling.js';
 import { randomBytes } from 'node:crypto';
 import { payrollCapacity } from './employerLimits.js';
 import { financialAuditActor } from './financialAuditActor.js';
@@ -86,6 +87,7 @@ export function preparePayrollBatch(
       .get(params.facilityId, params.smeId) as
       | {
           id: string;
+          interest_rate_bps:number;fee_bps:number;
           approved_limit_cents: number;
           outstanding_principal_cents: number;
           status: string;
@@ -146,6 +148,7 @@ export function preparePayrollBatch(
         | {
             id: string;
             full_name: string;
+            net_salary_cents:number;
             national_id: string;
             payout_channel: string;
             payout_account: string;
@@ -207,6 +210,7 @@ export function preparePayrollBatch(
       if (snapshot && inputLine.netSalaryCents > Number(snapshot.net_salary_cents)) {
         throw new Error(`Net salary for ${emp.full_name} is above the approved roster amount (${Number(snapshot.net_salary_cents) / 100} KES). Update the monthly roll call first.`);
       }
+      if (params.requireRoster && inputLine.netSalaryCents>Number(emp.net_salary_cents)) throw new Error('This salary exceeds the current employee payroll amount. Review the roster.');
       resolvedLines.push({
         snapshotId: snapshot ? String(snapshot.id) : null,
         employeeId: emp.id,
@@ -228,9 +232,9 @@ export function preparePayrollBatch(
     const capacity = payrollCapacity(db,facility.id);
     if(capacity.expired) throw new Error('Payroll financing limit expired. Request a renewal before preparing payroll.');
     const availableLimitCents = capacity.available;
-    if (totalNetSalaryCents > availableLimitCents) {
+    if (grossPayroll(totalNetSalaryCents,facility.fee_bps) > availableLimitCents) {
       throw new Error(
-        `Batch funding total (${totalNetSalaryCents / 100} KES) exceeds available Payroll Financing limit (${availableLimitCents / 100} KES).`
+        `Batch funding including processing fee (${grossPayroll(totalNetSalaryCents,facility.fee_bps) / 100} KES) exceeds available Payroll Financing limit (${availableLimitCents / 100} KES).`
       );
     }
 
@@ -263,6 +267,7 @@ export function preparePayrollBatch(
       now
     );
 
+    savePayrollTerms(db,batchId,params.smeId,facility);
     const lineStmt = db.prepare(
       `INSERT INTO payroll_lines (
         id, batch_id, employee_id, employee_name, national_id, payout_channel, payout_account,
@@ -297,7 +302,7 @@ export function preparePayrollBatch(
       params.preparedBy, preparer.role, preparer.portal,
       params.smeId,
       batchId,
-      JSON.stringify({ batchNo, totalEmployees: resolvedLines.length, totalNetSalaryCents, totalSaDeductionCents, totalPayoutCents }),
+      JSON.stringify({ batchNo, terms:db.prepare('SELECT rate_bps,fee_bps FROM payroll_batch_terms WHERE batch_id=?').get(batchId),totalEmployees: resolvedLines.length, totalNetSalaryCents, totalSaDeductionCents, totalPayoutCents }),
       now
     );
 
@@ -427,7 +432,13 @@ export function releasePayrollBatch(
     const lastDay = new Date(Date.UTC(year, monthIndex + 1, 0)).getUTCDate();
     nextPayrollDate = new Date(Date.UTC(year, monthIndex, Math.min(lastDay, payrollDay))).toISOString().slice(0, 10);
   }
-  const maturity = calculatePayrollMaturity(disbursementDate, nextPayrollDate);
+  const fixed=db.prepare('SELECT b.disbursement_date,t.funded_cents,t.fee_cents,t.fee_bps FROM payroll_batch_terms t JOIN payroll_batches b ON b.id=t.batch_id WHERE b.id=?').get(batch.id);
+  const firstRelease=String(fixed?.disbursement_date||disbursementDate);
+  const maturity = calculatePayrollMaturity(firstRelease, nextPayrollDate);
+  if(fixed){
+    maturity.effectiveDueDate=maturity.constraint30Days;
+    maturity.controllingConstraint='WITHIN_30_DAYS';
+  }
   const now = nowNairobiISO();
   const failSet = new Set(params.simulateFailEmployeeIds || []);
 
@@ -459,6 +470,15 @@ export function releasePayrollBatch(
         paidCount++;
         continue;
       }
+
+      const current=db.prepare(`SELECT a.id,${ADVANCE_REMAINING_CENTS_SQL} due FROM salary_advances a
+        WHERE a.sme_id=? AND a.employee_id=? AND a.status IN ('DISBURSED','EMPLOYER_OVERDUE') AND a.settlement_ref IS NULL`)
+        .all(batch.sme_id,line.employee_id);
+      const expected=new Set<string>(JSON.parse(line.linked_advance_ids));
+      if(current.length!==expected.size || current.some(a=>!expected.has(String(a.id))) ||
+        current.reduce((sum,a)=>sum+Number(a.due),0)!==line.sa_deduction_cents ||
+        line.net_salary_cents!==line.net_payout_cents+line.sa_deduction_cents)
+        throw Object.assign(new Error('Salary advances changed for '+line.employee_name+'. Review the batch before release.'),{statusCode:409});
 
       if (failSet.has(line.employee_id)) {
         failedCount++;
@@ -563,7 +583,7 @@ export function releasePayrollBatch(
     ).run(
       finalStatus,
       params.siscomApproverUserId,
-      disbursementDate,
+      firstRelease,
       maturity.constraint30Days,
       maturity.constraint24thNextMonth,
       maturity.constraintBeforeNextPayroll,
@@ -573,7 +593,9 @@ export function releasePayrollBatch(
     );
 
     if (newlyPaidTotalCents > 0 || newlySettledSaCents > 0) {
-      const totalDrawdownDelta = newlyPaidTotalCents + newlySettledSaCents;
+      const netDelta = newlyPaidTotalCents + newlySettledSaCents;
+      const totalDrawdownDelta = fixed ? grossPayroll(Number(fixed.funded_cents)-Number(fixed.fee_cents)+netDelta,Number(fixed.fee_bps))-Number(fixed.funded_cents) : netDelta;
+      const feeDelta=totalDrawdownDelta-netDelta;
       const pfFac = db
         .prepare(`SELECT approved_limit_cents, outstanding_principal_cents, status FROM facilities WHERE id = ?`)
         .get(batch.facility_id) as
@@ -635,6 +657,7 @@ export function releasePayrollBatch(
         );
       }
 
+      billPayroll(db,batch.id,firstRelease,maturity.effectiveDueDate,params.siscomApproverUserId,now,feeDelta);
       // Preserve earliest active drawdown maturity on master facility
       const earliestDrw = db
         .prepare(
@@ -658,8 +681,15 @@ export function releasePayrollBatch(
         batch.facility_id
       );
 
+      // A request is funded only by released principal. A reusable limit stays approved.
+      db.prepare(`UPDATE credit_applications SET status='DISBURSED' WHERE status='APPROVED'
+        AND id IN (SELECT f.application_id FROM facilities f JOIN payroll_application_intents i
+          ON i.application_id=f.application_id AND i.kind='LOAN'
+          WHERE f.id=? AND (f.disbursed_principal_cents>=credit_applications.requested_amount_cents OR
+            (?='DISBURSED' AND credit_applications.requested_amount_cents-f.disbursed_principal_cents<10000)))`).run(batch.facility_id,finalStatus);
+
       // Post balanced double-entry journal:
-      // Debit 1220 Payroll Financing Receivable = newlyPaidTotalCents + newlySettledSaCents
+      // Debit 1220 Payroll Financing Receivable = payouts + recovered advances + withheld processing fee
       // Credit 1010 Bank/M-Pesa Outflow = newlyPaidTotalCents (when > 0)
       // Credit 1210 Salary Advance Receivable (settled by netting) = newlySettledSaCents (when > 0)
       const journalLines: Array<{ accountCode: string; debitCents?: number; creditCents?: number; subledgerRef?: string; memo?: string }> = [
@@ -670,6 +700,7 @@ export function releasePayrollBatch(
           memo: 'Payroll Financing batch drawdown',
         },
       ];
+      if (feeDelta>0) journalLines.push({accountCode:'4020',creditCents:feeDelta,subledgerRef:batch.batch_no,memo:'Payroll processing fee withheld at disbursement'});
       if (mpesaPaidCents > 0) journalLines.push({ accountCode: '1020', creditCents: mpesaPaidCents, subledgerRef: batch.batch_no, memo: 'M-Pesa payroll payouts' });
       if (newlyPaidTotalCents > mpesaPaidCents) {
         journalLines.push({
@@ -896,9 +927,9 @@ export function processEmployerSalaryAdvanceRemittance(
 }
 
 export function getPayrollBatchDetails(db: DatabaseSync, batchId: string) {
-  const batch = db.prepare(`SELECT * FROM payroll_batches WHERE id = ?`).get(batchId);
+  const batch = db.prepare(`SELECT b.*,t.rate_bps,t.fee_bps,t.funded_cents,t.interest_cents,t.fee_cents,t.loan_due,t.loan_no FROM payroll_batches b LEFT JOIN (${payrollBills}) t ON t.batch_id=b.id WHERE b.id = ?`).get(batchId);
   const lines = db
-    .prepare(`SELECT pl.*, ns.period_label AS roster_period, ns.net_salary_cents AS roster_salary_cents, ns.roster_period_id FROM payroll_lines pl LEFT JOIN net_salary_snapshots ns ON ns.id = pl.salary_snapshot_id WHERE pl.batch_id = ? ORDER BY pl.employee_name ASC`)
+    .prepare(`SELECT pl.*, (SELECT GROUP_CONCAT(a.advance_no, ', ') FROM json_each(pl.linked_advance_ids) j JOIN salary_advances a ON a.id=j.value AND a.employee_id=pl.employee_id) AS advance_refs, ns.period_label AS roster_period, ns.net_salary_cents AS roster_salary_cents, ns.roster_period_id FROM payroll_lines pl LEFT JOIN net_salary_snapshots ns ON ns.id = pl.salary_snapshot_id WHERE pl.batch_id = ? ORDER BY pl.employee_name ASC`)
     .all(batchId);
   return { batch, lines };
 }

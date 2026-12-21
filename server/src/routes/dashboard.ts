@@ -1,3 +1,4 @@
+import { OPEN_LOAN_DEMAND } from '../domain/loanDemand.js';
 import { Router } from 'express';
 import { getDb, newId } from '../db/index.js';
 import { isSubmoduleAllowed } from '../domain/rbac.js';
@@ -35,10 +36,10 @@ dashboardRouter.get('/overview', requireSubmodule('dashboard:overview', 'dashboa
     .prepare(
       `SELECT
          COUNT(*) AS total_facilities,
-         COUNT(CASE WHEN status IN ('ACTIVE','OVERDUE','RESTRUCTURED') THEN 1 END) AS active_facilities,
-         COUNT(DISTINCT CASE WHEN status IN ('ACTIVE','OVERDUE','RESTRUCTURED') THEN product_family END) AS active_families,
+         COUNT(CASE WHEN disbursed_principal_cents>0 AND status IN ('ACTIVE','OVERDUE','RESTRUCTURED') THEN 1 END) AS active_facilities,
+         COUNT(DISTINCT CASE WHEN disbursed_principal_cents>0 AND status IN ('ACTIVE','OVERDUE','RESTRUCTURED') THEN product_family END) AS active_families,
          COUNT(CASE WHEN disbursed_principal_cents > 0 THEN 1 END) AS funded_facilities,
-         COALESCE(SUM(approved_limit_cents), 0) AS approved_limit_cents,
+         COALESCE(SUM(CASE WHEN NOT EXISTS (SELECT 1 FROM payroll_application_intents i WHERE i.application_id=facilities.application_id AND i.limit_facility_id IS NOT NULL) THEN approved_limit_cents ELSE 0 END), 0) AS approved_limit_cents,
          COALESCE(SUM(disbursed_principal_cents), 0) AS disbursed_principal_cents,
          COALESCE(SUM(outstanding_principal_cents), 0) AS outstanding_principal_cents,
          COALESCE(SUM(accrued_interest_fees_cents), 0) AS accrued_interest_fees_cents,
@@ -68,8 +69,7 @@ dashboardRouter.get('/overview', requireSubmodule('dashboard:overview', 'dashboa
       `SELECT
          COUNT(*) AS pending_count,
          COALESCE(SUM(requested_amount_cents), 0) AS pipeline_value_cents
-       FROM credit_applications
-       WHERE status IN ('SUBMITTED','UNDERWRITING','CONDITIONALLY_APPROVED','APPROVED')`
+       FROM ${OPEN_LOAN_DEMAND}`
     )
     .get() as { pending_count: number; pipeline_value_cents: number };
 
@@ -142,7 +142,7 @@ dashboardRouter.get('/overview', requireSubmodule('dashboard:overview', 'dashboa
   for (const row of db
     .prepare(
       `SELECT substr(created_at, 1, 7) AS ym, COALESCE(SUM(requested_amount_cents), 0) AS cents
-       FROM credit_applications WHERE status IN ('SUBMITTED','UNDERWRITING','CONDITIONALLY_APPROVED','APPROVED')
+       FROM ${OPEN_LOAN_DEMAND}
        GROUP BY substr(created_at, 1, 7)`
     )
     .all() as Array<{ ym: string; cents: number }>) {
@@ -190,11 +190,11 @@ dashboardRouter.get('/overview', requireSubmodule('dashboard:overview', 'dashboa
   const pipelineSpark = buildCumulativeSeries((ym) => appByMonthMap.get(ym) || 0, priorPipe);
   const activeCountSpark = (() => {
     let running = facRowsAll.filter(
-      (r) => r.ym < firstYm && ['ACTIVE', 'OVERDUE', 'RESTRUCTURED'].includes(r.status)
+      (r) => r.ym < firstYm && r.disbursed_principal_cents > 0 && ['ACTIVE', 'OVERDUE', 'RESTRUCTURED'].includes(r.status)
     ).length;
     return monthsWindow.map(({ ym }) => {
       running += facRowsAll.filter(
-        (r) => r.ym === ym && ['ACTIVE', 'OVERDUE', 'RESTRUCTURED'].includes(r.status)
+        (r) => r.ym === ym && r.disbursed_principal_cents > 0 && ['ACTIVE', 'OVERDUE', 'RESTRUCTURED'].includes(r.status)
       ).length;
       return running;
     });
@@ -232,7 +232,7 @@ dashboardRouter.get('/overview', requireSubmodule('dashboard:overview', 'dashboa
       label: 'Disbursed Principal',
       valueCents: totalPortfolioDisbursed,
       formattedValue: formatKes(totalPortfolioDisbursed),
-      context: `${facilityTotals.total_facilities} master facilities + ${saExposure.total_advances} advances`,
+      context: `${facilityTotals.funded_facilities} funded facilities + ${saExposure.total_advances} advances`,
       tone: 'purple',
       sparkline: disbursedSpark,
     },
@@ -250,7 +250,7 @@ dashboardRouter.get('/overview', requireSubmodule('dashboard:overview', 'dashboa
       label: 'Demand Pipeline',
       valueCents: pipeline.pipeline_value_cents,
       formattedValue: formatKes(pipeline.pipeline_value_cents),
-      context: `${pipeline.pending_count} active credit applications`,
+      context: `${pipeline.pending_count} undisbursed loan request${pipeline.pending_count === 1 ? '' : 's'}`,
       tone: 'orange',
       sparkline: pipelineSpark,
     },
@@ -277,7 +277,7 @@ dashboardRouter.get('/overview', requireSubmodule('dashboard:overview', 'dashboa
       label: 'Payroll Financing',
       valueCents: facilityTotals.pf_exposure_cents,
       formattedValue: formatKes(facilityTotals.pf_exposure_cents),
-      context: `Manual repayment • 30d/24th/next-payroll`,
+      context: `Manual repayment • per batch due date`,
       tone: 'magenta',
       sparkline: famSpark('PAYROLL_FINANCING'),
     },
@@ -436,6 +436,7 @@ dashboardRouter.get('/overview', requireSubmodule('dashboard:overview', 'dashboa
          SELECT draw.id FROM facility_drawdowns draw WHERE draw.facility_id=f.id AND draw.status IN ('ACTIVE','OVERDUE','PARTIALLY_PAID') AND draw.outstanding_cents>0
          ORDER BY draw.effective_due_date IS NULL, draw.effective_due_date, draw.id LIMIT 1
        )
+       WHERE f.disbursed_principal_cents > 0
        ORDER BY f.days_past_due DESC, f.outstanding_principal_cents DESC`
     )
     .all();

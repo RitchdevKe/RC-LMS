@@ -1,3 +1,4 @@
+import {payrollInvoice} from '../domain/payrollBilling.js';
 import {paymentRegister} from '../domain/paymentRegister.js';
 import {issueCredit} from '../domain/loanAccounts.js';
 import {manualPayment,repaymentReview} from './manualRepayments.js';
@@ -285,7 +286,7 @@ financeRouter.post(
   requireSubmodule('payments:inbound', 'collections:arrears','payroll:maturity','loans:register','loans:payroll-financing','loans:working-capital','loans:digital-infra'),
   requireCapability('canPay'),
   manualPayment('LOAN',(req, res, hold, review) => {
-    const { facilityId, channel, externalRef, amountKes, valueDate, proofNotes, invoiceId, drawdownId } = req.body as {
+    const { facilityId, channel, externalRef, amountKes, valueDate, proofNotes, invoiceId:inputInvoice, drawdownId } = req.body as {
       facilityId: string;
       channel: 'BANK_TRANSFER' | 'MPESA' | 'CHEQUE';
       externalRef: string;
@@ -315,6 +316,11 @@ financeRouter.post(
     const tab=({PAYROLL_FINANCING:'loans:payroll-financing',WORKING_CAPITAL:'loans:working-capital',DIGITAL_INFRASTRUCTURE:'loans:digital-infra'} as Record<string,string>)[fac.product_family]||'loans:register';
     if(!review&&!(fac.product_family==='PAYROLL_FINANCING'&&isSubmoduleAllowed(req.auth!.access,'payroll:maturity'))&&!isSubmoduleAllowed(req.auth!.access,tab,'loans:register','payments:inbound','collections:arrears'))return void res.sendStatus(403);
     const amountCents = kesToCents(parsedAmt);
+    const linked=payrollInvoice(db,fac.id,drawdownId);
+    const invoiceId=inputInvoice || (linked && String(linked.id));
+    if(linked && invoiceId!==linked.id || invoiceId && !linked && db.prepare('SELECT 1 FROM payroll_batch_terms WHERE loan_invoice_id=?').get(invoiceId))
+      return void res.status(400).json({error:'Select the payroll invoice and its matching drawdown.'});
+    if(linked)req.body.invoiceId=invoiceId;
     const invoice = invoiceId ? db.prepare('SELECT * FROM invoices WHERE id = ?').get(invoiceId) : null;
     const error = invoiceId && invoicePaymentError(invoice, fac.id, amountCents);
     if (error) return void res.status(400).json({ error });
@@ -958,7 +964,8 @@ financeRouter.post(
           return;
         }
         const openDraws=db.prepare('SELECT id,drawdown_no,outstanding_cents FROM facility_drawdowns WHERE facility_id=? AND outstanding_cents>0').all(fac.id);
-        const draw=principalCents>0&&openDraws.length===1&&openDraws[0].outstanding_cents===fac.outstanding_principal_cents?openDraws[0]:undefined;
+        const linkedDraw=db.prepare('SELECT d.id,d.drawdown_no FROM facility_drawdowns d JOIN payroll_batch_terms t ON t.batch_id=d.payroll_batch_id WHERE t.loan_invoice_id=? AND d.facility_id=?').get(inv.id,fac.id);
+        const draw=linkedDraw ?? (principalCents>0&&openDraws.length===1&&openDraws[0].outstanding_cents===fac.outstanding_principal_cents?openDraws[0]:undefined);
         const invalidDraw=drawdownPaymentError(db,fac.id,draw?String(draw.id):undefined,principalCents);
         if(invalidDraw)return void res.status(400).json({error:invalidDraw+' Use Facilities to allocate the payment.'});
         if(hold({reference:externalRef.trim(),channel:ch,amount:amountCents,date:today,borrowerId:fac.obligor_id,drawdown:draw?String(draw.drawdown_no):undefined,
@@ -1460,7 +1467,7 @@ financeRouter.post(
 
       applyFacilityPayment(db, fac, allocation);
 
-      if (receipt.drawdown_id) {
+      if (receipt.drawdown_id && allocation.principalCents) {
         applyDrawdownPayment(db, fac.id, receipt.drawdown_id, allocation.principalCents);
       }
 

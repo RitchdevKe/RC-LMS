@@ -710,6 +710,14 @@ CREATE TABLE IF NOT EXISTS facilities (
 
 -- Limit decisions are immutable after review. The last approval is effective,
 -- even if expired (an older limit must never become active again).
+-- Payroll purpose is independent of the product's TERM/REVOLVING structure.
+CREATE TABLE IF NOT EXISTS payroll_application_intents (
+  application_id TEXT PRIMARY KEY REFERENCES credit_applications(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK(kind IN ('LIMIT','LOAN')),
+  limit_facility_id TEXT REFERENCES facilities(id),
+  CHECK (kind='LOAN' OR limit_facility_id IS NULL)
+);
+CREATE INDEX IF NOT EXISTS payroll_intent_parent ON payroll_application_intents(limit_facility_id);
 CREATE TABLE IF NOT EXISTS employer_limit_requests (
   id TEXT PRIMARY KEY, sme_id TEXT NOT NULL REFERENCES smes(id),
   kind TEXT NOT NULL CHECK(kind IN ('PAYROLL','AGGREGATE','EMPLOYEE')),
@@ -832,6 +840,16 @@ CREATE TABLE IF NOT EXISTS payroll_batches (
   controlling_constraint TEXT,
   created_at TEXT NOT NULL,
   locked_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS payroll_batch_terms (
+  batch_id TEXT PRIMARY KEY REFERENCES payroll_batches(id) ON DELETE CASCADE,
+  rate_bps INTEGER NOT NULL CHECK(rate_bps BETWEEN 0 AND 10000),
+  fee_bps INTEGER NOT NULL CHECK(fee_bps BETWEEN 0 AND 10000),
+  funded_cents INTEGER NOT NULL DEFAULT 0,
+  interest_cents INTEGER NOT NULL DEFAULT 0,
+  fee_cents INTEGER NOT NULL DEFAULT 0,
+  loan_invoice_id TEXT UNIQUE REFERENCES invoices(id)
 );
 
 CREATE TABLE IF NOT EXISTS payroll_lines (

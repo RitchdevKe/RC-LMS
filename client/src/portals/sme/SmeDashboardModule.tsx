@@ -73,9 +73,9 @@ export const SmeDashboardModule: React.FC<SmeDashboardModuleProps> = ({
   const sme = data.sme || {};
 
   const core = useMemo(() => {
-    const totalLimit = facilities.reduce((s: number, f: any) => s + Number(f.approved_limit_cents || 0), 0);
+    const totalLimit = facilities.filter((f:any)=>f.payroll_kind!=='LOAN').reduce((s: number, f: any) => s + Number(f.approved_limit_cents || 0), 0);
     const totalExposure = facilities.reduce((s: number, f: any) => s + Number(f.outstanding_principal_cents || 0), 0);
-    const pfFacility = facilities.find((f: any) => f.product_family === 'PAYROLL_FINANCING');
+    const pfFacility = facilities.find((f: any) => f.product_family === 'PAYROLL_FINANCING' && f.payroll_kind!=='LOAN');
     const pfAvailable = pfFacility
       ? (pfFacility.available_limit_cents ?? Math.max(0, Number(pfFacility.approved_limit_cents || 0) - Number(pfFacility.outstanding_principal_cents || 0)))
       : 0;
@@ -434,7 +434,7 @@ export const SmeDashboardModule: React.FC<SmeDashboardModuleProps> = ({
                     Payroll Financing Drawdowns &amp; 3-Constraint Maturity Engine
                   </h2>
                   <p className="text-[11px] text-[#5B4D72]">
-                    Effective due date is the earliest of 30 calendar days, 24th of following month, and day before next payroll
+                    New payroll loans are due 30 days after release. Earlier batches keep their agreed due dates.
                   </p>
                 </div>
                 <Badge tone="magenta">No Auto-Debit</Badge>

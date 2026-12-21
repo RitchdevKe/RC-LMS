@@ -36,7 +36,7 @@ export function EmployerCreditLimits({employerId,changed}:{employerId:string;cha
     {row&&<>
       {row.target==='NEW'&&<p>Approval creates a revolving payroll facility with zero drawn.</p>}
       <div className="grid min-w-0 gap-2 sm:grid-cols-3">
-        <label className="min-w-0">New limit (KES)<input autoFocus className={input} name="amount" type="number" inputMode="decimal" required step="0.01" min={(row.min??0)/100} max={row.max==null?undefined:row.max/100}/></label>
+        <label className="min-w-0">New limit (KES)<input autoFocus className={input} name="amount" type="number" inputMode="decimal" required step="0.01" min={(row.min??0)/100} defaultValue={row.kind==='PAYROLL'&&row.max?row.max/100:undefined} max={row.max==null?undefined:row.max/100}/></label>
         <label className="min-w-0">Review date<input className={input} type="date" required min={data?.today} name="review"/></label>
         <label className="min-w-0">Expiry date<input className={input} type="date" required min={data?.today} name="expiry"/></label>
       </div>

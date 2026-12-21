@@ -101,7 +101,7 @@ export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
   const receipts: any[] = data?.receipts || [];
 
   const payableFacilities = useMemo(() => facilities.filter(f =>
-    !['SETTLED', 'WRITTEN_OFF'].includes(f.status) && Number(f.outstanding_principal_cents) > 0
+    !['SETTLED', 'WRITTEN_OFF'].includes(f.status) && (Number(f.outstanding_principal_cents) > 0||f.product_family==='PAYROLL_FINANCING'&&Number(f.accrued_interest_fees_cents)>0)
   ), [facilities]);
 
   const defaultFacilityId = useMemo(() => {
@@ -164,7 +164,7 @@ export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
   }, [drawdowns]);
 
   const openDrawdowns = useMemo(
-    () => drawdowns.filter((d) => ['ACTIVE', 'PARTIALLY_PAID', 'OVERDUE'].includes(d.status)),
+    () => drawdowns.filter((d) => d.loan_due>0||['ACTIVE', 'PARTIALLY_PAID', 'OVERDUE'].includes(d.status)),
     [drawdowns]
   );
 
@@ -175,7 +175,7 @@ export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
       0
     );
     const openDrawdownsCents = openDrawdowns.reduce(
-      (s, d) => s + Number(d.outstanding_cents || 0),
+      (s, d) => s + Number(d.loan_due??d.outstanding_cents??0),
       0
     );
     const earliestDueDate =
@@ -230,13 +230,13 @@ export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
   const unallocatedPrincipalCents = Math.max(0, Number(selectedFacility?.outstanding_principal_cents || 0) -
     selectedFacilityOpenDrawdowns.reduce((sum, draw) => sum + Number(draw.outstanding_cents), 0));
   const facilityClosed = ['SETTLED', 'WRITTEN_OFF'].includes(selectedFacility?.status);
-  const targetBalanceCents = facilityClosed ? 0 : selectedDrawdown ? Number(selectedDrawdown.outstanding_cents) : unallocatedPrincipalCents;
+  const targetBalanceCents = facilityClosed ? 0 : selectedDrawdown ? Number(selectedDrawdown.loan_due??selectedDrawdown.outstanding_cents??0) : unallocatedPrincipalCents;
 
   // Post-payment live simulation
   const impactPreview = useMemo(() => {
     const payCents = Math.max(0, Math.round((Number(amountKes) || 0) * 100));
-    const currentFacCents = Number(selectedFacility?.outstanding_principal_cents || 0);
-    const currentDrwCents = Number(selectedDrawdown?.outstanding_cents || 0);
+    const currentFacCents = Number(selectedFacility?.outstanding_principal_cents || 0)+Number(selectedFacility?.accrued_interest_fees_cents||0);
+    const currentDrwCents = Number(selectedDrawdown?.loan_due??selectedDrawdown?.outstanding_cents??0);
     const isCheque = channel === 'CHEQUE';
 
     return {
@@ -294,7 +294,7 @@ export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
   const handlePickDrawdown = (fac: any, drw: any) => {
     setFacilityId(fac.id);
     setDrawdownId(drw.id);
-    const outKes = Number(drw.outstanding_cents || 0) / 100;
+    const outKes = Number(drw.loan_due??drw.outstanding_cents??0) / 100;
     if (outKes > 0) setAmountKes(outKes);
   };
 
@@ -658,7 +658,7 @@ export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
                                         </span>
                                       </div>
                                       <span className="font-bold tabular-nums">
-                                        {formatKes(d.outstanding_cents)}
+                                        {formatKes(d.loan_due??d.outstanding_cents)}
                                       </span>
                                     </button>
                                   );
@@ -742,14 +742,14 @@ export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
                           const id = e.target.value;
                           setDrawdownId(id);
                           const drw = drawdownMap.get(id);
-                          setAmountKes(drw ? Number(drw.outstanding_cents) / 100 : unallocatedPrincipalCents / 100);
+                          setAmountKes(drw ? Number(drw.loan_due??drw.outstanding_cents??0) / 100 : unallocatedPrincipalCents / 100);
                         }}
                         className="w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FC] px-3 py-2 text-xs font-semibold text-[#310264] focus:border-[#5B06B8] focus:bg-white focus:outline-none"
                       >
                         <option value="">{unallocatedPrincipalCents > 0 ? 'General Facility Balance — ' + formatKes(unallocatedPrincipalCents) : 'Select an outstanding drawdown'}</option>
                         {selectedFacilityOpenDrawdowns.map((d) => (
                           <option key={d.id} value={d.id}>
-                            {d.drawdown_no} — {formatKes(d.outstanding_cents)} (Due{' '}
+                            {d.drawdown_no} — {formatKes(d.loan_due??d.outstanding_cents)} (Due{' '}
                             {d.effective_due_date})
                           </option>
                         ))}
@@ -799,12 +799,12 @@ export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
                         Payment Amount (KES)
                       </label>
                       <div className="flex flex-wrap gap-1">
-                        {selectedDrawdown && Number(selectedDrawdown.outstanding_cents || 0) > 0 && (
+                        {selectedDrawdown && Number(selectedDrawdown.loan_due??selectedDrawdown.outstanding_cents??0) > 0 && (
                           <button
                             type="button"
                             onClick={() =>
                               setAmountKes(
-                                Number(selectedDrawdown.outstanding_cents || 0) / 100
+                                Number(selectedDrawdown.loan_due??selectedDrawdown.outstanding_cents??0) / 100
                               )
                             }
                             className="rounded bg-[#310264] px-2 py-0.5 text-[10px] font-bold text-white"

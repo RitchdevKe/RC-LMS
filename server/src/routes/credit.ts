@@ -1,8 +1,12 @@
+import { payrollBills,payrollCeiling } from '../domain/payrollBilling.js';
+import { payrollRateBps } from '../domain/advanceFee.js';
+import { OPEN_LOAN_DEMAND } from '../domain/loanDemand.js';
+import { isSubmoduleAllowed } from '../domain/rbac.js';
 import { applicationProduct, createError, deleteBlocker, familyProduct, FAMILY_RULES, makeStandard, productLoanCount, termsError, type ProductChanges } from '../domain/products.js';
 import {statement as loanStatement} from '../domain/loanStatement.js';
-import {facilityAccounts} from '../domain/loanAccounts.js';
+import {companyDetails,facilityAccounts} from '../domain/loanAccounts.js';
 import { dueMonth, productError } from '../domain/borrowerProducts.js';
-import { withPayrollCapacity } from '../domain/employerLimits.js';
+import { confirmedNetPayroll, payrollCapacity, withPayrollCapacity } from '../domain/employerLimits.js';
 import { companyClient, clientOwner, ownsClientRecord } from '../domain/clientOwner.js';
 import { queuedReview, startPageReviews } from '../domain/pageReviewQueue.js';
 import { approvalControl, gateDecision } from '../domain/approvalControls.js';
@@ -431,7 +435,8 @@ creditRouter.get(
     }
     const apps = db
       .prepare(
-        `SELECT ca.*, src.product_id AS submission_product_id, src.product_version AS submission_product_version,
+        `SELECT ca.*, CASE WHEN ca.product_family='PAYROLL_FINANCING' THEN COALESCE(pi.kind,'LIMIT') END payroll_kind,
+           pl.facility_no AS payroll_limit_no, src.product_id AS submission_product_id, src.product_version AS submission_product_version,
            (SELECT name FROM products WHERE id = ca.product_id) AS product_name,
            src.interest_rate_bps AS submission_interest_bps, src.interest_period AS submission_interest_period,
            src.fee_bps AS submission_fee_bps, src.access_fee_bps AS submission_access_bps,
@@ -453,6 +458,8 @@ creditRouter.get(
              ELSE 0
            END AS is_isp_telecom
          FROM credit_applications ca
+         LEFT JOIN payroll_application_intents pi ON pi.application_id=ca.id
+         LEFT JOIN facilities pl ON pl.id=pi.limit_facility_id
          LEFT JOIN application_submission_sources src ON src.application_id=ca.id
          ORDER BY ca.created_at DESC`
       )
@@ -461,6 +468,13 @@ creditRouter.get(
     const individuals = db
       .prepare(`SELECT id, full_name, business_activity, kyc_status FROM individual_customers ORDER BY full_name ASC`)
       .all();
+    const limits=db.prepare(`SELECT f.id,f.facility_no,f.obligor_id,f.fee_bps,f.interest_rate_bps FROM facilities f
+      WHERE f.product_family='PAYROLL_FINANCING' AND f.status='ACTIVE' AND f.obligor_type='SME'
+        AND NOT EXISTS (SELECT 1 FROM payroll_application_intents i WHERE i.application_id=f.application_id AND i.kind='LOAN')`).all();
+    for(const s of smes) Object.assign(s,{
+      payrollLimits:limits.filter(f=>f.obligor_id===s.id).map(f=>({...f,batch_rate_bps:payrollRateBps(db,String(s.id),Number(f.interest_rate_bps)),available:payrollCapacity(db,String(f.id)).available})),
+      confirmedPayrollCents:s.payroll_financing_enabled?confirmedNetPayroll(db,String(s.id)).cents:0,
+    });
     res.json({ applications: apps, smes, individuals });
   }
 );
@@ -482,6 +496,8 @@ creditRouter.post(
       productFamily: 'INDIVIDUAL_LOAN' | 'SALARY_ADVANCE' | 'PAYROLL_FINANCING' | 'WORKING_CAPITAL' | 'DIGITAL_INFRASTRUCTURE';
       productId?: string;
       productSubtype?: string;
+      payrollPurpose?: 'LIMIT'|'LOAN';
+      payrollLimitId?: string;
       structure?: 'TERM' | 'REVOLVING' | 'ADVANCE';
       borrowerType?: 'INDIVIDUAL' | 'SME';
       borrowerId?: string;
@@ -537,7 +553,7 @@ creditRouter.post(
     // Officers choose any product of the loan type; customer portals apply for the standard one.
     const chosen = b.productId && req.auth!.portal === 'ADMIN'
       ? db.prepare('SELECT * FROM products WHERE id = ? AND family = ?').get(b.productId, b.productFamily) : familyProduct(db, b.productFamily);
-    const product = chosen as { id: string; structure: string; version:number; name: string; status: string; min_amount_cents: number; max_amount_cents: number } | undefined;
+    const product = chosen as { fee_bps:number; id: string; structure: string; version:number; name: string; status: string; min_amount_cents: number; max_amount_cents: number } | undefined;
     if (!product) {
       res.status(400).json({ error: 'No configured product matches this application' });
       return;
@@ -551,7 +567,10 @@ creditRouter.post(
     if (b.productId && !product.structure.split('_OR_').includes(b.structure || 'TERM'))
       return void res.status(400).json({ error: `${product.name} does not offer that repayment structure.` });
     const reqCents = kesToCents(b.requestedAmountKes);
-    if (reqCents < product.min_amount_cents) {
+    if (b.productFamily==='PAYROLL_FINANCING' && (!Number.isSafeInteger(reqCents) || reqCents<1 || reqCents/100!==b.requestedAmountKes))
+      return void res.status(400).json({error:'Enter a positive loan amount with at most two decimal places.'});
+    // Product minimum sets the size of the line, not a minimum payroll draw.
+    if (b.productFamily!=='PAYROLL_FINANCING' && reqCents < product.min_amount_cents) {
       res.status(400).json({
         error: `Requested amount is below the minimum product limit of KES ${Math.round(product.min_amount_cents / 100).toLocaleString()}.`,
       });
@@ -617,6 +636,26 @@ creditRouter.post(
       return void res.status(400).json({error:'Select an individual term loan of 1, 2 or 3 months.'});
     if(b.productFamily==='PAYROLL_FINANCING'&&db.prepare("SELECT 1 FROM employer_limit_requests WHERE sme_id=? AND kind='PAYROLL' AND target_id='NEW' AND status='PENDING'").get(borrowerId))
       return void res.status(409).json({error:'Review the pending first payroll limit before applying.'});
+    const payrollKind=b.productFamily==='PAYROLL_FINANCING' ? b.payrollPurpose ?? 'LIMIT' : null;
+    if (payrollKind && !['LIMIT','LOAN'].includes(payrollKind) || b.payrollLimitId && payrollKind!=='LOAN')
+      return void res.status(400).json({error:'Choose a payroll limit or a loan request.'});
+    const payroll=payrollKind?confirmedNetPayroll(db,borrowerId):null;
+    if (payroll) {
+      if (!payroll.cents) return void res.status(409).json({error:'Confirm an active employee payroll before requesting a payroll loan.'});
+      if(payrollKind==='LIMIT'){
+        if(reqCents<1||reqCents>payrollCeiling(payroll.cents,product.fee_bps))return void res.status(400).json({error:'The limit exceeds confirmed payroll including the processing fee.'});
+      }else{
+      if (typeof b.payrollLimitId!=='string' || !db.prepare(`SELECT 1 FROM facilities f WHERE f.id=? AND f.obligor_id=? AND f.obligor_type='SME'
+          AND f.status='ACTIVE' AND f.product_family='PAYROLL_FINANCING'
+          AND NOT EXISTS (SELECT 1 FROM payroll_application_intents i WHERE i.application_id=f.application_id AND i.kind='LOAN')`).get(b.payrollLimitId,borrowerId))
+        return void res.status(400).json({error:'Choose an active payroll limit belonging to this employer.'});
+      const bps=Number(db.prepare('SELECT fee_bps FROM facilities WHERE id=?').get(b.payrollLimitId)!.fee_bps);
+      if (b.tenorDays!==30 || reqCents>payrollCeiling(payroll.cents,bps))
+        return void res.status(400).json({error:'Use a 30-day request up to confirmed net payroll plus the withheld fee. Check the quote and rounding.'});
+      if (payrollCapacity(db,b.payrollLimitId).available<reqCents)
+        return void res.status(409).json({error:'Payroll request exceeds the available limit.'});
+      }
+    }
     const cnt = (db.prepare(`SELECT COUNT(*) AS cnt FROM credit_applications`).get() as { cnt: number }).cnt;
     const id = newId('app');
     const appNo = `APP-${todayNairobiISO().slice(0, 4)}-${String(cnt + 104).padStart(4, '0')}`;
@@ -638,6 +677,7 @@ creditRouter.post(
         ? req.auth!.userId
         : ((db.prepare(`SELECT id FROM users WHERE portal='ADMIN' AND status='ACTIVE' AND role='CREDIT_MANAGER' ORDER BY created_at, id LIMIT 1`).get() as { id: string } | undefined)?.id ?? null);
 
+    return runInTx(db, () => {
     db.prepare(
       `INSERT INTO credit_applications (
         id, application_no, product_family, product_subtype, structure, borrower_type, borrower_id, borrower_name,
@@ -672,17 +712,20 @@ creditRouter.post(
       product.id
     );
 
+    if (payrollKind) db.prepare('INSERT INTO payroll_application_intents(application_id,kind,limit_facility_id) VALUES(?,?,?)')
+      .run(id,payrollKind,b.payrollLimitId||null);
     logCreditAudit(db, req, {
       correlationId: appNo,
       smeId: borrowerType === 'SME' ? borrowerId : null,
       action: 'CREDIT_APPLICATION_SUBMITTED',
       entityType: 'CREDIT_APPLICATION',
       entityId: id,
-      after: { applicationNo: appNo, productFamily: b.productFamily, borrowerType, borrowerId, requestedAmountCents: reqCents },
+      after: { applicationNo: appNo, productFamily: b.productFamily, borrowerType, borrowerId, requestedAmountCents: reqCents, payrollKind, payrollLimitId:b.payrollLimitId, confirmedPayrollCents:payroll?.cents, salarySnapshots:payroll?.rows.map(r=>r.snapshotId) },
       reason: `Application ${appNo} submitted for ${borrowerName}`,
     });
 
     res.status(201).json({ application: db.prepare(`SELECT * FROM credit_applications WHERE id = ?`).get(id) });
+    });
   }
 );
 
@@ -1823,6 +1866,16 @@ creditRouter.post(
     const today = todayNairobiISO();
 
     if (decision === 'APPROVE') {
+      const parent = db.prepare("SELECT i.limit_facility_id,f.fee_bps FROM payroll_application_intents i JOIN facilities f ON f.id=i.limit_facility_id WHERE i.application_id=? AND i.kind='LOAN'").get(app.id);
+      if (parent && payrollCeiling(confirmedNetPayroll(db,app.borrower_id).cents,Number(parent.fee_bps))<app.requested_amount_cents)
+        return void res.status(409).json({error:'The loan exceeds the current confirmed net payroll. Review the roster and request amount.'});
+      if (parent?.limit_facility_id && payrollCapacity(db,String(parent.limit_facility_id)).available < app.requested_amount_cents)
+        return void res.status(409).json({error:'The payroll limit can no longer cover this request. Review available funding.'});
+      if(app.product_family==='PAYROLL_FINANCING'&&!parent){
+        const cfg=applicationProduct(db,app) as any;
+        if(cfg&&app.requested_amount_cents>payrollCeiling(confirmedNetPayroll(db,app.borrower_id).cents,Number(cfg.fee_bps)))
+          return void res.status(409).json({error:'The payroll limit exceeds confirmed net salaries plus processing fee.'});
+      }
       const prodStatusRow = applicationProduct(db, app) as { name: string; status: string } | undefined;
       if (prodStatusRow?.status === 'PAUSED') {
         res.status(400).json({ error: `${prodStatusRow.name} is currently PAUSED and cannot originate new facilities.` });
@@ -1928,15 +1981,17 @@ creditRouter.post(
       }
     const shouldDisburse = disburseImmediately !== false && app.product_family !== 'PAYROLL_FINANCING';
     const disbursed = shouldDisburse ? app.requested_amount_cents : 0;
-    const maturityDate = individual?dueMonth(today,app.tenor_days/30):addCalendarDaysISO(today, app.tenor_days || 180);
-    const nextDue = individual?maturityDate:addCalendarDaysISO(today, 30);
+    const maturityDate = app.product_family==='PAYROLL_FINANCING'?null:individual?dueMonth(today,app.tenor_days/30):addCalendarDaysISO(today, app.tenor_days || 180);
+    const nextDue = app.product_family==='PAYROLL_FINANCING'?null:individual?maturityDate:addCalendarDaysISO(today, 30);
 
     const prodCfg = applicationProduct(db, app) as
       | { interest_rate_bps: number; fee_bps: number; access_fee_bps: number; maintenance_fee_bps: number; version: number }
       | undefined;
 
-    const facRateBps = source?Number(source.interest_rate_bps):prodCfg?.interest_rate_bps ?? (app.product_family === 'PAYROLL_FINANCING' ? 350 : app.product_family === 'SALARY_ADVANCE' ? 0 : 300);
-    const facFeeBps = prodCfg?.fee_bps ?? (app.product_family === 'SALARY_ADVANCE' ? 1000 : 200);
+    const baseRateBps = source ?Number(source.interest_rate_bps):prodCfg?.interest_rate_bps ?? (app.product_family === 'PAYROLL_FINANCING' ? 350 : app.product_family === 'SALARY_ADVANCE' ? 0 : 300);
+    const payrollLine=db.prepare("SELECT f.fee_bps,f.interest_rate_bps FROM payroll_application_intents i JOIN facilities f ON f.id=i.limit_facility_id WHERE i.application_id=? AND i.kind='LOAN'").get(app.id);
+    const facRateBps = app.product_family==='PAYROLL_FINANCING' ? payrollRateBps(db,app.borrower_id,Number(payrollLine?.interest_rate_bps??baseRateBps)) : baseRateBps;
+    const facFeeBps = payrollLine ? Number(payrollLine.fee_bps) : prodCfg?.fee_bps ?? (app.product_family === 'SALARY_ADVANCE' ? 1000 : 200);
     const facAccessFeeBps = prodCfg?.access_fee_bps ?? 0;
     const facMaintFeeBps = prodCfg?.maintenance_fee_bps ?? 0;
     const prodVersion = source?Number(source.product_version):prodCfg?.version ?? 1;
@@ -2103,8 +2158,8 @@ creditRouter.get(
     const facilities = db.prepare(`SELECT * FROM ${facilityAccounts} ORDER BY created_at DESC`).all().map(f=>withPayrollCapacity(db,f));
     const drawdowns = db
       .prepare(
-        `SELECT d.*, f.facility_no, f.obligor_name, f.product_family
-         FROM facility_drawdowns d
+        `SELECT d.*, f.facility_no, f.obligor_name, f.product_family,t.loan_due,t.interest_cents,t.loan_invoice_id
+         FROM facility_drawdowns d LEFT JOIN (${payrollBills}) t ON t.batch_id=d.payroll_batch_id
          LEFT JOIN facilities f ON f.id = d.facility_id
          ORDER BY d.disbursement_date DESC`
       )
@@ -2132,12 +2187,49 @@ creditRouter.get(
         `${COLLATERAL_SELECT} ORDER BY a.created_at DESC`
       )
       .all();
-    res.json({ facilities, drawdowns, salaryAdvances, assets: assets.map((asset: any) => ({ ...asset, fsv_cents: effectiveFsvCents(asset) })), salaryAdvanceWindow: {
+    const payrollDemand = isSubmoduleAllowed(req.auth!.access,'loans:payroll-financing')
+      ? db.prepare(`SELECT * FROM ${OPEN_LOAN_DEMAND} WHERE product_family='PAYROLL_FINANCING'
+          AND status IN ('APPROVED','SME_APPROVED','RELEASE_PENDING','PARTIALLY_DISBURSED')
+          ORDER BY created_at,reference`).all() : [];
+    res.json({ facilities, drawdowns, salaryAdvances, payrollDemand, assets: assets.map((asset: any) => ({ ...asset, fsv_cents: effectiveFsvCents(asset) })), salaryAdvanceWindow: {
       startDay: getConfigNumber(db, 'SA_WINDOW_START_DAY', 15),
       endDay: getConfigNumber(db, 'SA_WINDOW_END_DAY', 20),
     } });
   }
 );
+
+creditRouter.get('/salary-statements', requirePortal('ADMIN'), requireSubmodule('loans:salary-advance'), requireCapability('canView'), (req,res)=>{
+  const db=getDb();
+  const {smeId,employeeId}=req.query;
+  if ([smeId,employeeId].some(v=>v!==undefined && (typeof v!=='string'||!v.trim())) || (employeeId&&!smeId))
+    return void res.status(400).json({error:'Select an employer and employee.'});
+  const rows=db.prepare(`SELECT s.legal_name company,a.sme_id,a.employee_id,a.employee_name,a.advance_no,
+    l.account_no,substr(a.requested_at,1,10) requested,a.requested_amount_cents gross,a.processing_fee_cents fee,
+    a.net_payout_cents net,${ADVANCE_REMAINING_CENTS_SQL} balance,
+    COALESCE(pb.batch_no,a.settlement_ref) recovery,a.provider_ref
+    FROM salary_advances a JOIN smes s ON s.id=a.sme_id
+    JOIN loan_accounts l ON l.advance_id=a.id
+    LEFT JOIN payroll_batches pb ON pb.id=a.settled_via_batch_id AND pb.sme_id=a.sme_id
+    WHERE a.status IN ('DISBURSED','EMPLOYER_OVERDUE','SETTLED_BY_EMPLOYER_REMITTANCE','SETTLED_BY_PAYROLL_NETTING')
+      AND (? IS NULL OR a.sme_id=?) AND (? IS NULL OR a.employee_id=?)
+    ORDER BY s.legal_name,a.sme_id,a.employee_id,a.requested_at,a.advance_no`)
+    .all(smeId as string??null,smeId as string??null,employeeId as string??null,employeeId as string??null) as any[];
+  if(!rows.length)return void res.status(404).json({error:'No disbursed salary advances for this selection.'});
+  const totals=()=>({gross:0,fee:0,net:0,recovered:0,balance:0});
+  const total=totals();
+  const staff=new Map<string,{company:string;name:string;totals:ReturnType<typeof totals>;batches:any[]}>();
+  for(const r of rows){
+    const key=JSON.stringify([r.sme_id,r.employee_id]);
+    if(!staff.has(key))staff.set(key,{company:r.company,name:r.employee_name,totals:totals(),batches:[]});
+    const employee=staff.get(key)!;
+    const recovered=r.gross-r.balance;
+    for(const t of [total,employee.totals]){
+      t.gross+=r.gross;t.fee+=r.fee;t.net+=r.net;t.recovered+=recovered;t.balance+=r.balance;
+    }
+    employee.batches.push({...r,recovered,accumulated:employee.totals.gross});
+  }
+  res.set('Cache-Control','no-store').json({issuer:companyDetails(db),asOf:todayNairobiISO(),employees:[...staff.values()],total,count:rows.length});
+});
 
 creditRouter.post(
   '/facilities/:id/drawdown',

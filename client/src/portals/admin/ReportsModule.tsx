@@ -712,7 +712,7 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
                 {fmtKes(pfSum.demandPipelineCents)}
               </div>
               <div className="mt-1 text-[11px] text-[#5B4D72]">
-                {pfSum.pendingApplicationsCount} application(s) in underwriting/committee
+                {pfSum.pendingApplicationsCount} undisbursed loan request(s)
               </div>
             </div>
           </div>
@@ -1138,7 +1138,7 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
               <span className="text-sm font-extrabold text-[#310264]">
                 Payroll Financing 3-Rule Controlling Maturity Schedule ({rp.maturitySchedule.length})
               </span>
-              <Badge tone="purple">Earliest of +30d · 24th · Pre-Payroll (Manual Settlement)</Badge>
+              <Badge tone="purple">Agreed maturity · Manual settlement</Badge>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">

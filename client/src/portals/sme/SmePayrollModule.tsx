@@ -1,3 +1,5 @@
+import { PayrollBreakdown } from '../../components/PayrollQuote';
+import { grossPayroll } from '../../components/PayrollQuote';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
@@ -95,7 +97,8 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
     [employees]
   );
 
-  const activeFacilities = facilities.filter(f => f.product_family === 'PAYROLL_FINANCING' && f.status === 'ACTIVE');
+  const activeFacilities = facilities.filter(f => f.product_family === 'PAYROLL_FINANCING' && f.status === 'ACTIVE')
+    .sort((a,b)=>Number(b.payroll_kind==='LOAN'&&b.available_limit_cents>0)-Number(a.payroll_kind==='LOAN'&&a.available_limit_cents>0));
   const [facilityId, setFacilityId] = useState('');
   const pfFacility = activeFacilities.find(f => f.id === facilityId) || activeFacilities[0];
 
@@ -156,7 +159,7 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
   const computedRows = useMemo(() => {
     return activeEmployees.map((emp) => {
       const source = sourceByEmployee.get(emp.id);
-      const defaultCents = Number(source?.net_salary_cents ?? emp.net_salary_cents);
+      const defaultCents = Math.min(Number(source?.net_salary_cents ?? emp.net_salary_cents),Number(emp.net_salary_cents));
       const defaultKes = defaultCents / 100;
       const overrideRaw = salaryOverridesKes[emp.id];
       const parsedKes =
@@ -227,10 +230,10 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
             Math.max(0, approvedLimitCents - Number(pfFacility.outstanding_principal_cents || 0))
         )
       : 0;
-    const exceedsHeadroom = pfFacility ? grossSalaryCents > availableLimitCents : true;
+    const exceedsHeadroom = pfFacility ? grossPayroll(grossSalaryCents,pfFacility.fee_bps) > availableLimitCents : true;
     const headroomUtilPct =
       availableLimitCents > 0
-        ? Math.min(100, Math.round((grossSalaryCents / availableLimitCents) * 100))
+        ? Math.min(100, Math.round((grossPayroll(grossSalaryCents,pfFacility?.fee_bps??0) / availableLimitCents) * 100))
         : 0;
 
     return {
@@ -525,7 +528,7 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
                   <div className="font-bold text-white">
                     {activeFacilities.length > 1 ? (
                       <select aria-label="Payroll financing facility" value={pfFacility.id} className="rounded bg-white px-2 py-1 text-[#310264]" onChange={event => setFacilityId(event.target.value)}>
-                        {activeFacilities.map(f => <option key={f.id} value={f.id}>{f.facility_no}</option>)}
+                        {activeFacilities.map(f => <option key={f.id} value={f.id}>{f.facility_no} · {f.payroll_kind==='LOAN'?'Loan request':'Limit'} · {formatKes(f.available_limit_cents ?? 0)}</option>)}
                       </select>
                     ) : pfFacility?.facility_no || 'Not Provisioned'}
                   </div>
@@ -624,6 +627,7 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
             </div>
           </div>
 
+          {pfFacility&&<PayrollBreakdown batch={{total_net_salary_cents:composerSummary.grossSalaryCents,rate_bps:pfFacility.batch_rate_bps,fee_bps:pfFacility.fee_bps}}/>}
           {/* 1C. COMPOSER WORKBENCH (EMPLOYEE MATRIX + STICKY WATERFALL) */}
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
             {/* Employee Inclusion Matrix */}
@@ -801,6 +805,7 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
                                 </div>
                                 <div className="text-[10px] text-amber-700/80">
                                   {row.openSaCount} open SA
+                                  <span className="block max-w-40 whitespace-normal break-words">{salaryAdvances.filter(a=>a.employee_id===row.emp.id&&SA_OPEN_STATUSES.includes(a.status)&&!a.settlement_ref).map(a=>a.advance_no).join(', ')}</span>
                                 </div>
                               </div>
                             ) : (
@@ -898,20 +903,8 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
                   <div className="mt-5 border-t border-[#E6E0F0] pt-4">
                     <div className="flex items-center gap-1.5 text-xs font-bold text-[#310264]">
                       <Layers className="h-3.5 w-3.5 text-[#5B06B8]" />
-                      3-Constraint Maturity Preview
-                    </div>
-                    <p className="mt-1 text-[11px] text-[#5B4D72]">
-                      Server locks <code className="font-semibold">effective_maturity_date</code>{' '}
-                      to the earliest of:
-                    </p>
-                    <ul className="mt-2 space-y-1 text-[11px] text-[#310264]">
-                      <li className="flex items-center justify-between">
-                        <span>30 days after disbursement</span>
-                      </li>
-                      <li>24th of the month following disbursement</li>
-                      <li>The day before the employer’s next payroll date ({sme?.next_payroll_date || 'date required'})
-                      </li>
-                    </ul>
+                      Payroll repayment</div>
+                    <p className="mt-1 text-xs text-[#5B4D72]">The processing fee is withheld on release. The employer repays principal and interest after 30 days.</p>
                   </div>
 
                   {/* Maker-Checker Policy Notice */}
@@ -1276,6 +1269,7 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
                     </div>
 
                     {/* Maker-Checker 4-Eyes Approval Governance Box */}
+                    <PayrollBreakdown batch={activeBatch}/>
                     {activeBatch.status === 'PREPARED' ? (
                       <div className="rounded-2xl border border-amber-300 bg-amber-50/70 p-4">
                         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1369,7 +1363,7 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
                                 {formatKes(l.net_salary_cents)}
                               </td>
                               <td className="py-2.5 pr-3 text-right font-semibold tabular-nums text-amber-700">
-                                {formatKes(l.sa_deduction_cents)}
+                                {formatKes(l.sa_deduction_cents)}{l.advance_refs&&<small className="block max-w-44 whitespace-normal break-words">{l.advance_refs}</small>}
                               </td>
                               <td className="py-2.5 pr-3 text-right font-bold tabular-nums text-emerald-700">
                                 {formatKes(l.net_payout_cents)}

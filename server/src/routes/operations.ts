@@ -1,3 +1,4 @@
+import { OPEN_LOAN_DEMAND } from '../domain/loanDemand.js';
 import { ALLOWED_SME_ROLES, TEAM_SELECT } from '../domain/employerOrganisation.js';
 import { approvalControl, gateDecision } from '../domain/approvalControls.js';
 import { SUPPORT_CASE_SELECT, SUPPORT_MESSAGE_SELECT } from '../domain/supportEvidence.js';
@@ -14,7 +15,7 @@ import { calculateKenyaPayroll } from '../domain/kenyaPayroll.js';
 import { hashPassword } from '../db/seed.js';
 import { PASSWORD_RULE, passwordPolicyError } from '../domain/passwords.js';
 import { FEATURES, FEATURE_BY_KEY } from '../domain/features.js';
-import { COMPANY_FEE_PREFIX, COMPANY_FEE_RULE, companyFeeError, companyFeePct } from '../domain/advanceFee.js';
+import { COMPANY_PF_PREFIX, COMPANY_PF_RULE, COMPANY_FEE_PREFIX, COMPANY_FEE_RULE, companyFeeError, companyFeePct } from '../domain/advanceFee.js';
 import { ALL_ADMIN_SUBMODULES, ALL_WIDGET_DEFS, capabilityIn, hasCapability, isSubmoduleAllowed, resolveRoleIdForCode } from '../domain/rbac.js';
 import { fetchTililBalance, resolveTililConfig, sendTililSmsBatch } from '../domain/tililSms.js';
 
@@ -3306,6 +3307,7 @@ operationsRouter.get(
     widgets:visible('permissions','widgets')?widgets:[],
     rateOverrides:visible('rates-rules')?rateOverrides:[],
     rateChangeRequests:visible('rates-rules')?db.prepare("SELECT id, summary_json, reason, requested_by, requested_by_name, requested_at FROM settings_change_requests WHERE kind='RATES_RULES' AND status='PENDING' ORDER BY requested_at").all():[],
+    payrollRateBps:db.prepare("SELECT interest_rate_bps FROM products WHERE family='PAYROLL_FINANCING' LIMIT 1").get()?.interest_rate_bps,
     overrideTargets:visible('rates-rules','roles')?[...affTargets, ...smeTargets]:[],
     loginActivity,
     auditEvents,
@@ -4185,7 +4187,7 @@ operationsRouter.put('/settings/rates-rules', requirePortal('ADMIN'), requireSub
 
   const updateMap = new Map<string, string>();
   for (const u of updates) {
-    if (typeof u?.key === 'string' && u.key.startsWith(COMPANY_FEE_PREFIX)) {
+    if (typeof u?.key === 'string' && rateChange(u.key)) {
       const value = String(u.value ?? '').trim();
       const err = companyFeeError(value) || (companyFeeTarget(getDb(), u.key) ? null : 'Company not found.');
       if (err) return void res.status(400).json({ error: err });
@@ -4217,11 +4219,11 @@ operationsRouter.put('/settings/rates-rules', requirePortal('ADMIN'), requireSub
     if (db.prepare("SELECT 1 FROM settings_change_requests WHERE kind='RATES_RULES' AND status='PENDING'").get())
       return void res.status(409).json({ error: 'A Rates & Rules change is already waiting for approval. Approve or reject it first.' });
     const current = new Map((db.prepare('SELECT key, value FROM config_register').all() as Array<{ key: string; value: string }>).map((r) => [r.key, r.value]));
-    for (const u of clean) if (u.key.startsWith(COMPANY_FEE_PREFIX)) current.set(u.key, companyFeePct(db, u.key.slice(COMPANY_FEE_PREFIX.length)) ?? '');
+    for (const u of clean) if (rateChange(u.key)) current.set(u.key, companyFeePct(db, u.key.slice(u.key.indexOf(':')+1), companyRule(u.key)) ?? '');
     const changed = clean.filter((u) => current.get(u.key) !== u.value);
     if (!changed.length) return void res.status(400).json({ error: 'Nothing changed. Edit a rate or rule before saving.' });
-    const summary = changed.map((u) => u.key.startsWith(COMPANY_FEE_PREFIX) ? {
-      key: u.key, label: `Salary advance rate for ${companyFeeTarget(db, u.key)!.name}`,
+    const summary = changed.map((u) => rateChange(u.key) ? {
+      key: u.key, label: `${companyRule(u.key)===COMPANY_PF_RULE?'Payroll interest':'Salary advance rate'} for ${companyFeeTarget(db, u.key)!.name}`,
       from: current.get(u.key) ? `${current.get(u.key)}%` : 'Standard rate', to: u.value ? `${u.value}%` : 'Standard rate',
     } : ({ key: u.key, label: POLICY_RULE_BOUNDS[u.key]?.label || u.key, from: current.get(u.key) ?? null, to: u.value }));
     const requestId = newId('scr');
@@ -4239,23 +4241,30 @@ operationsRouter.put('/settings/rates-rules', requirePortal('ADMIN'), requireSub
   res.json({ ok: true });
 });
 
+function companyRule(key:string) {
+  return key.startsWith(COMPANY_PF_PREFIX) ? COMPANY_PF_RULE : COMPANY_FEE_RULE;
+}
+function rateChange(key:string) {
+  return key.startsWith(COMPANY_PF_PREFIX) || key.startsWith(COMPANY_FEE_PREFIX);
+}
 function companyFeeTarget(db: ReturnType<typeof getDb>, key: string) {
-  return db.prepare('SELECT id, trading_name AS name FROM smes WHERE id=?').get(key.slice(COMPANY_FEE_PREFIX.length)) as { id: string; name: string } | undefined;
+  return db.prepare('SELECT id, trading_name AS name FROM smes WHERE id=?').get(key.slice(key.indexOf(':')+1)) as { id: string; name: string } | undefined;
 }
 
 function applyRatesRules(db: ReturnType<typeof getDb>, updates: Array<{ key: string; value: string }>, actor: { userId: string; role: string }, reason: string) {
   const now = nowNairobiISO();
   runInTx(db, () => {
     for (const u of updates) {
-      if (u.key.startsWith(COMPANY_FEE_PREFIX)) {
+      if (rateChange(u.key)) {
         const sme = companyFeeTarget(db, u.key)!;
-        const before = companyFeePct(db, sme.id);
-        db.prepare("DELETE FROM rate_overrides WHERE entity_type='SME' AND entity_id=? AND rule_key=?").run(sme.id, COMPANY_FEE_RULE);
+        const rule = companyRule(u.key);
+        const before = companyFeePct(db, sme.id, rule);
+        db.prepare("DELETE FROM rate_overrides WHERE entity_type='SME' AND entity_id=? AND rule_key=?").run(sme.id, rule);
         if (u.value !== '') db.prepare(`INSERT INTO rate_overrides (id, entity_type, entity_id, entity_name, rule_key, override_value, notes, updated_by, updated_at)
-          VALUES (?, 'SME', ?, ?, ?, ?, ?, ?, ?)`).run(newId('ovr'), sme.id, sme.name, COMPANY_FEE_RULE, u.value, reason, actor.userId, now);
+          VALUES (?, 'SME', ?, ?, ?, ?, ?, ?, ?)`).run(newId('ovr'), sme.id, sme.name, rule, u.value, reason, actor.userId, now);
         db.prepare(`INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, sme_id, action, entity_type, entity_id, before_json, after_json, reason, created_at)
-          VALUES (?, 'RATES_RULES', ?, ?, 'ADMIN', ?, 'COMPANY_ADVANCE_RATE_SET', 'SME', ?, ?, ?, ?, ?)`)
-          .run(newId('aud'), actor.userId, actor.role, sme.id, sme.id, JSON.stringify({ ratePct: before }), JSON.stringify({ ratePct: u.value || null }), reason, now);
+          VALUES (?, 'RATES_RULES', ?, ?, 'ADMIN', ?, ?, 'SME', ?, ?, ?, ?, ?)`)
+          .run(newId('aud'), actor.userId, actor.role, sme.id, rule===COMPANY_PF_RULE?'COMPANY_PAYROLL_RATE_SET':'COMPANY_ADVANCE_RATE_SET', sme.id, JSON.stringify({ ratePct: before }), JSON.stringify({ ratePct: u.value || null }), reason, now);
         continue;
       }
       upsertConfigKey(db, u.key, String(u.value), 'POLICY', 'Policy rate/rule setting', 'Credit Policy', actor.userId, now);
@@ -4282,7 +4291,7 @@ operationsRouter.post('/settings/change-requests/:id/decide', requirePortal('ADM
   const updates = JSON.parse(request.payload_json) as Array<{ key: string; value: string }>;
   if (decision === 'APPROVE') {
     for (const u of updates) {
-      const err = u.key.startsWith(COMPANY_FEE_PREFIX) ? (companyFeeTarget(db, u.key) ? companyFeeError(u.value) : 'This company no longer exists. Reject the change.') : validatePolicyUpdate(u.key, u.value);
+      const err = rateChange(u.key) ? (companyFeeTarget(db, u.key) ? companyFeeError(u.value) : 'This company no longer exists. Reject the change.') : validatePolicyUpdate(u.key, u.value);
       if (err) return void res.status(409).json({ error: err });
     }
     const crossErr = policyCrossFieldError(db, new Map(updates.map((u) => [u.key, u.value])));
@@ -4391,7 +4400,7 @@ operationsRouter.delete('/settings/rate-overrides/:id', requirePortal('ADMIN'), 
     res.status(404).json({ error: 'Rate override not found' });
     return;
   }
-  if (existing.rule_key === COMPANY_FEE_RULE) return void res.status(409).json({ error: 'Change a company salary advance rate under Company rates, so it follows the approval rule.' });
+  if (existing.rule_key === COMPANY_FEE_RULE || existing.rule_key === COMPANY_PF_RULE) return void res.status(409).json({ error: 'Change a company rate under Company rates, so it follows the approval rule.' });
   const now = nowNairobiISO();
   runInTx(db, () => {
     db.prepare(`DELETE FROM rate_overrides WHERE id = ?`).run(id);
@@ -4517,6 +4526,7 @@ function buildReportsHubPayload(
   const allFacilities = db
     .prepare(
       `SELECT id, facility_no, product_family, structure, obligor_type, obligor_id, obligor_name,
+              (SELECT i.limit_facility_id FROM payroll_application_intents i WHERE i.application_id=facilities.application_id) AS payroll_limit_id,
               approved_limit_cents, disbursed_principal_cents, outstanding_principal_cents,
               accrued_interest_fees_cents, interest_rate_bps, fee_bps, access_fee_bps, maintenance_fee_bps,
               next_due_date, maturity_date, days_past_due, status, created_at
@@ -4541,14 +4551,15 @@ function buildReportsHubPayload(
   const pipelineRow = db
     .prepare(
       `SELECT COUNT(*) AS cnt, COALESCE(SUM(requested_amount_cents), 0) AS total_cents
-       FROM credit_applications
-       WHERE substr(created_at,1,10) <= ? AND (? = 'ALL' OR product_family = ?) AND status IN ('SUBMITTED','UNDERWRITING','CONDITIONALLY_APPROVED','APPROVED')`
+       FROM ${OPEN_LOAN_DEMAND}
+       WHERE substr(created_at,1,10) <= ? AND (? = 'ALL' OR product_family = ?)`
     )
     .get(asOfDate, productFamily, productFamily) as { cnt: number; total_cents: number };
 
-  const pfFacs = allFacilities.filter((f) => f.product_family === 'PAYROLL_FINANCING');
-  const wcFacs = allFacilities.filter((f) => f.product_family === 'WORKING_CAPITAL');
-  const diFacs = allFacilities.filter((f) => f.product_family === 'DIGITAL_INFRASTRUCTURE');
+  const funded = allFacilities.filter(f => f.disbursed_principal_cents > 0);
+  const pfFacs = funded.filter((f) => f.product_family === 'PAYROLL_FINANCING');
+  const wcFacs = funded.filter((f) => f.product_family === 'WORKING_CAPITAL');
+  const diFacs = funded.filter((f) => f.product_family === 'DIGITAL_INFRASTRUCTURE');
 
   const sumBy = (arr: any[], field: string) => arr.reduce((acc, r) => acc + Number(r[field] || 0), 0);
   const advanceBalance = (a: any) => ['DISBURSED','EMPLOYER_OVERDUE'].includes(a.status) ? Math.max(0, a.requested_amount_cents - a.recovered_cents) : 0;
@@ -4609,7 +4620,7 @@ function buildReportsHubPayload(
   }));
 
   const facilityBookRows = [
-    ...allFacilities.map((f) => ({
+    ...funded.map((f) => ({
       id: f.id,
       ref_no: f.facility_no,
       obligor_name: f.obligor_name,
@@ -4655,7 +4666,7 @@ function buildReportsHubPayload(
     outstandingPrincipalCents: filteredMix.reduce((a, p) => a + p.outstandingCents, 0),
     accruedInterestFeesCents: filteredMix.reduce((a, p) => a + p.revenueCents, 0),
     approvedLimitsCents: allFacilities
-      .filter((f) => productFamily === 'ALL' || f.product_family === productFamily)
+      .filter((f) => !f.payroll_limit_id && (productFamily === 'ALL' || f.product_family === productFamily))
       .reduce((a, f) => a + Number(f.approved_limit_cents || 0), 0),
     demandPipelineCents: pipelineRow.total_cents,
     pendingApplicationsCount: pipelineRow.cnt,

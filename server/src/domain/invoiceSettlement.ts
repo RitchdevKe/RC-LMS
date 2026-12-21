@@ -28,7 +28,11 @@ export function applyFacilityPayment(db: DatabaseSync, fac: any, allocation: Ret
   const nextPrincipal = fac.outstanding_principal_cents - allocation.principalCents;
   const nextAccrued = fac.accrued_interest_fees_cents - allocation.accruedReduction;
   db.prepare(`UPDATE facilities SET outstanding_principal_cents = ?, accrued_interest_fees_cents = ?,
-    status = CASE WHEN ? = 0 AND ? = 0 THEN 'SETTLED' ELSE status END WHERE id = ?`)
+    status = CASE WHEN ? = 0 AND ? = 0 AND NOT EXISTS(
+      SELECT 1 FROM payroll_batches b WHERE b.facility_id=facilities.id AND b.status IN ('PREPARED','SME_APPROVED','PARTIALLY_DISBURSED','RELEASE_PENDING'))
+      AND (product_family<>'PAYROLL_FINANCING' OR EXISTS(SELECT 1 FROM payroll_application_intents i WHERE i.application_id=facilities.application_id AND i.kind='LOAN')
+      OR NOT EXISTS(SELECT 1 FROM payroll_batches b JOIN payroll_batch_terms t ON t.batch_id=b.id WHERE b.facility_id=facilities.id))
+      THEN 'SETTLED' ELSE status END WHERE id = ?`)
     .run(nextPrincipal, nextAccrued, nextPrincipal, nextAccrued, fac.id);
 }
 
@@ -43,6 +47,11 @@ export function applyInvoicePayment(db: DatabaseSync, inv: any, amountCents: num
   const paid = inv.paid_amount_cents + amountCents;
   const status = paid === inv.total_amount_cents ? 'PAID' : 'PARTIALLY_PAID';
   db.prepare('UPDATE invoices SET paid_amount_cents = ?, status = ? WHERE id = ?').run(paid, status, inv.id);
+  if(status==='PAID'&&inv.product_family==='PAYROLL_FINANCING'){
+    db.prepare(`UPDATE payroll_batches SET status='SETTLED' WHERE status='DISBURSED'
+      AND id IN (SELECT batch_id FROM payroll_batch_terms WHERE loan_invoice_id=?)
+      AND NOT EXISTS(SELECT 1 FROM facility_drawdowns d WHERE d.payroll_batch_id=payroll_batches.id AND d.outstanding_cents>0)`).run(inv.id);
+  }
   return status;
 }
 

@@ -1,3 +1,4 @@
+import { SalaryStatement } from '../../components/SalaryStatement';
 import { mayDo } from '../../utils/access';
 import {StatementButton} from '../../components/LoanStatement';
 import { useEffect, useState } from 'react';
@@ -63,7 +64,7 @@ type Row=Record<string,any>;
 type Context={companies:Row[];statements:Row[];invoices:Row[];requests:Row[]};
 const labels:Record<string,string>={SALARY_ADVANCE:'Salary Advance',PAYROLL_FINANCING:'Payroll Credit',WORKING_CAPITAL:'Working Capital',DIGITAL_INFRASTRUCTURE:'Digital Infra',INDIVIDUAL_LOAN:'Individual Loan'};
 const endpoint='/finance/repayments';
-const due=(r:Row)=>Number(r.remaining_recovery_cents??r.outstanding_principal_cents??0);
+const due=(r:Row)=>Number(r.remaining_recovery_cents??r.outstanding_principal_cents??0)+(r.product_family==='PAYROLL_FINANCING'?Number(r.accrued_interest_fees_cents||0):0);
 const sum=(rows:Row[])=>rows.reduce((n,r)=>n+due(r),0);
 const issued=(a:Row)=>['DISBURSED','EMPLOYER_OVERDUE','SETTLED_BY_PAYROLL_NETTING','SETTLED_BY_EMPLOYER_REMITTANCE'].includes(a.status);
 const ordered=(a:Row,b:Row)=>a.requested_at.localeCompare(b.requested_at)||a.advance_no.localeCompare(b.advance_no);
@@ -175,7 +176,7 @@ function FacilityPayment({salary,rows,canPay,preview,start}:{
 function Pay({target,context,drawdowns,close,done,user}:{target:Target;context:Context;drawdowns:any[];close:()=>void;done:(m:string)=>void;user?:AuthUser}){
  const [channel,method]=useState('BANK_TRANSFER'),[reference,ref]=useState(''),[value,change]=useState(''),[date,setDate]=useState('');
  const draws=drawdowns.filter(d=>d.facility_id===target.loan?.id);
- const outside=target.loan?Math.max(0,due(target.loan)-draws.reduce((n,d)=>n+d.outstanding_cents,0)):0;
+ const outside=target.loan?Math.max(0,target.loan.outstanding_principal_cents-draws.reduce((n,d)=>n+d.outstanding_cents,0)):0;
  const [values,setValues]=useState<Record<string,string>>({}),[invoice,setInvoice]=useState('');
  const [drawdown,setDrawdown]=useState(draws.length===1&&!outside?draws[0].id:'');
  const currentDraw=draws.find(d=>d.id===drawdown);
@@ -186,7 +187,7 @@ function Pay({target,context,drawdowns,close,done,user}:{target:Target;context:C
  const salary=!!target.advances;
  const available=sum(advances.filter(a=>!a.reserved_batch));
  const bills=context.invoices.filter(i=>i.facility_id===loan?.id);
- const bill=bills.find(i=>i.id===invoice);
+ const bill=bills.find(i=>i.id===(currentDraw?.loan_invoice_id||invoice));
  const max=salary?available:bill?bill.total_amount_cents-bill.paid_amount_cents:currentDraw?.outstanding_cents??outside;
  const total=money(value);
  const names=[owner.legal_name,owner.trading_name,loan?.obligor_name].filter(Boolean).map(normalize);
@@ -227,7 +228,7 @@ function Pay({target,context,drawdowns,close,done,user}:{target:Target;context:C
      const base={channel,externalRef:reference.trim(),statementId:statement?.id};
      const body=salary?{...base,smeId:owner.id,advanceIds:selected.map(a=>a.id),allocations:selected.map(a=>({
        advanceId:a.id,balanceCents:due(a),amountCents:money(values[a.id])
-     }))}:{...base,facilityId:loan!.id,amountKes:total/100,valueDate:date,invoiceId:invoice||undefined,drawdownId:drawdown||undefined};
+     }))}:{...base,facilityId:loan!.id,amountKes:total/100,valueDate:date,invoiceId:bill?.id||undefined,drawdownId:drawdown||undefined};
      const response=await apiFetch<{message:string;pendingApproval:boolean}>(salary?'/finance/salary-advance-remittance':'/finance/payments/inbound',
        {method:'POST',body:JSON.stringify(body)});
      done(response.message||'Check payment status in Payments.');
@@ -244,8 +245,8 @@ function Pay({target,context,drawdowns,close,done,user}:{target:Target;context:C
      <label>Amount (KES)<input className={field} type="number" inputMode="decimal" min="0.01" step="0.01" max={max/100} value={value} onChange={e=>enter(e.target.value)}/></label>
     </div>
     <button className={secondary} onClick={()=>enter(amount(max))}>Pay full balance</button>
-    {!!bills.length&&<label className="block">Apply to<select className={field} value={invoice} onChange={e=>setInvoice(e.target.value)}>
-      <option value="">Facility principal</option>{bills.map(i=><option key={i.id} value={i.id}>{i.invoice_no} &middot; {formatKes(i.total_amount_cents-i.paid_amount_cents)}</option>)}</select></label>}
+    {!!bills.length&&<label className="block">Apply to<select className={field} value={bill?.id||''} onChange={e=>{setInvoice(e.target.value);const d=draws.find(d=>d.loan_invoice_id===e.target.value);if(d)setDrawdown(d.id)}}>
+      <option value="" disabled={!!currentDraw?.loan_invoice_id}>Facility principal</option>{bills.map(i=><option key={i.id} value={i.id}>{i.invoice_no} &middot; {formatKes(i.total_amount_cents-i.paid_amount_cents)}</option>)}</select></label>}
     {loan&&<DrawdownAllocation rows={drawdowns} facilityId={loan.id} value={drawdown} onChange={setDrawdown}/>}
     {loan&&draws.length>0&&!drawdown&&!outside&&<p className="text-amber-800">Select a drawdown to allocate principal.</p>}
     {lines.length>0&&<label className="block">Unmatched payment<select className={field} value={statement?.statement_ref||''} onChange={e=>selectRef(e.target.value)}>
@@ -301,7 +302,7 @@ export function RepaymentCards({family,user,facilities=emptyRows,advances=emptyR
  const companies=new Map(ctx.companies.map(c=>[c.id,c]));
  for(const f of portfolio)if(!salary&&!companies.has(f.obligor_id))companies.set(f.obligor_id,{id:f.obligor_id,legal_name:f.obligor_name,individual:true});
  const groups=Array.from(companies.values()).map(c=>({company:c,rows:portfolio.filter(f=>(salary?f.sme_id:f.obligor_id)===c.id)}))
-   .filter(({company:c,rows})=>rows.length||(salary&&c.salary_advance_enabled)||(family==='PAYROLL_FINANCING'&&c.payroll_financing_enabled))
+   .filter(({company:c,rows})=>rows.length||(salary&&c.salary_advance_enabled))
    .filter(({company:c})=>selected?c.id===selected:[c.legal_name,c.trading_name,c.registration_number,...portfolio.filter(r=>(salary?r.sme_id:r.obligor_id)===c.id).map(r=>r.account_no)].join(' ').toLowerCase().includes(search.trim().toLowerCase()));
  return <div className="space-y-3 text-xs text-[#310264]">
   {notice&&<p className="rounded-xl bg-teal-50 p-3 font-semibold text-teal-900" role="status">{notice}</p>}
@@ -309,6 +310,7 @@ export function RepaymentCards({family,user,facilities=emptyRows,advances=emptyR
   <Review rows={pending} refresh={()=>{message('Payment request updated.');reload()}}/>
   {!queueOnly&&<>
     <div className="flex flex-wrap items-center justify-between gap-2">
+      {salary&&!selected&&advances.some(issued)&&<SalaryStatement/>}
       {selected?<button className={secondary} onClick={()=>open('')}>&larr; All companies</button>:
       <input aria-label="Search companies" type="search" className={field+' max-w-sm'} value={search} onChange={e=>filter(e.target.value)} placeholder="Search company, registration or loan account"/>}
       <button className={secondary} onClick={reload}>Refresh</button>
@@ -342,6 +344,7 @@ export function RepaymentCards({family,user,facilities=emptyRows,advances=emptyR
           {c.next_payroll_date&&<span>Next payroll {c.next_payroll_date}</span>}
           {c.relationship_manager&&<span className="ml-auto">RM {c.relationship_manager}</span>}
         </div>}
+        {salary&&active.length>0&&<SalaryStatement smeId={c.id}/>}
         {expanded?<FacilityPayment salary={salary} rows={payable} canPay={!!canPay} preview={!!user?.isPreview} start={start}/>:
         <div className="flex flex-wrap items-center justify-end gap-2 border-t pt-3">
           {canPay&&payable.length>0&&(salary||payable.length===1)&&<button className={secondary} onClick={()=>start(payable,salary?'Company salary advances':payable[0].facility_no)}>{salary?'Pay salary advances':'Pay facility'}</button>}
@@ -358,6 +361,7 @@ export function RepaymentCards({family,user,facilities=emptyRows,advances=emptyR
              <strong className="ml-auto">Due {formatKes(sum(list))}</strong>
             </summary>
             <div className="space-y-2 px-3 pb-3">
+             {list.some(issued)&&<SalaryStatement smeId={c.id} employeeId={id}/>}
              {canPay&&list.some(r=>due(r)>0&&!r.reserved_batch)&&<button className={secondary} onClick={()=>start(sorted,list[0].employee_name)}>Pay employee balance</button>}
              {sorted.map(a=><div key={a.id} className="flex flex-wrap items-center justify-between gap-2 border-t py-3">
               <div className="min-w-0 break-words"><strong>{a.advance_no} &middot; {a.requested_at.slice(0,10)}</strong>
@@ -373,14 +377,14 @@ export function RepaymentCards({family,user,facilities=emptyRows,advances=emptyR
          }):rows.map(f=><details className="group rounded-xl border p-3" key={f.id}>
            <summary className="flex cursor-pointer flex-wrap items-center gap-2"><ChevronDown className="h-4 w-4 group-open:rotate-180"/><strong>{f.facility_no}</strong> · Loan account {f.account_no} · {f.status}<b className="ml-auto">Due {formatKes(due(f))}</b></summary>
            <div className="mt-3 space-y-2 border-t pt-3"><StatementButton id={f.id}/><p>Limit {formatKes(f.approved_limit_cents)} &middot; Drawn {formatKes(f.disbursed_principal_cents)} &middot; Maturity {f.maturity_date||'Unset'}</p>
-           {drawdowns.filter(d=>d.facility_id===f.id).map(d=><p key={d.id}>{d.drawdown_no} &middot; {formatKes(d.outstanding_cents)} outstanding</p>)}
+           {drawdowns.filter(d=>d.facility_id===f.id).map(d=><p key={d.id}>{d.drawdown_no} &middot; {formatKes(d.loan_due??d.outstanding_cents)} outstanding{d.loan_invoice_id&&' including interest'}</p>)}
            {canPay&&payable.length>1&&payable.includes(f)&&<button className={secondary} onClick={()=>start([f],f.facility_no)}>Pay this facility</button>}</div>
          </details>)}
         </>}
        </article>
      })}
     </div>
-    {pay&&<Pay user={user} target={pay} context={ctx} drawdowns={drawdowns.filter(d=>d.outstanding_cents>0)} close={()=>setPay(undefined)} done={m=>{message(m);setPay(undefined);update(v=>v+1)}}/>}
+    {pay&&<Pay user={user} target={pay} context={ctx} drawdowns={drawdowns.filter(d=>d.outstanding_cents>0||d.loan_due>0)} close={()=>setPay(undefined)} done={m=>{message(m);setPay(undefined);update(v=>v+1)}}/>}
   </>}
  </div>
 }

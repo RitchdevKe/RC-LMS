@@ -1,3 +1,4 @@
+import { ceiling, PayrollQuote } from '../../components/PayrollQuote';
 import {IndividualQuote} from './IndividualQuote';
 import { NumberField } from '../../components/common/NumberField';
 import React, { useEffect, useMemo, useState } from 'react';
@@ -96,6 +97,7 @@ export const CreditModule: React.FC<CreditModuleProps> = ({
   const category=(s:any)=>!s.working_capital_enabled?'EMPLOYER':s.payroll_financing_enabled||s.salary_advance_enabled?'BOTH':'SME';
   const [group,setGroup]=useState('BOTH');
   const [newAppOpen, setNewAppOpen] = useState(false);
+  const [payrollLimit, setPayrollLimit] = useState('');
   const [appForm, setAppForm] = useState({
     borrowerType: 'SME' as 'SME' | 'INDIVIDUAL',
     borrowerId: '',
@@ -126,7 +128,7 @@ export const CreditModule: React.FC<CreditModuleProps> = ({
   const [statementRef, setStatementRef] = useState('');
   // Each product's own limits, so the form checks the same minimum and maximum as the server.
   const [products, setProducts] = useState<Array<{ id: string; name: string; family: string; structure: string; status: string; is_default: number;
-    version: number; interest_rate_bps: number; min_amount_cents: number; max_amount_cents: number }>>([]);
+    version: number; fee_bps:number; interest_rate_bps: number; min_amount_cents: number; max_amount_cents: number }>>([]);
   useEffect(() => {
     apiFetch<{ products: typeof products }>('/credit/products').then((d) => setProducts(d.products || [])).catch(() => undefined);
   }, []);
@@ -149,11 +151,13 @@ export const CreditModule: React.FC<CreditModuleProps> = ({
     const borrower=id?items.find(s=>s.id===id):items[0];
     setGroup(next);
     const pf=family==='PAYROLL_FINANCING'||next==='EMPLOYER';
+    const limit=pf ? borrower?.payrollLimits?.[0] : null;
+    setPayrollLimit(limit?.id||'');
     const type=person?'INDIVIDUAL_LOAN':pf?'PAYROLL_FINANCING':'WORKING_CAPITAL';
     const pick=offered(type).find(p=>p.id===productId)||offered(type).find(p=>p.is_default)||offered(type)[0];
     setAppForm(prev=>({...prev,borrowerType:person?'INDIVIDUAL':'SME',borrowerId:borrower?.id||'',
       productFamily:type,productId:pick?.id||'',
-      structure:pf||pick?.structure==='REVOLVING'?'REVOLVING':'TERM',requestedAmountKes:0,tenorDays:person?30:0,purpose:'',monthlyRevenueKes:0,monthlyExpenseKes:0}));
+      structure:pf||pick?.structure==='REVOLVING'?'REVOLVING':'TERM',requestedAmountKes:pf?ceiling(borrower?.confirmedPayrollCents,limit?.fee_bps??pick?.fee_bps,limit?.available)/100:0,tenorDays:person||pf?30:0,purpose:'',monthlyRevenueKes:0,monthlyExpenseKes:0}));
   };
   useEffect(()=>{
     if(!creditStart||!smes.length)return;
@@ -164,7 +168,9 @@ export const CreditModule: React.FC<CreditModuleProps> = ({
   },[creditStart,smes]);
   // Products can finish loading after the form opens, so fall back to the standard one.
   const product=offered(appForm.productFamily).find(p=>p.id===appForm.productId)||offered(appForm.productFamily).find(p=>p.is_default)||offered(appForm.productFamily)[0];
-  const minKes=product?product.min_amount_cents/100:1,maxKes=product?product.max_amount_cents/100:undefined;
+  const selectedLimit=company?.payrollLimits?.find((f:any)=>f.id===payrollLimit);
+  const minKes=appForm.productFamily==='PAYROLL_FINANCING'?0.01:product?product.min_amount_cents/100:1;
+  const maxKes=appForm.productFamily==='PAYROLL_FINANCING'?Math.min(ceiling(company?.confirmedPayrollCents,selectedLimit?.fee_bps??product?.fee_bps,selectedLimit?.available),product?.max_amount_cents??Infinity)/100:product?product.max_amount_cents/100:undefined;
   const structures=product?.structure.split('_OR_')||['TERM'];
   const structure=(structures.includes(appForm.structure)?appForm.structure:structures[0]) as 'TERM'|'REVOLVING'|'ADVANCE';
   const blocked=!appForm.borrowerId||!product||(!individual&&!(appForm.productFamily==='PAYROLL_FINANCING'?company?.payroll_financing_enabled:company?.working_capital_enabled));
@@ -369,6 +375,7 @@ export const CreditModule: React.FC<CreditModuleProps> = ({
                             {app.application_no}
                           </span>
                           <Badge tone="purple">{app.product_name||app.product_family}</Badge>
+                          {app.payroll_kind && <Badge tone="teal">{app.payroll_kind==='LIMIT'?'Limit only':'Loan request'}</Badge>}
                         </div>
                         <div className="mt-1 truncate text-sm font-bold text-[#1A0D2E]">{app.borrower_name}</div>
                         <div className="mt-0.5 line-clamp-1 text-[11px] text-[#5B4D72]">{app.purpose}</div>
@@ -410,7 +417,7 @@ export const CreditModule: React.FC<CreditModuleProps> = ({
                       <div>
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="font-mono-num text-xs font-bold text-[#FE9A02]">
-                            {selectedApp.application_no}
+                            {selectedApp.application_no}{selectedApp.payroll_kind && (selectedApp.payroll_kind==='LIMIT'?' · Payroll limit':' · Loan against '+selectedApp.payroll_limit_no)}
                           </span>
                           <span className="rounded-full bg-white/15 px-2.5 py-0.5 text-[10px] font-bold">
                             {selectedApp.structure} • {selectedApp.tenor_days} days
@@ -641,7 +648,7 @@ export const CreditModule: React.FC<CreditModuleProps> = ({
                       <td className="px-4 py-3">
                         <div className="font-mono-num font-bold text-[#310264]">{app.application_no}</div>
                         <div className="font-semibold text-[#1A0D2E]">{app.borrower_name}</div>
-                        <div className="text-[10px] text-[#9403AC]">{app.product_family}</div>
+                        <div className="text-[10px] text-[#9403AC]">{app.product_family}{app.payroll_kind && (app.payroll_kind==='LIMIT'?' · Limit only':' · Loan against '+app.payroll_limit_no)}</div>
                       </td>
                       <td className="px-4 py-3">
                         <div className="font-mono-num font-bold text-[#310264]">
@@ -721,7 +728,7 @@ export const CreditModule: React.FC<CreditModuleProps> = ({
             try {
               await apiFetch('/credit/applications', {
                 method: 'POST',
-                body: JSON.stringify({...appForm,structure,productId:product?.id,borrowerType:group,expectedVersion:product?.version}),
+                body: JSON.stringify({...appForm,structure,...(appForm.productFamily==='PAYROLL_FINANCING'?{payrollPurpose:payrollLimit?'LOAN':'LIMIT',payrollLimitId:payrollLimit||undefined}:{}),productId:product?.id,borrowerType:group,expectedVersion:product?.version}),
               });
               setNewAppOpen(false);
               setAppForm((prev) => ({ ...prev, purpose: '', collateralSummary: '', technicalNotes: '' }));
@@ -780,18 +787,31 @@ export const CreditModule: React.FC<CreditModuleProps> = ({
                 className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
               >
                 {structures.includes('TERM')&&<option value="TERM">Term Facility</option>}
-                {structures.includes('REVOLVING')&&<option value="REVOLVING">Revolving Limit</option>}
+                {structures.includes('REVOLVING')&&<option value="REVOLVING">{appForm.productFamily==='PAYROLL_FINANCING'?'Revolving':'Revolving Limit'}</option>}
               </select>
             </div>
           </div>
 
+          {appForm.productFamily==='PAYROLL_FINANCING' && <label className="block font-semibold text-[#310264]">Payroll request type
+            <select aria-label="Payroll request type" className="mt-1 w-full min-w-0 rounded-xl border px-3 py-2"
+              value={payrollLimit} onChange={e=>{
+                const value=e.target.value;
+                const line=company?.payrollLimits?.find((f:any)=>f.id===value);
+                setPayrollLimit(value);
+                setAppForm(prev=>({...prev,requestedAmountKes:ceiling(company?.confirmedPayrollCents,line?.fee_bps??product?.fee_bps,line?.available)/100,tenorDays:30}));
+              }}>
+              <option value="">Payroll limit only</option>
+              {company?.payrollLimits?.map((f:any)=><option key={f.id} value={f.id}>Loan against {f.facility_no}</option>)}
+            </select>
+            <span className="mt-1 block text-xs font-normal">{payrollLimit?'Confirmed net payroll: '+formatKes(company?.confirmedPayrollCents||0)+' · Available limit: '+formatKes(selectedLimit?.available||0)+'. You can request less.':'Limits are excluded from loan demand. Choose an approved limit to request funds.'}</span>
+          </label>}
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             <div>
-              <label className="mb-1 block font-bold text-[#310264]">Requested Amount (KES)</label>
+              <label className="mb-1 block font-bold text-[#310264]">{appForm.productFamily==='PAYROLL_FINANCING'&&!payrollLimit?'Requested limit (KES)':'Requested Amount (KES)'}</label>
               <NumberField
                 type="number"
                 required
-                min={minKes}
+                step={0.01} min={minKes}
                 max={maxKes}
                 aria-label="Requested Amount (KES)" value={appForm.requestedAmountKes||''}
                 onChange={(e) => setAppForm({ ...appForm, requestedAmountKes: Number(e.target.value) })}
@@ -803,7 +823,7 @@ export const CreditModule: React.FC<CreditModuleProps> = ({
                 <select className="mt-1 w-full rounded-xl border px-3 py-2" value={appForm.tenorDays} onChange={e=>setAppForm({...appForm,tenorDays:Number(e.target.value)})}>
                   {[1,2,3].map(n=><option key={n} value={30*n}>{n} month{n>1?'s':''}</option>)}
                 </select></label>:<label className="block font-bold text-[#310264]">Tenor (Days)
-                <NumberField required min={30} max={3650} value={appForm.tenorDays||''} onChange={e=>setAppForm({...appForm,tenorDays:Number(e.target.value)})} className="mt-1 w-full rounded-xl border px-3 py-2" />
+                <NumberField required min={30} max={payrollLimit?30:3650} disabled={!!payrollLimit} value={appForm.tenorDays||''} onChange={e=>setAppForm({...appForm,tenorDays:Number(e.target.value)})} className="mt-1 w-full rounded-xl border px-3 py-2" />
               </label>}
             </div>
           </div>
@@ -818,7 +838,9 @@ export const CreditModule: React.FC<CreditModuleProps> = ({
 
           {!!company?.salary_advance_enabled&&<p>Employees can request salary advances through Staff or USSD after payroll approval.</p>}
           {individual&&<IndividualQuote amount={Math.round(appForm.requestedAmountKes*100)} days={appForm.tenorDays} rate={product?.interest_rate_bps??0}/>}
-          {product&&maxKes&&<p>{(product.interest_rate_bps/100).toFixed(2)}% a month. Amounts from KES {minKes.toLocaleString()} to KES {maxKes.toLocaleString()}.</p>}
+          {payrollLimit&&<PayrollQuote amount={appForm.requestedAmountKes} net={company?.confirmedPayrollCents} line={selectedLimit} choose={n=>setAppForm(prev=>({...prev,requestedAmountKes:n}))}/>}
+          {payrollLimit && !maxKes && <p role="alert">No confirmed payroll or available credit. Review the roster and limit first.</p>}
+          {!payrollLimit&&product&&!!maxKes&&<p>{(product.interest_rate_bps/100).toFixed(2)}% a month. Amounts from KES {minKes.toLocaleString()} to KES {maxKes.toLocaleString()}.</p>}
           {!individual&&!isScorecardApplicable(appForm.productFamily) && (
             <div className="rounded-xl border border-[#087F8C]/35 bg-[#F0FAFB] px-3 py-2 text-[11px] text-[#06636D]">
               <strong>Fully Secured Product:</strong> {appForm.productFamily.replace('_', ' ')} is exempt from Alternative-Data Risk Scoring (which applies only to Working Capital & Digital Infrastructure Financing).

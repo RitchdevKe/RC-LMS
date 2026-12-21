@@ -1,3 +1,6 @@
+import {grossPayroll,payrollCeiling,payrollNet} from '../src/domain/payrollBilling.js';
+import { payrollCapacity } from '../src/domain/employerLimits.js';
+import { OPEN_LOAN_DEMAND } from '../src/domain/loanDemand.js';
 import { reviewDocument } from '../src/domain/documentReview.js';
 import { explainCredit } from '../src/domain/creditExplanation.js';
 import { parseStatementCsv } from '../src/domain/statementParser.js';
@@ -1255,6 +1258,15 @@ test('SA-04 & SA-05: Fired/Left employee blocks new requests while preserving em
 
 test('SA-06, SA-07, PF-01, PF-02, PF-03, PF-07: Payroll batch maker-checker, netting, idempotent partial retry & duplicate recovery guard', () => {
   const db = setupFreshDb();
+  const pendingPayroll = () => db.prepare(`SELECT COALESCE(SUM(requested_amount_cents),0) cents FROM ${OPEN_LOAN_DEMAND}
+    WHERE product_family='PAYROLL_FINANCING'`).get()?.cents;
+  // With a fresh application there is no previously funded or closed facility to exclude.
+  db.prepare("UPDATE credit_applications SET product_family='PAYROLL_FINANCING',structure='REVOLVING',status='APPROVED' WHERE id='app_pending_1'").run();
+  assert.equal(pendingPayroll(),0);
+  db.prepare("INSERT INTO payroll_application_intents(application_id,kind,limit_facility_id) VALUES('app_pending_1','LOAN','fac_pf_1')").run();
+  assert.equal(pendingPayroll(),kesToCents(4500000));
+  db.prepare("UPDATE credit_applications SET status='DECLINED' WHERE id='app_pending_1'").run();
+  assert.equal(pendingPayroll(),0);
   // Seeded emp_2 (Kevin Otieno) has open Salary Advance SA-000001 for KES 10,000.
   const batch = preparePayrollBatch(db, {
     smeId: 'sme_1',
@@ -1297,6 +1309,7 @@ test('SA-06, SA-07, PF-01, PF-02, PF-03, PF-07: Payroll batch maker-checker, net
   assert.equal((approved.batch as { status: string }).status, 'SME_APPROVED');
 
   // PF-03: Release with simulated failure on emp_2 -> emp_1 PAID, emp_2 FAILED
+  assert.equal(pendingPayroll(),Math.round(10800000/0.975));
   const partial = releasePayrollBatch(db, {
     batchId: pb.id,
     siscomApproverUserId: 'usr_admin_1',
@@ -1304,6 +1317,7 @@ test('SA-06, SA-07, PF-01, PF-02, PF-03, PF-07: Payroll batch maker-checker, net
     simulateFailEmployeeIds: ['emp_2'],
   });
   assert.equal((partial.batch as { status: string }).status, 'PARTIALLY_DISBURSED');
+  assert.equal(pendingPayroll(),Math.round(10800000/0.975)-Math.round(6000000/0.975));
   const lines1 = partial.lines as Array<{ employee_id: string; payout_status: string; provider_ref: string | null }>;
   const emp1LineBefore = lines1.find((l) => l.employee_id === 'emp_1')!;
   assert.equal(emp1LineBefore.payout_status, 'PAID');
@@ -1316,6 +1330,7 @@ test('SA-06, SA-07, PF-01, PF-02, PF-03, PF-07: Payroll batch maker-checker, net
     disbursementDateISO: '2026-11-16',
   });
   assert.equal((retried.batch as { status: string }).status, 'DISBURSED');
+  assert.equal(pendingPayroll(),0);
   const lines2 = retried.lines as Array<{ employee_id: string; payout_status: string; provider_ref: string | null }>;
   assert.equal(lines2.find((l) => l.employee_id === 'emp_1')!.provider_ref, emp1LineBefore.provider_ref);
   assert.equal(lines2.find((l) => l.employee_id === 'emp_2')!.payout_status, 'PAID');
@@ -1712,7 +1727,7 @@ test('CS-04: Credit Scorecard HTTP API persists immutable versioned snapshots & 
         borrowerId: 'sme_1',
         productFamily: 'PAYROLL_FINANCING',
         structure: 'REVOLVING',
-        requestedAmountKes: 2_000_000,
+        requestedAmountKes: 300_000,
         tenorDays: 30,
         purpose: 'Monthly SME net payroll limit',
       }),
@@ -5219,7 +5234,7 @@ test('FAC-01: Phase 4 Loans & Payroll Ops RBAC, Cross-Portal Isolation, 100%-Net
     const pfFacAfter = db
       .prepare(`SELECT outstanding_principal_cents FROM facilities WHERE id = 'fac_pf_1'`)
       .get() as { outstanding_principal_cents: number };
-    assert.equal(pfFacAfter.outstanding_principal_cents - pfFacBefore.outstanding_principal_cents, kesToCents(10000));
+    assert.equal(pfFacAfter.outstanding_principal_cents - pfFacBefore.outstanding_principal_cents, Math.round(1000000/0.975));
 
     const tb = getTrialBalance(db);
     assert.equal(tb.isBalanced, true);
@@ -8158,6 +8173,120 @@ test('Monthly roll call requires independent approval and supports roster-only U
   }
 });
 
+test('Rounded payroll headroom is never disbursed as extra salary or charged interest',()=>{
+  assert.equal(payrollCeiling(10000000,300),10310000);
+  assert.equal(payrollNet(10000000,300),9700000);
+  const db=setupFreshDb();
+  const net=5911874;
+  assert.equal(payrollCeiling(net,300),6100000);
+  assert.equal(grossPayroll(net,300),6094715);
+  db.exec("UPDATE facilities SET fee_bps=300 WHERE id='fac_pf_1'");
+  const batch=preparePayrollBatch(db,{smeId:'sme_1',facilityId:'fac_pf_1',periodLabel:'2026-12',preparedBy:'usr_sme1_prep',
+    lines:[{employeeId:'emp_1',netSalaryCents:2955937},{employeeId:'emp_2',netSalaryCents:2955937}]}).batch!;
+  const batchId=String(batch.id);
+  approvePayrollBatchBySme(db,{smeId:'sme_1',batchId,approverUserId:'usr_sme1_app'});
+  db.exec("UPDATE salary_advances SET requested_amount_cents=requested_amount_cents+1 WHERE id='sa_seed_1'");
+  assert.throws(()=>releasePayrollBatch(db,{batchId,siscomApproverUserId:'usr_admin_1'}),/Salary advances changed/);
+  db.exec("UPDATE salary_advances SET requested_amount_cents=requested_amount_cents-1 WHERE id='sa_seed_1'");
+  const posted=releasePayrollBatch(db,{batchId,siscomApproverUserId:'usr_admin_1'}).batch!;
+  assert.deepEqual([posted.funded_cents,posted.fee_cents,posted.interest_cents,posted.loan_due],[6094715,182841,213315,6308030]);
+  assert.equal(getTrialBalance(db).isBalanced,true);
+});
+
+test('Payroll loan uses confirmed net salary, reserves its parent once, and moves from demand to the book only on release', async () => {
+  const db=setupFreshDb();
+  db.exec("UPDATE sme_employees SET status='LEFT' WHERE sme_id='sme_1' AND id NOT IN ('emp_1','emp_2')");
+  db.exec("UPDATE sme_employees SET net_salary_cents=2955937 WHERE id IN ('emp_1','emp_2')");
+  db.exec("UPDATE net_salary_snapshots SET net_salary_cents=2955937 WHERE employee_id IN ('emp_1','emp_2')");
+  const server=http.createServer(createApp({skipSeed:true}));
+  await new Promise<void>(ok=>server.listen(0,'127.0.0.1',ok));
+  const base='http://127.0.0.1:'+(server.address() as {port:number}).port+'/api';
+  const admin=createSessionForUser('usr_admin_1'),payer=createSessionForUser('usr_sme1_app');
+  const call=(path:string,body?:object,token=admin)=>fetch(base+path,{method:body?'POST':'GET',
+    headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:body&&JSON.stringify(body)});
+  const pending=()=>db.prepare(`SELECT COALESCE(SUM(requested_amount_cents),0) cents FROM ${OPEN_LOAN_DEMAND} WHERE product_family='PAYROLL_FINANCING'`).get()!.cents;
+  try {
+    const available=()=>payrollCapacity(db,'fac_pf_1').available;
+    const before=available();
+    db.exec(`INSERT INTO salary_advances(id,advance_no,sme_id,employee_id,employee_name,snapshot_id,net_salary_snapshot_cents,
+  one_third_limit_cents,requested_amount_cents,processing_fee_cents,net_payout_cents,channel,payout_destination,approval_reason,status,requested_at)
+  SELECT 'extra_qa','SA-TEST-002',sme_id,employee_id,employee_name,snapshot_id,net_salary_snapshot_cents,one_third_limit_cents,
+  2000,200,1800,channel,payout_destination,'Test instalment','DISBURSED',requested_at FROM salary_advances WHERE id='sa_seed_1'`);
+    const report='/credit/salary-statements?smeId=sme_1';
+    assert.equal((await call(report,undefined,payer)).status,403);
+    const all=await (await call(report)).json() as any;
+    assert.ok(all.total.gross>=1000000);
+    assert.equal(all.total.gross,all.total.recovered+all.total.balance);
+    const one=await (await call(report+'&employeeId=emp_2')).json() as any;
+    assert.equal(one.employees.length,1);
+    assert.ok(one.employees[0].batches.length>=2);
+    assert.equal(one.employees[0].batches.at(-1).accumulated,one.total.gross);
+    assert.equal((await call(report+'&employeeId=not_here')).status,404);
+
+    const appPath='/credit/applications';
+    const sme=(await (await call(appPath)).json() as any).smes.find((s:any)=>s.id==='sme_1');
+    assert.equal(sme.confirmedPayrollCents,5911874);
+    const body={borrowerId:'sme_1',borrowerType:'SME',productFamily:'PAYROLL_FINANCING',structure:'REVOLVING',
+      payrollPurpose:'LOAN',payrollLimitId:'fac_pf_1',requestedAmountKes:59118.74,tenorDays:30,purpose:'Employee payroll request'};
+    assert.equal((await call(appPath,{...body,requestedAmountKes:60700.01})).status,400);
+    assert.equal((await call(appPath,{...body,payrollLimitId:'fac_wc_1'})).status,400);
+    assert.equal((await call(appPath,body,payer)).status,403);
+    const reduced=await call(appPath,{...body,requestedAmountKes:45000});
+    assert.equal(reduced.status,201);
+    const id=((await reduced.json()) as any).application.id;
+    assert.equal(pending(),4500000);
+    const checker=createSessionForUser('usr_credit_1');
+    const decision=()=>call(appPath+'/'+id+'/decide',{decision:'APPROVE',disburseImmediately:false,rationale:'Independent payroll approval'},checker);
+    db.exec("UPDATE sme_employees SET status='LEFT' WHERE id='emp_2'");
+    assert.equal((await decision()).status,409);
+    db.exec("UPDATE sme_employees SET status='ACTIVE' WHERE id='emp_2'");
+    const result=await decision();
+    assert.equal(result.status,200,await result.text());
+    const facility=db.prepare('SELECT * FROM facilities WHERE application_id=?').get(id)!;
+    assert.equal(available(),before-4500000);
+    assert.equal(facility.disbursed_principal_cents,0);
+    assert.equal(pending(),4500000);
+    db.prepare(`INSERT INTO rate_overrides(id,entity_type,entity_id,entity_name,rule_key,override_value,updated_by,updated_at)
+      VALUES ('pf_qa','SME','sme_1','QA','PF_MONTHLY_RATE_PCT','4.25','usr_admin_1',?)`).run(new Date().toISOString());
+    const prepared=preparePayrollBatch(db,{smeId:'sme_1',facilityId:String(facility.id),periodLabel:'2026-12',
+      preparedBy:'usr_sme1_prep',lines:[{employeeId:'emp_1',netSalaryCents:2500000},{employeeId:'emp_2',netSalaryCents:1887500}]});
+    db.exec("UPDATE rate_overrides SET override_value='6' WHERE id='pf_qa'");
+    const batchId=String((prepared.batch as any).id);
+    approvePayrollBatchBySme(db,{smeId:'sme_1',batchId,approverUserId:'usr_sme1_app'});
+    assert.equal(pending(),4500000);
+    assert.equal(available(),before-4500000);
+    releasePayrollBatch(db,{batchId,siscomApproverUserId:'usr_admin_1',simulateFailEmployeeIds:['emp_2']});
+    assert.equal(pending(),4500000-Math.round(2500000/0.975));
+    assert.equal(available(),before-4500000);
+    releasePayrollBatch(db,{batchId,siscomApproverUserId:'usr_admin_1'});
+    assert.equal(pending(),0);
+    assert.equal(available(),before-4500000);
+    assert.equal(db.prepare('SELECT status FROM credit_applications WHERE id=?').get(id)!.status,'DISBURSED');
+    assert.equal(db.prepare('SELECT outstanding_principal_cents FROM facilities WHERE id=?').get(facility.id)!.outstanding_principal_cents,4500000);
+    assert.equal(payrollCapacity(db,String(facility.id)).available,0);
+    const bill=db.prepare('SELECT i.* FROM invoices i JOIN payroll_batch_terms t ON t.loan_invoice_id=i.id WHERE t.batch_id=?').get(batchId)!;
+    assert.equal(bill.interest_due_cents,191250);
+    assert.equal(bill.total_amount_cents,4691250);
+    assert.equal(bill.due_date,addCalendarDaysISO(String(bill.issue_date),30));
+    assert.equal(db.prepare("SELECT SUM(l.credit_cents) fee FROM journal_lines l JOIN journals j ON j.id=l.journal_id WHERE j.source_event_id=? AND l.account_code='4020'").get(batchId)!.fee,112500);
+    const dr=db.prepare('SELECT * FROM facility_drawdowns WHERE payroll_batch_id=?').get(batchId)!;
+    const finance=createSessionForUser('usr_finance_1');
+    const incoming={facilityId:facility.id,drawdownId:dr.id,channel:'BANK_TRANSFER',amountKes:46912.5,externalRef:'PAYROLL-CHECK-1'};
+    const imported=await call('/finance/reconciliations/import',{statementRef:incoming.externalRef,channel:incoming.channel,
+      direction:'INBOUND',valueDate:todayNairobiISO(),counterparty:facility.obligor_name,amountKes:incoming.amountKes},finance);
+    assert.equal(imported.status,201,await imported.text());
+    const posted=await approveRecordedPayment(await call('/finance/payments/inbound',incoming));
+    assert.ok(posted.ok,await posted.text());
+    assert.equal(db.prepare('SELECT status FROM invoices WHERE id=?').get(bill.id)!.status,'PAID');
+    assert.equal(db.prepare('SELECT status FROM payroll_batches WHERE id=?').get(batchId)!.status,'SETTLED');
+    assert.equal(db.prepare('SELECT status FROM facilities WHERE id=?').get(facility.id)!.status,'SETTLED');
+    assert.equal(available(),before);
+    assert.equal(pending(),0);
+    assert.equal(getTrialBalance(db).isBalanced,true);
+
+  } finally {server.close();}
+});
+
 test('Employer batch lifecycle shares paid amounts and traceable owners across payroll and main', async () => {
   const db = setupFreshDb();
   const server = http.createServer(createApp({skipSeed:true}));
@@ -8172,6 +8301,19 @@ test('Employer batch lifecycle shares paid amounts and traceable owners across p
     body:body === undefined?undefined:JSON.stringify(body)
   });
   try {
+    // Distinguish an unused limit, a term request and the actual batch that draws it.
+    const demand = async () => {
+      const overview = await (await call(admin,'/dashboard/overview')).json() as any;
+      const metric = (id:string) => overview.coreMetrics.find((m:any)=>m.id===id).valueCents;
+      const hub = await (await call(admin,'/operations/reports-hub?asOf=2030-01-01&productFamily=PAYROLL_FINANCING')).json() as any;
+      return {demand:metric('demand_pipeline'),book:metric('pf_exposure'),pf:hub.portfolio.summary.demandPipelineCents};
+    };
+    const initial=await demand();
+    db.prepare("UPDATE credit_applications SET product_family='PAYROLL_FINANCING',status='APPROVED',structure='REVOLVING' WHERE id='app_1'").run();
+    assert.deepEqual(await demand(),initial);
+    db.prepare("UPDATE credit_applications SET structure='TERM' WHERE id='app_1'").run();
+    db.prepare("INSERT INTO payroll_application_intents(application_id,kind) VALUES('app_1','LIMIT')").run();
+    assert.deepEqual(await demand(),initial); // already funded and settled, even though application says approved
     const path='/sme/payroll-batches';
     const row={employeeId:'emp_2',netSalaryKes:47999.75}; // cents kept, at or below the approved roster salary
     const draft={facilityId:'fac_pf_1',periodLabel:'2026-12',lines:[row]};
@@ -8195,8 +8337,11 @@ test('Employer batch lifecycle shares paid amounts and traceable owners across p
     assert.equal(prepared.status,201);
     const parallel=(await prepared.json()).batch;
     const secondPath=path+'/'+parallel.id;
+    assert.deepEqual(await demand(), initial); // drafts aren't demand
     const approved=await call(employer,secondPath+'/sme-approve',{});
     assert.equal(approved.status,200);
+    const waiting={demand:initial.demand+102590,book:initial.book,pf:initial.pf+102590};
+    assert.deepEqual(await demand(),waiting);
     assert.equal((await call(admin,secondPath+'/release',{})).status,403);
     assert.equal((await (await call(admin,secondPath)).json()).batch.status,'SME_APPROVED');
     const overview=(await (await call(employer,'/sme/overview')).json());
@@ -8207,12 +8352,14 @@ test('Employer batch lifecycle shares paid amounts and traceable owners across p
     assert.equal(reserved.remaining_recovery_cents,line.sa_deduction_cents);
     const finance=createSessionForUser('usr_finance_1');
     assert.equal((await call(finance,secondPath+'/release',{})).status,400);
+    assert.deepEqual(await demand(),waiting); // failed settlement leaves the request in demand
     const instruction=(await (await call(employer,secondPath)).json()).lines[0];
     assert.equal((await call(admin,'/finance/reconciliations/import',{
       statementRef:'TRAINING-CROSS-BATCH-1',channel:'MPESA',direction:'OUTBOUND',valueDate:todayNairobiISO(),
       counterparty:instruction.payout_account,notes:parallel.batch_no,amountKes:1000.25
     })).status,201);
     assert.equal((await call(finance,secondPath+'/release',{})).status,200);
+    assert.deepEqual(await demand(),{...initial,book:initial.book+102590});
     assert.equal((await call(finance,secondPath+'/release',{})).status,400);
     const adminList=(await (await call(admin,path)).json()).batches;
     const employerList=(await (await call(employer,'/sme/overview')).json()).payrollBatches;

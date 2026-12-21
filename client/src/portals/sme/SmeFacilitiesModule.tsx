@@ -1,3 +1,4 @@
+import { ceiling, PayrollQuote } from '../../components/PayrollQuote';
 import {StatementButton} from '../../components/LoanStatement';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
@@ -94,7 +95,7 @@ const PRODUCT_META: Record<
 };
 
 function drawdownHeadroom(facility: any): number {
-  if (facility.status !== 'ACTIVE' || facility.structure !== 'REVOLVING') return 0;
+  if (facility.status !== 'ACTIVE' || (facility.structure !== 'REVOLVING' && facility.product_family!=='PAYROLL_FINANCING')) return 0;
   return (facility.available_limit_cents ?? Math.max(0, Number(facility.approved_limit_cents || 0) - Number(facility.outstanding_principal_cents || 0)));
 }
 
@@ -155,6 +156,7 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
   const canApply = !user.isPreview && Boolean(user.access?.capabilities.canAdd) && ['PRIMARY_OWNER', 'DIRECTOR', 'FINANCE_MANAGER'].includes(String(user.role));
   const sme = data?.sme || {};
   const facilities: any[] = data?.facilities || [];
+  const [payrollLimit,setPayrollLimit] = useState('');
   const drawdowns: any[] = data?.drawdowns || [];
   const receipts: any[] = data?.receipts || [];
   const applications: any[] = data?.applications || [];
@@ -185,7 +187,7 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
   // Portfolio metrics across Credit Lines
   const portfolioMetrics = useMemo(() => {
     const activeLines = facilities.filter((f) => f.status === 'ACTIVE');
-    const totalApprovedCents = facilities.reduce(
+    const totalApprovedCents = facilities.filter(f=>f.payroll_kind!=='LOAN').reduce(
       (sum, f) => sum + Number(f.approved_limit_cents || 0),
       0
     );
@@ -197,7 +199,7 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
       (sum, f) => sum + Number(f.accrued_interest_fees_cents || 0),
       0
     );
-    const totalHeadroomCents = activeLines.reduce(
+    const totalHeadroomCents = activeLines.filter(f=>f.payroll_kind!=='LOAN').reduce(
       (sum, f) =>
         sum +
         drawdownHeadroom(f),
@@ -354,12 +356,15 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
 
   const handleSelectProductFamily = (family: ProductFamilyKey) => {
     const meta = PRODUCT_META[family];
+    const line=family==='PAYROLL_FINANCING'?facilities.find(f=>f.product_family===family&&f.status==='ACTIVE'&&f.payroll_kind!=='LOAN'):null;
+    setPayrollLimit(line?.id||'');
     setAppForm((prev) => ({
       ...prev,
       productFamily: family,
+      requestedAmountKes:family==='PAYROLL_FINANCING'?String(ceiling(data?.confirmedPayrollCents,line?.fee_bps??data?.payrollFeeBps,line?.available_limit_cents)/100):'',
       productSubtype: meta.defaultSubtype,
       structure: meta.defaultStructure,
-      tenorDays: meta.defaultTenor,
+      tenorDays: family==='PAYROLL_FINANCING'?30:meta.defaultTenor,
     }));
   };
 
@@ -404,6 +409,7 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
         body: JSON.stringify({
           productFamily: appForm.productFamily,
           productSubtype: appForm.productSubtype,
+          ...(appForm.productFamily==='PAYROLL_FINANCING'?{payrollPurpose:payrollLimit?'LOAN':'LIMIT',payrollLimitId:payrollLimit||undefined}:{}),
           structure: appForm.structure,
           requestedAmountKes: appForm.requestedAmountKes === '' ? undefined : Number(appForm.requestedAmountKes),
           tenorDays: appForm.tenorDays,
@@ -1244,6 +1250,19 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
                 </div>
               </div>
 
+              {appForm.productFamily==='PAYROLL_FINANCING' && <label className="block text-xs font-bold text-[#310264]">Payroll request type
+                <select className="mt-1 w-full min-w-0 rounded-xl border px-3 py-2" value={payrollLimit} onChange={e=>{
+                  const value=e.target.value;
+                  const limit=facilities.find(f=>f.id===value);
+                  setPayrollLimit(value);
+                  setAppForm(prev=>({...prev,requestedAmountKes:String(ceiling(data.confirmedPayrollCents,limit?.fee_bps??data.payrollFeeBps,limit?.available_limit_cents)/100),tenorDays:30}));
+                }}>
+                  <option value="">Payroll limit only</option>
+                  {facilities.filter(f=>f.product_family==='PAYROLL_FINANCING'&&f.payroll_kind!=='LOAN'&&f.status==='ACTIVE').map(f=>
+                    <option key={f.id} value={f.id}>Loan against {f.facility_no}</option>)}
+                </select>
+                {payrollLimit&&<span className="mt-1 block font-normal">Confirmed net payroll: {formatKes(data.confirmedPayrollCents||0)}. You can request less.</span>}
+              </label>}
               {/* Subtype, Structure & Tenor Controls */}
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <div>
@@ -1296,7 +1315,7 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
                       min={1}
                       max={3650}
                       aria-label="Tenor (Days)"
-                      value={appForm.tenorDays}
+                      disabled={!!payrollLimit} value={appForm.tenorDays}
                       onChange={(e) =>
                         setAppForm((prev) => ({ ...prev, tenorDays: Number(e.target.value) || 30 }))
                       }
@@ -1304,7 +1323,7 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
                     />
                   </div>
                   <div className="mt-1.5 flex gap-1">
-                    {[30, 90, 180, 360].map((d) => (
+                    {(payrollLimit?[30]:[30, 90, 180, 360]).map((d) => (
                       <button
                         key={d}
                         type="button"
@@ -1322,7 +1341,7 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
                 </div>
               </div>
 
-              {/* Financial Sizing & Cashflow Inputs */}
+              {payrollLimit&&<PayrollQuote amount={Number(appForm.requestedAmountKes)} net={data.confirmedPayrollCents} line={facilities.find(f=>f.id===payrollLimit)} choose={n=>setAppForm(prev=>({...prev,requestedAmountKes:String(n)}))}/>}
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
                   <label className="mb-1 block text-xs font-bold text-[#310264]">
@@ -1333,6 +1352,7 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
                     min={0.01}
                     step={0.01}
                     required
+                    max={appForm.productFamily==='PAYROLL_FINANCING'?ceiling(data.confirmedPayrollCents,facilities.find(f=>f.id===payrollLimit)?.fee_bps??data.payrollFeeBps,facilities.find(f=>f.id===payrollLimit)?.available_limit_cents)/100:undefined}
                     aria-label="Requested Limit / Principal (KES)"
                     value={appForm.requestedAmountKes}
                     onChange={(e) =>

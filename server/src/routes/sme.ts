@@ -1,5 +1,7 @@
+import {receiptAllocation,applyFacilityPayment,applyInvoicePayment,invoicePaymentError} from '../domain/invoiceSettlement.js';
+import { payrollBills,payrollInvoice } from '../domain/payrollBilling.js';
 import {facilityAccounts} from '../domain/loanAccounts.js';
-import { payrollCapacity, withPayrollCapacity } from '../domain/employerLimits.js';
+import { confirmedNetPayroll, payrollCapacity, withPayrollCapacity } from '../domain/employerLimits.js';
 import { ownsClientRecord } from '../domain/clientOwner.js';
 import { qaAdvanceStatements } from '../domain/qaAdvanceStatements.js';
 import { approvalCount, queueGate } from '../middleware/approvalAccess.js';
@@ -56,7 +58,7 @@ smeRouter.get('/overview', requirePortal('SME', 'ADMIN'), requireCapability('can
     )
     .all(smeId).map(f=>withPayrollCapacity(db,f));
   const drawdowns = db
-    .prepare(`SELECT * FROM facility_drawdowns WHERE sme_id = ? ORDER BY effective_due_date ASC`)
+    .prepare(`SELECT d.*,t.loan_invoice_id,t.loan_due,t.interest_cents FROM facility_drawdowns d LEFT JOIN (${payrollBills}) t ON t.batch_id=d.payroll_batch_id WHERE d.sme_id = ? ORDER BY effective_due_date ASC`)
     .all(smeId);
   const employees = db
     .prepare(`SELECT * FROM sme_employees WHERE sme_id = ? ORDER BY full_name ASC`)
@@ -145,7 +147,7 @@ smeRouter.get('/overview', requirePortal('SME', 'ADMIN'), requireCapability('can
     .all(smeId);
 
   const totalApprovedLimitCents = (facilities as any[]).reduce(
-    (s, f) => s + Number(f.approved_limit_cents || 0),
+    (s, f) => s + (f.payroll_limit_id ? 0 : Number(f.approved_limit_cents || 0)),
     0
   );
   const totalOutstandingCents = (facilities as any[]).reduce(
@@ -220,6 +222,8 @@ smeRouter.get('/overview', requirePortal('SME', 'ADMIN'), requireCapability('can
       ? qaAdvanceStatements(db, null, null, smeId) : [],
     salaryAdvances,
     payrollBatches,
+    payrollFeeBps:db.prepare("SELECT fee_bps FROM products WHERE family='PAYROLL_FINANCING' ORDER BY is_default DESC,version DESC LIMIT 1").get()?.fee_bps,
+    confirmedPayrollCents: confirmedNetPayroll(db,smeId).cents,
     payrollSalarySources,
     receipts,
     teamUsers,
@@ -496,10 +500,11 @@ smeRouter.get(
       .all();
     const drawdowns = db
       .prepare(
-        `SELECT d.*, f.facility_no, f.obligor_name, pb.batch_no, pb.period_label
+        `SELECT d.*, f.facility_no, f.obligor_name, pb.batch_no, pb.period_label, t.loan_invoice_id,t.loan_due,t.rate_bps,t.interest_cents
          FROM facility_drawdowns d
          LEFT JOIN facilities f ON f.id = d.facility_id
          LEFT JOIN payroll_batches pb ON pb.id = d.payroll_batch_id
+         LEFT JOIN (${payrollBills}) t ON t.batch_id=pb.id
          WHERE f.product_family = 'PAYROLL_FINANCING' OR d.payroll_batch_id IS NOT NULL
          ORDER BY d.effective_due_date ASC`
       )
@@ -510,7 +515,7 @@ smeRouter.get(
            s.salary_advance_enabled, s.payroll_financing_enabled, s.status,
            (SELECT COUNT(*) FROM sme_employees e WHERE e.sme_id = s.id AND e.status = 'ACTIVE') AS active_employees,
            (SELECT COALESCE(SUM(e.net_salary_cents), 0) FROM sme_employees e WHERE e.sme_id = s.id AND e.status = 'ACTIVE') AS monthly_net_payroll_cents,
-           (SELECT COALESCE(SUM(f.approved_limit_cents), 0) FROM facilities f WHERE f.obligor_id = s.id AND f.product_family = 'PAYROLL_FINANCING' AND f.status = 'ACTIVE') AS pf_limit_cents,
+           (SELECT COALESCE(SUM(f.approved_limit_cents), 0) FROM facilities f WHERE f.obligor_id = s.id AND f.product_family = 'PAYROLL_FINANCING' AND f.status = 'ACTIVE' AND NOT EXISTS (SELECT 1 FROM payroll_application_intents i WHERE i.application_id=f.application_id AND i.limit_facility_id IS NOT NULL)) AS pf_limit_cents,
            (SELECT COALESCE(SUM(f.outstanding_principal_cents), 0) FROM facilities f WHERE f.obligor_id = s.id AND f.product_family = 'PAYROLL_FINANCING' AND f.status = 'ACTIVE') AS pf_outstanding_cents,
            (SELECT period||' '||state FROM monthly_roll_calls WHERE sme_id=s.id ORDER BY period DESC,revision DESC LIMIT 1) AS monthly_review,
            (SELECT erp.status FROM employee_roster_periods erp WHERE erp.sme_id = s.id ORDER BY erp.created_at DESC,erp.rowid DESC LIMIT 1) AS latest_roster_status,
@@ -544,7 +549,7 @@ smeRouter.get(
       drawdowns: isSubmoduleAllowed(access, 'payroll:maturity') ? drawdowns : [],
       employerProfiles: reviews ? employerProfiles.map(employer => {
         const review = reviews.get(String(employer.id));
-        employer.pf_available_cents = db.prepare("SELECT id FROM facilities WHERE obligor_type='SME' AND obligor_id=? AND status='ACTIVE' AND product_family='PAYROLL_FINANCING'")
+        employer.pf_available_cents = db.prepare("SELECT id FROM facilities WHERE obligor_type='SME' AND obligor_id=? AND status='ACTIVE' AND product_family='PAYROLL_FINANCING' AND NOT EXISTS (SELECT 1 FROM payroll_application_intents i WHERE i.application_id=facilities.application_id AND i.limit_facility_id IS NOT NULL)")
           .all(employer.id).reduce((sum,f)=>sum+payrollCapacity(db,String(f.id)).available,0);
         return review ? {...employer,monthly_review:review.period+' SUBMITTED',pendingReview:review} : employer;
       }) : [],
@@ -765,14 +770,18 @@ smeRouter.post(
 
     const amountCents = kesToCents(amountKes);
     const isCheque = channel === 'CHEQUE';
-    if (amountCents > fac.outstanding_principal_cents) {
+    const linked=payrollInvoice(db,fac.id,drawdownId);
+    const invalid=linked&&invoicePaymentError(linked,fac.id,amountCents);
+    if(invalid)return void res.status(400).json({error:invalid});
+    const allocation=receiptAllocation(fac,linked,amountCents);
+    if (allocation.principalCents > fac.outstanding_principal_cents) {
       res.status(400).json({
         error: `Repayment amount exceeds outstanding facility principal of KES ${Math.round(fac.outstanding_principal_cents / 100).toLocaleString()}.`,
       });
       return;
     }
     {
-      const error = drawdownPaymentError(db, fac.id, drawdownId, amountCents);
+      const error = drawdownPaymentError(db, fac.id, drawdownId, allocation.principalCents);
       if (error) {
         res.status(400).json({ error });
         return;
@@ -829,6 +838,7 @@ smeRouter.post(
         now
       );
 
+      if(linked)db.prepare('UPDATE payment_receipts SET invoice_id=? WHERE id=?').run(linked.id,rcpId);
       if (statement) matchFacilityStatement(db,String(statement.id),'PAYMENT_RECEIPT',rcpId,rcpNo,req.auth!.userId);
       if (isCheque) {
         // PF-06: Cheque stays PENDING_CLEARING; facility balance is NOT settled yet!
@@ -844,24 +854,9 @@ smeRouter.post(
           ],
         });
       } else {
-        const nextOut = Math.max(0, fac.outstanding_principal_cents - amountCents);
-        db.prepare(
-          `UPDATE facilities SET outstanding_principal_cents = ?, status = CASE WHEN ? = 0 AND accrued_interest_fees_cents = 0 THEN 'SETTLED' ELSE status END WHERE id = ?`
-        ).run(nextOut, nextOut, fac.id);
-
-        if (drawdownId) {
-          applyDrawdownPayment(db, fac.id, drawdownId, amountCents);
-        }
-
-        const recAcct =
-          fac.product_family === 'PAYROLL_FINANCING'
-            ? '1220'
-            : fac.product_family === 'DIGITAL_INFRASTRUCTURE'
-            ? '1240'
-            : fac.obligor_type === 'INDIVIDUAL'
-            ? '1250'
-            : '1230';
-
+        applyFacilityPayment(db,fac,allocation);
+        if(drawdownId&&allocation.principalCents)applyDrawdownPayment(db,fac.id,drawdownId,allocation.principalCents);
+        if(linked)applyInvoicePayment(db,linked,amountCents);
         postJournal(db, {
           sourceModule: 'PAYMENTS',
           sourceEventId: rcpId,
@@ -870,7 +865,7 @@ smeRouter.post(
           postingDate: vDate,
           lines: [
             { accountCode: channel === 'MPESA' ? '1020' : '1010', debitCents: amountCents, subledgerRef: externalRef.trim(), memo: `${channel} receipt` },
-            { accountCode: recAcct, creditCents: amountCents, subledgerRef: `FAC:${fac.id}`, memo: 'Facility principal repayment allocated' },
+            ...allocation.credits,
           ],
         });
       }

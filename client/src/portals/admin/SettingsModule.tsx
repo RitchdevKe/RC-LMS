@@ -32,7 +32,7 @@ import { apiFetch } from '../../api/client';
 import { AuthUser } from '../../types';
 import { Badge } from '../../components/common/Badge';
 import { AccessControl } from './AccessControl';
-import { COMPANY_FEE_RULE, CompanyRates } from './CompanyRates';
+import { COMPANY_PF_RULE, COMPANY_FEE_RULE, CompanyRates } from './CompanyRates';
 import { useInitiatorMayApprove } from '../../hooks/useApprovalControls';
 
 export interface SettingsHubPayload {
@@ -1471,15 +1471,15 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
     });
 
     const standardPct = Number(cfgMap.get('SA_PROCESSING_FEE_BPS') ?? 1000) / 100;
-    const partnerOverrides = rateOverrides.filter((r) => r.rule_key !== COMPANY_FEE_RULE);
+    const partnerOverrides = rateOverrides.filter((r) => r.rule_key !== COMPANY_FEE_RULE && r.rule_key !== COMPANY_PF_RULE);
     const saveCompanyRate = async (key: string, value: string, reason: string, name: string) => {
       setBusyKey('company-rate');
       try {
         const res = await apiFetch<{ pendingApproval?: boolean; message?: string }>('/operations/settings/rates-rules', {
           method: 'PUT',
-          body: JSON.stringify({ updates: [{ key, value }], reason: reason || `Salary advance rate for ${name}` }),
+          body: JSON.stringify({ updates: [{ key, value }], reason: reason || `${key.startsWith('COMPANY_PF_RATE:')?'Payroll interest':'Salary advance rate'} for ${name}` }),
         });
-        onNotify(res?.pendingApproval ? (res.message || 'Sent for approval.') : value ? `${name} now pays ${Number(value)}% on new salary advances.` : `${name} now pays the standard ${standardPct}%.`);
+        onNotify(res?.pendingApproval ? (res.message || 'Sent for approval.') : key.startsWith('COMPANY_PF_RATE:') ? 'Payroll rate updated for new batches.' : value ? `${name} now pays ${Number(value)}% on new salary advances.` : `${name} now pays the standard ${standardPct}%.`);
         onReload();
         return true;
       } catch (e) {
@@ -1611,6 +1611,7 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
         )}
 
         <CompanyRates data={settingsData} standardPct={standardPct} canEdit={canEdit} busy={busyKey === 'company-rate'} save={saveCompanyRate} />
+        <CompanyRates payroll data={settingsData} standardPct={Number((settingsData as any).payrollRateBps ?? 350)/100} canEdit={canEdit} busy={busyKey === 'company-rate'} save={saveCompanyRate} />
 
         <div className="grid gap-5 lg:grid-cols-12">
           {/* Left 7 Cols: Global Referral & Product Rules */}
