@@ -93,6 +93,7 @@ export const ADMIN_NAV_MODULES: NavModule[] = [
     iconName: 'Handshake',
     children: [
       { id: 'crm:sales-team', label: 'Sales Team' },
+      { id: 'crm:enquiries', label: 'Enquiries' },
       { id: 'crm:leads', label: 'Leads' },
       { id: 'crm:campaigns', label: 'Campaigns' },
       { id: 'crm:opportunities', label: 'Opportunities' },

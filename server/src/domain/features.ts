@@ -15,6 +15,7 @@ const ACTIONS: Record<string, Partial<Record<Action, string>>> = {
   'kyc:verification': { canAdd: 'Upload documents', canEdit: 'Edit customer details', canApprove: 'Verify customers' },
   'kyc:documents': { canAdd: 'Upload documents', canApprove: 'Verify documents' },
   'kyc:compliance': { canApprove: 'Run external checks' },
+  'crm:enquiries': { canAdd: 'Add enquiries and prepare registrations', canEdit: 'Update enquiries', canApprove: 'Approve registrations', canDelete: 'Delete enquiries' },
   'crm:leads': { canAdd: 'Add and promote leads', canEdit: 'Update leads' },
   'crm:campaigns': { canAdd: 'Create campaigns', canEdit: 'Change campaign status' },
   'crm:opportunities': { canAdd: 'Add opportunities', canEdit: 'Update opportunities', canApprove: 'Convert to customer' },

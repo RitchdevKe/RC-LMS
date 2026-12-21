@@ -731,6 +731,17 @@ CREATE TABLE IF NOT EXISTS financing_registrations (
  accepted_at TEXT, lead_id TEXT UNIQUE REFERENCES leads(id)
 );
 CREATE INDEX IF NOT EXISTS registration_caller ON financing_registrations(caller_id,purpose,email);
+-- Website enquiries and portal registrations. A registration gives no access until it is approved.
+CREATE TABLE IF NOT EXISTS enquiries (
+ id TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK(kind IN ('ENQUIRY','REGISTRATION')),
+ status TEXT NOT NULL CHECK(status IN ('NEW','CONTACTED','CLOSED','PENDING','APPROVED','DECLINED')),
+ source TEXT NOT NULL, enquiry_type TEXT NOT NULL, portal TEXT CHECK(portal IN ('SME','CLIENT')),
+ contact_name TEXT NOT NULL, company_name TEXT, email TEXT, phone TEXT, message TEXT NOT NULL DEFAULT '', notes TEXT,
+ registration_number TEXT, kra_pin TEXT, sector TEXT, county TEXT, address TEXT, payday INTEGER, employees INTEGER,
+ consent_json TEXT, import_key TEXT UNIQUE, prepared_by TEXT, decided_by TEXT, decided_at TEXT, decision_note TEXT,
+ sme_id TEXT REFERENCES smes(id), user_id TEXT REFERENCES users(id), created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS enquiries_status ON enquiries(status,created_at);
 CREATE TABLE IF NOT EXISTS financing_invitations (
  id TEXT PRIMARY KEY, purpose TEXT NOT NULL CHECK(purpose IN ('PAYROLL','WORKING_CAPITAL')),
  user_id TEXT NOT NULL REFERENCES users(id), portal TEXT NOT NULL, owner_id TEXT NOT NULL,

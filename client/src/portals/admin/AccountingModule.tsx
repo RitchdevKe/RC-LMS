@@ -1,4 +1,5 @@
 import { QaAdvanceLedger, type QaStatement } from '../../components/QaAdvanceLedger';
+import { downloadCsv } from '../../utils/csv';
 import { useInitiatorMayApprove } from '../../hooks/useApprovalControls';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
@@ -177,22 +178,6 @@ const JOURNAL_TEMPLATES = [
     ],
   },
 ];
-
-function downloadCsv(filename: string, headers: string[], rows: (string | number)[][]) {
-  const esc = (value: string | number) => {
-    let text = String(value ?? '');
-    if (typeof value === 'string' && /^[\s]*[=+@-]/.test(text) && !/^-?\d+(\.\d+)?$/.test(text)) text = "'" + text;
-    return '"' + text.replace(/"/g, '""') + '"';
-  };
-  const csv = [headers.map(esc).join(','), ...rows.map(row => row.map(esc).join(','))].join('\r\n');
-  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  a.click();
-  URL.revokeObjectURL(url);
-}
 
 export const AccountingModule: React.FC<AccountingModuleProps> = ({
   activeNav,

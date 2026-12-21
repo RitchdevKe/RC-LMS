@@ -53,6 +53,7 @@ export const ALL_ADMIN_SUBMODULES: Array<{ moduleKey: string; submoduleId: strin
   { moduleKey: 'registration', submoduleId: 'kyc:verification' },
   { moduleKey: 'registration', submoduleId: 'kyc:documents' },
   { moduleKey: 'registration', submoduleId: 'kyc:compliance' },
+  { moduleKey: 'crm', submoduleId: 'crm:enquiries' },
   { moduleKey: 'crm', submoduleId: 'crm:leads' },
   { moduleKey: 'crm', submoduleId: 'crm:campaigns' },
   { moduleKey: 'crm', submoduleId: 'crm:opportunities' },

@@ -54,6 +54,8 @@ const REQUESTS: Array<{ key: ApprovalActionKey; noun: [string, string]; tab: str
     sql: `SELECT id, requested_by AS maker, description AS label, requested_at AS created_at FROM manual_journal_requests WHERE status='PENDING'` },
   { key: 'EMPLOYER_LIMIT', noun: ['credit limit request','credit limit requests'], tab:'registration:smes', cap:'canApprove',
     sql: `SELECT r.id,r.requested_by maker,s.legal_name label,r.created_at FROM employer_limit_requests r JOIN smes s ON s.id=r.sme_id WHERE r.status='PENDING'` },
+  { key: 'PORTAL_REGISTRATION', noun: ['company registration', 'company registrations'], tab: 'crm:enquiries', cap: 'canApprove',
+    sql: `SELECT id, prepared_by AS maker, company_name AS label, updated_at AS created_at FROM enquiries WHERE kind='REGISTRATION' AND status='PENDING'` },
   { key: 'PRODUCT_PRICING', noun: ['product change', 'product changes'], tab: 'credit:products', cap: 'canApprove',
     sql: `SELECT id, requested_by AS maker, COALESCE((SELECT name FROM products WHERE id=product_id), json_extract(changes_json,'$.name'), product_id) AS label, created_at FROM product_pricing_requests WHERE status='PENDING'` },
   { key: 'STAFF_PAY_CHANGE', noun: ['staff pay or bank change', 'staff pay or bank changes'], tab: 'hr:staff', cap: 'canApprove',

@@ -40,6 +40,7 @@ const PortalLoader: React.FC = () => (
 );
 
 const EmployerDesk=lazy(()=>import('./portals/admin/EmployerDesk'));
+const EnquiriesModule=lazy(()=>import('./portals/admin/EnquiriesModule').then(m=>({default:m.EnquiriesModule})));
 const SalesDesk=lazy(()=>import('./portals/admin/SalesDesk'));
 
 function WorkspaceViews({ labels, children }: {
@@ -271,6 +272,7 @@ export function App() {
       );
     }
     if (activeNav === 'settings:approvals') return <ApprovalRules/>;
+    if (activeNav === 'crm:enquiries') return <EnquiriesModule user={user} />;
     if (activeNav === 'crm:sales-team') return <SalesDesk user={user} commissions={false} />;
 
     if (activeNav === 'registration:smes') {

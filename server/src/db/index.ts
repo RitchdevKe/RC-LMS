@@ -831,6 +831,7 @@ function applyIdempotentMigrations(db: DatabaseSync): void {
       ['registration', 'kyc:verification'],
       ['registration', 'kyc:documents'],
       ['registration', 'kyc:compliance'],
+      ['crm', 'crm:enquiries'],
       ['crm', 'crm:leads'],
       ['crm', 'crm:campaigns'],
       ['crm', 'crm:opportunities'],
@@ -1101,6 +1102,11 @@ function applyIdempotentMigrations(db: DatabaseSync): void {
       }
     });
   }
+  // Enquiries opens for the roles that already work with leads; each role can then be changed in Widgets.
+  db.prepare(`INSERT OR IGNORE INTO role_permissions (id, role_id, user_id, module_key, submodule_id, allowed, updated_at)
+    SELECT 'rp_' || role_id || '_crm_enquiries', role_id, NULL, 'crm', 'crm:enquiries', allowed, ? FROM role_permissions l
+    WHERE l.submodule_id='crm:leads' AND l.user_id IS NULL AND l.role_id IS NOT NULL
+      AND NOT EXISTS (SELECT 1 FROM role_permissions e WHERE e.role_id=l.role_id AND e.user_id IS NULL AND e.submodule_id='crm:enquiries')`).run(govNow);
   // Backfill any newly added ADMIN_NAV_MODULES submodules into role_permissions idempotently
   const extraSubmodules: Array<[string, string]> = [
     ['operations', 'operations:approvals'],

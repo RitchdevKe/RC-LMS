@@ -723,6 +723,11 @@ export const ClientPortal: React.FC<{
                   onChange={(e) => setDocForm({ ...docForm, docType: e.target.value })}
                   className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
                 >
+                  {user.smeId && <>
+                    <option value="BUSINESS_CERTIFICATE">Company registration certificate</option>
+                    <option value="CR12_OWNERSHIP">CR12 and ownership</option>
+                    <option value="OWNER_ID">Owner ID</option>
+                  </>}
                   <option value="MPESA_STATEMENT">M-Pesa Statement</option>
                   <option value="BANK_STATEMENT">Bank Statement</option>
                   <option value="KRA_TAX_COMPLIANCE">KRA Tax Compliance (TCC)</option>

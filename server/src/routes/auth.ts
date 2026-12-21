@@ -50,7 +50,7 @@ function dummyHash(): string {
   return dummy ??= hashPassword(randomBytes(16).toString('hex'));
 }
 
-function clientIp(req:Request) {
+export function clientIp(req:Request) {
   const peer=req.socket.remoteAddress || '';
   const forwarded=req.get('x-real-ip') || '';
   return ['127.0.0.1','::1','::ffff:127.0.0.1'].includes(peer) && isIP(forwarded) ? forwarded : peer;

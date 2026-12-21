@@ -11,6 +11,7 @@ import { nowNairobiISO } from './money.js';
  */
 export const APPROVAL_ACTIONS = [
   { key: 'EMPLOYER_LIMIT', label: 'Employer and employee credit limits', module: 'Credit' },
+  { key: 'PORTAL_REGISTRATION', label: 'Company registration and portal access', module: 'CRM' },
   { key: 'CREDIT_DECISION', label: 'Credit application approval', module: 'Credit' },
   { key: 'PRODUCT_PRICING', label: 'Product added, edited or deleted', module: 'Credit' },
   { key: 'PAYROLL_BATCH_RELEASE', label: 'Employer payroll batch release', module: 'External Payroll' },

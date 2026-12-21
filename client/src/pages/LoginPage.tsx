@@ -6,6 +6,7 @@ import { AuthUser } from '../types';
 import { apiFetch } from '../api/client';
 import { getPortalMode, isUserAllowedInMode, portalTitleForMode } from '../portalMode';
 import { PasswordRecovery } from './PasswordRecovery';
+import { RegisterPage } from './RegisterPage';
 import './LoginPage.css';
 
 type Method = 'sms' | 'app' | 'email';
@@ -29,6 +30,9 @@ export const LoginPage: React.FC<{
   onAuthenticated: (token: string, user: AuthUser) => void;
 }> = ({ onAuthenticated }) => {
   const portalMode = getPortalMode();
+  // Companies can register themselves on the SME and Payroll sites only.
+  const canRegister = portalMode === 'SME' || portalMode === 'CLIENT';
+  const [registering, setRegistering] = useState(() => canRegister && window.location.pathname === '/register');
   const [sales, setSales] = useState(false);
   const [rescan,setRescan]=useState<'choose'|'email'|'sms'|null>(null);
   const [identifier, setIdentifier] = useState('');
@@ -219,6 +223,11 @@ export const LoginPage: React.FC<{
       setError(e instanceof Error?e.message:'Unable to set password.');
     } finally { setBusy(false); }
   };
+
+  if (registering && canRegister) return <RegisterPage portal={portalMode as 'SME' | 'CLIENT'} onBack={() => {
+    if (window.location.pathname === '/register') window.history.replaceState(null, '', '/');
+    setRegistering(false);
+  }} />;
 
   return (
     <div data-portal={portalMode === 'ALL' ? 'ADMIN' : portalMode} className="relative flex min-h-screen w-full flex-col items-center justify-center overflow-hidden bg-[#1A0436] px-4 py-6">
@@ -427,10 +436,20 @@ export const LoginPage: React.FC<{
               </form>
             )}
 
+            {canRegister && !help && !changing && !verifying && (
+              <div className="mt-3 border-t border-white/15 pt-3">
+                <p className="mb-2 text-center text-xs text-white/85">New to MKASH?</p>
+                <button type="button" disabled={busy} onClick={() => { reset(); setPassword(''); setRegistering(true); }}
+                  className="min-h-11 w-full rounded-xl border border-[#FE9A02] text-sm font-bold text-[#FFAC28] transition hover:bg-white/10 disabled:opacity-60">
+                  Register your company
+                </button>
+              </div>
+            )}
+
             {/* Clean Production Help Text */}
             <div className="mt-3 text-center text-xs text-white/80">
-              Need access?{' '}
-              <span className="font-semibold text-[#FE9A02]">{portalMode==='EMPLOYEE'?<CustomerCare/>:'Contact your MKASH Administrator.'}</span>
+              {canRegister ? 'Need help?' : 'Need access?'}{' '}
+              <span className="font-semibold text-[#FE9A02]">{portalMode==='EMPLOYEE'||canRegister?<CustomerCare/>:'Contact your MKASH Administrator.'}</span>
             </div>
           </div>
         </div>

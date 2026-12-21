@@ -12,7 +12,8 @@ import { nowNairobiISO } from '../domain/money.js';
 import { invitationDigest } from '../domain/staffRegistration.js';
 import { policies,acceptance,recordConsent } from '../domain/emailLinks.js';
 import { getDb,runInTx } from '../db/index.js';
-import { authRouter } from './auth.js';
+import { authRouter, clientIp } from './auth.js';
+import { enquiriesRouter, registerCompany, REGISTRATION_POLICY_VERSION } from './enquiries.js';
 import { dashboardRouter } from './dashboard.js';
 import { crmRouter } from './crm.js';
 import { creditRouter } from './credit.js';
@@ -81,6 +82,8 @@ apiRouter.get('/public/invoices/:token', (req, res) => {
 });
 
 apiRouter.post('/public/finance-registration',registerFinancing);
+apiRouter.get('/public/register',(_req,res)=>{res.json({version:REGISTRATION_POLICY_VERSION});});
+apiRouter.post('/public/register',registerCompany(clientIp));
 apiRouter.get('/public/policies',(_req,res)=>{res.set('Cache-Control','no-store').json({documents:policies()});});
 const consentError={error:'Review and accept the current Terms and Conditions and Data Policy.'};
 apiRouter.post('/public/email-invoice',(req,res)=>{
@@ -132,6 +135,7 @@ apiRouter.use('/password-setup', passwordSetupRouter);
 apiRouter.use('/auth', authRouter);
 apiRouter.use('/dashboard', dashboardRouter);
 apiRouter.use('/employer-limits', employerLimits);
+apiRouter.use('/enquiries', enquiriesRouter);
 apiRouter.use('/crm', crmRouter);
 apiRouter.use('/credit', creditRouter);
 apiRouter.use('/sme', smeRouter);
