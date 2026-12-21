@@ -1,3 +1,4 @@
+import { PayrollBreakdown } from '../../components/PayrollQuote';
 import { NumberField } from '../../components/common/NumberField';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
@@ -194,7 +195,7 @@ export const PayrollOpsModule: React.FC<PayrollOpsModuleProps> = ({
     setRepayForm({
       channel: 'BANK_TRANSFER',
       externalRef: '',
-      amountKes: Number(drw.outstanding_cents || 0) / 100,
+      amountKes: Number(drw.loan_due ?? drw.outstanding_cents ?? 0) / 100,
       valueDate: nairobiTodayISO(),
       proofNotes: `Manual settlement for ${drw.drawdown_no}`,
     });
@@ -357,7 +358,7 @@ export const PayrollOpsModule: React.FC<PayrollOpsModuleProps> = ({
                     </div>
                   </div>
 
-                  {/* Release / Idempotent Retry Controls */}
+                  <PayrollBreakdown batch={batchDetail.batch}/>
                   {canApprove && user?.userId !== batchDetail.batch.prepared_by && user?.userId !== batchDetail.batch.approved_by_sme && ['SME_APPROVED', 'RELEASE_PENDING', 'PARTIALLY_DISBURSED'].includes(batchDetail.batch.status) && (
                     <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E6E0F0] bg-[#FFFBEB] px-5 py-3 text-xs">
                       <span>Import an outbound statement per employee with the payout account as counterparty and the batch number as notes.</span>
@@ -413,7 +414,7 @@ export const PayrollOpsModule: React.FC<PayrollOpsModuleProps> = ({
                               </td>
                               <td className="px-3 py-2.5 font-mono-num">{formatKes(l.net_salary_cents)}</td>
                               <td className="px-3 py-2.5 font-mono-num font-semibold text-[#A30653]">
-                                {formatKes(l.sa_deduction_cents)}
+                                {formatKes(l.sa_deduction_cents)}{l.advance_refs&&<small className="block max-w-44 whitespace-normal break-words">{l.advance_refs}</small>}
                               </td>
                               <td className="px-3 py-2.5 font-mono-num font-bold text-[#310264]">
                                 {formatKes(l.net_payout_cents)}
@@ -447,10 +448,10 @@ export const PayrollOpsModule: React.FC<PayrollOpsModuleProps> = ({
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h1 className="font-display text-xl font-extrabold text-[#310264]">
-                3-Constraint Maturity Board & Manual Settlement
+                Payroll maturities and repayments
               </h1>
               <p className="text-xs text-[#5B4D72]">
-                Every payroll drawdown matures at the earliest of 30 days, 24th of next month, or day before next payroll
+                Principal and interest are due 30 days after release. Existing batches retain their agreed due dates.
               </p>
             </div>
             <div className="flex flex-wrap gap-1.5">
@@ -463,7 +464,7 @@ export const PayrollOpsModule: React.FC<PayrollOpsModuleProps> = ({
           <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <h2 className="inline-flex items-center gap-1.5 text-sm font-extrabold text-[#310264]">
-                <CalendarClock className="h-4 w-4 text-[#F86805]" /> Interactive 3-Constraint Maturity Simulator (PF-04)
+                <CalendarClock className="h-4 w-4 text-[#F86805]" /> Historical maturity simulator · legacy batches only
               </h2>
               <span className="rounded-full bg-[#FAF5FD] px-3 py-1 text-[11px] font-bold text-[#9403AC]">
                 {simPreview ? `Controlling: ${simPreview.controlling} → ${simPreview.effectiveDate}` : 'Choose a next payroll date after disbursement.'}
@@ -564,11 +565,11 @@ export const PayrollOpsModule: React.FC<PayrollOpsModuleProps> = ({
                         </div>
                       </td>
                       <td className="px-4 py-3 font-mono-num">
-                        <div className="font-bold text-[#310264]">{formatKes(d.outstanding_cents)}</div>
-                        <div className="text-[10px] text-[#5B4D72]">of {formatKes(d.principal_cents)}</div>
+                        <div className="font-bold text-[#310264]">{formatKes(d.loan_due??d.outstanding_cents)}</div>
+                        <div className="text-[10px] text-[#5B4D72]">Principal {formatKes(d.principal_cents)}{d.loan_invoice_id&&<> + interest {formatKes(d.interest_cents)}</>}</div>
                       </td>
                       <td className="px-4 py-3 text-right">
-                        {d.status !== 'SETTLED' ? (
+                        {d.status !== 'SETTLED'||d.loan_due>0 ? (
                           canPay ? (
                             <button
                               type="button"
@@ -737,7 +738,7 @@ export const PayrollOpsModule: React.FC<PayrollOpsModuleProps> = ({
                   method: 'POST',
                   body: JSON.stringify({
                     facilityId: repayModal.facility_id,
-                    drawdownId: repayModal.id,
+                    drawdownId: repayModal.id,invoiceId:repayModal.loan_invoice_id||undefined,
                     ...repayForm,
                   }),
                 });
@@ -754,7 +755,7 @@ export const PayrollOpsModule: React.FC<PayrollOpsModuleProps> = ({
           >
             <div className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-3">
               <div><strong>Obligor:</strong> {repayModal.obligor_name} ({repayModal.facility_no})</div>
-              <div><strong>Outstanding Balance:</strong> <span className="font-mono-num font-bold text-[#F86805]">{formatKes(repayModal.outstanding_cents)}</span></div>
+              <div><strong>Outstanding Balance:</strong> <span className="font-mono-num font-bold text-[#F86805]">{formatKes((repayModal.loan_due??repayModal.outstanding_cents))}</span></div>
             </div>
 
             <div className="grid grid-cols-2 gap-2">
@@ -775,7 +776,7 @@ export const PayrollOpsModule: React.FC<PayrollOpsModuleProps> = ({
                 <NumberField
                   type="number"
                   required
-                  aria-label="Amount (KES)" min={0.01} step={0.01} max={repayModal.outstanding_cents / 100}
+                  aria-label="Amount (KES)" min={0.01} step={0.01} max={(repayModal.loan_due??repayModal.outstanding_cents) / 100}
                   value={repayForm.amountKes}
                   onChange={(e) => setRepayForm({ ...repayForm, amountKes: Number(e.target.value) })}
                   className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num"

@@ -27,12 +27,13 @@ test('Employer limits and individual loan settlement are authorised, scoped, and
   };
   try{
     const today=todayNairobiISO(),path='employer-limits/sme_2';
-    const request={kind:'PAYROLL',target:'NEW',amountCents:24000000,review:addCalendarDaysISO(today,15),expiry:addCalendarDaysISO(today,60),reason:'Approved payroll exposure review'};
+    const request={kind:'PAYROLL',target:'NEW',amountCents:19000000,review:addCalendarDaysISO(today,15),expiry:addCalendarDaysISO(today,60),reason:'Approved payroll exposure review'};
     const accept={decision:'APPROVE',reason:'Reviewed current utilisation and documents'};
     const count=()=>db.prepare('SELECT COUNT(*) n FROM journals').get()!.n;
     const before=count();
     await api(path,undefined,createSessionForUser('usr_sme2_owner'),403);
     await api(path,{...request,amountCents:''},maker,400);
+    await api(path,{...request,amountCents:24000000},maker,400);
     const {id}=await api(path,request,maker,201);
     await api(path,request,maker,409);
     await api(path+'/'+id,accept,maker,403);

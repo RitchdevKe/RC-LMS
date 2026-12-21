@@ -263,6 +263,7 @@ export const AdminModulesPart1: React.FC<{creditStart?:{id:string;family:string}
       {/* 8. LOANS & FACILITIES */}
       {mod === 'loans' && (
         <FacilitiesModule
+          openBatches={onNavigate && user?.access?.allowedSubmodules.includes('payroll:batches') ? ()=>onNavigate('payroll:batches') : undefined}
           activeNav={activeNav}
           user={user}
           facData={facData}

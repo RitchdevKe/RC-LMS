@@ -1,6 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 
 export function drawdownPaymentError(db: DatabaseSync, facilityId: string, drawdownId: string | undefined | null, amountCents: number) {
+  if (!amountCents) return null;
   if (!drawdownId) {
     const facility = db.prepare(`SELECT outstanding_principal_cents - COALESCE(
       (SELECT SUM(outstanding_cents) FROM facility_drawdowns WHERE facility_id=f.id), 0) AS unassigned
@@ -19,6 +20,7 @@ export function applyDrawdownPayment(db: DatabaseSync, facilityId: string, drawd
     WHERE id = ? AND facility_id = ?`).run(amountCents, amountCents, drawdownId, facilityId);
   db.prepare(`UPDATE payroll_batches SET status = 'SETTLED' WHERE status = 'DISBURSED'
     AND id = (SELECT payroll_batch_id FROM facility_drawdowns WHERE id = ?)
+    AND NOT EXISTS (SELECT 1 FROM payroll_batch_terms t WHERE t.batch_id=payroll_batches.id)
     AND NOT EXISTS (SELECT 1 FROM facility_drawdowns d WHERE d.payroll_batch_id = payroll_batches.id AND d.outstanding_cents > 0)`).run(drawdownId);
 }
 

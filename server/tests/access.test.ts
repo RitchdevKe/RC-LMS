@@ -109,6 +109,13 @@ test('A company can have its own salary advance rate and past advances keep thei
   try {
     db.exec("INSERT OR REPLACE INTO approval_controls(action_key,approvers,allow_initiator,changed_by,changed_by_name,changed_at) VALUES('RATES_RULES_CHANGE',1,1,'usr_admin_1','Test','2026-01-01')");
     const save = (value: string, smeId = 'sme_1') => call('usr_admin_1', '/operations/settings/rates-rules', 'PUT', { updates: [{ key: 'COMPANY_SA_FEE:' + smeId, value }], reason: 'Agreed with employer' });
+    const payrollRate=(value:string)=>call('usr_admin_1','/operations/settings/rates-rules','PUT',{updates:[{key:'COMPANY_PF_RATE:sme_1',value}],reason:'30 day payroll test'});
+    assert.equal((await payrollRate('55')).status,400);
+    assert.equal((await payrollRate('4.25')).status,200);
+    const terms=(await call('usr_sme1_app','/sme/overview')).body.facilities.find((f:any)=>f.id==='fac_pf_1');
+    assert.equal(terms.batch_rate_bps,425);
+    assert.equal(terms.interest_rate_bps,350);
+    assert.equal((await payrollRate('')).status,200);
     const past = JSON.stringify(db.prepare('SELECT id,processing_fee_cents,net_payout_cents FROM salary_advances ORDER BY id').all());
     assert.equal(salaryAdvanceFeeBps(db, 'sme_1'), 1000);
     for (const bad of ['51', '-1', 'abc', '5.123', '1e1']) assert.equal((await save(bad)).status, 400, bad);

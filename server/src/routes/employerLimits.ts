@@ -1,3 +1,5 @@
+import { confirmedNetPayroll } from '../domain/employerLimits.js';
+import {payrollCeiling} from '../domain/payrollBilling.js';
 import { Router, type Request, type Response } from 'express';
 import { getDb, newId, runInTx } from '../db/index.js';
 import { requireAuth, requirePortal, requireCapability, requireSubmodule, type AuthContext } from '../middleware/auth.js';
@@ -23,14 +25,15 @@ function limits(db:Db,s:Row){
   const today=todayNairobiISO();
   const employees=db.prepare("SELECT id,full_name,employee_code,net_salary_cents FROM sme_employees WHERE sme_id=? AND status='ACTIVE' ORDER BY full_name").all(s.id);
   const rows:Row[]=[];
-  const facilities=db.prepare("SELECT id,facility_no FROM facilities WHERE obligor_id=? AND obligor_type='SME' AND product_family='PAYROLL_FINANCING' AND status NOT IN ('SETTLED','WRITTEN_OFF')").all(s.id);
+  const facilities=db.prepare("SELECT id,facility_no,fee_bps FROM facilities WHERE obligor_id=? AND obligor_type='SME' AND product_family='PAYROLL_FINANCING' AND status NOT IN ('SETTLED','WRITTEN_OFF') AND NOT EXISTS (SELECT 1 FROM payroll_application_intents i WHERE i.application_id=facilities.application_id AND i.kind='LOAN')").all(s.id);
   const pf=product(db,true);
-  for(const f of facilities.length?facilities:[{id:'NEW',facility_no:''}]){
+  const net=confirmedNetPayroll(db,String(s.id)).cents;
+  for(const f of facilities.length?facilities:[{id:'NEW',facility_no:'',fee_bps:pf?.fee_bps}]){
     const target=String(f.id),c=target==='NEW'?undefined:payrollCapacity(db,target);
     const last=approvedLimit(db,s.id,'PAYROLL',target);
     rows.push({kind:'PAYROLL',target,label:'Payroll financing'+(c?' / '+f.facility_no:''),cap:c?.cap??null,
       used:c?.used??0,reserved:c?.reserved??0,free:c?.available??0,review:last?.review_on,expiry:last?.expires_on,
-      min:pf?.min_amount_cents,max:pf?.max_amount_cents,enabled:!!s.payroll_financing_enabled&&(!c||c.status==='ACTIVE')});
+      min:1,max:Math.min(Number(pf?.max_amount_cents||0),payrollCeiling(net,Number(f.fee_bps??300))),enabled:!!s.payroll_financing_enabled&&(!c||c.status==='ACTIVE')});
   }
   const aggregate=approvedLimit(db,s.id,'AGGREGATE',s.id),used=advanceUsage(db,s.id);
   const people=employees.map(e=>{

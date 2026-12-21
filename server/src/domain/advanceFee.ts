@@ -6,9 +6,17 @@ export const COMPANY_FEE_RULE = 'SA_PROCESSING_FEE_PCT';
 /** Prefix used for a company fee inside a Rates & Rules change, so it follows the same approval. */
 export const COMPANY_FEE_PREFIX = 'COMPANY_SA_FEE:';
 
-export function companyFeePct(db: DatabaseSync, smeId: string): string | null {
+export const COMPANY_PF_RULE = 'PF_MONTHLY_RATE_PCT';
+export const COMPANY_PF_PREFIX = 'COMPANY_PF_RATE:';
+
+export function payrollRateBps(db: DatabaseSync, smeId: string, fallback: number) {
+  const rate = companyFeePct(db, smeId, COMPANY_PF_RULE);
+  return rate === null ? fallback : Math.round(Number(rate) * 100);
+}
+
+export function companyFeePct(db: DatabaseSync, smeId: string, rule = COMPANY_FEE_RULE): string | null {
   const row = db.prepare(`SELECT override_value FROM rate_overrides WHERE entity_type='SME' AND entity_id=? AND rule_key=? ORDER BY updated_at DESC LIMIT 1`)
-    .get(smeId, COMPANY_FEE_RULE) as { override_value: string } | undefined;
+    .get(smeId, rule) as { override_value: string } | undefined;
   return row ? row.override_value : null;
 }
 
@@ -21,5 +29,5 @@ export function salaryAdvanceFeeBps(db: DatabaseSync, smeId: string | null | und
 /** Company fee entered as a percentage; empty means "use the standard rate". */
 export function companyFeeError(value: string): string | null {
   if (value === '') return null;
-  return /^\d{1,2}(\.\d{1,2})?$/.test(value) && Number(value) <= 50 ? null : 'A company salary advance rate must be between 0% and 50%, with up to two decimals.';
+  return /^\d{1,2}(\.\d{1,2})?$/.test(value) && Number(value) <= 50 ? null : 'A company rate must be between 0% and 50%, with up to two decimals.';
 }

@@ -22,9 +22,11 @@ import { MetricCard } from '../../components/common/MetricCard';
 import { Modal } from '../../components/common/Modal';
 
 interface FacilitiesModuleProps {
+  openBatches?: () => void;
   activeNav: string;
   user?: AuthUser;
   facData: {
+    payrollDemand?: Array<{id:string;reference:string;status:string;borrower_name:string;requested_amount_cents:number}>;
     facilities: any[];
     drawdowns: any[];
     salaryAdvances: any[];
@@ -59,6 +61,7 @@ export const FacilitiesModule: React.FC<FacilitiesModuleProps> = ({
   activeNav,
   user,
   facData,
+  openBatches,
   onReload,
   onNotify,
   onError,
@@ -183,10 +186,10 @@ export const FacilitiesModule: React.FC<FacilitiesModuleProps> = ({
 
   // Metrics for Register
   const regMetrics = useMemo(() => {
-    const totalLimit = facilities.reduce((s, f) => s + Number(f.approved_limit_cents || 0), 0);
+    const totalLimit = facilities.filter(f=>f.payroll_kind!=='LOAN').reduce((s, f) => s + Number(f.approved_limit_cents || 0), 0);
     const totalOut = facilities.reduce((s, f) => s + Number(f.outstanding_principal_cents || 0), 0);
     const revHeadroom = facilities
-      .filter((f) => f.structure === 'REVOLVING' && f.status === 'ACTIVE')
+      .filter((f) => f.payroll_kind!=='LOAN' && (f.structure === 'REVOLVING'||f.product_family==='PAYROLL_FINANCING') && f.status === 'ACTIVE')
       .reduce(
         (s, f) => s + (f.available_limit_cents ?? Math.max(0, Number(f.approved_limit_cents || 0) - Number(f.outstanding_principal_cents || 0))),
         0
@@ -555,12 +558,37 @@ export const FacilitiesModule: React.FC<FacilitiesModuleProps> = ({
             </div>
           </div>
 
-          <RepaymentCards key="PAYROLL_FINANCING" family="PAYROLL_FINANCING" user={user} facilities={facilities} advances={salaryAdvances} drawdowns={drawdowns} refresh={onReload} />
-          <details className="space-y-4"><summary className="cursor-pointer rounded-xl border bg-white p-3 text-sm font-bold text-[#310264]">Facility servicing and account details</summary>
+          <section aria-label="Payroll funding" className="space-y-3 rounded-2xl border border-[#E6E0F0] bg-white p-4 text-xs text-[#310264]">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h2 className="text-sm font-bold">Payroll funding</h2>
+              {openBatches && <button type="button" onClick={openBatches}
+                className="rounded-xl bg-[#310264] px-4 py-2.5 font-bold text-white">Open payroll batches →</button>}
+            </div>
+            <div className="grid gap-3 sm:grid-cols-3">
+              {[
+                ['Payroll limits', pfFacilities.filter(f=>f.payroll_kind!=='LOAN' && f.status==='ACTIVE').reduce((n,f)=>n+f.approved_limit_cents,0)],
+                ['Awaiting disbursement', (facData.payrollDemand || []).reduce((n,r)=>n+r.requested_amount_cents,0)],
+                ['Outstanding loans', pfFacilities.reduce((n,f)=>n+f.outstanding_principal_cents,0)],
+              ].map(([label, amount])=><div key={label} className="min-w-0 rounded-xl bg-[#F8F6FC] p-3 [overflow-wrap:anywhere]">
+                <span className="text-[#5B4D72]">{label}</span>
+                <strong className="mt-1 block font-mono-num text-base">{formatKes(Number(amount))}</strong>
+              </div>)}
+            </div>
+            {(facData.payrollDemand || []).map(row=><div key={row.id} className="flex flex-wrap items-center justify-between gap-2 border-t border-[#E6E0F0] pt-3 [overflow-wrap:anywhere]">
+              <div><strong>{row.borrower_name}</strong><p className="mt-1 text-[#5B4D72]">{row.reference} · {row.status === 'APPROVED' ? 'Awaiting disbursement' : row.status.replaceAll('_',' ')}</p></div>
+              <strong className="font-mono-num">{formatKes(row.requested_amount_cents)}</strong>
+            </div>)}
+            <p className="leading-relaxed text-[#5B4D72]">Prepare and approve the batch in the Payroll portal. After importing the outbound payment records, select <strong>Release Payroll Batch</strong> in External Payroll → Batches to record the disbursement.</p>
+          </section>
+          <h2 className="text-sm font-bold text-[#310264]">Disbursed payroll loans</h2>
+          {pfFacilities.some(f=>f.disbursed_principal_cents>0)
+            ? <RepaymentCards key="PAYROLL_FINANCING" family="PAYROLL_FINANCING" user={user} facilities={pfFacilities.filter(f=>f.disbursed_principal_cents>0)} advances={salaryAdvances} drawdowns={drawdowns} refresh={onReload} />
+            : <p className="rounded-xl bg-white p-4 text-xs text-[#5B4D72]">No payroll loans have been disbursed.</p>}
+          <details className="space-y-4"><summary className="cursor-pointer rounded-xl border bg-white p-3 text-sm font-bold text-[#310264]">Limits, approvals and facility statements</summary>
           {/* Revolving Payroll Overdraft Cards */}
           <div className="grid gap-4 md:grid-cols-2">
             {pfFacilities.map((f) => {
-              const util = pctOf(f.outstanding_principal_cents, f.approved_limit_cents);
+              const util = pctOf(f.used_limit_cents ?? f.outstanding_principal_cents, f.approved_limit_cents);
               const avail = (f.available_limit_cents ?? Math.max(0, Number(f.approved_limit_cents || 0) - Number(f.outstanding_principal_cents || 0)));
               return (
                 <div key={f.id} className="rounded-2xl border-t-4 border-t-[#9403AC] border border-[#E6E0F0] bg-white p-5 text-xs">
@@ -573,12 +601,12 @@ export const FacilitiesModule: React.FC<FacilitiesModuleProps> = ({
                   </div>
                   <div className="mt-3 grid grid-cols-3 gap-2 rounded-xl bg-[#FAF8FD] p-3">
                     <div>
-                      <div className="text-[10px] text-[#5B4D72]">Approved Limit</div>
+                      <div className="text-[10px] text-[#5B4D72]">{f.payroll_kind==='LOAN'?'Loan request':'Approved limit'}</div>
                       <div className="font-mono-num font-bold text-[#310264]">{formatKes(f.approved_limit_cents)}</div>
                     </div>
                     <div>
-                      <div className="text-[10px] text-[#5B4D72]">Active Drawdowns</div>
-                      <div className="font-mono-num font-bold text-[#F86805]">{formatKes(f.outstanding_principal_cents)}</div>
+                      <div className="text-[10px] text-[#5B4D72]">Utilised</div>
+                      <div className="font-mono-num font-bold text-[#F86805]">{formatKes(f.used_limit_cents ?? f.outstanding_principal_cents)}</div>
                     </div>
                     <div>
                       <div className="text-[10px] text-[#5B4D72]">Available Headroom</div>
@@ -602,7 +630,7 @@ export const FacilitiesModule: React.FC<FacilitiesModuleProps> = ({
           {/* The Maturities tab carries this table with settlement; show it here only to roles without that tab. */}
           {!user?.access?.allowedSubmodules?.includes('payroll:maturity') && <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5">
             <h2 className="mb-3 inline-flex items-center gap-1.5 text-sm font-extrabold text-[#310264]">
-              <CalendarClock className="h-4 w-4 text-[#F86805]" /> Traceable Payroll Drawdowns & 3-Constraint Maturity Rule
+              <CalendarClock className="h-4 w-4 text-[#F86805]" /> Payroll drawdowns and repayment dates
             </h2>
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
@@ -610,7 +638,7 @@ export const FacilitiesModule: React.FC<FacilitiesModuleProps> = ({
                   <tr>
                     <th className="px-3 py-2.5">Drawdown & Obligor</th>
                     <th className="px-3 py-2.5">Disbursed</th>
-                    <th className="px-3 py-2.5">30d / 24th / Next Payroll</th>
+                    <th className="px-3 py-2.5">30-day maturity</th>
                     <th className="px-3 py-2.5">Effective Due & Constraint</th>
                     <th className="px-3 py-2.5">Outstanding</th>
                     <th className="px-3 py-2.5">Status</th>
@@ -625,7 +653,7 @@ export const FacilitiesModule: React.FC<FacilitiesModuleProps> = ({
                       </td>
                       <td className="px-3 py-2.5 font-mono-num whitespace-nowrap">{d.disbursement_date}</td>
                       <td className="px-3 py-2.5 font-mono-num text-[11px] text-[#5B4D72] whitespace-nowrap">
-                        {d.maturity_30d_date || '-'} / {d.maturity_24th_date || '-'} / {d.maturity_next_payroll_date || '-'}
+                        {d.maturity_30d_date || '-'}
                       </td>
                       <td className="px-3 py-2.5">
                         <div className="font-mono-num font-extrabold text-[#F86805]">{d.effective_due_date}</div>
