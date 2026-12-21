@@ -1,3 +1,4 @@
+import { SalaryEye, useSalaryPrivacy } from './SalaryPrivacy';
 import { useState } from 'react';
 import {
   ArrowDownToLine, ArrowUpRight, BadgeCheck, Banknote, CalendarDays, ChevronRight, CircleHelp,
@@ -16,6 +17,7 @@ type Props = {
 
 export function StaffHome({elig:e,state,history,navigate}:Props) {
   const [hidden, hide] = useState(false);
+  const privacy = useSalaryPrivacy(e.snapshotId || 'pending');
   const balance = (cents:number) => hidden ? '••••••' : formatKes(cents);
   const salary = (cents:number) => e.snapshotId ? balance(cents) : 'Awaiting payroll';
   const received = history.filter(h=>STATEMENT_STATUSES.includes(h.status)).reduce((s,h)=>s+h.net_payout_cents,0);
@@ -44,7 +46,7 @@ export function StaffHome({elig:e,state,history,navigate}:Props) {
         <div className="staff-card-top">
           <span className="staff-card-icon"><Wallet size={19}/></span>
           <h2>Remaining advance limit</h2>
-          <button type="button" className="staff-eye" aria-label={hidden?'Show balances':'Hide balances'} onClick={()=>hide(!hidden)}>
+          <button type="button" className="staff-eye" aria-label={hidden?'Show balances':'Hide balances'} onClick={()=>{privacy.show(false);hide(!hidden);}}>
             {hidden?<EyeOff size={19}/>:<Eye size={19}/>}
           </button>
         </div>
@@ -54,10 +56,12 @@ export function StaffHome({elig:e,state,history,navigate}:Props) {
         <div className="staff-card-meta"><CalendarDays size={16}/> {e.windowStartDay}th–{e.windowEndDay}th each month · Nairobi</div>
       </section>
       <section className="staff-card staff-salary">
-        <div className="staff-card-top"><span className="staff-card-icon"><Landmark size={19}/></span><h2>Net salary</h2></div>
-        <strong className="staff-sum">{salary(e.netSalaryCents)}</strong>
+        <div className="staff-card-top"><span className="staff-card-icon"><Landmark size={19}/></span><h2>Net salary</h2>
+          {e.snapshotId && <SalaryEye visible={privacy.visible && !hidden} show={on=>{hide(false);privacy.show(on);}}/>}
+        </div>
+        <strong className="staff-sum">{!e.snapshotId || privacy.visible ? salary(e.netSalaryCents) : '••••••'}</strong>
         <div className="staff-card-meta"><BadgeCheck size={16}/>{e.snapshotId?monthLabel(e.periodLabel):'Confirmation pending'}</div>
-        <div>One-third cap <b>{e.snapshotId?balance(e.oneThirdLimitCents):'Pending'}</b></div>
+        <div>One-third cap <b>{!e.snapshotId ? 'Pending' : privacy.visible ? balance(e.oneThirdLimitCents) : '••••••'}</b></div>
       </section>
       <section className="staff-card staff-recovery">
         <div className="staff-card-top"><span className="staff-card-icon"><CreditCard size={19}/></span><h2>Outstanding</h2></div>

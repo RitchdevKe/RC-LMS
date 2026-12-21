@@ -1,9 +1,10 @@
+import { PrivateSalary, SalaryEye, useSalaryPrivacy } from './SalaryPrivacy';
 import {salaryMethod} from '../../components/PayrollDestination';
 import { StaffHome } from './StaffHome';
 import { AdvanceHistory } from './AdvanceHistory';
 import { requestState, type Eligibility } from './advanceState';
 import './staff.css';
-import {SalaryStatement,STATEMENT_STATUSES} from '../../components/SalaryStatement';
+import {type SalaryReport,STATEMENT_STATUSES} from '../../components/SalaryStatement';
 import { CustomerCare } from '../../components/common/CustomerCare';
 import { QaAdvanceLedger, type QaStatement } from '../../components/QaAdvanceLedger';
 import React, { useEffect, useRef, useState } from 'react';
@@ -19,6 +20,12 @@ import { apiFetch } from '../../api/client';
 import { AuthUser, formatKes, maskId } from '../../types';
 import { Badge } from '../../components/common/Badge';
 import { ClientHelpDesk } from '../client/ClientHelpDesk';
+
+function maskedDestination(value?: string, channel?: string) {
+  if (!value) return 'Not set';
+  const end = channel === 'BANK' ? value.slice(-4) : value.replace(/\D/g,'').slice(-3);
+  return end ? '•••• ' + end : 'Not set';
+}
 
 function downloadStatement(filename: string, statement: unknown) {
   const url = URL.createObjectURL(new Blob([JSON.stringify(statement, null, 2)], {type: 'application/json'}));
@@ -36,12 +43,14 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
   const [elig, setElig] = useState<Eligibility | null>(null);
   const [signIns, setSignIns] = useState<Array<{ id: string; audit_id: string | null; device: string; action: string; status: string; created_at: string }>>([]);
   const [qaStatements,setQaStatements] = useState<QaStatement[]>([]);
+  const [salaryReport,setSalaryReport]=useState<SalaryReport | null>(null);
   const [historyReady, setHistoryReady] = useState(false);
   const [history, setHistory] = useState<any[]>([]);
   const [profile, setProfile] = useState<any | null>(null);
   const [snapshots, setSnapshots] = useState<any[]>([]);
   const [requestNationalId, setRequestNationalId] = useState('');
   const [amountKes, setAmountKes] = useState(0);
+  const salaryPrivacy = useSalaryPrivacy(activeNav + ':' + (elig?.snapshotId || ''));
   const [calcSalaryKes, setCalcSalaryKes] = useState<number | null>(null);
   const [windowSimulatorEnabled, setWindowSimulatorEnabled] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -54,6 +63,7 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
   const [requestError, setRequestError] = useState('');
   useEffect(() => {
     setRequestNationalId('');
+    setCalcSalaryKes(null);
     setReview(null);
     setReceipt(null);
     setRequestError('');
@@ -95,6 +105,11 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
         snapshots: any[];
       }>(`/employee/me${qs}`);
       if (version !== latestLoad.current) return;
+      const needsReport = activeNav==='employee:history' && user.portal==='EMPLOYEE'
+        && res.history.some(h=>STATEMENT_STATUSES.includes(h.status));
+      const report=needsReport ? await apiFetch<SalaryReport>('/employee/salary-statement').catch(()=>null) : null;
+      if (version !== latestLoad.current) return;
+      setSalaryReport(report);
       setErr(null);
       setElig(res.eligibility);
       setSignIns(res.signIns);
@@ -295,7 +310,7 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
               ['Advance to repay', formatKes(cents)],
               ['Processing fee (' + elig.feeBps / 100 + '%)', formatKes(fee)],
               ['You receive', formatKes(cents - fee)],
-              ['Payout to', profile?.payout_channel + ' ending ' + String(profile?.payout_account).slice(-4)],
+              ['Payout to', profile?.payout_channel + ' ' + maskedDestination(profile?.payout_account,profile?.payout_channel)],
             ].map(([label,value]) => <div key={label} className="flex flex-wrap justify-between gap-1"><dt>{label}</dt><dd className="min-w-0 font-bold">{value}</dd></div>)}
           </dl>}
           {reviewing ? <form onSubmit={submitAdvance} className="space-y-3">
@@ -308,7 +323,7 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
       )}
     </section>
   );
-  const salaryKes = Math.max(0, calcSalaryKes ?? elig.netSalaryCents / 100);
+  const salaryKes = Math.max(0, calcSalaryKes ?? (salaryPrivacy.visible ? elig.netSalaryCents / 100 : 0));
   const capKes = Math.floor(salaryKes / 3);
   const transferKes = tiers.filter(tier=>tier<=capKes && tier>=minimumKes && tier<=maximumKes).at(-1) ?? 0;
   const editable = state.open && !submitting && !reviewing && !receipt && !requestError;
@@ -317,12 +332,7 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
 
   return (
     <div className="staff-workspace space-y-4">
-      {activeNav === 'employee:dashboard' && <div className="staff-intro">
-        <div><h1>Welcome, {elig.employeeName.trim().split(/\s+/)[0]}</h1>
-          <p>{elig.smeName}</p>
-        </div>
-        {profile?.payout_account && <span><Smartphone size={15}/> {profile.payout_channel} · •••• {String(profile.payout_account).slice(-4)}</span>}
-      </div>}
+      {activeNav === 'employee:dashboard' && <h1 className="sr-only">Staff home</h1>}
       {windowSimulatorEnabled && <div className="flex flex-wrap items-center gap-2 rounded-xl border bg-white p-2 text-xs">
         <strong>Window simulator</strong>
         {['LIVE','16','10'].map(d=><button type="button" key={d} aria-pressed={simDay===d}
@@ -343,19 +353,23 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
           <section className="staff-panel staff-sim">
             <h2><Calculator size={20}/> Advance simulator</h2>
             <p>Explore how net salary affects your ceiling. Estimates never change your payroll or approved limit.</p>
+            {elig.snapshotId && <div className="staff-private">
+              <span>Confirmed net salary · {salaryPrivacy.visible ? formatKes(elig.netSalaryCents) : '••••••'}</span>
+              <SalaryEye visible={salaryPrivacy.visible} show={on=>{setCalcSalaryKes(null);salaryPrivacy.show(on);}}/>
+            </div>}
             <label>Monthly net salary (KES)
               <input type="number" aria-label="Simulated monthly net salary in KES" inputMode="decimal" step="0.01" min={0}
-                value={salaryKes || ''} onChange={e=>setCalcSalaryKes(Number(e.target.value))}/>
+                placeholder="Enter an estimate" value={salaryKes || ''} onChange={e=>setCalcSalaryKes(Number(e.target.value))}/>
             </label>
-            {calcSalaryKes!==null && elig.snapshotId && <button type="button" className="staff-link" onClick={()=>setCalcSalaryKes(null)}>Use confirmed salary</button>}
-            <dl>
+            {calcSalaryKes!==null && salaryPrivacy.visible && elig.snapshotId && <button type="button" className="staff-link" onClick={()=>setCalcSalaryKes(null)}>Use confirmed salary</button>}
+            {salaryKes > 0 && <dl>
               <div><dt>One-third ceiling</dt><dd>{formatKes(capKes*100)}</dd></div>
               <div><dt>Fee at ceiling ({elig.feeBps/100}%)</dt><dd>{formatKes(calculatorFee)}</dd></div>
               <div><dt>Net at ceiling</dt><dd>{formatKes(capKes*100-calculatorFee)}</dd></div>
-            </dl>
+            </dl>}
             <div aria-live="polite">
               {canTransfer ? <p>Highest permitted tier within this estimate <strong>{formatKes(transferKes*100)}</strong>. Review the actual fee and net payout in your request.</p>
-                : <p><strong>Estimate only. </strong>{receipt?'Track the request in History.':requestError?'Check the request message before continuing.':submitting?'Sending your request…':reviewing?'Select Edit request to change the amount.':!state.open?state.detail:'No permitted tier fits this estimate.'}</p>}
+                : <p><strong>Estimate only. </strong>{receipt?'Track the request in History.':requestError?'Check the request message before continuing.':submitting?'Sending your request…':reviewing?'Select Edit request to change the amount.':!state.open?state.detail:!salaryKes?'Enter a salary or reveal your confirmed pay to calculate a tier.':'No permitted tier fits this estimate.'}</p>}
             </div>
             {canTransfer && <button type="button" className="staff-primary" onClick={()=>{
               setAmountKes(transferKes);
@@ -431,26 +445,15 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
 
       {/* 4. HISTORY & STATEMENTS */}
       {activeNav === 'employee:history' && (
-        <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5">
-          <div className="mb-3 flex items-center justify-between">
-            <div>
-              <h2 className="text-sm font-bold text-[#310264]">
-                History &amp; statements
-              </h2>
-              <p className="text-[11px] text-[#5B4D72]">
-                Your employer, {elig.smeName}, manages repayment through payroll. Expand a request for its fees, statement and repayment details.
-              </p>
-            </div>
-          </div>
-          <button type="button" className="mb-3 mr-2 rounded-lg border px-3 py-2" onClick={() => loadData()}>Refresh history</button>
-          {historyReady && user.portal === 'EMPLOYEE' && history.some(h => STATEMENT_STATUSES.includes(h.status)) && <div className="mb-3"><SalaryStatement own="employee" /></div>}
-          {historyReady && qaStatements.length>0 && <details><summary>QA statements</summary><QaAdvanceLedger records={qaStatements} download={record=>downloadStatement(record.advance_no+'_statement.json',record)} /></details>}
-          {!historyReady ? <p role="status">{err ? 'History unavailable. Refresh to retry.' : 'Loading advance history…'}</p> : history.length === 0 ? (
-            <p className="text-xs text-[#5B4D72]">{qaStatements.length ? 'No production salary advances.' : 'No Salary Advances requested yet.'}</p>
-          ) : (
-            <AdvanceHistory rows={history} download={downloadStatement} help={()=>onNavigate('employee:support')}/>
-          )}
-        </div>
+        <>
+          {!historyReady ? <p role="status">{err ? 'History unavailable. Refresh to retry.' : 'Loading advance history…'}</p> :
+            <AdvanceHistory rows={history} report={salaryReport} download={downloadStatement}
+              help={()=>onNavigate('employee:support')} refresh={()=>loadData()} request={()=>onNavigate('employee:eligibility')}/>}
+          {historyReady && qaStatements.length>0 && <details className="staff-panel">
+            <summary>QA statements</summary>
+            <QaAdvanceLedger records={qaStatements} download={record=>downloadStatement(record.advance_no+'_statement.json',record)}/>
+          </details>}
+        </>
       )}
 
       {activeNav === 'employee:profile' && (
@@ -466,7 +469,7 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
                 onClick={() => setMasked((m) => !m)}
                 className="rounded-lg border border-[#E6E0F0] px-2.5 py-1 text-[11px] font-semibold text-[#310264]"
               >
-                {masked ? 'Show ID & payout' : 'Hide ID & payout'}
+                {masked ? 'Show ID' : 'Hide ID'}
               </button>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-xl bg-[#FAF8FD] p-4 border border-[#E6E0F0]">
@@ -486,7 +489,7 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
               </div>
               <div>
                 <div className="text-[#5B4D72]">Mobile Number</div>
-                <div className="font-mono-num font-bold">{profile?.phone}</div>
+                <div className="font-mono-num font-bold">{maskedDestination(profile?.phone)}</div>
               </div>
               <div>
                 <div className="text-[#5B4D72]">Employment status</div><div className="font-bold">{profile?.status}</div>
@@ -497,11 +500,11 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
               </div>
               <div>
                 <div className="text-[#5B4D72]">Salary advance destination</div>
-                <div className="font-mono-num font-bold">{profile?.payout_account ? (masked ? 'Ending '+String(profile.payout_account).slice(-4) : profile.payout_account) : 'Not set'}</div>
+                <div className="font-mono-num font-bold">{maskedDestination(profile?.payout_account,profile?.payout_channel)}</div>
               </div>
               {profile?.salaryDestination&&<div className="col-span-full break-words">
                 <div className="text-[#5B4D72]">Salary payment method</div>
-                <strong>{salaryMethod(profile.salaryDestination.channel)} {profile.salaryDestination.bank} · ending {profile.salaryDestination.account.slice(-4)}</strong>
+                <strong>{salaryMethod(profile.salaryDestination.channel)} {profile.salaryDestination.bank} · {maskedDestination(profile.salaryDestination.account,profile.salaryDestination.channel)}</strong>
               </div>}
             </div>
           </div>
@@ -527,7 +530,7 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
                 </div>
                 <div className="flex items-center justify-between gap-2 sm:block sm:text-right">
                   <div className="font-mono-num font-bold text-[#310264]">
-                    {formatKes(s.net_salary_cents)}
+                    <PrivateSalary cents={s.net_salary_cents}/>
                   </div>
                   <Badge>{s.employee_status}</Badge>
                 </div>

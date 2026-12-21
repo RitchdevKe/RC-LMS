@@ -59,7 +59,7 @@ export async function statementPdf(m: StatementModel): Promise<Doc> {
   for (const l of name) { say(l, left, y, 13, [255, 201, 77], true); y += 15; }
   for (const l of about) { say(l, left, y, 8, PALE); y += 11; }
   say(m.product.toUpperCase(), R, 27, 7.5, [159, 240, 230], true, 'right');
-  say('LOAN STATEMENT', R, 46, 16, WHITE, true, 'right');
+  say(m.combined ? 'ADVANCE STATEMENT' : 'LOAN STATEMENT', R, 46, m.combined ? 13 : 16, WHITE, true, 'right');
   say('As at ' + m.asOf, R, 60, 8.5, PALE, false, 'right');
   const tone = m.status.tone === 'good' ? GOOD : m.status.tone === 'bad' ? BAD : PURPLE;
   font(7.5, true);
@@ -122,7 +122,7 @@ export async function statementPdf(m: StatementModel): Promise<Doc> {
   body.push([{ content: m.result[0].toUpperCase(), colSpan: 4, styles: { ...last, fontSize: 11 } }, { content: m.result[1], colSpan: 2, styles: { ...last, ...right, fontSize: 12 } }]);
   autoTable(doc, {
     startY: y + 2, margin: { left: X, right: X, top: 50, bottom: FOOT + 10 }, theme: 'plain', rowPageBreak: 'avoid', showHead: 'everyPage',
-    head: [['DATE', 'DESCRIPTION', 'REFERENCE', 'CHARGED', 'PAID', 'BALANCE'].map((content, i) => ({ content, styles: i > 2 ? right : {} }))],
+    head: [(m.combined ? ['REQUEST','ADVANCE / ACCOUNT','REFERENCES','ADVANCED','RECOVERED','DUE'] : ['DATE', 'DESCRIPTION', 'REFERENCE', 'CHARGED', 'PAID', 'BALANCE']).map((content, i) => ({ content, styles: i > 2 ? right : {} }))],
     body,
     headStyles: { fillColor: SOFT, textColor: MUTED, fontStyle: 'bold', fontSize: 7 },
     styles: { font: 'helvetica', fontSize: 8.5, cellPadding: { top: 5, bottom: 5, left: 6, right: 6 }, textColor: INK, lineColor: LINE, lineWidth: { bottom: 0.6 }, overflow: 'linebreak', valign: 'middle' },
@@ -167,7 +167,7 @@ export async function statementPdf(m: StatementModel): Promise<Doc> {
     if (i > 1) {
       say(m.company.name, X, 30, 8.5, PURPLE, true);
       const [who, more] = wrap(m.owner, 230, 8);
-      say(`${who}${more ? '...' : ''} · Loan account ${m.account}`, R, 30, 8, MUTED, false, 'right');
+      say(`${who}${more ? '...' : ''} · ${m.combined ? m.reference : 'Loan account ' + m.account}`, R, 30, 8, MUTED, false, 'right');
       doc.setDrawColor(...LINE); doc.setLineWidth(0.7); doc.line(X, 38, R, 38);
     }
     if (m.status.tone !== 'plain') {

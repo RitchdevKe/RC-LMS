@@ -17,7 +17,7 @@ function Barcode({ text }: { text: string }) {
   );
 }
 
-function Sheet({ m }: { m: StatementModel }) {
+export function StatementSheet({ m, children }: { m: StatementModel; children?: React.ReactNode }) {
   const tone = { good: 'text-[#06695C]', bad: 'text-[#B0103C]', plain: 'text-[#490574]' }[m.status.tone];
   const due = m.owing ? 'text-[#B0103C]' : 'text-[#06695C]';
   const mint = 'border-[#99E0D2] bg-[#F0FDFA] text-[#06695C]';
@@ -36,7 +36,7 @@ function Sheet({ m }: { m: StatementModel }) {
         </div>
         <div className="text-xs sm:text-right">
           <p className="font-bold uppercase tracking-widest text-[#9FF0E6]">{m.product}</p>
-          <h2 className="text-xl font-extrabold tracking-wide text-white">LOAN STATEMENT</h2>
+          <h2 className="text-xl font-extrabold tracking-wide text-white">{m.combined ? 'ADVANCE STATEMENT' : 'LOAN STATEMENT'}</h2>
           <p className="text-[#F0E6FA]">As at <b>{m.asOf}</b></p>
           <span className={'mt-2 inline-block rounded-full bg-white px-3 py-1 font-extrabold ' + tone}>{m.status.text}</span>
         </div>
@@ -72,6 +72,7 @@ function Sheet({ m }: { m: StatementModel }) {
             <div className="flex flex-wrap justify-between gap-x-3"><b>{b.left}</b><span className={b.good && m.owing ? 'text-[#B0103C]' : 'text-[#625476]'}>{b.note}</span></div>
           </section>
         ))}
+        {children ?? <>
         {/* Phones get rows instead of a wide table, so no amount hides behind a sideways scroll. */}
         <div className={card + ' overflow-hidden border-[#E2DAEE] sm:hidden'}>
           {!m.months.length && <p className="p-5 text-center text-[#625476]">No posted activity on this loan yet.</p>}
@@ -122,6 +123,7 @@ function Sheet({ m }: { m: StatementModel }) {
             </tbody>
           </table>
         </div>
+        </>}
         {m.uses.map((u) => <p key={u} className="text-xs text-[#625476]">{u}</p>)}
         <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_230px]">
           <section className={soft}>
@@ -148,8 +150,15 @@ function Sheet({ m }: { m: StatementModel }) {
 /** The statement with its Download and Print buttons. Printing uses the same PDF, so paper and file are identical. */
 export function LoanStatement({ data, onClose }: { data: any; onClose?: () => void }) {
   const m = useMemo(() => (data ? statementModel(data) : null), [data]);
-  const [busy, setBusy] = useState(''), [error, setError] = useState('');
   if (!m) return null;
+  return <div className="min-w-0">
+    <StatementSheet m={m}/>
+    <StatementActions m={m} onClose={onClose}/>
+  </div>;
+}
+
+export function StatementActions({m,onClose}:{m:StatementModel;onClose?:()=>void}) {
+  const [busy, setBusy] = useState(''), [error, setError] = useState('');
 
   async function output(kind: 'save' | 'print') {
     if (busy) return;
@@ -177,15 +186,12 @@ export function LoanStatement({ data, onClose }: { data: any; onClose?: () => vo
   const button = 'min-h-11 flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-xl px-2 text-sm font-bold disabled:opacity-50 sm:flex-none sm:px-4 ';
   const quiet = 'border border-[#E2DAEE] bg-white text-[#490574] hover:bg-[#FAF5FF] ' + button;
   return (
-    <div className="min-w-0">
-      <Sheet m={m} />
       <div className={'flex flex-wrap items-center justify-end gap-2 bg-white py-3 ' + (onClose ? 'sticky -bottom-6 z-10 -mx-6 -mb-6 mt-4 border-t border-[#E2DAEE] px-6' : '')}>
         {error && <p role="alert" className="mr-auto text-sm text-red-800">{error}</p>}
         {onClose && <button type="button" onClick={onClose} className={'hidden sm:inline-flex ' + quiet}>Close</button>}
         <button type="button" disabled={!!busy} onClick={() => output('save')} className={'inline-flex ' + quiet}><Download size={16} />{busy === 'save' ? 'Preparing…' : 'Download PDF'}</button>
         <button type="button" disabled={!!busy} onClick={() => output('print')} className={'rc-btn-primary inline-flex ' + button}><Printer size={16} />{busy === 'print' ? 'Preparing…' : <span>Print<span className="hidden sm:inline"> statement</span></span>}</button>
       </div>
-    </div>
   );
 }
 

@@ -3,7 +3,7 @@ import { Download } from 'lucide-react';
 import { apiFetch } from '../api/client';
 
 type Amounts={gross:number;fee:number;net:number;recovered:number;balance:number};
-type Report={
+export type SalaryReport={
   issuer:Record<string,string>;asOf:string;count:number;total:Amounts;
   employees:{company:string;name:string;totals:Amounts;batches:(Amounts & {
     requested:string;advance_no:string;account_no:string;provider_ref:string;recovery:string;accumulated:number
@@ -12,7 +12,7 @@ type Report={
 const money=(n:number)=>(n/100).toLocaleString('en-KE',{minimumFractionDigits:2,maximumFractionDigits:2});
 const amounts=(a:Amounts)=>[a.gross,a.fee,a.net,a.recovered,a.balance].map(money);
 
-async function download(report:Report,scope:string){
+async function download(report:SalaryReport,scope:string){
   const {issuer:c,employees,total,asOf,count}=report;
   const [{jsPDF},{autoTable},{picture}]=await Promise.all([import('jspdf'),import('jspdf-autotable'),import('./statement/pdf')]);
   const logo=await picture(c.logoDataUrl).catch(()=>null);
@@ -71,7 +71,7 @@ export function SalaryStatement({smeId,employeeId,own}:{smeId?:string;employeeId
  if(employeeId)query.set('employeeId',employeeId);
  const run=async()=>{
    setBusy(true);setError('');
-   try{await download(await apiFetch<Report>(own?(own==='employee'?'/employee/salary-statement':'/sme/salary-statement'):'/credit/salary-statements?'+query),employeeId||own==='employee'?'employee':smeId||own?'company':'all')}
+   try{await download(await apiFetch<SalaryReport>(own?(own==='employee'?'/employee/salary-statement':'/sme/salary-statement'):'/credit/salary-statements?'+query),employeeId||own==='employee'?'employee':smeId||own?'company':'all')}
    catch(err){setError(err instanceof Error?err.message:'Unable to download this statement.')}
    finally{setBusy(false)}
  };

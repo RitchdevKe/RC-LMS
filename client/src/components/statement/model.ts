@@ -11,6 +11,15 @@ const month = (iso: string) => new Date(iso.slice(0, 7) + '-01T00:00:00Z').toLoc
 const plain = (cents: number) => formatKes(cents).slice(4);
 const signed = (cents: number) => (cents < 0 ? `(${plain(-cents)})` : plain(cents));
 
+export function statementCompany(c: Record<string,string>) {
+  return {
+      name: (c.companyName || 'MKASH') as string, logo: c.logoDataUrl as string,
+      lines: [c.address, c.email && 'Email: ' + c.email, c.phone && 'Tel: ' + c.phone].filter(Boolean) as string[],
+      legal: [c.cbkLicense && 'CBK licence ' + c.cbkLicense, c.kraPin && 'KRA PIN ' + c.kraPin].filter(Boolean).join(' · '),
+      contact: [c.phone, c.email].filter(Boolean).join(' · '),
+    };
+}
+
 export function statementModel(s: any) {
   const c = s.company;
   const add = (kind: string, side: 'debit' | 'credit') => s.entries.filter((e: any) => e.kind === kind).reduce((n: number, e: any) => n + e[side], 0) as number;
@@ -44,12 +53,7 @@ export function statementModel(s: any) {
     : { lead: `Quote loan account ${s.account} with every payment.`, text: [`Balance due ${formatKes(balance)}.`, c.settlementBank].filter(Boolean).join(' ') };
 
   return {
-    company: {
-      name: (c.companyName || 'MKASH') as string, logo: c.logoDataUrl as string,
-      lines: [c.address, c.email && 'Email: ' + c.email, c.phone && 'Tel: ' + c.phone].filter(Boolean) as string[],
-      legal: [c.cbkLicense && 'CBK licence ' + c.cbkLicense, c.kraPin && 'KRA PIN ' + c.kraPin].filter(Boolean).join(' · '),
-      contact: [c.phone, c.email].filter(Boolean).join(' · '),
-    },
+    company: statementCompany(c),
     product: PRODUCTS[s.family] || String(s.family), account: String(s.account), asOf: day(s.asOf), status,
     reference: `STM-${s.account}-${String(s.asOf).replaceAll('-', '')}`,
     owner: s.owner as string, ownerLines: [s.employer, s.email, s.phone].filter(Boolean) as string[],
@@ -71,7 +75,7 @@ export function statementModel(s: any) {
     file: `Loan Statement - ${s.owner} - ${s.account} - ${month(s.asOf)}`.replace(/[\\/:*?"<>|]/g, ''),
   };
 }
-export type StatementModel = ReturnType<typeof statementModel>;
+export type StatementModel = ReturnType<typeof statementModel> & { combined?: boolean };
 
 const CODE128 = ('212222 222122 222221 121223 121322 131222 122213 122312 132212 221213 221312 231212 112232 122132 122231 113222 123122 123221 223211 221132 221231 213212 223112 312131 311222 321122 321221 312212 322112 322211 ' +
   '212123 212321 232121 111323 131123 131321 112313 132113 132311 211313 231113 231311 112133 112331 132131 113123 113321 133121 313121 211331 231131 213113 213311 213131 311123 311321 331121 312113 312311 332111 ' +

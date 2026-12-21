@@ -13,13 +13,13 @@
 .staff-workspace :is(button,summary) { cursor: pointer; }
 .staff-workspace button:disabled { cursor: default; }
 .staff-workspace svg { flex: none; }
-.staff-intro, .staff-card-top, .staff-card-meta, .staff-next, .staff-latest, .staff-check-grid > div,
+.staff-card-top, .staff-card-meta, .staff-next, .staff-latest, .staff-check-grid > div,
 .staff-record-body dl > div, .staff-sim dl > div {
   display:flex; align-items:center; flex-wrap:wrap; justify-content:space-between; gap:8px;
 }
-.staff-intro h1 { font-weight:800; letter-spacing:-.025em; }
-.staff-intro p, .staff-intro > span { color:var(--muted); font-size:14px; }
-.staff-intro > span { display:flex; gap:6px; align-items:center; }
+/* The shell gap already separates the header from the Home cards. */
+main[data-module="employee:dashboard"],
+main[data-module="employee:dashboard"] .staff-workspace { padding-top:0; }
 .staff-home, .staff-wallet, .staff-advance, .staff-records { display:grid; gap:16px; grid-template-columns:minmax(0,1fr); }
 .staff-wallet { gap:12px; }
 .staff-card {
@@ -159,4 +159,76 @@ body:has(.staff-workspace) > .fixed:has(article[aria-label^="Loan statement "]) 
     & article .text-right { text-align:left; }
     & article .break-words { overflow-wrap:anywhere; }
   }
+}
+
+.staff-private { display:inline-flex; align-items:center; gap:8px; max-width:100%; flex-wrap:wrap; }
+.staff-private .staff-eye { border-color:#dacde5; background:white; color:#4d0972; }
+.staff-salary::after { display:none; }
+.staff-history { display:grid; gap:16px; grid-template-columns:minmax(0,1fr); }
+.staff-history-heading, .staff-tools, .staff-month {
+  display:flex; align-items:center; gap:12px; flex-wrap:wrap; justify-content:space-between;
+}
+.staff-history-heading h1 { font-size:22px; font-weight:800; letter-spacing:-.03em; }
+.staff-history-heading p, .staff-paid > p, .staff-other > p { font-size:14px; color:var(--muted); }
+.staff-tools > div { padding-block:0; background:transparent; }
+.staff-history .staff-tools button { min-height:44px; white-space:normal; }
+.staff-tools .staff-link { padding:0 8px; }
+.staff-history .staff-tools button:last-child:not(.staff-link) { background:#500875; color:white; }
+.staff-history > article { border-radius:18px; box-shadow:0 6px 24px #250a4b08; }
+.staff-history > article > header { background:linear-gradient(114deg,#310264,#810c91); }
+.staff-history > article > header > div:first-child { flex:1; }
+.staff-history .staff-paid h2 { font-size:19px; font-weight:750; }
+.staff-history .staff-records { margin-top:14px; }
+.staff-month { padding:10px 14px; background:#f5effc; color:#490574; border-radius:10px; gap:6px; }
+.staff-month h3 { font-size:15px; font-weight:700; margin:0; }
+.staff-month span { font-size:13px; }
+.staff-record > summary { display:grid; grid-template-columns:1.4fr 1fr 1fr 1fr auto; align-items:center; gap:12px; list-style:none; }
+.staff-record > summary::-webkit-details-marker { display:none; }
+.staff-record > summary small { display:block; color:#655571; font-weight:500; }
+.staff-record > summary b { display:block; font-size:15px; }
+.staff-record > summary > span:nth-child(n+3) { text-align:right; }
+.staff-record[open] > summary > svg { transform:rotate(180deg); }
+.staff-entry-id { display:flex; gap:10px; align-items:center; color:#41096b; }
+.staff-entry-status { justify-self:start; font-size:13px; font-weight:650; border-radius:12px; padding:4px 10px; color:#773a0d; background:#fff0d7; }
+.staff-entry-status:is([data-status^="SETTLED"],[data-status="DISBURSED"]) { background:#daf7ee; color:#065c4e; }
+.staff-entry-status:is([data-status="FAILED"],[data-status="EMPLOYER_OVERDUE"]) { background:#ffe6e9; color:#9b1034; }
+.staff-record-body > dl { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr)); gap:4px 22px; }
+.staff-record-body > dl > div { flex-direction:column; align-items:flex-start; gap:2px; }
+.staff-record-body dt { color:#625476; }
+.staff-empty { padding:clamp(18px,4cqi,40px); color:white; background:linear-gradient(125deg,#300061,#820d89); border-radius:18px; border-bottom:4px solid #ff8703; }
+.staff-empty h2 { font-size:20px; font-weight:750; margin:14px 0 6px; }
+.staff-empty button { margin-top:20px; border-radius:12px; padding:8px 16px; background:white; color:#490574; font-weight:700; }
+@container (max-width:760px) {
+  .staff-record > summary { grid-template-columns:minmax(0,1fr) minmax(0,1fr) 20px; gap:10px; }
+  .staff-record > summary > svg { grid-column:3; grid-row:1; }
+  .staff-record > summary > span:nth-child(3) { grid-column:1; text-align:left; }
+  .staff-entry-id > svg { display:none; }
+  .staff-history > article > header > div:first-child { flex-basis:100%; }
+  .staff-history > article > header > div:last-child { text-align:left; }
+}
+@container (max-width:510px) {
+  .staff-tools { width:100%; gap:6px; }
+  .staff-tools > div { width:100%; }
+  .staff-tools > .staff-link { padding-left:0; }
+  .staff-history > article > header { padding:16px; gap:12px; }
+  .staff-history > article > header img { width:110px; }
+  .staff-history > article > header > div:first-child { gap:10px; }
+  .staff-history > article > div { padding:12px; }
+  .staff-history > article > div > .grid:not(.grid-cols-2) { grid-template-columns:minmax(0,1fr); }
+  .staff-history > article > div > .grid > :is(section,div) { padding:10px; }
+  .staff-history .staff-record > summary { padding:12px; gap:8px; grid-template-columns:minmax(0,1fr) minmax(0,1fr) 14px; }
+  .staff-history .staff-record > summary b { font-size:14px; }
+  .staff-history .staff-record-body dl { padding:8px; }
+}
+@container (max-width:330px) {
+  .staff-history .staff-record > summary { grid-template-columns:minmax(0,1fr) 18px; }
+  .staff-record > summary > svg { grid-column:2; }
+  .staff-record > summary > span { grid-column:1 / -1; }
+  .staff-record > summary > span:first-child { grid-column:1; }
+  .staff-record > summary > span:nth-child(n+3) { text-align:left; grid-column:1 / -1; }
+  .staff-history article dl.grid { grid-template-columns:minmax(0,1fr); }
+  .staff-history .staff-tools button { flex:1 1 100%; }
+  .staff-history > article > div, .staff-history > article > header { padding-inline:6px; }
+  .staff-history .staff-record-body { padding-inline:4px; }
+  .staff-history .staff-record-body button { white-space:normal; flex-wrap:wrap; padding-inline:4px; }
 }
