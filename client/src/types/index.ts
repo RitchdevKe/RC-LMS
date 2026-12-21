@@ -19,7 +19,12 @@ export interface UserAccessContext {
   roleId: string | null;
   roleCode: string;
   roleName: string;
+  /** Actions allowed on the open screen. */
   capabilities: UserCapabilities;
+  /** The role's general actions. */
+  roleCapabilities?: UserCapabilities;
+  /** Actions switched on or off inside one submodule, keyed `submodule#action`. */
+  features?: Record<string, boolean>;
   allowedSubmodules: string[];
   allowedWidgets: string[];
 }

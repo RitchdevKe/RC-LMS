@@ -1,3 +1,5 @@
+import {capabilityIn} from '../domain/rbac.js';
+import {salaryAdvanceFeeBps} from '../domain/advanceFee.js';
 import { Router } from 'express';
 import { ApprovalError,authorizeStep,reviewState } from '../domain/approvalRules.js';
 import { liveEmployer } from '../domain/ussdServices.js';
@@ -51,10 +53,10 @@ export function pendingRosterReviews(db:DB,actor:AuthContext){
     const info={period:clock.period,revision:Number(row.revision),late:clock.late,canApprove:false,
       activeCount:active.length,netCents:active.reduce((total,member)=>total+kesToCents(member.salary),0)};
     pending.set(sme,info);
-    if(!actor.access.capabilities.canApprove||actor.isPreview||actor.profileUserId||sameOperator(db,row.submitted_by,actor.userId))continue;
+    if(!capabilityIn(actor.access,'canApprove','payroll:rosters')||actor.isPreview||actor.profileUserId||sameOperator(db,row.submitted_by,actor.userId))continue;
     try {
       const step=authorizeStep(db,actor,clock.late?'LATE':'MONTHLY','roster',String(row.id),String(row.submitted_by),row);
-      info.canApprove=!step.final||!clock.late||!handsetOffer(db,sme,clock.period)||actor.access.capabilities.canPay;
+      info.canApprove=!step.final||!clock.late||!handsetOffer(db,sme,clock.period)||capabilityIn(actor.access,'canPay','payroll:rosters');
     }catch(e){
       if(!(e instanceof ApprovalError))throw e;
     }
@@ -168,7 +170,7 @@ monthlyRosterRouter.get('/',(req,res)=>{
   const edit=a.portal==='SME' && managers.includes(a.role) && a.access.capabilities.canEdit && !a.isPreview;
   const closed=clock.late&&published(db,sme,clock.period);
   const offer=clock.late&&!closed&&!!handsetOffer(db,sme,clock.period);
-  res.json({...clock,closed,automaticUssd:offer,canSignTerms:offer&&a.portal==='ADMIN'&&a.access.capabilities.canPay,prefilled:!!prefill,progress:progress(db,clock.late,prev),rows,base,timeline,state:prev?.state||'DRAFT',revision:prev?.revision||0,
+  res.json({...clock,closed,automaticUssd:offer,advanceFeeBps:salaryAdvanceFeeBps(db,sme),canSignTerms:offer&&a.portal==='ADMIN'&&a.access.capabilities.canPay,prefilled:!!prefill,progress:progress(db,clock.late,prev),rows,base,timeline,state:prev?.state||'DRAFT',revision:prev?.revision||0,
     canEdit:edit&&!closed&&prev?.state!=='SUBMITTED',canAdd:edit&&a.access.capabilities.canAdd,
     canReview:clock.canDecide&&!closed&&a.portal==='ADMIN'&&a.access.capabilities.canApprove&&!a.isPreview&&prev?.state==='SUBMITTED'&&!sameOperator(db,prev.submitted_by,a.userId)});
 });
@@ -249,7 +251,7 @@ monthlyRosterRouter.post('/',(req,res)=>{
             WHERE n.roster_period_id=? AND n.employee_id=? AND n.sme_id=?`).get(roster,member.id,sme);
           if(!target)throw new Invalid('Verified staff identity required for a handset payout.');
           const event=newId('aud');
-          const terms={shortcode:'4201785',maxCents:750000,feeBps:1000,tiers:[20,3000,5000,7500],expiresOn:period+'-20',
+          const terms={shortcode:'4201785',maxCents:750000,feeBps:salaryAdvanceFeeBps(db,sme),tiers:[20,3000,5000,7500],expiresOn:period+'-20',
             staffUserId:target.user_id,prefillId:offer.id,submission:prev!.id,roster};
           db.prepare(`INSERT INTO audit_events(id,correlation_id,actor_user_id,actor_role,portal,sme_id,action,entity_type,entity_id,after_json,reason,created_at)
               VALUES(?,?,?,?,?,?,'USSD_PAYOUT_TERMS_APPROVED','NET_SALARY_SNAPSHOT',?,?,?,?)`)

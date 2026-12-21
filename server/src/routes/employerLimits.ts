@@ -1,7 +1,7 @@
 import { Router, type Request, type Response } from 'express';
 import { getDb, newId, runInTx } from '../db/index.js';
 import { requireAuth, requirePortal, requireCapability, requireSubmodule, type AuthContext } from '../middleware/auth.js';
-import { isSubmoduleAllowed, hasCapability } from '../domain/rbac.js';
+import { capabilityIn } from '../domain/rbac.js';
 import { nowNairobiISO, todayNairobiISO, oneThirdCapCents } from '../domain/money.js';
 import { approvalControl, approvalSignatures, canSignApproval, clearApprovalSignatures, gateDecision } from '../domain/approvalControls.js';
 import { advanceUsage, approvedLimit, payrollCapacity, type LimitKind } from '../domain/employerLimits.js';
@@ -13,8 +13,7 @@ type Db=ReturnType<typeof getDb>;
 type Row=Record<string,any>;
 class Invalid extends Error {constructor(message:string,public status=400){super(message);}}
 function writable(a:AuthContext,review=false){
-  return !a.isPreview && isSubmoduleAllowed(a.access,review?'credit:decisions':'credit:applications')
-    && hasCapability(a.access,review?'canApprove':'canAdd');
+  return !a.isPreview && capabilityIn(a.access,review?'canApprove':'canAdd',review?'credit:decisions':'credit:applications');
 }
 employerLimits.use(requireAuth,requirePortal('ADMIN'),requireSubmodule('registration:smes','registration:customer360','payroll:rosters'),requireCapability('canView'));
 function product(db:Db,payroll:boolean):Row|undefined{

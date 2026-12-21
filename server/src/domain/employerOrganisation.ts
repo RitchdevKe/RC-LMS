@@ -8,7 +8,7 @@ export const ALLOWED_SME_ROLES = new Set([
   'DIRECTOR',
 ]);
 
-export const TEAM_SELECT = `SELECT u.id, u.email, u.phone, u.full_name, u.role, u.portal, u.sme_id, u.mfa_enabled, u.status, u.created_at,
+export const TEAM_SELECT = `SELECT u.id, u.email, u.phone, u.full_name, u.role, u.role_id, u.portal, u.sme_id, u.mfa_enabled, u.status, u.created_at,
   u.individual_id, u.employee_id, u.affiliate_id, COALESCE(u.department, 'Operations') AS department,
   creator.actor_user_id AS created_by_user_id, creator.portal AS created_by_portal
   FROM users u LEFT JOIN audit_events creator ON creator.rowid=(

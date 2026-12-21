@@ -1,4 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite';
+import { FEATURE_BY_KEY, isFeatureKey } from './features.js';
 
 export interface UserCapabilities {
   canAdd: boolean;
@@ -19,7 +20,12 @@ export interface UserAccessContext {
   roleId: string | null;
   roleCode: string;
   roleName: string;
+  /** Actions allowed on the current route; requireSubmodule narrows them to the submodule being used. */
   capabilities: UserCapabilities;
+  /** The role's general actions, before any submodule feature is switched on or off. */
+  roleCapabilities: UserCapabilities;
+  /** Explicit `submodule#action` settings; an action that is not listed follows the role. */
+  features: Record<string, boolean>;
   allowedSubmodules: string[];
   allowedWidgets: string[];
 }
@@ -30,7 +36,9 @@ export function previewWithinOwnerAccess(owner: UserAccessContext, target: UserA
   if (target.roleCode === 'SUPER_ADMIN' && owner.roleCode !== 'SUPER_ADMIN') return false;
   const own = new Set(owner.allowedSubmodules);
   if (!target.allowedSubmodules.every((id) => own.has(id))) return false;
-  return (Object.keys(target.capabilities) as Array<keyof UserCapabilities>).every((k) => !target.capabilities[k] || owner.capabilities[k]);
+  const keys = Object.keys(target.roleCapabilities) as Array<keyof UserCapabilities>;
+  return keys.every((k) => (!target.roleCapabilities[k] || owner.roleCapabilities[k]) &&
+    target.allowedSubmodules.every((id) => !capabilityIn(target, k, id) || capabilityIn(owner, k, id)));
 }
 
 export const ALL_ADMIN_SUBMODULES: Array<{ moduleKey: string; submoduleId: string }> = [
@@ -169,8 +177,9 @@ export function resolveUserAccess(
   const roleId = roleRow?.id ? String(roleRow.id) : null;
 
   if (roleCode === 'SUPER_ADMIN' && (user.portal !== 'ADMIN' || user.role.toUpperCase() !== 'SUPER_ADMIN' || !roleRow)) {
+    const none = Object.fromEntries(Object.keys(FULL_CAPABILITIES).map(k=>[k,false])) as unknown as UserCapabilities;
     return { roleId:null,roleCode:'INVALID',roleName:'Invalid role',allowedSubmodules:[],allowedWidgets:[],
-      capabilities:Object.fromEntries(Object.keys(FULL_CAPABILITIES).map(k=>[k,false])) as unknown as UserCapabilities };
+      capabilities:none,roleCapabilities:none,features:{} };
   }
   if (roleCode === 'SUPER_ADMIN') {
     return {
@@ -178,6 +187,8 @@ export function resolveUserAccess(
       roleCode,
       roleName,
       capabilities: { ...FULL_CAPABILITIES },
+      roleCapabilities: { ...FULL_CAPABILITIES },
+      features: {},
       allowedSubmodules: ALL_ADMIN_SUBMODULES.map((s) => s.submoduleId).filter((id) => personaPreviewEnabled() || !isTestingSubmodule(id)),
       allowedWidgets: ALL_WIDGET_DEFS.map((w) => w.widgetKey),
     };
@@ -247,22 +258,29 @@ export function resolveUserAccess(
   }
   if (user.portal === 'CLIENT' && user.role === 'OPERATIONS_OFFICER') capabilities.canPay = false;
   let allowedSubmodules: string[] = [];
+  const features: Record<string, boolean> = {};
+  const cards = new Map<string, boolean>();
   if (user.portal === 'ADMIN' && roleRow) {
     const roleRows = db
       .prepare(`SELECT submodule_id, allowed FROM role_permissions WHERE role_id = ? AND user_id IS NULL`)
       .all(roleRow.id) as Array<{ submodule_id: string; allowed: number }>;
 
     const map = new Map<string, boolean>();
-    for (const r of roleRows) {
-      map.set(r.submodule_id, r.allowed === 1);
-    }
+    // Rows for a person are read after the role's, so they win.
+    const apply = (id: string, allowed: boolean) => {
+      if (!isFeatureKey(id)) return void map.set(id, allowed);
+      const feature = FEATURE_BY_KEY.get(id);
+      if (feature?.widget) cards.set(feature.widget, allowed);
+      else if (feature) features[id] = allowed;
+    };
+    for (const r of roleRows) apply(r.submodule_id, r.allowed === 1);
 
     if (uid) {
       const userRows = db
         .prepare(`SELECT submodule_id, allowed FROM role_permissions WHERE role_id = ? AND user_id = ?`)
         .all(roleRow.id, uid) as Array<{ submodule_id: string; allowed: number }>;
       for (const u of userRows) {
-        map.set(u.submodule_id, u.allowed === 1);
+        apply(u.submodule_id, u.allowed === 1);
       }
     }
 
@@ -290,7 +308,9 @@ export function resolveUserAccess(
     const wRows = db
       .prepare(`SELECT widget_key FROM role_widgets WHERE role_id = ? AND allowed = 1`)
       .all(roleRow.id) as Array<{ widget_key: string }>;
-    allowedWidgets = wRows.map((w) => w.widget_key);
+    const shown = new Set(wRows.map((w) => w.widget_key));
+    for (const [key, allowed] of cards) allowed ? shown.add(key) : shown.delete(key);
+    allowedWidgets = [...shown];
   } else if (user.portal === 'ADMIN') {
     allowedWidgets = [];
   } else {
@@ -302,6 +322,8 @@ export function resolveUserAccess(
     roleCode,
     roleName,
     capabilities,
+    roleCapabilities: { ...capabilities },
+    features,
     allowedSubmodules: allowedSubmodules.filter((id) => personaPreviewEnabled() || !isTestingSubmodule(id)),
     allowedWidgets,
   };
@@ -329,4 +351,28 @@ export function isSubmoduleAllowed(access: UserAccessContext, ...submoduleIds: s
 export function hasCapability(access: UserAccessContext, cap: keyof UserCapabilities): boolean {
   if (access.roleCode === 'SUPER_ADMIN') return true;
   return Boolean(access.capabilities[cap]);
+}
+
+// The approval inbox shows other modules' records, so it never outweighs a refusal in the record's own submodule.
+const INBOXES = new Set(['operations:approvals', 'operations:queues']);
+
+/** True when the action was switched off for these submodules and none of them still allows it. */
+export function featureRefused(access: UserAccessContext, cap: keyof UserCapabilities, ...submoduleIds: string[]): boolean {
+  if (access.roleCode === 'SUPER_ADMIN') return false;
+  return submoduleIds.some((id) => access.features[`${id}#${cap}`] === false) && !capabilityIn(access, cap, ...submoduleIds);
+}
+
+/** May this person do this action in at least one of these submodules? A feature setting outranks the role's general action. */
+export function capabilityIn(access: UserAccessContext, cap: keyof UserCapabilities, ...submoduleIds: string[]): boolean {
+  if (access.roleCode === 'SUPER_ADMIN') return true;
+  const own = submoduleIds.filter((id) => !INBOXES.has(id));
+  if (own.length && own.length < submoduleIds.length && featureRefused(access, cap, ...own)) return false;
+  return submoduleIds.some((id) => isSubmoduleAllowed(access, id) && (access.features[`${id}#${cap}`] ?? Boolean(access.roleCapabilities[cap])));
+}
+
+/** The access context as it applies inside the given submodules. */
+export function accessWithin(access: UserAccessContext, ...submoduleIds: string[]): UserAccessContext {
+  if (access.roleCode === 'SUPER_ADMIN' || !Object.keys(access.features).length) return access;
+  const keys = Object.keys(access.roleCapabilities) as Array<keyof UserCapabilities>;
+  return { ...access, capabilities: Object.fromEntries(keys.map((k) => [k, capabilityIn(access, k, ...submoduleIds)])) as unknown as UserCapabilities };
 }

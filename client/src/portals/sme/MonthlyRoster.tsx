@@ -4,7 +4,7 @@ import {apiFetch} from '../../api/client';
 import {downloadRollCall,importRollCall,type Member} from './rollCallFile';
 
 type Review={
-  automaticUssd:boolean;canSignTerms:boolean;
+  advanceFeeBps?:number;automaticUssd:boolean;canSignTerms:boolean;
   prefilled:boolean;late:boolean;lateAvailable:boolean;current:string;closed:boolean;
   progress?:{steps:string[];votes:{actor:string;name:string}[];next:string};
   period:string;revision:number;state:string;rows:Member[];base:Member[];
@@ -198,7 +198,7 @@ export function MonthlyRoster({scope,focus,onReload,initialReview}:{scope?:strin
     {review.automaticUssd&&<div className="rounded-xl border border-amber-300 bg-amber-50 p-4">
       <h3 className="font-bold">Automatic USSD salary advances</h3>
       <p>Once MKASH approves payroll, employees can dial *658*3# and confirm an advance. This sends the payout request directly to M-Pesa. Approving payroll alone sends no money.</p>
-      <p>Paybill 4201785 · KES 20, 3,000, 5,000 or 7,500 per request. Each employee can confirm multiple payouts to their verified M-Pesa number up to KES 7,500 total, including pending requests, through {period}-20. A 10% fee is deducted. The employer repays the gross amount.</p>
+      <p>Paybill 4201785 · KES 20, 3,000, 5,000 or 7,500 per request. Each employee can confirm multiple payouts to their verified M-Pesa number up to KES 7,500 total, including pending requests, through {period}-20. A {(review.advanceFeeBps??1000)/100}% fee is deducted. The employer repays the gross amount.</p>
       {canReview&&!review.canSignTerms&&(!review.progress||review.progress.votes.length+1===review.progress.steps.length)&&
         <p className="mt-2 font-bold">A MKASH approver with payment authority must sign the final step.</p>}
     </div>}

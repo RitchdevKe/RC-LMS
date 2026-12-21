@@ -262,11 +262,9 @@ export const ADMIN_NAV_MODULES: NavModule[] = [
       {
         id: 'settings:roles',
         label: 'Roles',
-        tabLabel: 'Roles & Users',
-        tabs: [{ id: 'settings:permissions', label: 'Permissions' }],
       },
       { id: 'settings:approvals', label: 'Approval Rules' },
-      { id: 'settings:widgets', label: 'Widgets' },
+      { id: 'settings:widgets', label: 'Widgets', tabs: [{ id: 'settings:permissions', label: 'Permissions', inline: true }] },
       { id: 'settings:rates-rules', label: 'Rates & Rules' },
       { id: 'settings:constants', label: 'Constants' },
       { id: 'settings:audit-trail', label: 'Audit Trail' },

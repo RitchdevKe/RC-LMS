@@ -12,7 +12,7 @@ import { Router } from 'express';
 import { getDb, newId, runInTx } from '../db/index.js';
 import { hashPassword } from '../db/seed.js';
 import { PASSWORD_RULE, passwordPolicyError } from '../domain/passwords.js';
-import { hasCapability, isSubmoduleAllowed, resolveRoleIdForCode } from '../domain/rbac.js';
+import { capabilityIn, hasCapability, isSubmoduleAllowed, resolveRoleIdForCode } from '../domain/rbac.js';
 import { requireAuth, requireCapability, requirePortal, requireSubmodule } from '../middleware/auth.js';
 import { addCalendarDaysISO, kesToCents, nowNairobiISO, todayNairobiISO, validateKenyanPhone } from '../domain/money.js';
 
@@ -1674,10 +1674,11 @@ crmRouter.get('/kyc/documents/:id/original', requirePortal('ADMIN', 'CLIENT', 'S
   res.set({'Cache-Control':'private, no-store','Content-Disposition':'attachment','X-Content-Type-Options':'nosniff'}).type('application/octet-stream').send(bytes);
 });
 
-crmRouter.post('/kyc/documents', requirePortal('ADMIN', 'CLIENT', 'SME'), requireCapability('canAdd'), (req, res) => {
+crmRouter.post('/kyc/documents', requirePortal('ADMIN', 'CLIENT', 'SME'), (req, res) => {
+  if (req.auth!.portal === 'SME' && !req.auth!.access.capabilities.canAdd) return void res.status(403).json({ error: 'Your role cannot upload documents.' });
   if (
     req.auth!.portal === 'ADMIN' &&
-    !isSubmoduleAllowed(req.auth!.access, 'kyc:documents', 'kyc:verification', 'registration:customer360')
+    !capabilityIn(req.auth!.access, 'canAdd', 'kyc:documents', 'kyc:verification', 'registration:customer360')
   ) {
     res.status(403).json({ error: 'Access denied: your role is not permitted to upload KYC documents.' });
     return;

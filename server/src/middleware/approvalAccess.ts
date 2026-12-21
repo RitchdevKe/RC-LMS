@@ -2,6 +2,7 @@ import type { RequestHandler } from 'express';
 import { ApprovalError,authorizeStep,policy,reviewState } from '../domain/approvalRules.js';
 import { getDb,runInTx } from '../db/index.js';
 import { requireCapability, requireSubmodule } from './auth.js';
+import { featureRefused } from '../domain/rbac.js';
 import { evaluateApproval, clearApprovalSignatures, type ApprovalActionKey } from '../domain/approvalControls.js';
 
 const sources = {
@@ -78,6 +79,10 @@ export function approvalAccess(kind: keyof typeof sources, capability: 'canEdit'
       return requireSubmodule(...tabs)(req, res, () => capability ? requireCapability(capability)(req, res, independent) : independent());
     }
     return requireSubmodule('operations:approvals')(req, res, () => requireCapability('canApprove')(req, res, () => {
+      if (featureRefused(req.auth!.access, 'canApprove', ...tabs)) {
+        res.status(403).json({ error: 'Approving these records is switched off for you in Settings → Widgets.' });
+        return;
+      }
       if ((kind === 'commission' && !['APPROVED','HELD'].includes(req.body.status))
         || (kind === 'referral' && !['APPROVED','REJECTED'].includes(req.body.attributionStatus))
         || (kind === 'risk' && !['VERIFIED','FLAGGED_INTEGRITY'].includes(req.body.reviewStatus))

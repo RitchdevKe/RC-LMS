@@ -3,7 +3,7 @@ import type {DatabaseSync} from 'node:sqlite';
 import type {AuthContext} from '../middleware/auth.js';
 import {newId} from '../db/index.js';
 import {nowNairobiISO} from './money.js';
-import {resolveUserAccess} from './rbac.js';
+import {capabilityIn,resolveUserAccess} from './rbac.js';
 
 export const scopes=['MONTHLY','LATE','QUEUE'] as const;
 export type Scope=typeof scopes[number];
@@ -13,8 +13,8 @@ export function candidates(db:DatabaseSync):Candidate[]{
   const users=db.prepare("SELECT id,full_name,department,portal,role,role_id FROM users WHERE portal='ADMIN' AND status='ACTIVE' ORDER BY full_name,id").all();
   return users.flatMap(row=>{
     const access=resolveUserAccess(db,row as {id:string;role:string;role_id:string|null;portal:string});
-    if(!access.capabilities.canApprove||!access.capabilities.canView)return [];
-    const payroll=access.allowedSubmodules.includes('payroll:rosters'),queue=access.allowedSubmodules.includes('operations:approvals');
+    if(!access.capabilities.canView)return [];
+    const payroll=capabilityIn(access,'canApprove','payroll:rosters'),queue=capabilityIn(access,'canApprove','operations:approvals');
     return payroll||queue?[{id:String(row.id),name:String(row.full_name),department:String(row.department||'').trim(),payroll,queue}]:[];
   });
 }

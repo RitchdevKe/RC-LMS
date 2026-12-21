@@ -447,10 +447,11 @@ export async function initiateB2cDisbursement(
       JOIN ussd_permitted_sources p ON p.id=d.snapshot_id AND p.expires_on>=? AND p.shortcode=?
       JOIN salary_advances a ON a.id=d.advance_id AND a.snapshot_id=d.snapshot_id AND a.channel='USSD'
       JOIN ussd_advance_quotes q ON q.id=d.quote_id AND q.advance_id=a.id AND q.snapshot_id=d.snapshot_id
-        AND q.amount_cents=a.requested_amount_cents AND q.fee_bps=1000
+        AND q.amount_cents=a.requested_amount_cents
+      JOIN audit_events terms ON terms.id=p.event_id AND q.fee_bps=json_extract(terms.after_json,'$.feeBps')
       WHERE d.request_id=? AND d.advance_id=? AND p.staff_user_id=? AND a.net_payout_cents=?
         AND a.requested_amount_cents IN (2000,300000,500000,750000)
-        AND a.processing_fee_cents*10=a.requested_amount_cents AND
+        AND abs(a.processing_fee_cents*10000-a.requested_amount_cents*q.fee_bps)<=5000 AND
          (SELECT SUM(requested_amount_cents) FROM salary_advances WHERE snapshot_id=p.id AND status<>'FAILED')<=p.max_cents`)
       .get(todayNairobiISO(),cfg?.b2cShortcode||'',params.requestId,params.sourceId,params.actorUserId,amountCents);
   if(handset && (process.env.MKASH_USSD_B2C_PERMITS!=='true'||cfg?.env!=='production'||!cfg.isB2cLiveConfigured))

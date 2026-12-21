@@ -6,7 +6,7 @@ import { getDb, newId, runInTx } from '../db/index.js';
 import { nowNairobiISO } from '../domain/money.js';
 import {
   hasCapability,
-  isSubmoduleAllowed,
+  isSubmoduleAllowed, accessWithin,
   resolveUserAccess,
   type UserAccessContext,
   type UserCapabilities,
@@ -202,6 +202,8 @@ export function requireSubmodule(...submoduleIds: string[]) {
       });
       return;
     }
+    // Every action check after this point, here or in the handler, follows the features of this submodule.
+    req.auth.access = accessWithin(req.auth.access, ...submoduleIds);
     next();
   };
 }

@@ -31,10 +31,12 @@ import { TrainingTraces } from './TrainingTraces';
 import { apiFetch } from '../../api/client';
 import { AuthUser } from '../../types';
 import { Badge } from '../../components/common/Badge';
-import { ADMIN_NAV_MODULES } from '../../components/layout/navConfig';
+import { AccessControl } from './AccessControl';
+import { COMPANY_FEE_RULE, CompanyRates } from './CompanyRates';
 import { useInitiatorMayApprove } from '../../hooks/useApprovalControls';
 
 export interface SettingsHubPayload {
+  featureCatalog?: Array<{ key: string; submoduleId: string; label: string; capability?: string; widget?: string }>;
   profileChoices?:Array<{portal:string;id:string;name:string}>;
   config: Array<{
     key: string;
@@ -109,6 +111,7 @@ export interface SettingsHubPayload {
     full_name: string;
     portal: 'ADMIN' | 'CLIENT' | 'SME' | 'EMPLOYEE' | 'AFFILIATE';
     role: string;
+    role_id?: string | null;
     department: string;
     status: 'ACTIVE' | 'SUSPENDED' | 'LOCKED';
     created_at: string;
@@ -145,6 +148,7 @@ export interface SettingsHubPayload {
     id: string;
     name: string;
     meta: string;
+    advances?: boolean;
   }>;
   loginActivity?: Array<{
     id: string;
@@ -213,37 +217,6 @@ const CAPABILITY_COLS: Array<{ key: string; label: string }> = [
   { key: 'can_view', label: 'View' },
   { key: 'can_cancel', label: 'Cancel' },
 ];
-
-const SYSTEM_WIDGETS: Array<{ key: string; label: string; category: string; desc: string }> = [
-  { key: 'wgt_cutoff_banner', label: 'Nairobi Cut-Off & CBK Compliance Banner', category: 'Dashboard', desc: 'Displays EAT 16:00 cut-off status and CBK 2026 regulatory notice' },
-  { key: 'wgt_core_kpis', label: '10-Card Portfolio & Revenue KPI Strip', category: 'Dashboard', desc: 'Disbursed principal, outstanding book, revenue & pipeline totals' },
-  { key: 'wgt_disbursement_velocity', label: 'Disbursement vs. Collections Velocity Chart', category: 'Dashboard', desc: 'Monthly disbursement volume plotted against settled repayments' },
-  { key: 'wgt_product_mix', label: 'Product Exposure Mix (PF / SA / WC / DI)', category: 'Dashboard', desc: 'Portfolio share across Payroll Financing, Salary Advance, WC & Digital Infra' },
-  { key: 'wgt_par_funnel', label: 'PAR 1–90+ Ageing Funnel', category: 'Credit & Risk', desc: 'Live arrears buckets separating Performing, Watch & Substandard exposures' },
-  { key: 'wgt_risk_heatmap', label: 'Policy v1.0 Risk Grade Heatmap', category: 'Credit & Risk', desc: '100-pt scorecard grade distribution across corporate & SME underwriters' },
-  { key: 'wgt_collateral_coverage', label: 'Collateral FSV & MPSR Coverage Gauge', category: 'Credit & Risk', desc: 'Liquidation FSV coverage after haircuts and MPSR perfection count' },
-  { key: 'wgt_cheque_suspense', label: 'Uncleared Cheque Control Banner (GL 2200)', category: 'Treasury & Collections', desc: 'Flags pending clearing cheques isolated from limit release (PF-06)' },
-  { key: 'wgt_4eyes_approvals', label: '4-Eyes Approval Queue', category: 'Treasury & Collections', desc: 'Maker-checker disbursements, cheque clearings & commission settlements' },
-  { key: 'wgt_crb_notices', label: 'CBK 30-Day CRB Notice Tracker', category: 'Treasury & Collections', desc: 'Tracks statutory 30-day CRB pre-listing timers & Reg 40 dispute holds' },
-  { key: 'wgt_sa_window', label: 'Salary Advance 15th–20th Window Monitor', category: 'Payroll & HR', desc: 'Tracks active USSD *658*3# window state and 1/3 net salary caps' },
-  { key: 'wgt_maturity_calendar', label: '3-Rule Controlling Maturity Calendar', category: 'Payroll & HR', desc: 'Shows earliest of +30d, 24th of next month, or day before next payroll' },
-  { key: 'wgt_statutory_due', label: 'Internal Payroll & Statutory 9th Due Reminder', category: 'Payroll & HR', desc: 'Monitors monthly PAYE, NSSF, SHIF & AHL filing deadline (GL 2130)' },
-  { key: 'wgt_seer_ai', label: 'Seer AI Underwriting & Portfolio Copilot', category: 'Portal Widgets', desc: 'Contextual executive assistant summarizing anomalies & actions' },
-  { key: 'wgt_my_tasks', label: 'My Assigned Support & Operations Tasks', category: 'Portal Widgets', desc: 'Personal SLA queue across Received, On Progress & Escalated items' },
-];
-
-const FLAT_SUBMODULES = ADMIN_NAV_MODULES.flatMap((m) =>
-  // Merged tabs keep their own permission, so each is listed under the submodule it now sits in.
-  m.children.flatMap((ch) =>
-    [{ id: ch.id, label: ch.tabLabel || ch.label, moduleKey: ch.moduleKey || m.id }, ...(ch.tabs || [])].map((tab) => ({
-      navId: m.id,
-      moduleKey: tab.moduleKey || m.id,
-      moduleLabel: m.label,
-      submoduleId: tab.id,
-      submoduleLabel: ch.tabs ? `${ch.label} › ${tab.label}` : ch.label,
-    }))
-  )
-);
 
 function downloadCsv(filename: string, headers: string[], rows: (string | number)[][]) {
   const esc = (v: string | number) => `"${String(v ?? '').replace(/"/g, '""')}"`;
@@ -377,29 +350,6 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
     department: 'Credit & Risk',
     password: '',
   });
-
-  // ==================== 3. PERMISSIONS STATE ====================
-  const [permSearch, setPermSearch] = useState('');
-  const [permRoleId, setPermRoleId] = useState(roles[0]?.id || 'rol_super_admin');
-  const [permUserId, setPermUserId] = useState<string>('');
-  const [permModuleFilter, setPermModuleFilter] = useState('ALL');
-
-  useEffect(() => {
-    if (roles.length > 0 && !roles.some((r) => r.id === permRoleId)) {
-      setPermRoleId(roles[0].id);
-    }
-  }, [roles, permRoleId]);
-
-  // ==================== 4. WIDGETS STATE ====================
-  const [wgtSearch, setWgtSearch] = useState('');
-  const [wgtRoleId, setWgtRoleId] = useState(roles[0]?.id || 'rol_super_admin');
-  const [wgtCatFilter, setWgtCatFilter] = useState('ALL');
-
-  useEffect(() => {
-    if (roles.length > 0 && !roles.some((r) => r.id === wgtRoleId)) {
-      setWgtRoleId(roles[0].id);
-    }
-  }, [roles, wgtRoleId]);
 
   // ==================== 5. RATES & RULES STATE ====================
   const [ratesForm, setRatesForm] = useState({
@@ -1504,468 +1454,10 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
   }
 
   // =========================================================================
-  // 3. PERMISSIONS (settings:permissions)
+  // 3 & 4. WIDGETS AND PERMISSIONS (settings:widgets, settings:permissions)
   // =========================================================================
-  if (sub === 'permissions') {
-    const selectedRoleObj = roles.find((r) => r.id === permRoleId);
-    const filteredSubs = FLAT_SUBMODULES.filter((s) => {
-      // The server withholds the Testing Dashboard in production; don't offer it here either.
-      if (s.moduleKey === 'testing-dashboard' && !currentUser?.access?.allowedSubmodules?.includes(s.submoduleId)) return false;
-      if (permModuleFilter !== 'ALL' && s.navId !== permModuleFilter) return false;
-      const q = permSearch.trim().toLowerCase();
-      if (!q) return true;
-      return `${s.moduleLabel} ${s.submoduleLabel} ${s.submoduleId}`.toLowerCase().includes(q);
-    });
-
-    const isAllowed = (submoduleId: string): { allowed: boolean; isUserOverride: boolean } => {
-      if (permUserId) {
-        const usrPerm = permissions.find(
-          (p) => p.role_id === permRoleId && p.user_id === permUserId && p.submodule_id === submoduleId
-        );
-        if (usrPerm) return { allowed: Boolean(usrPerm.allowed), isUserOverride: true };
-      }
-      const rolePerm = permissions.find(
-        (p) => p.role_id === permRoleId && !p.user_id && p.submodule_id === submoduleId
-      );
-      if (rolePerm) return { allowed: Boolean(rolePerm.allowed), isUserOverride: false };
-      return { allowed: selectedRoleObj?.code === 'SUPER_ADMIN', isUserOverride: false };
-    };
-
-    const togglePermission = (item: (typeof FLAT_SUBMODULES)[number], nextAllowed: boolean) => {
-      const target = permUserId ? 'this user' : `the ${selectedRoleObj?.name || 'selected'} role`;
-      if (!window.confirm(`${nextAllowed ? 'Allow' : 'Deny'} ${item.moduleLabel} › ${item.submoduleLabel} for ${target}? This takes effect immediately and is recorded in the audit trail.`)) return;
-      runAction(`perm-${item.submoduleId}`, async () => {
-        await apiFetch('/operations/settings/permissions', {
-          method: 'PUT',
-          body: JSON.stringify({
-            roleId: permRoleId,
-            userId: permUserId || null,
-            items: [{ moduleKey: item.moduleKey, submoduleId: item.submoduleId, allowed: nextAllowed }],
-          }),
-        });
-        onNotify(`${nextAllowed ? 'Allowed' : 'Denied'} access to ${item.moduleLabel} › ${item.submoduleLabel}.`);
-        onReload();
-      });
-    };
-
-    const bulkTogglePermissions = (nextAllowed: boolean) => {
-      if (filteredSubs.length === 0) return;
-      if (!window.confirm(`${nextAllowed ? 'Allow' : 'Deny'} all ${filteredSubs.length} listed sub-modules for ${selectedRoleObj?.name || 'this role'}? This takes effect immediately and is recorded in the audit trail.`)) return;
-      runAction('perm-bulk', async () => {
-        await apiFetch('/operations/settings/permissions', {
-          method: 'PUT',
-          body: JSON.stringify({
-            roleId: permRoleId,
-            userId: permUserId || null,
-            items: filteredSubs.map((s) => ({
-              moduleKey: s.moduleKey,
-              submoduleId: s.submoduleId,
-              allowed: nextAllowed,
-            })),
-          }),
-        });
-        onNotify(
-          `${nextAllowed ? 'Enabled' : 'Disabled'} ${filteredSubs.length} sub-module(s) for ${selectedRoleObj?.name || 'role'}.`
-        );
-        onReload();
-      });
-    };
-
-    const allowedCount = filteredSubs.filter((s) => isAllowed(s.submoduleId).allowed).length;
-
-    return (
-      <div className="space-y-5">
-        <div className="rounded-2xl bg-gradient-to-r from-[#310264] via-[#4A0580] to-[#9403AC] p-5 text-white shadow-sm">
-          <div className="flex flex-wrap items-start justify-between gap-4">
-            <div>
-              <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-widest text-[#FE9A02]">
-                <Lock className="h-3.5 w-3.5" /> Settings &rsaquo; Roles
-              </div>
-              <h1 className="mt-1 font-display text-xl font-extrabold tracking-tight">
-                User &amp; Role Module Permissions
-              </h1>
-              <p className="mt-0.5 text-xs text-white/80">
-                Configure granular module and sub-module access per role or apply optional overrides for an individual system user.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={onReload}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-white/25 bg-white/10 px-3 py-2 text-xs font-semibold text-white transition hover:bg-white/20"
-            >
-              <RefreshCw className="h-3.5 w-3.5" /> Refresh
-            </button>
-          </div>
-        </div>
-
-        <div className="overflow-hidden rounded-2xl border border-[#E6E0F0] bg-white shadow-xs">
-          {/* Control Toolbar */}
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E6E0F0] bg-[#FAF8FD] px-5 py-3.5 text-xs">
-            <div className="flex items-center gap-2">
-              <span className="text-sm font-extrabold text-[#310264]">Permissions</span>
-              <Badge tone="teal">
-                {allowedCount} / {filteredSubs.length} Allowed
-              </Badge>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="relative w-48">
-                <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-[#5B4D72]" />
-                <input
-                  value={permSearch}
-                  onChange={(e) => setPermSearch(e.target.value)}
-                  placeholder="Search sub-menu..."
-                  className="w-full rounded-xl border border-[#E6E0F0] bg-white py-2 pl-8 pr-3 text-xs focus:border-[#9403AC] focus:outline-none"
-                />
-              </div>
-
-              <select
-                value={permRoleId}
-                onChange={(e) => {
-                  setPermRoleId(e.target.value);
-                  setPermUserId('');
-                }}
-                className="rounded-xl border border-[#E6E0F0] bg-white px-3 py-2 font-semibold text-[#310264]"
-              >
-                {roles.map((r) => (
-                  <option key={r.id} value={r.id}>
-                    {r.name}
-                  </option>
-                ))}
-              </select>
-
-              <select
-                value={permUserId}
-                onChange={(e) => setPermUserId(e.target.value)}
-                className="rounded-xl border border-[#E6E0F0] bg-white px-3 py-2 text-[#5B4D72]"
-              >
-                <option value="">All Users in Role (Default)</option>
-                {users
-                  .filter((u) => !selectedRoleObj || u.role === selectedRoleObj.code)
-                  .map((u) => (
-                    <option key={u.id} value={u.id}>
-                      Override: {u.full_name}
-                    </option>
-                  ))}
-              </select>
-
-              <select
-                value={permModuleFilter}
-                onChange={(e) => setPermModuleFilter(e.target.value)}
-                className="rounded-xl border border-[#E6E0F0] bg-white px-3 py-2 font-semibold text-[#310264]"
-              >
-                <option value="ALL">All Modules</option>
-                {ADMIN_NAV_MODULES.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.label}
-                  </option>
-                ))}
-              </select>
-
-              {canEdit && selectedRoleObj?.code !== 'SUPER_ADMIN' && (
-                <>
-                  <button
-                    type="button"
-                    disabled={busyKey === 'perm-bulk'}
-                    onClick={() => bulkTogglePermissions(true)}
-                    className="rounded-xl border border-[#087F8C]/30 bg-[#F0FDFA] px-3 py-2 font-bold text-[#087F8C] hover:bg-[#087F8C] hover:text-white transition disabled:opacity-50"
-                  >
-                    Select All
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busyKey === 'perm-bulk'}
-                    onClick={() => bulkTogglePermissions(false)}
-                    className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 font-bold text-rose-700 hover:bg-rose-100 transition disabled:opacity-50"
-                  >
-                    Deselect All
-                  </button>
-                </>
-              )}
-            </div>
-          </div>
-
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="border-b border-[#E6E0F0] bg-[#FAF8FD] text-[10px] font-bold uppercase tracking-wider text-[#5B4D72]">
-                <tr>
-                  <th className="px-5 py-3">Sub-menu</th>
-                  <th className="px-4 py-3">Module</th>
-                  <th className="px-4 py-3 text-center">Status</th>
-                  <th className="px-5 py-3 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#E6E0F0]">
-                {filteredSubs.map((s) => {
-                  const { allowed, isUserOverride } = isAllowed(s.submoduleId);
-                  return (
-                    <tr key={s.submoduleId} className="hover:bg-[#FAF8FD]">
-                      <td className="px-5 py-3">
-                        <span className="font-bold text-[#1A0D2E]">{s.submoduleLabel}</span>
-                        <span className="ml-2 font-mono-num text-[10px] text-[#5B4D72]">{s.submoduleId}</span>
-                        {isUserOverride && <Badge tone="orange">User Override</Badge>}
-                      </td>
-                      <td className="px-4 py-3">
-                        <Badge tone="purple">{s.moduleLabel}</Badge>
-                      </td>
-                      <td className="px-4 py-3 text-center">
-                        <span
-                          className={`inline-flex h-6 w-6 items-center justify-center rounded-full font-bold ${
-                            allowed ? 'bg-[#F0FDFA] text-[#087F8C]' : 'bg-[#FFF1F2] text-[#A30653]'
-                          }`}
-                        >
-                          {allowed ? <Check className="h-3.5 w-3.5" /> : <X className="h-3 w-3" />}
-                        </span>
-                      </td>
-                      <td className="px-5 py-3 text-right">
-                        <button
-                          type="button"
-                          role="switch"
-                          aria-checked={allowed}
-                          aria-label={`Toggle permission for ${s.submoduleLabel}`}
-                          disabled={!canEdit || selectedRoleObj?.code === 'SUPER_ADMIN' || busyKey === `perm-${s.submoduleId}`}
-                          onClick={() => togglePermission(s, !allowed)}
-                          className="inline-flex items-center gap-2.5 disabled:opacity-50"
-                        >
-                          <span
-                            className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
-                              allowed ? 'bg-[#087F8C]' : 'bg-[#D6C8E5]'
-                            }`}
-                          >
-                            <span
-                              className={`inline-block h-4 w-4 transform rounded-full bg-white shadow-xs transition-transform ${
-                                allowed ? 'translate-x-6' : 'translate-x-1'
-                              }`}
-                            />
-                          </span>
-                          <span className={`w-16 text-left font-bold ${allowed ? 'text-[#087F8C]' : 'text-[#5B4D72]'}`}>
-                            {allowed ? 'Allowed' : 'Denied'}
-                          </span>
-                        </button>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  // =========================================================================
-  // 4. WIDGETS (settings:widgets)
-  // =========================================================================
-  if (sub === 'widgets') {
-    const selectedRoleObj = roles.find((r) => r.id === wgtRoleId);
-    const categories = ['ALL', 'Dashboard', 'Credit & Risk', 'Treasury & Collections', 'Payroll & HR', 'Portal Widgets'];
-    const filteredWidgets = SYSTEM_WIDGETS.filter((w) => {
-      if (wgtCatFilter !== 'ALL' && w.category !== wgtCatFilter) return false;
-      const q = wgtSearch.trim().toLowerCase();
-      if (!q) return true;
-      return `${w.label} ${w.category} ${w.desc}`.toLowerCase().includes(q);
-    });
-
-    const isWidgetAllowed = (widgetKey: string) => {
-      const found = widgets.find((w) => w.role_id === wgtRoleId && w.widget_key === widgetKey);
-      if (found) return Boolean(found.allowed);
-      return selectedRoleObj?.code === 'SUPER_ADMIN';
-    };
-
-    const toggleWidget = (w: (typeof SYSTEM_WIDGETS)[number], nextAllowed: boolean) => {
-      runAction(`wgt-${w.key}`, async () => {
-        await apiFetch('/operations/settings/widgets', {
-          method: 'PUT',
-          body: JSON.stringify({
-            roleId: wgtRoleId,
-            items: [{ widgetKey: w.key, category: w.category, allowed: nextAllowed }],
-          }),
-        });
-        onNotify(`${nextAllowed ? 'Enabled' : 'Hidden'} widget "${w.label}" for ${selectedRoleObj?.name || 'role'}.`);
-        onReload();
-      });
-    };
-
-    const bulkToggleWidgets = (nextAllowed: boolean) => {
-      if (filteredWidgets.length === 0) return;
-      runAction('wgt-bulk', async () => {
-        await apiFetch('/operations/settings/widgets', {
-          method: 'PUT',
-          body: JSON.stringify({
-            roleId: wgtRoleId,
-            items: filteredWidgets.map((w) => ({
-              widgetKey: w.key,
-              category: w.category,
-              allowed: nextAllowed,
-            })),
-          }),
-        });
-        onNotify(
-          `${nextAllowed ? 'Allowed all' : 'Disallowed all'} (${filteredWidgets.length}) widgets for ${selectedRoleObj?.name || 'role'}.`
-        );
-        onReload();
-      });
-    };
-
-    const visibleCount = filteredWidgets.filter((w) => isWidgetAllowed(w.key)).length;
-
-    return (
-      <div className="space-y-5">
-        <div className="rounded-2xl bg-gradient-to-r from-[#310264] via-[#4A0580] to-[#9403AC] p-5 text-white shadow-sm">
-          <div className="flex flex-wrap items-start justify-between gap-4">
-            <div>
-              <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-widest text-[#FE9A02]">
-                <LayoutGrid className="h-3.5 w-3.5" /> Settings &rsaquo; Widgets
-              </div>
-              <h1 className="mt-1 font-display text-xl font-extrabold tracking-tight">
-                Dashboard &amp; Portal Widget Visibility
-              </h1>
-              <p className="mt-0.5 text-xs text-white/80">
-                Configure visibility of MKASH analytics charts, PAR risk funnels, maturity monitors &amp; AI widgets per user role.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={onReload}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-white/25 bg-white/10 px-3 py-2 text-xs font-semibold text-white transition hover:bg-white/20"
-            >
-              <RefreshCw className="h-3.5 w-3.5" /> Refresh
-            </button>
-          </div>
-        </div>
-
-        <div className="overflow-hidden rounded-2xl border border-[#E6E0F0] bg-white shadow-xs">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E6E0F0] bg-[#FAF8FD] px-5 py-3.5 text-xs">
-            <div className="flex items-center gap-2">
-              <span className="text-sm font-extrabold text-[#310264]">Widgets</span>
-              <Badge tone="purple">
-                {visibleCount} / {filteredWidgets.length} Visible
-              </Badge>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="relative w-52">
-                <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-[#5B4D72]" />
-                <input
-                  value={wgtSearch}
-                  onChange={(e) => setWgtSearch(e.target.value)}
-                  placeholder="Search widget..."
-                  className="w-full rounded-xl border border-[#E6E0F0] bg-white py-2 pl-8 pr-3 text-xs focus:border-[#9403AC] focus:outline-none"
-                />
-              </div>
-
-              <select
-                value={wgtRoleId}
-                onChange={(e) => setWgtRoleId(e.target.value)}
-                className="rounded-xl border border-[#E6E0F0] bg-white px-3 py-2 font-semibold text-[#310264]"
-              >
-                {roles.map((r) => (
-                  <option key={r.id} value={r.id}>
-                    {r.name}
-                  </option>
-                ))}
-              </select>
-
-              <select
-                value={wgtCatFilter}
-                onChange={(e) => setWgtCatFilter(e.target.value)}
-                className="rounded-xl border border-[#E6E0F0] bg-white px-3 py-2 font-semibold text-[#310264]"
-              >
-                {categories.map((cat) => (
-                  <option key={cat} value={cat}>
-                    {cat === 'ALL' ? 'All Categories' : cat}
-                  </option>
-                ))}
-              </select>
-
-              {canEdit && (
-                <>
-                  <button
-                    type="button"
-                    disabled={busyKey === 'wgt-bulk'}
-                    onClick={() => bulkToggleWidgets(true)}
-                    className="rounded-xl border border-[#087F8C]/30 bg-[#F0FDFA] px-3 py-2 font-bold text-[#087F8C] hover:bg-[#087F8C] hover:text-white transition disabled:opacity-50"
-                  >
-                    Allow All
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busyKey === 'wgt-bulk'}
-                    onClick={() => bulkToggleWidgets(false)}
-                    className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 font-bold text-rose-700 hover:bg-rose-100 transition disabled:opacity-50"
-                  >
-                    Disallow All
-                  </button>
-                </>
-              )}
-            </div>
-          </div>
-
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="border-b border-[#E6E0F0] bg-[#FAF8FD] text-[10px] font-bold uppercase tracking-wider text-[#5B4D72]">
-                <tr>
-                  <th className="px-5 py-3">Widget</th>
-                  <th className="px-4 py-3">Category</th>
-                  <th className="px-4 py-3 text-center">Status</th>
-                  <th className="px-5 py-3 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#E6E0F0]">
-                {filteredWidgets.map((w) => {
-                  const allowed = isWidgetAllowed(w.key);
-                  return (
-                    <tr key={w.key} className="hover:bg-[#FAF8FD]">
-                      <td className="px-5 py-3">
-                        <div className="font-bold text-[#1A0D2E]">{w.label}</div>
-                        <div className="text-[11px] text-[#5B4D72]">{w.desc}</div>
-                      </td>
-                      <td className="px-4 py-3">
-                        <Badge tone="slate">{w.category}</Badge>
-                      </td>
-                      <td className="px-4 py-3 text-center">
-                        <span
-                          className={`inline-flex h-6 w-6 items-center justify-center rounded-full font-bold ${
-                            allowed ? 'bg-[#F0FDFA] text-[#087F8C]' : 'bg-[#FFF1F2] text-[#A30653]'
-                          }`}
-                        >
-                          {allowed ? <Check className="h-3.5 w-3.5" /> : <X className="h-3 w-3" />}
-                        </span>
-                      </td>
-                      <td className="px-5 py-3 text-right">
-                        <button
-                          type="button"
-                          role="switch"
-                          aria-checked={allowed}
-                          aria-label={`Toggle widget ${w.label}`}
-                          disabled={!canEdit || busyKey === `wgt-${w.key}`}
-                          onClick={() => toggleWidget(w, !allowed)}
-                          className="inline-flex items-center gap-2.5 disabled:opacity-50"
-                        >
-                          <span
-                            className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
-                              allowed ? 'bg-[#087F8C]' : 'bg-[#D6C8E5]'
-                            }`}
-                          >
-                            <span
-                              className={`inline-block h-4 w-4 transform rounded-full bg-white shadow-xs transition-transform ${
-                                allowed ? 'translate-x-6' : 'translate-x-1'
-                              }`}
-                            />
-                          </span>
-                          <span className={`w-10 text-left font-bold ${allowed ? 'text-[#087F8C]' : 'text-[#5B4D72]'}`}>
-                            {allowed ? 'Allow' : 'Deny'}
-                          </span>
-                        </button>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      </div>
-    );
+  if (sub === 'widgets' || sub === 'permissions') {
+    return <AccessControl data={settingsData} currentUser={currentUser} canEdit={canEdit} onReload={onReload} onNotify={onNotify} onError={onError} />;
   }
 
   // =========================================================================
@@ -1977,6 +1469,26 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
       if (!q) return true;
       return `${t.name} ${t.meta} ${t.entityType}`.toLowerCase().includes(q);
     });
+
+    const standardPct = Number(cfgMap.get('SA_PROCESSING_FEE_BPS') ?? 1000) / 100;
+    const partnerOverrides = rateOverrides.filter((r) => r.rule_key !== COMPANY_FEE_RULE);
+    const saveCompanyRate = async (key: string, value: string, reason: string, name: string) => {
+      setBusyKey('company-rate');
+      try {
+        const res = await apiFetch<{ pendingApproval?: boolean; message?: string }>('/operations/settings/rates-rules', {
+          method: 'PUT',
+          body: JSON.stringify({ updates: [{ key, value }], reason: reason || `Salary advance rate for ${name}` }),
+        });
+        onNotify(res?.pendingApproval ? (res.message || 'Sent for approval.') : value ? `${name} now pays ${Number(value)}% on new salary advances.` : `${name} now pays the standard ${standardPct}%.`);
+        onReload();
+        return true;
+      } catch (e) {
+        onError(e instanceof Error ? e.message : 'Unable to save this rate.');
+        return false;
+      } finally {
+        setBusyKey(null);
+      }
+    };
 
     const saveGlobalRatesRules = (e: React.FormEvent) => {
       e.preventDefault();
@@ -2098,6 +1610,8 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
           </section>
         )}
 
+        <CompanyRates data={settingsData} standardPct={standardPct} canEdit={canEdit} busy={busyKey === 'company-rate'} save={saveCompanyRate} />
+
         <div className="grid gap-5 lg:grid-cols-12">
           {/* Left 7 Cols: Global Referral & Product Rules */}
           <form onSubmit={saveGlobalRatesRules} className="lg:col-span-7 space-y-5 text-xs">
@@ -2197,11 +1711,15 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block font-bold text-[#310264]">SA Processing Fee (bps · 1000 = 10%)</label>
+                  <label className="mb-1 block font-bold text-[#310264]">Standard Salary Advance Rate (%)</label>
                   <input
                     type="number"
-                    value={ratesForm.SA_PROCESSING_FEE_BPS}
-                    onChange={(e) => setRatesForm({ ...ratesForm, SA_PROCESSING_FEE_BPS: e.target.value })}
+                    min="0"
+                    max="50"
+                    step="0.01"
+                    required
+                    value={ratesForm.SA_PROCESSING_FEE_BPS === '' ? '' : Number(ratesForm.SA_PROCESSING_FEE_BPS) / 100}
+                    onChange={(e) => setRatesForm({ ...ratesForm, SA_PROCESSING_FEE_BPS: e.target.value === '' ? '' : String(Math.round(Number(e.target.value) * 100)) })}
                     className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num"
                   />
                 </div>
@@ -2396,14 +1914,14 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
 
             {/* Active Overrides Register */}
             <div className="border-t border-[#E6E0F0] pt-3 space-y-2">
-              <div className="font-bold text-[#310264]">Active Custom Overrides ({rateOverrides.length})</div>
-              {rateOverrides.length === 0 ? (
+              <div className="font-bold text-[#310264]">Active Custom Overrides ({partnerOverrides.length})</div>
+              {partnerOverrides.length === 0 ? (
                 <div className="rounded-xl border border-dashed border-[#E6E0F0] p-4 text-center text-[11px] text-[#5B4D72]">
                   No user or partner overrides configured. Global default rates apply system-wide.
                 </div>
               ) : (
                 <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
-                  {rateOverrides.map((ovr) => (
+                  {partnerOverrides.map((ovr) => (
                     <div key={ovr.id} className="flex items-start justify-between gap-2 rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-3">
                       <div>
                         <div className="flex items-center gap-1.5">

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Modal } from '../../components/common/Modal';
 import type { AuthUser } from '../../types';
+import { mayDo } from '../../utils/access';
 import { EmployerCreditLimits } from './EmployerCreditLimits';
 
 type Props = {
@@ -14,8 +15,7 @@ export function CompanyCreditActions({ user, company, apply }: Props) {
   const [limitsOpen, setLimitsOpen] = useState(false);
   const payroll = !!company.payroll_financing_enabled;
   const showLimits = payroll || !!company.salary_advance_enabled;
-  const canApply = apply && !user?.isPreview && user?.access?.capabilities?.canAdd &&
-    user.access.allowedSubmodules.includes('credit:applications') && company.status !== 'CLOSED';
+  const canApply = apply && !user?.isPreview && mayDo(user, 'canAdd', 'credit:applications') && company.status !== 'CLOSED';
   const button = 'rounded-lg border border-[#d7c6e7] px-3 py-2 text-xs font-semibold text-[#500684]';
   return (
     <div className="company-credit-actions mt-2 flex min-w-0 flex-wrap gap-2" role="group"

@@ -1,3 +1,4 @@
+import { salaryAdvanceFeeBps } from './advanceFee.js';
 import { approvedLimit, advanceUsage, available } from './employerLimits.js';
 import { findOutboundEvidence, matchOutboundEvidence } from './outboundEvidence.js';
 import { financialAuditActor } from './financialAuditActor.js';
@@ -100,7 +101,7 @@ export function checkSalaryAdvanceEligibility(
 
   const windowStartDay = 15;
   const windowEndDay = 20;
-  const feeBps = getConfigNumber(db, 'SA_PROCESSING_FEE_BPS', 1000);
+  const feeBps = salaryAdvanceFeeBps(db, emp.sme_id);
   const simDayRaw = getConfigString(db, 'SA_SIMULATED_DAY_OF_MONTH', 'LIVE');
 
   const ephemeral = db.prepare("SELECT file FROM pragma_database_list WHERE name='main'").get()?.file === '' && process.env.NODE_ENV !== 'production';
@@ -163,7 +164,8 @@ export function checkSalaryAdvanceEligibility(
   const payoutReady = Boolean(emp.payout_channel && emp.payout_account?.trim());
   if(permit){
     if(!handset)reasons.push('This payroll exception is available only via USSD. Dial *658*3# from your registered M-Pesa number.');
-    if(feeBps!==1000||todayNairobiISO()>String(permit.expires_on)) reasons.push('Handset approval has expired or pricing changed.');
+    const signed=db.prepare("SELECT json_extract(after_json,'$.feeBps') fee FROM audit_events WHERE id=?").get(String(permit.event_id));
+    if(feeBps!==Number(signed?.fee)||todayNairobiISO()>String(permit.expires_on)) reasons.push('Handset approval has expired or pricing changed.');
     if(availableLimitCents<2000)reasons.push('Your temporary salary advance limit has been used.');
   }
   if (!employerActive) {

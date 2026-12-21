@@ -1,7 +1,7 @@
 import { Router,type Request,type Response,type RequestHandler } from 'express';
 import { getDb,newId,runInTx } from '../db/index.js';
 import { nowNairobiISO } from '../domain/money.js';
-import { hasCapability,isSubmoduleAllowed } from '../domain/rbac.js';
+import { capabilityIn,hasCapability,isSubmoduleAllowed } from '../domain/rbac.js';
 import { REPAYMENT_TABS } from '../domain/approvalTasks.js';
 import type { AuthContext } from '../middleware/auth.js';
 
@@ -17,6 +17,9 @@ const actions=new Map<Kind|'C2B',Action>();
 const tabs=REPAYMENT_TABS;
 function visible(a:AuthContext,family:string){
   return isSubmoduleAllowed(a.access,'payments:inbound','loans:register',tabs[family]||'loans:register');
+}
+function approves(a:AuthContext,family:string){
+  return capabilityIn(a.access,'canApprove','payments:inbound','loans:register',tabs[family]||'loans:register');
 }
 function audit(a:AuthContext,id:string,action:string,summary:Summary,note:string){
   getDb().prepare(`INSERT INTO audit_events(id,correlation_id,actor_user_id,actor_role,portal,sme_id,action,entity_type,entity_id,after_json,reason,created_at)
@@ -65,7 +68,7 @@ repaymentReview.get('/',(req,res)=>{
     s.risk_grade,s.salary_advance_enabled,s.payroll_financing_enabled,s.next_payroll_date,s.relationship_manager,
     (SELECT count(*) FROM sme_employees e WHERE e.sme_id=s.id AND e.status='ACTIVE') AS staff
     FROM smes s ORDER BY s.legal_name`).all();
-  const statements=!a.isPreview&&hasCapability(a.access,'canPay')?db.prepare(`SELECT r.id,r.counterparty,r.channel,r.statement_ref,r.amount_cents,r.value_date
+  const statements=!a.isPreview&&capabilityIn(a.access,'canPay','payments:inbound',...Object.values(tabs))?db.prepare(`SELECT r.id,r.counterparty,r.channel,r.statement_ref,r.amount_cents,r.value_date
     FROM reconciliation_entries r WHERE r.direction='INBOUND' AND r.channel IN ('MPESA','BANK_TRANSFER') AND r.match_status='UNMATCHED'
       AND r.matched_entity_id IS NULL AND NOT EXISTS(SELECT 1 FROM manual_repayments p WHERE p.reference=r.statement_ref COLLATE NOCASE AND p.channel=r.channel AND p.status='PENDING')
       ORDER BY r.value_date DESC`).all():[];
@@ -79,7 +82,7 @@ repaymentReview.get('/',(req,res)=>{
     .filter(Boolean).map(v=>String(v).trim().toLowerCase()));
   const invoices=db.prepare(`SELECT id,facility_id,invoice_no,total_amount_cents,paid_amount_cents FROM invoices WHERE facility_id IS NOT NULL AND status IN ('ISSUED','PARTIALLY_PAID','OVERDUE')`).all().filter(i=>ids.has(i.facility_id));
   res.json({companies:scoped,statements:statements.filter(s=>names.has(String(s.counterparty).trim().toLowerCase())),invoices,requests:rows.filter(r=>visible(a,String(r.family))).map(({summary_json,maker,...r})=>({
-    ...r,summary:JSON.parse(String(summary_json)),mine:maker===a.userId,canReview:!a.isPreview&&maker!==a.userId&&hasCapability(a.access,'canApprove')
+    ...r,summary:JSON.parse(String(summary_json)),mine:maker===a.userId,canReview:!a.isPreview&&maker!==a.userId&&approves(a,String(r.family))
   }))});
 });
 repaymentReview.post('/:id',(req,res)=>{
@@ -99,7 +102,7 @@ repaymentReview.post('/:id',(req,res)=>{
     const r=db.prepare("SELECT * FROM manual_repayments WHERE id=? AND status='PENDING'").get(String(req.params.id)) as Stored|undefined;
     if(!r)return void res.status(409).json({error:'Payment is no longer pending.'});
     const withdraw=decision==='WITHDRAW';
-    if(!visible(a,r.family)||(withdraw?r.maker!==a.userId:r.maker===a.userId||!hasCapability(a.access,'canApprove')))
+    if(!visible(a,r.family)||(withdraw?r.maker!==a.userId:r.maker===a.userId||!approves(a,r.family)))
       return void res.status(403).json({error:'Another authorised staff member must decide this payment.'});
     const summary=JSON.parse(r.summary_json) as Summary;
     const status=withdraw?'WITHDRAWN':decision==='REJECT'?'REJECTED':'APPROVED';

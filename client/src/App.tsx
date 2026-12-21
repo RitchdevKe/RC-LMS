@@ -1,3 +1,4 @@
+import { userOnScreen } from './utils/access';
 import {ApprovalRules} from './portals/admin/ApprovalRules';
 import {EmailLanding, FinanceRegistration} from './components/common/EmailConsent';
 import React, { Suspense, lazy, useEffect, useState } from 'react';
@@ -251,7 +252,10 @@ export function App() {
   if(linkPending)return <>{activity}<EmailLanding path={linkPath} token={linkToken} cancel={handleLogout}
     proceed={nav=>{linkToken='';setActiveNav(nav);setLinkPending(false);}}/></>;
 
+  const signedIn = user;
   const renderAdminContent = () => {
+    // Buttons on a screen follow the features allowed in that submodule.
+    const user = userOnScreen(signedIn, activeNav);
     if (
       user.access?.allowedSubmodules?.length &&
       !canOpenNav(activeNav, user.access.allowedSubmodules)

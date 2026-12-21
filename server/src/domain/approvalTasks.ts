@@ -1,7 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 import type { AuthContext } from '../middleware/auth.js';
 import { candidates, policy, reviewState } from './approvalRules.js';
-import { hasCapability, isSubmoduleAllowed } from './rbac.js';
+import { capabilityIn, featureRefused, isSubmoduleAllowed } from './rbac.js';
 import { canSignApproval, type ApprovalActionKey } from './approvalControls.js';
 
 /**
@@ -117,29 +117,36 @@ export function approvalTasksFor(db: DatabaseSync, auth: AuthContext): ApprovalT
   const signable = (key: ApprovalActionKey, r: Row) => canSignApproval(db, key, r.id, auth.userId, r.maker, auth.fullName);
   const tasks: ApprovalTask[] = [];
 
-  const inbox = isSubmoduleAllowed(access, 'operations:approvals') && hasCapability(access, 'canApprove');
+  const inbox = capabilityIn(access, 'canApprove', 'operations:approvals');
   const current = policy(db, 'QUEUE');
   const pool = current.id === 'default' ? [] : candidates(db);
   for (const q of QUEUES) {
-    const onScreen = isSubmoduleAllowed(access, q.tab) && hasCapability(access, q.cap);
-    if (!inbox && !onScreen) continue;
+    const onScreen = capabilityIn(access, q.cap, q.tab);
+    if (!onScreen && (!inbox || featureRefused(access, 'canApprove', q.tab))) continue;
     let rows = safeAll(db, q.sql).filter((r) => signable(q.key, r));
     if (current.id !== 'default') rows = rows.filter((r) => dueUnderRule(db, auth, q.kind, r.id, current, pool));
     if (rows.length) tasks.push(task(q.kind, q.noun, rows, inbox ? 'operations:approvals' : q.tab,
       current.id !== 'default' ? ' · your signature is next' : ''));
   }
   for (const r of REQUESTS) {
-    if(r.key==='EMPLOYER_LIMIT'&&!isSubmoduleAllowed(access,'credit:decisions'))continue;
-    if (!isSubmoduleAllowed(access, r.tab) || !hasCapability(access, r.cap)) continue;
+    if(r.key==='EMPLOYER_LIMIT'){
+      // Limits open from the company page but are decided under Committee.
+      if(!isSubmoduleAllowed(access,r.tab)||!capabilityIn(access,'canApprove','credit:decisions'))continue;
+      const rows=safeAll(db,r.sql).filter(row=>signable(r.key,row));
+      if(rows.length)tasks.push(task(r.tab,r.noun,rows,r.tab));
+      continue;
+    }
+    if (!capabilityIn(access, r.cap, r.tab)) continue;
     const rows = safeAll(db, r.sql).filter((row) => signable(r.key, row));
     if (rows.length) tasks.push(task(r.tab, r.noun, rows, r.tab));
   }
   // Repayments always need a second person, so anyone but the submitter who can approve and open them is told.
-  if (hasCapability(access, 'canApprove')) {
+  {
     const rows = db.prepare(`SELECT id, maker, family, created_at, json_extract(summary_json,'$.borrower') || ' · ' || reference AS label
       FROM manual_repayments WHERE status='PENDING' AND maker<>?`).all(auth.userId) as Array<Row & { family: string }>;
     const onPayments = isSubmoduleAllowed(access, 'payments:inbound');
-    const mine = rows.filter((r) => onPayments || isSubmoduleAllowed(access, REPAYMENT_TABS[r.family]));
+    const mine = rows.filter((r) => capabilityIn(access, 'canApprove', 'payments:inbound', 'loans:register', REPAYMENT_TABS[r.family] || 'loans:register') &&
+      (onPayments || isSubmoduleAllowed(access, REPAYMENT_TABS[r.family])));
     const link = onPayments ? 'payments:inbound' : REPAYMENT_TABS[mine[0]?.family];
     if (mine.length) tasks.push(task('repayments', ['repayment', 'repayments'], mine, link));
   }

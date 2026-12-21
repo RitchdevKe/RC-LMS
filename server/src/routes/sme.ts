@@ -17,6 +17,7 @@ import { isSubmoduleAllowed, resolveUserAccess, resolveRoleIdForCode } from '../
 import { requireAuth, requireCapability, requirePortal, requireSubmodule, resolveScopedSmeId } from '../middleware/auth.js';
 import { kesToCents, nowNairobiISO, todayNairobiISO, validateKenyanPhone } from '../domain/money.js';
 import { monthlyRosterRouter, pendingRosterReviews } from './monthlyRoster.js';
+import { salaryAdvanceFeeBps } from '../domain/advanceFee.js';
 import { getConfigNumber } from '../domain/salaryAdvance.js';
 import {
   ADVANCE_REMAINING_CENTS_SQL,
@@ -206,7 +207,7 @@ smeRouter.get('/overview', requirePortal('SME', 'ADMIN'), requireCapability('can
     enabled: Boolean((sme as any)?.salary_advance_enabled ?? 1),
     windowStartDay: getConfigNumber(db, 'SA_WINDOW_START_DAY', 15),
     windowEndDay: getConfigNumber(db, 'SA_WINDOW_END_DAY', 20),
-    feeBps: getConfigNumber(db, 'SA_PROCESSING_FEE_BPS', 1000),
+    feeBps: salaryAdvanceFeeBps(db, String((sme as any)?.id || '')),
   };
 
   res.json({

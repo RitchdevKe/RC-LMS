@@ -13,7 +13,9 @@ import { ensureChartOfAccounts, getTrialBalance, postJournal } from '../domain/l
 import { calculateKenyaPayroll } from '../domain/kenyaPayroll.js';
 import { hashPassword } from '../db/seed.js';
 import { PASSWORD_RULE, passwordPolicyError } from '../domain/passwords.js';
-import { ALL_ADMIN_SUBMODULES, ALL_WIDGET_DEFS, hasCapability, isSubmoduleAllowed, resolveRoleIdForCode } from '../domain/rbac.js';
+import { FEATURES, FEATURE_BY_KEY } from '../domain/features.js';
+import { COMPANY_FEE_PREFIX, COMPANY_FEE_RULE, companyFeeError, companyFeePct } from '../domain/advanceFee.js';
+import { ALL_ADMIN_SUBMODULES, ALL_WIDGET_DEFS, capabilityIn, hasCapability, isSubmoduleAllowed, resolveRoleIdForCode } from '../domain/rbac.js';
 import { fetchTililBalance, resolveTililConfig, sendTililSmsBatch } from '../domain/tililSms.js';
 
 export const operationsRouter = Router();
@@ -538,7 +540,7 @@ operationsRouter.get(
     runbookRuns: mayRead('controls') ? runbookRuns : [],
     eodChecklist: EOD_CHECKLIST,
     staffDirectory: mayRead('queues') ? staffDirectory : [],
-    smes: mayRead('queues') || (mayRead('approvals') && hasCapability(req.auth!.access, 'canApprove')) ? smes : [],
+    smes: mayRead('queues') || capabilityIn(req.auth!.access, 'canApprove', 'operations:approvals') ? smes : [],
     facilities: mayRead('queues') ? facilities : [],
   });
 });
@@ -3226,12 +3228,13 @@ operationsRouter.get(
     meta: `${a.affiliate_code} · Current ${(Number(a.commission_rate_bps || 100) / 100).toFixed(2)}%`,
   }));
   const smeTargets = (
-    db.prepare(`SELECT id, trading_name, sector, kyb_status FROM smes ORDER BY trading_name`).all() as any[]
+    db.prepare(`SELECT id, trading_name, sector, kyb_status, salary_advance_enabled FROM smes ORDER BY trading_name`).all() as any[]
   ).map((s) => ({
     entityType: 'SME' as const,
     id: s.id,
     name: s.trading_name,
     meta: `${s.sector} · ${s.kyb_status}`,
+    advances: s.salary_advance_enabled === 1,
   }));
 
   const canViewAudit = isSubmoduleAllowed(req.auth!.access, 'settings:audit-trail');
@@ -3297,9 +3300,10 @@ operationsRouter.get(
     profile,
     constants:visible('constants')?constants:{},
     roles:visible('roles','permissions','widgets')?roles:[],
-    users:visible('roles','permissions')?users:[],
-    permissions:visible('permissions')?permissions:[],
-    widgets:visible('widgets')?widgets:[],
+    users:visible('roles','permissions','widgets')?users:[],
+    permissions:visible('permissions','widgets')?permissions:[],
+    featureCatalog:visible('permissions','widgets')?FEATURES:[],
+    widgets:visible('permissions','widgets')?widgets:[],
     rateOverrides:visible('rates-rules')?rateOverrides:[],
     rateChangeRequests:visible('rates-rules')?db.prepare("SELECT id, summary_json, reason, requested_by, requested_by_name, requested_at FROM settings_change_requests WHERE kind='RATES_RULES' AND status='PENDING' ORDER BY requested_at").all():[],
     overrideTargets:visible('rates-rules','roles')?[...affTargets, ...smeTargets]:[],
@@ -4010,18 +4014,22 @@ operationsRouter.delete('/settings/users/:id', requirePortal('ADMIN'), requireSu
   res.json({ deleted: true });
 });
 
-operationsRouter.put('/settings/permissions', requirePortal('ADMIN'), requireSubmodule('settings:permissions'), requireCapability('canEdit'), (req, res) => {
+operationsRouter.put('/settings/permissions', requirePortal('ADMIN'), requireSubmodule('settings:permissions', 'settings:widgets'), requireCapability('canEdit'), (req, res) => {
   const { roleId, userId, items } = req.body as {
     roleId?: string;
     userId?: string | null;
-    items?: Array<{ moduleKey: string; submoduleId: string; allowed: boolean }>;
+    /** submoduleId may also be a feature key (`submodule#action`). allowed: null goes back to the role's own setting. */
+    items?: Array<{ moduleKey: string; submoduleId: string; allowed: boolean | null }>;
   };
   if (!roleId || !Array.isArray(items) || items.length === 0) {
     res.status(400).json({ error: 'roleId and items array are required' });
     return;
   }
+  if (items.length > 500) return void res.status(400).json({ error: 'Too many permission changes in one request.' });
   for (const item of items) {
-    if (!ALLOWED_SUBMODULE_IDS.has(item?.submoduleId) || typeof item.allowed!=='boolean') {
+    const resets = item?.allowed === null && (Boolean(userId) || Boolean(FEATURE_BY_KEY.get(item.submoduleId)?.capability));
+    if (!(ALLOWED_SUBMODULE_IDS.has(item?.submoduleId) || FEATURE_BY_KEY.has(item?.submoduleId)) || typeof item.moduleKey !== 'string' || !item.moduleKey ||
+        (typeof item.allowed!=='boolean' && !resets)) {
       res.status(400).json({ error: `Unknown submoduleId: ${item?.submoduleId}` });
       return;
     }
@@ -4048,10 +4056,20 @@ operationsRouter.put('/settings/permissions', requirePortal('ADMIN'), requireSub
     res.status(403).json({ error: 'You cannot change permissions that apply to your own account or role.' });
     return;
   }
-  const changes: Array<{ submoduleId: string; before: boolean | null; after: boolean }> = [];
+  const changes: Array<{ submoduleId: string; before: boolean | null; after: boolean | null }> = [];
 
   runInTx(db, () => {
     for (const item of items) {
+      // A role's dashboard cards stay in role_widgets; only a person's own card settings are kept here.
+      const card = targetUserId ? undefined : FEATURE_BY_KEY.get(item.submoduleId)?.widget;
+      if (card) {
+        const row = db.prepare('SELECT id, allowed FROM role_widgets WHERE role_id=? AND widget_key=?').get(roleId, card) as { id: string; allowed: number } | undefined;
+        if (row) db.prepare('UPDATE role_widgets SET allowed=?, updated_at=? WHERE id=?').run(item.allowed ? 1 : 0, now, row.id);
+        else db.prepare(`INSERT INTO role_widgets (id, role_id, widget_key, category, allowed, updated_at) VALUES (?,?,?,'Dashboard',?,?)`)
+          .run(newId('rwgt'), roleId, card, item.allowed ? 1 : 0, now);
+        if (!row || Boolean(row.allowed) !== item.allowed) changes.push({ submoduleId: item.submoduleId, before: row ? Boolean(row.allowed) : null, after: Boolean(item.allowed) });
+        continue;
+      }
       const existing = targetUserId
         ? (db
             .prepare(`SELECT id, allowed FROM role_permissions WHERE role_id = ? AND user_id = ? AND submodule_id = ?`)
@@ -4060,6 +4078,13 @@ operationsRouter.put('/settings/permissions', requirePortal('ADMIN'), requireSub
             .prepare(`SELECT id, allowed FROM role_permissions WHERE role_id = ? AND user_id IS NULL AND submodule_id = ?`)
             .get(roleId, item.submoduleId) as { id: string; allowed: number } | undefined);
       const before = existing ? Boolean(existing.allowed) : null;
+      if (item.allowed === null) {
+        if (existing) {
+          db.prepare('DELETE FROM role_permissions WHERE id=?').run(existing.id);
+          changes.push({ submoduleId: item.submoduleId, before, after: null });
+        }
+        continue;
+      }
       if (before !== Boolean(item.allowed)) changes.push({ submoduleId: item.submoduleId, before, after: Boolean(item.allowed) });
 
       if (existing) {
@@ -4079,7 +4104,7 @@ operationsRouter.put('/settings/permissions', requirePortal('ADMIN'), requireSub
 
     db.prepare(
       `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, action, entity_type, entity_id, after_json, reason, created_at)
-       VALUES (?, ?, ?, ?, 'ADMIN', 'PERMISSIONS_UPDATED', 'ROLE_PERMISSION', ?, ?, 'Updated module/sub-module permission matrix', ?)`
+       VALUES (?, ?, ?, ?, 'ADMIN', 'PERMISSIONS_UPDATED', 'ROLE_PERMISSION', ?, ?, 'Updated module, submodule and feature access', ?)`
     ).run(
       newId('aud'),
       roleId,
@@ -4160,6 +4185,13 @@ operationsRouter.put('/settings/rates-rules', requirePortal('ADMIN'), requireSub
 
   const updateMap = new Map<string, string>();
   for (const u of updates) {
+    if (typeof u?.key === 'string' && u.key.startsWith(COMPANY_FEE_PREFIX)) {
+      const value = String(u.value ?? '').trim();
+      const err = companyFeeError(value) || (companyFeeTarget(getDb(), u.key) ? null : 'Company not found.');
+      if (err) return void res.status(400).json({ error: err });
+      updateMap.set(u.key, value === '' ? '' : String(Number(value)));
+      continue;
+    }
     if (!u?.key || !POLICY_RULE_BOUNDS[u.key]) {
       res.status(400).json({ error: `Unsupported or protected rule key: ${u?.key}` });
       return;
@@ -4185,9 +4217,13 @@ operationsRouter.put('/settings/rates-rules', requirePortal('ADMIN'), requireSub
     if (db.prepare("SELECT 1 FROM settings_change_requests WHERE kind='RATES_RULES' AND status='PENDING'").get())
       return void res.status(409).json({ error: 'A Rates & Rules change is already waiting for approval. Approve or reject it first.' });
     const current = new Map((db.prepare('SELECT key, value FROM config_register').all() as Array<{ key: string; value: string }>).map((r) => [r.key, r.value]));
+    for (const u of clean) if (u.key.startsWith(COMPANY_FEE_PREFIX)) current.set(u.key, companyFeePct(db, u.key.slice(COMPANY_FEE_PREFIX.length)) ?? '');
     const changed = clean.filter((u) => current.get(u.key) !== u.value);
     if (!changed.length) return void res.status(400).json({ error: 'Nothing changed. Edit a rate or rule before saving.' });
-    const summary = changed.map((u) => ({ key: u.key, label: POLICY_RULE_BOUNDS[u.key]?.label || u.key, from: current.get(u.key) ?? null, to: u.value }));
+    const summary = changed.map((u) => u.key.startsWith(COMPANY_FEE_PREFIX) ? {
+      key: u.key, label: `Salary advance rate for ${companyFeeTarget(db, u.key)!.name}`,
+      from: current.get(u.key) ? `${current.get(u.key)}%` : 'Standard rate', to: u.value ? `${u.value}%` : 'Standard rate',
+    } : ({ key: u.key, label: POLICY_RULE_BOUNDS[u.key]?.label || u.key, from: current.get(u.key) ?? null, to: u.value }));
     const requestId = newId('scr');
     const now = nowNairobiISO();
     runInTx(db, () => {
@@ -4203,10 +4239,25 @@ operationsRouter.put('/settings/rates-rules', requirePortal('ADMIN'), requireSub
   res.json({ ok: true });
 });
 
+function companyFeeTarget(db: ReturnType<typeof getDb>, key: string) {
+  return db.prepare('SELECT id, trading_name AS name FROM smes WHERE id=?').get(key.slice(COMPANY_FEE_PREFIX.length)) as { id: string; name: string } | undefined;
+}
+
 function applyRatesRules(db: ReturnType<typeof getDb>, updates: Array<{ key: string; value: string }>, actor: { userId: string; role: string }, reason: string) {
   const now = nowNairobiISO();
   runInTx(db, () => {
     for (const u of updates) {
+      if (u.key.startsWith(COMPANY_FEE_PREFIX)) {
+        const sme = companyFeeTarget(db, u.key)!;
+        const before = companyFeePct(db, sme.id);
+        db.prepare("DELETE FROM rate_overrides WHERE entity_type='SME' AND entity_id=? AND rule_key=?").run(sme.id, COMPANY_FEE_RULE);
+        if (u.value !== '') db.prepare(`INSERT INTO rate_overrides (id, entity_type, entity_id, entity_name, rule_key, override_value, notes, updated_by, updated_at)
+          VALUES (?, 'SME', ?, ?, ?, ?, ?, ?, ?)`).run(newId('ovr'), sme.id, sme.name, COMPANY_FEE_RULE, u.value, reason, actor.userId, now);
+        db.prepare(`INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, sme_id, action, entity_type, entity_id, before_json, after_json, reason, created_at)
+          VALUES (?, 'RATES_RULES', ?, ?, 'ADMIN', ?, 'COMPANY_ADVANCE_RATE_SET', 'SME', ?, ?, ?, ?, ?)`)
+          .run(newId('aud'), actor.userId, actor.role, sme.id, sme.id, JSON.stringify({ ratePct: before }), JSON.stringify({ ratePct: u.value || null }), reason, now);
+        continue;
+      }
       upsertConfigKey(db, u.key, String(u.value), 'POLICY', 'Policy rate/rule setting', 'Credit Policy', actor.userId, now);
     }
     db.prepare(
@@ -4231,7 +4282,7 @@ operationsRouter.post('/settings/change-requests/:id/decide', requirePortal('ADM
   const updates = JSON.parse(request.payload_json) as Array<{ key: string; value: string }>;
   if (decision === 'APPROVE') {
     for (const u of updates) {
-      const err = validatePolicyUpdate(u.key, u.value);
+      const err = u.key.startsWith(COMPANY_FEE_PREFIX) ? (companyFeeTarget(db, u.key) ? companyFeeError(u.value) : 'This company no longer exists. Reject the change.') : validatePolicyUpdate(u.key, u.value);
       if (err) return void res.status(409).json({ error: err });
     }
     const crossErr = policyCrossFieldError(db, new Map(updates.map((u) => [u.key, u.value])));
@@ -4340,6 +4391,7 @@ operationsRouter.delete('/settings/rate-overrides/:id', requirePortal('ADMIN'), 
     res.status(404).json({ error: 'Rate override not found' });
     return;
   }
+  if (existing.rule_key === COMPANY_FEE_RULE) return void res.status(409).json({ error: 'Change a company salary advance rate under Company rates, so it follows the approval rule.' });
   const now = nowNairobiISO();
   runInTx(db, () => {
     db.prepare(`DELETE FROM rate_overrides WHERE id = ?`).run(id);
@@ -4520,7 +4572,7 @@ function buildReportsHubPayload(
     },
     {
       family: 'SALARY_ADVANCE',
-      label: `Salary Advances (1/${cfg.get('SA_ONE_THIRD_DIVISOR') || '3'} Cap · ${saFeePct}%)`,
+      label: `Salary Advances (1/${cfg.get('SA_ONE_THIRD_DIVISOR') || '3'} Cap · ${saFeePct}% standard)`,
       color: '#9403AC',
       count: allAdvances.length,
       disbursedCents: sumBy(allAdvances, 'requested_amount_cents'),

@@ -1,3 +1,4 @@
+import { mayDo } from '../../utils/access';
 import { CompanyCreditActions } from './CompanyCreditActions';
 import React, { useState, useEffect, useRef } from 'react';
 import { Building2, Copy, Download, Search, X } from 'lucide-react';
@@ -500,8 +501,7 @@ function Login({ profile, save, user }: { profile: Row; save: Save; user: AuthUs
   const [show, set] = useState(false),
     [err, error] = useState('');
   const can =
-    user.access?.allowedSubmodules.includes('settings:roles') &&
-    user.access.capabilities[owner ? 'canEdit' : 'canAdd'] &&
+    mayDo(user, owner ? 'canEdit' : 'canAdd', 'settings:roles') &&
     !user.isPreview &&
     s.status === 'ACTIVE';
   return (
@@ -614,10 +614,8 @@ function Evidence({
     [file, pick] = useState<File>(),
     [issued, issue] = useState('');
   const docs: Row[] = profile.documents;
-  const allowed = user.access?.allowedSubmodules.some((m) =>
-    ['kyc:documents', 'kyc:verification', 'registration:customer360'].includes(m),
-  );
-  const review = allowed && user.access?.capabilities.canApprove && !user.isPreview;
+  const allowed = user.access?.allowedSubmodules.some((m) => ['kyc:documents', 'kyc:verification', 'registration:customer360'].includes(m));
+  const review = mayDo(user, 'canApprove', 'kyc:documents', 'kyc:verification', 'registration:customer360') && !user.isPreview;
   const latest = Object.keys(kinds)
     .slice(0, 4)
     .map((k) => docs.find((d) => d.doc_type === k));
@@ -691,7 +689,7 @@ function Evidence({
         <div className="bar">
           {badge(state(profile.sme))}
           {profile.payrollRegistration && <p>{profile.payrollRegistration.notice_id?'Payroll KYB approval email sent':profile.payrollRegistration.approved_at?'Approval email pending':'Payroll financing registration awaiting KYB review'}</p>}
-          {review && user.access?.capabilities.canEdit && user.access.capabilities.canApprove &&
+          {!user.isPreview && mayDo(user, 'canEdit', 'registration:smes', 'kyc:verification', 'registration:customer360') && mayDo(user, 'canApprove', 'registration:smes', 'kyc:verification', 'registration:customer360') &&
             (profile.sme.kyb_status !== 'VERIFIED'||(profile.payrollRegistration && !profile.payrollRegistration.approved_at)) && (
             <>
               <button
@@ -715,7 +713,7 @@ function Evidence({
       </section>
       <section className="box">
         <h2>All uploaded documents ({docs.length})</h2>
-        {allowed && user.access?.capabilities.canAdd && !user.isPreview && (
+        {mayDo(user, 'canAdd', 'kyc:documents', 'kyc:verification', 'registration:customer360') && !user.isPreview && (
           <div
             className="drop mt-3"
             onDragOver={(e) => e.preventDefault()}

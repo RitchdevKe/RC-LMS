@@ -1,3 +1,4 @@
+import { mayDo } from '../../utils/access';
 import {StatementButton} from '../../components/LoanStatement';
 import { useEffect, useState } from 'react';
 import { apiFetch } from '../../api/client';
@@ -199,7 +200,7 @@ function Pay({target,context,drawdowns,close,done,user}:{target:Target;context:C
  }));
  const valid=Number.isSafeInteger(total)&&total>0&&total<=max&&balanced&&reference.trim()&&date&&
    (cheque||(statement&&statement.amount_cents===total&&statement.value_date===date));
- const canImport=!!user?.access?.capabilities.canImport&&user.access.allowedSubmodules.includes('payments:reconciliations');
+ const canImport=mayDo(user,'canImport','payments:reconciliations');
  function enter(s:string){
    change(s);setError('');
    if(salary)setValues(suggestOldest(advances,Math.max(0,money(s)||0)));
