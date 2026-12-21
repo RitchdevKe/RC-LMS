@@ -1,3 +1,4 @@
+import { Workforce360 } from './Workforce360';
 import { CompanyCreditActions } from './CompanyCreditActions';
 import { NumberField } from '../../components/common/NumberField';
 import React, { useEffect, useMemo, useState } from 'react';
@@ -165,7 +166,10 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
     }
   }, [custData.smes, custData.individuals, target360]);
 
+  const latestRequest = React.useRef(0);
   const fetch360 = async (target: Entity360Target) => {
+    const request = ++latestRequest.current;
+    setProfile360(null);
     setLoading360(true);
     try {
       const url =
@@ -173,11 +177,11 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
           ? `/crm/smes/${target.id}/360`
           : `/crm/individuals/${target.id}/360`;
       const data = await apiFetch<any>(url);
-      setProfile360({ type: target.type, ...data });
+      if (request === latestRequest.current) setProfile360({ type: target.type, ...data });
     } catch (e: unknown) {
-      onError(e instanceof Error ? e.message : 'Failed to load Customer 360');
+      if (request === latestRequest.current) onError(e instanceof Error ? e.message : 'Failed to load Customer 360');
     } finally {
-      setLoading360(false);
+      if (request === latestRequest.current) setLoading360(false);
     }
   };
 
@@ -971,7 +975,7 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
         <div className="space-y-4">
           {/* Direct Entity Switcher Header */}
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#E6E0F0] bg-white px-4 py-3">
-            <div className="flex flex-wrap items-center gap-2.5 text-xs">
+            <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2.5 text-xs">
               <span className="inline-flex items-center gap-1.5 font-extrabold text-[#310264]">
                 <ShieldCheck className="h-4 w-4 text-[#FE9A02]" /> Customer 360°
               </span>
@@ -984,7 +988,7 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
                     setTab360('overview');
                   }
                 }}
-                className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] px-3 py-1.5 text-xs font-semibold text-[#310264]"
+                className="min-w-0 max-w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] px-3 py-1.5 text-xs font-semibold text-[#310264]" aria-label="Customer 360 account"
               >
                 <optgroup label="SMEs & Employers">
                   {custData.smes.map((s) => (
@@ -1061,7 +1065,7 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
                   <div className="overflow-hidden rounded-2xl border-2 border-[#FE9A02]/60 bg-white shadow-sm">
                     <div className="bg-gradient-to-r from-[#310264] via-[#4D078E] to-[#9403AC] p-5 text-white">
                       <div className="flex flex-wrap items-center justify-between gap-4">
-                        <div className="flex items-center gap-3.5">
+                        <div className="flex min-w-0 max-w-full items-center gap-3.5 [overflow-wrap:anywhere]">
                           <div className="flex h-14 w-14 items-center justify-center rounded-2xl border-2 border-[#FE9A02] bg-white text-lg font-extrabold text-[#310264]">
                             {initials(isSme ? entity.legal_name : entity.full_name)}
                           </div>
@@ -1307,31 +1311,13 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
                       )}
 
                       {tab360 === 'workforce' && isSme && (
-                        <div className="grid gap-4 lg:grid-cols-2">
-                          <div className="space-y-2">
-                            <h3 className="font-bold text-[#310264]">
-                              Active Employee Roster ({(profile360.employees || []).length})
-                            </h3>
-                            {(profile360.employees || []).map((emp: any) => (
-                              <div
-                                key={emp.id}
-                                className="flex items-center justify-between rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-3"
-                              >
-                                <div>
-                                  <div className="font-bold text-[#310264]">{emp.full_name}</div>
-                                  <div className="text-[11px] text-[#5B4D72]">
-                                    {emp.employee_code} • {emp.payout_channel} • {emp.status}
-                                  </div>
-                                </div>
-                                <div className="text-right font-mono-num">
-                                  <div className="font-bold text-[#310264]">{formatKes(emp.net_salary_cents)}</div>
-                                  <div className="text-[10px] text-[#087F8C]">
-                                    1/3 Cap: {formatKes(Math.floor(emp.net_salary_cents / 3))}
-                                  </div>
-                                </div>
-                              </div>
-                            ))}
-                          </div>
+                        <div className="min-w-0 space-y-5">
+                          <Workforce360 key={entity.id} employees={profile360.employees || []} branches={profile360.branches || []}
+                            preview={user?.isPreview} editable={canEdit}
+                            onBranch={(id, branch) => setProfile360((prev: any) => prev?.sme?.id !== entity.id ? prev : ({
+                              ...prev, employees: prev.employees.map((e: any) => e.id === id
+                                ? { ...e, branch_id: branch?.id ?? null, branch_name: branch?.branch_name ?? null } : e),
+                            }))} />
                           <div className="space-y-2">
                             <h3 className="font-bold text-[#310264]">
                               Salary Advances (Employer Obligor) ({(profile360.salaryAdvances || []).length})
@@ -1339,7 +1325,7 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
                             {(profile360.salaryAdvances || []).map((sa: any) => (
                               <div
                                 key={sa.id}
-                                className="flex items-center justify-between rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-3"
+                                className="flex flex-wrap items-center justify-between gap-2 [overflow-wrap:anywhere] rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-3"
                               >
                                 <div>
                                   <div className="font-bold text-[#310264]">{sa.employee_name}</div>
@@ -1895,6 +1881,10 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
                 </div>
               </div>
             </div>
+            {profile360.type === 'SME' && <details className="rounded-xl border border-[#E6E0F0] p-3">
+              <summary className="cursor-pointer py-2 font-bold text-[#310264]">Workforce ({profile360.employees?.length || 0})</summary>
+              <Workforce360 key={profile360.sme.id} employees={profile360.employees || []} branches={profile360.branches || []} preview={user?.isPreview}/>
+            </details>}
             {profile360.assessments && <details className="rounded-xl border p-3 text-xs">
               <summary className="cursor-pointer py-2 font-bold">Borrower assessments ({profile360.assessments.length})</summary>
               {profile360.assessments.map((r:any)=><article key={r.id} className="space-y-1 border-t py-3 [overflow-wrap:anywhere]">

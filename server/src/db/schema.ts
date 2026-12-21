@@ -245,6 +245,17 @@ CREATE TABLE IF NOT EXISTS sme_employees (
   UNIQUE(sme_id, national_id)
 );
 
+-- A branch is an explicit employer-scoped assignment, independent of salary snapshots.
+CREATE UNIQUE INDEX IF NOT EXISTS employee_by_employer ON sme_employees(sme_id, id);
+CREATE UNIQUE INDEX IF NOT EXISTS branch_by_employer ON sme_branches(sme_id, id);
+CREATE TABLE IF NOT EXISTS employee_branch_assignments (
+  employee_id TEXT PRIMARY KEY,
+  sme_id TEXT NOT NULL,
+  branch_id TEXT NOT NULL,
+  FOREIGN KEY (sme_id, employee_id) REFERENCES sme_employees(sme_id, id) ON DELETE CASCADE,
+  FOREIGN KEY (sme_id, branch_id) REFERENCES sme_branches(sme_id, id) ON DELETE RESTRICT
+);
+
 CREATE TABLE IF NOT EXISTS employee_roster_periods (
   id TEXT PRIMARY KEY,
   sme_id TEXT NOT NULL REFERENCES smes(id),
