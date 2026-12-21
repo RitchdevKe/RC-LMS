@@ -110,7 +110,8 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
 
   useVisibleRefresh(() => loadData(undefined, true));
   useEffect(() => { setMasked(true); }, [activeNav, user.userId]);
-  const historyView = activeNav === 'employee:eligibility' || activeNav === 'employee:history' || activeNav === 'employee:statements' || activeNav === 'employee:profile' || activeNav === 'employee:snapshots' || activeNav === 'employee:security' ? activeNav : '';
+  const requestCard = useRef<HTMLDivElement>(null);
+  const historyView = activeNav === 'employee:eligibility' || activeNav === 'employee:history' || activeNav === 'employee:profile' || activeNav === 'employee:security' ? activeNav : '';
   useEffect(() => {
     loadData();
   }, [user.userId, historyView]);
@@ -372,7 +373,7 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
             </dialog>
             <div className="grid gap-2 sm:grid-cols-2">
               <button type="button" className="rounded-xl bg-white px-3 py-3 font-bold text-[#310264]" onClick={() => elig.eligible ? onNavigate('employee:eligibility') : unavailable.current?.showModal()}>Request salary advance</button>
-              <button type="button" className="rounded-xl border border-white/60 px-3 py-3 font-semibold" onClick={() => onNavigate('employee:snapshots')}>View salary source</button>
+              <button type="button" className="rounded-xl border border-white/60 px-3 py-3 font-semibold" onClick={() => onNavigate('employee:profile')}>View salary source</button>
             </div>
           </section>
           <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
@@ -477,14 +478,13 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
       )}
 
       {/* 2. ADVANCES > REQUEST NOW & 1/3 CALCULATOR */}
-      {(activeNav === 'employee:eligibility' || activeNav === 'employee:calculator') && (
+      {activeNav === 'employee:eligibility' && (
         <div className="grid gap-5 lg:grid-cols-12">
-          {activeNav === 'employee:eligibility' && <div className="lg:col-span-12 rounded-2xl border border-[#E6E0F0] bg-white p-5">
+          <div ref={requestCard} className="lg:col-span-12 rounded-2xl border border-[#E6E0F0] bg-white p-5">
             {requestPanel}
-            <button type="button" className="mt-3 rounded-lg border px-3 py-2" onClick={() => onNavigate('employee:calculator')}>Open calculator</button>
-          </div>}
+          </div>
 
-          {activeNav === 'employee:calculator' && <div className="lg:col-span-12 rounded-2xl border border-[#E6E0F0] bg-white p-5">
+          <div className="lg:col-span-12 rounded-2xl border border-[#E6E0F0] bg-white p-5">
             <h2 className="mb-2 flex items-center gap-2 text-sm font-bold text-[#310264]">
               <Calculator className="h-4 w-4 text-[#9403AC]" /> 1/3 Net Salary Eligibility
               Simulator
@@ -537,8 +537,8 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
                 ? 'Amount to carry into the request after applying your limit: ' + formatKes(Math.round(transferKes * 100))
                 : 'No amount within your permitted request range.'}
             </p>
-            <button type="button" disabled={!transferKes || transferKes < minimumKes} className="mt-3 rounded-lg border px-3 py-2 disabled:opacity-50" onClick={() => {setAmountKes(transferKes); onNavigate('employee:eligibility');}}>Use amount in request</button>
-          </div>}
+            <button type="button" disabled={!transferKes || transferKes < minimumKes} className="mt-3 rounded-lg border px-3 py-2 disabled:opacity-50" onClick={() => {setAmountKes(transferKes); requestCard.current?.scrollIntoView({behavior: 'smooth', block: 'start'});}}>Use amount in request</button>
+          </div>
         </div>
       )}
 
@@ -606,12 +606,12 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
       )}
 
       {/* 4. HISTORY & STATEMENTS */}
-      {(activeNav === 'employee:history' || activeNav === 'employee:statements') && (
+      {activeNav === 'employee:history' && (
         <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5">
           <div className="mb-3 flex items-center justify-between">
             <div>
               <h2 className="text-sm font-bold text-[#310264]">
-                {activeNav === 'employee:statements' ? 'Advance statements' : 'My salary advances'}
+                My salary advances
               </h2>
               <p className="text-[11px] text-[#5B4D72]">
                 Repayment is managed under your employer&apos;s ({elig.smeName}) arrangement. You
@@ -620,7 +620,7 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
             </div>
           </div>
           <button type="button" className="mb-3 mr-2 rounded-lg border px-3 py-2" onClick={() => loadData()}>Refresh history</button>
-          {activeNav === 'employee:statements' && historyReady && history.length > 0 && <button type="button" className="mb-3 rounded-lg border px-3 py-2"
+          {historyReady && history.length > 0 && <button type="button" className="mb-3 rounded-lg border px-3 py-2"
             onClick={() => downloadStatement('my-advance-statements.json', history)}>Download all statements</button>}
           {historyReady && <QaAdvanceLedger records={qaStatements} download={record=>downloadStatement(record.advance_no+'_statement.json',record)} />}
           {!historyReady ? <p role="status">{err ? 'History unavailable. Refresh to retry.' : 'Loading advance history…'}</p> : history.length === 0 ? (
@@ -699,11 +699,10 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
       )}
 
       {/* 5 & 6. PROFILE, SALARY SNAPSHOTS & SECURITY */}
-      {(activeNav === 'employee:profile' ||
-        activeNav === 'employee:snapshots') && (
+      {activeNav === 'employee:profile' && (
         <div className="grid gap-5 text-xs">
           <button type="button" className="justify-self-start rounded-lg border px-3 py-2" onClick={() => loadData()}>Refresh profile</button>
-          {activeNav === 'employee:profile' && <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5 space-y-3">
+          <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5 space-y-3">
             <div className="flex items-center justify-between">
               <h2 className="text-sm font-bold text-[#310264]">
                 Employment & Beneficiary Profile
@@ -747,9 +746,9 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
                 <div className="font-mono-num font-bold">{profile?.payout_account || 'Not set'}</div>
               </div>
             </div>
-          </div>}
+          </div>
 
-          {activeNav === 'employee:snapshots' && <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5 space-y-2.5">
+          <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5 space-y-2.5">
             <h2 className="text-sm font-bold text-[#310264]">
               Confirmed salary history
             </h2>
@@ -776,7 +775,7 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
                 </div>
               </div>
             ))}
-          </div>}
+          </div>
         </div>
       )}
 

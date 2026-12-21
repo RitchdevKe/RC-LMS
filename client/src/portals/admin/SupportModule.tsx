@@ -1736,7 +1736,7 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
           <div>
             <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-widest text-[#FE9A02]">
               <ClipboardList className="h-3.5 w-3.5" />
-              Support &rsaquo; Tasks
+              Operations &rsaquo; Work Queues
             </div>
             <h1 className="mt-1 font-display text-xl font-extrabold tracking-tight">
               Support Tasks &amp; Back-Office Deliverable Tracker

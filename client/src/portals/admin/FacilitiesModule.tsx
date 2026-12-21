@@ -600,8 +600,8 @@ export const FacilitiesModule: React.FC<FacilitiesModuleProps> = ({
             })}
           </div>
 
-          {/* Traceable Payroll Drawdowns & 3-Constraint Maturity Table */}
-          <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5">
+          {/* The Maturities tab carries this table with settlement; show it here only to roles without that tab. */}
+          {!user?.access?.allowedSubmodules?.includes('payroll:maturity') && <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5">
             <h2 className="mb-3 inline-flex items-center gap-1.5 text-sm font-extrabold text-[#310264]">
               <CalendarClock className="h-4 w-4 text-[#F86805]" /> Traceable Payroll Drawdowns & 3-Constraint Maturity Rule
             </h2>
@@ -645,7 +645,7 @@ export const FacilitiesModule: React.FC<FacilitiesModuleProps> = ({
                 </tbody>
               </table>
             </div>
-          </div>
+          </div>}
           </details>
         </>
       )}

@@ -4,7 +4,7 @@ import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { AuthUser, PersonaItem, PortalType } from './types';
 import { apiFetch, clearStoredAuth, endSession, getDeadline, getStoredToken, setDeadline, setStoredAuth } from './api/client';
 import { SessionActivity } from './SessionActivity';
-import { canOpenNav } from './components/layout/navConfig';
+import { canOpenNav, siblingTabs } from './components/layout/navConfig';
 import { LoginPage } from './pages/LoginPage';
 import { getPortalMode, isUserAllowedInMode, portalTitleForMode } from './portalMode';
 
@@ -60,6 +60,27 @@ function WorkspaceViews({ labels, children }: {
       </div>
       {children[view]}
     </div>
+  );
+}
+
+function SubmoduleTabs({ activeNav, allowed, onSelect }: {
+  activeNav: string;
+  allowed?: string[];
+  onSelect: (id: string) => void;
+}) {
+  const tabs = siblingTabs(activeNav, allowed);
+  if (!tabs.length) return null;
+  return (
+    <nav aria-label="Submodule tabs" className="mb-3 inline-flex max-w-full flex-wrap gap-1 rounded-xl border border-[#E6E0F0] bg-white p-1">
+      {tabs.map((tab) => (
+        <button key={tab.id} type="button" aria-current={tab.id === activeNav ? 'page' : undefined}
+          onClick={() => onSelect(tab.id)}
+          className={'min-h-11 flex-1 whitespace-nowrap rounded-lg px-3 py-2 text-sm font-semibold sm:flex-auto ' +
+            (tab.id === activeNav ? 'bg-[#310264] text-white' : 'text-[#5B4D72] hover:bg-purple-50')}>
+          {tab.label}
+        </button>
+      ))}
+    </nav>
   );
 }
 
@@ -277,14 +298,7 @@ export function App() {
         </WorkspaceViews>
       );
     }
-    if (activeNav === 'payments:commissions') {
-      return (
-        <WorkspaceViews key={activeNav} labels={['Commission Payments', 'Accruals & Payouts']}>
-          <SalesDesk user={user} commissions />
-          {operations}
-        </WorkspaceViews>
-      );
-    }
+    if (activeNav === 'payments:commissions') return <SalesDesk user={user} commissions />;
     const mod = activeNav.split(':')[0];
     if (mod === 'dashboard') {
       return <DashboardOverview subTab={activeNav} user={user} onNavigate={setActiveNav} />;
@@ -307,6 +321,9 @@ export function App() {
           key={user.userId}
           onReturnFromPreview={handleReturnFromPreview}
         >
+          {user.portal === 'ADMIN' && (
+            <SubmoduleTabs activeNav={activeNav} allowed={user.access?.allowedSubmodules} onSelect={setActiveNav} />
+          )}
           {user.portal === 'ADMIN' && renderAdminContent()}
           {user.portal === 'CLIENT' && (
             <ClientPortal user={user} activeNav={activeNav} onNavigate={setActiveNav} />

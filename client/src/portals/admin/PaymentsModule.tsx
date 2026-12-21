@@ -7,7 +7,6 @@ import {
   AlertTriangle,
   ArrowDownLeft,
   ArrowUpRight,
-  Award,
   CheckCircle2,
   Download,
   FileText,
@@ -17,10 +16,8 @@ import {
   RefreshCw,
   Scale,
   Search,
-  Send,
   Share2,
   ShieldCheck,
-  Sliders,
 } from 'lucide-react';
 import { apiFetch } from '../../api/client';
 import { AuthUser, formatKes } from '../../types';
@@ -117,8 +114,6 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
   const smes = payData.smes || [];
   const individuals = payData.individuals || [];
   const reconciliations = payData.reconciliations || [];
-  const affiliates = payData.affiliates || [];
-  const commissions = payData.commissions || [];
   const payableFacilities = facilities.filter((f) => !['SETTLED', 'WRITTEN_OFF'].includes(f.status) && Number(f.outstanding_principal_cents) > 0);
   const gl = payData.glControls;
 
@@ -166,10 +161,6 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
     amountKes: 100000,
     notes: '',
   });
-
-  // Commissions Rate Editor State (per affiliate id -> % value 0.25..1.00)
-  const [rateDrafts, setRateDrafts] = useState<Record<string, string>>({});
-  const [runningPortfolio, setRunningPortfolio] = useState(false);
 
   // ==================== METRICS ====================
   const inboundMetrics = useMemo(() => {
@@ -219,17 +210,6 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
     const pendingCheques = receipts.filter((r) => r.clearing_status === 'PENDING_CLEARING');
     return { matched, unmatched, varianceCents, pendingCheques };
   }, [reconciliations, receipts]);
-
-  const commMetrics = useMemo(() => {
-    const eligiblePortfolioCents = affiliates.reduce((s, a) => s + Number(a.year1EligiblePortfolioCents || 0), 0);
-    const activeComms = commissions.filter((c) => c.status !== 'REVERSED');
-    const accruedCents = activeComms.reduce((s, c) => s + Number(c.commission_amount_cents || 0), 0);
-    const paidCents = activeComms
-      .filter((c) => c.status === 'PAID')
-      .reduce((s, c) => s + Number(c.commission_amount_cents || 0), 0);
-    const payableCents = Math.max(0, accruedCents - paidCents);
-    return { eligiblePortfolioCents, accruedCents, paidCents, payableCents };
-  }, [affiliates, commissions]);
 
   // ==================== ACTIONS ====================
   const clearCheque = async (id: string, action: 'CLEAR' | 'RETURN') => {
@@ -296,71 +276,6 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
       onReload();
     } catch (e: unknown) {
       onError(e instanceof Error ? e.message : 'Retry failed');
-    } finally {
-      setBusyKey(null);
-    }
-  };
-
-  const saveAffiliateRate = async (aff: any) => {
-    const rawPct = rateDrafts[aff.id] ?? (Number(aff.commission_rate_bps || 100) / 100).toFixed(2);
-    const bps = Math.round(Number(rawPct) * 100);
-    if (!Number.isFinite(bps) || bps < 25 || bps > 100) {
-      onError('Affiliate commission rate must be between 0.25% and 1.00%.');
-      return;
-    }
-    setBusyKey(`rate-${aff.id}`);
-    try {
-      await apiFetch(`/affiliate/${aff.id}/rate`, {
-        method: 'PATCH',
-        body: JSON.stringify({ commissionRateBps: bps }),
-      });
-      onNotify(`Updated ${aff.full_name}'s Year-1 commission rate to ${(bps / 100).toFixed(2)}%.`);
-      onReload();
-    } catch (e: unknown) {
-      onError(e instanceof Error ? e.message : 'Failed to update affiliate rate');
-    } finally {
-      setBusyKey(null);
-    }
-  };
-
-  const runPortfolioAccrual = async () => {
-    setRunningPortfolio(true);
-    try {
-      const res = await apiFetch<{ createdCount: number }>('/affiliate/commissions/run-portfolio', {
-        method: 'POST',
-      });
-      onNotify(
-        res.createdCount > 0
-          ? `Accrued ${res.createdCount} new Year-1 Payroll Overdraft / Salary Advance commission entry(ies).`
-          : 'All Year-1 Payroll Overdraft & Salary Advance portfolio volume is already accrued up to date.'
-      );
-      onReload();
-    } catch (e: unknown) {
-      onError(e instanceof Error ? e.message : 'Portfolio accrual failed');
-    } finally {
-      setRunningPortfolio(false);
-    }
-  };
-
-  const updateCommissionStatus = async (id: string, status: 'APPROVED' | 'PAID' | 'HELD' | 'REVERSED') => {
-    const statementRef = status === 'PAID'
-      ? window.prompt('Enter the imported outbound statement reference for this completed payout.')?.trim()
-      : undefined;
-    if (status === 'PAID' && !statementRef) return;
-    setBusyKey(`com-${id}`);
-    try {
-      await apiFetch(`/affiliate/commissions/${id}/status`, {
-        method: 'POST',
-        body: JSON.stringify({ status, statementRef }),
-      });
-      onNotify(
-        status === 'PAID'
-          ? 'Commission paid out — Outbound instruction generated & balanced GL posted (DR 2110 / CR Cash).'
-          : `Commission updated to ${status}.`
-      );
-      onReload();
-    } catch (e: unknown) {
-      onError(e instanceof Error ? e.message : 'Commission status update failed');
     } finally {
       setBusyKey(null);
     }
@@ -1206,247 +1121,6 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
             onNotify={onNotify}
             onError={onError}
           />
-        </>
-      )}
-
-      {/* ==================== 5. COMMISSIONS (YEAR 1 ONLY • 0.25%–1.00% • PAYROLL OVERDRAFT & SALARY ADVANCES ONLY) ==================== */}
-      {sub === 'commissions' && (
-        <>
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h1 className="font-display text-xl font-extrabold text-[#310264] inline-flex items-center gap-2">
-                <Award className="h-5 w-5 text-[#F86805]" /> Affiliate Commissions & Payouts
-              </h1>
-              <p className="text-xs text-[#5B4D72]">
-                Year-1 portfolio commission calculation (0.25%–1.00%), approval & direct Outbound payout with balanced GL settlement
-              </p>
-            </div>
-            {canApprove && (
-              <button
-                type="button"
-                disabled={runningPortfolio}
-                onClick={runPortfolioAccrual}
-                className="rc-btn-primary inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold disabled:opacity-50"
-              >
-                <RefreshCw className={`h-3.5 w-3.5 ${runningPortfolio ? 'animate-spin' : ''}`} />
-                {runningPortfolio ? 'Calculating...' : 'Run Year-1 Portfolio Accrual'}
-              </button>
-            )}
-          </div>
-
-          {/* Mandatory Commission Policy Scope Banner */}
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#310264]/20 bg-gradient-to-r from-[#310264] to-[#4F0792] p-4 text-xs text-white shadow-xs">
-            <div className="flex items-start gap-2.5">
-              <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-[#FE9A02]" />
-              <div>
-                <div className="font-bold text-[#FE9A02]">Confirmed Affiliate Commission Policy</div>
-                <p className="mt-0.5 text-white/90">
-                  Affiliates earn a configurable <strong>0.25% to 1.00%</strong> of the referred SME's loan portfolio strictly during the <strong>First Year (&lt; 365 days)</strong> on <strong>Payroll Overdraft</strong> and <strong>Salary Advances ONLY</strong>. Working Capital and Digital Infrastructure are excluded.
-                </p>
-              </div>
-            </div>
-            <span className="rounded-full bg-[#FE9A02] px-3 py-1 text-[10px] font-extrabold text-[#310264]">
-              YEAR 1 • 0.25%–1.00% • PF & SA ONLY
-            </span>
-          </div>
-
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <MetricCard
-              label="Year-1 Portfolio"
-              value={formatKes(commMetrics.eligiblePortfolioCents)}
-              tone="purple"
-            />
-            <MetricCard
-              label="Total Accrued"
-              value={formatKes(commMetrics.accruedCents)}
-              tone="orange"
-            />
-            <MetricCard
-              label="Pending Payout"
-              value={formatKes(commMetrics.payableCents)}
-              tone="magenta"
-            />
-            <MetricCard
-              label="Total Paid"
-              value={formatKes(commMetrics.paidCents)}
-              tone="teal"
-            />
-          </div>
-
-          {/* Affiliate Year-1 Portfolio & Configurable 0.25%–1.00% Rate Controls */}
-          <div className="grid gap-4 md:grid-cols-2">
-            {affiliates.map((aff) => {
-              const currentPct = (Number(aff.commission_rate_bps || 100) / 100).toFixed(2);
-              const draftVal = rateDrafts[aff.id] ?? currentPct;
-              return (
-                <div key={aff.id} className="rounded-2xl border border-[#E6E0F0] bg-white p-5 shadow-xs space-y-3 text-xs">
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <span className="font-mono-num font-bold text-[#9403AC]">{aff.affiliate_code}</span>
-                        <Badge tone="teal">{aff.status}</Badge>
-                      </div>
-                      <h3 className="mt-1 text-sm font-extrabold text-[#310264]">{aff.full_name}</h3>
-                      <div className="text-[11px] text-[#5B4D72]">
-                        Payout Rail: <strong>{aff.payout_channel}</strong> ({aff.payout_account})
-                      </div>
-                    </div>
-                    <div className="text-right">
-                      <div className="text-[10px] uppercase text-[#5B4D72]">Year-1 Active SMEs</div>
-                      <div className="font-mono-num text-base font-extrabold text-[#310264]">
-                        {aff.year1ActiveSmes || 0}
-                        {aff.expiredSmes > 0 && (
-                          <span className="ml-1 text-[10px] font-normal text-[#5B4D72]">({aff.expiredSmes} Yr 2+ expired)</span>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-3 gap-2 rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-3">
-                    <div>
-                      <div className="text-[10px] text-[#5B4D72]">Payroll Overdraft</div>
-                      <div className="font-mono-num font-bold text-[#310264]">{formatKes(aff.year1PayrollVolumeCents || 0)}</div>
-                    </div>
-                    <div>
-                      <div className="text-[10px] text-[#5B4D72]">Salary Advances</div>
-                      <div className="font-mono-num font-bold text-[#087F8C]">{formatKes(aff.year1SalaryAdvanceVolumeCents || 0)}</div>
-                    </div>
-                    <div>
-                      <div className="text-[10px] text-[#5B4D72]">Pending Payout</div>
-                      <div className="font-mono-num font-bold text-[#F86805]">{formatKes(aff.pendingPayoutCents || 0)}</div>
-                    </div>
-                  </div>
-
-                  {/* Editable 0.25%–1.00% Rate Control */}
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#E6E0F0] pt-3">
-                    <div className="inline-flex items-center gap-1.5 font-semibold text-[#310264]">
-                      <Sliders className="h-3.5 w-3.5 text-[#9403AC]" /> Year-1 Rate (0.25% – 1.00%):
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <input
-                        type="number"
-                        step="0.05"
-                        min="0.25"
-                        max="1.00"
-                        value={draftVal}
-                        onChange={(e) => setRateDrafts({ ...rateDrafts, [aff.id]: e.target.value })}
-                        className="w-20 rounded-lg border border-[#E6E0F0] bg-[#FAF8FD] px-2 py-1 text-right font-mono-num font-bold text-[#310264]"
-                      />
-                      <span className="font-bold text-[#5B4D72]">%</span>
-                      {canEdit && (
-                        <button
-                          type="button"
-                          disabled={busyKey === `rate-${aff.id}`}
-                          onClick={() => saveAffiliateRate(aff)}
-                          className="rounded-lg bg-[#310264] px-3 py-1 text-[11px] font-semibold text-white hover:bg-[#4D078E] disabled:opacity-50"
-                        >
-                          {busyKey === `rate-${aff.id}` ? 'Saving...' : 'Save Rate'}
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-
-          {/* Commission Accruals & Payout Ledger */}
-          <div className="overflow-x-auto rounded-2xl border border-[#E6E0F0] bg-white">
-            <div className="border-b border-[#E6E0F0] px-5 py-3 flex items-center justify-between">
-              <h2 className="text-sm font-extrabold text-[#310264]">Commission Accrual & Payout Ledger</h2>
-              <span className="text-[11px] text-[#5B4D72]">Paying a commission automatically creates an Outbound instruction & GL entry</span>
-            </div>
-            <table className="w-full text-left text-xs">
-              <thead className="border-b border-[#E6E0F0] bg-[#FAF8FD] text-[11px] font-bold uppercase text-[#5B4D72]">
-                <tr>
-                  <th className="px-4 py-3">Affiliate</th>
-                  <th className="px-4 py-3">Referred SME & Product</th>
-                  <th className="px-4 py-3">Year / Rate</th>
-                  <th className="px-4 py-3 text-right">Portfolio Base</th>
-                  <th className="px-4 py-3 text-right">Commission</th>
-                  <th className="px-4 py-3">Status</th>
-                  <th className="px-4 py-3 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#E6E0F0]">
-                {commissions.map((c) => (
-                  <tr key={c.id} className="hover:bg-[#FAF8FD]">
-                    <td className="px-4 py-3">
-                      <div className="font-bold text-[#310264]">{c.affiliate_name}</div>
-                      <div className="text-[10px] text-[#5B4D72]">{c.payout_channel} • {c.payout_account}</div>
-                    </td>
-                    <td className="px-4 py-3">
-                      <div className="font-semibold text-[#1A0D2E]">{c.business_name}</div>
-                      <div className="mt-0.5 flex items-center gap-1.5">
-                        <Badge tone={c.product_family === 'SALARY_ADVANCE' ? 'teal' : 'purple'}>
-                          {c.product_family === 'SALARY_ADVANCE' ? 'Salary Advance' : 'Payroll Overdraft'}
-                        </Badge>
-                        <span className="font-mono-num text-[10px] text-[#5B4D72]">{c.disbursement_date}</span>
-                      </div>
-                    </td>
-                    <td className="px-4 py-3 font-mono-num">
-                      <span className="font-bold text-[#310264]">Year {c.activation_year}</span> • {(Number(c.rate_bps) / 100).toFixed(2)}%
-                    </td>
-                    <td className="px-4 py-3 text-right font-mono-num text-[#5B4D72]">{formatKes(c.commission_base_cents)}</td>
-                    <td className="px-4 py-3 text-right font-mono-num font-extrabold text-[#310264]">{formatKes(c.commission_amount_cents)}</td>
-                    <td className="px-4 py-3">
-                      <Badge tone={statusTone(c.status)}>{c.status}</Badge>
-                    </td>
-                    <td className="px-4 py-3 text-right">
-                      <div className="inline-flex flex-wrap justify-end gap-1.5">
-                        {(c.status === 'ACCRUED' || c.status === 'HELD') && canApprove && (
-                          <button
-                            type="button"
-                            disabled={busyKey === `com-${c.id}`}
-                            onClick={() => updateCommissionStatus(c.id, 'APPROVED')}
-                            className="rounded-lg bg-[#310264] px-2.5 py-1 text-[10px] font-semibold text-white hover:bg-[#4D078E] disabled:opacity-50"
-                          >
-                            Approve
-                          </button>
-                        )}
-                        {c.status === 'ACCRUED' && canApprove && (
-                          <button
-                            type="button"
-                            disabled={busyKey === `com-${c.id}`}
-                            onClick={() => updateCommissionStatus(c.id, 'HELD')}
-                            className="rounded-lg border border-[#F86805]/40 px-2 py-1 text-[10px] font-semibold text-[#C84E00] hover:bg-[#FFF7ED] disabled:opacity-50"
-                          >
-                            Hold
-                          </button>
-                        )}
-                        {c.status === 'APPROVED' && canPay && (
-                          <button
-                            type="button"
-                            disabled={busyKey === `com-${c.id}`}
-                            onClick={() => updateCommissionStatus(c.id, 'PAID')}
-                            className="inline-flex items-center gap-1 rounded-lg bg-[#087F8C] px-2.5 py-1 text-[10px] font-semibold text-white hover:bg-[#06636D] disabled:opacity-50"
-                          >
-                            <Send className="h-3 w-3" /> Record payout
-                          </button>
-                        )}
-                        {['ACCRUED', 'APPROVED', 'HELD'].includes(c.status) && canApprove && (
-                          <button
-                            type="button"
-                            disabled={busyKey === `com-${c.id}`}
-                            onClick={() => updateCommissionStatus(c.id, 'REVERSED')}
-                            className="rounded-lg border border-[#A30653]/35 px-2 py-1 text-[10px] font-semibold text-[#A30653] hover:bg-[#FDF2F8] disabled:opacity-50"
-                          >
-                            Reverse
-                          </button>
-                        )}
-                        {c.status === 'PAID' && (
-                          <span className="text-[11px] font-semibold text-[#087F8C]">Disbursed</span>
-                        )}
-                        {c.status === 'REVERSED' && (
-                          <span className="text-[11px] font-semibold text-[#A30653]">Reversed</span>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
         </>
       )}
 

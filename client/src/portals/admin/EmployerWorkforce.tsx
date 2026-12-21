@@ -1,5 +1,5 @@
 import { EmployerCreditLimits } from './EmployerCreditLimits';
-import { Wallet, ArrowLeft, ClipboardCheck, History, Users } from 'lucide-react';
+import { Wallet, ArrowLeft, ClipboardCheck, Users } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useVisibleRefresh } from '../../api/useVisibleRefresh';
 import { apiFetch } from '../../api/client';
@@ -29,8 +29,9 @@ export function EmployerWorkforce({ employer, user, initialReview, close, reload
     {id:'sme:roster',label:'Roster',Icon:Users},
     {id:'sme:roster-upload',label:'Monthly roll call',Icon:ClipboardCheck},
     {id:'limits',label:'Credit Limits',Icon:Wallet},
-    {id:'sme:roster-history',label:'Snapshots',Icon:History},
   ];
+  // Roster history is a view of the roster.
+  const current=section==='sme:roster-history'?'sme:roster':section;
   const [revision, setRevision] = useState(0);
   const [data, setData] = useState<React.ComponentProps<typeof SmeWorkforceModule>['data']>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -55,8 +56,8 @@ export function EmployerWorkforce({ employer, user, initialReview, close, reload
     </div>
     <nav aria-label="Workforce features" className="flex flex-wrap gap-2.5">
       {tabs.map(({id,label,Icon})=>
-        <button key={id} type="button" aria-pressed={section===id}
-          className={`inline-flex min-h-11 grow items-center justify-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-bold shadow-sm transition-colors sm:grow-0 ${section===id?'rc-btn-primary border-transparent':'border-[#cfc0e4] bg-white text-[#500684] hover:bg-[#f7f1ff]'}`}
+        <button key={id} type="button" aria-pressed={current===id}
+          className={`inline-flex min-h-11 grow items-center justify-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-bold shadow-sm transition-colors sm:grow-0 ${current===id?'rc-btn-primary border-transparent':'border-[#cfc0e4] bg-white text-[#500684] hover:bg-[#f7f1ff]'}`}
           onClick={() => { if(section!==id){setReview(undefined);setSection(id);} }}>
           <Icon size={17} aria-hidden="true"/>{label}
         </button>)}

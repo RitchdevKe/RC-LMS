@@ -702,7 +702,7 @@ export const RiskEvidencePanel: React.FC<RiskEvidencePanelProps> = ({
               <h3 className="inline-flex items-center gap-1.5 text-sm font-extrabold text-[#310264]">
                 <ShieldCheck className="h-4 w-4 text-[#087F8C]" /> Borrower KYB / KYC Documents on File ({kycDocuments.length})
               </h3>
-              <span className="text-[10px] text-[#5B4D72]">Pulled automatically from Registration → Documents</span>
+              <span className="text-[10px] text-[#5B4D72]">Pulled automatically from Registration → Verification → Documents</span>
             </div>
             {kycDocuments.length === 0 ? (
               <p className="text-[#5B4D72]">No prior KYB/KYC documents linked to this borrower.</p>

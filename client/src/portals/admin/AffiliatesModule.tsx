@@ -397,7 +397,8 @@ export const AffiliatesModule: React.FC<AffiliatesModuleProps> = ({
     });
   };
 
-  const handleCommissionStatus = async (c: any, status: 'APPROVED' | 'PAID' | 'HELD') => {
+  const handleCommissionStatus = async (c: any, status: 'APPROVED' | 'PAID' | 'HELD' | 'REVERSED') => {
+    if (status === 'REVERSED' && !window.confirm(`Reverse the ${formatKes(c.commission_amount_cents)} commission for ${c.affiliate_name}?`)) return;
     const statementRef = status === 'PAID'
       ? window.prompt('Enter the imported outbound statement reference for this completed payout.')?.trim()
       : undefined;
@@ -1191,6 +1192,7 @@ export const AffiliatesModule: React.FC<AffiliatesModuleProps> = ({
                         <td className="px-3 py-2.5">
                           <div className="font-bold text-[#310264]">{c.affiliate_name}</div>
                           <div className="font-mono-num text-[10px] text-[#5B4D72]">{c.affiliate_code}</div>
+                          <div className="text-[10px] text-[#5B4D72]">{c.payout_channel} · {c.payout_account}</div>
                         </td>
                         <td className="px-3 py-2.5">
                           <div className="font-semibold">{c.business_name}</div>
@@ -1238,6 +1240,16 @@ export const AffiliatesModule: React.FC<AffiliatesModuleProps> = ({
                               className="rounded-lg bg-[#087F8C] px-2.5 py-1 text-[10px] font-bold text-white hover:bg-[#06636D]"
                             >
                               Record payout
+                            </button>
+                          )}
+                          {canApprove && ['ACCRUED', 'APPROVED', 'HELD'].includes(c.status) && (
+                            <button
+                              type="button"
+                              disabled={busyId === c.id}
+                              onClick={() => handleCommissionStatus(c, 'REVERSED')}
+                              className="rounded-lg border border-[#A30653]/35 px-2 py-1 text-[10px] font-semibold text-[#A30653] hover:bg-[#FDF2F8]"
+                            >
+                              Reverse
                             </button>
                           )}
                         </td>

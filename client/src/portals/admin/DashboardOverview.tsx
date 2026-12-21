@@ -205,15 +205,9 @@ export const DashboardOverview: React.FC<{
     }
   };
 
-  if (subTab === 'dashboard:quick-search') {
-    return (
-      <div className="space-y-6">
-        <div className="rounded-2xl border border-[#E6E0F0] bg-white p-6 shadow-xs">
-          <h2 className="text-lg font-bold text-[#310264]">Global Quick Search</h2>
-          <p className="mt-1 text-xs text-[#5B4D72]">
-            Permission-filtered lookup across SMEs, facilities, masked customer IDs, and payroll batches (audited).
-          </p>
-          <form onSubmit={runGlobalSearch} className="mt-4 flex flex-col gap-3 sm:flex-row">
+  const searchPanel = (
+        <section aria-label="Quick search" className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-xs">
+          <form onSubmit={runGlobalSearch} className="flex flex-col gap-3 sm:flex-row">
             <div className="relative flex-1">
               <Search className="absolute left-3.5 top-3 h-4 w-4 text-[#5B4D72]" />
               <input
@@ -230,8 +224,8 @@ export const DashboardOverview: React.FC<{
             </button>
           </form>
 
-          <p role="status" className="mt-3 text-sm">{searchStatus}</p>
-          <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <p role="status" className={searchStatus ? 'mt-3 text-sm' : ''}>{searchStatus}</p>
+          {searchResults.length > 0 && <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {searchResults.map((r) => (
               <div key={`${r.type}-${r.id}`} className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-4">
                 <Badge tone="purple">{r.type}</Badge>
@@ -239,11 +233,11 @@ export const DashboardOverview: React.FC<{
                 <div className="mt-0.5 text-xs text-[#5B4D72]">{r.subtitle}</div>
               </div>
             ))}
-          </div>
-        </div>
-      </div>
-    );
-  }
+          </div>}
+        </section>
+  );
+
+  if (subTab === 'dashboard:quick-search') return searchPanel;
 
   if (subTab === 'dashboard:seer-ai') {
     return (
@@ -333,7 +327,7 @@ export const DashboardOverview: React.FC<{
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="font-display text-lg font-extrabold text-[#310264]">
-            {subTab === 'dashboard:quick-stats' ? 'Dashboard — Quick Stats' : 'Dashboard — Portfolio Overview'}
+            Dashboard — Portfolio Overview
           </h1>
           {data.asOf && <p className="mt-1 text-xs text-[#5B4D72]">
             Updated <time dateTime={data.asOf}>{new Date(data.asOf).toLocaleTimeString('en-GB',{timeZone:'Africa/Nairobi'})}</time> EAT · Refreshes every 15 seconds
@@ -362,6 +356,8 @@ export const DashboardOverview: React.FC<{
         </div>
       </div>
 
+      {user?.access?.allowedSubmodules.includes('dashboard:quick-search') && searchPanel}
+
       {data.readiness && (
         <details className="rounded-2xl border border-[#E6E0F0] bg-white px-4 text-sm text-[#310264]">
           <summary className="cursor-pointer py-4 font-bold">
@@ -388,8 +384,8 @@ export const DashboardOverview: React.FC<{
         </details>
       )}
 
-      {/* Quick Stats Throughput Strip when viewing Quick Stats submodule */}
-      {subTab === 'dashboard:quick-stats' && data.quickStats && (
+      {/* Quick stats: the server sends these only to roles allowed to see them. */}
+      {data.quickStats && (
         <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <div className="rounded-2xl border border-[#E6E0F0] bg-white px-4 py-3 text-xs shadow-xs">
             <div className="font-bold uppercase text-[#5B4D72]">SA Auto-Approval Rate</div>

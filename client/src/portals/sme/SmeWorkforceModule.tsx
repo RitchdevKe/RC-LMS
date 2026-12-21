@@ -73,6 +73,17 @@ export const SmeWorkforceModule: React.FC<SmeWorkforceModuleProps> = ({
   const statusHistory = data.statusHistory || [];
   const sme = data.sme || {};
 
+  const rosterViews = onNavigate && (
+    <div role="group" aria-label="Roster views" className="inline-flex gap-1 rounded-xl border border-[#E6E0F0] bg-white p-1">
+      {([['roster', 'sme:roster', 'Current'], ['history', 'sme:roster-history', 'History']] as const).map(([key, id, label]) => (
+        <button key={id} type="button" aria-pressed={sub === key} onClick={() => onNavigate(id)}
+          className={'min-h-11 rounded-lg px-4 py-2 text-sm font-semibold ' + (sub === key ? 'bg-[#310264] text-white' : 'text-[#5B4D72] hover:bg-purple-50')}>
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+
   // Roster filters & inspector
   const [focus,setFocus]=useState('');
   function openMonthly(id=''){setFocus(id);onNavigate?.('sme:roster-upload');}
@@ -198,6 +209,7 @@ export const SmeWorkforceModule: React.FC<SmeWorkforceModuleProps> = ({
       {/* ===================================================================== */}
       {sub === 'roster' && (
         <div className="space-y-5">
+          {rosterViews}
           <div className="rounded-2xl bg-gradient-to-r from-[#310264] via-[#4A0580] to-[#9403AC] p-5 text-white shadow-sm">
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div>
@@ -520,11 +532,12 @@ export const SmeWorkforceModule: React.FC<SmeWorkforceModuleProps> = ({
       )}
 
       {/* ===================================================================== */}
-      {/* SUBMODULE 3: WORKFORCE > SNAPSHOTS (sme:roster-history)               */}
+      {/* SUBMODULE 3: WORKFORCE > ROSTER HISTORY (sme:roster-history)             */}
       {/* ===================================================================== */}
       {sub==='upload' && <MonthlyRoster key={employerScope} scope={employerScope} initialReview={initialReview} focus={focus} onReload={onReload}/>}
       {sub === 'history' && (
         <div className="space-y-5">
+          {rosterViews}
           <div className="rounded-2xl bg-gradient-to-r from-[#A30653] via-[#7c0440] to-[#310264] p-5 text-white shadow-sm">
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div>

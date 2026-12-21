@@ -31,7 +31,7 @@ import {
   X,
 } from 'lucide-react';
 import { AuthUser, NotificationItem } from '../../types';
-import { ADMIN_NAV_MODULES, NavModule, PORTAL_NAVS, canOpenNav } from './navConfig';
+import { ADMIN_NAV_MODULES, NavModule, PORTAL_NAVS, openTabs } from './navConfig';
 import { apiFetch } from '../../api/client';
 import { Badge } from '../common/Badge';
 
@@ -99,15 +99,20 @@ export const AppShell: React.FC<{
           const filtered = allModules
             .map((m) => ({
               ...m,
-              children: m.children.filter((c) => canOpenNav(c.id, allowed)),
+              // A merged submodule opens on the first of its screens this role may use.
+              children: m.children.flatMap((c) => {
+                const tabs = openTabs(c, allowed);
+                return tabs.length ? [{ ...c, id: tabs[0].id, tabs }] : [];
+              }),
             }))
             .filter((m) => m.children.length > 0);
           return filtered.length > 0 ? filtered : [allModules[0]];
         })()
       : allModules;
 
-  const activeParentId =
-    modules.find((m) => m.children.some((c) => c.id === activeNav))?.id || modules[0]?.id;
+  const isActiveChild = (c: NavModule['children'][number]) =>
+    c.id === activeNav || Boolean(c.tabs?.some((tab) => tab.id === activeNav));
+  const activeParentId = modules.find((m) => m.children.some(isActiveChild))?.id || modules[0]?.id;
 
   const payroll = user.portal === 'SME';
   const features = payroll ? modules.find(m => m.id === activeParentId) : undefined;
@@ -232,7 +237,7 @@ export const AppShell: React.FC<{
                     if (isMobile) setMobileMenuOpen(false);
                     return;
                   }
-                  if (mod.children.length === 1 && (!isExpanded || activeNav !== mod.children[0].id)) {
+                  if (mod.children.length === 1 && (!isExpanded || !isActiveChild(mod.children[0]))) {
                     onSelectNav(mod.children[0].id);
                     if (isMobile) setMobileMenuOpen(false);
                   }
@@ -270,7 +275,7 @@ export const AppShell: React.FC<{
               {(!sidebarCollapsed || isMobile) && isExpanded && (
                 <div className="ml-4 space-y-0.5 border-l border-white/15 pl-2.5 py-1">
                   {mod.children.map((child) => {
-                    const isChildActive = child.id === activeNav;
+                    const isChildActive = isActiveChild(child);
                     return (
                       <button
                         key={child.id}
@@ -572,10 +577,10 @@ export const AppShell: React.FC<{
                 <h2 className="px-2 py-1 text-base font-bold text-[#310264] sm:px-0">{features.label}</h2>
                 <div className="flex w-full min-w-0 flex-wrap gap-1 rounded-xl bg-[#f5f1fa] p-1 sm:w-auto">
                   {features.children.map(feature => (
-                    <button key={feature.id} type="button" aria-current={feature.id === activeNav ? 'page' : undefined}
+                    <button key={feature.id} type="button" aria-current={isActiveChild(feature) ? 'page' : undefined}
                       onClick={() => onSelectNav(feature.id)}
                       className={`min-h-11 grow rounded-lg px-3 py-2 text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-purple-700 ${
-                        feature.id === activeNav ? 'bg-[#410572] text-white shadow-sm' : 'text-[#56466a] hover:bg-white hover:text-[#310264]'
+                        isActiveChild(feature) ? 'bg-[#410572] text-white shadow-sm' : 'text-[#56466a] hover:bg-white hover:text-[#310264]'
                       }`}>
                       {feature.label}
                     </button>

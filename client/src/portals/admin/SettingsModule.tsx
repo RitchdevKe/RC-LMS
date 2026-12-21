@@ -233,12 +233,16 @@ const SYSTEM_WIDGETS: Array<{ key: string; label: string; category: string; desc
 ];
 
 const FLAT_SUBMODULES = ADMIN_NAV_MODULES.flatMap((m) =>
-  m.children.map((ch) => ({
-    moduleKey: m.id,
-    moduleLabel: m.label,
-    submoduleId: ch.id,
-    submoduleLabel: ch.label,
-  }))
+  // Merged tabs keep their own permission, so each is listed under the submodule it now sits in.
+  m.children.flatMap((ch) =>
+    [{ id: ch.id, label: ch.tabLabel || ch.label, moduleKey: m.id }, ...(ch.tabs || [])].map((tab) => ({
+      navId: m.id,
+      moduleKey: tab.moduleKey || m.id,
+      moduleLabel: m.label,
+      submoduleId: tab.id,
+      submoduleLabel: ch.tabs ? `${ch.label} › ${tab.label}` : ch.label,
+    }))
+  )
 );
 
 function downloadCsv(filename: string, headers: string[], rows: (string | number)[][]) {
@@ -1507,7 +1511,7 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
     const filteredSubs = FLAT_SUBMODULES.filter((s) => {
       // The server withholds the Testing Dashboard in production; don't offer it here either.
       if (s.moduleKey === 'testing-dashboard' && !currentUser?.access?.allowedSubmodules?.includes(s.submoduleId)) return false;
-      if (permModuleFilter !== 'ALL' && s.moduleKey !== permModuleFilter) return false;
+      if (permModuleFilter !== 'ALL' && s.navId !== permModuleFilter) return false;
       const q = permSearch.trim().toLowerCase();
       if (!q) return true;
       return `${s.moduleLabel} ${s.submoduleLabel} ${s.submoduleId}`.toLowerCase().includes(q);
@@ -1575,7 +1579,7 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div>
               <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-widest text-[#FE9A02]">
-                <Lock className="h-3.5 w-3.5" /> Settings &rsaquo; Permissions
+                <Lock className="h-3.5 w-3.5" /> Settings &rsaquo; Roles
               </div>
               <h1 className="mt-1 font-display text-xl font-extrabold tracking-tight">
                 User &amp; Role Module Permissions
