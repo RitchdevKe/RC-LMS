@@ -129,6 +129,47 @@ function Review({rows,refresh}:{rows:Row[];refresh:()=>void}){
 }
 
 type Target={owner:Row;advances?:Advance[];loan?:Row;title:string};
+type PaymentOption={id:string;title:string;rows:Row[]};
+
+function FacilityPayment({salary,rows,canPay,preview,start}:{
+ salary:boolean;rows:Row[];canPay:boolean;preview:boolean;start:(rows:Row[],title:string)=>void
+}){
+ const [choice,select]=useState('');
+ const options:PaymentOption[]=[];
+ if(salary&&rows.length){
+   options.push({id:'all',title:'All available advances',rows});
+   const staff=new Map<string,Row[]>();
+   for(const row of rows) {
+     if(!staff.has(row.employee_id))staff.set(row.employee_id,[]);
+     staff.get(row.employee_id)!.push(row);
+   }
+   for(const [employee,list] of staff){
+     if(list.length>1)options.push({id:'staff-'+employee,title:list[0].employee_name+' · All advances',rows:list});
+     for(const a of list.sort(ordered))options.push({id:'advance-'+a.id,title:a.employee_name+' · '+a.advance_no,rows:[a]});
+   }
+ }else{
+   for(const f of rows)options.push({id:f.id,title:f.facility_no,rows:[f]});
+ }
+ // Never silently switch a selected facility when its balance changes.
+ const selected=choice?options.find(o=>o.id===choice):salary||options.length===1?options[0]:undefined;
+ const reason=preview?'Payments are unavailable in preview.':!canPay?'Your role cannot record payments.':
+   !rows.length?'No outstanding balance is available for payment.':'';
+ return <section aria-label="Facility payment" className="flex min-w-0 flex-wrap items-end gap-3 rounded-xl border border-[#e6def2] bg-[#faf8fd] p-3">
+   <div className="min-w-0 flex-1 basis-56">
+    {reason?<p className="py-2 text-sm text-[#5b4d72]">{reason}</p>:
+      options.length===1&&selected?<div><b>{selected.title}</b><p className="text-base font-bold">{formatKes(sum(selected.rows))}</p></div>:
+      <label className="block font-bold">Apply payment to
+       <select className={field+' mt-1 truncate'} value={selected?.id||''} onChange={e=>select(e.target.value)}>
+        <option value="" disabled>Select a facility</option>
+        {options.map(o=><option key={o.id} value={o.id}>{o.title} · {formatKes(sum(o.rows))}</option>)}
+       </select>
+      </label>}
+   </div>
+   <button type="button" className={primary+' w-full sm:w-auto'} disabled={!!reason||!selected}
+     onClick={()=>selected&&start(selected.rows,selected.title)}>Pay facility</button>
+ </section>
+}
+
 function Pay({target,context,drawdowns,close,done,user}:{target:Target;context:Context;drawdowns:any[];close:()=>void;done:(m:string)=>void;user?:AuthUser}){
  const [channel,method]=useState('BANK_TRANSFER'),[reference,ref]=useState(''),[value,change]=useState(''),[date,setDate]=useState('');
  const draws=drawdowns.filter(d=>d.facility_id===target.loan?.id);
@@ -299,10 +340,11 @@ export function RepaymentCards({family,user,facilities=emptyRows,advances=emptyR
           {c.next_payroll_date&&<span>Next payroll {c.next_payroll_date}</span>}
           {c.relationship_manager&&<span className="ml-auto">RM {c.relationship_manager}</span>}
         </div>}
+        {expanded?<FacilityPayment salary={salary} rows={payable} canPay={!!canPay} preview={!!user?.isPreview} start={start}/>:
         <div className="flex flex-wrap items-center justify-end gap-2 border-t pt-3">
           {canPay&&payable.length>0&&(salary||payable.length===1)&&<button className={secondary} onClick={()=>start(payable,salary?'Company salary advances':payable[0].facility_no)}>{salary?'Pay salary advances':'Pay facility'}</button>}
-          {!expanded&&<button className={primary} onClick={()=>open(c.id)}>Open 360° &rarr;</button>}
-        </div>
+          <button className={primary} onClick={()=>open(c.id)}>Open 360° &rarr;</button>
+        </div>}
         {expanded&&<>
          {!rows.length&&<p>No facilities recorded for this company.</p>}
          {salary?Array.from(staff.entries()).map(([id,list])=>{
@@ -329,7 +371,7 @@ export function RepaymentCards({family,user,facilities=emptyRows,advances=emptyR
            <summary className="flex cursor-pointer flex-wrap items-center gap-2"><ChevronDown className="h-4 w-4 group-open:rotate-180"/><strong>{f.facility_no}</strong> {f.status}<b className="ml-auto">Due {formatKes(due(f))}</b></summary>
            <div className="mt-3 space-y-2 border-t pt-3"><p>Limit {formatKes(f.approved_limit_cents)} &middot; Drawn {formatKes(f.disbursed_principal_cents)} &middot; Maturity {f.maturity_date||'Unset'}</p>
            {drawdowns.filter(d=>d.facility_id===f.id).map(d=><p key={d.id}>{d.drawdown_no} &middot; {formatKes(d.outstanding_cents)} outstanding</p>)}
-           {canPay&&payable.includes(f)&&<button className={primary} onClick={()=>start([f],f.facility_no)}>Pay facility</button>}</div>
+           {canPay&&payable.length>1&&payable.includes(f)&&<button className={secondary} onClick={()=>start([f],f.facility_no)}>Pay this facility</button>}</div>
          </details>)}
         </>}
        </article>
