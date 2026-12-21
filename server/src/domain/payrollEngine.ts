@@ -777,6 +777,8 @@ export function processEmployerSalaryAdvanceRemittance(
     channel: 'BANK_TRANSFER' | 'MPESA';
     externalRef: string;
     actorUserId: string;
+    /** A paybill payment already banked in suspense (2200), matched here by a person. */
+    paybill?: { id: string; reconciliation_id: string };
   }
 ) {
   const { smeId, channel, externalRef, actorUserId } = params;
@@ -815,21 +817,23 @@ export function processEmployerSalaryAdvanceRemittance(
     }
 
     if (!candidates.length) return results;
-    const statement = db.prepare(`SELECT r.id,r.amount_cents,r.value_date FROM reconciliation_entries r JOIN smes s ON s.id=?
+    const statement = (params.paybill ? db.prepare(`SELECT id,amount_cents,value_date FROM reconciliation_entries WHERE id=? AND channel='MPESA'
+        AND direction='INBOUND' AND match_status='UNMATCHED' AND matched_entity_type='MPESA_C2B' AND matched_entity_id=?`)
+      .all(params.paybill.reconciliation_id,params.paybill.id) : db.prepare(`SELECT r.id,r.amount_cents,r.value_date FROM reconciliation_entries r JOIN smes s ON s.id=?
       WHERE r.channel=? AND r.direction='INBOUND' AND upper(trim(r.statement_ref))=upper(?)
         AND r.match_status='UNMATCHED' AND r.matched_entity_id IS NULL
         AND lower(trim(r.counterparty)) IN (lower(trim(s.legal_name)),lower(trim(s.trading_name)))
         AND NOT EXISTS (SELECT 1 FROM smes other WHERE other.id<>s.id AND lower(trim(r.counterparty))
           IN (lower(trim(other.legal_name)),lower(trim(other.trading_name))))`)
-      .all(smeId,channel,externalRef) as Array<{ id:string; amount_cents:number; value_date:string }>;
-    const accountCode = channel === 'MPESA' ? '1020' : '1010';
-    const used = db.prepare(`SELECT jl.id FROM journal_lines jl JOIN journals j ON j.id=jl.journal_id
+      .all(smeId,channel,externalRef)) as Array<{ id:string; amount_cents:number; value_date:string }>;
+    const accountCode = params.paybill ? '2200' : channel === 'MPESA' ? '1020' : '1010';
+    const used = !params.paybill && db.prepare(`SELECT jl.id FROM journal_lines jl JOIN journals j ON j.id=jl.journal_id
       WHERE j.status='POSTED' AND jl.account_code=? AND jl.debit_cents>0 AND upper(trim(jl.subledger_ref))=upper(?) LIMIT 1`).get(accountCode,externalRef);
     const total = candidates.reduce((sum, adv) => sum + adv.amountCents, 0);
     let evidenceError = '';
     if (results.length) evidenceError = 'Review the rejected selections and resubmit the outstanding advances.';
     else if (used) evidenceError = 'Payment reference already posted to the ledger.';
-    else if (statement.length !== 1) evidenceError = 'Main Payments must have one unmatched inbound statement for this employer, channel and reference.';
+    else if (statement.length !== 1) evidenceError = params.paybill ? 'This payment is no longer waiting to be matched.' : 'Main Payments must have one unmatched inbound statement for this employer, channel and reference.';
     else if(params.statementId && statement[0].id!==params.statementId)evidenceError='Statement changed. Refresh and review the payment.';
     else if (statement[0].amount_cents !== total) evidenceError = 'Inbound statement amount must equal the selected remaining recovery amount.';
     if (evidenceError) {
@@ -842,13 +846,14 @@ export function processEmployerSalaryAdvanceRemittance(
     const journalId = postJournal(db, {
       sourceModule:'PAYMENTS', sourceEventId:ref,
       description:'Employer remittance ' + externalRef + ' for ' + candidates.map(adv => adv.advance_no).join(', '),
-      postedBy:actorUserId, postingDate:evidence.value_date,
-      lines:[{ accountCode, debitCents:total, subledgerRef:externalRef, memo:'Employer remittance received' },
+      postedBy:actorUserId, postingDate:params.paybill ? todayNairobiISO() : evidence.value_date,
+      lines:[{ accountCode, debitCents:total, subledgerRef:externalRef, memo:params.paybill ? 'Paybill payment matched' : 'Employer remittance received' },
         ...candidates.map(adv => ({ accountCode:'1210', creditCents:adv.amountCents, subledgerRef:'SME:' + smeId + '|' + adv.advance_no, memo:adv.remaining?'Partial Salary Advance recovery':'Salary Advance receivable settled' }))],
     });
     const journal = db.prepare('SELECT journal_no FROM journals WHERE id=?').get(journalId)!;
     db.prepare(`UPDATE reconciliation_entries SET matched_entity_type='JOURNAL',matched_entity_id=?,matched_ref=?,
       variance_cents=0,match_status='MATCHED',reconciled_by=? WHERE id=?`).run(journalId,journal.journal_no,actorUserId,evidence.id);
+    if (params.paybill) db.prepare("UPDATE mpesa_c2b_transactions SET allocation_status='ALLOCATED' WHERE id=?").run(params.paybill.id);
     const actor = financialAuditActor(db, actorUserId);
     for (const adv of candidates) {
       if(!adv.remaining){

@@ -12,7 +12,7 @@ export function PaymentRegister({items,view}:{items:Movement[];view:string}){
  const chip='min-h-10 rounded-lg border px-3 py-2 text-xs font-bold disabled:opacity-40';
  return <section className="min-w-0 space-y-4 rounded-2xl border border-[#e6def2] bg-white p-4 text-xs text-[#310264] shadow-sm">
   <div className="flex flex-wrap items-start justify-between gap-3">
-   <div><h1 className="text-lg font-extrabold">{recon?'Incoming payment reconciliation':out?'Outbound payments':'Inbound payments'}</h1>
+   <div><h1 className="text-lg font-extrabold">{recon?'All incoming payments':out?'Outbound payments':'Inbound payments'}</h1>
     <p className="text-[#685979]">{out?'Payments made by MKASH, including loan disbursements.':'Payments received by MKASH. Select a row to see its source.'}</p></div>
    <div className="rounded-xl bg-[#f8f5fc] px-4 py-2"><p>{out?'Paid out':'Received'} · Filtered total</p><strong className="text-lg">{formatKes(total)}</strong></div>
   </div>

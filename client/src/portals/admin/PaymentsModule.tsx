@@ -25,6 +25,7 @@ import { Badge } from '../../components/common/Badge';
 import { MetricCard } from '../../components/common/MetricCard';
 import { Modal } from '../../components/common/Modal';
 import { GenerateInvoiceModal, ShareInvoiceModal } from './InvoiceModals';
+import { PaybillMatching } from './PaybillMatching';
 import { MpesaInboundPanel, MpesaOutboundB2cPanel, MpesaReconcilePullPanel } from './MpesaPaymentsPanels';
 
 export interface PaymentsPayload {
@@ -327,6 +328,7 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
 
   return (
     <div className="space-y-5">
+      {sub === 'reconciliations' && <PaybillMatching canVerify={canEdit} canMatch={canEdit && canPay} version={payData} onNotify={onNotify} onReload={onReload} />}
       {['inbound','outbound','reconciliations'].includes(sub)&&<PaymentRegister key={sub} items={payData.movements||[]} view={sub}/>}
       {/* ==================== 1. INBOUND PAYMENTS ==================== */}
       {(sub === 'inbound' || sub === 'receipts' || sub === 'remittance') && (

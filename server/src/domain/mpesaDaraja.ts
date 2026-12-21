@@ -186,6 +186,18 @@ export function resolveC2bConfig(db: DatabaseSync): ExtendedDarajaConfig {
     consumerSecret:payout.consumerSecret,webhookSecret,isOauthReady:enabled,isC2bLiveConfigured:enabled};
 }
 
+/**
+ * Checking a payment code needs its own Safaricom permission, so the payout credentials are reused only when
+ * DARAJA_STATUS_USE_B2C is switched on and payouts and collections share one shortcode.
+ */
+export function resolveStatusConfig(db: DatabaseSync): ExtendedDarajaConfig {
+  const shared = resolveExtendedDarajaConfig(db);
+  if (process.env.DARAJA_STATUS_USE_B2C !== 'true') return shared;
+  const payout = resolveB2cConfig(db);
+  const enabled = payout.env === 'production' && payout.isB2cLiveConfigured && shared.shortcode === payout.b2cShortcode;
+  return { ...payout, isB2cLiveConfigured: enabled };
+}
+
 function nextUniqueReceiptNo(db: DatabaseSync, dateStr = todayNairobiISO()): string {
   const year = dateStr.slice(0, 4) || '2026';
   let seq = (db.prepare(`SELECT COUNT(*) AS cnt FROM payment_receipts`).get() as { cnt: number }).cnt + 1;
@@ -1629,6 +1641,29 @@ export async function queryDarajaPullTransactions(
   };
 }
 
+/** WAITING can be matched now; ASKED means Safaricom has not answered yet. */
+export type CodeOutcome = 'WAITING' | 'MATCHED' | 'ON_STATEMENT' | 'PAID_OUT' | 'ASKED' | 'NOT_FOUND';
+
+/** What our own records already say about an M-Pesa code. */
+function findRecordedCode(db: DatabaseSync, code: string): { outcome: CodeOutcome; message: string } | null {
+  const c2b = db.prepare(`SELECT c.allocation_status, r.receipt_no, r.obligor_name FROM mpesa_c2b_transactions c
+    LEFT JOIN payment_receipts r ON r.id=c.receipt_id WHERE UPPER(c.trans_id)=?`).get(code);
+  if (c2b && c2b.allocation_status !== 'ALLOCATED') return { outcome: 'WAITING', message: `${code} was received and is waiting to be matched.` };
+  const receipt = db.prepare("SELECT receipt_no, obligor_name FROM payment_receipts WHERE channel='MPESA' AND UPPER(TRIM(external_ref))=?").get(code);
+  if (receipt) return { outcome: 'MATCHED', message: `${code} is already recorded for ${receipt.obligor_name} on receipt ${receipt.receipt_no}.` };
+  const paid = db.prepare(`SELECT recipient_name FROM mpesa_b2c_transactions WHERE UPPER(mpesa_receipt_no)=?
+    UNION ALL SELECT counterparty_name FROM payment_instructions WHERE direction='OUTBOUND' AND UPPER(provider_ref)=? LIMIT 1`).get(code, code);
+  if (paid) return { outcome: 'PAID_OUT', message: `${code} is a payment we sent${paid.recipient_name ? ' to ' + paid.recipient_name : ''}, not one we received.` };
+  const line = db.prepare(`SELECT match_status, matched_ref, counterparty FROM reconciliation_entries
+    WHERE channel='MPESA' AND direction='INBOUND' AND UPPER(TRIM(statement_ref))=?`).get(code);
+  if (line) return ['UNMATCHED', 'VARIANCE'].includes(String(line.match_status))
+    ? { outcome: 'ON_STATEMENT', message: `${code} is on an imported statement from ${line.counterparty} and still needs a repayment recorded against it.` }
+    : { outcome: 'MATCHED', message: `${code} is already matched${line.matched_ref ? ' to ' + line.matched_ref : ''}.` };
+  const stk = db.prepare("SELECT status FROM mpesa_stk_requests WHERE UPPER(mpesa_receipt_no)=?").get(code);
+  if (stk || c2b) return { outcome: 'MATCHED', message: `${code} is already recorded.` };
+  return null;
+}
+
 export async function queryDarajaTransactionStatus(
   db: DatabaseSync,
   params: {
@@ -1646,6 +1681,7 @@ export async function queryDarajaTransactionStatus(
   darajaMode: 'LIVE_DARAJA' | 'SANDBOX_SIMULATED';
   log: any;
   recordedC2b?: C2bRecord | null;
+  outcome: CodeOutcome;
   message: string;
 }> {
   const code = String(params.receiptCode || '').trim().toUpperCase();
@@ -1657,13 +1693,13 @@ export async function queryDarajaTransactionStatus(
   const c2b = db.prepare(`SELECT * FROM mpesa_c2b_transactions WHERE UPPER(trans_id) = ?`).get(code);
   const stk = db.prepare(`SELECT * FROM mpesa_stk_requests WHERE UPPER(mpesa_receipt_no) = ?`).get(code);
   const b2c = db.prepare(`SELECT * FROM mpesa_b2c_transactions WHERE UPPER(mpesa_receipt_no) = ?`).get(code);
-  const foundLocally = Boolean(receipt || c2b || stk || b2c);
+  const recorded = findRecordedCode(db, code);
 
-  const cfg = resolveExtendedDarajaConfig(db);
+  const cfg = resolveStatusConfig(db);
   const now = nowNairobiISO();
   const logId = newId('mpl');
 
-  if (foundLocally) {
+  if (recorded) {
     db.prepare(
       `INSERT INTO mpesa_pull_logs (
         id, pull_type, query_ref, transactions_found, newly_recorded, already_recorded, status, response_json, initiated_by, created_at
@@ -1681,16 +1717,30 @@ export async function queryDarajaTransactionStatus(
       darajaMode: cfg.isB2cLiveConfigured ? 'LIVE_DARAJA' : 'SANDBOX_SIMULATED',
       log: db.prepare(`SELECT * FROM mpesa_pull_logs WHERE id = ?`).get(logId),
       recordedC2b: (c2b as unknown as C2bRecord) || null,
-      message: `Transaction ${code} verified in platform ledger.`,
+      ...recorded,
     };
   }
 
   if (!allowsDemoData(db) && (cfg.env !== 'production' || !cfg.isB2cLiveConfigured || !cfg.webhookSecret)) {
-    throw new Error('No matching ledger record. Production provider verification is unavailable.');
+    throw new Error(`${code} is not in our records, and checking codes with Safaricom is not switched on yet.`);
   }
-  if (cfg?.isB2cLiveConfigured) {
+  if (cfg.isB2cLiveConfigured) {
+    if (!/^[A-Z0-9]{10}$/.test(code)) throw new Error('An M-Pesa code has 10 letters and numbers. Check it and try again.');
+    const asked = (log: string) => ({ foundLocally: false, localMatch: null, darajaMode: 'LIVE_DARAJA' as const, recordedC2b: null,
+      log: db.prepare('SELECT * FROM mpesa_pull_logs WHERE id = ?').get(log), outcome: 'ASKED' as const,
+      message: `${code} is not in our records. We have asked Safaricom about it.` });
+    // One question at a time per code: a second click waits for the first answer.
+    const open = db.prepare(`SELECT id FROM mpesa_pull_logs WHERE pull_type='TX_STATUS_QUERY' AND query_ref=? AND status='PENDING_CALLBACK' AND created_at>?`)
+      .get(code, new Date(Date.now() - 2 * 60_000 + 3 * 3600_000).toISOString().slice(0, 19)) as { id: string } | undefined;
+    if (open) return asked(open.id);
     const token = await fetchDarajaAccessToken(cfg);
-    const originatorConversationId = `TXST_${newId('tsq').toUpperCase()}`;
+    // Saved first, because Safaricom's answer can arrive before its acknowledgement.
+    db.prepare(`INSERT INTO mpesa_pull_logs (id, pull_type, query_ref, status, response_json, initiated_by, created_at)
+      VALUES (?, 'TX_STATUS_QUERY', ?, 'PENDING_CALLBACK', '{}', ?, ?)`).run(logId, code, params.actorUserId, now);
+    const failed = (why: string) => {
+      db.prepare("UPDATE mpesa_pull_logs SET status='FAILED', response_json=? WHERE id=? AND status='PENDING_CALLBACK'").run(JSON.stringify({ reason: why }), logId);
+      return new Error(why);
+    };
     const qRes = await fetch(`${cfg.baseUrl}/mpesa/transactionstatus/v1/query`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
@@ -1699,38 +1749,27 @@ export async function queryDarajaTransactionStatus(
         SecurityCredential: cfg.securityCredential,
         CommandID: 'TransactionStatusQuery',
         TransactionID: code,
-        OriginatorConversationID: originatorConversationId,
         PartyA: cfg.shortcode,
         IdentifierType: '4',
         ResultURL: withToken(cfg.callbacks.txStatusResult, cfg.webhookSecret),
         QueueTimeOutURL: withToken(cfg.callbacks.txStatusTimeout, cfg.webhookSecret),
         Remarks: `MKASH verify missing receipt ${code}`,
-        Occasion: params.billRefNumber || 'RECONCILIATION',
+        Occasion: 'RECONCILIATION',
       }),
-    });
-    const qJson = (await qRes.json()) as {
+    }).catch(() => { throw failed('Safaricom could not be reached. Try again shortly.'); });
+    const qJson = (await qRes.json().catch(() => ({}))) as {
       ConversationID?: string;
+      OriginatorConversationID?: string;
       ResponseCode?: string;
       ResponseDescription?: string;
       errorMessage?: string;
     };
-    if (!qRes.ok) {
-      throw new Error(qJson.errorMessage || qJson.ResponseDescription || `Daraja TxStatus Query failed (${qRes.status})`);
+    if (!qRes.ok || (qJson.ResponseCode !== undefined && qJson.ResponseCode !== '0')) {
+      throw failed('Safaricom refused the check: ' + (qJson.errorMessage || qJson.ResponseDescription || `error ${qRes.status}`));
     }
-    db.prepare(
-      `INSERT INTO mpesa_pull_logs (
-        id, pull_type, query_ref, transactions_found, newly_recorded, already_recorded, status, response_json, initiated_by, created_at
-      ) VALUES (?, 'TX_STATUS_QUERY', ?, 0, 0, 0, 'PENDING_CALLBACK', ?, ?, ?)`
-    ).run(logId, code, JSON.stringify(qJson), params.actorUserId, now);
-
-    return {
-      foundLocally: false,
-      localMatch: null,
-      darajaMode: 'LIVE_DARAJA',
-      log: db.prepare(`SELECT * FROM mpesa_pull_logs WHERE id = ?`).get(logId),
-      recordedC2b: null,
-      message: `Live TransactionStatusQuery dispatched for ${code} (${qJson.ConversationID || originatorConversationId}). Awaiting Safaricom callback.`,
-    };
+    db.prepare("UPDATE mpesa_pull_logs SET response_json=? WHERE id=? AND status='PENDING_CALLBACK'")
+      .run(JSON.stringify({ conversation: qJson.ConversationID, originator: qJson.OriginatorConversationID }), logId);
+    return asked(logId);
   }
 
   // Sandbox verification & optional recovery of missing payment when amount/phone supplied
@@ -1771,10 +1810,26 @@ export async function queryDarajaTransactionStatus(
     darajaMode: 'SANDBOX_SIMULATED',
     log: db.prepare(`SELECT * FROM mpesa_pull_logs WHERE id = ?`).get(logId),
     recordedC2b,
-    message: recordedC2b
-      ? `Verified & recovered missing M-Pesa receipt ${code} into ledger.`
-      : `Receipt ${code} not found locally. Provide Amount KES & Bill Ref to simulate sandbox recovery, or configure live Initiator credentials.`,
+    outcome: recordedC2b ? (recordedC2b.allocation_status === 'ALLOCATED' ? 'MATCHED' : 'WAITING') : 'NOT_FOUND',
+    message: recordedC2b ? `${code} was confirmed and recorded.` : `${code} is not in our records.`,
   };
+}
+
+function openStatusQuery(db: DatabaseSync, result: any, receiptNo: string) {
+  const ids = [result?.ConversationID, result?.OriginatorConversationID].map((v) => String(v || '').trim()).filter(Boolean);
+  const open = db.prepare("SELECT id, query_ref, response_json, initiated_by FROM mpesa_pull_logs WHERE pull_type='TX_STATUS_QUERY' AND status='PENDING_CALLBACK' ORDER BY rowid DESC")
+    .all() as Array<{ id: string; query_ref: string; response_json: string; initiated_by: string }>;
+  return open.find((q) => {
+    const saved = JSON.parse(q.response_json || '{}');
+    return ids.some((id) => id === saved.conversation || id === saved.originator);
+  }) || open.find((q) => receiptNo && q.query_ref === receiptNo);
+}
+
+export function closeTimedOutStatusQuery(db: DatabaseSync, payload: any) {
+  const result = payload?.Result || payload;
+  const query = openStatusQuery(db, result, String(result?.TransactionID || '').trim().toUpperCase());
+  if (query) db.prepare("UPDATE mpesa_pull_logs SET status='TIMED_OUT', response_json=? WHERE id=?")
+    .run(JSON.stringify({ reason: 'Safaricom took too long to answer. Try again.' }), query.id);
 }
 
 export function applyTxStatusCallback(
@@ -1782,43 +1837,45 @@ export function applyTxStatusCallback(
   payload: any
 ): { processed: boolean; receiptNo: string | null; c2bTransaction: C2bRecord | null } {
   const result = payload?.Result || payload;
-  const resultCode = Number(result?.ResultCode);
-  const paramsArr: Array<{ Key?: string; Value?: unknown }> = Array.isArray(result?.ResultParameters?.ResultParameter)
-    ? result.ResultParameters.ResultParameter
-    : [];
-  const pMap = new Map<string, string>();
-  for (const item of paramsArr) {
-    if (item?.Key) pMap.set(item.Key, String(item.Value ?? ''));
+  const list = result?.ResultParameters?.ResultParameter;
+  const fields = new Map<string, string>();
+  for (const item of Array.isArray(list) ? list : []) if (item?.Key) fields.set(String(item.Key), String(item.Value ?? '').trim());
+  const receiptNo = (fields.get('ReceiptNo') || '').toUpperCase();
+  const query = openStatusQuery(db, result, receiptNo);
+  if (!query) return { processed: false, receiptNo: receiptNo || null, c2bTransaction: null };
+
+  const cfg = resolveStatusConfig(db);
+  const close = (status: string, reason: string, c2b: C2bRecord | null = null) => {
+    db.prepare('UPDATE mpesa_pull_logs SET status=?, transactions_found=?, newly_recorded=?, response_json=? WHERE id=?')
+      .run(status, c2b ? 1 : 0, c2b ? 1 : 0, JSON.stringify({ reason, c2bId: c2b?.id }), query.id);
+    return { processed: Boolean(c2b), receiptNo: receiptNo || null, c2bTransaction: c2b };
+  };
+  const code = query.query_ref;
+  const amount = Number(fields.get('Amount') || 0);
+  if (Number(result?.ResultCode) !== 0) return close('NOT_CONFIRMED', `Safaricom could not confirm ${code}: ${String(result?.ResultDesc || 'no reason given').slice(0, 160)}`);
+  if (receiptNo !== code || !(amount > 0)) return close('NOT_CONFIRMED', `Safaricom's answer did not match ${code}. Nothing was recorded.`);
+  const state = fields.get('TransactionStatus') || '';
+  if (state.toLowerCase() !== 'completed') return close('NOT_CONFIRMED', `Safaricom says ${code} is ${state || 'not completed'}. Nothing was recorded.`);
+  // "4201785 - Company": a code for money sent elsewhere, or sent by us, is not a payment to this paybill.
+  if (cfg.shortcode !== (fields.get('CreditPartyName') || '').split(/[\s-]/)[0])
+    return close('NOT_OURS', `${code} is a real payment, but it was not paid to our paybill ${cfg.shortcode}. Nothing was recorded.`);
+
+  const [, phone = '', name = ''] = /^\+?(\d{9,15})?\s*-?\s*(.*)$/.exec(fields.get('DebitPartyName') || '') || [];
+  try {
+    const { transaction } = ingestC2bTransaction(db, {
+      transId: receiptNo,
+      transTime: fields.get('InitiatedTime') || fields.get('FinalisedTime') || undefined,
+      amountKes: amount,
+      billRefNumber: fields.get('BillRefNumber') || fields.get('AccountReference') || 'UNSPECIFIED',
+      msisdn: phone || 'UNKNOWN',
+      payerName: name || undefined,
+      sourceChannel: 'TX_STATUS_VERIFY',
+      rawPayload: payload,
+    });
+    return close('VERIFIED_CALLBACK', `Safaricom confirmed ${code}.`, transaction);
+  } catch (err) {
+    return close('NOT_CONFIRMED', `Safaricom confirmed ${code}, but it could not be recorded: ${err instanceof Error ? err.message : 'unknown error'}`);
   }
-
-  const receiptNo = (pMap.get('ReceiptNo') || pMap.get('TransactionID') || result?.TransactionID || '').trim().toUpperCase();
-  const amount = Number(pMap.get('Amount') || 0);
-  const debitParty = pMap.get('DebitPartyName') || '';
-  const msisdnMatch = debitParty.match(/254\d{9}/);
-  const msisdn = msisdnMatch ? msisdnMatch[0] : '254700000000';
-  const billRef = pMap.get('BillRefNumber') || pMap.get('AccountReference') || 'UNSPECIFIED';
-
-  if (resultCode !== 0 || !receiptNo || !(amount > 0)) {
-    return { processed: false, receiptNo: receiptNo || null, c2bTransaction: null };
-  }
-
-  const res = ingestC2bTransaction(db, {
-    transId: receiptNo,
-    amountKes: amount,
-    billRefNumber: billRef,
-    msisdn,
-    payerName: debitParty || `M-Pesa (+${msisdn})`,
-    sourceChannel: 'TX_STATUS_VERIFY',
-    rawPayload: payload,
-  });
-
-  db.prepare(
-    `UPDATE mpesa_pull_logs
-     SET transactions_found = 1, newly_recorded = ?, status = 'VERIFIED_CALLBACK'
-     WHERE pull_type = 'TX_STATUS_QUERY' AND UPPER(query_ref) = ? AND status = 'PENDING_CALLBACK'`
-  ).run(res.alreadyRecorded ? 0 : 1, receiptNo);
-
-  return { processed: true, receiptNo, c2bTransaction: res.transaction };
 }
 
 // ===========================================================================

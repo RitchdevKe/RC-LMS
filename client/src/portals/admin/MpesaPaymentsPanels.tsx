@@ -4,7 +4,6 @@ import {
   ArrowUpRight,
   CheckCircle2,
   RefreshCw,
-  Search,
   Send,
   ShieldCheck,
   Smartphone,
@@ -13,6 +12,7 @@ import { apiFetch } from '../../api/client';
 import { formatKes } from '../../types';
 import { Badge } from '../../components/common/Badge';
 import { Modal } from '../../components/common/Modal';
+import { MatchPaymentDialog } from './PaybillMatching';
 
 interface DarajaStatusInfo {
   simulationEnabled: boolean;
@@ -445,8 +445,6 @@ export const MpesaInboundPanel: React.FC<{
   const [simC2bForm, setSimC2bForm] = useState({ billRefNumber: '', phone: '0712345678', amountKes: '', payerName: '' });
 
   const [allocTarget, setAllocTarget] = useState<any | null>(null);
-  const [allocFacilityId, setAllocFacilityId] = useState('');
-  const [allocNotes, setAllocNotes] = useState('');
 
   const activeFacilities = facilities.filter((f) => f.status !== 'SETTLED' && f.status !== 'WRITTEN_OFF');
 
@@ -563,28 +561,6 @@ export const MpesaInboundPanel: React.FC<{
       onReload();
     } catch (err: any) {
       onError(err?.message || 'C2B simulation failed');
-    } finally {
-      setBusyKey(null);
-    }
-  };
-
-  const submitAllocateSuspense = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!allocTarget || !allocFacilityId) return;
-    setBusyKey(`alloc-${allocTarget.id}`);
-    try {
-      const res = await apiFetch<{message:string}>(`/mpesa/c2b/${allocTarget.id}/allocate`, {
-        method: 'POST',
-        body: JSON.stringify({ facilityId: allocFacilityId, notes: allocNotes }),
-      });
-      setAllocTarget(null);
-      setAllocFacilityId('');
-      setAllocNotes('');
-      onNotify(res.message);
-      await loadInbound();
-      onReload();
-    } catch (err: any) {
-      onError(err?.message || 'Failed to allocate suspense C2B payment');
     } finally {
       setBusyKey(null);
     }
@@ -782,14 +758,10 @@ export const MpesaInboundPanel: React.FC<{
                       {c.allocation_status !== 'ALLOCATED' && canEdit && canPay ? (
                         <button
                           type="button"
-                          onClick={() => {
-                            setAllocTarget(c);
-                            setAllocFacilityId('');
-                            setAllocNotes('');
-                          }}
+                          onClick={() => setAllocTarget(c)}
                           className="rounded-lg bg-[#310264] px-2.5 py-1 text-[11px] font-bold text-white hover:bg-[#9403AC]"
                         >
-                          Allocate
+                          Match
                         </button>
                       ) : (
                         <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#087F8C]">
@@ -924,51 +896,11 @@ export const MpesaInboundPanel: React.FC<{
         </form>
       </Modal>
 
-      {/* Allocate Suspense C2B Modal */}
-      <Modal
-        open={!!allocTarget}
-        onClose={() => setAllocTarget(null)}
-        title={allocTarget ? `Allocate Suspense C2B ${allocTarget.trans_id}` : ''}
-        subtitle={allocTarget ? `Amount: ${formatKes(allocTarget.amount_cents)} · Ref: ${allocTarget.bill_ref_number}` : ''}
-      >
-        {allocTarget && (
-          <form onSubmit={submitAllocateSuspense} className="space-y-3 text-xs">
-            <div>
-              <label className="mb-1 block font-bold text-[#310264]">Allocate To Facility</label>
-              <select
-                required
-                value={allocFacilityId}
-                onChange={(e) => setAllocFacilityId(e.target.value)}
-                className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
-              >
-                <option value="">Select loan account</option>
-                {activeFacilities.map((f) => (
-                  <option key={f.id} value={f.id}>
-                    {f.account_no} · {f.facility_no} — {f.obligor_name} (Bal: {formatKes(f.outstanding_principal_cents)})
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="mb-1 block font-bold text-[#310264]">Allocation Notes</label>
-              <input
-                value={allocNotes}
-                onChange={(e) => setAllocNotes(e.target.value)}
-                placeholder="Matched payer confirmation / bank trace..."
-                className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
-              />
-            </div>
-            <div className="flex justify-end gap-2 pt-2">
-              <button type="button" onClick={() => setAllocTarget(null)} className="rounded-xl border border-[#E6E0F0] px-4 py-2 font-semibold">
-                Cancel
-              </button>
-              <button type="submit" disabled={busyKey === `alloc-${allocTarget.id}`} className="rc-btn-primary rounded-xl px-4 py-2 font-bold">
-                Submit match for approval
-              </button>
-            </div>
-          </form>
-        )}
-      </Modal>
+      <MatchPaymentDialog
+        payment={allocTarget && { id: allocTarget.id, receipt: allocTarget.trans_id, amountCents: allocTarget.amount_cents, sender: allocTarget.payer_name || 'M-Pesa payer',
+          accountRef: allocTarget.bill_ref_number === 'UNSPECIFIED' ? '' : allocTarget.bill_ref_number, phone: null, paidAt: allocTarget.created_at, awaitingApproval: false }}
+        onClose={() => setAllocTarget(null)} onNotify={onNotify} onReload={() => { loadInbound(); onReload(); }}
+      />
     </div>
   );
 };
@@ -987,8 +919,7 @@ export const MpesaReconcilePullPanel: React.FC<{
   const [pullOpen, setPullOpen] = useState(false);
   const [pullRange, setPullRange] = useState({ startDate: '', endDate: '' });
 
-  const [txOpen, setTxOpen] = useState(false);
-  const [txForm, setTxForm] = useState({ receiptCode: '', amountKes: '', phone: '', billRefNumber: '', recordIfMissing: false });
+
 
   const loadPull = async () => {
     try {
@@ -1044,25 +975,6 @@ export const MpesaReconcilePullPanel: React.FC<{
     }
   };
 
-  const runTxVerify = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setBusyKey('tx-verify');
-    try {
-      const res = await apiFetch<{ message: string; recordedC2b: any }>('/mpesa/tx-status/query', {
-        method: 'POST',
-        body: JSON.stringify(txForm),
-      });
-      setTxOpen(false);
-      onNotify(res.message);
-      await loadPull();
-      if (res.recordedC2b) onReload();
-    } catch (err: any) {
-      onError(err?.message || 'Transaction status verification failed');
-    } finally {
-      setBusyKey(null);
-    }
-  };
-
   const runAutoReconcile = async () => {
     setBusyKey('auto-rec');
     try {
@@ -1086,14 +998,14 @@ export const MpesaReconcilePullPanel: React.FC<{
         <div>
           <div className="flex items-center gap-2">
             <h2 className="font-display text-sm font-extrabold text-[#310264] inline-flex items-center gap-2">
-              <ShieldCheck className="h-4 w-4 text-[#087F8C]" /> M-Pesa Pull Recovery, Transaction Verification &amp; Auto-Reconcile
+              <ShieldCheck className="h-4 w-4 text-[#087F8C]" /> M-Pesa Pull Recovery &amp; Auto-Reconcile
             </h2>
             <Badge tone={statusInfo?.isPullLiveConfigured ? 'teal' : 'orange'}>
               {statusInfo?.isPullLiveConfigured ? 'LIVE PULL API' : statusInfo?.simulationEnabled ? 'SANDBOX PULL' : 'PULL UNAVAILABLE'}
             </Badge>
           </div>
           <p className="mt-0.5 text-xs text-[#5B4D72]">
-            Recover missed Paybill inflows up to 48 hours via Daraja Pull API, verify missing receipt codes via Transaction Status, and auto-reconcile statements.
+            Recover missed Paybill inflows up to 48 hours via Daraja Pull API, and auto-reconcile statements.
           </p>
         </div>
 
@@ -1114,13 +1026,6 @@ export const MpesaReconcilePullPanel: React.FC<{
                 className="rounded-xl bg-[#310264] px-3.5 py-1.5 text-xs font-bold text-white hover:bg-[#9403AC]"
               >
                 Pull Missing Payments (48h)
-              </button>
-              <button
-                type="button"
-                onClick={() => setTxOpen(true)}
-                className="inline-flex items-center gap-1 rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] px-3 py-1.5 text-xs font-semibold text-[#310264] hover:border-[#9403AC]"
-              >
-                <Search className="h-3.5 w-3.5" /> Verify Receipt Code
               </button>
             </>
           )}
@@ -1207,72 +1112,6 @@ export const MpesaReconcilePullPanel: React.FC<{
             </button>
             <button type="submit" disabled={busyKey === 'pull-query'} className="rc-btn-primary rounded-xl px-4 py-2 font-bold">
               {busyKey === 'pull-query' ? 'Pulling...' : 'Run Pull Query'}
-            </button>
-          </div>
-        </form>
-      </Modal>
-
-      {/* Verify Receipt Code Modal */}
-      <Modal
-        open={txOpen}
-        onClose={() => setTxOpen(false)}
-        title="Verify M-Pesa Receipt Code (Transaction Status)"
-        subtitle="Checks ledger & queries Daraja /mpesa/transactionstatus/v1/query for payments that did not reflect."
-      >
-        <form onSubmit={runTxVerify} className="space-y-3 text-xs">
-          <div>
-            <label className="mb-1 block font-bold text-[#310264]">M-Pesa Receipt / TransID Code</label>
-            <input
-              required
-              value={txForm.receiptCode}
-              onChange={(e) => setTxForm({ ...txForm, receiptCode: e.target.value.toUpperCase() })}
-              placeholder="e.g., SGH89KL2P1"
-              className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num font-bold uppercase"
-            />
-          </div>
-          <div className="grid gap-3 sm:grid-cols-3">
-            <div>
-              <label className="mb-1 block font-bold text-[#310264]">BillRef (if missing)</label>
-              <input
-                value={txForm.billRefNumber}
-                onChange={(e) => setTxForm({ ...txForm, billRefNumber: e.target.value })}
-                placeholder="e.g., RC-WC-2026-002"
-                className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num"
-              />
-            </div>
-            <div>
-              <label className="mb-1 block font-bold text-[#310264]">Amount KES</label>
-              <input
-                type="number"
-                value={txForm.amountKes}
-                onChange={(e) => setTxForm({ ...txForm, amountKes: e.target.value })}
-                className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num"
-              />
-            </div>
-            <div>
-              <label className="mb-1 block font-bold text-[#310264]">Phone MSISDN</label>
-              <input
-                value={txForm.phone}
-                onChange={(e) => setTxForm({ ...txForm, phone: e.target.value })}
-                placeholder="0712345678"
-                className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num"
-              />
-            </div>
-          </div>
-          {statusInfo?.simulationEnabled && <label className="flex items-center gap-2 text-[#310264] font-semibold">
-            <input
-              type="checkbox"
-              checked={txForm.recordIfMissing}
-              onChange={(e) => setTxForm({ ...txForm, recordIfMissing: e.target.checked })}
-            />
-            Record into ledger immediately if verified missing (Sandbox / verified recovery)
-          </label>}
-          <div className="flex justify-end gap-2 pt-2">
-            <button type="button" onClick={() => setTxOpen(false)} className="rounded-xl border border-[#E6E0F0] px-4 py-2 font-semibold">
-              Cancel
-            </button>
-            <button type="submit" disabled={busyKey === 'tx-verify'} className="rc-btn-primary rounded-xl px-4 py-2 font-bold">
-              {busyKey === 'tx-verify' ? 'Verifying...' : 'Verify Transaction Status'}
             </button>
           </div>
         </form>

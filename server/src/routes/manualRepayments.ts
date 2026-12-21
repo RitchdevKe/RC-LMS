@@ -2,6 +2,7 @@ import { Router,type Request,type Response,type RequestHandler } from 'express';
 import { getDb,newId,runInTx } from '../db/index.js';
 import { nowNairobiISO } from '../domain/money.js';
 import { hasCapability,isSubmoduleAllowed } from '../domain/rbac.js';
+import { REPAYMENT_TABS } from '../domain/approvalTasks.js';
 import type { AuthContext } from '../middleware/auth.js';
 
 type Kind='LOAN'|'ADVANCES'|'INVOICE'|'PROMISE';
@@ -13,8 +14,7 @@ type Summary={
 type Stored={id:string;kind:Kind;record_id:string;reference:string;family:string;maker:string;summary_json:string;payload_json:string;status:string};
 type Action=(req:Request,res:Response,hold:(summary:Summary)=>boolean,review?:string)=>void;
 const actions=new Map<Kind|'C2B',Action>();
-const tabs:Record<string,string>={SALARY_ADVANCE:'loans:salary-advance',PAYROLL_FINANCING:'loans:payroll-financing',
-  WORKING_CAPITAL:'loans:working-capital',DIGITAL_INFRASTRUCTURE:'loans:digital-infra',INDIVIDUAL_LOAN:'loans:register'};
+const tabs=REPAYMENT_TABS;
 function visible(a:AuthContext,family:string){
   return isSubmoduleAllowed(a.access,'payments:inbound','loans:register',tabs[family]||'loans:register');
 }

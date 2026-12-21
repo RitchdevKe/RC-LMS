@@ -3,9 +3,9 @@ import {planPayment} from '../domain/loanAccounts.js';
 import {todayNairobiISO as paymentDay} from '../domain/money.js';
 import { ownsClientRecord, clientOwner } from '../domain/clientOwner.js';
 import { drawdownPaymentError } from '../domain/drawdownSettlement.js';
-import { recoveryBalance } from '../domain/payrollEngine.js';
+import { ADVANCE_REMAINING_CENTS_SQL, processEmployerSalaryAdvanceRemittance, recoveryBalance } from '../domain/payrollEngine.js';
 import { payrollReservation } from '../domain/payrollEngine.js';
-import { Router } from 'express';
+import { Router, type Request, type Response } from 'express';
 import { allowsDemoData, getDb, newId } from '../db/index.js';
 import {
   requireAuth,
@@ -27,6 +27,8 @@ import {
   allocateSuspenseC2b,
   applyB2cCallback,
   applyTxStatusCallback,
+  closeTimedOutStatusQuery,
+  resolveStatusConfig,
   ingestC2bTransaction,
   initiateB2cDisbursement,
   queryDarajaPullTransactions,
@@ -44,9 +46,15 @@ import {
 
 export const mpesaRouter = Router();
 
+/** Safaricom sends 20261012091508 or "2026-10-12 09:15:08", always Nairobi time. */
+function paidAt(value: unknown): string | null {
+  const m = /^(\d{4})-?(\d\d)-?(\d\d)[ T]?(\d\d):?(\d\d):?(\d\d)/.exec(String(value || ''));
+  return m ? `${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6]}+03:00` : null;
+}
+
 function checkWebhookSecret(req: any, res: any, db: ReturnType<typeof getDb>, b2c = false): boolean {
   const c2b = req.path.startsWith('/c2b/');
-  const cfg = b2c ? resolveB2cConfig(db) : c2b ? resolveC2bConfig(db) : resolveExtendedDarajaConfig(db);
+  const cfg = b2c ? resolveB2cConfig(db) : req.path.startsWith('/tx-status/') ? resolveStatusConfig(db) : c2b ? resolveC2bConfig(db) : resolveExtendedDarajaConfig(db);
   if (c2b && !allowsDemoData(db) && !cfg.isC2bLiveConfigured) {
     res.status(503).json({error:'C2B unavailable.'});
     return false;
@@ -308,6 +316,7 @@ mpesaRouter.post('/tx-status/result', (req, res) => {
 mpesaRouter.post('/tx-status/timeout', (req, res) => {
   const db = getDb();
   if (!checkWebhookSecret(req, res, db)) return;
+  closeTimedOutStatusQuery(db, req.body || {});
   res.json({ ResultCode: 0, ResultDesc: 'Timeout Accepted' });
 });
 
@@ -395,6 +404,7 @@ mpesaRouter.get(
       isC2bLiveConfigured: c2b.isC2bLiveConfigured && (allowsDemoData(db) || (c2b.env === 'production' && Boolean(c2b.webhookSecret))),
       c2bRegistered: Boolean(db.prepare("SELECT 1 FROM audit_events WHERE action='MPESA_C2B_URLS_REGISTERED' AND entity_id=? AND json_extract(after_json,'$.mode')='LIVE_DARAJA'").get(c2b.shortcode)),
       isPullLiveConfigured: cfg.isPullLiveConfigured && (allowsDemoData(db) || (cfg.env === 'production' && Boolean(cfg.webhookSecret))),
+      isCodeCheckLive: (() => { const s = resolveStatusConfig(db); return s.isB2cLiveConfigured && (allowsDemoData(db) || (s.env === 'production' && Boolean(s.webhookSecret))); })(),
       hasInitiatorName: Boolean(cfg.initiatorName),
       hasSecurityCredential: Boolean(cfg.securityCredential),
       hasNominatedNumber: Boolean(cfg.nominatedNumber),
@@ -909,6 +919,52 @@ mpesaRouter.get(
   }
 );
 
+/** Paybill payments nobody has been credited with yet. */
+mpesaRouter.get(
+  '/c2b/unmatched',
+  requirePortal('ADMIN'),
+  requireSubmodule('payments:inbound', 'payments:reconciliations'),
+  requireCapability('canView'),
+  (_req, res) => {
+    const rows = getDb().prepare(`SELECT c.*, EXISTS(SELECT 1 FROM manual_repayments m
+        WHERE m.channel='MPESA' AND m.reference=c.trans_id COLLATE NOCASE AND m.status='PENDING') AS pending
+      FROM mpesa_c2b_transactions c WHERE c.allocation_status<>'ALLOCATED' ORDER BY c.created_at DESC, c.rowid DESC`).all() as any[];
+    res.json({ payments: rows.map((c) => ({
+      id: c.id, receipt: c.trans_id, amountCents: c.amount_cents, sender: c.payer_name,
+      accountRef: c.bill_ref_number === 'UNSPECIFIED' ? '' : c.bill_ref_number,
+      // Safaricom hides most payers' numbers behind a long code, which is no use to staff.
+      phone: /^\d{9,15}$/.test(c.msisdn) ? '+' + c.msisdn : null,
+      paidAt: paidAt(c.trans_time) || c.created_at, awaitingApproval: Boolean(c.pending),
+    })) });
+  }
+);
+
+/** Everyone with an open balance a paybill payment can be matched to. */
+mpesaRouter.get(
+  '/c2b/match-targets',
+  requirePortal('ADMIN'),
+  requireSubmodule('payments:inbound', 'payments:reconciliations'),
+  requireCapability('canPay'),
+  (_req, res) => {
+    const db = getDb();
+    const loans = db.prepare(`SELECT f.id, f.obligor_name name, f.facility_no ref, f.product_family family, l.account_no account, f.outstanding_principal_cents owes
+      FROM facilities f JOIN loan_accounts l ON l.facility_id=f.id
+      WHERE f.status IN ('ACTIVE','OVERDUE','RESTRUCTURED') AND f.outstanding_principal_cents>0 ORDER BY f.obligor_name, f.created_at`).all() as any[];
+    const advances = (db.prepare(`SELECT a.id, a.sme_id, a.advance_no ref, a.employee_name name, s.legal_name company, l.account_no account, ${ADVANCE_REMAINING_CENTS_SQL} AS owes
+      FROM salary_advances a JOIN smes s ON s.id=a.sme_id JOIN loan_accounts l ON l.advance_id=a.id
+      WHERE a.status IN ('DISBURSED','EMPLOYER_OVERDUE') ORDER BY a.requested_at, a.id`).all() as any[])
+      .filter((a) => a.owes > 0 && !payrollReservation(db, a.sme_id, a.id));
+    const companies = [...new Set(advances.map((a) => a.sme_id))].map((id) => advances.filter((a) => a.sme_id === id)).filter((own) => own.length > 1);
+    const pick = (a: any) => ({ id: a.id, ref: a.ref, name: a.name, owesCents: a.owes });
+    res.json({ targets: [
+      ...loans.map((f) => ({ key: f.id, facilityId: f.id, family: f.family, name: f.name, ref: f.ref, account: f.account, owesCents: f.owes })),
+      ...companies.map((own) => ({ key: own[0].sme_id, smeId: own[0].sme_id, family: 'SALARY_ADVANCE', name: own[0].company, ref: own.length + ' staff advances, oldest first',
+        account: '', owesCents: own.reduce((n, a) => n + a.owes, 0), advances: own.map(pick) })),
+      ...advances.map((a) => ({ key: a.id, smeId: a.sme_id, family: 'SALARY_ADVANCE', name: a.name, ref: a.ref + ' · ' + a.company, account: a.account, owesCents: a.owes, advances: [pick(a)] })),
+    ] });
+  }
+);
+
 mpesaRouter.post(
   '/c2b/register-urls',
   requirePortal('ADMIN'),
@@ -963,6 +1019,38 @@ mpesaRouter.post(
   }
 );
 
+/** Match a paybill payment to one company's staff advances. The whole payment must be used. */
+function matchToAdvances(req: Request, res: Response, hold: (summary: any) => boolean, smeId: string, rows: unknown) {
+  const db = getDb();
+  const payment = db.prepare("SELECT * FROM mpesa_c2b_transactions WHERE id=? AND allocation_status='SUSPENSE' AND receipt_id IS NULL").get(String(req.params.id)) as any;
+  const company = db.prepare('SELECT legal_name FROM smes WHERE id=?').get(smeId);
+  if (!payment || !company) return void res.status(409).json({ error: 'Payment or company unavailable. Refresh and review.' });
+  const amounts = new Map<string, { amountCents: number; balanceCents: number }>();
+  for (const r of Array.isArray(rows) ? rows : []) {
+    if (!r || typeof r.advanceId !== 'string' || amounts.has(r.advanceId) || !Number.isSafeInteger(r.amountCents) || r.amountCents < 1 ||
+      !Number.isSafeInteger(r.balanceCents) || r.amountCents > r.balanceCents) return void res.status(400).json({ error: 'Each amount must be positive and within its advance balance.' });
+    amounts.set(r.advanceId, r);
+  }
+  const total = [...amounts.values()].reduce((n, r) => n + r.amountCents, 0);
+  if (total !== payment.amount_cents) return void res.status(409).json({ error: 'The payment must be used in full. It is more than these advances still owe.' });
+  try {
+    const results = processEmployerSalaryAdvanceRemittance(db, {
+      smeId, advanceIds: [...amounts.keys()], allocations: amounts, channel: 'MPESA', externalRef: payment.trans_id, actorUserId: req.auth!.userId,
+      paybill: { id: payment.id, reconciliation_id: payment.reconciliation_id },
+      hold: (statement, items) => hold({ reference: payment.trans_id, channel: 'MPESA', amount: payment.amount_cents, date: payment.created_at.slice(0, 10),
+        borrowerId: smeId, borrower: String(company.legal_name), family: 'SALARY_ADVANCE', statement: statement.id,
+        items: items.map((i) => ({ ref: i.advance_no, name: String(db.prepare('SELECT employee_name FROM salary_advances WHERE id=?').get(i.id)!.employee_name),
+          amount: i.amountCents, balance: i.remaining + i.amountCents })) }),
+    });
+    if (res.writableEnded) return;
+    const failed = results.find((r) => r.status !== 'ALLOCATED');
+    if (failed) return void res.status(409).json({ error: failed.reason });
+    res.json({ results });
+  } catch (err) {
+    res.status(400).json({ error: err instanceof Error ? err.message : 'Matching failed.' });
+  }
+}
+
 mpesaRouter.post(
   '/c2b/:id/allocate',
   requirePortal('ADMIN'),
@@ -971,7 +1059,8 @@ mpesaRouter.post(
   requireCapability('canPay'),
   manualPayment('LOAN',(req,res,hold,review)=>{
     const db = getDb();
-    const { facilityId, notes } = req.body as { facilityId?: string; notes?: string };
+    const { facilityId, notes, smeId, allocations } = req.body as { facilityId?: string; notes?: string; smeId?: string; allocations?: any[] };
+    if (smeId && !facilityId) return matchToAdvances(req, res, hold, String(smeId), allocations);
     if (!facilityId) {
       res.status(400).json({ error: 'facilityId is required to allocate suspense C2B payment.' });
       return;
@@ -982,7 +1071,7 @@ mpesaRouter.post(
       if(!payment||!fac)return void res.status(409).json({error:'Payment or facility unavailable. Refresh and review.'});
       const plan=planPayment(db,fac,payment.amount_cents,paymentDay());
       if(!plan)return void res.status(409).json({error:'The amount exceeds the outstanding loan or the account is closed. Keep the payment pending.'});
-      const items=plan.parts.map(p=>({ref:p.invoice?.invoice_no||fac.facility_no,name:p.invoice?.due_date||'Principal',amount:p.amount,balance:p.invoice!.total_amount_cents-p.invoice!.paid_amount_cents}));
+      const items=plan.parts.map(p=>({ref:p.invoice?.invoice_no||fac.facility_no,name:p.invoice?.due_date||'Principal',amount:p.amount,balance:p.invoice?p.invoice.total_amount_cents-p.invoice.paid_amount_cents:fac.outstanding_principal_cents}));
       if(plan.held)items.push({ref:fac.account_no,name:'Customer credit · '+plan.creditPeriod,amount:plan.held,balance:fac.outstanding_principal_cents});
       if(hold({reference:payment.trans_id,amount:payment.amount_cents,channel:'MPESA',date:payment.created_at.slice(0,10),
         borrowerId:fac.obligor_id,borrower:fac.obligor_name,family:fac.product_family,statement:payment.reconciliation_id,
@@ -1077,6 +1166,23 @@ mpesaRouter.post(
     } catch (err: unknown) {
       res.status(400).json({ error: err instanceof Error ? err.message : 'Transaction status check failed' });
     }
+  }
+);
+
+/** Safaricom's answer to a code check, polled by the screen that asked. */
+mpesaRouter.get(
+  '/tx-status/:id',
+  requirePortal('ADMIN'),
+  requireSubmodule('payments:reconciliations', 'payments:inbound'),
+  requireCapability('canView'),
+  (req, res) => {
+    const db = getDb();
+    const log = db.prepare("SELECT * FROM mpesa_pull_logs WHERE id=? AND pull_type='TX_STATUS_QUERY'").get(String(req.params.id)) as any;
+    if (!log) return void res.status(404).json({ error: 'Check not found.' });
+    const saved = JSON.parse(log.response_json || '{}');
+    const c2b = saved.c2bId ? db.prepare('SELECT allocation_status FROM mpesa_c2b_transactions WHERE id=?').get(saved.c2bId) : undefined;
+    res.json({ code: log.query_ref, message: saved.reason || '',
+      outcome: log.status === 'PENDING_CALLBACK' ? 'ASKED' : c2b ? (c2b.allocation_status === 'ALLOCATED' ? 'MATCHED' : 'WAITING') : 'NOT_FOUND' });
   }
 );
 

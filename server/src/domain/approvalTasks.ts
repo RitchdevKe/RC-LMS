@@ -73,6 +73,10 @@ const REQUESTS: Array<{ key: ApprovalActionKey; noun: [string, string]; tab: str
           AND x.action IN ('COLLATERAL_EARLY_RELEASE_REQUESTED','COLLATERAL_RELEASED','COLLATERAL_EARLY_RELEASE_CANCELLED'))` },
 ];
 
+/** The loan screen that shows each family's repayments. */
+export const REPAYMENT_TABS: Record<string, string> = { SALARY_ADVANCE: 'loans:salary-advance', PAYROLL_FINANCING: 'loans:payroll-financing',
+  WORKING_CAPITAL: 'loans:working-capital', DIGITAL_INFRASTRUCTURE: 'loans:digital-infra', INDIVIDUAL_LOAN: 'loans:register' };
+
 const TABLES: Record<string, string> = { batch: 'payroll_batches', cheque: 'payment_receipts', credit: 'credit_applications',
   commission: 'commission_accruals', referral: 'affiliate_referrals', kyc: 'documents', risk: 'credit_score_documents' };
 
@@ -129,6 +133,15 @@ export function approvalTasksFor(db: DatabaseSync, auth: AuthContext): ApprovalT
     if (!isSubmoduleAllowed(access, r.tab) || !hasCapability(access, r.cap)) continue;
     const rows = safeAll(db, r.sql).filter((row) => signable(r.key, row));
     if (rows.length) tasks.push(task(r.tab, r.noun, rows, r.tab));
+  }
+  // Repayments always need a second person, so anyone but the submitter who can approve and open them is told.
+  if (hasCapability(access, 'canApprove')) {
+    const rows = db.prepare(`SELECT id, maker, family, created_at, json_extract(summary_json,'$.borrower') || ' · ' || reference AS label
+      FROM manual_repayments WHERE status='PENDING' AND maker<>?`).all(auth.userId) as Array<Row & { family: string }>;
+    const onPayments = isSubmoduleAllowed(access, 'payments:inbound');
+    const mine = rows.filter((r) => onPayments || isSubmoduleAllowed(access, REPAYMENT_TABS[r.family]));
+    const link = onPayments ? 'payments:inbound' : REPAYMENT_TABS[mine[0]?.family];
+    if (mine.length) tasks.push(task('repayments', ['repayment', 'repayments'], mine, link));
   }
   return tasks.sort((a, b) => b.created_at.localeCompare(a.created_at));
 }

@@ -17,8 +17,9 @@ export function paymentRegister(db:DatabaseSync){
    LEFT JOIN loan_accounts a ON a.facility_id=COALESCE(d.facility_id,b.facility_id,p.source_id) OR a.advance_id=p.source_id
    WHERE p.status IN ('SUCCESS','CLEARED') AND p.channel<>'INTERNAL_NETTING'`).all() as Row[];
  const rec=db.prepare('SELECT * FROM reconciliation_entries').all() as Row[];
- const splits=db.prepare(`SELECT x.journal_id,group_concat(a.account_no,', ') accounts,s.legal_name FROM advance_payment_allocations x
-   JOIN loan_accounts a ON a.advance_id=x.advance_id JOIN salary_advances sa ON sa.id=x.advance_id JOIN smes s ON s.id=sa.sme_id GROUP BY x.journal_id`).all() as Row[];
+ const splits=db.prepare(`SELECT x.journal_id,'C2B_SUSP_'||max(c.id) paybill,group_concat(a.account_no,', ') accounts,s.legal_name FROM advance_payment_allocations x
+   JOIN loan_accounts a ON a.advance_id=x.advance_id JOIN salary_advances sa ON sa.id=x.advance_id JOIN smes s ON s.id=sa.sme_id
+   LEFT JOIN mpesa_c2b_transactions c ON c.reconciliation_id=x.statement_id GROUP BY x.journal_id`).all() as Row[];
  const invoices=db.prepare(`SELECT j.id,i.invoice_no,i.obligor_name,a.account_no FROM journals j JOIN audit_events e ON e.id=j.source_event_id
    JOIN invoices i ON i.id=e.entity_id LEFT JOIN loan_accounts a ON a.advance_id=i.salary_advance_id WHERE j.source_module='INVOICE_SETTLEMENT'`).all() as Row[];
  const loans=new Map(db.prepare('SELECT a.account_no,f.id,f.obligor_name,f.facility_no FROM loan_accounts a JOIN facilities f ON f.id=a.facility_id').all().map(f=>[f.id,f]));
@@ -61,11 +62,11 @@ export function paymentRegister(db:DatabaseSync){
       (l.event===r.id||l.event==='CLR-'+r.id||l.event==='C2B_'+r.c2b||same(r.external_ref,l.subledger_ref)))):undefined;
    const p=instructions.find(p=>p.direction===direction&&p.amount_cents===amount&&cash(p.channel)===channel&&!used.has(p.id)&&
      ((p.source_type==='FACILITY_DISBURSEMENT'&&p.source_id===facId&&l.module==='LOANS_CORE')||p.source_id===l.event||p.id===l.event||same(p.provider_ref,l.subledger_ref)));
-   const split=splits.find(s=>s.journal_id===l.jid),inv=invoices.find(i=>i.id===l.jid);
+   const split=splits.find(s=>s.journal_id===l.jid||s.paybill===l.event),inv=invoices.find(i=>i.id===l.jid);
    const item=r||p;
    if(item)used.add(item.id);
    const account=item?.account_no||split?.accounts||inv?.account_no||inv?.invoice_no||loan?.account_no||'';
-   const suspense=l.event.startsWith('C2B_')&&!r;
+   const suspense=l.event.startsWith('C2B_')&&!r&&!split;
    add({id:l.id,direction,date:l.posting_date,reference:r?.external_ref||p?.provider_ref||l.subledger_ref||l.journal_no,amount,
      channel:item?.channel||channel,party:r?.obligor_name||p?.counterparty_name||split?.legal_name||inv?.obligor_name||loan?.obligor_name||'',
      account,source:r?.receipt_no||p?.source_type||inv?.invoice_no||l.description,
