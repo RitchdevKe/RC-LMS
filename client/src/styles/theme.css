@@ -278,3 +278,94 @@ h1, h2, h3, .font-display {
     :is(.employee-lines, .ledger-lines) td[data-label] > span { white-space: normal; }
   }
 }
+
+/* Signed-in customer portals share the same reading scale. Keep forms and print views independent. */
+@media screen {
+  .rc-shell:is([data-portal="CLIENT"], [data-portal="SME"], [data-portal="EMPLOYEE"]) {
+    & > header button[aria-label="Open notifications"] > span { right: 0; }
+    & .rc-workspace {
+      font-size: .9375rem;
+      line-height: 1.5;
+      overflow-wrap: anywhere;
+      & :is(.text-xs, [class*="text-[8px"], [class*="text-[9"], [class*="text-[10"], [class*="text-[11"], [class*="text-[12"], small) {
+        font-size: .8125rem;
+        line-height: 1.45;
+      }
+      & :is(.text-sm, table, td, button, summary) { font-size: .875rem; line-height: 1.45; }
+      & :is(h2,h3)[class] { font-size: 1.125rem; line-height: 1.4; }
+      & h1[class] { font-size: 1.25rem; line-height: 1.4; }
+      & :is(.font-mono-num,.tabular-nums) { font-variant-numeric: tabular-nums; line-height: 1.4; }
+      & .tracking-wider { letter-spacing: .025em; }
+      & .metric-title { flex-wrap: wrap; gap: .375rem; }
+      & .metric-title .truncate { font-size: .875rem; white-space: normal; letter-spacing: normal; text-transform: none; }
+      & .metric-title .rounded-full { color: #412153; font-size: .8125rem; }
+      & .metric-title + div .text-lg { font-size: 1.1875rem; }
+      & .metric-title + div .truncate { white-space: normal; }
+      & :is(.grid,.flex) > :is(div,article,section,form,fieldset,label,button) { min-width: 0; }
+      & .text-\[\#5B4D72\] { color: #504260; }
+      & .text-\[\#087F8C\] { color: #06606a; }
+      & .text-\[\#F86805\] { color: #953905; }
+      & .text-\[\#9C5C00\] { color: #754100; }
+      & :is(.rc-btn-orange, button.bg-\[\#F86805\].text-white) { background: #993700; color: white; }
+      & :is(.rc-btn-orange, button.bg-\[\#F86805\].text-white):hover { background: #7c3004; }
+      & .text-white :is(.text-white\/70, .text-white\/75, .text-white\/80) { color: white; }
+      & input::placeholder, & textarea::placeholder { color: #695974; }
+      & :is(th,td) { padding-block: .8125rem; }
+      & th { font-size: .8125rem; text-transform: none; letter-spacing: normal; }
+      & table { overflow-wrap: normal; font-variant-numeric: tabular-nums; }
+      & :is(td, th).font-mono-num { white-space: nowrap; }
+      & :is(.overflow-x-auto, div:has(> table)) { max-width: 100%; overflow-x: auto; overscroll-behavior-inline: contain; }
+      & div:has(> :is([data-staff-history], [data-instalments])) { position: relative; }
+      & .batch-status { min-width: 0; white-space: normal; }
+      & .batch-status > span { flex-wrap: nowrap; }
+      & :is(summary, button, [tabindex="0"], .overflow-x-auto):focus-visible {
+        outline: 3px solid #63089b; outline-offset: 2px; box-shadow: 0 0 0 3px white;
+      }
+    }
+  }
+}
+@media screen and (max-width: 767px) {
+  .rc-shell:is([data-portal="CLIENT"], [data-portal="SME"], [data-portal="EMPLOYEE"]) {
+    & .rc-workspace {
+      & :is(button, summary) { min-height: 2.75rem; }
+      & :is(button, input, select, textarea, .inline-flex) { max-width: 100%; }
+      & :is(.inline-flex,.whitespace-nowrap):not(table *) { white-space: normal; }
+      & .flex:not(.flex-col,.flex-nowrap) { flex-wrap: wrap; }
+      & :is(.grid, .flex, .inline-flex) > span:not(table *) { min-width: 0; }
+      & .metric-title + div { margin-top: .5rem; }
+      & [class*="min-h-[88px]"]:has(.metric-title) { min-height: 4.25rem; }
+      & .staff-workspace [data-staff-history] td { overflow-wrap: anywhere; white-space: normal; }
+    }
+    & .rc-header-popup { overflow-wrap: anywhere; }
+    & .rc-sidebar-scroll button { min-height: 44px; }
+  }
+}
+@media screen and (max-width: 359px) {
+  .rc-shell:is([data-portal="CLIENT"], [data-portal="SME"], [data-portal="EMPLOYEE"]) {
+    & > header { padding-inline: .25rem; }
+    & > header > div { gap: .25rem; }
+    & > header button[aria-label="Open profile menu"] { padding-inline: .25rem; }
+    & > header button[aria-label="Open profile menu"] > svg { display: none; }
+    & aside { max-width: 100vw; }
+    & aside img { max-width: 68%; }
+    & .rc-workspace {
+      & :is(.grid-cols-2,.grid-cols-3,.grid-cols-4,.grid-cols-5,.grid-cols-6) { grid-template-columns: minmax(0, 1fr); }
+      & :is(.p-4,.p-5,.p-6,.p-8,.p-10) { padding-inline: .625rem; }
+      & :is(.employee-lines,.staff-workspace [data-staff-history]) td[data-label] { grid-template-columns: minmax(0, 1fr); text-align: left; }
+      & .employee-lines td[data-label] > * { grid-column: 1; }
+      & [data-instalments] td[data-label] { grid-template-columns: minmax(0, 1fr); text-align: left; overflow-wrap: anywhere; }
+      & [data-instalments] td > :is(span, button) { justify-self: start; }
+      & .truncate:not(table *) { white-space: normal; }
+      & .rounded-full:not(table *):not(.h-2,.h-2\.5,.h-3) { border-radius: .625rem; }
+      & .shrink-0:not(svg,table *) { max-width: 100%; }
+    }
+  }
+}
+@media screen and (max-width: 260px) {
+  .rc-shell:is([data-portal="CLIENT"], [data-portal="SME"], [data-portal="EMPLOYEE"]) {
+    & > header { height: auto; min-height: 5.5rem; flex-wrap: wrap; justify-content: center; padding-block: .25rem; }
+    & > header img { max-width: 47vw; }
+    & > header > div { gap: .5rem; }
+    & .rc-header-popup { top: 6.5rem; max-height: calc(100dvh - 7rem); }
+  }
+}

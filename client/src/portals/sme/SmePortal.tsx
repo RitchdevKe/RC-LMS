@@ -56,9 +56,9 @@ export const SmePortal: React.FC<{
 
   if (!data) {
     return (
-      <div className="rounded-2xl border border-[#E6E0F0] bg-white p-10 text-center text-xs text-[#5B4D72]">
+      <div role="status" className="rounded-2xl border border-[#E6E0F0] bg-white p-10 text-center text-sm text-[#5B4D72]">
         {err ? <div role="alert">{err}<button type="button" onClick={loadOverview}
-          className="mx-auto mt-3 block rounded-lg bg-[#310264] px-4 py-2 text-white">Retry</button></div> : 'Loading SME Employer Workspace…'}
+          className="mx-auto mt-3 block rounded-lg bg-[#310264] px-4 py-2 text-white">Retry</button></div> : 'Loading payroll workspace…'}
       </div>
     );
   }

@@ -1,3 +1,4 @@
+import { BatchStatus } from '../../components/BatchStatus';
 import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
@@ -156,10 +157,15 @@ export const SmeDashboardModule: React.FC<SmeDashboardModuleProps> = ({
       totalSubmittedReceipts > 0 ? Math.round((core.clearedReceipts / totalSubmittedReceipts) * 1000) / 10 : null;
 
     // Payout channels
-    const mpesaStaff = core.activeEmployees.filter((e: any) => e.payout_channel === 'MPESA');
-    const bankStaff = core.activeEmployees.filter((e: any) => e.payout_channel === 'BANK');
-    const mpesaPct =
-      core.activeEmployees.length > 0 ? Math.round((mpesaStaff.length / core.activeEmployees.length) * 100) : 0;
+    const payoutMix = [
+      ['MPESA', 'M-Pesa', '#08717c'],
+      ['BANK', 'Bank transfer', '#390777'],
+      ['AIRTEL', 'Airtel Money', '#a30653'],
+    ].map(([channel, label, color]) => {
+      const count = core.activeEmployees.filter((e: any) => e.payout_channel === channel).length;
+      const share = core.activeEmployees.length ? 100 * count / core.activeEmployees.length : 0;
+      return { channel, label, count, share, color };
+    });
 
     // Salary bands
     const bandLow = core.activeEmployees.filter((e: any) => Number(e.net_salary_cents || 0) <= 40000 * 100);
@@ -196,10 +202,7 @@ export const SmeDashboardModule: React.FC<SmeDashboardModuleProps> = ({
       payrollRunway,
       saAdoptionPct,
       clearanceRatePct,
-      mpesaCount: mpesaStaff.length,
-      bankCount: bankStaff.length,
-      mpesaPct,
-      bankPct: core.activeEmployees.length ? Math.round(100 * bankStaff.length / core.activeEmployees.length) : 0,
+      payoutMix,
       bands: [
         { label: 'Up to KES 40,000', count: bandLow.length, tone: 'bg-[#087F8C]' },
         { label: 'KES 40,001 – 80,000', count: bandMid.length, tone: 'bg-[#9403AC]' },
@@ -321,7 +324,10 @@ export const SmeDashboardModule: React.FC<SmeDashboardModuleProps> = ({
             </div>
           </div>
 
-          {/* Conditional Action Alerts Strip */}
+          <h2 className="font-bold text-[#310264]">Priority Actions</h2>
+          {!core.pendingBatches.length && !core.pendingChequesCount && !core.departedObligorCount && (
+            <p className="rounded-xl border border-[#e6e0f0] bg-white p-4 text-sm text-[#514462]">No payroll approvals, uncleared cheques or staff recoveries need attention.</p>
+          )}
           {(core.pendingBatches.length > 0 || core.pendingChequesCount > 0 || core.departedObligorCount > 0) && (
             <div className="grid gap-2.5 sm:grid-cols-3">
               {core.pendingBatches.length > 0 && (
@@ -333,7 +339,7 @@ export const SmeDashboardModule: React.FC<SmeDashboardModuleProps> = ({
                   <div className="flex items-center gap-2 text-[#C84E00]">
                     <AlertTriangle className="h-4 w-4 shrink-0" />
                     <span>
-                      <strong>{core.pendingBatches.length} Payroll Batch</strong> awaiting SME Approver sign-off
+                      <strong>{core.pendingBatches.length} payroll {core.pendingBatches.length === 1 ? 'batch' : 'batches'}</strong> awaiting employer approval
                     </span>
                   </div>
                   <ArrowRight className="h-3.5 w-3.5 shrink-0 text-[#C84E00]" />
@@ -348,7 +354,7 @@ export const SmeDashboardModule: React.FC<SmeDashboardModuleProps> = ({
                   <div className="flex items-center gap-2 text-[#310264]">
                     <Clock className="h-4 w-4 shrink-0 text-[#9403AC]" />
                     <span>
-                      <strong>{core.pendingChequesCount} Uncleared Cheque(s)</strong> ({formatKes(core.pendingCheques)})
+                      <strong>{core.pendingChequesCount} uncleared {core.pendingChequesCount === 1 ? 'cheque' : 'cheques'}</strong> ({formatKes(core.pendingCheques)})
                     </span>
                   </div>
                   <ArrowRight className="h-3.5 w-3.5 shrink-0 text-[#9403AC]" />
@@ -567,7 +573,7 @@ export const SmeDashboardModule: React.FC<SmeDashboardModuleProps> = ({
                         <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#E6E0F0]">
                           <div
                             className={`h-full rounded-full ${utilPct >= 90 ? 'bg-[#A30653]' : utilPct > 0 ? 'bg-[#F86805]' : 'bg-[#087F8C]'}`}
-                            style={{ width: `${Math.max(4, utilPct)}%` }}
+                            style={{ width: `${Math.min(100, Math.max(0, utilPct))}%` }}
                           />
                         </div>
                         <div className="flex justify-between text-[10px] text-[#5B4D72]">
@@ -601,7 +607,7 @@ export const SmeDashboardModule: React.FC<SmeDashboardModuleProps> = ({
                   Facility Utilization, Workforce Mix &amp; Upcoming Payroll Simulator
                 </h1>
                 <p className="mt-0.5 text-xs text-white/80">
-                  Deep-dive treasury ratios, credit facility headroom, M-Pesa vs Bank distribution &amp; projected advance netting scenarios.
+                  Review available credit, employee payment methods and estimated salary advance deductions.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -731,6 +737,7 @@ export const SmeDashboardModule: React.FC<SmeDashboardModuleProps> = ({
                 )}
               </div>
               <div className="space-y-3">
+                {!facilities.length && <p className="text-sm">No credit lines to show yet.</p>}
                 {facilities.map((f: any) => {
                   const lim = Number(f.approved_limit_cents || 0);
                   const out = Number(f.outstanding_principal_cents || 0);
@@ -770,42 +777,20 @@ export const SmeDashboardModule: React.FC<SmeDashboardModuleProps> = ({
                 <Badge tone="purple">{core.activeEmployees.length} Active Staff</Badge>
               </div>
 
-              {/* SVG Payout Channel Donut */}
-              <div className="flex flex-wrap items-center gap-6 rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-4">
-                <svg viewBox="0 0 120 120" className="h-24 w-24 shrink-0">
-                  <circle cx="60" cy="60" r="44" fill="none" stroke="#E6E0F0" strokeWidth="14" />
-                  <circle
-                    cx="60"
-                    cy="60"
-                    r="44"
-                    fill="none"
-                    stroke="#087F8C"
-                    strokeWidth="14"
-                    strokeDasharray={`${(analyticsCalc.mpesaPct / 100) * 276.46} 276.46`}
-                    transform="rotate(-90 60 60)"
-                  />
-                  <text x="60" y="58" textAnchor="middle" className="fill-[#310264] text-[15px] font-extrabold font-mono-num">
-                    {analyticsCalc.mpesaPct}%
-                  </text>
-                  <text x="60" y="72" textAnchor="middle" className="fill-[#5B4D72] text-[8px] font-bold">
-                    M-PESA
-                  </text>
-                </svg>
-                <div className="flex-1 space-y-2 text-xs">
-                  <div className="flex items-center justify-between">
-                    <span className="inline-flex items-center gap-2 font-semibold text-[#1A0D2E]">
-                      <span className="h-2.5 w-2.5 rounded-full bg-[#087F8C]" /> M-Pesa Wallet Payouts
-                    </span>
-                    <strong className="font-mono-num text-[#087F8C]">{analyticsCalc.mpesaCount} staff ({analyticsCalc.mpesaPct}%)</strong>
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <span className="inline-flex items-center gap-2 font-semibold text-[#1A0D2E]">
-                      <span className="h-2.5 w-2.5 rounded-full bg-[#310264]" /> Direct Bank EFT Payouts
-                    </span>
-                    <strong className="font-mono-num text-[#310264]">{analyticsCalc.bankCount} staff ({analyticsCalc.bankPct}%)</strong>
-                  </div>
-                </div>
-              </div>
+              {core.activeEmployees.length === 0 ? <p className="text-sm">No active employees to show yet.</p> :
+                <ul className="space-y-3 rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-4">
+                  {analyticsCalc.payoutMix.map(item => (
+                    <li key={item.channel}>
+                      <div className="mb-1 flex flex-wrap justify-between gap-2 text-sm">
+                        <span>{item.label}</span>
+                        <strong className="tabular-nums">{item.count} staff · {Number(item.share.toFixed(1))}%</strong>
+                      </div>
+                      <div className="h-2 overflow-hidden rounded-full bg-[#e7e0ef]" aria-hidden="true">
+                        <div className="h-full" style={{width: item.share + '%', backgroundColor: item.color}}/>
+                      </div>
+                    </li>
+                  ))}
+                </ul>}
 
               {/* Net Salary Band Distribution */}
               <div className="space-y-2.5">
@@ -846,7 +831,7 @@ export const SmeDashboardModule: React.FC<SmeDashboardModuleProps> = ({
                   No payroll batches submitted yet.
                 </div>
               ) : (
-                <div className="overflow-x-auto">
+                <div className="overflow-x-auto" role="region" aria-label="Payroll batch history" tabIndex={0}>
                   <table className="w-full text-left text-xs">
                     <thead>
                       <tr className="border-b border-[#E6E0F0] bg-[#FAF8FD] text-[10px] uppercase text-[#5B4D72]">
@@ -855,7 +840,7 @@ export const SmeDashboardModule: React.FC<SmeDashboardModuleProps> = ({
                         <th className="px-2.5 py-2 text-right">Total Net</th>
                         <th className="px-2.5 py-2 text-right">SA Netted</th>
                         <th className="px-2.5 py-2 text-right">Net Payout</th>
-                        <th className="px-2.5 py-2">Status</th>
+                        <th className="min-w-56 px-2.5 py-2">Status and next step</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#E6E0F0]">
@@ -866,7 +851,7 @@ export const SmeDashboardModule: React.FC<SmeDashboardModuleProps> = ({
                           <td className="px-2.5 py-2 text-right font-mono-num">{formatKes(b.total_net_salary_cents)}</td>
                           <td className="px-2.5 py-2 text-right font-mono-num text-[#F86805]">{formatKes(b.total_sa_deduction_cents)}</td>
                           <td className="px-2.5 py-2 text-right font-mono-num font-bold text-[#087F8C]">{formatKes(b.total_payout_cents)}</td>
-                          <td className="px-2.5 py-2"><Badge tone={b.status === 'RELEASED' ? 'teal' : 'orange'}>{b.status}</Badge></td>
+                          <td className="px-2.5 py-2"><BatchStatus batch={b} user={user}/></td>
                         </tr>
                       ))}
                     </tbody>

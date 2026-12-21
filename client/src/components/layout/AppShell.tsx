@@ -114,12 +114,12 @@ export const AppShell: React.FC<{
     c.id === activeNav || Boolean(c.tabs?.some((tab) => tab.id === activeNav));
   const activeParentId = modules.find((m) => m.children.some(isActiveChild))?.id || modules[0]?.id;
 
-  const payroll = user.portal === 'SME';
-  const features = payroll ? modules.find(m => m.id === activeParentId) : undefined;
+  const directNavigation = user.portal === 'SME' || user.portal === 'EMPLOYEE';
+  const features = directNavigation ? modules.find(m => m.id === activeParentId) : undefined;
   const workspace = React.useRef<HTMLElement>(null);
   React.useLayoutEffect(() => {
-    if (payroll && workspace.current) workspace.current.scrollTop = 0;
-  }, [activeNav, payroll]);
+    if (workspace.current && ['SME','CLIENT','EMPLOYEE'].includes(user.portal)) workspace.current.scrollTop = 0;
+  }, [activeNav, user.portal]);
 
   const [expandedModules, setExpandedModules] = useState<Record<string, boolean>>(() => ({
     [activeParentId]: true,
@@ -223,15 +223,15 @@ export const AppShell: React.FC<{
         {modules.map((mod) => {
           const IconComp = ICON_MAP[mod.iconName] || LayoutDashboard;
           const isParentActive = mod.id === activeParentId;
-          const isExpanded = !payroll && !!expandedModules[mod.id];
+          const isExpanded = !directNavigation && !!expandedModules[mod.id];
 
           return (
             <div key={mod.id} className="space-y-0.5">
               <button
                 type="button"
-                aria-current={payroll && isParentActive ? 'page' : undefined}
+                aria-current={directNavigation && isParentActive ? 'page' : undefined}
                 onClick={() => {
-                  if (payroll) {
+                  if (directNavigation) {
                     if (!isParentActive) onSelectNav(mod.children[0].id);
                     else if (workspace.current) workspace.current.scrollTop = 0;
                     if (isMobile) setMobileMenuOpen(false);
@@ -244,7 +244,7 @@ export const AppShell: React.FC<{
                   toggleModule(mod.id);
                 }}
                 title={sidebarCollapsed && !isMobile ? mod.label : undefined}
-                className={`${payroll ? "min-h-11" : ""} flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-left text-xs font-semibold transition-all ${
+                className={`${directNavigation ? "min-h-11" : ""} flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-left text-xs font-semibold transition-all ${
                   isParentActive
                     ? 'bg-gradient-to-r from-[#9403AC] via-[#A30653] to-[#F86805] text-white shadow-md'
                     : 'text-white/80 hover:bg-white/10 hover:text-white'
@@ -256,7 +256,7 @@ export const AppShell: React.FC<{
                     <span className="truncate">{mod.label}</span>
                   )}
                 </span>
-                {!payroll && (!sidebarCollapsed || isMobile) && (
+                {!directNavigation && (!sidebarCollapsed || isMobile) && (
                   <span className="flex items-center gap-1.5 shrink-0">
                     {mod.badge && (
                       <span className="rounded bg-[#FE9A02] px-1.5 py-0.5 text-[9px] font-bold text-[#310264]">
@@ -352,6 +352,7 @@ export const AppShell: React.FC<{
               }
             }}
             aria-label="Toggle navigation sidebar"
+            aria-expanded={window.innerWidth < 768 ? mobileMenuOpen : !sidebarCollapsed}
             className="rounded-xl border border-white/25 bg-white/12 p-2 text-white transition hover:bg-white/22"
           >
             <Menu className="h-4 w-4" />
