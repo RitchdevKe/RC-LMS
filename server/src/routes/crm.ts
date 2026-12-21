@@ -1,3 +1,4 @@
+import { COMPANY_FEE_PREFIX, companyFeeError } from '../domain/advanceFee.js';
 import {payrollEmployees,forPayroll} from '../domain/payrollDestinations.js';
 import { productError } from '../domain/borrowerProducts.js';
 import { clientOwner, ownsClientRecord } from '../domain/clientOwner.js';
@@ -888,15 +889,21 @@ crmRouter.post('/smes', requirePortal('ADMIN'), requireSubmodule('registration:s
     primaryContactPhone: string;
     primaryContactEmail: string;
     payrollDayOfMonth?: number;
-    nextPayrollDate: string;
+    nextPayrollDate?: string;
     relationshipManager?: string;
     referredByAffiliateId?: string;
     createPortalUser?: boolean;
     portalPassword?: string;
   };
   const category=req.body.borrowerCategory??'BOTH';
+  const rate=category==='SME'?'':String(req.body.advanceFeePct??'').trim();
+  if(category!=='SME' && (!rate || companyFeeError(rate) || !(Number(rate)>0)))
+    return void res.status(400).json({error:'Enter the agreed salary advance fee from 0.01% to 50%.'});
   if(!['SME','EMPLOYER','BOTH'].includes(category))return void res.status(400).json({error:'Invalid borrower type.'});
-  if (![b.legalName, b.registrationNumber, b.kraPin, b.county, b.address, b.sector, b.nextPayrollDate, b.primaryContactName, b.primaryContactPhone, b.primaryContactEmail].every(v => typeof v === 'string' && v.trim())) {
+  const nextPayroll=category==='SME'?'':String(b.nextPayrollDate??'').trim();
+  if(category!=='SME' && (!/^\d{4}-\d{2}-\d{2}$/.test(nextPayroll) || !Number.isFinite(Date.parse(nextPayroll)) || new Date(nextPayroll).toISOString().slice(0,10)!==nextPayroll))
+    return void res.status(400).json({error:'Enter a valid next payroll date for this employer.'});
+  if (![b.legalName, b.registrationNumber, b.kraPin, b.county, b.address, b.sector, b.primaryContactName, b.primaryContactPhone, b.primaryContactEmail].every(v => typeof v === 'string' && v.trim())) {
     res.status(400).json({ error: 'Enter legal name, registration number, KRA PIN, sector, county, physical address, contact details and next payroll date' });
     return;
   }
@@ -950,8 +957,8 @@ crmRouter.post('/smes', requirePortal('ADMIN'), requireSubmodule('registration:s
       b.primaryContactName,
       b.primaryContactPhone,
       contactEmail,
-      b.payrollDayOfMonth || 28,
-      b.nextPayrollDate.trim(),
+      category==='SME'?28:(b.payrollDayOfMonth || Number(nextPayroll.slice(-2))),
+      nextPayroll,
       Number(category!=='SME'),Number(category!=='SME'),Number(category!=='EMPLOYER'),
       b.relationshipManager?.trim() || req.auth!.fullName,
       b.referredByAffiliateId || null,
@@ -959,6 +966,17 @@ crmRouter.post('/smes', requirePortal('ADMIN'), requireSubmodule('registration:s
       now
     );
 
+    if(rate){
+      const key=COMPANY_FEE_PREFIX+id,requestId=newId('scr');
+      const summary=[{key,label:'Salary advance rate for '+b.legalName.trim(),from:'Pending registration',to:rate+'%'}];
+      // Company registration proposes pricing. The existing approval queue owns the decision.
+      db.prepare(`INSERT INTO settings_change_requests(id,kind,payload_json,summary_json,reason,status,requested_by,requested_by_name,requested_at)
+        VALUES(?,'RATES_RULES',?,?,?,'PENDING',?,?,?)`).run(requestId,JSON.stringify([{key,value:rate}]),JSON.stringify(summary),
+        'Employer registration fee for '+b.legalName.trim(),req.auth!.userId,req.auth!.fullName,now);
+      db.prepare(`INSERT INTO audit_events(id,correlation_id,actor_user_id,actor_role,portal,sme_id,action,entity_type,entity_id,after_json,reason,created_at)
+        VALUES(?,?,?,?,'ADMIN',?,'RATES_RULES_CHANGE_REQUESTED','SETTINGS_CHANGE_REQUEST',?,?,'Employer registration',?)`)
+        .run(newId('aud'),id,req.auth!.userId,req.auth!.role,id,requestId,JSON.stringify(summary),now);
+    }
     let portalUser: any = null;
     if (b.createPortalUser && contactEmail && b.portalPassword) {
       const uid = newId('usr');
@@ -993,7 +1011,7 @@ crmRouter.post('/smes', requirePortal('ADMIN'), requireSubmodule('registration:s
     db.prepare(
       `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, sme_id, action, entity_type, entity_id, after_json, reason, created_at)
        VALUES (?, ?, ?, ?, 'ADMIN', ?, 'SME_REGISTERED', 'SME', ?, ?, 'Registered corporate SME / Employer', ?)`
-    ).run(newId('aud'), id, req.auth!.userId, req.auth!.role, id, id, JSON.stringify({ legalName: b.legalName, portalUser: portalUser?.email || null }), now);
+    ).run(newId('aud'), id, req.auth!.userId, req.auth!.role, id, id, JSON.stringify({ legalName: b.legalName, advanceFeePct:rate||null, portalUser: portalUser?.email || null }), now);
 
     return { sme: db.prepare(`SELECT * FROM smes WHERE id = ?`).get(id), portalUser };
   });

@@ -1,3 +1,4 @@
+import { salaryLimitCents, manualSalaryLimit } from '../../../../server/src/domain/salaryBands';
 import { PrivateSalary, SalaryEye, useSalaryPrivacy } from './SalaryPrivacy';
 import {salaryMethod} from '../../components/PayrollDestination';
 import { StaffHome } from './StaffHome';
@@ -241,7 +242,8 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
   const maximumKes = elig.maximumRequestCents / 100;
   const cents = Math.round(amountKes * 100);
   const fee = Math.round(cents * elig.feeBps / 10000);
-  const validAmount = tiers.includes(amountKes) && cents / 100 === amountKes && amountKes >= minimumKes && amountKes <= maximumKes;
+  const wholePayout = elig.payoutChannel!=='MPESA' || (cents-fee)%100===0;
+  const validAmount = wholePayout && tiers.includes(amountKes) && cents / 100 === amountKes && amountKes >= minimumKes && amountKes <= maximumKes;
   const state = requestState(elig, historyReady, !!err, user.isPreview);
   const next = (id:string) => id === 'retry' ? void loadData() : onNavigate(id);
   const requestDisabled = submitting || !state.open || !validAmount || !/^[0-9]{1,20}$/.test(requestNationalId);
@@ -261,6 +263,7 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
   const requestPanel = (
     <section className="min-w-0 space-y-3 break-words text-sm text-[#310264]">
       <h2 className="text-lg font-bold">{receipt ? 'Request received' : reviewing ? 'Review your advance' : 'Request salary advance'}</h2>
+      {elig.snapshotId && !receipt && <p>Limit <strong>{formatKes(elig.salaryLimitCents)}</strong> · Available <strong>{formatKes(elig.availableLimitCents)}</strong></p>}
       {receipt ? (
         <div role="status" className="space-y-3 rounded-xl bg-emerald-50 p-4 text-emerald-900">
           <p><CheckCircle2 className="inline h-4 w-4" /> Reference <strong>{receipt}</strong></p>
@@ -289,15 +292,16 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
           {review && !reviewing && <p role="alert">Eligibility or payout details changed. Please review again.</p>}
           {!reviewing && (
             <div className="space-y-3">
-              <label className="block font-semibold">Choose an advance amount
+              <label className="block font-semibold">Choose an advance amount in KES 1,000 steps
                 <select required aria-label="Requested advance in KES" disabled={!elig.eligible || !tiers.length}
                   className="mt-1 w-full rounded-xl border bg-white px-3 py-3 text-base" value={validAmount ? amountKes : ''}
                   onChange={e=>{setAmountKes(Number(e.target.value)); setReview(null);}}>
                   <option value="">Select amount</option>
-                  {tiers.map(tier=><option key={tier} value={tier}>{formatKes(tier*100)}</option>)}
+                  {tiers.map(tier=>{const fractional=elig.payoutChannel==='MPESA' && Math.round(tier*elig.feeBps/100)%100!==0;
+                    return <option key={tier} value={tier} disabled={fractional}>{formatKes(tier*100)}{fractional?' · M-Pesa requires whole shillings':''}</option>;})}
                 </select>
               </label>
-              {!tiers.length && <p role="status">No available tier fits your current limit.</p>}
+              {!tiers.length && <p role="status">No amount fits your current limit.</p>}
               <label className="block font-semibold">National ID number
                 <input className="mt-1 w-full rounded-xl border px-3 py-3 text-base" type="password" inputMode="numeric" autoComplete="off"
                   disabled={!elig.eligible} required maxLength={20} value={requestNationalId}
@@ -324,8 +328,10 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
     </section>
   );
   const salaryKes = Math.max(0, calcSalaryKes ?? (salaryPrivacy.visible ? elig.netSalaryCents / 100 : 0));
-  const capKes = Math.floor(salaryKes / 3);
-  const transferKes = tiers.filter(tier=>tier<=capKes && tier>=minimumKes && tier<=maximumKes).at(-1) ?? 0;
+  const netCents=Math.round(salaryKes*100);
+  const needsApproval=manualSalaryLimit(netCents);
+  const capKes = salaryLimitCents(netCents,netCents===elig.netSalaryCents?elig.salaryLimitCents:0)/100;
+  const transferKes = tiers.filter(tier=>(elig.payoutChannel!=='MPESA'||Math.round(tier*elig.feeBps/100)%100===0) && tier<=capKes && tier>=minimumKes && tier<=maximumKes).at(-1) ?? 0;
   const editable = state.open && !submitting && !reviewing && !receipt && !requestError;
   const canTransfer = editable && transferKes > 0;
   const calculatorFee = Math.round(capKes * 100 * elig.feeBps / 10000);
@@ -362,14 +368,16 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
                 placeholder="Enter an estimate" value={salaryKes || ''} onChange={e=>setCalcSalaryKes(Number(e.target.value))}/>
             </label>
             {calcSalaryKes!==null && salaryPrivacy.visible && elig.snapshotId && <button type="button" className="staff-link" onClick={()=>setCalcSalaryKes(null)}>Use confirmed salary</button>}
-            {salaryKes > 0 && <dl>
-              <div><dt>One-third ceiling</dt><dd>{formatKes(capKes*100)}</dd></div>
+            {salaryKes>0 && !capKes && <p>{needsApproval?'A manually approved limit is required above KES 100,000.':'The minimum monthly net salary is KES 10,000.'}</p>}
+            {capKes>0 && !elig.feeBps && <p>Employer rate missing. Fee and payout estimates are unavailable.</p>}
+            {capKes > 0 && !!elig.feeBps && <dl>
+              <div><dt>Salary limit</dt><dd>{formatKes(capKes*100)}</dd></div>
               <div><dt>Fee at ceiling ({elig.feeBps/100}%)</dt><dd>{formatKes(calculatorFee)}</dd></div>
               <div><dt>Net at ceiling</dt><dd>{formatKes(capKes*100-calculatorFee)}</dd></div>
             </dl>}
             <div aria-live="polite">
-              {canTransfer ? <p>Highest permitted tier within this estimate <strong>{formatKes(transferKes*100)}</strong>. Review the actual fee and net payout in your request.</p>
-                : <p><strong>Estimate only. </strong>{receipt?'Track the request in History.':requestError?'Check the request message before continuing.':submitting?'Sending your request…':reviewing?'Select Edit request to change the amount.':!state.open?state.detail:!salaryKes?'Enter a salary or reveal your confirmed pay to calculate a tier.':'No permitted tier fits this estimate.'}</p>}
+              {canTransfer ? <p>Highest permitted amount within this estimate <strong>{formatKes(transferKes*100)}</strong>. Review the actual fee and net payout in your request.</p>
+                : <p><strong>Estimate only. </strong>{receipt?'Track the request in History.':requestError?'Check the request message before continuing.':submitting?'Sending your request…':reviewing?'Select Edit request to change the amount.':!state.open?state.detail:!salaryKes?'Enter a salary or reveal your confirmed pay to calculate an amount.':'No permitted amount fits this estimate.'}</p>}
             </div>
             {canTransfer && <button type="button" className="staff-primary" onClick={()=>{
               setAmountKes(transferKes);
@@ -567,10 +575,9 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
             <p className="text-sm text-[#310264]"><CustomerCare/></p>
             <h2 className="text-sm font-bold text-[#310264]">Help with salary advances</h2>
             <div className="rounded-xl bg-[#FAF8FD] p-3 border border-[#E6E0F0]">
-              <div className="font-bold text-[#310264]">How is my 1/3 limit calculated?</div>
+              <div className="font-bold text-[#310264]">How is my advance limit calculated?</div>
               <p className="mt-1 text-[#5B4D72]">
-                Strictly as 1/3 of the monthly net salary uploaded and confirmed by your employer (
-                {elig.smeName}). Gross salary is never used.
+                MKASH uses the monthly net pay confirmed by {elig.smeName}. See the bands under How my limit works on Home. Request in KES 1,000 steps.
               </p>
             </div>
             <div className="rounded-xl bg-[#FAF8FD] p-3 border border-[#E6E0F0]">

@@ -27,7 +27,7 @@ export function RegisterCompany({ user, affiliates, close, done }: {
   const steps = canUpload ? ['Company details', 'Documents', 'Portal login'] : ['Company details', 'Portal login'];
   const [step, setStep] = useState(0);
   const [form, setForm] = useState({
-    borrowerCategory: 'BOTH', legalName: '', tradingName: '', registrationNumber: '', kraPin: '', sector: '', isIspTelecom: false,
+    advanceFeePct:'', borrowerCategory: 'BOTH', legalName: '', tradingName: '', registrationNumber: '', kraPin: '', sector: '', isIspTelecom: false,
     county: '', address: '', primaryContactName: '', primaryContactPhone: '', primaryContactEmail: '', nextPayrollDate: '',
     referredByAffiliateId: '', createPortalUser: true, portalPassword: '',
   });
@@ -59,10 +59,12 @@ export function RegisterCompany({ user, affiliates, close, done }: {
           method: 'POST',
           body: JSON.stringify({
             ...form,
+            advanceFeePct:form.borrowerCategory==='SME'?undefined:form.advanceFeePct,
             registrationNumber: form.registrationNumber.trim().toUpperCase(),
             kraPin: form.kraPin.trim().toUpperCase(),
             tradingName: form.tradingName.trim() || form.legalName,
-            payrollDayOfMonth: Number(form.nextPayrollDate.slice(-2)),
+            nextPayrollDate: form.borrowerCategory==='SME' ? undefined : form.nextPayrollDate,
+            payrollDayOfMonth: form.borrowerCategory==='SME' ? undefined : Number(form.nextPayrollDate.slice(-2)),
             referredByAffiliateId: form.referredByAffiliateId || undefined,
             relationshipManager: affiliates.find((a) => a.id === form.referredByAffiliateId)?.full_name,
             portalPassword: form.createPortalUser ? form.portalPassword : undefined,
@@ -111,7 +113,7 @@ export function RegisterCompany({ user, affiliates, close, done }: {
   const select = (key: keyof typeof form, text: string, options: Array<[string, string]>, required = true) => (
     <div>
       <label htmlFor={id + key} className={label}>{text}</label>
-      <select id={id + key} required={required} className={input} value={String(form[key])} onChange={(e) => setForm({ ...form, [key]: e.target.value })}>
+      <select id={id + key} required={required} className={input} value={String(form[key])} onChange={(e) => setForm({ ...form, [key]: e.target.value, ...(key==='borrowerCategory' && e.target.value==='SME'?{nextPayrollDate:'',advanceFeePct:''}:{}) })}>
         {options.map(([value, name]) => <option key={value} value={value}>{name}</option>)}
       </select>
     </div>
@@ -192,7 +194,8 @@ export function RegisterCompany({ user, affiliates, close, done }: {
               {field('kraPin', 'Company KRA PIN', { maxLength: 11, pattern: '\\s*[Pp][0-9]{9}[A-Za-z]\\s*', title: 'P, nine digits, then a letter', placeholder: 'P051234567A' })}
               {select('sector', 'Type of business', list(SECTORS))}
               {select('county', 'County', list(COUNTIES))}
-              {field('nextPayrollDate', 'Next payroll date', { type: 'date' })}
+              {form.borrowerCategory!=='SME' && field('nextPayrollDate', 'Next payroll date', { type: 'date' })}
+              {form.borrowerCategory!=='SME' && <div>{field('advanceFeePct','Salary advance fee (%)',{type:'number',min:0.01,max:50,step:0.01,inputMode:'decimal'})}<p className="mt-1 text-xs text-[#5B4D72]">Enter the agreed rate for approval in Rates &amp; Rules. Advances open after rate approval and payroll confirmation.</p></div>}
               {field('address', 'Physical address', { maxLength: 200, placeholder: 'Building, street, town' }, true)}
               {field('primaryContactName', 'Contact person', { maxLength: 120 })}
               {field('primaryContactPhone', 'Contact phone', { type: 'tel', pattern: '(\\+?254|0)[17][0-9]{8}', title: 'For example 0712345678', placeholder: '0712345678' })}

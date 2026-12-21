@@ -31,7 +31,14 @@ export function approvedLimit(db:DatabaseSync,sme:string,kind:LimitKind,target:s
 }
 
 export function advanceUsage(db:DatabaseSync,sme:string,employee?:string){
-  return Number(db.prepare(`SELECT COALESCE(SUM(MAX(0,requested_amount_cents-COALESCE((SELECT SUM(i.paid_amount_cents) FROM invoices i
+  // Both channels reserve the same employee headroom, including uncollected internal advances.
+  const internal=Number(db.prepare(`SELECT COALESCE(SUM(a.requested_amount_cents),0) used
+    FROM internal_salary_advances a JOIN internal_staff i ON i.id=a.staff_id
+    JOIN staff_registrations r ON r.staff_id=i.id
+    WHERE r.sme_id=? AND a.status IN ('PENDING','APPROVED','DISBURSED') AND (? IS NULL OR EXISTS(
+      SELECT 1 FROM sme_employees e WHERE e.id=? AND e.sme_id=r.sme_id AND i.national_id<>'' AND e.national_id=i.national_id))`)
+    .get(sme,employee??null,employee??null)!.used);
+  return internal+Number(db.prepare(`SELECT COALESCE(SUM(MAX(0,requested_amount_cents-COALESCE((SELECT SUM(i.paid_amount_cents) FROM invoices i
       WHERE i.salary_advance_id=salary_advances.id AND i.status<>'VOID'),0))),0) used FROM salary_advances
     WHERE sme_id=? AND (? IS NULL OR employee_id=?) AND status IN ('REQUESTED','APPROVED','DISBURSED','EMPLOYER_OVERDUE')`)
     .get(sme,employee??null,employee??null)!.used);

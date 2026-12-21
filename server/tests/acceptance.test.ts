@@ -283,7 +283,7 @@ test('Sales accounts stay scoped and commission defaults preserve custom terms a
   assert.equal((await call('/affiliate/sales/payments','GET',undefined,token)).status,403);
   const own=await (await call('/affiliate/overview','GET',undefined,token)).json() as any;
   assert.equal(own.affiliate.id,id);assert.equal(own.commissions.length,0);
-  const onboard=await call('/crm/smes','POST',{legalName:'Sales QA',registrationNumber:'QA-SALES-1',kraPin:'P000000002Q',
+  const onboard=await call('/crm/smes','POST',{advanceFeePct:'6.5',legalName:'Sales QA',registrationNumber:'QA-SALES-1',kraPin:'P000000002Q',
     sector:'Services',county:'Nairobi',address:'QA Road',primaryContactName:'Company QA',primaryContactPhone:'0700222348',
     primaryContactEmail:'qa-company@example.invalid',nextPayrollDate:'2027-01-28',referredByAffiliateId:id});
   assert.equal(onboard.status,201);
@@ -744,11 +744,11 @@ function seedAdvanceSettlement(db:ReturnType<typeof getDb>, advanceId:string) {
   return settleSalaryAdvance(db,String(instruction.id),ref,'usr_finance_1');
 }
 
-test('SA-01: Employee net salary KES 60,000 yields max Salary Advance KES 20,000 (1/3 cap)', () => {
+test('SA-01: Employee net salary KES 60,000 yields max Salary Advance KES 20,000 (fixed net pay band)', () => {
   const db = setupFreshDb();
   const elig = checkSalaryAdvanceEligibility(db, 'emp_1', 16);
   assert.equal(elig.netSalaryCents, kesToCents(60000));
-  assert.equal(elig.oneThirdLimitCents, kesToCents(20000));
+  assert.equal(elig.salaryLimitCents, kesToCents(20000));
   assert.equal(elig.availableLimitCents, kesToCents(20000));
 });
 
@@ -851,11 +851,11 @@ test('Tilil USSD requires a verified caller, ordered inputs and one confirmation
       const step=(v:string)=>review(option,'3*32445566*'+option+v);
       const prefix=option==='1'?'*1':'';
       if (option==='1') assert.match(await step(''),/Employer: Savanna/);
-      const amount=option==='1'?'*3':'*1000';
-      assert.match(await step(prefix),option==='1'?/3. KES 7,500/:/Enter amount/);
+      const amount=option==='1'?'*7000':'*1000';
+      assert.match(await step(prefix),option==='1'?/steps of 1000/:/Enter amount/);
       const prompt=await step(prefix+amount);
       assert.match(prompt,/review/i);
-      if (option==='1') assert.match(prompt,/Processing fee: KES 750\nNet amount: KES 6,750\nTotal repayment: KES 7,500/);
+      if (option==='1') assert.match(prompt,/Processing fee: KES 700\nNet amount: KES 6,300\nTotal repayment: KES 7,000/);
       const result=await step(prefix+amount+'*1');
       assert.match(result,/Submitted for review/);
       assert.equal(await step(prefix+amount+'*1'),result);
@@ -866,14 +866,14 @@ test('Tilil USSD requires a verified caller, ordered inputs and one confirmation
       assert.equal(items[0].status,'OPEN');
       const event=db.prepare("SELECT * FROM audit_events WHERE entity_id=? AND action='SUPPORT_CASE_CREATED'").get(items[0].id)!;
       assert.equal(event.actor_user_id,'usr_emp_1');
-      assert.equal(JSON.parse(String(event.after_json)).amountCents,option==='1'?750000:100000);
+      assert.equal(JSON.parse(String(event.after_json)).amountCents,option==='1'?700000:100000);
       assert.equal(JSON.parse(String(event.after_json)).option,Number(option));
       assert.ok(!JSON.stringify([event,items]).includes('32445566'));
     }
     assert.equal(db.prepare("SELECT count(*) n FROM support_cases WHERE case_no LIKE 'CASE-USSD-%'").get()?.n,2);
     await employee('status');
     await review('status','3*32445566*1');
-    assert.match(await review('status','3*32445566*1*2'),/CASE-USSD-.*KES 7,500 \(IN REVIEW\)/);
+    assert.match(await review('status','3*32445566*1*2'),/CASE-USSD-.*KES 7,000 \(IN REVIEW\)/);
     const client=(value:string)=>review('client',value,'0712345678');
     await client('3');assert.match(await client('3*29884512'),/Welcome, Amina!/);
     assert.match(await client('3*29884512*1'),/require an active employee/);
@@ -928,8 +928,8 @@ test('Tilil USSD requires a verified caller, ordered inputs and one confirmation
     assert.match(await call('changed','1'),/^END Unable/);
     db.prepare("UPDATE sme_employees SET status='ACTIVE' WHERE id='emp_1'").run();
     await start('cancel');await call('cancel','1');
-    assert.match(await call('cancel','1'),/Choose an advance/);
-    assert.match(await call('cancel','3'),/Processing fee/);
+    assert.match(await call('cancel','1'),/Available limit/);
+    assert.match(await call('cancel','3000'),/Processing fee/);
     assert.match(await call('cancel','2'),/cancelled/);
     assert.match(await call('cancel','1'),/^END Session expired/);
     const count=()=>Number(db.prepare("SELECT count(*) n FROM salary_advances WHERE employee_id='emp_1' AND channel='USSD'").get()!.n);
@@ -942,13 +942,13 @@ test('Tilil USSD requires a verified caller, ordered inputs and one confirmation
       if(mode==='cumulative')await shared(mode,'3*'+id+'*1');else await call(mode,'1');
       const before=count();
       const step=(v:string)=>mode==='single'?call(mode,v.split('*').pop()!):shared(mode,'3*'+id+'*1*'+v);
-      assert.match(await step('1'),/Choose an advance/);
-      const quote=await step('1*2');
+      assert.match(await step('1'),/Available limit/);
+      const quote=await step('1*5000');
       assert.match(quote,/Net amount/);
-      assert.equal(await step('1*2'),quote);
-      const result=await step('1*2*1');
+      assert.equal(await step('1*5000'),quote);
+      const result=await step('1*5000*1');
       assert.match(result,/^END REQUEST RECEIVED/);
-      assert.equal(await step('1*2*1'),result);
+      assert.equal(await step('1*5000*1'),result);
       assert.equal(count(),before+1);
       const ref=result.split('Ref: ')[1].split('\n')[0];
       const evidence=db.prepare(`SELECT p.status, p.amount_cents, a.net_payout_cents, e.actor_user_id
@@ -1005,7 +1005,7 @@ test('Tilil USSD requires a verified caller, ordered inputs and one confirmation
         assert.equal(entries.length,2);
         for(const e of entries) assert.equal(e.dr,e.cr);
         assert.deepEqual(entries.map(e=>e.receivable),[500000,-500000]);
-        assert.equal(await step('1*2*1'),result);
+        assert.equal(await step('1*5000*1'),result);
         assert.equal(count(),before+1);
         const single=db.prepare("SELECT * FROM salary_advances WHERE employee_id='emp_1' AND status='REQUESTED' AND channel='USSD'").get()!;
         const failed=await initiateB2cDisbursement(db,{...payout,sourceId:String(single.id)});
@@ -1055,18 +1055,18 @@ test('USSD confirmation requires the disclosed quote and a replay returns the sa
     assert.ok(sessionId);
     for (const day of [14, 15, 20, 21]) {
       db.prepare("UPDATE config_register SET value=? WHERE key='SA_SIMULATED_DAY_OF_MONTH'").run(String(day));
-      assert.match((await step('1*1')).screen, day === 15 || day === 20 ? /Choose an advance/ : /Unavailable/);
+      assert.match((await step('1*1')).screen, day === 15 || day === 20 ? /Available limit/ : /Unavailable/);
     }
     db.prepare("UPDATE config_register SET value='16' WHERE key='SA_SIMULATED_DAY_OF_MONTH'").run();
-    assert.match((await step('1*1*999')).screen, /listed amount/);
-    const cancelled = await step('1*1*3');
-    assert.match((await step('1*1*3*2', cancelled.quoteId)).screen, /cancelled/);
-    assert.match((await step('1*1*3*1', cancelled.quoteId)).screen, /review/);
-    const quote = await step('1*1*3');
+    assert.match((await step('1*1*999')).screen, /1,000 steps/);
+    const cancelled = await step('1*1*3000');
+    assert.match((await step('1*1*3000*2', cancelled.quoteId)).screen, /cancelled/);
+    assert.match((await step('1*1*3000*1', cancelled.quoteId)).screen, /review/);
+    const quote = await step('1*1*3000');
     assert.ok(quote.quoteId);
-    assert.match((await step('1*1*2*1', quote.quoteId)).screen, /review/);
-    assert.match((await step('1*1*3*1', quote.quoteId)).screen, /REQUEST RECEIVED/);
-    assert.match((await step('1*1*3*1', quote.quoteId)).screen, /already received/);
+    assert.match((await step('1*1*2000*1', quote.quoteId)).screen, /review/);
+    assert.match((await step('1*1*3000*1', quote.quoteId)).screen, /REQUEST RECEIVED/);
+    assert.match((await step('1*1*3000*1', quote.quoteId)).screen, /already received/);
     assert.equal(db.prepare('SELECT COUNT(*) AS n FROM payment_instructions WHERE idempotency_key=?').get(quote.quoteId)?.n, 1);
   } finally {
     server.close();
@@ -1162,8 +1162,8 @@ test('Staff advance requests respect the configured product range and salary cap
   });
   assert.throws(() => request(119999), /product limits/);
   assert.throws(() => request(500001), /product limits/);
-  assert.throws(()=>request(120000),/tier/);
-  assert.deepEqual(eligibility.tierCents,[300000,500000]);
+  assert.throws(()=>request(120000),/1,000 steps/);
+  assert.deepEqual(eligibility.tierCents,[200000,300000,400000,500000]);
   assert.equal(request(300000).requested_amount_cents, 300000);
 });
 
@@ -1172,15 +1172,15 @@ test('SA-02 & SA-03: Window 15th-20th auto-approves eligible requests and blocks
   // Inside window (16th)
   const adv = requestSalaryAdvance(db, {
     employeeId: 'emp_1',
-    requestedAmountCents: kesToCents(7500),
+    requestedAmountCents: kesToCents(7000),
     channel: 'EMPLOYEE_PORTAL',
     actorUserId: 'usr_emp_1',
     overrideDayOfMonth: 16,
   }) as { auto_approved: number; processing_fee_cents: number; net_payout_cents: number; status: string };
 
   assert.equal(adv.auto_approved, 1);
-  assert.equal(adv.processing_fee_cents, kesToCents(750)); // 10% of 7,500
-  assert.equal(adv.net_payout_cents, kesToCents(6750));
+  assert.equal(adv.processing_fee_cents, kesToCents(700)); // 10% of 7,000
+  assert.equal(adv.net_payout_cents, kesToCents(6300));
   assert.equal(adv.status, 'REQUESTED');
   assert.equal(adv.provider_ref,null);
   const pi=db.prepare("SELECT * FROM payment_instructions WHERE source_id=?").get(adv.id)!;
@@ -2693,7 +2693,7 @@ test('ACC-02: Accounting Hub — Custom GL Account, Multi-Line Journal, Unbalanc
   }
 });
 
-test('HR-01: Internal Payroll Hub — Itemized Kenya PAYE/NSSF/SHIF/AHL, 1/3 Staff Advance, Payslip Lines, Duplicate Run Guard & GL 2130 Remittance', async () => {
+test('HR-01: Internal Payroll Hub — Itemized Kenya PAYE/NSSF/SHIF/AHL, banded Staff Advance, Payslip Lines, Duplicate Run Guard & GL 2130 Remittance', async () => {
   const db = setupFreshDb();
   const app = createApp({ skipSeed: true });
   const server = http.createServer(app);
@@ -2739,7 +2739,8 @@ test('HR-01: Internal Payroll Hub — Itemized Kenya PAYE/NSSF/SHIF/AHL, 1/3 Sta
     });
     assert.equal(patchResp.status, 200);
 
-    // 3. Issue 0%-fee internal advance within 1/3 cap & reject over-cap (400)
+    db.prepare("INSERT INTO staff_registrations(id,staff_id,sme_id,email,phone,created_at) VALUES('rate_link',?,'sme_1','fixture-staff@example.invalid','+254722998877',CURRENT_TIMESTAMP)").run(staffMember.id);
+    // 3. Issue company-priced internal advance within banded cap & reject over-cap (400)
     const overCap = await fetch(`${baseUrl}/operations/internal-hr/advances`, {
       method: 'POST',
       headers: authHeader,
@@ -2747,7 +2748,7 @@ test('HR-01: Internal Payroll Hub — Itemized Kenya PAYE/NSSF/SHIF/AHL, 1/3 Sta
     });
     assert.equal(overCap.status, 400);
 
-    db.prepare("INSERT INTO reconciliation_entries (id, statement_ref, channel, direction, value_date, counterparty, amount_cents, match_status, created_at) VALUES (?, ?, 'MPESA', 'OUTBOUND', ?, ?, 1500000, 'UNMATCHED', CURRENT_TIMESTAMP)").run('QA-ADV-staffMember', 'QA-ADV-staffMember', todayNairobiISO(), '+254722998877');
+    db.prepare("INSERT INTO reconciliation_entries (id, statement_ref, channel, direction, value_date, counterparty, amount_cents, match_status, created_at) VALUES (?, ?, 'MPESA', 'OUTBOUND', ?, ?, 1350000, 'UNMATCHED', CURRENT_TIMESTAMP)").run('QA-ADV-staffMember', 'QA-ADV-staffMember', todayNairobiISO(), '+254722998877');
     const okAdv = await fetch(`${baseUrl}/operations/internal-hr/advances`, {
       method: 'POST',
       headers: authHeader,
@@ -4506,7 +4507,7 @@ test('REG-01: Full Registration & KYC Lifecycle Interlinked with Portal Users, B
       method: 'POST',
       headers,
       body: JSON.stringify({
-        legalName: 'Rift Fibre Networks Ltd',
+        advanceFeePct:'6.5',legalName: 'Rift Fibre Networks Ltd',
         tradingName: 'Rift Fibre',
         registrationNumber: 'PVT-RIFT-889',
         kraPin: 'P051889900K',
@@ -4711,7 +4712,7 @@ test('CRM-01: CRM & Affiliates RBAC, Interlinked Conversion (Lead -> Opp -> Regi
       method: 'POST',
       headers,
       body: JSON.stringify({
-        legalName: 'Coast Fibre Grids Ltd',
+        advanceFeePct:'6.5',legalName: 'Coast Fibre Grids Ltd',
         registrationNumber: 'PVT-CFG-100',
         kraPin: 'P051CFG100K',
         sector: 'ISP / Telecommunications',
@@ -4766,7 +4767,7 @@ test('CRM-01: CRM & Affiliates RBAC, Interlinked Conversion (Lead -> Opp -> Regi
     assert.equal(missingBorrower.status, 409);
     const registered = await fetch(`${baseUrl}/crm/smes`, {
       method: 'POST', headers, body: JSON.stringify({
-        legalName: 'Turkana Backhaul Holdings', tradingName: 'Turkana Backhaul Holdings',
+        advanceFeePct:'6.5',legalName: 'Turkana Backhaul Holdings', tradingName: 'Turkana Backhaul Holdings',
         registrationNumber: 'TEST-CRM-401', kraPin: 'P000000401A', sector: 'Technology', county: 'Turkana',
         address: 'Seed office', primaryContactName: 'Faith Eregae', primaryContactPhone: '+254711908877',
         primaryContactEmail: 'source@example.invalid', nextPayrollDate: '2026-12-28', referredByAffiliateId: 'aff_1',
@@ -5912,7 +5913,8 @@ test('ACCHR-01: Phase 6 Accounting & Internal Payroll RBAC, GL Validation, Rever
     assert.equal(mpesaStaffResp.status, 201);
     const { staffMember: faith } = (await mpesaStaffResp.json()) as { staffMember: { id: string } };
 
-    db.prepare("INSERT INTO reconciliation_entries (id, statement_ref, channel, direction, value_date, counterparty, amount_cents, match_status, created_at) VALUES (?, ?, 'MPESA', 'OUTBOUND', ?, ?, 1500000, 'UNMATCHED', CURRENT_TIMESTAMP)").run('QA-ADV-faith', 'QA-ADV-faith', todayNairobiISO(), '+254711445566');
+    db.prepare("INSERT INTO staff_registrations(id,staff_id,sme_id,email,phone,created_at) VALUES('linked_staff',?,'sme_1','fixture@example.invalid','+254711445566',CURRENT_TIMESTAMP)").run(faith.id);
+    db.prepare("INSERT INTO reconciliation_entries (id, statement_ref, channel, direction, value_date, counterparty, amount_cents, match_status, created_at) VALUES (?, ?, 'MPESA', 'OUTBOUND', ?, ?, 1350000, 'UNMATCHED', CURRENT_TIMESTAMP)").run('QA-ADV-faith', 'QA-ADV-faith', todayNairobiISO(), '+254711445566');
     assert.equal(
       (
         await fetch(`${baseUrl}/operations/internal-hr/advances`, {
@@ -7641,24 +7643,25 @@ test('Internal staff compensation and advance evidence remain traceable through 
     assert.equal(staffMember.status, 'ON_LEAVE');
     assert.equal(staffMember.gross_salary_cents, 8000055);
     assert.equal((await send('/staff', { ...employee, email: employee.email.toUpperCase() })).status, 409);
-    const data = { staffId: staffMember.id, payoutChannel: 'BANK', amountKes: 37.55, providerRef: 'REF-QA-STAFF-ADV' };
+    db.prepare("INSERT INTO staff_registrations(id,staff_id,sme_id,email,phone,created_at) VALUES('linked_staff',?,'sme_1','fixture@example.invalid','+254711445566',CURRENT_TIMESTAMP)").run(staffMember.id);
+    const data = { staffId: staffMember.id, payoutChannel: 'BANK', amountKes: 1000, providerRef: 'REF-QA-STAFF-ADV' };
     assert.equal((await send('/advances', data)).status, 400);
     assert.equal((await send('/staff/' + staffMember.id, { status: 'ACTIVE' }, 'PATCH')).status, 200);
     assert.equal((await send('/advances', { ...data, amountKes: 0.001 })).status, 400);
     assert.equal((await send('/advances', data)).status, 409);
-    const insert = db.prepare("INSERT INTO reconciliation_entries(id,statement_ref,channel,direction,value_date,counterparty,amount_cents,match_status,created_at) VALUES('qastf_evidence',?,'BANK_TRANSFER','OUTBOUND',?, ?,3755,'UNMATCHED',CURRENT_TIMESTAMP)");
+    const insert = db.prepare("INSERT INTO reconciliation_entries(id,statement_ref,channel,direction,value_date,counterparty,amount_cents,match_status,created_at) VALUES('qastf_evidence',?,'BANK_TRANSFER','OUTBOUND',?, ?,90000,'UNMATCHED',CURRENT_TIMESTAMP)");
     insert.run(data.providerRef, todayNairobiISO(), employee.payoutAccount);
     const recorded = await send('/advances', data);
     assert.equal(recorded.status, 201);
     const { advance } = await recorded.json() as { advance: { id: string; fee_cents: number } };
-    assert.equal(advance.fee_cents, 0);
+    assert.equal(advance.fee_cents, 10000);
     assert.equal((await send('/advances', data)).status, 409);
     const source = db.prepare("SELECT pi.source_id, pi.amount_cents, pi.provider_ref FROM reconciliation_entries r JOIN payment_instructions pi ON pi.id = r.matched_entity_id WHERE r.id = 'qastf_evidence' AND r.match_status = 'MATCHED'").get();
-    assert.deepEqual({ ...source }, { source_id: advance.id, amount_cents: 3755, provider_ref: data.providerRef });
+    assert.deepEqual({ ...source }, { source_id: advance.id, amount_cents: 90000, provider_ref: data.providerRef });
     assert.equal((await fetch(base + '/payroll-runs', { method: 'POST', headers: { Authorization: 'Bearer ' + checkerToken(db), 'Content-Type': 'application/json' },
       body: JSON.stringify({ periodLabel: todayNairobiISO().slice(0, 7) }) })).status, 201);
     const line = db.prepare("SELECT l.staff_id, l.gross_salary_cents, l.advance_deduction_cents FROM internal_salary_advances a JOIN internal_payroll_lines l ON l.run_id = a.payroll_run_id AND l.staff_id = a.staff_id WHERE a.id = ? AND a.status = 'DEDUCTED_IN_PAYROLL'").get(advance.id);
-    assert.deepEqual({ ...line }, { staff_id: staffMember.id, gross_salary_cents: 8000055, advance_deduction_cents: 3755 });
+    assert.deepEqual({ ...line }, { staff_id: staffMember.id, gross_salary_cents: 8000055, advance_deduction_cents: 100000 });
   } finally {
     server.close();
   }
@@ -7946,6 +7949,7 @@ test('December late payroll requires distinct ordered signers, a reason and one 
     INSERT INTO smes(id,legal_name,trading_name,registration_number,kra_pin,sector,county,address,
       primary_contact_name,primary_contact_phone,primary_contact_email,next_payroll_date,kyb_status,verified_by,created_at)
       VALUES('sme_cafed012','Example','Example','','','Example','','Street','Test','0700000000','owner@example.invalid','2026-12-28','VERIFIED','usr_admin_1',CURRENT_TIMESTAMP);
+    INSERT INTO rate_overrides(id,entity_type,entity_id,entity_name,rule_key,override_value,updated_by,updated_at) VALUES('local_fee','SME','sme_cafed012','Example','SA_PROCESSING_FEE_PCT','10','test',CURRENT_TIMESTAMP);
     UPDATE users SET sme_id='sme_cafed012' WHERE id='usr_sme2_owner';
     UPDATE users SET department='Finance' WHERE id='usr_admin_1';
     INSERT INTO users(id,email,full_name,password_hash,portal,role,role_id,department,status,created_at)
@@ -8061,8 +8065,8 @@ test('December late payroll requires distinct ordered signers, a reason and one 
       };
       const id='*'+row.idNo;
       await dial('');assert.match(await dial(id),/Welcome/);await dial(id+'*1');await dial(id+'*1*1');
-      assert.match(await dial(id+'*1*1*3'),/6,750/);
-      assert.match(await dial(id+'*1*1*3*1'),/Submitted for review/);
+      assert.match(await dial(id+'*1*1*7000'),/6,300/);
+      assert.match(await dial(id+'*1*1*7000*1'),/Submitted for review/);
       const event=db.prepare("SELECT after_json FROM audit_events WHERE actor_user_id=? AND action='SUPPORT_CASE_CREATED'").get(actor.user)!;
       assert.equal(JSON.parse(String(event.after_json)).terms.snapshotId,actor.source);
     }
@@ -8094,6 +8098,7 @@ test('Monthly roll call requires independent approval and supports roster-only U
     INSERT INTO smes(id,legal_name,trading_name,registration_number,kra_pin,sector,county,address,
       primary_contact_name,primary_contact_phone,primary_contact_email,next_payroll_date,kyb_status,verified_by,created_at)
       VALUES('sme_cafed012','Example','Example','ABC-98765','TEST','Example','Nairobi','Street','Test','0700000000','owner@example.invalid','2026-12-30','PENDING','usr_admin_1',CURRENT_TIMESTAMP);
+    INSERT INTO rate_overrides(id,entity_type,entity_id,entity_name,rule_key,override_value,updated_by,updated_at) VALUES('local_fee','SME','sme_cafed012','Example','SA_PROCESSING_FEE_PCT','10','test',CURRENT_TIMESTAMP);
     UPDATE users SET sme_id='sme_cafed012' WHERE id='usr_sme2_owner';
     INSERT INTO sme_employees SELECT 'emp_ext_'||id,'sme_cafed012',employee_code,full_name,national_id,phone,payout_channel,payout_account,
       bank_name,net_salary_cents,pre_approved_salary_advance,status,effective_period,updated_at FROM sme_employees WHERE sme_id='sme_2';
@@ -8163,11 +8168,11 @@ test('Monthly roll call requires independent approval and supports roster-only U
     const input='3*81123456';
     assert.match(await dial(input),/Welcome, Test/);
     assert.match(await dial(input+'*1'),/Salary Advance/i);
-    assert.match(await dial(input+'*1*1'),/7,500/);
-    assert.match(await dial(input+'*1*1*3'),/6,750/);
-    const done=await dial(input+'*1*1*3*1');
+    assert.match(await dial(input+'*1*1'),/steps of 1000/);
+    assert.match(await dial(input+'*1*1*7000'),/6,300/);
+    const done=await dial(input+'*1*1*7000*1');
     assert.match(done,/Submitted for review/);
-    assert.equal(await dial(input+'*1*1*3*1'),done);
+    assert.equal(await dial(input+'*1*1*7000*1'),done);
     const audit=db.prepare("SELECT after_json FROM audit_events WHERE actor_user_id=? AND action='SUPPORT_CASE_CREATED'").all('ROSTER:'+emp.id);
     assert.equal(audit.length,1);
     assert.equal(JSON.parse(String(audit[0].after_json)).terms.snapshotId,lookup()?.source);
@@ -9156,7 +9161,7 @@ test('SEC-REGISTRATION: customer onboarding validates input, rejects duplicates 
       const r = await call('/crm/individuals', 'POST', bad);
       assert.equal(r.status, 400, JSON.stringify(bad));
     }
-    const badSme = await call('/crm/smes', 'POST', { legalName: 'Phone QA', registrationNumber: 'QA-PH-1', kraPin: 'P000000009Q', sector: 'Services',
+    const badSme = await call('/crm/smes', 'POST', { advanceFeePct:'6.5',legalName: 'Phone QA', registrationNumber: 'QA-PH-1', kraPin: 'P000000009Q', sector: 'Services',
       county: 'Nairobi', address: 'QA Road', primaryContactName: 'QA', primaryContactPhone: 'not-a-phone',
       primaryContactEmail: 'phone.qa@example.invalid', nextPayrollDate: '2027-01-28' });
     assert.equal(badSme.status, 400);
@@ -10216,6 +10221,17 @@ test('SEC-DASHBOARD: quick search matches whole national IDs only; preview canno
   try {
     const person = db.prepare("SELECT full_name, national_id FROM individual_customers WHERE length(national_id) >= 6 LIMIT 1").get() as { full_name: string; national_id: string };
     const search = async (q: string) => (await fetch(`${api}/dashboard/quick-search?q=${encodeURIComponent(q)}`, { headers: h('usr_admin_1') }));
+    const inCategory=async(category:string,q='')=>fetch(api+'/dashboard/quick-search?category='+category+'&q='+encodeURIComponent(q),{headers:h('usr_admin_1')});
+    const sa=await (await inCategory('SALARY_ADVANCE','SA-000001')).json() as any;
+    assert.equal(sa.results.length,1);
+    assert.equal(sa.results[0].type,'SALARY_ADVANCE');
+    assert.match(sa.results[0].subtitle,/Kevin/);
+    assert.equal((await inCategory('INVALID')).status,400);
+    for(const family of ['PAYROLL_BATCH','WORKING_CAPITAL','PAYROLL_FINANCING','SME','INDIVIDUAL','DIGITAL_INFRASTRUCTURE','INDIVIDUAL_LOAN']){
+      const response=await inCategory(family);
+      assert.equal(response.status,200);
+      assert.ok(((await response.json()) as any).results.every((r:any)=>r.type===family));
+    }
     const hits = async (q: string) => ((await (await search(q)).json()) as { results: Array<{ type: string; title: string }> }).results.filter((r) => r.type === 'INDIVIDUAL');
     assert.equal((await hits(person.national_id.slice(1, -1))).length, 0, 'ID fragments do not match');
     assert.ok((await hits(person.national_id)).some((r) => r.title === person.full_name), 'full ID matches');

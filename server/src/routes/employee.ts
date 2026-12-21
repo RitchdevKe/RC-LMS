@@ -8,7 +8,7 @@ import { randomUUID } from 'node:crypto';
 import { Router } from 'express';
 import { getDb, newId, runInTx } from '../db/index.js';
 import { requireAuth, requirePortal, requireSubmodule } from '../middleware/auth.js';
-import { ADVANCE_TIERS_CENTS, checkSalaryAdvanceEligibility, requestSalaryAdvance } from '../domain/salaryAdvance.js';
+import { checkSalaryAdvanceEligibility, requestSalaryAdvance } from '../domain/salaryAdvance.js';
 import { ADVANCE_REMAINING_CENTS_SQL, ADVANCE_REMITTANCE_EVIDENCE_SQL } from '../domain/payrollEngine.js';
 import { formatKes, kesToCents, nowNairobiISO } from '../domain/money.js';
 
@@ -361,8 +361,7 @@ export function advanceMenu(employeeId: string, userId: string, {
   }
 
   if (parts[0] === '1') {
-    const tiers=elig.permitUser?[2000,300000,500000,750000]:ADVANCE_TIERS_CENTS;
-    const reqCents = /^[1-4]$/.test(parts[1] || '') ? tiers[Number(parts[1])-1] : 0;
+    const reqCents = /^[1-9][0-9]{3,8}$/.test(parts[1] || '') ? Number(parts[1])*100 : 0;
     const quote = parts.length === 3 && typeof quoteId === 'string'
       ? db.prepare('SELECT * FROM ussd_advance_quotes WHERE id=? AND employee_id=?').get(quoteId, employeeId)
       : undefined;
@@ -384,6 +383,7 @@ export function advanceMenu(employeeId: string, userId: string, {
     }
     if (!elig.eligible) {
       const reason=!elig.employerActive?'Your employer is not enrolled in salary advances. Contact HR.':
+        !elig.feeBps?'Employer rate missing. Ask MKASH to approve the salary advance fee.':
         !elig.withinWindow?'Salary advances are available from the 15th to the 20th.':elig.reasons[0];
       return {type:'END',screen:'Unavailable: '+reason};
     }
@@ -395,13 +395,13 @@ export function advanceMenu(employeeId: string, userId: string, {
         return {type:'END',screen:'Mobile payouts are unavailable. Call 0722 592 592.'};
     }
     if (parts.length===1) {
-      const choices=tiers.flatMap((tier,index)=>
-        elig.tierCents.includes(tier)?[(index+1)+'. '+formatKes(tier)]:[]);
-      return {type:'CON',screen:['Choose an advance amount:',...choices,'0. Exit'].join('\n')};
+      const max=elig.tierCents.at(-1)!;
+      const instructions=elig.permitUser?'Enter KES '+elig.tierCents.map(n=>n/100).join(' or '):'Enter KES '+(elig.tierCents[0]/100)+' to '+(max/100)+' in steps of 1000.';
+      return {type:'CON',screen:['Available limit: '+formatKes(elig.availableLimitCents),instructions,'0. Exit'].join('\n')};
     }
     if (parts[1]==='0') return {type:'END',screen:'Thank you for using MKASH.'};
     if (!elig.tierCents.includes(reqCents)) {
-      return {type:'END',screen:'Choose a listed amount within your available limit. Please dial again.'};
+      return {type:'END',screen:'Use KES 1,000 steps within your available limit. Please dial again.'};
     }
     const feeCents = Math.round((reqCents * elig.feeBps) / 10000);
     const netPayoutCents = reqCents - feeCents;

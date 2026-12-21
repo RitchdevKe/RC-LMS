@@ -1,5 +1,4 @@
 import type { DatabaseSync } from 'node:sqlite';
-import { getConfigNumber } from './salaryAdvance.js';
 
 /** rate_overrides rule for a company's own salary advance fee, held as a percentage. */
 export const COMPANY_FEE_RULE = 'SA_PROCESSING_FEE_PCT';
@@ -20,10 +19,10 @@ export function companyFeePct(db: DatabaseSync, smeId: string, rule = COMPANY_FE
   return row ? row.override_value : null;
 }
 
-/** Fee charged on new advances for this company: its own rate if it has one, otherwise the standard rate. */
+/** Zero is a missing rate. It never permits a free advance. */
 export function salaryAdvanceFeeBps(db: DatabaseSync, smeId: string | null | undefined): number {
   const own = smeId ? companyFeePct(db, smeId) : null;
-  return own === null ? getConfigNumber(db, 'SA_PROCESSING_FEE_BPS', 1000) : Math.round(Number(own) * 100);
+  return own && !companyFeeError(own) && Number(own)>0 ? Math.round(Number(own)*100) : 0;
 }
 
 /** Company fee entered as a percentage; empty means "use the standard rate". */

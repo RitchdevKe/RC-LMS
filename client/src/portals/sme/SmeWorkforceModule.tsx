@@ -115,7 +115,7 @@ export const SmeWorkforceModule: React.FC<SmeWorkforceModuleProps> = ({
   const rosterSummary = useMemo(() => {
     const active = employees.filter((e: any) => e.status === 'ACTIVE');
     const netRollCents = active.reduce((s: number, e: any) => s + Number(e.net_salary_cents || 0), 0);
-    const totalSaCapCents = active.reduce((s: number, e: any) => s + Math.floor(Number(e.net_salary_cents || 0) / 100 / 3) * 100, 0);
+    const totalSaCapCents = active.reduce((s: number, e: any) => s + Number(e.advance_limit_cents ?? 0), 0);
     const activeDrawnCents = Array.from(advanceMap.values()).reduce((s, v) => s + v.totalCents, 0);
     const departedObligors = employees.filter(
       (e: any) => e.status !== 'ACTIVE' && (advanceMap.get(e.id)?.totalCents || 0) > 0
@@ -172,14 +172,14 @@ export const SmeWorkforceModule: React.FC<SmeWorkforceModuleProps> = ({
   const exportRosterCsv = () => {
     downloadCsv(
       `ritch-capital-roster-${sme.id || 'sme'}.csv`,
-      ['Code', 'Full Name', 'National ID', 'Phone', 'Net Salary (KES)', '1/3 SA Cap (KES)', 'Channel', 'Account', 'Status'],
+      ['Code', 'Full Name', 'National ID', 'Phone', 'Net Salary (KES)', 'Advance limit (KES)', 'Channel', 'Account', 'Status'],
       filteredEmployees.map((e: any) => [
         e.employee_code,
         e.full_name,
         e.national_id,
         e.phone,
         (Number(e.net_salary_cents || 0) / 100).toFixed(2),
-        (Math.floor(Number(e.net_salary_cents || 0) / 100 / 3)).toFixed(2),
+        (Number(e.advance_limit_cents ?? 0) / 100).toFixed(2),
         e.payout_channel,
         e.payout_account || '',
         e.status,
@@ -212,19 +212,15 @@ export const SmeWorkforceModule: React.FC<SmeWorkforceModuleProps> = ({
       {sub === 'roster' && (
         <div className="space-y-5">
           {rosterViews}
-          <div className="rounded-2xl bg-gradient-to-r from-[#310264] via-[#4A0580] to-[#9403AC] p-5 text-white shadow-sm">
+          <div className="pay-section">
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div>
                 <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-widest text-[#FE9A02]">
                   <Users className="h-3.5 w-3.5" />
                   Confirmed Net-Salary Employee Roster (Section 2.2)
                 </div>
-                <h1 className="mt-1 font-display text-xl font-extrabold tracking-tight">
-                  Employee Directory, 1/3 Advance Eligibility &amp; Lifecycle Control
-                </h1>
-                <p className="mt-0.5 text-xs text-white/80">
-                  Manage active net take-home salaries (no statutory PAYE/NSSF/SHIF calcs), payout accounts &amp; departure obligor safeguards.
-                </p>
+                <h1 className="font-display font-bold">Employee directory</h1>
+                <p className="pay-subtitle">Manage net salaries, payment details and eligibility for advances.</p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <button
@@ -263,7 +259,7 @@ export const SmeWorkforceModule: React.FC<SmeWorkforceModuleProps> = ({
           </div>
 
           {/* Roster-Only 4-Card KPI Strip */}
-          <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="pay-metrics">
             <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-2xs">
               <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">Active Eligible Staff</div>
               <div className="mt-1 font-mono-num text-xl font-extrabold text-[#310264]">
@@ -273,7 +269,7 @@ export const SmeWorkforceModule: React.FC<SmeWorkforceModuleProps> = ({
             </div>
 
             <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-2xs">
-              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">Monthly Confirmed Net Roll</div>
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">Monthly net payroll</div>
               <div className="mt-1 font-mono-num text-xl font-extrabold text-[#9403AC]">
                 {formatKes(rosterSummary.netRollCents)}
               </div>
@@ -281,7 +277,7 @@ export const SmeWorkforceModule: React.FC<SmeWorkforceModuleProps> = ({
             </div>
 
             <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-2xs">
-              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">Total 1/3 Advance Capacity</div>
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">Total Advance Limitacity</div>
               <div className="mt-1 font-mono-num text-xl font-extrabold text-[#087F8C]">
                 {formatKes(rosterSummary.totalSaCapCents)}
               </div>
@@ -291,7 +287,7 @@ export const SmeWorkforceModule: React.FC<SmeWorkforceModuleProps> = ({
             </div>
 
             <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-2xs">
-              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">Departed Obligor Alerts</div>
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">Departed staff with advances</div>
               <div className="mt-1 flex items-baseline gap-2">
                 <span className={`font-mono-num text-xl font-extrabold ${rosterSummary.departedObligorsCount > 0 ? 'text-[#A30653]' : 'text-[#087F8C]'}`}>
                   {rosterSummary.departedObligorsCount}
@@ -351,7 +347,7 @@ export const SmeWorkforceModule: React.FC<SmeWorkforceModuleProps> = ({
               ) : (
                 filteredEmployees.map((e: any) => {
                   const isSel = selectedEmployee?.id === e.id;
-                  const cap = Math.floor(Number(e.net_salary_cents || 0) / 100 / 3) * 100;
+                  const cap = Number(e.advance_limit_cents ?? 0);
                   const drawn = advanceMap.get(e.id)?.totalCents || 0;
                   const utilPct = cap > 0 ? Math.min(100, Math.round((drawn / cap) * 100)) : 0;
                   return (
@@ -388,7 +384,7 @@ export const SmeWorkforceModule: React.FC<SmeWorkforceModuleProps> = ({
                           <div className="font-bold text-[#310264]">{formatKes(e.net_salary_cents)}</div>
                         </div>
                         <div>
-                          <div className="font-sans text-[10px] text-[#5B4D72]">1/3 SA Cap</div>
+                          <div className="font-sans text-[10px] text-[#5B4D72]">Advance limit</div>
                           <div className="font-bold text-[#9403AC]">{formatKes(cap)}</div>
                         </div>
                         <div className="text-right">
@@ -429,9 +425,9 @@ export const SmeWorkforceModule: React.FC<SmeWorkforceModuleProps> = ({
                     </button>
                   </div>
 
-                  {/* 1/3 Advance Capacity Progress */}
+                  {/* Advance Limitacity Progress */}
                   {(() => {
-                    const cap = Math.floor(Number(selectedEmployee.net_salary_cents || 0) / 100 / 3) * 100;
+                    const cap = Number(selectedEmployee.advance_limit_cents ?? 0);
                     const info = advanceMap.get(selectedEmployee.id);
                     const drawn = info?.totalCents || 0;
                     const avail = Math.max(0, cap - drawn);
@@ -439,7 +435,7 @@ export const SmeWorkforceModule: React.FC<SmeWorkforceModuleProps> = ({
                     return (
                       <div className="rounded-xl border border-[#9403AC]/25 bg-[#FAF5FF] p-3.5 space-y-2">
                         <div className="flex justify-between">
-                          <span className="font-bold text-[#310264]">Confirmed Net Salary &amp; 1/3 Eligibility</span>
+                          <span className="font-bold text-[#310264]">Confirmed Net Salary &amp; advance limit</span>
                           <span className="font-mono-num font-extrabold text-[#310264]">{formatKes(selectedEmployee.net_salary_cents)}</span>
                         </div>
                         <div className="h-2 w-full overflow-hidden rounded-full bg-white">
@@ -449,7 +445,7 @@ export const SmeWorkforceModule: React.FC<SmeWorkforceModuleProps> = ({
                           />
                         </div>
                         <div className="flex justify-between font-mono-num text-[11px] text-[#5B4D72]">
-                          <span>1/3 Cap: <strong className="text-[#9403AC]">{formatKes(cap)}</strong></span>
+                          <span>Advance limit: <strong className="text-[#9403AC]">{formatKes(cap)}</strong></span>
                           <span>Available: <strong className="text-[#087F8C]">{formatKes(avail)}</strong></span>
                         </div>
                       </div>
@@ -543,19 +539,15 @@ export const SmeWorkforceModule: React.FC<SmeWorkforceModuleProps> = ({
       {sub === 'history' && (
         <div className="space-y-5">
           {rosterViews}
-          <div className="rounded-2xl bg-gradient-to-r from-[#A30653] via-[#7c0440] to-[#310264] p-5 text-white shadow-sm">
+          <div className="pay-section">
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div>
                 <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-widest text-[#FE9A02]">
                   <History className="h-3.5 w-3.5" />
                   Immutable Roster Periods &amp; Employee Transition Audit
                 </div>
-                <h1 className="mt-1 font-display text-xl font-extrabold tracking-tight">
-                  Confirmed Monthly Salary Snapshots &amp; Status History
-                </h1>
-                <p className="mt-0.5 text-xs text-white/80">
-                  Trace every confirmed monthly net-salary snapshot, compensation amendment, and FIRED/LEFT departure audit event.
-                </p>
+                <h1 className="font-display font-bold">Salary history</h1>
+                <p className="pay-subtitle">Review confirmed net pay and changes in employment status.</p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <button
@@ -579,7 +571,7 @@ export const SmeWorkforceModule: React.FC<SmeWorkforceModuleProps> = ({
           </div>
 
           {/* Snapshots-Only 4-Card KPI Strip */}
-          <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="pay-metrics">
             <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-2xs">
               <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">Confirmed Periods</div>
               <div className="mt-1 font-mono-num text-xl font-extrabold text-[#310264]">{rosterPeriods.length}</div>

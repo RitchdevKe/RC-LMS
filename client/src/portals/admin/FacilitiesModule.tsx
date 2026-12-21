@@ -452,7 +452,7 @@ export const FacilitiesModule: React.FC<FacilitiesModuleProps> = ({
             </div>
             <div className="flex gap-2">
               {facData.salaryAdvanceWindow && <Badge tone="teal">Monthly window: days {facData.salaryAdvanceWindow.startDay}–{facData.salaryAdvanceWindow.endDay}</Badge>}
-              <Badge tone="purple">Cap: 1/3 Net Salary</Badge>
+              <Badge tone="purple">Fixed net pay bands</Badge>
             </div>
           </div>
 
@@ -477,7 +477,7 @@ export const FacilitiesModule: React.FC<FacilitiesModuleProps> = ({
                 <tr>
                   <th className="px-4 py-3">Advance & Channel</th>
                   <th className="px-4 py-3">Employee & Employer Obligor</th>
-                  <th className="px-4 py-3">Net Salary & 1/3 Cap Usage</th>
+                  <th className="px-4 py-3">Net salary & limit used</th>
                   <th className="px-4 py-3">Requested / Fee / Net Paid</th>
                   <th className="px-4 py-3">Status</th>
                 </tr>
@@ -514,7 +514,7 @@ export const FacilitiesModule: React.FC<FacilitiesModuleProps> = ({
                         <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-[#E6E0F0]">
                           <div className="h-full rounded-full bg-[#087F8C]" style={{ width: `${capPct}%` }} />
                         </div>
-                        <div className="mt-0.5 text-[10px] text-[#5B4D72]">1/3 Limit: {formatKes(sa.one_third_limit_cents)}</div>
+                        <div className="mt-0.5 text-[10px] text-[#5B4D72]">Limit at issue: {formatKes(sa.one_third_limit_cents)}</div>
                       </td>
                       <td className="px-4 py-3 font-mono-num">
                         <div>Req: <strong>{formatKes(sa.requested_amount_cents)}</strong></div>

@@ -1,3 +1,5 @@
+import { salaryLimitCents } from '../domain/salaryBands.js';
+import { todayNairobiISO as bandDate } from '../domain/money.js';
 import {changeDestination,DestinationError,payrollEmployees,forPayroll} from '../domain/payrollDestinations.js';
 import {receiptAllocation,applyFacilityPayment,applyInvoicePayment,invoicePaymentError} from '../domain/invoiceSettlement.js';
 import { payrollBills,payrollInvoice } from '../domain/payrollBilling.js';
@@ -73,6 +75,15 @@ smeRouter.get('/overview', requirePortal('SME', 'ADMIN'), requireCapability('can
     .all(smeId);
   const employees = db
     .prepare(`SELECT * FROM ${payrollEmployees} WHERE sme_id = ? ORDER BY full_name ASC`).all(smeId).map(forPayroll);
+  // Apply approved personal limits in one query for the entire roster.
+  const limits=new Map(db.prepare(`SELECT target_id, amount_cents, expires_on FROM employer_limit_requests
+    WHERE sme_id=? AND kind='EMPLOYEE' AND status='APPROVED' ORDER BY rowid`).all(smeId).map(r=>[r.target_id,r]));
+  const asOf=bandDate();
+  for(const employee of employees as any[]){
+    const limit=limits.get(employee.id);
+    const manual=limit ? String(limit.expires_on)>=asOf ? Number(limit.amount_cents):0 : undefined;
+    employee.advance_limit_cents=Math.min(salaryLimitCents(Number(employee.net_salary_cents),manual),manual??Infinity);
+  }
   const rosterPeriods = db
     .prepare(`SELECT * FROM employee_roster_periods WHERE sme_id = ? ORDER BY created_at DESC,rowid DESC`)
     .all(smeId);
@@ -170,14 +181,14 @@ smeRouter.get('/overview', requirePortal('SME', 'ADMIN'), requireCapability('can
     0
   );
   const totalTheoreticalSaCapCents = activeEmps.reduce(
-    (s, e) => s + Math.floor(Number(e.net_salary_cents || 0) / 3),
+    (s, e) => s + Number(e.advance_limit_cents || 0),
     0
   );
   const activeAdvancesList = (salaryAdvances as any[]).filter((a) =>
     ['DISBURSED', 'APPROVED', 'EMPLOYER_OVERDUE'].includes(a.status)
   );
   const activeSaCents = activeAdvancesList.reduce(
-    (s, a) => s + Number(a.requested_amount_cents || 0),
+    (s, a) => s + Number(a.status==='APPROVED'?a.requested_amount_cents:(a.remaining_recovery_cents??a.requested_amount_cents)),
     0
   );
   const activeAdvanceEmpIds = new Set(activeAdvancesList.map((a) => a.employee_id));

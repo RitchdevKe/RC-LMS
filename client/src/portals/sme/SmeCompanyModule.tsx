@@ -486,9 +486,7 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
       {activeNav === 'sme:team' && (
         <>
           {/* 1A. TEAM HERO BANNER */}
-          <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#310264] via-[#45078A] to-[#5B06B8] p-6 text-white shadow-lg">
-            <div className="pointer-events-none absolute -right-12 -top-12 h-48 w-48 rounded-full bg-white/10 blur-2xl" />
-            <div className="pointer-events-none absolute -bottom-16 left-1/3 h-40 w-40 rounded-full bg-[#F86805]/20 blur-2xl" />
+          <div className="pay-section">
             <div className="relative flex flex-wrap items-start justify-between gap-4">
               <div className="space-y-2.5">
                 <div className="flex flex-wrap items-center gap-2">
@@ -509,13 +507,8 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
                       : 'Add Separate Approver for 4-Eyes'}
                   </span>
                 </div>
-                <h1 className="font-display text-2xl font-extrabold tracking-tight">
-                  Team &amp; Maker-Checker Roles — {sme?.legal_name || 'SME Employer'}
-                </h1>
-                <p className="max-w-2xl text-xs text-purple-100/90">
-                  Manage portal users, enforce 4-eyes separation between Payroll Preparers and
-                  Authorised Approvers, and provision role-based access controls.
-                </p>
+                <h1 className="font-display font-bold">Team and roles</h1>
+                <p className="pay-subtitle">Assign access and keep payroll preparation separate from approval.</p>
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
@@ -562,7 +555,7 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
           </div>
 
           {/* 1B. TEAM KPI STRIP */}
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="pay-metrics">
             <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-sm">
               <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[#5B4D72]">
                 <span>Active Portal Users</span>
@@ -997,9 +990,7 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
       {activeNav === 'sme:branches' && (
         <>
           {/* 2A. BRANCHES HERO BANNER */}
-          <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#0B5C5F] via-[#0F766E] to-[#115E59] p-6 text-white shadow-lg">
-            <div className="pointer-events-none absolute -right-10 -top-12 h-48 w-48 rounded-full bg-white/10 blur-2xl" />
-            <div className="pointer-events-none absolute -bottom-14 left-1/4 h-40 w-40 rounded-full bg-emerald-300/15 blur-2xl" />
+          <div className="pay-section">
             <div className="relative flex flex-wrap items-start justify-between gap-4">
               <div className="space-y-2.5">
                 <div className="flex flex-wrap items-center gap-2">
@@ -1014,13 +1005,8 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
                     KYB: {sme?.kyb_status || 'UNKNOWN'}
                   </span>
                 </div>
-                <h1 className="font-display text-2xl font-extrabold tracking-tight">
-                  Operating Sites, Data Centres &amp; Directors — {sme?.legal_name || 'SME'}
-                </h1>
-                <p className="max-w-2xl text-xs text-teal-50/90">
-                  Manage physical branches, network PoPs, colocation sites, corporate metadata, and
-                  verified beneficial ownership / signatory cap-table records.
-                </p>
+                <h1 className="font-display font-bold">Branches and directors</h1>
+                <p className="pay-subtitle">Manage operating sites, directors and authorised signatories.</p>
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
@@ -1075,7 +1061,7 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
           </div>
 
           {/* 2B. BRANCHES KPI STRIP */}
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="pay-metrics">
             <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-sm">
               <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[#5B4D72]">
                 <span>Operating Sites</span>
@@ -1275,9 +1261,7 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
       {activeNav === 'sme:support' && (
         <>
           {/* 3A. SUPPORT HERO BANNER */}
-          <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#1E1B4B] via-[#312E81] to-[#4338CA] p-6 text-white shadow-lg">
-            <div className="pointer-events-none absolute -right-12 -top-12 h-48 w-48 rounded-full bg-white/10 blur-2xl" />
-            <div className="pointer-events-none absolute -bottom-16 left-1/3 h-40 w-40 rounded-full bg-indigo-300/20 blur-2xl" />
+          <div className="pay-section">
             <div className="relative flex flex-wrap items-start justify-between gap-4">
               <div className="space-y-2.5">
                 <div className="flex flex-wrap items-center gap-2">
@@ -1289,13 +1273,8 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
                     Dedicated RM: {sme?.relationship_manager || 'Operations Desk'}
                   </span>
                 </div>
-                <h1 className="font-display text-2xl font-extrabold tracking-tight">
-                  Organisation Support &amp; Case Desk — {sme?.legal_name || 'SME Employer'}
-                </h1>
-                <p className="max-w-2xl text-xs text-indigo-100/90">
-                  Log categorised payroll, remittance, cheque clearing, or KYB support cases with
-                  priority routing and track two-way responses from the Operations Desk.
-                </p>
+                <h1 className="font-display font-bold">Help desk</h1>
+                <p className="pay-subtitle">Open a case or follow up with the MKASH team.</p>
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
@@ -1333,7 +1312,7 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
           </div>
 
           {/* 3B. SUPPORT KPI STRIP */}
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="pay-metrics">
             <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-sm">
               <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[#5B4D72]">
                 <span>Open / Active Cases</span>

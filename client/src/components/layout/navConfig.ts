@@ -63,9 +63,9 @@ export const ADMIN_NAV_MODULES: NavModule[] = [
         label: 'Overview',
         tabs: [
           { id: 'dashboard:quick-stats', label: 'Quick Stats', inline: true },
-          { id: 'dashboard:quick-search', label: 'Quick Search', inline: true },
         ],
       },
+      { id: 'dashboard:quick-search', label: 'Quick Search' },
       { id: 'dashboard:seer-ai', label: 'Seer AI' },
     ],
   },

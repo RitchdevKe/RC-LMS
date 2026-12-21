@@ -270,7 +270,7 @@ monthlyRosterRouter.post('/',(req,res)=>{
             WHERE n.roster_period_id=? AND n.employee_id=? AND n.sme_id=?`).get(roster,member.id,sme);
           if(!target)throw new Invalid('Verified staff identity required for a handset payout.');
           const event=newId('aud');
-          const terms={shortcode:'4201785',maxCents:750000,feeBps:salaryAdvanceFeeBps(db,sme),tiers:[20,3000,5000,7500],expiresOn:period+'-20',
+          const terms={shortcode:'4201785',maxCents:750000,feeBps:salaryAdvanceFeeBps(db,sme),tiers:[1000,2000,3000,4000,5000,6000,7000],expiresOn:period+'-20',
             staffUserId:target.user_id,prefillId:offer.id,submission:prev!.id,roster};
           db.prepare(`INSERT INTO audit_events(id,correlation_id,actor_user_id,actor_role,portal,sme_id,action,entity_type,entity_id,after_json,reason,created_at)
               VALUES(?,?,?,?,?,?,'USSD_PAYOUT_TERMS_APPROVED','NET_SALARY_SNAPSHOT',?,?,?,?)`)

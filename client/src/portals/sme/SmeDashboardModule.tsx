@@ -4,25 +4,19 @@ import {
   AlertTriangle,
   ArrowRight,
   BarChart3,
-  Building2,
-  Calendar,
   CheckCircle2,
   Clock,
-  CreditCard,
   Download,
   FileSpreadsheet,
   Landmark,
   Printer,
-  RefreshCw,
   Search,
   Sliders,
-  Upload,
   Users,
-  Wallet,
 } from 'lucide-react';
 import { AuthUser, formatKes } from '../../types';
 import { Badge } from '../../components/common/Badge';
-import { MetricCard } from '../../components/common/MetricCard';
+import { PayrollBalances } from './PayrollBalances';
 
 interface SmeDashboardModuleProps {
   user: AuthUser;
@@ -83,7 +77,8 @@ export const SmeDashboardModule: React.FC<SmeDashboardModuleProps> = ({
     const activeAdvances = salaryAdvances.filter((a: any) =>
       ['DISBURSED', 'EMPLOYER_OVERDUE'].includes(a.status)
     );
-    const saLiability = activeAdvances.reduce((s: number, a: any) => s + Number(a.requested_amount_cents || 0), 0);
+    const outstanding = activeAdvances.filter((a:any)=>Number(a.remaining_recovery_cents ?? a.requested_amount_cents)>0);
+    const saLiability = outstanding.reduce((s:number,a:any)=>s+Number(a.remaining_recovery_cents ?? a.requested_amount_cents),0);
     const activeEmployees = employees.filter((e: any) => e.status === 'ACTIVE');
     const monthlyNetPayroll = activeEmployees.reduce((s: number, e: any) => s + Number(e.net_salary_cents || 0), 0);
     const clearedReceipts = receipts
@@ -95,17 +90,17 @@ export const SmeDashboardModule: React.FC<SmeDashboardModuleProps> = ({
     const pendingChequesCount = receipts.filter((r: any) => r.clearing_status === 'PENDING_CLEARING').length;
     const pendingBatches = payrollBatches.filter((b: any) => b.status === 'PREPARED');
 
-    // Active SA per employee for 1/3 cap utilization bars
+    // Active SA per employee for advance limit utilization bars
     const saByEmployee = new Map<string, number>();
     for (const a of activeAdvances) {
-      saByEmployee.set(a.employee_id, (saByEmployee.get(a.employee_id) || 0) + Number(a.requested_amount_cents || 0));
+      saByEmployee.set(a.employee_id, (saByEmployee.get(a.employee_id) || 0) + Number(a.remaining_recovery_cents ?? a.requested_amount_cents ?? 0));
     }
     const departedObligorCount = employees.filter(
       (e: any) => e.status !== 'ACTIVE' && (saByEmployee.get(e.id) || 0) > 0
     ).length;
 
     const theoreticalSaCapCents = activeEmployees.reduce(
-      (s: number, e: any) => s + Math.floor(Number(e.net_salary_cents || 0) / 100 / 3) * 100,
+      (s: number, e: any) => s + Number(e.advance_limit_cents ?? 0),
       0
     );
 
@@ -119,7 +114,7 @@ export const SmeDashboardModule: React.FC<SmeDashboardModuleProps> = ({
       totalExposure,
       pfFacility,
       pfAvailable,
-      saLiability,
+      saLiability, outstandingCount:outstanding.length,
       activeEmployees,
       monthlyNetPayroll,
       clearedReceipts,
@@ -224,7 +219,7 @@ export const SmeDashboardModule: React.FC<SmeDashboardModuleProps> = ({
         ['Approved Credit Limits (KES)', (core.totalLimit / 100).toFixed(2), '', `${facilities.length} facilities`],
         ['Outstanding Exposure (KES)', (core.totalExposure / 100).toFixed(2), (core.totalLimit / 100).toFixed(2), `${analyticsCalc.utilizationPct}% utilized`],
         ['Monthly Net Payroll (KES)', (core.monthlyNetPayroll / 100).toFixed(2), (core.pfAvailable / 100).toFixed(2), `${analyticsCalc.payrollRunway}x PF cycles`],
-        ['Employer SA Obligor (KES)', (core.saLiability / 100).toFixed(2), (core.theoreticalSaCapCents / 100).toFixed(2), `${analyticsCalc.saAdoptionPct}% of 1/3 cap`],
+        ['Employer SA Obligor (KES)', (core.saLiability / 100).toFixed(2), (core.theoreticalSaCapCents / 100).toFixed(2), `${analyticsCalc.saAdoptionPct}% of advance limit`],
         ...facilities.map((f: any) => [
           `${f.facility_no} (${f.product_family})`,
           (Number(f.outstanding_principal_cents || 0) / 100).toFixed(2),
@@ -242,88 +237,16 @@ export const SmeDashboardModule: React.FC<SmeDashboardModuleProps> = ({
       {/* ===================================================================== */}
       {!isAnalytics && (
         <div className="space-y-5">
-          {/* Employer Command Hero Banner */}
-          <div className="rounded-2xl bg-gradient-to-r from-[#310264] via-[#4A0580] to-[#9403AC] p-5 text-white shadow-sm">
-            <div className="flex flex-wrap items-start justify-between gap-4">
-              <div>
-                <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold uppercase tracking-widest text-[#FE9A02]">
-                  <Building2 className="h-3.5 w-3.5" />
-                  Employer Portal · {sme.legal_name || user.fullName}
-                  <span className="rounded-full bg-white/15 px-2 py-0.5 text-[10px] font-bold text-white">
-                    KYB {sme.kyb_status || 'UNKNOWN'}
-                  </span>
-                </div>
-                <h1 className="mt-1 font-display text-xl font-extrabold tracking-tight">
-                  Payroll Financing, Credit Limits &amp; Workforce Overview
-                </h1>
-                <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-white/85">
-                  <span>Signed in as <strong>{user.fullName}</strong> ({user.role})</span>
-                  <span>• Reg: <strong>{sme.registration_number || '—'}</strong></span>
-                  <span>• KRA: <strong>{sme.kra_pin || '—'}</strong></span>
-                </p>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                {onNavigate && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => onNavigate('sme:payroll-prepare')}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#F86805] px-3.5 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-[#E05C00]"
-                    >
-                      <Wallet className="h-3.5 w-3.5" /> Prepare Payroll Batch
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onNavigate('sme:roster-upload')}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-white/25 bg-white/10 px-3 py-2 text-xs font-semibold text-white transition hover:bg-white/20"
-                    >
-                      <Upload className="h-3.5 w-3.5" /> Monthly roll call
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onNavigate('sme:repayments')}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-white/25 bg-white/10 px-3 py-2 text-xs font-semibold text-white transition hover:bg-white/20"
-                    >
-                      <CreditCard className="h-3.5 w-3.5" /> Record Repayment
-                    </button>
-                  </>
-                )}
-                <button
-                  type="button"
-                  onClick={onReload}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-white/25 bg-white/10 px-3 py-2 text-xs font-semibold text-white transition hover:bg-white/20"
-                >
-                  <RefreshCw className="h-3.5 w-3.5" /> Refresh
-                </button>
-              </div>
-            </div>
-
-            {/* Live Cycle Status Strip */}
-            <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-white/15 pt-3 text-xs">
-              <div className="inline-flex items-center gap-1.5 rounded-xl bg-white/10 px-3 py-1.5">
-                <Calendar className="h-3.5 w-3.5 text-[#FE9A02]" />
-                <span className="text-white/80">Next Payroll:</span>
-                <strong className="font-mono-num">{sme.next_payroll_date || 'Monthly 25th'}</strong>
-                {core.daysToPayroll !== null && (
-                  <span className="rounded-full bg-[#FE9A02] px-2 py-0.5 font-mono-num text-[10px] font-extrabold text-[#310264]">
-                    {core.daysToPayroll >= 0 ? `in ${core.daysToPayroll}d` : `${Math.abs(core.daysToPayroll)}d ago`}
-                  </span>
-                )}
-              </div>
-              <div className="inline-flex items-center gap-1.5 rounded-xl bg-white/10 px-3 py-1.5">
-                <Clock className="h-3.5 w-3.5 text-[#FE9A02]" />
-                <span className="text-white/80">15th–20th Employee SA Window:</span>
-                <span
-                  className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold ${
-                    core.saWindowOpen && sme.status === 'ACTIVE' && data.saConfig?.enabled ? 'bg-emerald-400 text-[#1A0D2E]' : 'bg-white/20 text-white'
-                  }`}
-                >
-                  {sme.status !== 'ACTIVE' || !data.saConfig?.enabled ? 'EMPLOYER INACTIVE' : core.saWindowOpen ? 'OPEN NOW' : 'OUTSIDE WINDOW'}
-                </span>
-              </div>
-            </div>
-          </div>
-
+          <PayrollBalances
+            company={sme.legal_name || user.fullName} verified={sme.kyb_status || 'Unknown'}
+            date={sme.next_payroll_date} days={core.daysToPayroll}
+            window={sme.status !== 'ACTIVE' || !data.saConfig?.enabled ? 'Programme inactive' : !data.saConfig?.feeBps ? 'Employer rate missing' : core.saWindowOpen ? 'Window open' : 'Window closed'}
+            available={core.pfFacility?core.pfAvailable:null} staff={core.activeEmployees.length}
+            monthly={core.monthlyNetPayroll} advances={core.saLiability} outstandingCount={core.outstandingCount}
+            approved={core.totalLimit} exposure={core.totalExposure} cleared={core.clearedReceipts}
+            pending={core.pendingCheques} navigate={onNavigate} refresh={onReload}
+          />
+          <section className="pay-attention">
           <h2 className="font-bold text-[#310264]">Priority Actions</h2>
           {!core.pendingBatches.length && !core.pendingChequesCount && !core.departedObligorCount && (
             <p className="rounded-xl border border-[#e6e0f0] bg-white p-4 text-sm text-[#514462]">No payroll approvals, uncleared cheques or staff recoveries need attention.</p>
@@ -378,59 +301,13 @@ export const SmeDashboardModule: React.FC<SmeDashboardModuleProps> = ({
             </div>
           )}
 
-          {/* ALL 8 OVERVIEW KPI CARDS PRESERVED WITH CLEAN LOWERED AMOUNTS & DRILL-DOWN */}
-          <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
-            <MetricCard
-              label="Approved Credit Limits"
-              value={formatKes(core.totalLimit)}
-              tone="purple"
-              onClick={onNavigate ? () => onNavigate('sme:facilities') : undefined}
-            />
-            <MetricCard
-              label="Outstanding Exposure"
-              value={formatKes(core.totalExposure)}
-              tone="magenta"
-              onClick={onNavigate ? () => onNavigate('sme:facilities') : undefined}
-            />
-            <MetricCard
-              label="Available Payroll Limit"
-              value={formatKes(core.pfAvailable)}
-              tone="teal"
-              onClick={onNavigate ? () => onNavigate('sme:payroll-prepare') : undefined}
-            />
-            <MetricCard
-              label="Employer SA Obligor"
-              value={formatKes(core.saLiability)}
-              tone="orange"
-              onClick={onNavigate ? () => onNavigate('sme:sa-ledger') : undefined}
-            />
-            <MetricCard
-              label="Active Roster Staff"
-              value={String(core.activeEmployees.length)}
-              tone="purple"
-              onClick={onNavigate ? () => onNavigate('sme:roster') : undefined}
-            />
-            <MetricCard
-              label="Monthly Net Payroll"
-              value={formatKes(core.monthlyNetPayroll)}
-              tone="magenta"
-              onClick={onNavigate ? () => onNavigate('sme:roster-upload') : undefined}
-            />
-            <MetricCard
-              label="Cleared Repayments"
-              value={formatKes(core.clearedReceipts)}
-              tone="teal"
-              onClick={onNavigate ? () => onNavigate('sme:receipts') : undefined}
-            />
-            <MetricCard
-              label="Uncleared Cheques"
-              value={formatKes(core.pendingCheques)}
-              tone="orange"
-              onClick={onNavigate ? () => onNavigate('sme:repayments') : undefined}
-            />
-          </div>
+          </section>
 
-          {/* Upgraded Two-Column Operational Panels */}
+          <details className="pay-identity">
+            <summary>Employer and account details</summary>
+            <p>{sme.legal_name} · Registration {sme.registration_number || 'Unavailable'} · KRA PIN {sme.kra_pin || 'Unavailable'}</p>
+            <p>Signed in as {user.fullName} · {user.role.replaceAll('_',' ')}</p>
+          </details>
           <div className="grid gap-5 lg:grid-cols-12">
             {/* Payroll Drawdowns & 3-Constraint Maturity Engine */}
             <div className="lg:col-span-7 rounded-2xl border border-[#E6E0F0] bg-white p-5 space-y-3.5">
@@ -516,15 +393,15 @@ export const SmeDashboardModule: React.FC<SmeDashboardModuleProps> = ({
               )}
             </div>
 
-            {/* Workforce Net Salary & 1/3 Advance Cap Snapshot */}
+            {/* Workforce Net Salary & Advance Limit Snapshot */}
             <div className="lg:col-span-5 rounded-2xl border border-[#E6E0F0] bg-white p-5 space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <div>
                   <h2 className="text-sm font-extrabold text-[#310264]">
-                    Workforce Net Salary &amp; 1/3 Advance Cap
+                    Workforce Net Salary &amp; Advance Limit
                   </h2>
                   <p className="text-[11px] text-[#5B4D72]">
-                    Active staff pre-approved up to 1/3 confirmed net salary
+                    Based on active staff net pay bands and approved manual limits
                   </p>
                 </div>
                 {onNavigate && (
@@ -555,7 +432,7 @@ export const SmeDashboardModule: React.FC<SmeDashboardModuleProps> = ({
                   </div>
                 ) : (
                   filteredRoster.slice(0, 6).map((e: any) => {
-                    const cap = Math.floor(Number(e.net_salary_cents || 0) / 100 / 3) * 100;
+                    const cap = Number(e.advance_limit_cents ?? 0);
                     const used = core.saByEmployee.get(e.id) || 0;
                     const utilPct = cap > 0 ? Math.min(100, Math.round((used / cap) * 100)) : 0;
                     return (
@@ -568,7 +445,7 @@ export const SmeDashboardModule: React.FC<SmeDashboardModuleProps> = ({
                         </div>
                         <div className="flex justify-between font-mono-num text-[11px] text-[#5B4D72]">
                           <span>Net: <strong className="text-[#1A0D2E]">{formatKes(e.net_salary_cents)}</strong></span>
-                          <span>1/3 Cap: <strong className="text-[#9403AC]">{formatKes(cap)}</strong></span>
+                          <span>Advance limit: <strong className="text-[#9403AC]">{formatKes(cap)}</strong></span>
                         </div>
                         <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#E6E0F0]">
                           <div
@@ -596,19 +473,15 @@ export const SmeDashboardModule: React.FC<SmeDashboardModuleProps> = ({
       {isAnalytics && (
         <div className="space-y-5">
           {/* Dedicated Analytics Banner */}
-          <div className="rounded-2xl bg-gradient-to-r from-[#087F8C] via-[#06636e] to-[#310264] p-5 text-white shadow-sm">
+          <div className="pay-section">
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div>
                 <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-widest text-[#FE9A02]">
                   <BarChart3 className="h-3.5 w-3.5" />
                   Employer Credit, Payroll &amp; Workforce Intelligence
                 </div>
-                <h1 className="mt-1 font-display text-xl font-extrabold tracking-tight">
-                  Facility Utilization, Workforce Mix &amp; Upcoming Payroll Simulator
-                </h1>
-                <p className="mt-0.5 text-xs text-white/80">
-                  Review available credit, employee payment methods and estimated salary advance deductions.
-                </p>
+                <h1 className="font-display font-bold">Payroll analytics</h1>
+                <p className="pay-subtitle">Explore credit use, pay methods and estimated deductions.</p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <button
@@ -630,7 +503,7 @@ export const SmeDashboardModule: React.FC<SmeDashboardModuleProps> = ({
           </div>
 
           {/* 4 Analytical Efficiency & Risk Ratio Cards */}
-          <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="pay-metrics">
             <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-2xs">
               <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">Credit Line Utilization</div>
               <div className="mt-1 font-mono-num text-xl font-extrabold text-[#310264]">{analyticsCalc.utilizationPct}%</div>
@@ -640,7 +513,7 @@ export const SmeDashboardModule: React.FC<SmeDashboardModuleProps> = ({
             </div>
 
             <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-2xs">
-              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">Payroll Limit Runway</div>
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">Payroll cycles covered</div>
               <div className="mt-1 font-mono-num text-xl font-extrabold text-[#087F8C]">{analyticsCalc.payrollRunway}× Cycles</div>
               <div className="mt-1 text-[11px] text-[#5B4D72]">
                 {formatKes(core.pfAvailable)} available headroom
@@ -648,7 +521,7 @@ export const SmeDashboardModule: React.FC<SmeDashboardModuleProps> = ({
             </div>
 
             <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-2xs">
-              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">Workforce 1/3 SA Adoption</div>
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">Advance capacity used</div>
               <div className="mt-1 font-mono-num text-xl font-extrabold text-[#F86805]">{analyticsCalc.saAdoptionPct}%</div>
               <div className="mt-1 text-[11px] text-[#5B4D72]">
                 Cap: {formatKes(core.theoreticalSaCapCents)} across {core.activeEmployees.length} staff
@@ -656,7 +529,7 @@ export const SmeDashboardModule: React.FC<SmeDashboardModuleProps> = ({
             </div>
 
             <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-2xs">
-              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">Repayment Clearance Rate</div>
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">Repayments cleared</div>
               <div className="mt-1 font-mono-num text-xl font-extrabold text-emerald-700">{analyticsCalc.clearanceRatePct === null ? '—' : analyticsCalc.clearanceRatePct + '%'}</div>
               <div className="mt-1 text-[11px] text-[#5B4D72]">
                 {core.pendingChequesCount} uncleared cheque(s)
@@ -676,7 +549,7 @@ export const SmeDashboardModule: React.FC<SmeDashboardModuleProps> = ({
                   Simulate workforce Salary Advance uptake on the 15th–20th window and inspect net Payroll Financing drawdown impact.
                 </p>
               </div>
-              <Badge tone="teal">Simulated Uptake: {simUptakePct}% of 1/3 Cap</Badge>
+              <Badge tone="teal">Simulated Uptake: {simUptakePct}% of Advance limit</Badge>
             </div>
 
             <div className="grid gap-4 lg:grid-cols-12 items-center">
@@ -697,7 +570,7 @@ export const SmeDashboardModule: React.FC<SmeDashboardModuleProps> = ({
                 <div className="flex justify-between text-[10px] text-[#5B4D72]">
                   <span>0% (No Advances)</span>
                   <span>50% Moderate</span>
-                  <span>100% Max 1/3 Cap</span>
+                  <span>100% Max Advance limit</span>
                 </div>
               </div>
 

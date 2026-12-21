@@ -1,3 +1,4 @@
+import './payroll.css';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
@@ -64,7 +65,7 @@ export const SmePortal: React.FC<{
   }
 
   return (
-    <div className="space-y-5">
+    <div className="pay-workspace space-y-5">
       {msg && (
         <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs font-medium text-emerald-800">
           <CheckCircle2 className="h-4 w-4 shrink-0" /> {msg}

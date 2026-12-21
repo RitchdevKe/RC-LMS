@@ -1,3 +1,4 @@
+import { SalaryBands } from '../../components/SalaryBands';
 import { SalaryEye, useSalaryPrivacy } from './SalaryPrivacy';
 import { useState } from 'react';
 import {
@@ -37,7 +38,7 @@ export function StaffHome({elig:e,state,history,navigate}:Props) {
     ['Active and approved roster', e.employeeStatus === 'ACTIVE' && e.rosterApproved],
     ['Confirmed net salary', !!e.snapshotId],
     ['Request window', e.withinWindow],
-    ['Limit covers an advance tier', !!e.tierCents.length],
+    ['At least one amount available', !!e.tierCents.length],
     ['App requests', state.open],
   ] as const;
   return <div className="staff-home">
@@ -52,7 +53,7 @@ export function StaffHome({elig:e,state,history,navigate}:Props) {
         </div>
         <strong className="staff-sum">{salary(e.availableLimitCents)}</strong>
         <div className="staff-card-meta"><span className="staff-tag">{state.title}</span>
-          <span>{e.feeBps/100}% processing fee</span></div>
+          <span>{e.feeBps?e.feeBps/100+'% processing fee':'Employer rate missing'}</span></div>
         <div className="staff-card-meta"><CalendarDays size={16}/> {e.windowStartDay}th–{e.windowEndDay}th each month · Nairobi</div>
       </section>
       <section className="staff-card staff-salary">
@@ -61,7 +62,7 @@ export function StaffHome({elig:e,state,history,navigate}:Props) {
         </div>
         <strong className="staff-sum">{!e.snapshotId || privacy.visible ? salary(e.netSalaryCents) : '••••••'}</strong>
         <div className="staff-card-meta"><BadgeCheck size={16}/>{e.snapshotId?monthLabel(e.periodLabel):'Confirmation pending'}</div>
-        <div>One-third cap <b>{!e.snapshotId ? 'Pending' : privacy.visible ? balance(e.oneThirdLimitCents) : '••••••'}</b></div>
+        <div>Salary limit <b>{!e.snapshotId ? 'Pending' : privacy.visible ? balance(e.salaryLimitCents) : '••••••'}</b></div>
       </section>
       <section className="staff-card staff-recovery">
         <div className="staff-card-top"><span className="staff-card-icon"><CreditCard size={19}/></span><h2>Outstanding</h2></div>
@@ -80,7 +81,7 @@ export function StaffHome({elig:e,state,history,navigate}:Props) {
     </section>
     <details className="staff-panel staff-checks">
       <summary>How my limit works</summary>
-      <p>Your ceiling is one third of confirmed net pay, rounded down to whole shillings. Outstanding advances and approved limits can reduce the amount you can request.</p>
+      <SalaryBands expanded/>
       <div className="staff-check-grid">
         {checks.map(([name,pass])=><div key={name}><span>{name}</span><b data-pass={pass}>{pass?'Passed':'Unavailable'}</b></div>)}
       </div>

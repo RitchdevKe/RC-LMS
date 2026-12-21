@@ -450,7 +450,7 @@ export async function initiateB2cDisbursement(
         AND q.amount_cents=a.requested_amount_cents
       JOIN audit_events terms ON terms.id=p.event_id AND q.fee_bps=json_extract(terms.after_json,'$.feeBps')
       WHERE d.request_id=? AND d.advance_id=? AND p.staff_user_id=? AND a.net_payout_cents=?
-        AND a.requested_amount_cents IN (2000,300000,500000,750000)
+        AND EXISTS (SELECT 1 FROM json_each(terms.after_json,'$.tiers') t WHERE t.type='integer' AND t.value*100=a.requested_amount_cents)
         AND abs(a.processing_fee_cents*10000-a.requested_amount_cents*q.fee_bps)<=5000 AND
          (SELECT SUM(requested_amount_cents) FROM salary_advances WHERE snapshot_id=p.id AND status<>'FAILED')<=p.max_cents`)
       .get(todayNairobiISO(),cfg?.b2cShortcode||'',params.requestId,params.sourceId,params.actorUserId,amountCents);

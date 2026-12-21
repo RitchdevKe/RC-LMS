@@ -1,3 +1,5 @@
+import { salaryLimitCents, manualSalaryLimit } from '../../../../server/src/domain/salaryBands';
+import { SalaryBands } from '../../components/SalaryBands';
 import { NumberField } from '../../components/common/NumberField';
 import React, { useEffect, useMemo, useState } from 'react';
 import { useInitiatorMayApprove } from '../../hooks/useApprovalControls';
@@ -96,7 +98,7 @@ function calculateKenyaPayrollPreview(grossKes: number, nssfMonthlyMaxCents: num
       payeCents: 0,
       totalStatutoryCents: 0,
       netSalaryCents: 0,
-      oneThirdCapCents: 0,
+      advanceCapCents: 0,
     };
   }
   const nssfCents = Math.min(nssfMonthlyMaxCents, Math.round(gross * 0.06));
@@ -129,7 +131,7 @@ function calculateKenyaPayrollPreview(grossKes: number, nssfMonthlyMaxCents: num
     payeCents,
     totalStatutoryCents,
     netSalaryCents,
-    oneThirdCapCents: Math.floor(netSalaryCents / 3),
+    advanceCapCents: salaryLimitCents(netSalaryCents),
   };
 }
 
@@ -462,7 +464,7 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
       });
       setAdvModalOpen(false);
       onNotify(
-        `Disbursed Internal Staff Advance ${res.advance.advance_no} (${formatKes(res.advance.net_payout_cents)}, 0% fee) & posted balanced GL journal.`
+        `Disbursed Internal Staff Advance ${res.advance.advance_no} (${formatKes(res.advance.net_payout_cents)}, net after a ${formatKes(res.advance.fee_cents)} fee).`
       );
       onReload();
     });
@@ -524,7 +526,7 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
   const exportAdvancesCsv = () => {
     downloadCsv(
       'ritch-capital-internal-staff-advances.csv',
-      ['Advance No', 'Staff No', 'Staff Name', 'Department', 'Channel', 'Net Snapshot (KES)', '1/3 Cap (KES)', 'Disbursed (KES)', 'Status', 'Run No', 'Payment Reference'],
+      ['Advance No', 'Staff No', 'Staff Name', 'Department', 'Channel', 'Net Snapshot (KES)', 'Limit at issue (KES)', 'Gross (KES)', 'Fee (KES)', 'Disbursed (KES)', 'Status', 'Run No', 'Payment Reference'],
       filteredAdvances.map((a) => [
         a.advance_no,
         a.staff_no || '',
@@ -533,6 +535,8 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
         a.payout_channel || 'BANK',
         (Number(a.net_salary_snapshot_cents || 0) / 100).toFixed(2),
         (Number(a.one_third_limit_cents || 0) / 100).toFixed(2),
+        (Number(a.requested_amount_cents)/100).toFixed(2),
+        (Number(a.fee_cents)/100).toFixed(2),
         (Number(a.net_payout_cents || 0) / 100).toFixed(2),
         a.status,
         a.payroll_run_no || '',
@@ -760,8 +764,8 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
                   <div className="font-extrabold text-[#087F8C]">{formatKes(simPreview.netSalaryCents)}</div>
                 </div>
                 <div className="rounded-xl border border-[#F86805]/30 bg-[#FFF7ED] p-2.5 font-mono-num">
-                  <div className="font-sans text-[10px] text-[#F86805]">1/3 Advance Cap</div>
-                  <div className="font-extrabold text-[#F86805]">{formatKes(simPreview.oneThirdCapCents)}</div>
+                  <div className="font-sans text-[10px] text-[#F86805]">Advance Cap</div>
+                  <div className="font-extrabold text-[#F86805]">{manualSalaryLimit(simPreview.netSalaryCents)?'Manual limit':formatKes(simPreview.advanceCapCents)}</div>
                 </div>
               </div>
             </div>
@@ -833,7 +837,7 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
             <div className="lg:col-span-7 space-y-2.5">
               {filteredStaff.map((s) => {
                 const isSel = selectedStaff?.id === s.id;
-                const cap = Number(s.one_third_limit_cents ?? Math.floor(s.net_salary_cents / 3));
+                const cap = Number(s.salary_limit_cents ?? 0);
                 const used = Number(s.active_advance_cents || 0);
                 const utilPct = cap > 0 ? Math.min(100, Math.round((used / cap) * 100)) : 0;
                 return (
@@ -882,7 +886,7 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
 
                     <div className="mt-2.5 space-y-1">
                       <div className="flex justify-between text-[10px] text-[#5B4D72]">
-                        <span>1/3 Advance Cap Utilization ({utilPct}%)</span>
+                        <span>Advance Cap Utilization ({utilPct}%)</span>
                         <span className="font-mono-num font-bold text-[#087F8C]">
                           Avail: {formatKes(s.available_advance_cents)} / {formatKes(cap)}
                         </span>
@@ -991,7 +995,7 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
                         }}
                         className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#F86805] px-3 py-2 font-bold text-white hover:bg-[#E05C00] disabled:opacity-40"
                       >
-                        <Wallet className="h-3.5 w-3.5" /> Issue 0% Advance
+                        <Wallet className="h-3.5 w-3.5" /> Record advance
                       </button>
                     )}
                     {canEdit && (
@@ -1016,7 +1020,7 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
       )}
 
       {/* ===================================================================== */}
-      {/* SUBMODULE 2: STAFF ADVANCES (0% FEE) (hr:advances)                    */}
+      {/* SUBMODULE 2: STAFF ADVANCES (hr:advances)                    */}
       {/* ===================================================================== */}
       {sub === 'advances' && (
         <div className="space-y-5">
@@ -1025,13 +1029,13 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
               <div>
                 <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-widest text-white/90">
                   <Wallet className="h-3.5 w-3.5" />
-                  Internal Staff Advances — GL 1260 Receivable (0% Interest)
+                  Internal Staff Advances — GL 1260 Receivable
                 </div>
                 <h1 className="mt-1 font-display text-xl font-extrabold tracking-tight">
-                  1/3 Net Salary Eligibility Matrix &amp; Payroll-Netted Advances
+                  Staff salary advances
                 </h1>
                 <p className="mt-0.5 text-xs text-white/85">
-                  Monitor staff 1/3 statutory headroom, issue zero-fee mid-month advances via KCB or M-Pesa, and trace automatic payroll netting.
+                  Use the company rate to calculate the net payout. Payroll recovers the gross advance.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -1042,7 +1046,7 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
                     disabled={!staff.some((s) => s.status === 'ACTIVE' && s.available_advance_cents > 0)}
                     className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3.5 py-2 text-xs font-extrabold text-[#310264] shadow-xs transition hover:bg-[#FAF5FF]"
                   >
-                    <Plus className="h-3.5 w-3.5" /> Disburse 0% Staff Advance
+                    <Plus className="h-3.5 w-3.5" /> Record staff advance
                   </button>
                 )}
                 <button
@@ -1081,27 +1085,27 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
             </div>
 
             <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-2xs">
-              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">Remaining 1/3 Headroom</div>
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">Remaining Headroom</div>
               <div className="mt-1 font-mono-num text-xl font-extrabold text-[#310264]">{formatKes(totals.totalHeadroom)}</div>
               <div className="mt-1 text-[11px] text-[#5B4D72]">Available across {totals.activeCount} active staff</div>
             </div>
 
             <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-2xs">
               <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">Staff Benefit Policy</div>
-              <div className="mt-1 font-mono-num text-xl font-extrabold text-[#9403AC]">0.00% Fee</div>
-              <div className="mt-1 text-[11px] text-[#5B4D72]">Strict 1/3 Net Cap (Kenya Employment Act)</div>
+              <div className="mt-1 font-mono-num text-xl font-extrabold text-[#9403AC]">Company rate</div>
+              <div className="mt-1 text-[11px] text-[#5B4D72]">Fee deducted at payout</div>
             </div>
           </div>
 
-          {/* Staff 1/3 Headroom Eligibility Grid */}
+          <SalaryBands/>
           <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5 space-y-3">
             <div className="flex items-center justify-between">
-              <h2 className="text-sm font-extrabold text-[#310264]">Active Staff 1/3 Net Headroom Matrix</h2>
+              <h2 className="text-sm font-extrabold text-[#310264]">Available by employee</h2>
               <span className="text-[11px] text-[#5B4D72]">Click + Advance on any employee with open headroom</span>
             </div>
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {activePreviewRows.map((s) => {
-                const cap = Number(s.one_third_limit_cents || Math.floor(s.net_salary_cents / 3));
+                const cap = Number(s.salary_limit_cents ?? 0);
                 const used = Number(s.active_advance_cents || 0);
                 const avail = Number(s.available_advance_cents || 0);
                 const utilPct = cap > 0 ? Math.min(100, Math.round((used / cap) * 100)) : 0;
@@ -1134,7 +1138,7 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
                     </div>
                     <div className="flex justify-between font-mono-num text-[11px]">
                       <span className="text-[#5B4D72]">Cap: {formatKes(cap)}</span>
-                      <span className="font-bold text-[#087F8C]">Avail: {formatKes(avail)}</span>
+                      <span className="font-bold text-[#087F8C]">{!s.advance_fee_bps?'Employer rate missing':s.manual_needed?'Manual limit required':'Available '+formatKes(avail)}</span>
                     </div>
                     <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#E6E0F0]">
                       <div
@@ -1183,8 +1187,8 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
                     <th className="px-3 py-2.5">Advance No</th>
                     <th className="px-3 py-2.5">MKASH Staff</th>
                     <th className="px-3 py-2.5">Channel</th>
-                    <th className="px-3 py-2.5">Net Snapshot / 1/3 Cap</th>
-                    <th className="px-3 py-2.5 text-right">Disbursed (0% Fee)</th>
+                    <th className="px-3 py-2.5">Net Snapshot / Cap</th>
+                    <th className="px-3 py-2.5 text-right">Disbursed</th>
                     <th className="px-3 py-2.5">Status &amp; Payroll Netting</th>
                   </tr>
                 </thead>
@@ -1212,6 +1216,7 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
                         </td>
                         <td className="px-3 py-3 text-right font-mono-num font-extrabold text-[#F86805]">
                           {formatKes(a.net_payout_cents)}
+                          <div className="text-xs text-[#59445e]">Gross {formatKes(a.requested_amount_cents)} · Fee {formatKes(a.fee_cents)}</div>
                           <div className="font-sans text-[10px] font-normal text-[#5B4D72]">{a.reason}</div>
                         </td>
                         <td className="px-3 py-3">
@@ -1767,7 +1772,7 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1A0D2E]/50 p-4 backdrop-blur-xs">
           <div className="w-full max-w-md rounded-2xl border border-[#E6E0F0] bg-white p-6 shadow-2xl">
             <div className="flex items-center justify-between border-b border-[#E6E0F0] pb-3">
-              <h3 className="font-display text-base font-extrabold text-[#310264]">Disburse Internal Staff Advance (0% Fee)</h3>
+              <h3 className="font-display text-base font-extrabold text-[#310264]">Disburse Internal Staff Advance</h3>
               <button type="button" aria-label="Close advance form" onClick={() => setAdvModalOpen(false)} className="text-[#5B4D72]"><X className="h-4 w-4" /></button>
             </div>
             <form onSubmit={handleDisburseAdvance} className="mt-4 space-y-3 text-xs">
@@ -1786,14 +1791,14 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
               {selectedAdvStaff && (
                 <div className="grid grid-cols-3 gap-2 rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-3 font-mono-num">
                   <div><div className="font-sans text-[10px] text-[#5B4D72]">Net Pay</div><strong>{formatKes(selectedAdvStaff.net_salary_cents)}</strong></div>
-                  <div><div className="font-sans text-[10px] text-[#5B4D72]">1/3 Cap</div><strong>{formatKes(selectedAdvStaff.one_third_limit_cents)}</strong></div>
+                  <div><div className="font-sans text-[10px] text-[#5B4D72]">Cap</div><strong>{formatKes(selectedAdvStaff.salary_limit_cents)}</strong></div>
                   <div><div className="font-sans text-[10px] text-[#5B4D72]">Available</div><strong className="text-[#087F8C]">{formatKes(selectedAdvStaff.available_advance_cents)}</strong></div>
                 </div>
               )}
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="mb-1 block font-bold text-[#310264]">Amount (KES)</label>
-                  <input type="number" required min={0.01} step={0.01} max={Number(selectedAdvStaff?.available_advance_cents || 0) / 100} value={advForm.amountKes || ''} onChange={(e) => setAdvForm({ ...advForm, amountKes: Number(e.target.value) })} className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num" />
+                  <input type="number" required min={1000} step={1000} max={Number(selectedAdvStaff?.available_advance_cents || 0) / 100} value={advForm.amountKes || ''} onChange={(e) => setAdvForm({ ...advForm, amountKes: Number(e.target.value) })} className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num" />
                 </div>
                 <div>
                   <label className="mb-1 block font-bold text-[#310264]">Disbursement Channel</label>
@@ -1803,6 +1808,12 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
                   </select>
                 </div>
               </div>
+              {selectedAdvStaff && <div className="rounded-xl bg-purple-50 p-3 text-sm">
+                <strong>Request in KES 1,000 steps</strong>
+                <p>Company fee {selectedAdvStaff.advance_fee_bps/100}% · {formatKes(Math.round(advForm.amountKes*selectedAdvStaff.advance_fee_bps/100))}</p>
+                <p>Match a net payout of {formatKes(Math.round(advForm.amountKes*100)-Math.round(advForm.amountKes*selectedAdvStaff.advance_fee_bps/100))}</p>
+                <p>Recover {formatKes(Math.round(advForm.amountKes*100))} through payroll.</p>
+              </div>}
               <div>
                 <label className="mb-1 block font-bold text-[#310264]">Imported outbound statement reference</label>
                 <input required aria-label="Imported outbound statement reference" value={advanceRef} onChange={(e) => setAdvanceRef(e.target.value)} className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2" />

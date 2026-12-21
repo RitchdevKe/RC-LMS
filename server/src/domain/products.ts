@@ -19,7 +19,7 @@ export const STANDARD_FIRST = 'is_default DESC, version DESC, id';
 // The loan type decides accounting and repayment rules, so a product can only offer what its type supports.
 export const FAMILY_RULES: Record<string, { audience: string; structures: string[]; rules: Row }> = {
   SALARY_ADVANCE: { audience: 'SME Employees (Pre-Approved Roster)', structures: ['ADVANCE'],
-    rules: { capRule: 'ONE_THIRD_NET_SALARY', windowDays: [15, 20], obligor: 'EMPLOYER', autoApprove: true } },
+    rules: { capRule: 'FIXED_NET_PAY_BANDS', windowDays: [15, 20], obligor: 'EMPLOYER', autoApprove: true } },
   PAYROLL_FINANCING: { audience: 'SMEs & Employers', structures: ['REVOLVING'],
     rules: { maturityRule: 'EARLIEST_OF_30D_24TH_NEXT_PAYROLL', manualRepaymentOnly: true, statutoryCalc: false } },
   WORKING_CAPITAL: { audience: 'SMEs, ISPs & Telecom Operators', structures: ['TERM', 'REVOLVING', 'TERM_OR_REVOLVING'],

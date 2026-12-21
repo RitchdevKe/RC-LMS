@@ -66,6 +66,7 @@ test("A company's own rate set in Main is what Payroll and Staff show", async ()
   const { db, call, stop } = await start();
   try {
     const set = (rule: string, value: string) => db.prepare("INSERT INTO rate_overrides(id,entity_type,entity_id,entity_name,rule_key,override_value,updated_by,updated_at) VALUES(?,'SME','sme_1','Company',?,?,'test','2026-12-21')").run('ro_' + rule, rule, value);
+    db.exec("DELETE FROM rate_overrides WHERE entity_id='sme_1' AND rule_key='SA_PROCESSING_FEE_PCT'");
     set('SA_PROCESSING_FEE_PCT', '5.25'); set('PF_MONTHLY_RATE_PCT', '3.5');
     const payroll = (await call('usr_sme1_app', 'sme/overview')).body;
     assert.equal(payroll.saConfig.feeBps, 525);

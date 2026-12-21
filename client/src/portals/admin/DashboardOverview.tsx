@@ -1,3 +1,4 @@
+import { QuickSearch } from './QuickSearch';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Bot,
@@ -89,7 +90,6 @@ export const DashboardOverview: React.FC<{
   const [data, setData] = useState<OverviewPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [overviewError, setOverviewError] = useState(false);
-  const [searchStatus, setSearchStatus] = useState('');
   const [aiError, setAiError] = useState('');
   const [ledgerSearch, setLedgerSearch] = useState('');
   const [productFilter, setProductFilter] = useState('ALL');
@@ -97,8 +97,6 @@ export const DashboardOverview: React.FC<{
   const [selectedFacility, setSelectedFacility] = useState<OverviewPayload['portfolioLedger'][0] | null>(null);
 
   // Quick Search & Seer AI states
-  const [globalQuery, setGlobalQuery] = useState('');
-  const [searchResults, setSearchResults] = useState<Array<{ id: string; title: string; subtitle: string; type: string }>>([]);
   const [aiPrompt, setAiPrompt] = useState('Which facilities are overdue or have pending cheques?');
   const [aiResponse, setAiResponse] = useState<{ answer: string; basis: string; guardrail: string } | null>(null);
   const [aiLoading, setAiLoading] = useState(false);
@@ -170,22 +168,6 @@ export const DashboardOverview: React.FC<{
     URL.revokeObjectURL(url);
   };
 
-  const runGlobalSearch = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!globalQuery.trim()) return;
-    setSearchResults([]);
-    setSearchStatus('Searching…');
-    try {
-      const res = await apiFetch<{ results: Array<{ id: string; title: string; subtitle: string; type: string }> }>(
-      `/dashboard/quick-search?q=${encodeURIComponent(globalQuery)}`
-    );
-      setSearchResults(res.results);
-      setSearchStatus(res.results.length ? '' : 'No matching records within your access.');
-    } catch {
-      setSearchStatus('Search failed. Please try again.');
-    }
-  };
-
   const askSeerAI = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!aiPrompt.trim()) return;
@@ -205,39 +187,7 @@ export const DashboardOverview: React.FC<{
     }
   };
 
-  const searchPanel = (
-        <section aria-label="Quick search" className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-xs">
-          <form onSubmit={runGlobalSearch} className="flex flex-col gap-3 sm:flex-row">
-            <div className="relative flex-1">
-              <Search className="absolute left-3.5 top-3 h-4 w-4 text-[#5B4D72]" />
-              <input
-                aria-label="Search customer, facility or payroll batch"
-                disabled={searchStatus === 'Searching…'}
-                value={globalQuery}
-                onChange={(e) => {setGlobalQuery(e.target.value); setSearchResults([]); setSearchStatus('');}}
-                placeholder="Search by customer, facility, national ID or batch"
-                className="w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] py-2.5 pl-10 pr-4 text-sm focus:border-[#9403AC] focus:outline-none"
-              />
-            </div>
-            <button type="submit" disabled={!globalQuery.trim() || searchStatus === 'Searching…'} className="rc-btn-primary disabled:opacity-50 rounded-xl px-5 py-2.5 text-sm font-semibold">
-              Search
-            </button>
-          </form>
-
-          <p role="status" className={searchStatus ? 'mt-3 text-sm' : ''}>{searchStatus}</p>
-          {searchResults.length > 0 && <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {searchResults.map((r) => (
-              <div key={`${r.type}-${r.id}`} className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-4">
-                <Badge tone="purple">{r.type}</Badge>
-                <div className="mt-2 font-bold text-[#310264]">{r.title}</div>
-                <div className="mt-0.5 text-xs text-[#5B4D72]">{r.subtitle}</div>
-              </div>
-            ))}
-          </div>}
-        </section>
-  );
-
-  if (subTab === 'dashboard:quick-search') return searchPanel;
+  if (subTab === 'dashboard:quick-search') return <QuickSearch user={user}/>;
 
   if (subTab === 'dashboard:seer-ai') {
     return (
@@ -358,7 +308,7 @@ export const DashboardOverview: React.FC<{
         </div>
       </div>
 
-      {user?.access?.allowedSubmodules.includes('dashboard:quick-search') && searchPanel}
+      {user?.access?.allowedSubmodules.includes('dashboard:quick-search') && <QuickSearch user={user} compact/>}
 
       {/* TIER 1: 10 Core Metric Cards (Section 4.3) */}
       {hasWidget('wgt_core_kpis') && (

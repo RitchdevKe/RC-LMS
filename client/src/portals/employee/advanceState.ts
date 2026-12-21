@@ -8,12 +8,13 @@ export type Eligibility = {
   rosterApproved: boolean;
   productActive: boolean;
   payoutReady: boolean;
+  payoutChannel: string;
   snapshotId: string | null;
   periodLabel: string | null;
   currentPeriod: string;
   netSalaryCents: number;
   availableLimitCents: number;
-  oneThirdLimitCents: number;
+  salaryLimitCents: number;
   minimumRequestCents: number;
   maximumRequestCents: number;
   tierCents: number[];
@@ -54,8 +55,11 @@ export function requestState(e: Eligibility, ready: boolean, failed: boolean, pr
     return blocked('Check payroll', reason || 'Ask Payroll to confirm your monthly roster and net salary.', 'View salary source', 'employee:profile');
   if (!e.payoutReady)
     return blocked('Check payout details', 'Ask Payroll to confirm your advance payout details.', 'View profile', 'employee:profile');
+  if (!e.feeBps) return blocked('Employer rate missing','Ask MKASH to approve your company’s salary advance fee.','Get help','employee:support');
   if (reasons.some(r=>/expired|pricing changed/.test(r)))
     return blocked('Approval needs review', reason, 'Get help', 'employee:support');
+  if (/manual salary advance limit|below KES 10,000|confirm the salary advance fee/.test(reason||''))
+    return blocked('Check your limit', reason, 'Get help', 'employee:support');
   if (!e.tierCents.length || e.availableLimitCents <= 0)
     return blocked('No available amount', reason || 'Your remaining limit is below the permitted amounts.', 'View deductions', 'employee:history');
   if (!e.withinWindow)

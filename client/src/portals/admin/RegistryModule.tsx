@@ -210,7 +210,7 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
     setEditSmeModal(sme);
     setEditSmeForm({
       payrollDayOfMonth: sme.payroll_day_of_month || 28,
-      nextPayrollDate: sme.next_payroll_date || '2026-11-28',
+      nextPayrollDate: sme.next_payroll_date || '',
       workingCapitalEnabled:!!sme.working_capital_enabled,salaryAdvanceEnabled: !!sme.salary_advance_enabled,
       payrollFinancingEnabled: !!sme.payroll_financing_enabled,
       kybStatus: sme.kyb_status || 'PENDING',

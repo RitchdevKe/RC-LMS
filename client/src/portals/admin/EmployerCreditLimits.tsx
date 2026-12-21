@@ -1,8 +1,9 @@
+import { SalaryBands } from '../../components/SalaryBands';
 import { useEffect, useState } from 'react';
 import { apiFetch } from '../../api/client';
 import { formatKes } from '../../types';
 
-type Limit={kind:string;target:string;label:string;cap:number|null;used:number;reserved?:number;free:number;min?:number;max?:number;expiry?:string;review?:string;enabled:boolean};
+type Limit={manual?:boolean;policy?:number;kind:string;target:string;label:string;cap:number|null;used:number;reserved?:number;free:number;min?:number;max?:number;expiry?:string;review?:string;enabled:boolean};
 type RequestRow={id:string;kind:string;target_id:string;amount_cents:number;previous_cents:number|null;maker:string;checker?:string;created_at:string;review_on:string;expires_on:string;status:string;reason:string;decision_note?:string;employee?:string;facility_no?:string;decide:boolean;withdraw:boolean;signed:number};
 type Data={rows:Limit[];requests:RequestRow[];today:string;required:number;verified:boolean;canRequest:boolean};
 const input='mt-1 block min-h-10 w-full min-w-0 rounded-lg border border-[#cfc0e4] bg-white p-2 text-sm font-normal text-[#24143d]';
@@ -55,6 +56,7 @@ export function EmployerCreditLimits({employerId,changed}:{employerId:string;cha
     {!data&&!error&&<p>Loading limits...</p>}
     {data&&<>
     {!data.verified&&<p>Activate this employer and verify KYB before requesting limits.</p>}
+    <SalaryBands/>
     <p>Salary advances share the employer balance. Each employee is also limited by confirmed net pay and payroll eligibility. Expiry stops new use.</p>
     {data.rows.map(row=>{
       const pending=data.requests.some(r=>r.status==='PENDING'&&r.target_id===row.target&&r.kind===row.kind);
@@ -65,7 +67,7 @@ export function EmployerCreditLimits({employerId,changed}:{employerId:string;cha
           <button type="button" className={btn} disabled={busy} onClick={()=>{reset();setEditing(row)}}>{row.target==='NEW'?'Add payroll limit':row.cap===null?'Set limit':'Change or renew'}</button>}
         </div>
         <dl className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-          {Object.entries({'Limit':row.cap===null?(row.kind==='PAYROLL'?'No facility':'Policy only'):formatKes(row.cap),'Utilised':formatKes(row.used),
+          {Object.entries({'Limit':row.cap===null?(row.kind==='PAYROLL'?'No facility':row.manual?'Manual approval needed':row.policy!=null?formatKes(row.policy):'Policy only'):formatKes(row.cap),'Utilised':formatKes(row.used),
             ...(row.reserved!=null?{Reserved:formatKes(row.reserved)}:{}),'Available':formatKes(row.enabled?row.free:0),
             'Review':row.review?(row.review<=data.today?'Due ':'')+row.review:'Unset','Expiry':row.expiry?(row.expiry<data.today?'Expired ':'')+row.expiry:'Unset'}).map(([k,v])=>
              <div key={k}><dt className="text-[#67557b]">{k}</dt><dd className="mt-1 break-words font-semibold">{v}</dd></div>)}

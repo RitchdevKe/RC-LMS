@@ -122,7 +122,7 @@ test('A company can have its own salary advance rate and past advances keep thei
     assert.equal((await save('5', 'sme_missing')).status, 400);
     assert.equal((await save('5')).status, 200);
     assert.equal(salaryAdvanceFeeBps(db, 'sme_1'), 500);
-    assert.equal(salaryAdvanceFeeBps(db, 'sme_2'), 1000, 'other companies keep the standard rate');
+    assert.equal(salaryAdvanceFeeBps(db, 'sme_2'), 1000, 'other employers keep their own rates');
     assert.equal(JSON.stringify(db.prepare('SELECT id,processing_fee_cents,net_payout_cents FROM salary_advances ORDER BY id').all()), past);
 
     // The rate reaches the employer, the employee and the money.
@@ -136,21 +136,21 @@ test('A company can have its own salary advance rate and past advances keep thei
     assert.equal(advance.processing_fee_cents, amount * 0.05);
     assert.equal(advance.net_payout_cents, amount * 0.95);
 
-    // Listed once, cannot bypass approval, and goes back to the standard rate.
+    // Removing a company rate blocks new requests.
     await save('7.5');
     const row = db.prepare("SELECT * FROM rate_overrides WHERE entity_id='sme_1' AND rule_key='SA_PROCESSING_FEE_PCT'").all();
     assert.equal(row.length, 1);
     assert.equal((await call('usr_admin_1', '/operations/settings/rate-overrides/' + row[0].id, 'DELETE')).status, 409);
     assert.equal((await save('')).status, 200);
-    assert.equal(salaryAdvanceFeeBps(db, 'sme_1'), 1000);
+    assert.equal(salaryAdvanceFeeBps(db, 'sme_1'), 0);
 
     // With a second approver required, nothing changes until it is approved.
     db.exec("UPDATE approval_controls SET allow_initiator=0 WHERE action_key='RATES_RULES_CHANGE'");
     const pending = await save('5');
     assert.equal(pending.status, 202);
-    assert.equal(salaryAdvanceFeeBps(db, 'sme_1'), 1000);
+    assert.equal(salaryAdvanceFeeBps(db, 'sme_1'), 0);
     const request = (await call('usr_admin_1', '/operations/settings')).body.rateChangeRequests[0];
-    assert.match(request.summary_json, /Salary advance rate for .*"from":"Standard rate","to":"5%"/);
+    assert.match(request.summary_json, /Salary advance rate for .*"from":"Rate missing","to":"5%"/);
     assert.equal((await call('usr_admin_1', `/operations/settings/change-requests/${pending.body.requestId}/decide`, 'POST', { decision: 'APPROVE' })).status, 403);
     db.exec(`INSERT INTO users(id,email,phone,full_name,password_hash,portal,role,role_id,status,created_at)
       SELECT 'checker','checker@example.test','+254711111116','Other Tester',password_hash,portal,role,role_id,status,created_at FROM users WHERE id='usr_admin_1'`);

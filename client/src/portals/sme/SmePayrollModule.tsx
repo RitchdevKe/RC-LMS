@@ -491,23 +491,15 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
       {isPrepareView ? (
         <>
           {/* 1A. NEW BATCH HERO BANNER */}
-          <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#310264] via-[#45078A] to-[#5B06B8] p-6 text-white shadow-lg">
-            <div className="pointer-events-none absolute -right-12 -top-12 h-48 w-48 rounded-full bg-white/10 blur-2xl" />
-            <div className="pointer-events-none absolute -bottom-16 left-1/3 h-40 w-40 rounded-full bg-[#F86805]/20 blur-2xl" />
+          <div className="pay-section">
             <div className="relative flex flex-wrap items-start justify-between gap-4">
               <div className="space-y-2">
                 <div className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-purple-100">
                   <Sparkles className="h-3.5 w-3.5 text-amber-300" />
                   Payroll Composer &bull; Auto Salary Advance Netting
                 </div>
-                <h1 className="font-display text-2xl font-extrabold tracking-tight">
-                  New Payroll Batch — {sme?.legal_name || 'SME Employer'}
-                </h1>
-                <p className="max-w-2xl text-xs text-purple-100/90">
-                  Compose your payroll cycle, adjust individual employee net salaries if needed,
-                  preview live Salary Advance recovery deductions, and check PF facility headroom
-                  before submitting for independent approval.
-                </p>
+                <h1 className="font-display font-bold">Prepare a payroll batch</h1>
+                <p className="pay-subtitle">Check net pay and advance deductions before submitting for independent approval.</p>
               </div>
 
               <div className="flex flex-wrap items-center gap-2.5">
@@ -563,7 +555,7 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
           </div>
 
           {/* 1B. NEW BATCH KPI STRIP */}
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="pay-metrics">
             <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-sm">
               <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[#5B4D72]">
                 <span>Selected Staff</span>
@@ -946,21 +938,15 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
       ) : (
         <>
           {/* 2A. BATCHES HERO BANNER */}
-          <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#0B5C5F] via-[#0F766E] to-[#115E59] p-6 text-white shadow-lg">
-            <div className="pointer-events-none absolute -right-10 -top-12 h-48 w-48 rounded-full bg-white/10 blur-2xl" />
-            <div className="pointer-events-none absolute -bottom-14 left-1/4 h-40 w-40 rounded-full bg-emerald-300/15 blur-2xl" />
+          <div className="pay-section">
             <div className="relative flex flex-wrap items-start justify-between gap-4">
               <div className="space-y-2">
                 <div className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-teal-100">
                   <ShieldCheck className="h-3.5 w-3.5 text-emerald-300" />
                   Employer approval
                 </div>
-                <h1 className="font-display text-2xl font-extrabold tracking-tight">
-                  Payroll Batches &amp; Approvals — {sme?.legal_name || 'SME Employer'}
-                </h1>
-                <p className="max-w-2xl text-xs text-teal-50/90">
-                  Review employee amounts and payment details before locking a batch. Only someone other than the preparer can approve it.
-                </p>
+                <h1 className="font-display font-bold">Batches and approvals</h1>
+                <p className="pay-subtitle">Review payment details before locking. The preparer cannot approve their own batch.</p>
               </div>
 
               <div className="flex flex-wrap items-center gap-2.5">
@@ -993,10 +979,10 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
           </div>
 
           {/* 2B. BATCHES KPI STRIP */}
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="pay-metrics">
             <div className="rounded-2xl border border-amber-200 bg-amber-50/40 p-4 shadow-sm">
               <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-amber-800">
-                <span>Awaiting SME Approval</span>
+                <span>Awaiting approval</span>
                 <ShieldAlert className="h-4 w-4 text-amber-600" />
               </div>
               <div className="mt-2 font-display text-2xl font-extrabold tabular-nums text-amber-700">

@@ -1,3 +1,5 @@
+import { internalTerms } from '../domain/internalTerms.js';
+import { percentOfCents } from '../domain/money.js';
 import { OPEN_LOAN_DEMAND } from '../domain/loanDemand.js';
 import { ALLOWED_SME_ROLES, TEAM_SELECT } from '../domain/employerOrganisation.js';
 import { approvalControl, gateDecision } from '../domain/approvalControls.js';
@@ -106,7 +108,7 @@ function evaluateLiveControls(db: ReturnType<typeof getDb>) {
     label: `Salary Advance Request Window (${startDay}th–${endDay}th Nairobi)`,
     status: 'PASS',
     metric: inWindow ? `OPEN (Day ${dayOfMonth})` : `CLOSED (Day ${dayOfMonth})`,
-    detail: `${openSaCount} open employer-backed salary advance(s) currently active; 1/3 net salary cap enforced automatically.`,
+    detail: `${openSaCount} open employer-backed salary advance(s) currently active; net pay bands and approved limits apply.`,
     navTarget: 'loans:salary-advance',
   };
 
@@ -2083,7 +2085,7 @@ operationsRouter.get(
       .all(Date.now())
       .map((s: any) => {
         const calc = calculateKenyaPayroll(Number(s.gross_salary_cents));
-        const advanceLimit = s.status==='ONBOARDING' ? 0 : Math.floor(calc.netSalaryCents / 3);
+        const terms=internalTerms(db,s.id,calc.netSalaryCents,Number(s.active_advance_cents));
         return {
           ...s,
           paye_cents: calc.payeCents,
@@ -2092,8 +2094,9 @@ operationsRouter.get(
           ahl_cents: calc.ahlCents,
           statutory_deductions_cents: calc.totalStatutoryCents,
           net_salary_cents: calc.netSalaryCents,
-          one_third_limit_cents: advanceLimit,
-          available_advance_cents: Math.max(0, advanceLimit - Number(s.active_advance_cents || 0)),
+          salary_limit_cents: s.status==='ACTIVE'?terms.cap:0,
+          advance_fee_bps: terms.feeBps, manual_needed: terms.missingManual,
+          available_advance_cents: s.status==='ACTIVE'?terms.free:0,
         };
       });
 
@@ -2509,7 +2512,7 @@ operationsRouter.post(
 
 /**
  * Internal MKASH Staff Salary Advance (strictly separate from External SME Employee Advances)
- * Enforces 1/3 net salary cap, 0% internal fee, and posts balanced GL journal (DR 1260 / CR 1010 or 1020).
+ * Recognise the gross receivable, net outbound evidence and company processing fee.
  */
 operationsRouter.post(
   '/internal-hr/advances',
@@ -2553,20 +2556,18 @@ operationsRouter.post(
     }
 
     const netSalaryCents = calculateKenyaPayroll(Number(member.gross_salary_cents)).netSalaryCents;
-    const oneThirdCap = Math.floor(netSalaryCents / 3);
     const activeSum = (
       db
         .prepare(`SELECT COALESCE(SUM(requested_amount_cents), 0) AS total FROM internal_salary_advances WHERE staff_id = ? AND status = 'DISBURSED'`)
         .get(staffId) as { total: number }
     ).total;
     const reqCents = kesToCents(parsedAmt);
-    if (activeSum + reqCents > oneThirdCap) {
-      const availKes = Math.max(0, Math.floor((oneThirdCap - activeSum) / 100));
-      res.status(400).json({
-        error: `Exceeds 1/3 net salary cap for ${member.full_name}. Available internal advance limit: KES ${availKes.toLocaleString()}.`,
-      });
-      return;
-    }
+    const terms=internalTerms(db,staffId,netSalaryCents,activeSum);
+    if (!terms.feeReady) return void res.status(409).json({error:'Confirm the employer salary advance fee before recording a payout.'});
+    if (terms.missingManual) return void res.status(400).json({error:'Approve a manual employee limit in Employer Credit Limits first.'});
+    if (reqCents%100000 || reqCents>terms.free) return void res.status(400).json({error:'Request in KES 1,000 steps. Available '+formatKes(terms.free)+'.'});
+    const feeCents=percentOfCents(reqCents,terms.feeBps),netCents=reqCents-feeCents;
+    if(channel==='MPESA' && netCents%100) return void res.status(400).json({error:'Choose an amount with a whole-shilling M-Pesa payout or use bank transfer.'});
 
     const creditAcct = channel === 'MPESA' ? '1020' : '1010';
     const now = nowNairobiISO();
@@ -2577,7 +2578,7 @@ operationsRouter.post(
       const rail = channel === 'MPESA' ? 'MPESA' : 'BANK_TRANSFER';
       const account = channel === member.payout_channel ? member.payout_account : channel === 'MPESA' ? member.phone : null;
       if (!reference || !account) return void res.status(400).json({ error: 'Record the payout account on the staff profile and enter the imported outbound statement reference.' });
-      const evidence = findOutboundEvidence(db, reference, rail, reqCents, member.full_name, account, req.auth!.userId);
+      const evidence = findOutboundEvidence(db, reference, rail, netCents, member.full_name, account, req.auth!.userId);
       if (!evidence) return void res.status(409).json({ error: 'No unique unused outbound statement matches this reference, amount, channel and staff member.' });
       const cnt = (db.prepare(`SELECT COUNT(*) AS cnt FROM internal_salary_advances`).get() as { cnt: number }).cnt;
       const id = newId('isa');
@@ -2587,16 +2588,17 @@ operationsRouter.post(
         `INSERT INTO internal_salary_advances (
           id, advance_no, staff_id, staff_name, net_salary_snapshot_cents, one_third_limit_cents,
           requested_amount_cents, fee_cents, net_payout_cents, payout_channel, reason, status, approved_by, requested_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, 'DISBURSED', ?, ?)`
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'DISBURSED', ?, ?)`
       ).run(
         id,
         advNo,
         member.id,
         member.full_name,
         netSalaryCents,
-        oneThirdCap,
+        terms.cap,
         reqCents,
-        reqCents,
+        feeCents,
+        netCents,
         channel,
         reason?.trim() || 'Internal staff salary advance',
         req.auth!.userId,
@@ -2607,7 +2609,7 @@ operationsRouter.post(
       db.prepare(
         `INSERT INTO payment_instructions (id, idempotency_key, direction, channel, source_type, source_id, counterparty_name, account_ref, amount_cents, provider_ref, status, created_by, created_at, updated_at)
          VALUES (?, ?, 'OUTBOUND', ?, 'STAFF_ADVANCE', ?, ?, ?, ?, ?, 'SUCCESS', ?, ?, ?)`
-      ).run(instructionId, 'staff_advance:' + id, channel === 'MPESA' ? 'MPESA_B2C' : rail, id, member.full_name, account, reqCents, evidence.statement_ref, req.auth!.userId, now, now);
+      ).run(instructionId, 'staff_advance:' + id, channel === 'MPESA' ? 'MPESA_B2C' : rail, id, member.full_name, account, netCents, evidence.statement_ref, req.auth!.userId, now, now);
       matchOutboundEvidence(db, evidence.id, instructionId, req.auth!.userId);
       const statement = db.prepare('SELECT value_date FROM reconciliation_entries WHERE id = ?').get(evidence.id) as { value_date: string };
       postJournal(db, {
@@ -2618,7 +2620,8 @@ operationsRouter.post(
         postingDate: statement.value_date,
         lines: [
           { accountCode: '1260', debitCents: reqCents, subledgerRef: `STAFF:${member.staff_no}`, memo: 'Internal staff advance disbursed' },
-          { accountCode: creditAcct, creditCents: reqCents, subledgerRef: advNo, memo: `${channel} disbursement to internal staff` },
+          { accountCode: '4010', creditCents: feeCents, subledgerRef: advNo, memo:'Salary advance processing fee' },
+          { accountCode: creditAcct, creditCents: netCents, subledgerRef: advNo, memo: `${channel} disbursement to internal staff` },
         ],
       });
 
@@ -2631,8 +2634,8 @@ operationsRouter.post(
         req.auth!.userId,
         req.auth!.role,
         id,
-        JSON.stringify({ staffId: member.id, staffNo: member.staff_no, amountCents: reqCents, channel, feeCents: 0, statementId: evidence.id, providerRef: evidence.statement_ref, instructionId }),
-        reason?.trim() || `Disbursed 0%-fee staff advance ${advNo} to ${member.full_name}`,
+        JSON.stringify({ staffId: member.id, staffNo: member.staff_no, amountCents: reqCents, channel, feeCents, netCents, feeBps:terms.feeBps, smeId:terms.sme, salaryLimitCents:terms.cap, statementId: evidence.id, providerRef: evidence.statement_ref, instructionId }),
+        reason?.trim() || `Disbursed staff advance ${advNo} to ${member.full_name}`,
         now
       );
 
@@ -3157,7 +3160,7 @@ operationsRouter.get(
   requireCapability('canView'),
   (req, res) => {
   const db = getDb();
-  const rawConfig = db.prepare(`SELECT * FROM config_register ORDER BY category, key`).all() as any[];
+  const rawConfig = db.prepare(`SELECT * FROM config_register WHERE key<>'SA_ONE_THIRD_DIVISOR' ORDER BY category, key`).all() as any[];
   const cfgMap = new Map<string, string>();
   for (const c of rawConfig) cfgMap.set(c.key, c.value);
 
@@ -3448,7 +3451,6 @@ const ALLOWED_SUBMODULE_IDS = new Set(ALL_ADMIN_SUBMODULES.map((s) => s.submodul
 const ALLOWED_WIDGET_KEYS = new Set(ALL_WIDGET_DEFS.map((w) => w.widgetKey));
 const POLICY_RULE_BOUNDS: Record<string, { min: number; max: number; label: string }> = {
   SA_PROCESSING_FEE_BPS: { min: 0, max: 5000, label: 'Salary Advance Fee (bps)' },
-  SA_ONE_THIRD_DIVISOR: { min: 1, max: 10, label: 'Net Salary Statutory Divisor' },
   SA_WINDOW_START_DAY: { min: 15, max: 15, label: 'Salary Advance Window Start Day' },
   SA_WINDOW_END_DAY: { min: 20, max: 20, label: 'Salary Advance Window End Day' },
   PF_MONTHLY_RATE_PCT: { min: 0, max: 50, label: 'Payroll Financing Monthly Rate %' },
@@ -4189,7 +4191,7 @@ operationsRouter.put('/settings/rates-rules', requirePortal('ADMIN'), requireSub
   for (const u of updates) {
     if (typeof u?.key === 'string' && rateChange(u.key)) {
       const value = String(u.value ?? '').trim();
-      const err = companyFeeError(value) || (companyFeeTarget(getDb(), u.key) ? null : 'Company not found.');
+      const err = (u.key.startsWith(COMPANY_FEE_PREFIX) && value!=='' && Number(value)===0 ? 'Salary advances require a positive fee.' : null) || companyFeeError(value) || (companyFeeTarget(getDb(), u.key) ? null : 'Company not found.');
       if (err) return void res.status(400).json({ error: err });
       updateMap.set(u.key, value === '' ? '' : String(Number(value)));
       continue;
@@ -4215,6 +4217,11 @@ operationsRouter.put('/settings/rates-rules', requirePortal('ADMIN'), requireSub
   }
   const clean = [...updateMap].map(([key, value]) => ({ key, value }));
   const rule = approvalControl(db, 'RATES_RULES_CHANGE');
+  for (const item of clean) {
+    if (rateChange(item.key) && db.prepare(`SELECT 1 FROM settings_change_requests r JOIN json_each(r.payload_json) u
+        WHERE r.kind='RATES_RULES' AND r.status='PENDING' AND json_extract(u.value,'$.key')=?`).get(item.key))
+      return void res.status(409).json({error:'Decide the pending company rate in Rates & Rules first.'});
+  }
   if (!(rule.approvers === 1 && rule.allowInitiator)) {
     if (db.prepare("SELECT 1 FROM settings_change_requests WHERE kind='RATES_RULES' AND status='PENDING'").get())
       return void res.status(409).json({ error: 'A Rates & Rules change is already waiting for approval. Approve or reject it first.' });
@@ -4224,7 +4231,7 @@ operationsRouter.put('/settings/rates-rules', requirePortal('ADMIN'), requireSub
     if (!changed.length) return void res.status(400).json({ error: 'Nothing changed. Edit a rate or rule before saving.' });
     const summary = changed.map((u) => rateChange(u.key) ? {
       key: u.key, label: `${companyRule(u.key)===COMPANY_PF_RULE?'Payroll interest':'Salary advance rate'} for ${companyFeeTarget(db, u.key)!.name}`,
-      from: current.get(u.key) ? `${current.get(u.key)}%` : 'Standard rate', to: u.value ? `${u.value}%` : 'Standard rate',
+      from: current.get(u.key) ? `${current.get(u.key)}%` : (u.key.startsWith(COMPANY_FEE_PREFIX)?'Rate missing':'Facility rate'), to: u.value ? `${u.value}%` : (u.key.startsWith(COMPANY_FEE_PREFIX)?'Block new advances':'Facility rate'),
     } : ({ key: u.key, label: POLICY_RULE_BOUNDS[u.key]?.label || u.key, from: current.get(u.key) ?? null, to: u.value }));
     const requestId = newId('scr');
     const now = nowNairobiISO();
@@ -4291,7 +4298,7 @@ operationsRouter.post('/settings/change-requests/:id/decide', requirePortal('ADM
   const updates = JSON.parse(request.payload_json) as Array<{ key: string; value: string }>;
   if (decision === 'APPROVE') {
     for (const u of updates) {
-      const err = rateChange(u.key) ? (companyFeeTarget(db, u.key) ? companyFeeError(u.value) : 'This company no longer exists. Reject the change.') : validatePolicyUpdate(u.key, u.value);
+      const err = rateChange(u.key) ? (companyFeeTarget(db, u.key) ? (u.key.startsWith(COMPANY_FEE_PREFIX) && u.value!=='' && Number(u.value)===0?'A positive salary advance fee is required.':companyFeeError(u.value)) : 'This company no longer exists. Reject the change.') : validatePolicyUpdate(u.key, u.value);
       if (err) return void res.status(409).json({ error: err });
     }
     const crossErr = policyCrossFieldError(db, new Map(updates.map((u) => [u.key, u.value])));
@@ -4507,7 +4514,7 @@ function buildReportsHubPayload(
   const productFamily = (productFamilyInput || 'ALL').toUpperCase();
 
   // Official branding from Settings > Profile for printable packs
-  const profileRows = db.prepare(`SELECT key, value FROM config_register WHERE key LIKE 'PROFILE_%' OR key IN ('SA_PROCESSING_FEE_BPS','SA_ONE_THIRD_DIVISOR','CBK_CRB_NOTICE_DAYS','AFF_YEAR1_MIN_BPS','AFF_YEAR1_MAX_BPS')`).all() as Array<{ key: string; value: string }>;
+  const profileRows = db.prepare(`SELECT key, value FROM config_register WHERE key LIKE 'PROFILE_%' OR key IN ('SA_PROCESSING_FEE_BPS','CBK_CRB_NOTICE_DAYS','AFF_YEAR1_MIN_BPS','AFF_YEAR1_MAX_BPS')`).all() as Array<{ key: string; value: string }>;
   const cfg = new Map<string, string>();
   for (const r of profileRows) cfg.set(r.key, r.value);
 
@@ -4569,7 +4576,6 @@ function buildReportsHubPayload(
     return principal ? rows.reduce((n, f) => n + Number(f.interest_rate_bps || f.fee_bps || 0) / 100 * f.disbursed_principal_cents, 0) / principal : 0;
   };
 
-  const saFeePct = Number((Number(cfg.get('SA_PROCESSING_FEE_BPS') || 1000) / 100).toFixed(2));
   const rawProductMix = [
     {
       family: 'PAYROLL_FINANCING',
@@ -4583,7 +4589,7 @@ function buildReportsHubPayload(
     },
     {
       family: 'SALARY_ADVANCE',
-      label: `Salary Advances (1/${cfg.get('SA_ONE_THIRD_DIVISOR') || '3'} Cap · ${saFeePct}% standard)`,
+      label: `Salary Advances (Net pay bands · company fee)`,
       color: '#9403AC',
       count: allAdvances.length,
       disbursedCents: sumBy(allAdvances, 'requested_amount_cents'),
@@ -4650,7 +4656,7 @@ function buildReportsHubPayload(
       rate_pct:
         a.requested_amount_cents > 0 && a.processing_fee_cents > 0
           ? Number(((Number(a.processing_fee_cents) / Number(a.requested_amount_cents)) * 100).toFixed(2))
-          : saFeePct,
+          : 0,
       days_past_due: advanceBalance(a) && a.recovery_due_date ? Math.max(0, Math.floor((Date.parse(todayNairobiISO()) - Date.parse(a.recovery_due_date)) / 86400000)) : 0,
       maturity_date: a.recovery_due_date || 'Next Payroll Netting',
       status: a.status,

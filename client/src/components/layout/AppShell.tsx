@@ -195,7 +195,7 @@ export const AppShell: React.FC<{
     user.portal === 'ADMIN'
       ? 'ADMIN COMMAND PORTAL'
       : user.portal === 'SME'
-      ? 'SME EMPLOYER PORTAL'
+      ? 'PAYROLL PORTAL'
       : user.portal === 'EMPLOYEE'
       ? 'EMPLOYEE SALARY ADVANCE'
       : user.portal === 'CLIENT'

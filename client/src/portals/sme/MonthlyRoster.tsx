@@ -106,7 +106,7 @@ export function MonthlyRoster({scope,focus,onReload,initialReview}:{scope?:strin
     finally{setPending(undefined);}
   }
   return <fieldset disabled={busy} className="min-w-0 space-y-4 text-sm text-[#29143f]">
-    <header className="rounded-2xl bg-gradient-to-r from-[#300458] to-[#940555] p-5 text-white">
+    <header className="pay-card pay-roll">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-lg font-bold">Monthly roll call &middot; {period}</h2>
         <span className="rounded-full bg-white/15 px-3 py-1 text-xs font-bold">{state} {dirty?' / UNSAVED':''}</span>
@@ -198,7 +198,7 @@ export function MonthlyRoster({scope,focus,onReload,initialReview}:{scope?:strin
     {review.automaticUssd&&<div className="rounded-xl border border-amber-300 bg-amber-50 p-4">
       <h3 className="font-bold">Automatic USSD salary advances</h3>
       <p>Once MKASH approves payroll, employees can dial *658*3# and confirm an advance. This sends the payout request directly to M-Pesa. Approving payroll alone sends no money.</p>
-      <p>Paybill 4201785 · KES 20, 3,000, 5,000 or 7,500 per request. Each employee can confirm multiple payouts to their verified M-Pesa number up to KES 7,500 total, including pending requests, through {period}-20. A {(review.advanceFeeBps??1000)/100}% fee is deducted. The employer repays the gross amount.</p>
+      <p>Paybill 4201785 · KES 1,000 steps up to the employee’s available limit per request. Each employee can confirm multiple payouts to their verified M-Pesa number up to KES 7,500 total, including pending requests, through {period}-20. {review.advanceFeeBps?'A '+review.advanceFeeBps/100+'% fee is deducted.':'Employer rate missing. New advances are blocked.'} The employer repays the gross amount.</p>
       {canReview&&!review.canSignTerms&&(!review.progress||review.progress.votes.length+1===review.progress.steps.length)&&
         <p className="mt-2 font-bold">A MKASH approver with payment authority must sign the final step.</p>}
     </div>}

@@ -1,10 +1,11 @@
+import { manualSalaryLimit, salaryLimitCents } from '../domain/salaryBands.js';
 import { confirmedNetPayroll } from '../domain/employerLimits.js';
 import {payrollCeiling} from '../domain/payrollBilling.js';
 import { Router, type Request, type Response } from 'express';
 import { getDb, newId, runInTx } from '../db/index.js';
 import { requireAuth, requirePortal, requireCapability, requireSubmodule, type AuthContext } from '../middleware/auth.js';
 import { capabilityIn } from '../domain/rbac.js';
-import { nowNairobiISO, todayNairobiISO, oneThirdCapCents } from '../domain/money.js';
+import { nowNairobiISO, todayNairobiISO } from '../domain/money.js';
 import { approvalControl, approvalSignatures, canSignApproval, clearApprovalSignatures, gateDecision } from '../domain/approvalControls.js';
 import { advanceUsage, approvedLimit, payrollCapacity, type LimitKind } from '../domain/employerLimits.js';
 import { checkSalaryAdvanceEligibility } from '../domain/salaryAdvance.js';
@@ -38,11 +39,13 @@ function limits(db:Db,s:Row){
   const aggregate=approvedLimit(db,s.id,'AGGREGATE',s.id),used=advanceUsage(db,s.id);
   const people=employees.map(e=>{
     const target=String(e.id),last=approvedLimit(db,s.id,'EMPLOYEE',target);
-    const policy=oneThirdCapCents(Number(e.net_salary_cents),'WHOLE_SHILLING_FLOOR');
     const eligibility=checkSalaryAdvanceEligibility(db,target,undefined,true);
-    return {kind:'EMPLOYEE',target,label:e.full_name+' / '+e.employee_code,cap:last?.amount_cents??null,
+    const net=eligibility.netSalaryCents;
+    const manual=manualSalaryLimit(net);
+    const policy=manual?Number(product(db,false)?.max_amount_cents||0):salaryLimitCents(net);
+    return {kind:'EMPLOYEE',manual,policy:eligibility.salaryLimitCents,target,label:e.full_name+' / '+e.employee_code,cap:last?.amount_cents??null,
       used:advanceUsage(db,s.id,target),free:eligibility.availableLimitCents,review:last?.review_on,
-      expiry:last?.expires_on,max:policy,enabled:!!s.salary_advance_enabled};
+      expiry:last?.expires_on,max:policy,enabled:!!s.salary_advance_enabled && !!eligibility.snapshotId && policy>0};
   });
   const pool=people.reduce((sum,e)=>sum+e.free,0);
   rows.push({kind:'AGGREGATE',target:s.id,label:'Salary advances / all employees',cap:aggregate?.amount_cents??null,

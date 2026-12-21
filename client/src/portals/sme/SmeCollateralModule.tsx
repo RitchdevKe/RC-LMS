@@ -428,9 +428,7 @@ export const SmeCollateralModule: React.FC<SmeCollateralModuleProps> = ({
   return (
     <div className="space-y-6">
       {/* 1. ROYAL PURPLE HERO BANNER */}
-      <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#310264] via-[#45078A] to-[#5B06B8] p-6 text-white shadow-lg">
-        <div className="pointer-events-none absolute -right-12 -top-12 h-48 w-48 rounded-full bg-white/10 blur-2xl" />
-        <div className="pointer-events-none absolute -bottom-16 left-1/3 h-40 w-40 rounded-full bg-[#F86805]/20 blur-2xl" />
+      <div className="pay-section">
         <div className="relative flex flex-wrap items-start justify-between gap-4">
           <div className="space-y-2.5">
             <div className="flex flex-wrap items-center gap-2">
@@ -446,13 +444,8 @@ export const SmeCollateralModule: React.FC<SmeCollateralModuleProps> = ({
                 Coverage: {metrics.totalDebtCents ? metrics.coverageRatioPct + '% FSV/Debt' : 'No outstanding debt'}
               </span>
             </div>
-            <h1 className="font-display text-2xl font-extrabold tracking-tight">
-              Pledged Collateral &amp; Infrastructure Rights — {sme?.legal_name || 'SME Employer'}
-            </h1>
-            <p className="max-w-2xl text-xs text-purple-100/90">
-              Monitor Forced Sale Value (FSV) after policy haircuts, verify MPSR perfection and
-              facility security coverage, declare new pledgeable assets, and renew insurance cover.
-            </p>
+            <h1 className="font-display font-bold">Assets and rights</h1>
+                <p className="pay-subtitle">Check collateral values, security coverage and insurance renewals.</p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -494,7 +487,7 @@ export const SmeCollateralModule: React.FC<SmeCollateralModuleProps> = ({
       </div>
 
       {/* 2. 4-CARD COLLATERAL PORTFOLIO KPI STRIP */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="pay-metrics">
         <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-sm">
           <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[#5B4D72]">
             <span>Portfolio FSV</span>

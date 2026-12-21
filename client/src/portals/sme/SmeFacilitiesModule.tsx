@@ -517,9 +517,7 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
       {isCreditLinesView ? (
         <>
           {/* 1A. CREDIT LINES HERO BANNER */}
-          <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#310264] via-[#45078A] to-[#5B06B8] p-6 text-white shadow-lg">
-            <div className="pointer-events-none absolute -right-12 -top-12 h-48 w-48 rounded-full bg-white/10 blur-2xl" />
-            <div className="pointer-events-none absolute -bottom-16 left-1/3 h-40 w-40 rounded-full bg-[#F86805]/20 blur-2xl" />
+          <div className="pay-section">
             <div className="relative flex flex-wrap items-start justify-between gap-4">
               <div className="space-y-2.5">
                 <div className="flex flex-wrap items-center gap-2">
@@ -535,13 +533,8 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
                     {portfolioMetrics.activeCount === 1 ? '' : 's'}
                   </span>
                 </div>
-                <h1 className="font-display text-2xl font-extrabold tracking-tight">
-                  SME Credit Facilities — {sme?.legal_name || 'SME Employer'}
-                </h1>
-                <p className="max-w-2xl text-xs text-purple-100/90">
-                  Inspect approved limits, real-time drawdown headroom, contractual pricing &amp;
-                  no-auto-debit mandates, and 3-constraint maturity dates per credit line.
-                </p>
+                <h1 className="font-display font-bold">Credit lines</h1>
+                <p className="pay-subtitle">Select a facility to view its statement, pricing and repayment dates.</p>
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
@@ -583,7 +576,7 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
           </div>
 
           {/* 1B. PORTFOLIO KPI STRIP */}
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="pay-metrics">
             <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-sm">
               <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[#5B4D72]">
                 <span>Total Approved Limits</span>
@@ -1085,23 +1078,15 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
       ) : (
         <>
           {/* 2A. APPLY CREDIT HERO BANNER */}
-          <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#0B5C5F] via-[#0F766E] to-[#115E59] p-6 text-white shadow-lg">
-            <div className="pointer-events-none absolute -right-10 -top-12 h-48 w-48 rounded-full bg-white/10 blur-2xl" />
-            <div className="pointer-events-none absolute -bottom-14 left-1/4 h-40 w-40 rounded-full bg-emerald-300/15 blur-2xl" />
+          <div className="pay-section">
             <div className="relative flex flex-wrap items-start justify-between gap-4">
               <div className="space-y-2">
                 <div className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-teal-100">
                   <Sparkles className="h-3.5 w-3.5 text-emerald-300" />
                   Guided Credit Origination &amp; Policy v1.0 Sizing
                 </div>
-                <h1 className="font-display text-2xl font-extrabold tracking-tight">
-                  Apply for SME Credit — {sme?.legal_name || 'SME Employer'}
-                </h1>
-                <p className="max-w-2xl text-xs text-teal-50/90">
-                  Submit financing applications for Digital Infrastructure, Working Capital, or
-                  Payroll Financing with live 70% ARR sizing checks, collateral linking, and
-                  real-time underwriting stage tracking.
-                </p>
+                <h1 className="font-display font-bold">Apply for credit</h1>
+                <p className="pay-subtitle">Choose a product, review eligibility and track the application.</p>
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
@@ -1143,7 +1128,7 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
           </div>
 
           {/* 2B. ORIGINATION KPI STRIP */}
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="pay-metrics">
             <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-sm">
               <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[#5B4D72]">
                 <span>In-Review Applications</span>

@@ -508,7 +508,7 @@ export const CreditModule: React.FC<CreditModuleProps> = ({
                         <p className="mt-1.5 text-[11px] text-[#310264]">
                           {selectedApp.product_family === 'PAYROLL_FINANCING'
                             ? 'Payroll Financing is fully secured via employer payroll undertaking, maker-checker roster verification, and 3-constraint maturity controls.'
-                            : 'Salary Advance is fully secured via employer obligor undertaking, 1/3 net-salary cap, and automatic monthly payroll deduction netting.'}{' '}
+                            : 'Salary Advance is fully secured via employer obligor undertaking, fixed net pay bands, and automatic monthly payroll deduction netting.'}{' '}
                           Alternative-Data Credit Scoring (Policy v1.0) applies only to Working Capital and Digital Infrastructure Financing.
                         </p>
                       </div>

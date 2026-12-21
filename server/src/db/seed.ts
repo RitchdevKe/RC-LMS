@@ -145,7 +145,6 @@ export function seedDatabase(db: DatabaseSync): void {
     ['SA_WINDOW_START_DAY', '15', 'SALARY_ADVANCE', 'Monthly start day (inclusive) for employee Salary Advance requests', 'Head of Product'],
     ['SA_WINDOW_END_DAY', '20', 'SALARY_ADVANCE', 'Monthly end day (inclusive) for employee Salary Advance requests', 'Head of Product'],
     ['SA_PROCESSING_FEE_BPS', '1000', 'SALARY_ADVANCE', 'Salary Advance processing fee in basis points (1000 = 10%)', 'Finance & Pricing'],
-    ['SA_ONE_THIRD_DIVISOR', '3', 'SALARY_ADVANCE', 'Confirmed one-third net salary eligibility cap divisor', 'Credit Policy'],
     ['SA_SIMULATED_DAY_OF_MONTH', 'LIVE', 'TESTING', 'Override day-of-month (1-31) or LIVE for Africa/Nairobi system clock', 'QA / Admin'],
     ['PF_MAX_CALENDAR_DAYS', '30', 'PAYROLL_FINANCING', 'Maximum calendar days to Payroll Financing maturity', 'Credit Policy'],
     ['PF_BEFORE_25TH_DAY', '24', 'PAYROLL_FINANCING', 'Latest day of following month satisfying before-25th rule', 'Credit Policy'],
@@ -170,7 +169,7 @@ export function seedDatabase(db: DatabaseSync): void {
     'prd_sa', 'SA-STD-V1', 'SALARY_ADVANCE', 'Salary Advance (Employer-Backed)',
     'SME Employees (Pre-Approved Roster)', 'ADVANCE',
     kesToCents(1000), kesToCents(200000), 1000, 0, 0, 0,
-    JSON.stringify({ capRule: 'ONE_THIRD_NET_SALARY', windowDays: [15, 20], obligor: 'EMPLOYER', autoApprove: true })
+    JSON.stringify({ capRule: 'FIXED_NET_PAY_BANDS', windowDays: [15, 20], obligor: 'EMPLOYER', autoApprove: true })
   );
   prodStmt.run(
     'prd_pf', 'PF-OVR-V1', 'PAYROLL_FINANCING', 'Payroll Financing / Payroll Overdraft',
@@ -378,6 +377,8 @@ export function seedDatabase(db: DatabaseSync): void {
     ) VALUES ('rst_sme2_202611', 'sme_2', '2026-11', 'usr_sme2_owner', 'usr_sme2_owner', 'CONFIRMED', 2, 0, 0, 0, ?, ?, ?)`
   ).run(kesToCents(190000), T.rosterInit, T.rosterNov);
 
+  // Explicit fixture rates for test employers only. Missing company pricing blocks new borrowing.
+  db.exec("INSERT INTO rate_overrides(id,entity_type,entity_id,entity_name,rule_key,override_value,updated_by,updated_at) SELECT 'fixture_fee_'||id,'SME',id,legal_name,'SA_PROCESSING_FEE_PCT','10','usr_admin_1','2026-11-01' FROM smes WHERE id IN ('sme_1','sme_2')");
   const employees = [
     ['emp_1', 'sme_1', 'SF-001', 'Faith Mutua', '32445566', '+254714556677', 'MPESA', '+254714556677', null, 60000, 'ACTIVE', 'rst_sme1_202611'],
     ['emp_2', 'sme_1', 'SF-002', 'Kevin Otieno', '33556677', '+254725667788', 'MPESA', '+254725667788', null, 48000, 'ACTIVE', 'rst_sme1_202611'],
@@ -931,7 +932,7 @@ export function seedDatabase(db: DatabaseSync): void {
        ('ntf_2', 'ADMIN', 'Cheque Pending Clearing', 'Cheque CHQ-004912-NCBA (KES 300,000) from Savanna Fiber Ltd awaits clearing confirmation.', 'WARNING', 0, ?),
        ('ntf_3', 'ADMIN', 'Payroll Financing Maturity Alert', 'DRW-00001 (KES 650,000) matures on 2026-11-24 (controlled by before-25th rule).', 'ALERT', 0, ?),
        ('ntf_4', 'SME', 'Roster Confirmed for 2026-11', '5 employees confirmed on Savanna Fiber Ltd roster; Salary Advance eligibility refreshed.', 'SUCCESS', 0, ?),
-       ('ntf_5', 'EMPLOYEE', 'Salary Advance Window Open', 'You are eligible for up to KES 20,000 (1/3 of KES 60,000 net salary) until the 20th.', 'INFO', 0, ?)`
+       ('ntf_5', 'EMPLOYEE', 'Salary Advance Window Open', 'You are eligible for up to KES 20,000 (KES 60,000 net salary band) until the 20th.', 'INFO', 0, ?)`
   ).run(T.sa1, T.rcp2, T.pbLocked, T.rosterNov, T.sa1);
 
   // =========================================================================

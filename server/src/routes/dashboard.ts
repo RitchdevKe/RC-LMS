@@ -1,8 +1,8 @@
 import { OPEN_LOAN_DEMAND } from '../domain/loanDemand.js';
 import { Router } from 'express';
 import { getDb, newId } from '../db/index.js';
-import { isSubmoduleAllowed } from '../domain/rbac.js';
-import { requireAuth, requirePortal, requireSubmodule } from '../middleware/auth.js';
+import { capabilityIn, isSubmoduleAllowed } from '../domain/rbac.js';
+import { requireAuth, requirePortal, requireCapability, requireSubmodule } from '../middleware/auth.js';
 import { formatKes, nowNairobiISO, todayNairobiISO } from '../domain/money.js';
 
 const MONTH_LABELS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -268,7 +268,7 @@ dashboardRouter.get('/overview', requireSubmodule('dashboard:overview', 'dashboa
       label: 'Salary Advance Book',
       valueCents: saExposure.sa_outstanding_cents,
       formattedValue: formatKes(saExposure.sa_outstanding_cents),
-      context: `Employer obligor • 1/3 net salary cap`,
+      context: `Employer obligor • limit at issue`,
       tone: 'orange',
       sparkline: saSpark,
     },
@@ -477,38 +477,68 @@ dashboardRouter.get('/overview', requireSubmodule('dashboard:overview', 'dashboa
   });
 });
 
-dashboardRouter.get('/quick-search', requireSubmodule('dashboard:quick-search'), (req, res) => {
+dashboardRouter.get('/quick-search', requireSubmodule('dashboard:quick-search'), requireCapability('canView'), (req, res) => {
   if (req.query.q !== undefined && typeof req.query.q !== 'string') return void res.status(400).json({ error: 'Search text must be a single value.' });
   const q = String(req.query.q || '').trim();
-  if (!q) {
-    res.json({ results: [] });
-    return;
-  }
+  const category = req.query.category ?? 'ALL';
+  const legacy=req.query.category===undefined;
+  const products:Record<string,string>={
+    WORKING_CAPITAL:'loans:working-capital',PAYROLL_FINANCING:'loans:payroll-financing',
+    DIGITAL_INFRASTRUCTURE:'loans:digital-infra',INDIVIDUAL_LOAN:'loans:register',
+  };
+  if(typeof category!=='string'||!['ALL','SME','INDIVIDUAL','SALARY_ADVANCE','PAYROLL_BATCH',...Object.keys(products)].includes(category))
+    return void res.status(400).json({error:'Choose a valid search category.'});
+  res.set('Cache-Control','no-store');
+  if (!q && category==='ALL') return void res.json({results:[]});
   if (q.length > 100) return void res.status(400).json({ error: 'Search text must be 100 characters or fewer.' });
   const db = getDb();
-  const can = (id: string) => isSubmoduleAllowed(req.auth!.access, id);
-  // Treat % and _ as plain characters, not wildcards.
-  const like = `%${q.replace(/[\\%_]/g, (c) => '\\' + c)}%`;
-
-  const smes = !can('registration:smes') ? [] : db
-    .prepare(`SELECT id, trading_name AS title, registration_number AS subtitle, 'SME' AS type FROM smes WHERE trading_name LIKE ? ESCAPE '\\' OR legal_name LIKE ? ESCAPE '\\' OR registration_number LIKE ? ESCAPE '\\' LIMIT 8`)
-    .all(like, like, like);
-  const facilities = !can('loans:register') ? [] : db
-    .prepare(`SELECT id, facility_no AS title, obligor_name || ' • ' || product_family AS subtitle, 'FACILITY' AS type FROM facilities WHERE facility_no LIKE ? ESCAPE '\\' OR obligor_name LIKE ? ESCAPE '\\' LIMIT 8`)
-    .all(like, like);
-  const individuals = !can('registration:individuals') ? [] : db
-    .prepare(`SELECT id, full_name AS title, 'ID: ****' || SUBSTR(national_id, -4) AS subtitle, 'INDIVIDUAL' AS type FROM individual_customers WHERE full_name LIKE ? ESCAPE '\\' OR national_id = ? LIMIT 8`)
-    .all(like, q);
-  const batches = !can('payroll:batches') ? [] : db
-    .prepare(`SELECT id, batch_no AS title, period_label || ' • ' || status AS subtitle, 'PAYROLL_BATCH' AS type FROM payroll_batches WHERE batch_no LIKE ? ESCAPE '\\' OR period_label LIKE ? ESCAPE '\\' LIMIT 8`)
-    .all(like, like);
-
+  const can = (id:string)=>capabilityIn(req.auth!.access,'canView',id);
+  const selected=(key:string)=>category==='ALL'||category===key;
+  const like='%'+q.replace(/[\\%_]/g,c=>'\\'+c)+'%';
+  // Each branch is authorised separately before it can enter the search.
+  const queries:string[]=[];
+  const values:string[]=[];
+  if(selected('SME')&&can('registration:smes')){
+    queries.push(`SELECT id,trading_name title,legal_name||' · '||registration_number subtitle,'SME' type,status,created_at stamp FROM smes
+      WHERE trading_name LIKE ? ESCAPE '\\' OR legal_name LIKE ? ESCAPE '\\' OR registration_number LIKE ? ESCAPE '\\'`);
+    values.push(like,like,like);
+  }
+  if(selected('INDIVIDUAL')&&can('registration:individuals')){
+    queries.push(`SELECT id,full_name,'ID ****'||substr(national_id,-4),'INDIVIDUAL',status,created_at FROM individual_customers
+      WHERE full_name LIKE ? ESCAPE '\\' OR national_id=?`);
+    values.push(like,q);
+  }
+  if(!legacy && selected('SALARY_ADVANCE')&&can('loans:salary-advance')){
+    queries.push(`SELECT a.id,a.advance_no,a.employee_name||' · '||s.trading_name||COALESCE(' · Account '||l.account_no,''),'SALARY_ADVANCE',a.status,a.requested_at
+      FROM salary_advances a JOIN smes s ON s.id=a.sme_id LEFT JOIN loan_accounts l ON l.advance_id=a.id
+      WHERE a.advance_no LIKE ? ESCAPE '\\' OR a.employee_name LIKE ? ESCAPE '\\' OR s.trading_name LIKE ? ESCAPE '\\'
+        OR s.legal_name LIKE ? ESCAPE '\\' OR CAST(l.account_no AS TEXT)=?`);
+    values.push(like,like,like,like,q);
+  }
+  if(selected('PAYROLL_BATCH')&&can('payroll:batches')){
+    queries.push(`SELECT p.id,p.batch_no,s.trading_name||' · '||p.period_label,'PAYROLL_BATCH',p.status,p.created_at
+      FROM payroll_batches p JOIN smes s ON s.id=p.sme_id
+      WHERE p.batch_no LIKE ? ESCAPE '\\' OR p.period_label LIKE ? ESCAPE '\\' OR s.trading_name LIKE ? ESCAPE '\\' OR s.legal_name LIKE ? ESCAPE '\\'`);
+    values.push(like,like,like,like);
+  }
+  const families=Object.keys(products).filter(f=>selected(f) && (can('loans:register')||(!legacy&&can(products[f]))));
+  if(families.length){
+    queries.push(`SELECT f.id,f.facility_no,f.obligor_name||COALESCE(' · Account '||l.account_no,''),f.product_family,f.status,f.created_at
+      FROM facilities f LEFT JOIN loan_accounts l ON l.facility_id=f.id
+      WHERE f.product_family IN (${families.map(()=>'?').join(',')}) AND
+        (f.facility_no LIKE ? ESCAPE '\\' OR f.obligor_name LIKE ? ESCAPE '\\' OR CAST(l.account_no AS TEXT)=?)`);
+    values.push(...families,like,like,q);
+  }
+  const results=queries.length ? db.prepare(`SELECT id,title,subtitle,type,status FROM (
+    SELECT NULL id,NULL title,NULL subtitle,NULL type,NULL status,NULL stamp WHERE 0
+    UNION ALL ${queries.join(' UNION ALL ')}
+    ) ORDER BY stamp DESC,id LIMIT 101`).all(...values):[];
   db.prepare(
     `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, action, entity_type, entity_id, reason, created_at)
      VALUES (?, ?, ?, ?, 'ADMIN', 'QUICK_SEARCH_LOOKUP', 'SEARCH', ?, 'Admin Quick Search query', ?)`
   ).run(newId('aud'), newId('search'), req.auth!.userId, req.auth!.role, 'quick-search', nowNairobiISO());
 
-  res.json({ results: [...facilities, ...smes, ...individuals, ...batches] });
+  res.json({ results:results.slice(0,100), ...(results.length>100?{truncated:true}:{}) });
 });
 
 /**

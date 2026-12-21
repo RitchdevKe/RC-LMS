@@ -1,3 +1,4 @@
+import { SalaryBands } from '../../components/SalaryBands';
 import { QaAdvanceLedger } from '../../components/QaAdvanceLedger';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
@@ -24,6 +25,7 @@ import {
   Wallet,
 } from 'lucide-react';
 import { apiFetch } from '../../api/client';
+import { EmployerStatement } from './EmployerStatement';
 import { SalaryStatement, STATEMENT_STATUSES } from '../../components/SalaryStatement';
 import { AuthUser, formatKes } from '../../types';
 import { Badge } from '../../components/common/Badge';
@@ -94,7 +96,7 @@ export const SmeAdvancesModule: React.FC<SmeAdvancesModuleProps> = ({
     enabled: Boolean(sme?.salary_advance_enabled ?? 1),
     windowStartDay: 15,
     windowEndDay: 20,
-    feeBps: 1000,
+    feeBps: 0,
   };
 
   // Ledger state (sme:sa-ledger)
@@ -148,12 +150,12 @@ export const SmeAdvancesModule: React.FC<SmeAdvancesModuleProps> = ({
       const isDepartedFollowUp =
         sa.employer_followup_flag === 1 ||
         (isUnsettled && !!emp && emp.status !== 'ACTIVE');
-      const oneThirdCap = Number(sa.one_third_limit_cents || 0);
+      const issuedLimit = Number(sa.one_third_limit_cents || 0);
       const principalCents = Number(sa.requested_amount_cents || 0);
       const remainingCents = isUnsettled ? Number(sa.remaining_recovery_cents ?? principalCents) : 0;
       const canSelect = remainingCents > 0 && !sa.reserved_batch_no;
       const capUsagePct =
-        oneThirdCap > 0 ? Math.min(100, Math.round((principalCents / oneThirdCap) * 100)) : 0;
+        issuedLimit > 0 ? Math.min(100, Math.round((principalCents / issuedLimit) * 100)) : 0;
 
       return {
         ...sa,
@@ -214,7 +216,7 @@ export const SmeAdvancesModule: React.FC<SmeAdvancesModuleProps> = ({
 
     const fallbackCapCents = employees
       .filter((e) => e.status === 'ACTIVE')
-      .reduce((sum, e) => sum + Math.floor(Number(e.net_salary_cents || 0) / 3), 0);
+      .reduce((sum, e) => sum + Number(e.advance_limit_cents ?? 0), 0);
     const theoreticalCapCents = Number(
       analytics.totalTheoreticalSaCapCents ?? fallbackCapCents
     );
@@ -239,7 +241,12 @@ export const SmeAdvancesModule: React.FC<SmeAdvancesModuleProps> = ({
       payrollSettledCents,
       employerSettledCount: employerSettled.length,
       employerSettledCents,
-      totalSettledCents: payrollSettledCents + employerSettledCents,
+      // Include partial recoveries as well as advances settled in full.
+      totalRecoveredCents: enrichedAdvances.reduce((sum, a) =>
+        STATEMENT_STATUSES.includes(a.status)
+          ? sum + Math.max(0, Number(a.requested_amount_cents) - a.remainingCents)
+          : sum, 0),
+      partialCount: open.filter(a=>a.remainingCents > 0 && a.remainingCents < a.requested_amount_cents).length,
       settledHistory: [...employerSettled, ...payrollSettled].sort((a, b) => {
         const ta = new Date(a.settled_at || a.requested_at || 0).getTime();
         const tb = new Date(b.settled_at || b.requested_at || 0).getTime();
@@ -347,7 +354,7 @@ export const SmeAdvancesModule: React.FC<SmeAdvancesModuleProps> = ({
         'Roster Status',
         'Requested Date',
         'Net Salary Basis (KES)',
-        '1/3 Cap (KES)',
+        'Limit at issue (KES)',
         'Principal (KES)',
         'Fee Withheld (KES)',
         'Net Disbursed (KES)',
@@ -500,30 +507,30 @@ export const SmeAdvancesModule: React.FC<SmeAdvancesModuleProps> = ({
     }
   };
 
+  const [showStatement,setShowStatement] = useState(false);
+  const hasPaid = salaryAdvances.some(a=>STATEMENT_STATUSES.includes(a.status));
   const isLedgerView = activeNav === 'sme:sa-ledger';
-  const feePctText = `${Number(saConfig.feeBps ?? 1000) / 100}% Fee`;
+  const feePctText = saConfig.feeBps ? Number(saConfig.feeBps)/100+'% fee' : 'Employer rate missing';
 
   return (
     <div className="space-y-6">
       {isLedgerView ? (
         <>
           {/* 1A. SA LEDGER HERO BANNER */}
-          <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#310264] via-[#45078A] to-[#5B06B8] p-6 text-white shadow-lg">
-            <div className="pointer-events-none absolute -right-12 -top-12 h-48 w-48 rounded-full bg-white/10 blur-2xl" />
-            <div className="pointer-events-none absolute -bottom-16 left-1/3 h-40 w-40 rounded-full bg-[#F86805]/20 blur-2xl" />
+          <div className="pay-section">
             <div className="relative flex flex-wrap items-start justify-between gap-4">
               <div className="space-y-2.5">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="inline-flex items-center gap-1.5 rounded-full border border-white/25 bg-white/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-purple-100">
                     <ShieldCheck className="h-3.5 w-3.5 text-amber-300" />
-                    Section 2.2.2 Employer Obligor
+                    Employer recovery
                   </span>
                   <span className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-3 py-1 text-[11px] font-semibold text-purple-100">
                     <CalendarClock className="h-3.5 w-3.5 text-emerald-300" />
                     Window: Day {saConfig.windowStartDay}–{saConfig.windowEndDay}
                   </span>
                   <span className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-3 py-1 text-[11px] font-semibold text-purple-100">
-                    1/3 Net Salary Cap &bull; {feePctText}
+                    Fixed net pay bands &bull; {feePctText}
                   </span>
                   <span
                     className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-bold ${
@@ -536,18 +543,15 @@ export const SmeAdvancesModule: React.FC<SmeAdvancesModuleProps> = ({
                   </span>
                 </div>
 
-                <h1 className="font-display text-2xl font-extrabold tracking-tight">
-                  Salary Advance Obligor Ledger — {sme?.legal_name || 'SME Employer'}
-                </h1>
-                <p className="max-w-2xl text-xs text-purple-100/90">
-                  Track employee salary advances where your organisation is the contractual primary
-                  obligor, monitor departed-staff exposure requiring direct settlement, and audit 1/3
-                  net-salary cap compliance.
-                </p>
+                <h1 className="font-display font-bold">Salary advance ledger</h1>
+                <p className="pay-subtitle">Review payouts, payroll deductions and outstanding advances by employee.</p>
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
-                {salaryAdvances.some((a) => STATEMENT_STATUSES.includes(a.status)) && user.portal === 'SME' && <SalaryStatement own="employer" />}
+                {hasPaid && user.portal === 'SME' && <>
+                  <button type="button" aria-expanded={showStatement} aria-controls={showStatement?'employer-statement':undefined} onClick={()=>setShowStatement(v=>!v)}>{showStatement?'Close statement':'View statement'}</button>
+                  <SalaryStatement own="employer" />
+                </>}
                 {onNavigate && (
                   <>
                     <button
@@ -585,11 +589,14 @@ export const SmeAdvancesModule: React.FC<SmeAdvancesModuleProps> = ({
             </div>
           </div>
 
+          {user.portal === 'SME' && (hasPaid ? showStatement && <EmployerStatement advances={salaryAdvances} refresh={onReload}/> : <p className="pay-section">Statements will appear here after the first paid advance.</p>)}
+
+          <SalaryBands/>
           {/* 1B. SA LEDGER 4-CARD KPI STRIP */}
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="pay-metrics">
             <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-sm">
               <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[#5B4D72]">
-                <span>Open Obligor Exposure</span>
+                <span>Outstanding advances</span>
                 <HandCoins className="h-4 w-4 text-[#5B06B8]" />
               </div>
               <div className="mt-2 font-display text-2xl font-extrabold tabular-nums text-[#310264]">
@@ -602,7 +609,7 @@ export const SmeAdvancesModule: React.FC<SmeAdvancesModuleProps> = ({
 
             <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-sm">
               <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[#5B4D72]">
-                <span>1/3 Workforce SA Cap</span>
+                <span>Advance capacity used</span>
                 <Sparkles className="h-4 w-4 text-[#5B06B8]" />
               </div>
               <div className="mt-2 flex items-baseline justify-between">
@@ -648,15 +655,15 @@ export const SmeAdvancesModule: React.FC<SmeAdvancesModuleProps> = ({
 
             <div className="rounded-2xl border border-emerald-200 bg-emerald-50/40 p-4 shadow-sm">
               <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-emerald-800">
-                <span>Total Settled Volume</span>
+                <span>Total recovered</span>
                 <BadgeCheck className="h-4 w-4 text-emerald-600" />
               </div>
               <div className="mt-2 font-display text-2xl font-extrabold tabular-nums text-emerald-700">
-                {formatKes(metrics.totalSettledCents)}
+                {formatKes(metrics.totalRecoveredCents)}
               </div>
               <div className="mt-1 text-[11px] tabular-nums text-emerald-800/90">
-                {metrics.payrollSettledCount} Payroll Netted &bull; {metrics.employerSettledCount}{' '}
-                Employer Remitted
+                {metrics.payrollSettledCount} netted · {metrics.employerSettledCount} remitted
+                {metrics.partialCount > 0 && ' · ' + metrics.partialCount + ' partially paid'}
               </div>
             </div>
           </div>
@@ -673,7 +680,7 @@ export const SmeAdvancesModule: React.FC<SmeAdvancesModuleProps> = ({
                     Employee Beneficiary Salary Advance Ledger
                   </h2>
                   <p className="text-xs text-[#5B4D72]">
-                    Select any row to audit 1/3 salary cap compliance, fee breakdown, and settlement
+                    Select any row to audit the limit at issue, fee breakdown, and settlement
                     trail.
                   </p>
                 </div>
@@ -753,7 +760,7 @@ export const SmeAdvancesModule: React.FC<SmeAdvancesModuleProps> = ({
                     <tr className="border-b border-[#E6E0F0] text-[10px] font-bold uppercase tracking-wider text-[#5B4D72]">
                       <th className="py-2.5 pr-3">Advance</th>
                       <th className="py-2.5 pr-3">Employee &amp; Roster</th>
-                      <th className="py-2.5 pr-3">1/3 Cap Usage</th>
+                      <th className="py-2.5 pr-3">Advance limit Usage</th>
                       <th className="py-2.5 pr-3 text-right">Principal</th>
                       <th className="py-2.5 pr-3 text-right">Fee / Net Paid</th>
                       <th className="py-2.5 pr-3">Channel</th>
@@ -878,7 +885,7 @@ export const SmeAdvancesModule: React.FC<SmeAdvancesModuleProps> = ({
                       <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-900">
                         <div className="flex items-center gap-1.5 font-bold text-rose-800">
                           <AlertTriangle className="h-4 w-4 shrink-0" />
-                          Section 2.2.2 Departed Staff Obligor Alert
+                          Departed employee · balance due
                         </div>
                         <p className="mt-1 text-[11px] text-rose-800">
                           Employee roster status is <strong>{selectedAdvance.rosterStatus}</strong>.
@@ -897,10 +904,10 @@ export const SmeAdvancesModule: React.FC<SmeAdvancesModuleProps> = ({
                       </div>
                     )}
 
-                    {/* 1/3 Net Salary Cap Gauge */}
+                    {/* Limit at issue */}
                     <div className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FC] p-3 text-xs">
                       <div className="flex items-center justify-between font-bold text-[#310264]">
-                        <span>1/3 Net Salary Cap Gauge</span>
+                        <span>Limit at issue</span>
                         <span className="tabular-nums">{selectedAdvance.capUsagePct}% used</span>
                       </div>
                       <div className="mt-2 h-2.5 w-full overflow-hidden rounded-full bg-[#E6E0F0]">
@@ -919,7 +926,7 @@ export const SmeAdvancesModule: React.FC<SmeAdvancesModuleProps> = ({
                           </span>
                         </div>
                         <div className="flex justify-between">
-                          <span className="text-[#5B4D72]">1/3 Statutory Limit</span>
+                          <span className="text-[#5B4D72]">Limit at issue</span>
                           <span className="font-semibold tabular-nums text-[#310264]">
                             {formatKes(selectedAdvance.one_third_limit_cents)}
                           </span>
@@ -1018,23 +1025,15 @@ export const SmeAdvancesModule: React.FC<SmeAdvancesModuleProps> = ({
       ) : (
         <>
           {/* 2A. REMITTANCES HERO BANNER */}
-          <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#0B5C5F] via-[#0F766E] to-[#115E59] p-6 text-white shadow-lg">
-            <div className="pointer-events-none absolute -right-10 -top-12 h-48 w-48 rounded-full bg-white/10 blur-2xl" />
-            <div className="pointer-events-none absolute -bottom-14 left-1/4 h-40 w-40 rounded-full bg-emerald-300/15 blur-2xl" />
+          <div className="pay-section">
             <div className="relative flex flex-wrap items-start justify-between gap-4">
               <div className="space-y-2">
                 <div className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-teal-100">
                   <Banknote className="h-3.5 w-3.5 text-emerald-300" />
                   Month-End Deduction Schedule &amp; Direct Settlement Desk
                 </div>
-                <h1 className="font-display text-2xl font-extrabold tracking-tight">
-                  Employer SA Remittances — {sme?.legal_name || 'SME Employer'}
-                </h1>
-                <p className="max-w-2xl text-xs text-teal-50/90">
-                  Settle Salary Advances via dual recovery paths: active staff are auto-netted when
-                  submitting a Financed Payroll Batch, while departed or non-financed obligations
-                  are settled directly via KCB Bank EFT or M-Pesa Paybill.
-                </p>
+                <h1 className="font-display font-bold">Advance remittances</h1>
+                <p className="pay-subtitle">Financed payroll deducts eligible advances. Record direct payments here for other balances.</p>
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
@@ -1083,7 +1082,7 @@ export const SmeAdvancesModule: React.FC<SmeAdvancesModuleProps> = ({
           </div>
 
           {/* 2B. REMITTANCES 4-CARD KPI STRIP */}
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="pay-metrics">
             <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-sm">
               <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[#5B4D72]">
                 <span>Total Month-End Due</span>

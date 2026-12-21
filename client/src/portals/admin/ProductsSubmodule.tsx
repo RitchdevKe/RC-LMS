@@ -64,7 +64,7 @@ function parseRuleChips(rulesJson: string): string[] {
   try {
     const r = JSON.parse(rulesJson || '{}');
     const chips: string[] = [];
-    if (r.capRule === 'ONE_THIRD_NET_SALARY') chips.push('1/3 Net Salary Cap');
+    if (['ONE_THIRD_NET_SALARY','FIXED_NET_PAY_BANDS'].includes(r.capRule)) chips.push('Fixed net pay bands');
     if (Array.isArray(r.windowDays)) chips.push(`Window: ${r.windowDays[0]}th–${r.windowDays[1]}th`);
     if (r.obligor === 'EMPLOYER') chips.push('Employer Obligor');
     if (r.autoApprove) chips.push('Auto-Approved');

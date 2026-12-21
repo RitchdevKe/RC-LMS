@@ -86,6 +86,16 @@ function applyIdempotentMigrations(db: DatabaseSync): void {
         updated_by='SYSTEM:pricing-migration',updated_at=? WHERE key='SA_PROCESSING_FEE_BPS'`).run(now);
     });
   }
+  // Update product metadata only. Existing advances retain their issued limits and fees.
+  for (const p of db.prepare("SELECT id,rules_json,version FROM products WHERE family='SALARY_ADVANCE' AND json_valid(rules_json) AND json_extract(rules_json,'$.capRule')='ONE_THIRD_NET_SALARY'").all()) {
+    runInTx(db,()=>{
+      const rules={...JSON.parse(String(p.rules_json)),capRule:'FIXED_NET_PAY_BANDS',stepKes:1000};
+      db.prepare('UPDATE products SET rules_json=?,version=version+1 WHERE id=?').run(JSON.stringify(rules),p.id);
+      db.prepare(`INSERT INTO audit_events(id,correlation_id,actor_user_id,actor_role,portal,action,entity_type,entity_id,before_json,after_json,reason,created_at)
+        VALUES(?,'sa-net-bands','SYSTEM:policy-migration','SYSTEM','ADMIN','PRODUCT_RULES_UPDATED','PRODUCT',?,?,?,?,?)`)
+        .run(newId('aud'),p.id,p.rules_json,JSON.stringify(rules),'Fixed monthly net salary bands for new advances',new Date().toISOString());
+    });
+  }
   // Old browser-wide tokens have no reliable activity time or per-tab owner.
   if (!hasColumn(db, 'sessions', 'last_activity_ms')) {
     runInTx(db, () => {

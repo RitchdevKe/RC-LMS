@@ -8,13 +8,12 @@ import {
   getNairobiDateParts,
   todayNairobiISO,
   nowNairobiISO,
-  oneThirdCapCents,
   percentOfCents,
 } from './money.js';
 import { postJournal } from './ledgerEngine.js';
 import { accrueCommissionForDisbursement } from './affiliateEngine.js';
 
-export const ADVANCE_TIERS_CENTS = [300000,500000,750000,1000000];
+import { advanceAmounts, manualSalaryLimit, salaryLimitCents } from './salaryBands.js';
 export interface SalaryAdvanceEligibility {
   permitUser?:string;
   tierCents:number[];
@@ -34,7 +33,7 @@ export interface SalaryAdvanceEligibility {
   snapshotId: string | null;
   periodLabel: string | null;
   netSalaryCents: number;
-  oneThirdLimitCents: number;
+  salaryLimitCents: number;
   usedThisCycleCents: number;
   availableLimitCents: number;
   minimumRequestCents: number;
@@ -137,10 +136,12 @@ export function checkSalaryAdvanceEligibility(
     | undefined;
 
   const netSalaryCents = snapshot?.net_salary_cents ?? 0;
-  const oneThirdLimitCents = oneThirdCapCents(netSalaryCents, 'WHOLE_SHILLING_FLOOR');
+
 
   const usedThisCycleCents = advanceUsage(db,emp.sme_id,employeeId);
   const employeeLimit = approvedLimit(db,emp.sme_id,'EMPLOYEE',employeeId);
+  const manual = manualSalaryLimit(netSalaryCents);
+  const cap = salaryLimitCents(netSalaryCents,employeeLimit && employeeLimit.expires_on>=todayNairobiISO()?Number(employeeLimit.amount_cents):0);
   const aggregateLimit = approvedLimit(db,emp.sme_id,'AGGREGATE',emp.sme_id);
   const individualFree = available(employeeLimit,usedThisCycleCents);
   const aggregateFree = aggregateLimit ? available(aggregateLimit,advanceUsage(db,emp.sme_id)) : Infinity;
@@ -149,30 +150,34 @@ export function checkSalaryAdvanceEligibility(
   // is unresolved and must reserve capacity until a definitive provider result.
   const consumed=permit && db.prepare(`SELECT COALESCE(sum(requested_amount_cents),0) cents FROM salary_advances
     WHERE snapshot_id=? AND status<>'FAILED'`).get(snapshot!.id);
-  const remaining=permit ? Number(permit.max_cents)-Number(consumed!.cents) : oneThirdLimitCents;
-  const availableLimitCents = Math.max(0,Math.min(remaining,oneThirdLimitCents-usedThisCycleCents,individualFree,aggregateFree));
+  const remaining=permit ? Number(permit.max_cents)-Number(consumed!.cents) : cap;
+  const availableLimitCents = Math.max(0,Math.min(remaining,cap-usedThisCycleCents,individualFree,aggregateFree));
 
   const product = db.prepare("SELECT status, min_amount_cents, max_amount_cents FROM products WHERE family = 'SALARY_ADVANCE' ORDER BY is_default DESC, version DESC LIMIT 1").get();
-  const minimumRequestCents = permit ? 2000 : Number(product?.min_amount_cents ?? 0);
+  const minimumRequestCents = Math.max(100000,Number(product?.min_amount_cents ?? 0));
   const maximumRequestCents = Math.min(availableLimitCents, Number(product?.max_amount_cents ?? 0));
-  const tierCents=(permit?[2000,...ADVANCE_TIERS_CENTS]:ADVANCE_TIERS_CENTS).filter(cents=>
-    cents>=minimumRequestCents && cents<=maximumRequestCents && (permit&&cents===2000 || cents>=Number(product?.min_amount_cents)));
+  let tierCents=advanceAmounts(minimumRequestCents,maximumRequestCents);
   const reasons: string[] = [];
   const employerActive = emp.sme_status === 'ACTIVE' && emp.salary_advance_enabled === 1;
   const rosterApproved = emp.pre_approved_salary_advance === 1 && snapshot?.employee_status === 'ACTIVE';
   const productActive = product?.status === 'ACTIVE';
   const payoutReady = Boolean(emp.payout_channel && emp.payout_account?.trim());
-  if(permit){
+  if(permit){ // Existing signed handset approvals cannot expand the permitted set.
     if(!handset)reasons.push('This payroll exception is available only via USSD. Dial *658*3# from your registered M-Pesa number.');
-    const signed=db.prepare("SELECT json_extract(after_json,'$.feeBps') fee FROM audit_events WHERE id=?").get(String(permit.event_id));
+    const signed=db.prepare("SELECT json_extract(after_json,'$.feeBps') fee, json_extract(after_json,'$.tiers') tiers FROM audit_events WHERE id=?").get(String(permit.event_id));
+    const allowed:unknown=JSON.parse(String(signed?.tiers || '[]'));
+    tierCents=tierCents.filter(n=>Array.isArray(allowed)&&allowed.includes(n/100));
     if(feeBps!==Number(signed?.fee)||todayNairobiISO()>String(permit.expires_on)) reasons.push('Handset approval has expired or pricing changed.');
-    if(availableLimitCents<2000)reasons.push('Your temporary salary advance limit has been used.');
+    if(availableLimitCents<minimumRequestCents)reasons.push('Your temporary salary advance limit has been used.');
   }
+  if(snapshot && manual && !employeeLimit) reasons.push('A manual salary advance limit is required above KES 100,000. Contact Payroll.');
+  if(snapshot && !manual && !cap) reasons.push('Monthly net pay below KES 10,000 does not qualify for a salary advance.');
   if (!employerActive) {
     reasons.push(emp.sme_status==='ONBOARDING' ? emp.sme_name+' is still completing employer registration. Salary advances will be available only after enrolment and payroll confirmation.'
       : emp.sme_status!=='ACTIVE' ? 'Salary advances are paused for '+emp.sme_name+'. Contact MKASH Customer Care about employer access.'
       : emp.sme_name+' is not enrolled in salary advances. Ask your payroll team about enrolment.');
   }
+  if(feeBps<=0 || feeBps>=10000 || !Number.isSafeInteger(feeBps)) reasons.push('Employer rate missing. Ask MKASH to approve your company’s salary advance fee.');
   if (emp.internal_profile) {
     if (employerActive) reasons.push('Your internal payroll record is not linked to a confirmed salary advance roster. Contact your payroll team.');
   }
@@ -198,11 +203,11 @@ export function checkSalaryAdvanceEligibility(
   if (snapshot && availableLimitCents <= 0) {
     if(aggregateFree===0) reasons.push(aggregateLimit!.expires_on<todayNairobiISO() ? 'Your employer salary advance limit has expired.' : 'Your employer salary advance limit is fully used.');
     else if(individualFree===0) reasons.push(employeeLimit!.expires_on<todayNairobiISO() ? 'Your personal salary advance limit has expired.' : 'Your personal salary advance limit is fully used.');
-    else reasons.push('One-third net salary eligibility limit has been fully utilised for this cycle.');
+    else if(cap) reasons.push('Your salary advance limit has been fully used.');
   }
 
   return {
-    eligible: reasons.length === 0,
+    eligible: reasons.length === 0 && tierCents.length>0,
     reasons,
     permitUser:permit?String(permit.staff_user_id):undefined,
     employeeId: emp.id,
@@ -214,12 +219,12 @@ export function checkSalaryAdvanceEligibility(
     snapshotId: snapshot ? snapshot.id : null,
     periodLabel: snapshot?.period_label ?? null,
     netSalaryCents,
-    oneThirdLimitCents,
+    salaryLimitCents: cap,
     usedThisCycleCents,
     availableLimitCents,
     minimumRequestCents,
     maximumRequestCents,
-    tierCents,
+    tierCents:feeBps>0?tierCents:[],
     feeBps,
     windowStartDay,
     windowEndDay,
@@ -281,7 +286,7 @@ export function requestSalaryAdvance(
     if (params.requestedAmountCents < elig.minimumRequestCents || params.requestedAmountCents > elig.maximumRequestCents) {
       throw Object.assign(new Error('Requested amount is outside the salary advance product limits.'), {statusCode: 400});
     }
-    if (!elig.tierCents.includes(params.requestedAmountCents)) throw new Error("Select an available salary advance tier.");
+    if (!elig.tierCents.includes(params.requestedAmountCents)) throw new Error("Choose a permitted amount in KES 1,000 steps.");
     const emp = db
       .prepare(`SELECT * FROM sme_employees WHERE id = ?`)
       .get(params.employeeId) as {
@@ -299,6 +304,7 @@ export function requestSalaryAdvance(
     }
     const processingFeeCents = percentOfCents(params.requestedAmountCents, elig.feeBps);
     const netPayoutCents = params.requestedAmountCents - processingFeeCents;
+    if(emp.payout_channel==='MPESA' && netPayoutCents%100) throw new Error('Choose an amount that pays whole shillings after the employer fee.');
     const now = nowNairobiISO();
 
     let advSeq = (db.prepare(`SELECT COUNT(*) AS cnt FROM salary_advances`).get() as { cnt: number }).cnt + 1;
@@ -324,13 +330,13 @@ export function requestSalaryAdvance(
       emp.full_name,
       elig.snapshotId!,
       elig.netSalaryCents,
-      elig.oneThirdLimitCents,
+      elig.salaryLimitCents, // Historical column stores the actual limit at origination.
       params.requestedAmountCents,
       processingFeeCents,
       netPayoutCents,
       params.channel,
       `${emp.payout_channel}:${emp.payout_account}`,
-      elig.permitUser?'Owner-authorized USSD exception within the approved cumulative cap.':'Auto-approved: Employer pre-approved active employee within 1/3 net salary cap and 15th-20th window.',
+      elig.permitUser?'Owner-authorized USSD exception within the approved cumulative cap.':'Auto-approved: Employer pre-approved active employee within the approved net pay band or manual limit and 15th-20th window.',
       null,
       now
     );

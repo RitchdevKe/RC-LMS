@@ -1,3 +1,4 @@
+import { SalaryBands } from '../../components/SalaryBands';
 import { employerTeamRoles } from '../sme/teamRoles';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
@@ -357,7 +358,6 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
     AFF_YEAR1_MIN_BPS: '25',
     AFF_YEAR1_MAX_BPS: '100',
     SA_PROCESSING_FEE_BPS: '1000',
-    SA_ONE_THIRD_DIVISOR: '3',
     SA_WINDOW_START_DAY: '15',
     SA_WINDOW_END_DAY: '20',
     SA_SIMULATED_DAY_OF_MONTH: 'LIVE',
@@ -1479,7 +1479,7 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
           method: 'PUT',
           body: JSON.stringify({ updates: [{ key, value }], reason: reason || `${key.startsWith('COMPANY_PF_RATE:')?'Payroll interest':'Salary advance rate'} for ${name}` }),
         });
-        onNotify(res?.pendingApproval ? (res.message || 'Sent for approval.') : key.startsWith('COMPANY_PF_RATE:') ? 'Payroll rate updated for new batches.' : value ? `${name} now pays ${Number(value)}% on new salary advances.` : `${name} now pays the standard ${standardPct}%.`);
+        onNotify(res?.pendingApproval ? (res.message || 'Sent for approval.') : key.startsWith('COMPANY_PF_RATE:') ? 'Payroll rate updated for new batches.' : value ? `${name} now pays ${Number(value)}% on new salary advances.` : `${name} has no approved fee. New advances are blocked.`);
         onReload();
         return true;
       } catch (e) {
@@ -1712,7 +1712,7 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block font-bold text-[#310264]">Standard Salary Advance Rate (%)</label>
+                  <label className="mb-1 block font-bold text-[#310264]">Product reference rate (%) · company approval required</label>
                   <input
                     type="number"
                     min="0"
@@ -1724,15 +1724,7 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
                     className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num"
                   />
                 </div>
-                <div>
-                  <label className="mb-1 block font-bold text-[#310264]">SA Salary Cap Divisor (3 = 1/3)</label>
-                  <input
-                    type="number"
-                    value={ratesForm.SA_ONE_THIRD_DIVISOR}
-                    onChange={(e) => setRatesForm({ ...ratesForm, SA_ONE_THIRD_DIVISOR: e.target.value })}
-                    className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num"
-                  />
-                </div>
+                <div className="col-span-full"><SalaryBands expanded/></div>
                 <div>
                   <label className="mb-1 block font-bold text-[#310264]">PF Max Calendar Days</label>
                   <input
