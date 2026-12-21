@@ -1,3 +1,4 @@
+import {changeDestination,DestinationError,payrollEmployees,forPayroll} from '../domain/payrollDestinations.js';
 import {receiptAllocation,applyFacilityPayment,applyInvoicePayment,invoicePaymentError} from '../domain/invoiceSettlement.js';
 import { payrollBills,payrollInvoice } from '../domain/payrollBilling.js';
 import {facilityAccounts} from '../domain/loanAccounts.js';
@@ -61,8 +62,7 @@ smeRouter.get('/overview', requirePortal('SME', 'ADMIN'), requireCapability('can
     .prepare(`SELECT d.*,t.loan_invoice_id,t.loan_due,t.interest_cents FROM facility_drawdowns d LEFT JOIN (${payrollBills}) t ON t.batch_id=d.payroll_batch_id WHERE d.sme_id = ? ORDER BY effective_due_date ASC`)
     .all(smeId);
   const employees = db
-    .prepare(`SELECT * FROM sme_employees WHERE sme_id = ? ORDER BY full_name ASC`)
-    .all(smeId);
+    .prepare(`SELECT * FROM ${payrollEmployees} WHERE sme_id = ? ORDER BY full_name ASC`).all(smeId).map(forPayroll);
   const rosterPeriods = db
     .prepare(`SELECT * FROM employee_roster_periods WHERE sme_id = ? ORDER BY created_at DESC,rowid DESC`)
     .all(smeId);
@@ -196,7 +196,8 @@ smeRouter.get('/overview', requirePortal('SME', 'ADMIN'), requireCapability('can
         ? Math.round((activeSaCents / totalTheoreticalSaCapCents) * 1000) / 10
         : 0,
     mpesaStaffCount: activeEmps.filter((e) => e.payout_channel === 'MPESA').length,
-    bankStaffCount: activeEmps.filter((e) => e.payout_channel !== 'MPESA').length,
+    bankStaffCount: activeEmps.filter((e) => e.payout_channel === 'BANK').length,
+    airtelStaffCount: activeEmps.filter((e) => e.payout_channel === 'AIRTEL').length,
     clearedReceiptsCents,
     pendingChequesCents,
     pendingBatchApprovalCount: (payrollBatches as any[]).filter(
@@ -462,7 +463,7 @@ smeRouter.get(
   const smeId = resolveScopedSmeId(req, res, req.query.smeId as string | undefined);
   if (!smeId) return;
   const db = getDb();
-  const employees = db.prepare(`SELECT * FROM sme_employees WHERE sme_id = ? ORDER BY full_name ASC`).all(smeId);
+  const employees = db.prepare(`SELECT * FROM ${payrollEmployees} WHERE sme_id = ? ORDER BY full_name ASC`).all(smeId).map(forPayroll);
   const periods = db.prepare(`SELECT * FROM employee_roster_periods WHERE sme_id = ? ORDER BY created_at DESC,rowid DESC`).all(smeId);
   const history = db
     .prepare(
@@ -588,6 +589,16 @@ smeRouter.get(
   res.json(details);
 });
 
+smeRouter.put('/payroll-destinations/:employeeId',requirePortal('SME','ADMIN'),requireSubmodule('payroll:batches'),requireCapability('canEdit'),(req,res)=>{
+  const actor=req.auth!;
+  if(actor.isPreview||actor.portal==='ADMIN'&&!req.body?.batchId || actor.portal==='SME'&&!['PRIMARY_OWNER','HR_MANAGER','PAYROLL_PREPARER','PAYROLL_APPROVER','DIRECTOR'].includes(actor.role))
+    return void res.status(403).json({error:'You cannot change this payroll destination.'});
+  const sme=resolveScopedSmeId(req,res,req.body?.smeId);
+  if(!sme)return;
+  try{res.json(changeDestination(getDb(),actor,sme,String(req.params.employeeId),req.body||{}));}
+  catch(err){if(err instanceof DestinationError)return void res.status(err.status).json({error:err.message});throw err}
+});
+
 smeRouter.post(
   '/payroll-batches',
   requirePortal('SME', 'ADMIN'),
@@ -605,7 +616,7 @@ smeRouter.post(
     const { facilityId, periodLabel, lines } = req.body as {
       facilityId: string;
       periodLabel?: string;
-      lines: Array<{ employeeId: string; netSalaryKes: number; payoutChannel?: 'MPESA' | 'BANK'; payoutAccount?: string }>;
+      lines: Array<{ employeeId: string; netSalaryKes: number; payoutChannel?: 'MPESA' | 'BANK' | 'AIRTEL'; payoutAccount?: string; payoutBank?:string|null; destinationId?:string }>;
     };
     if (typeof facilityId !== 'string' || !facilityId.trim() || (periodLabel !== undefined && (typeof periodLabel !== 'string' || !/^\d{4}-(0[1-9]|1[0-2])$/.test(periodLabel)))) {
       return void res.status(400).json({error:'Select a payroll facility and a valid monthly period (YYYY-MM).'});
@@ -626,7 +637,7 @@ smeRouter.post(
         employeeId: l.employeeId,
         netSalaryCents: kesToCents(l.netSalaryKes),
         payoutChannel: l.payoutChannel,
-        payoutAccount: l.payoutAccount,
+        payoutAccount: l.payoutAccount,payoutBank:l.payoutBank,destinationId:l.destinationId,
       })),
     });
     res.status(201).json(result);
@@ -657,6 +668,7 @@ smeRouter.post(
       smeId,
       batchId: String(req.params.batchId),
       approverUserId: req.auth!.userId,
+      version:req.body?.version,
     });
     res.json(result);
   } catch (err: unknown) {

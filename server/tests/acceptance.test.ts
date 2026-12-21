@@ -8117,8 +8117,15 @@ test('Monthly roll call requires independent approval and supports roster-only U
     await ok(await send(hr,'SUBMITTED',1));
     assert.equal((await send(hr,'APPROVED',2)).status,403);
     assert.equal((await send(admin,'RETURNED',2)).status,409);
+    db.prepare("INSERT INTO employee_payroll_destinations VALUES('payroll_revision_2','sme_cafed012',?,'AIRTEL','+254730000123',NULL,'usr_sme2_owner',CURRENT_TIMESTAMP)").run(rows[0].id);
+    const stale=await send(admin,'APPROVED',2);
+    assert.equal(stale.status,409);
+    assert.match((await stale.json()).error,/payment details changed/i);
     await ok(await send(admin,'RETURNED',2,[],'Confirm salary'));
-    await ok(await send(hr,'SUBMITTED',3));
+    const refreshed=(await ok(await call(hr))).rows;
+    assert.equal(refreshed[0].revision,'payroll_revision_2');
+    assert.equal(refreshed[0].channel,'AIRTEL');
+    await ok(await send(hr,'SUBMITTED',3,refreshed));
     assert.equal(db.prepare("SELECT 1 FROM sme_employees WHERE national_id='81123456'").get(),undefined);
     assert.equal((await send(admin,'APPROVED',4,[])).status,409);
     db.exec("UPDATE smes SET salary_advance_enabled=1,kyb_status='VERIFIED' WHERE id='sme_cafed012'");
@@ -8285,6 +8292,72 @@ test('Payroll loan uses confirmed net salary, reserves its parent once, and move
     assert.equal(getTrialBalance(db).isBalanced,true);
 
   } finally {server.close();}
+});
+
+test('Payroll destinations preserve M-Pesa advances, require fresh review, lock and settle bank and Airtel separately',async()=>{
+  const db=setupFreshDb(),server=http.createServer(createApp({skipSeed:true}));
+  await new Promise<void>(ok=>server.listen(0,'127.0.0.1',ok));
+  const base='http://127.0.0.1:'+(server.address() as {port:number}).port+'/api';
+  const admin=createSessionForUser('usr_admin_1'),other=createSessionForUser('usr_sme2_owner'),owner=createSessionForUser('usr_sme1_app');
+  const maker=createSessionForUser('usr_sme1_prep'),finance=createSessionForUser('usr_finance_1');
+  async function api(token:string,path:string,body?:any,expected=200){
+    const res=await fetch(base+path,{method:body?path.includes('destinations')?'PUT':'POST':'GET',
+      headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:body&&JSON.stringify(body)});
+    const text=await res.text();
+    assert.equal(res.status,expected,path+' '+text.slice(0,200));
+    return text.startsWith('{')?JSON.parse(text):null;
+  }
+  try{
+    const original=db.prepare("SELECT phone,payout_account,payout_channel FROM sme_employees WHERE id='emp_1'").get();
+    const batch=preparePayrollBatch(db,{smeId:'sme_1',periodLabel:'2026-11',facilityId:'fac_pf_1',preparedBy:'usr_admin_1',
+      lines:[{employeeId:'emp_1',netSalaryCents:2955900},{employeeId:'emp_2',netSalaryCents:2955900}]}).batch!;
+    const path='/sme/payroll-batches/'+batch.id,edit='/sme/payroll-destinations/';
+    const view=await api(owner,path);
+    const line=(data:any,id:string)=>data.lines.find((l:any)=>l.employee_id===id);
+    const payload=(data:any,id:string)=>{
+      const d=line(data,id).destination;
+      return {smeId:'sme_1',batchId:batch.id,version:data.batch.version,previousAccount:d.account,previousChannel:d.channel,
+        previousBank:d.bank,revision:d.revision,channel:'BANK',bank:'Example Bank',account:'001235679',confirmed:true};
+    };
+    const bank=payload(view,'emp_1');
+    await api(other,edit+'emp_1',bank,403);
+    await api(maker,edit+'emp_1',bank,403);
+    await api(admin,edit+'emp_1',{...bank,account:'abc'},400);
+    await api(admin,edit+'emp_1',bank);
+    const fresh=await api(owner,path);
+    assert.equal(fresh.batch.version,2);
+    assert.equal(line(fresh,'emp_1').payout_bank_name,'Example Bank');
+    assert.equal(line(fresh,'emp_1').payout_account,'001235679');
+    assert.deepEqual(db.prepare("SELECT phone,payout_account,payout_channel FROM sme_employees WHERE id='emp_1'").get(),original);
+    await api(owner,path+'/sme-approve',{version:1},400);
+    const airtel={...payload(fresh,'emp_2'),channel:'AIRTEL',bank:'',account:'0733000034'};
+    await api(admin,edit+'emp_2',{...airtel,account:'1'},400);
+    await api(admin,edit+'emp_2',airtel);
+    const ready=await api(owner,path);
+    assert.equal(ready.batch.version,3);
+    assert.equal(line(ready,'emp_2').payout_account,'+254733000034');
+    assert.equal(line(ready,'emp_2').sa_deduction_cents,1000000);
+    assert.equal(ready.batch.total_payout_cents,4911800);
+    const future={...payload(ready,'emp_2'),batchId:undefined,bank:'Future Bank'};
+    await api(maker,edit+'emp_2',future);
+    const latest=await api(owner,path);
+    assert.equal(line(latest,'emp_2').payout_channel,'AIRTEL');
+    assert.equal(line(latest,'emp_2').destination.bank,'Future Bank');
+    await api(owner,path+'/sme-approve',{version:3});
+    await api(admin,edit+'emp_2',payload(latest,'emp_2'),409);
+    const record={statementRef:'AIRTEL-PAYROLL-1',direction:'OUTBOUND',channel:'AIRTEL',amountKes:19559,valueDate:todayNairobiISO(),counterparty:'+254733000034',notes:batch.batch_no};
+    await api(admin,'/finance/reconciliations/import',{...record,direction:'INBOUND'},400);
+    await api(admin,'/finance/reconciliations/import',record,201);
+    await api(finance,path+'/release',{},400);
+    await api(admin,'/finance/reconciliations/import',{...record,statementRef:'BANK-PAYROLL-1',channel:'BANK_TRANSFER',amountKes:29559,counterparty:'001235679'},201);
+    await api(finance,path+'/release',{});
+    const lines=db.prepare("select l.account_code,l.credit_cents from journal_lines l join journals j on l.journal_id=j.id where j.source_event_id=? and l.credit_cents>0").all(batch.id);
+    assert.equal(lines.find(l=>l.account_code==='1021')?.credit_cents,1955900);
+    assert.equal(lines.find(l=>l.account_code==='1010')?.credit_cents,2955900);
+    assert.equal(lines.find(l=>l.account_code==='1210')?.credit_cents,1000000);
+    assert.equal(getTrialBalance(db).isBalanced,true);
+    assert.equal(db.prepare("SELECT COUNT(*) n FROM audit_events WHERE action='PAYROLL_BATCH_DESTINATION_REVISED' AND entity_id=?").get(batch.id)!.n,2);
+  }finally{server.close()}
 });
 
 test('Employer batch lifecycle shares paid amounts and traceable owners across payroll and main', async () => {

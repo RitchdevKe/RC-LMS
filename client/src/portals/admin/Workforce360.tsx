@@ -1,3 +1,4 @@
+import {salaryMethod} from '../../components/PayrollDestination';
 import React, { useEffect, useState } from 'react';
 import { Eye, EyeOff, Search, MapPin } from 'lucide-react';
 import { apiFetch } from '../../api/client';
@@ -84,7 +85,7 @@ function EmployeeCard({ employee: e, branches, preview, editable, onBranch }: Om
       <footer className="flex flex-wrap justify-between gap-2 rounded-xl bg-[#F8F6FC] p-3 text-[11px] text-[#5B4D72]">
         <div>Net salary<strong className="block font-mono-num text-sm text-[#310264]">{formatKes(e.net_salary_cents)}</strong></div>
         <div>1/3 cap<strong className="block font-mono-num text-[#087580]">{formatKes(Math.floor(e.net_salary_cents/3))}</strong></div>
-        <div>Payout<strong className="block text-[#310264]">{e.payout_channel}</strong></div>
+        <div>Payout<strong className="block text-[#310264]">{salaryMethod(e.payout_channel)}</strong></div>
       </footer>
     </article>
   );

@@ -1,3 +1,4 @@
+import { EditPay,salaryMethod } from '../../components/PayrollDestination';
 import { MonthlyRoster } from './MonthlyRoster';
 import React, { useMemo, useState } from 'react';
 import {
@@ -54,6 +55,7 @@ function downloadCsv(filename: string, headers: string[], rows: (string | number
 export const SmeWorkforceModule: React.FC<SmeWorkforceModuleProps> = ({
   activeNav,
   user,
+  onNotify,
   employerScope,
   initialReview,
   data,
@@ -334,7 +336,7 @@ export const SmeWorkforceModule: React.FC<SmeWorkforceModuleProps> = ({
             >
               <option value="ALL">All Payout Channels</option>
               <option value="MPESA">M-Pesa Only</option>
-              <option value="BANK">Bank Only</option>
+              <option value="BANK">Bank Only</option><option value="AIRTEL">Airtel Money</option>
             </select>
           </div>
 
@@ -371,7 +373,7 @@ export const SmeWorkforceModule: React.FC<SmeWorkforceModuleProps> = ({
                           </Badge>
                         </div>
                         <Badge tone={e.payout_channel === 'MPESA' ? 'teal' : 'purple'}>
-                          {e.payout_channel}: {e.payout_account || e.phone}
+                          {salaryMethod(e.payout_channel)}: {e.payout_account || e.phone}
                         </Badge>
                       </div>
 
@@ -458,11 +460,11 @@ export const SmeWorkforceModule: React.FC<SmeWorkforceModuleProps> = ({
                   <div className="grid grid-cols-2 gap-2.5 rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-3 text-[11px]">
                     <div>
                       <div className="text-[10px] uppercase text-[#5B4D72]">Payout Channel</div>
-                      <div className="font-bold text-[#310264]">{selectedEmployee.payout_channel || 'MPESA'}</div>
+                      <div className="font-bold text-[#310264]">{salaryMethod(selectedEmployee.payout_channel)}</div>
                     </div>
                     <div>
                       <div className="text-[10px] uppercase text-[#5B4D72]">Account / Wallet</div>
-                      <div className="font-mono-num font-semibold text-[#1A0D2E]">{selectedEmployee.payout_account || selectedEmployee.phone}</div>
+                      <div className="font-mono-num font-semibold text-[#1A0D2E]"><span className="break-all">{selectedEmployee.payout_account || selectedEmployee.phone}</span></div>
                     </div>
                     <div>
                       <div className="text-[10px] uppercase text-[#5B4D72]">Bank Name</div>
@@ -474,6 +476,9 @@ export const SmeWorkforceModule: React.FC<SmeWorkforceModuleProps> = ({
                     </div>
                   </div>
 
+                  {canEdit&&selectedEmployee.status==='ACTIVE'&&<EditPay key={selectedEmployee.id} employeeId={selectedEmployee.id} name={selectedEmployee.full_name} smeId={selectedEmployee.sme_id}
+                    current={{channel:selectedEmployee.payout_channel,account:selectedEmployee.payout_account,bank:selectedEmployee.bank_name||'',revision:selectedEmployee.preference_id||''}}
+                    onSaved={m=>{onNotify(m);onReload()}}/>}
                   {/* Active Salary Advances Obligor List */}
                   <div className="space-y-1.5">
                     <div className="font-bold text-[#310264]">

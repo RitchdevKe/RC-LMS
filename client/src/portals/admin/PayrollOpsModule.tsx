@@ -1,3 +1,4 @@
+import { BatchPay } from '../../components/PayrollDestination';
 import { PayrollBreakdown } from '../../components/PayrollQuote';
 import { NumberField } from '../../components/common/NumberField';
 import React, { useEffect, useMemo, useState } from 'react';
@@ -317,7 +318,7 @@ export const PayrollOpsModule: React.FC<PayrollOpsModuleProps> = ({
                       <div>
                         <div className="flex items-center gap-2">
                           <span className="font-mono-num text-xs font-bold text-[#FE9A02]">
-                            {batchDetail.batch.batch_no}
+                            {batchDetail.batch.batch_no} · v{batchDetail.batch.version}
                           </span>
                           <span className="rounded-full bg-white/15 px-2.5 py-0.5 text-[10px] font-bold">
                             {batchDetail.batch.status}
@@ -410,7 +411,8 @@ export const PayrollOpsModule: React.FC<PayrollOpsModuleProps> = ({
                                 <div className="text-[10px]">{l.roster_period ? `Confirmed roster ${l.roster_period} · ${formatKes(l.roster_salary_cents)}` : 'Historical roster source unavailable'}</div>
                               </td>
                               <td className="px-3 py-2.5 font-mono-num text-[11px] text-[#5B4D72]">
-                                <span className="font-bold text-[#310264]">{l.payout_channel}</span> • {l.payout_account}
+                                <BatchPay line={l} batch={batchDetail.batch} editable={!!user?.access?.capabilities.canEdit&&!user.isPreview&&batchDetail.batch.prepared_by===user.userId}
+                                  onSaved={m=>{onNotify(m);onReload()}}/>
                               </td>
                               <td className="px-3 py-2.5 font-mono-num">{formatKes(l.net_salary_cents)}</td>
                               <td className="px-3 py-2.5 font-mono-num font-semibold text-[#A30653]">

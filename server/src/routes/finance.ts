@@ -1129,7 +1129,7 @@ financeRouter.post(
   (req, res) => {
     const { statementRef, channel, direction, valueDate, counterparty, amountKes, notes } = req.body as {
       statementRef: string;
-      channel: 'BANK_TRANSFER' | 'MPESA' | 'CHEQUE';
+      channel: 'BANK_TRANSFER' | 'MPESA' | 'CHEQUE' | 'AIRTEL';
       direction?: 'INBOUND' | 'OUTBOUND';
       valueDate?: string;
       counterparty: string;
@@ -1144,7 +1144,8 @@ financeRouter.post(
       !counterparty?.trim() ||
       !Number.isFinite(parsedAmt) ||
       parsedAmt <= 0 ||
-      !['BANK_TRANSFER', 'MPESA', 'CHEQUE'].includes(ch) ||
+      !['BANK_TRANSFER', 'MPESA', 'CHEQUE','AIRTEL'].includes(ch) ||
+      (ch==='AIRTEL' && dir!=='OUTBOUND') ||
       !['INBOUND', 'OUTBOUND'].includes(dir)
     ) {
       res.status(400).json({ error: 'Valid statementRef, counterparty, channel, direction, and finite positive amountKes are required.' });

@@ -1,3 +1,4 @@
+import {payrollEmployees,salaryDestination} from '../domain/payrollDestinations.js';
 import {statement as loanStatement} from '../domain/loanStatement.js';
 import { welcomeScreen, services, reviewMenu, submitReview, type Caller, type MenuReply } from '../domain/ussdServices.js';
 import { qaAdvanceStatements } from '../domain/qaAdvanceStatements.js';
@@ -120,6 +121,8 @@ employeeRouter.get('/me', (req, res) => {
          FROM staff_employee_profiles WHERE id = ?`
       )
       .get(employeeId);
+    const salary=db.prepare('SELECT * FROM '+payrollEmployees+' WHERE id=?').get(employeeId);
+    if(employeeProfile&&salary)Object.assign(employeeProfile,{salaryDestination:salaryDestination(salary)});
 
     const snapshots = db
       .prepare(

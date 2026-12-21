@@ -177,15 +177,15 @@ export function MonthlyRoster({scope,focus,onReload,initialReview}:{scope?:strin
         </div>
         <div className="grid min-w-0 gap-3 sm:grid-cols-3">
           <label className="min-w-0 text-xs font-semibold">Payroll channel
-            <select disabled={!canEdit} className={input} value={r.channel} onChange={e=>patch(i,{channel:e.target.value})}>
-              <option value="MPESA">M-Pesa</option><option value="BANK">Bank</option>
+            <select disabled={!canEdit} className={input} value={r.channel} onChange={e=>patch(i,{channel:e.target.value,bank:'',account:''})}>
+              <option value="MPESA">M-Pesa</option><option value="BANK">Bank</option><option value="AIRTEL">Airtel Money</option>
             </select>
             {old&&old.channel!==r.channel&&<span className="text-amber-800">Was {old.channel}</span>}
           </label>
           {r.channel==='BANK'?(['bank','account'] as const).map(k=><label className="min-w-0 text-xs font-semibold" key={k}>{k==='bank'?'Bank name':'Account number'}
             <input disabled={!canEdit} className={input} value={r[k]} onChange={e=>patch(i,{[k]:e.target.value})}/>
             {old&&old[k]!==r[k]&&<span className="break-all text-amber-800">Was {old[k]||'blank'}</span>}
-          </label>):<p className="self-center break-all text-xs">Payout to {old?.channel==='MPESA'&&old.phone===r.phone?old.account:r.phone||'the M-Pesa number above'}</p>}
+          </label>):r.channel==='AIRTEL'?<label className="text-xs font-semibold">Airtel Money number<input type="tel" className={input} disabled={!canEdit} value={r.account} onChange={e=>patch(i,{account:e.target.value})}/>{old?.channel==='AIRTEL'&&old.account!==r.account&&<span>Was {old.account}</span>}</label>:<p className="self-center break-all text-xs">Payout to {old?.channel==='MPESA'&&(old.revision||old.phone===r.phone)?old.account:r.phone||'the M-Pesa number above'}</p>}
         </div>
       </section>;
     })}

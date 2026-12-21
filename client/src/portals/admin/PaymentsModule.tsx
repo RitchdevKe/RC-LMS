@@ -1481,7 +1481,7 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
               <label className="mb-1 block font-bold text-[#310264]">Direction</label>
               <select
                 value={reconForm.direction}
-                onChange={(e) => setReconForm({ ...reconForm, direction: e.target.value as any })}
+                onChange={(e) => setReconForm({ ...reconForm, channel:e.target.value==='INBOUND'&&String(reconForm.channel)==='AIRTEL'?'BANK_TRANSFER':reconForm.channel,direction: e.target.value as any })}
                 className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
               >
                 <option value="INBOUND">Inbound Credit</option>
@@ -1497,6 +1497,7 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
               >
                 <option value="BANK_TRANSFER">Bank EFT / RTGS</option>
                 <option value="MPESA">M-Pesa Paybill / B2C</option>
+                {reconForm.direction==='OUTBOUND'&&<option value="AIRTEL">Airtel Money</option>}
                 <option value="CHEQUE">Cheque</option>
               </select>
             </div>

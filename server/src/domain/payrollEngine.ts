@@ -1,3 +1,4 @@
+import {payrollEmployees,salaryDestination} from './payrollDestinations.js';
 import { grossPayroll, billPayroll, payrollBills, savePayrollTerms } from './payrollBilling.js';
 import { randomBytes } from 'node:crypto';
 import { payrollCapacity } from './employerLimits.js';
@@ -74,7 +75,8 @@ export function preparePayrollBatch(
     lines: Array<{
       employeeId: string;
       netSalaryCents: number;
-      payoutChannel?: 'MPESA' | 'BANK';
+      payoutChannel?: 'MPESA' | 'BANK' | 'AIRTEL';
+      payoutBank?:string|null;destinationId?:string;
       payoutAccount?: string;
     }>;
   }
@@ -128,6 +130,7 @@ export function preparePayrollBatch(
       employeeName: string;
       snapshotId: string | null;
       nationalId: string;
+      payoutBank:string|null;
       payoutChannel: string;
       payoutAccount: string;
       netSalaryCents: number;
@@ -143,15 +146,14 @@ export function preparePayrollBatch(
       seenEmployeeIds.add(inputLine.employeeId);
 
       const emp = db
-        .prepare(`SELECT * FROM sme_employees WHERE id = ? AND sme_id = ?`)
+        .prepare(`SELECT * FROM ${payrollEmployees} WHERE id = ? AND sme_id = ?`)
         .get(inputLine.employeeId, params.smeId) as
         | {
             id: string;
             full_name: string;
             net_salary_cents:number;
             national_id: string;
-            payout_channel: string;
-            payout_account: string;
+            salary_channel:string;salary_account:string;salary_bank:string|null;preference_id:string|null;
             status: string;
           }
         | undefined;
@@ -162,8 +164,10 @@ export function preparePayrollBatch(
       if (emp.status !== 'ACTIVE') {
         throw new Error(`Employee ${emp.full_name} is ${emp.status} and cannot be included in payroll payout.`);
       }
-      if ((inputLine.payoutChannel !== undefined && inputLine.payoutChannel !== emp.payout_channel) ||
-          (inputLine.payoutAccount !== undefined && inputLine.payoutAccount !== emp.payout_account)) {
+      if ((inputLine.payoutChannel !== undefined && inputLine.payoutChannel !== emp.salary_channel) ||
+          (inputLine.payoutAccount !== undefined && inputLine.payoutAccount !== emp.salary_account) ||
+          (inputLine.payoutBank!==undefined&&inputLine.payoutBank!==emp.salary_bank)||
+          (emp.preference_id||inputLine.destinationId)&&emp.preference_id!==inputLine.destinationId) {
         throw new Error('Payout details changed. Refresh the roster before preparing payroll.');
       }
       if (!Number.isSafeInteger(inputLine.netSalaryCents) || inputLine.netSalaryCents <= 0) {
@@ -216,8 +220,9 @@ export function preparePayrollBatch(
         employeeId: emp.id,
         employeeName: emp.full_name,
         nationalId: emp.national_id,
-        payoutChannel: emp.payout_channel,
-        payoutAccount: emp.payout_account,
+        payoutChannel: emp.salary_channel,
+        payoutAccount: emp.salary_account,
+        payoutBank:emp.salary_bank,
         netSalaryCents: inputLine.netSalaryCents,
         saDeductionCents,
         linkedAdvanceIds: openAdvances.map((a) => a.id),
@@ -271,8 +276,8 @@ export function preparePayrollBatch(
     const lineStmt = db.prepare(
       `INSERT INTO payroll_lines (
         id, batch_id, employee_id, employee_name, national_id, payout_channel, payout_account,
-        net_salary_cents, sa_deduction_cents, linked_advance_ids, net_payout_cents, payout_status, salary_snapshot_id
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?)`
+        net_salary_cents, sa_deduction_cents, linked_advance_ids, net_payout_cents, payout_status, salary_snapshot_id,payout_bank_name
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?,?)`
     );
 
     for (const l of resolvedLines) {
@@ -288,7 +293,7 @@ export function preparePayrollBatch(
         l.saDeductionCents,
         JSON.stringify(l.linkedAdvanceIds),
         l.netPayoutCents,
-        l.snapshotId
+        l.snapshotId,l.payoutBank
       );
     }
 
@@ -316,6 +321,7 @@ export function approvePayrollBatchBySme(
     smeId: string;
     batchId: string;
     approverUserId: string;
+    version?:number;
   }
 ) {
   const batch = db
@@ -348,10 +354,10 @@ export function approvePayrollBatchBySme(
     const changed = db.prepare(
       `UPDATE payroll_batches
        SET status = 'SME_APPROVED', approved_by_sme = ?, locked_at = ?
-       WHERE id = ? AND status='PREPARED'`
-    ).run(params.approverUserId, now, params.batchId);
+       WHERE id = ? AND status='PREPARED' AND version=?`
+    ).run(params.approverUserId, now, params.batchId,params.version??1);
 
-    if (changed.changes !== 1) throw new Error('Payroll batch is no longer awaiting approval.');
+    if (changed.changes !== 1) throw new Error('The batch was revised or locked. Reload and review its payment details before approval.');
     const approver = financialAuditActor(db,params.approverUserId);
     db.prepare(
       `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, sme_id, action, entity_type, entity_id, created_at)
@@ -460,7 +466,7 @@ export function releasePayrollBatch(
 
     let newlyPaidTotalCents = 0;
     let newlySettledSaCents = 0;
-    let mpesaPaidCents = 0;
+    let mpesaPaidCents = 0,airtelPaidCents=0;
     let paidCount = 0;
     let failedCount = 0;
 
@@ -494,7 +500,7 @@ export function releasePayrollBatch(
         ).run(
           newId('pay'),
           `pl_${batch.id}_${line.id}_${Date.now()}`,
-          line.payout_channel === 'MPESA' ? 'MPESA_B2C' : 'BANK_TRANSFER',
+          line.payout_channel === 'MPESA' ? 'MPESA_B2C' : line.payout_channel==='AIRTEL'?'AIRTEL':'BANK_TRANSFER',
           line.id,
           line.employee_name,
           line.payout_account,
@@ -508,7 +514,8 @@ export function releasePayrollBatch(
 
       paidCount++;
       newlyPaidTotalCents += line.net_payout_cents;
-      const rail = line.payout_channel === 'MPESA' ? 'MPESA' : 'BANK_TRANSFER';
+      if(!['BANK','MPESA','AIRTEL'].includes(line.payout_channel))throw new Error('Unknown payroll payment method.');
+      const rail = line.payout_channel==='BANK'?'BANK_TRANSFER':line.payout_channel;
       let evidence = null;
       if (params.requireSettlementEvidence && line.net_payout_cents > 0) {
         const candidates = db.prepare(
@@ -523,6 +530,7 @@ export function releasePayrollBatch(
         if (!evidence) throw new Error(`Import one unmatched outbound statement line for ${line.employee_name}, using the payout account as counterparty and ${batch.batch_no} as notes.`);
       }
       const providerRef = evidence?.statement_ref || `PAY-${batch.batch_no}-${line.employee_id.slice(-4).toUpperCase()}`;
+      if(rail==='AIRTEL')airtelPaidCents+=line.net_payout_cents;
       if (rail === 'MPESA') mpesaPaidCents += line.net_payout_cents;
       const instructionId = newId('pay');
 
@@ -538,7 +546,7 @@ export function releasePayrollBatch(
       ).run(
         instructionId,
         `pl_${batch.id}_${line.id}`,
-        line.payout_channel === 'MPESA' ? 'MPESA_B2C' : 'BANK_TRANSFER',
+        line.payout_channel === 'MPESA' ? 'MPESA_B2C' : line.payout_channel==='AIRTEL'?'AIRTEL':'BANK_TRANSFER',
         line.id,
         line.employee_name,
         line.payout_account,
@@ -702,10 +710,11 @@ export function releasePayrollBatch(
       ];
       if (feeDelta>0) journalLines.push({accountCode:'4020',creditCents:feeDelta,subledgerRef:batch.batch_no,memo:'Payroll processing fee withheld at disbursement'});
       if (mpesaPaidCents > 0) journalLines.push({ accountCode: '1020', creditCents: mpesaPaidCents, subledgerRef: batch.batch_no, memo: 'M-Pesa payroll payouts' });
-      if (newlyPaidTotalCents > mpesaPaidCents) {
+      if(airtelPaidCents>0)journalLines.push({accountCode:'1021',creditCents:airtelPaidCents,subledgerRef:batch.batch_no,memo:'Airtel Money payroll payouts'});
+      if (newlyPaidTotalCents > mpesaPaidCents+airtelPaidCents) {
         journalLines.push({
           accountCode: '1010',
-          creditCents: newlyPaidTotalCents - mpesaPaidCents,
+          creditCents: newlyPaidTotalCents - mpesaPaidCents-airtelPaidCents,
           subledgerRef: batch.batch_no,
           memo: 'Direct net payroll disbursement to employee beneficiaries',
         });
@@ -931,5 +940,12 @@ export function getPayrollBatchDetails(db: DatabaseSync, batchId: string) {
   const lines = db
     .prepare(`SELECT pl.*, (SELECT GROUP_CONCAT(a.advance_no, ', ') FROM json_each(pl.linked_advance_ids) j JOIN salary_advances a ON a.id=j.value AND a.employee_id=pl.employee_id) AS advance_refs, ns.period_label AS roster_period, ns.net_salary_cents AS roster_salary_cents, ns.roster_period_id FROM payroll_lines pl LEFT JOIN net_salary_snapshots ns ON ns.id = pl.salary_snapshot_id WHERE pl.batch_id = ? ORDER BY pl.employee_name ASC`)
     .all(batchId);
+  if(batch?.status==='PREPARED'){
+    const lookup=db.prepare('SELECT * FROM '+payrollEmployees+' WHERE id=? AND sme_id=?');
+    for(const l of lines){
+      const emp=lookup.get(l.employee_id,batch.sme_id);
+      if(emp)Object.assign(l,{destination:salaryDestination(emp)});
+    }
+  }
   return { batch, lines };
 }

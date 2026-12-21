@@ -2,7 +2,7 @@ import { unzipSync,strFromU8 } from 'fflate';
 import { workbook } from '../admin/deskExports';
 import { readRosterCsv } from './rosterCsv';
 
-export type Member={id:string;name:string;idNo:string;phone:string;salary:string;email:string;status:string;channel:string;account:string;bank:string};
+export type Member={revision?:string;id:string;name:string;idNo:string;phone:string;salary:string;email:string;status:string;channel:string;account:string;bank:string};
 const columns=['Full name','National ID','M-Pesa number','Net salary KES','Email','Status','Employee ref'];
 export function downloadRollCall(period:string,rows:Member[]){
   workbook('MKASH-roll-call-'+period,[columns,...rows.map(r=>[r.name,r.idNo,r.phone,/^\d+(?:\.\d{1,2})?$/.test(r.salary)?Number(r.salary):r.salary,r.email,r.status,r.id])]);
@@ -74,7 +74,7 @@ export async function importRollCall(file:File,rows:Member[],canAdd:boolean){
     const channel=legacy&&email?email.toUpperCase():original?.channel||'MPESA';
     const account=legacy&&status?status:original?.account||'';
     if(legacy){
-      if(!['MPESA','BANK'].includes(channel))throw Error(label+'invalid payroll channel.');
+      if(!['MPESA','BANK','AIRTEL'].includes(channel))throw Error(label+'invalid payroll channel.');
       if(channel==='MPESA'&&status&&status.replace(/^(\+?254|0)/,'')!==mobile.replace(/^(\+?254|0)/,''))throw Error(label+'M-Pesa account must match the mobile.');
       email=original?.email||'';status=original?.status||'';
     }
@@ -83,7 +83,7 @@ export async function importRollCall(file:File,rows:Member[],canAdd:boolean){
     if(!/^\d{1,10}(?:\.\d{1,2})?$/.test(salary)||Number(salary)<=0)throw Error(label+'enter a positive net salary in KES with up to two decimals.');
     status=status.toUpperCase();
     if(!['','ACTIVE','LEFT','SUSPENDED','DEACTIVATED','FIRED'].includes(status))throw Error(label+'use ACTIVE or LEFT for attendance.');
-    next[pos??next.length]={id:original?.id||'',name,idNo,phone,salary,email,status,channel,account,bank:original?.bank||''};
+    next[pos??next.length]={revision:original?.revision||'',id:original?.id||'',name,idNo,phone,salary,email,status,channel,account,bank:original?.bank||''};
   });
   return next;
 }
