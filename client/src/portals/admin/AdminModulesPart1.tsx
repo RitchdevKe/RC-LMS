@@ -76,25 +76,7 @@ export const AdminModulesPart1: React.FC<{creditStart?:{id:string;family:string}
     rosterPeriods: any[];
     statusHistory: any[];
   } | null>(null);
-  const [newSmeOpen, setNewSmeOpen] = useState(false);
   const [newIndOpen, setNewIndOpen] = useState(false);
-  const [smeForm, setSmeForm] = useState({
-    borrowerCategory:'BOTH',legalName: '',
-    tradingName: '',
-    registrationNumber: '',
-    kraPin: '',
-    sector: '',
-    isIspTelecom: false,
-    county: '',
-    address: '',
-    primaryContactName: '',
-    primaryContactPhone: '',
-    primaryContactEmail: '',
-    nextPayrollDate: '',
-    referredByAffiliateId: '',
-    createPortalUser: true,
-    portalPassword: '',
-  });
   const [indForm, setIndForm] = useState({
     fullName: '',
     nationalId: '',
@@ -215,9 +197,8 @@ export const AdminModulesPart1: React.FC<{creditStart?:{id:string;family:string}
           activeNav={activeNav}
           user={user}
           custData={custData}
-          onReload={loadData}
+          onReload={() => readData(true)}
           onNavigate={onNavigate}
-          onOpenRegisterSme={() => setNewSmeOpen(true)}
           onOpenRegisterInd={() => setNewIndOpen(true)}
           onNotify={(m) => setMsg(m)}
           onError={(e) => setErr(e)}
@@ -285,101 +266,6 @@ export const AdminModulesPart1: React.FC<{creditStart?:{id:string;family:string}
           onError={(e) => setErr(e)}
         />
       )}
-
-      {/* Register SME Modal */}
-      <Modal open={newSmeOpen} onClose={() => setNewSmeOpen(false)} title="Register SME / Employer">
-        <form
-          onSubmit={async (e) => {
-            e.preventDefault();
-            try {
-              await apiFetch('/crm/smes', {
-                method: 'POST',
-                body: JSON.stringify({
-                  ...smeForm,
-                  referredByAffiliateId: smeForm.referredByAffiliateId || undefined,
-                }),
-              });
-              setNewSmeOpen(false);
-              setMsg(
-                smeForm.createPortalUser
-                  ? `SME ${smeForm.legalName} registered & Employer Portal login provisioned.`
-                  : `SME ${smeForm.legalName} registered.`
-              );
-              setSmeForm({
-                borrowerCategory:'BOTH',legalName: '',
-                tradingName: '',
-                registrationNumber: '',
-                kraPin: '',
-                sector: '',
-                isIspTelecom: false,
-                county: '',
-                address: '',
-                primaryContactName: '',
-                primaryContactPhone: '',
-                primaryContactEmail: '',
-                nextPayrollDate: '',
-                referredByAffiliateId: '',
-                createPortalUser: true,
-                portalPassword: '',
-              });
-              loadData();
-            } catch (ex: unknown) {
-              setErr(ex instanceof Error ? ex.message : 'Failed to register SME');
-            }
-          }}
-          className="space-y-3 text-xs"
-        >
-          <label className="block font-bold">Borrower Type<select className="mt-1 block w-full rounded-xl border p-3" value={smeForm.borrowerCategory} onChange={e=>setSmeForm({...smeForm,borrowerCategory:e.target.value})}><option value="SME">SME</option><option value="EMPLOYER">Employer</option><option value="BOTH">SME/Employer</option></select></label>
-          <input required placeholder="Legal Name" value={smeForm.legalName} onChange={(e) => setSmeForm({ ...smeForm, legalName: e.target.value, tradingName: e.target.value })} className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2" />
-          <div className="grid grid-cols-2 gap-2">
-            <input required placeholder="Reg No (PVT-...)" value={smeForm.registrationNumber} onChange={(e) => setSmeForm({ ...smeForm, registrationNumber: e.target.value })} className="rounded-xl border border-[#E6E0F0] px-3 py-2" />
-            <input required placeholder="KRA PIN (P05...)" value={smeForm.kraPin} onChange={(e) => setSmeForm({ ...smeForm, kraPin: e.target.value })} className="rounded-xl border border-[#E6E0F0] px-3 py-2" />
-          </div>
-          <div className="grid grid-cols-2 gap-2">
-            <input required placeholder="Sector (e.g. ISP / Telecom)" value={smeForm.sector} onChange={(e) => setSmeForm({ ...smeForm, sector: e.target.value })} className="rounded-xl border border-[#E6E0F0] px-3 py-2" />
-            <input required placeholder="County (e.g. Nairobi)" value={smeForm.county} onChange={(e) => setSmeForm({ ...smeForm, county: e.target.value })} className="rounded-xl border border-[#E6E0F0] px-3 py-2" />
-          </div>
-          <input required placeholder="Physical address" value={smeForm.address} onChange={(e) => setSmeForm({ ...smeForm, address: e.target.value })} className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2" />
-          <div className="grid grid-cols-2 gap-2">
-            <input required placeholder="Primary Contact Name" value={smeForm.primaryContactName} onChange={(e) => setSmeForm({ ...smeForm, primaryContactName: e.target.value })} className="rounded-xl border border-[#E6E0F0] px-3 py-2" />
-            <input required type="email" placeholder="Contact Email" value={smeForm.primaryContactEmail} onChange={(e) => setSmeForm({ ...smeForm, primaryContactEmail: e.target.value })} className="rounded-xl border border-[#E6E0F0] px-3 py-2" />
-          </div>
-          <div className="grid grid-cols-2 gap-2">
-            <input required placeholder="Primary Phone (+254...)" value={smeForm.primaryContactPhone} onChange={(e) => setSmeForm({ ...smeForm, primaryContactPhone: e.target.value })} className="rounded-xl border border-[#E6E0F0] px-3 py-2" />
-            <select value={smeForm.referredByAffiliateId} onChange={(e) => setSmeForm({ ...smeForm, referredByAffiliateId: e.target.value })} className="rounded-xl border border-[#E6E0F0] px-3 py-2 bg-white">
-              <option value="">No Affiliate Attribution</option>
-              {(custData.affiliates || []).map((a) => (
-                <option key={a.id} value={a.id}>{a.full_name} ({a.affiliate_code})</option>
-              ))}
-            </select>
-          </div>
-          <div className="grid grid-cols-2 items-center gap-2">
-            <input required type="date" value={smeForm.nextPayrollDate} onChange={(e) => setSmeForm({ ...smeForm, nextPayrollDate: e.target.value })} className="rounded-xl border border-[#E6E0F0] px-3 py-2" title="Next Payroll Date" />
-            <label className="flex items-center gap-2 font-medium text-[#310264] cursor-pointer px-1">
-              <input type="checkbox" checked={smeForm.isIspTelecom} onChange={(e) => setSmeForm({ ...smeForm, isIspTelecom: e.target.checked })} className="accent-[#310264]" />
-              ISP / Telecom Sector
-            </label>
-          </div>
-          <div className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-3 space-y-2">
-            <label className="flex items-center gap-2 font-semibold text-[#310264] cursor-pointer">
-              <input type="checkbox" checked={smeForm.createPortalUser} onChange={(e) => setSmeForm({ ...smeForm, createPortalUser: e.target.checked })} className="accent-[#310264]" />
-              Provision Employer Portal Admin Login (payroll.mkash.co.ke)
-            </label>
-            {smeForm.createPortalUser && (
-              <input
-                required
-                minLength={12}
-                type="password"
-                placeholder="Initial Employer Portal password (min 12 chars)"
-                value={smeForm.portalPassword}
-                onChange={(e) => setSmeForm({ ...smeForm, portalPassword: e.target.value })}
-                className="w-full rounded-xl border border-[#E6E0F0] bg-white px-3 py-2"
-              />
-            )}
-          </div>
-          <button type="submit" className="rc-btn-primary w-full rounded-xl py-2.5 font-semibold">Register SME</button>
-        </form>
-      </Modal>
 
       {/* Register Individual Modal */}
       <Modal open={newIndOpen} onClose={() => setNewIndOpen(false)} title="Register Individual / Sole-Proprietor Borrower">

@@ -6,9 +6,9 @@ export type CompanyForm = {
 };
 export const EMPTY_COMPANY: CompanyForm = { companyName: '', registrationNumber: '', kraPin: '', sector: '', county: '', address: '', contactName: '', email: '', phone: '', payday: '28', employees: '' };
 
-const SECTORS = ['Internet and telecom (ISP)', 'Retail and wholesale', 'Transport and logistics', 'Manufacturing', 'Construction and real estate', 'Agriculture and food',
+export const SECTORS = ['Internet and telecom (ISP)', 'Retail and wholesale', 'Transport and logistics', 'Manufacturing', 'Construction and real estate', 'Agriculture and food',
   'Health', 'Education', 'Hotels and tourism', 'Professional services', 'Security services', 'Energy', 'NGO or community', 'Other'];
-const COUNTIES = ['Baringo', 'Bomet', 'Bungoma', 'Busia', 'Elgeyo-Marakwet', 'Embu', 'Garissa', 'Homa Bay', 'Isiolo', 'Kajiado', 'Kakamega', 'Kericho', 'Kiambu', 'Kilifi',
+export const COUNTIES = ['Baringo', 'Bomet', 'Bungoma', 'Busia', 'Elgeyo-Marakwet', 'Embu', 'Garissa', 'Homa Bay', 'Isiolo', 'Kajiado', 'Kakamega', 'Kericho', 'Kiambu', 'Kilifi',
   'Kirinyaga', 'Kisii', 'Kisumu', 'Kitui', 'Kwale', 'Laikipia', 'Lamu', 'Machakos', 'Makueni', 'Mandera', 'Marsabit', 'Meru', 'Migori', 'Mombasa', "Murang'a", 'Nairobi',
   'Nakuru', 'Nandi', 'Narok', 'Nyamira', 'Nyandarua', 'Nyeri', 'Samburu', 'Siaya', 'Taita-Taveta', 'Tana River', 'Tharaka-Nithi', 'Trans Nzoia', 'Turkana', 'Uasin Gishu',
   'Vihiga', 'Wajir', 'West Pokot'];

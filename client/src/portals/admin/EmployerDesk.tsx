@@ -1,14 +1,26 @@
 import { mayDo } from '../../utils/access';
 import { CompanyCreditActions } from './CompanyCreditActions';
 import React, { useState, useEffect, useRef } from 'react';
-import { Building2, Copy, Download, Search, X } from 'lucide-react';
+import { Copy, Download, Search, X } from 'lucide-react';
 import { apiFetch, downloadKycOriginal } from '../../api/client';
 import type { AuthUser } from '../../types';
 import { workbook, report } from './deskExports';
+import { COMPANY_DOCUMENTS as kinds, DOCUMENT_FILES, documentError, uploadCompanyDocument } from './companyDocuments';
 import './EmployerDesk.css';
 
 type Row = Record<string, any>;
-type Props = { user: AuthUser; page: 'companies' | 'transactions'; apply?: (id: string, family: string) => void; navigate: (id: string) => void };
+type Props = {
+  user: AuthUser;
+  page: 'company' | 'transactions';
+  navigate: (id: string) => void;
+  apply?: (id: string, family: string) => void;
+  companyId?: string;
+  affiliates?: Row[];
+  /** Changes when the company was edited from another dialog, so the page loads it again. */
+  version?: unknown;
+  back?: () => void;
+  actions?: (company: Row) => React.ReactNode;
+};
 type Column = [string, (r: Row) => React.ReactNode];
 const money = (n: number) => 'Ksh ' + (n / 100).toLocaleString('en-KE', { maximumFractionDigits: 2 });
 const date = (v: string) =>
@@ -308,105 +320,6 @@ function Transactions({ rows, notify }: { rows: Row[]; notify: (s: string) => vo
 }
 
 type Save = (url: string, data: Row, method?: string) => Promise<boolean>;
-function Onboard({
-  user,
-  affiliates,
-  close,
-  save,
-  error,
-}: {
-  error: string;
-  user: AuthUser;
-  affiliates: Row[];
-  close: () => void;
-  save: Save;
-}) {
-  const [step, set] = useState(1),
-    [data, update] = useState<Row>({ relationshipManager: user.fullName });
-  const field = (label: string, key: string, type = 'text') => (
-    <label>
-      {label} *
-      <input
-        required
-        type={type}
-        value={data[key] || ''}
-        pattern={type === 'tel' ? '(\\+?254|0)[17][0-9]{8}' : undefined}
-        onChange={(e) => update({ ...data, [key]: e.target.value })}
-      />
-    </label>
-  );
-  return (
-    <Dialog title="Add New Company" close={close}>
-      <p>Onboard a new employer to the platform</p>
-      <form
-        key={step}
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (step === 1) set(2);
-          else
-            void save('/crm/smes', {
-              ...data,
-              tradingName: data.legalName,
-              payrollDayOfMonth: Number(data.nextPayrollDate.slice(-2)),
-            });
-        }}
-      >
-        <div className="bar mt-5">
-          <Building2 />
-          <h2>
-            Step {step}/2 {step === 1 ? 'Company Details' : 'Registration & payroll'}
-          </h2>
-        </div>
-        {step === 1 ? (
-          <>
-            {field('Company Name', 'legalName')}
-            {field('Registration', 'registrationNumber')}
-            {field('Contact Person', 'primaryContactName')}
-            <label>
-              Sales Person
-              <select
-                value={data.referredByAffiliateId || ''}
-                onChange={(e) => {
-                  const a = affiliates.find((a) => a.id === e.target.value);
-                  update({
-                    ...data,
-                    referredByAffiliateId: e.target.value,
-                    relationshipManager: a?.full_name || user.fullName,
-                  });
-                }}
-              >
-                <option value="">Admin · {user.fullName}</option>
-                {affiliates.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.full_name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            {field('Contact Email', 'primaryContactEmail', 'email')}
-            {field('Contact Phone', 'primaryContactPhone', 'tel')}
-            {field('Business Address', 'address')}
-          </>
-        ) : (
-          <>
-            {field('Company KRA PIN', 'kraPin')}
-            {field('County', 'county')}
-            {field('Sector', 'sector')}
-            {field('Next payroll date', 'nextPayrollDate', 'date')}
-            <p>Open the saved company to upload its documents, review KYB and create the employer login.</p>
-          </>
-        )}
-        {error && <p role="alert">{error}</p>}
-        <div className="bar spread mt-4">
-          <button type="button" onClick={() => (step === 1 ? close() : set(1))}>
-            {step === 1 ? 'Cancel' : 'Back'}
-          </button>
-          <button className="primary">{step === 1 ? 'Next' : 'Add Company'}</button>
-        </div>
-      </form>
-    </Dialog>
-  );
-}
 function Roster({ profile }: { profile: Row }) {
   const [filter, set] = useState(''),
     [asc, sort] = useState(true);
@@ -592,27 +505,24 @@ function Login({ profile, save, user }: { profile: Row; save: Save; user: AuthUs
   );
 }
 
-const kinds: Record<string, string> = {
-  BUSINESS_CERTIFICATE: 'Business Certificate',
-  CR12_OWNERSHIP: 'CR12 (≤ 6 months)',
-  OWNER_ID: 'Owner ID',
-  KRA_PIN: 'Company KRA PIN certificate',
-  OTHER: 'Other company document',
-};
 function Evidence({
   profile,
   user,
   save,
+  run,
   notify,
 }: {
   profile: Row;
   user: AuthUser;
   save: Save;
+  run: (work: () => Promise<any>) => Promise<boolean>;
   notify: (s: string) => void;
 }) {
   const [kind, set] = useState('BUSINESS_CERTIFICATE'),
     [file, pick] = useState<File>(),
-    [issued, issue] = useState('');
+    [issued, issue] = useState(''),
+    [expiry, expire] = useState(''),
+    [title, name] = useState('');
   const docs: Row[] = profile.documents;
   const allowed = user.access?.allowedSubmodules.some((m) => ['kyc:documents', 'kyc:verification', 'registration:customer360'].includes(m));
   const review = mayDo(user, 'canApprove', 'kyc:documents', 'kyc:verification', 'registration:customer360') && !user.isPreview;
@@ -630,40 +540,14 @@ function Evidence({
         (i !== 1 || d.expiry_date),
     );
   const upload = async () => {
-    if (!file || !file.size || file.size > 8388608 || !/(\.pdf|\.docx?)$/i.test(file.name))
-      return notify('Select a PDF or Word file up to 8 MB.');
-    let expiryDate: string | undefined;
-    if (kind === 'CR12_OWNERSHIP') {
-      if (!issued || issued > today) return notify('Select a valid CR12 issue date.');
-      const dt = new Date(issued);
-      const original = dt.getUTCDate();
-      dt.setUTCDate(1);
-      dt.setUTCMonth(dt.getUTCMonth() + 6);
-      dt.setUTCDate(
-        Math.min(original, new Date(Date.UTC(dt.getUTCFullYear(), dt.getUTCMonth() + 1, 0)).getUTCDate()),
-      );
-      expiryDate = dt.toISOString().slice(0, 10);
-      if (expiryDate < today) return notify('CR12 must be issued within the last six months.');
+    const problem = documentError({ kind, file, issued, expiry, title });
+    if (problem) return notify(problem);
+    if (await run(() => uploadCompanyDocument(profile.sme.id, { kind, file, issued, expiry, title }))) {
+      pick(undefined);
+      issue('');
+      expire('');
+      name('');
     }
-    const reader = new FileReader();
-    reader.onerror = () => notify('Could not read the selected file.');
-    reader.onload = async () => {
-      if (
-        await save('/crm/kyc/documents', {
-          subjectType: 'SME',
-          subjectId: profile.sme.id,
-          docType: kind,
-          title: kinds[kind] + (expiryDate ? ' · issued ' + issued : ''),
-          fileName: file.name,
-          expiryDate,
-          contentBase64: String(reader.result).split(',')[1],
-        })
-      ) {
-        pick(undefined);
-        issue('');
-      }
-    };
-    reader.readAsDataURL(file);
   };
   return (
     <>
@@ -738,12 +622,24 @@ function Evidence({
                 <input type="date" max={today} value={issued} onChange={(e) => issue(e.target.value)} />
               </label>
             )}
+            {kind !== 'CR12_OWNERSHIP' && (
+              <label>
+                Expiry date (if it has one)
+                <input type="date" value={expiry} onChange={(e) => expire(e.target.value)} />
+              </label>
+            )}
+            {kind === 'OTHER' && (
+              <label>
+                Document name
+                <input value={title} maxLength={120} onChange={(e) => name(e.target.value)} />
+              </label>
+            )}
             <label>
-              Click or drop PDF or Word documents here (max 8 MB)
+              Click or drop a PDF, Word, JPG or PNG file here (max 8 MB)
               <input
                 key={file?.name || 'none'}
                 type="file"
-                accept=".pdf,.doc,.docx"
+                accept={DOCUMENT_FILES}
                 onChange={(e) => pick(e.target.files?.[0])}
               />
             </label>
@@ -792,59 +688,48 @@ function Evidence({
   );
 }
 
-export default function EmployerDesk({ user, page, navigate, apply }: Props) {
+export default function EmployerDesk({ user, page, navigate, apply, companyId, affiliates = [], version, back, actions }: Props) {
   const [rows, setRows] = useState<Row[]>([]),
-    [affiliates, setAff] = useState<Row[]>([]),
     [profile, setProfile] = useState<Row>();
-  const [q, setQ] = useState(''),
-    [add, setAdd] = useState(false),
-    [edit, setEdit] = useState(false),
+  const [edit, setEdit] = useState(false),
     [notice, notify] = useState(''),
     [busy, wait] = useState(false),
     [error, fail] = useState('');
   const root = useRef<HTMLDivElement>(null);
   const tx = page === 'transactions',
     s = profile?.sme;
-  const load = async (id?: string) => {
-    if (id) {
-      setProfile(await apiFetch<Row>('/crm/smes/' + id + '/360'));
-      return;
-    }
+  const load = async () => {
     if (tx) setRows((await apiFetch<Row>('/crm/advance-transactions')).rows);
-    else {
-      const d = await apiFetch<Row>('/crm/customers');
-      setRows(d.smes);
-      setAff(d.affiliates);
-      setProfile(undefined);
-    }
+    else setProfile(await apiFetch<Row>('/crm/smes/' + companyId + '/360'));
   };
-  const show = async (id?: string) => {
+  const show = async (top = false) => {
     if (busy) return;
     notify('');
     wait(true);
     try {
-      await load(id);
-      root.current?.closest('main')?.scrollTo(0, 0);
+      await load();
+      if (top) root.current?.closest('main')?.scrollTo(0, 0);
     } catch (e: any) {
       notify(e.message);
     } finally {
       wait(false);
     }
   };
+  const first = useRef(true);
   useEffect(() => {
-    void show();
-  }, []);
-  const save: Save = async (url, data, method = 'POST') => {
+    void show(first.current);
+    first.current = false;
+  }, [companyId, version]);
+  const run = async (work: () => Promise<any>) => {
     if (busy) return false;
     wait(true);
     notify('');
     fail('');
     try {
-      const result = await apiFetch<Row>(url, { method, body: JSON.stringify(data) });
-      setAdd(false);
+      await work();
       setEdit(false);
       try {
-        await load(result.sme?.id || s?.id);
+        await load();
         notify('Saved successfully.');
       } catch {
         notify('Saved. Refresh to load the latest data.');
@@ -858,40 +743,8 @@ export default function EmployerDesk({ user, page, navigate, apply }: Props) {
       wait(false);
     }
   };
+  const save: Save = (url, data, method = 'POST') => run(() => apiFetch<Row>(url, { method, body: JSON.stringify(data) }));
   const caps = user.access?.capabilities;
-  const list = rows.filter((r) =>
-    matches(
-      q,
-      r.legal_name,
-      r.trading_name,
-      r.registration_number,
-      r.id,
-      r.primary_contact_name,
-      r.primary_contact_phone,
-      r.primary_contact_email,
-      r.kra_pin,
-      state(r),
-    ),
-  );
-  const title = (r: Row) => (
-    <button className="link" onClick={() => show(r.id)}>
-      <span>
-        {r.legal_name}
-        <small>{r.id}</small>
-      </span>
-    </button>
-  );
-  const sales = new Map<string, Row>();
-  if (!tx)
-    for (const r of rows) {
-      const name = r.affiliate_name || r.relationship_manager || 'Unassigned',
-        id = r.referred_by_affiliate_id || name;
-      const item = sales.get(id) || { id, name, count: 0, employees: 0, amount: 0 };
-      item.count++;
-      item.employees += r.employee_count;
-      item.amount += Number(r.disbursed_cents || 0);
-      sales.set(id, item);
-    }
   return (
     <div ref={root} className="employer-desk">
       {notice && (
@@ -905,7 +758,7 @@ export default function EmployerDesk({ user, page, navigate, apply }: Props) {
           {tx && <button className="link" onClick={() => navigate('loans:salary-advance')}>
             Salary advance operations ↗
           </button>}
-          <button onClick={() => show(s?.id)}>{busy ? 'Loading…' : 'Refresh'}</button>
+          <button onClick={() => show()}>{busy ? 'Loading…' : 'Refresh'}</button>
         </div>
         {tx ? (
           <Transactions rows={rows} notify={notify} />
@@ -913,8 +766,8 @@ export default function EmployerDesk({ user, page, navigate, apply }: Props) {
           <>
             <div className="bar spread">
               <div>
-                <button className="link" onClick={() => show()}>
-                  ← Companies
+                <button className="link" onClick={back}>
+                  ← All companies
                 </button>
                 <h2>{s.legal_name}</h2>
                 <small>
@@ -949,6 +802,7 @@ export default function EmployerDesk({ user, page, navigate, apply }: Props) {
                 </button>
               )}
             </div>
+            {actions?.(s)}
             <CompanyCreditActions company={s} user={user} apply={apply} />
             <Tiles
               values={[
@@ -961,6 +815,12 @@ export default function EmployerDesk({ user, page, navigate, apply }: Props) {
                 ['Number of Employees', String(profile.employees.length)],
                 ['Status', badge(state(s))],
                 ['Onboarded Date', date(s.created_at)],
+                ['Trading name', s.trading_name],
+                ['Type of business', s.sector],
+                ['County', s.county],
+                ['Next payroll', date(s.next_payroll_date)],
+                ['Risk grade', s.risk_grade],
+                ['Branches and sites', String(profile.branches.length)],
               ]}
             />
             <Login key={s.id} user={user} profile={profile} save={save} />
@@ -1012,7 +872,7 @@ export default function EmployerDesk({ user, page, navigate, apply }: Props) {
                   ))}
               </details>
             )}
-            <Evidence profile={profile} user={user} save={save} notify={notify} />
+            <Evidence profile={profile} user={user} save={save} run={run} notify={notify} />
             <details>
               <summary>Payments · Salary advance recovery</summary>
               <Grid name="Payments" rows={profile.salaryAdvances.filter(funded)} cols={[
@@ -1066,65 +926,11 @@ export default function EmployerDesk({ user, page, navigate, apply }: Props) {
             )}
           </>
         ) : (
-          <>
-            <div className="bar spread">
-              <div>
-                <h2>Companies</h2>
-                <p>All onboarded companies</p>
-              </div>
-              {caps?.canAdd && !user.isPreview && (
-                <button
-                  className="primary"
-                  onClick={() => {
-                    fail('');
-                    setAdd(true);
-                  }}
-                >
-                  <Building2 size={16} />
-                  Add Company
-                </button>
-              )}
-            </div>
-            {search(q, setQ, 'Search companies')}
-            <Grid
-              key={q}
-              rows={list}
-              name="Companies"
-              cols={[
-                ['Company', (r) => <>
-                  {title(r)}
-                  <CompanyCreditActions company={r} user={user} apply={apply} />
-                </>],
-                ['Reg.Number', (r) => r.registration_number],
-                ['Phone Number', (r) => r.primary_contact_phone],
-                ['Contact Person', (r) => r.primary_contact_name],
-                ['Email', (r) => r.primary_contact_email],
-                ['Status', (r) => badge(state(r))],
-                ['Joined', (r) => date(r.created_at)],
-                ['Actions', (r) => <button onClick={() => show(r.id)}>View details</button>],
-              ]}
-            />
-            <details>
-              <summary>Sales team · Company portfolio</summary>
-              <Grid
-                name="Sales team"
-                rows={[...sales.values()]}
-                cols={[
-                  ['Sales person', (r) => r.name],
-                  ['Companies', (r) => r.count],
-                  ['Active employees', (r) => r.employees],
-                  ['Loan disbursed', (r) => money(r.amount)],
-                ]}
-              />
-            </details>
-            {add && (
-              <Onboard user={user} affiliates={affiliates} close={() => setAdd(false)} save={save} error={error} />
-            )}
-          </>
+          <p className="p-5">{busy ? 'Loading company…' : 'This company could not be loaded. Select Refresh to try again.'}</p>
         )}
       </fieldset>
     </div>
   );
 }
 
-export { Grid, Tiles, Dialog, money, date, search, matches, total };
+export { Grid, Tiles, Dialog, money, date, search, matches, total, state, badge };

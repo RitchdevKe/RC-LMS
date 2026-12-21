@@ -1,3 +1,5 @@
+import EmployerDesk, { Grid, date, money, state } from './EmployerDesk';
+import { RegisterCompany } from './RegisterCompany';
 import { Workforce360 } from './Workforce360';
 import { CompanyCreditActions } from './CompanyCreditActions';
 import { NumberField } from '../../components/common/NumberField';
@@ -34,7 +36,6 @@ interface RegistryModuleProps {
   onReload: () => void;
   onNavigate?: (nav: string) => void;
   apply?:(id:string,family:string)=>void;
-  onOpenRegisterSme: () => void;
   onOpenRegisterInd: () => void;
   onNotify: (msg: string) => void;
   onError: (err: string) => void;
@@ -70,7 +71,8 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
   user,
   custData,
   onReload,
-  apply,onOpenRegisterSme,
+  onNavigate,
+  apply,
   onOpenRegisterInd,
   onNotify,
   onError,
@@ -82,6 +84,10 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
   const shortcuts = (s: any) => <CompanyCreditActions company={s} user={user} apply={apply} />;
   const canDelete = caps ? caps.canDelete : true;
   const canApprove = caps ? caps.canApprove : true;
+
+  // The company open in Registration > SMEs, and the registration form
+  const [companyId, setCompanyId] = useState('');
+  const [registering, setRegistering] = useState(false);
 
   // Filters & view state
   const [search, setSearch] = useState('');
@@ -153,6 +159,7 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
     setKybFilter('ALL');
     setSectorFilter('ALL');
     setProgrammeFilter('ALL');
+    setCompanyId('');
   }, [sub]);
 
   // Default 360 target to first SME when data arrives
@@ -208,7 +215,7 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
       payrollFinancingEnabled: !!sme.payroll_financing_enabled,
       kybStatus: sme.kyb_status || 'PENDING',
       riskGrade: sme.risk_grade || 'B',
-      relationshipManager: sme.relationship_manager || 'Grace Wanjiku',
+      relationshipManager: sme.relationship_manager || '',
       status: sme.status || 'ACTIVE',
     });
   };
@@ -247,9 +254,11 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
         s.trading_name?.toLowerCase().includes(q) ||
         s.registration_number?.toLowerCase().includes(q) ||
         s.kra_pin?.toLowerCase().includes(q) ||
-        s.county?.toLowerCase().includes(q);
+        s.county?.toLowerCase().includes(q) ||
+        [s.id, s.primary_contact_name, s.primary_contact_phone, s.primary_contact_email, s.relationship_manager, s.affiliate_name]
+          .some((v) => String(v || '').toLowerCase().includes(q));
       const matchSector = sectorFilter === 'ALL' || s.sector === sectorFilter;
-      const matchKyb = kybFilter === 'ALL' || s.kyb_status === kybFilter;
+      const matchKyb = kybFilter === 'ALL' || s.kyb_status === kybFilter || s.status === kybFilter;
       const matchProg =
         programmeFilter === 'ALL' ||
         (programmeFilter === 'SA' && !!s.salary_advance_enabled) ||
@@ -258,6 +267,31 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
       return matchQ && matchSector && matchKyb && matchProg;
     });
   }, [custData.smes, search, sectorFilter, kybFilter, programmeFilter]);
+
+  // Companies, staff and lending brought in by each sales person
+  const salesTeam = useMemo(() => {
+    const team = new Map<string, any>();
+    for (const s of custData.smes) {
+      const name = s.affiliate_name || s.relationship_manager || 'Unassigned';
+      const id = s.referred_by_affiliate_id || name;
+      const row = team.get(id) || { id, name, count: 0, employees: 0, amount: 0 };
+      row.count++;
+      row.employees += Number(s.employee_count || 0);
+      row.amount += Number(s.disbursed_cents || 0);
+      team.set(id, row);
+    }
+    return [...team.values()];
+  }, [custData.smes]);
+
+  const smallButton = 'min-h-11 rounded-lg border border-[#E6E0F0] bg-white px-3 text-xs font-semibold text-[#310264] hover:bg-[#FAF5FD]';
+  const companyActions = (s: any) => (
+    <div className="flex flex-wrap gap-2" role="group" aria-label={'Actions for ' + s.legal_name}>
+      {canEdit && <button type="button" onClick={() => openEditSme(s)} className={smallButton}>Programme & Payroll</button>}
+      {canAdd && <button type="button" onClick={() => setBranchModalSme(s)} className={smallButton}>+ Site</button>}
+      {canAdd && <button type="button" onClick={() => setDirectorModalSme(s)} className={smallButton}>+ Director</button>}
+      <button type="button" onClick={() => open360('SME', s.id)} className={smallButton}>360° summary</button>
+    </div>
+  );
 
   const filteredIndividuals = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -300,21 +334,48 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
   return (
     <div className="space-y-5">
       {/* ==================== 1. SMEs & EMPLOYERS ==================== */}
-      {sub === 'smes' && (
+      {sub === 'smes' && registering && (
+        <RegisterCompany
+          user={user}
+          affiliates={custData.affiliates || []}
+          close={() => setRegistering(false)}
+          done={(company, message) => {
+            setRegistering(false);
+            setCompanyId(company.id);
+            onNotify(message);
+            onReload();
+          }}
+        />
+      )}
+      {sub === 'smes' && companyId && user && (
+        <EmployerDesk
+          key={companyId}
+          user={user}
+          page="company"
+          companyId={companyId}
+          affiliates={custData.affiliates || []}
+          version={custData}
+          navigate={(nav) => onNavigate?.(nav)}
+          apply={apply}
+          actions={companyActions}
+          back={() => { setCompanyId(''); onReload(); }}
+        />
+      )}
+      {sub === 'smes' && !companyId && (
         <>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h1 className="font-display text-xl font-extrabold text-[#310264]">
-                SME & Employer Directory
+                SMEs & Employers
               </h1>
               <p className="text-xs text-[#5B4D72]">
-                Corporate borrowers, payroll financing employers & ISP infrastructure operators
+                Register companies, keep their details and documents, and open their full record
               </p>
             </div>
             {canAdd && (
               <button
                 type="button"
-                onClick={onOpenRegisterSme}
+                onClick={() => setRegistering(true)}
                 className="rc-btn-primary inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold"
               >
                 <Plus className="h-4 w-4" /> Register SME
@@ -352,7 +413,7 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
               <input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search SME, reg no, KRA PIN, county..."
+                aria-label="Search companies" placeholder="Search company, contact, phone, reg no..."
                 className="w-64 rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] py-1.5 pl-8 pr-3 text-xs text-[#310264] focus:border-[#9403AC] focus:outline-none"
               />
             </div>
@@ -374,10 +435,13 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
                 onChange={(e) => setKybFilter(e.target.value)}
                 className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] px-2.5 py-1.5 text-xs font-medium text-[#310264]"
               >
-                <option value="ALL">All KYB Status</option>
-                <option value="VERIFIED">Verified</option>
+                <option value="ALL">All statuses</option>
+                <option value="VERIFIED">Approved</option>
                 <option value="PENDING">Pending</option>
                 <option value="EXCEPTION">Exception</option>
+                <option value="REJECTED">Rejected</option>
+                <option value="SUSPENDED">Suspended</option>
+                <option value="CLOSED">Closed</option>
               </select>
               <select
                 value={programmeFilter}
@@ -447,7 +511,7 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
                         </div>
                       </div>
                       <div className="flex flex-col items-end gap-1">
-                        <Badge tone={kycTone(s.kyb_status)}>{s.kyb_status}</Badge>
+                        <Badge tone={kycTone(['CLOSED', 'SUSPENDED'].includes(s.status) ? 'SUSPENDED' : s.kyb_status)}>{state(s)}</Badge>
                         <span className="rounded-md bg-[#FAF5FD] px-2 py-0.5 text-[10px] font-bold text-[#310264]">
                           Grade {s.risk_grade}
                         </span>
@@ -475,6 +539,9 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
                       </div>
                     </div>
 
+                    <p className="mt-3 text-xs text-[#5B4D72] [overflow-wrap:anywhere]">
+                      <strong className="text-[#310264]">{s.primary_contact_name}</strong> • {s.primary_contact_phone} • {s.primary_contact_email} • Joined {date(s.created_at)}
+                    </p>
                     <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[11px]">
                       <div className="flex flex-wrap gap-1.5">
                         <span
@@ -502,41 +569,9 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
 
                   {shortcuts(s)}
                   <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[#E6E0F0] pt-3">
-                    <div className="flex gap-1.5">
-                      {canEdit && (
-                        <button
-                          type="button"
-                          onClick={() => openEditSme(s)}
-                          className="rounded-lg border border-[#E6E0F0] px-2.5 py-1.5 text-[11px] font-semibold text-[#310264] hover:bg-[#FAF5FD]"
-                        >
-                          Programme & Payroll
-                        </button>
-                      )}
-                      {canAdd && (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => setBranchModalSme(s)}
-                            className="rounded-lg border border-[#E6E0F0] px-2.5 py-1.5 text-[11px] font-semibold text-[#5B4D72] hover:bg-[#FAF5FD]"
-                          >
-                            + Site
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setDirectorModalSme(s)}
-                            className="rounded-lg border border-[#E6E0F0] px-2.5 py-1.5 text-[11px] font-semibold text-[#5B4D72] hover:bg-[#FAF5FD]"
-                          >
-                            + Director
-                          </button>
-                        </>
-                      )}
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => open360('SME', s.id)}
-                      className="rc-btn-primary rounded-lg px-3 py-1.5 text-[11px] font-semibold"
-                    >
-                      Open 360° →
+                    {companyActions(s)}
+                    <button type="button" onClick={() => setCompanyId(s.id)} className="rc-btn-primary min-h-11 rounded-lg px-4 text-xs font-semibold">
+                      View company
                     </button>
                   </div>
                 </div>
@@ -547,46 +582,56 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
               <table className="w-full text-left text-xs">
                 <thead className="border-b border-[#E6E0F0] bg-[#FAF8FD] text-[11px] font-bold uppercase text-[#5B4D72]">
                   <tr>
-                    <th className="px-4 py-3">SME / Employer</th>
-                    <th className="px-4 py-3">Reg / KRA PIN</th>
-                    <th className="px-4 py-3">Sector & County</th>
-                    <th className="px-4 py-3">KYB / Grade</th>
-                    <th className="px-4 py-3">Exposure</th>
-                    <th className="px-4 py-3">Roster</th>
-                    <th className="px-4 py-3">Next Payroll</th>
-                    <th className="px-4 py-3 text-right">Actions</th>
+                    <th className="px-2.5 py-3">Company</th>
+                    <th className="px-2.5 py-3">Contact</th>
+                    <th className="px-2.5 py-3">Reg / KRA PIN</th>
+                    <th className="px-2.5 py-3">Sector & County</th>
+                    <th className="px-2.5 py-3">KYB / Grade</th>
+                    <th className="px-2.5 py-3">Exposure</th>
+                    <th className="px-2.5 py-3">Roster</th>
+                    <th className="px-2.5 py-3">Next Payroll</th>
+                    <th className="px-2.5 py-3">Joined</th>
+                    <th className="px-2.5 py-3 text-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#E6E0F0]">
                   {filteredSmes.map((s) => (
                     <tr key={s.id} className="hover:bg-[#FAF8FD]">
-                      <td className="px-4 py-3 font-bold text-[#310264]">{s.legal_name}</td>
-                      <td className="px-4 py-3 font-mono-num text-[#5B4D72]">
+                      <td className="px-2.5 py-3">
+                        <button type="button" onClick={() => setCompanyId(s.id)} className="min-h-11 text-left font-bold text-[#310264] underline-offset-2 hover:underline">{s.legal_name}</button>
+                      </td>
+                      <td className="px-2.5 py-3 text-[#5B4D72]">
+                        {s.primary_contact_name}
+                        <div className="text-[11px]">{s.primary_contact_phone}</div>
+                        <div className="text-[11px]">{s.primary_contact_email}</div>
+                      </td>
+                      <td className="px-2.5 py-3 font-mono-num text-[#5B4D72]">
                         {s.registration_number}
                         <div className="text-[10px]">{s.kra_pin}</div>
                       </td>
-                      <td className="px-4 py-3 text-[#5B4D72]">
+                      <td className="px-2.5 py-3 text-[#5B4D72]">
                         {s.sector}
                         <div className="text-[10px]">{s.county}</div>
                       </td>
-                      <td className="px-4 py-3">
-                        <Badge tone={kycTone(s.kyb_status)}>{s.kyb_status}</Badge>
+                      <td className="px-2.5 py-3">
+                        <Badge tone={kycTone(['CLOSED', 'SUSPENDED'].includes(s.status) ? 'SUSPENDED' : s.kyb_status)}>{state(s)}</Badge>
                         <span className="ml-1.5 text-[11px] font-bold text-[#310264]">{s.risk_grade}</span>
                       </td>
-                      <td className="px-4 py-3 font-mono-num font-bold text-[#310264]">
+                      <td className="px-2.5 py-3 font-mono-num font-bold text-[#310264]">
                         {formatKes(s.outstanding_principal_cents || 0)}
                       </td>
-                      <td className="px-4 py-3">{s.employee_count || 0} staff</td>
-                      <td className="px-4 py-3 font-mono-num text-[#F86805]">{s.next_payroll_date}</td>
-                      <td className="px-4 py-3 text-right">
+                      <td className="px-2.5 py-3">{s.employee_count || 0} staff</td>
+                      <td className="px-2.5 py-3 font-mono-num text-[#F86805]">{s.next_payroll_date}</td>
+                      <td className="px-2.5 py-3 text-[#5B4D72]">{date(s.created_at)}</td>
+                      <td className="px-2.5 py-3 text-right">
                         <button
                           type="button"
-                          onClick={() => open360('SME', s.id)}
-                          className="rounded-lg bg-[#310264] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#9403AC]"
+                          onClick={() => setCompanyId(s.id)}
+                          aria-label={'View ' + s.legal_name}
+                          className="min-h-11 whitespace-nowrap rounded-lg bg-[#310264] px-3 text-xs font-semibold text-white hover:bg-[#9403AC]"
                         >
-                          360°
+                          View
                         </button>
-                        {shortcuts(s)}
                       </td>
                     </tr>
                   ))}
@@ -594,6 +639,16 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
               </table>
             </div>
           )}
+          {!filteredSmes.length && <p className="rounded-2xl border border-[#E6E0F0] bg-white p-6 text-center text-sm text-[#5B4D72]">No company matches.</p>}
+
+          <details className="rounded-2xl border border-[#E6E0F0] bg-white p-4">
+            <summary className="cursor-pointer text-sm font-bold text-[#310264]">Sales team · companies brought in</summary>
+            <div className="employer-desk mt-3 !min-h-0 !p-0">
+              <Grid name="Sales team" rows={salesTeam} cols={[
+                ['Sales person', (r) => r.name], ['Companies', (r) => r.count], ['Active employees', (r) => r.employees], ['Loan disbursed', (r) => money(r.amount)],
+              ]} />
+            </div>
+          </details>
         </>
       )}
 

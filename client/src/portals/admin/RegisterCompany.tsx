@@ -1,0 +1,265 @@
+import React, { useId, useState } from 'react';
+import { CheckCircle2, Eye, EyeOff, Plus, Trash2 } from 'lucide-react';
+import { apiFetch } from '../../api/client';
+import type { AuthUser } from '../../types';
+import { Modal } from '../../components/common/Modal';
+import { COUNTIES, SECTORS } from '../../components/common/CompanyFields';
+import { mayDo } from '../../utils/access';
+import { COMPANY_DOCUMENTS, DOCUMENT_FILES, REQUIRED_DOCUMENTS, documentError, nairobiToday, uploadCompanyDocument, type CompanyDocument } from './companyDocuments';
+
+const LISTED = [...REQUIRED_DOCUMENTS, 'KRA_PIN'];
+const EXTRA = Object.keys(COMPANY_DOCUMENTS).filter((k) => !LISTED.includes(k));
+const label = 'mb-1 block text-xs font-semibold text-[#5B4D72]';
+const input = 'min-h-11 w-full rounded-xl border border-[#D8CFE6] bg-white px-3 text-base text-[#1A0D2E] sm:text-sm';
+const fileInput = 'block min-h-11 w-full min-w-0 rounded-xl border border-[#D8CFE6] bg-white p-2 text-sm text-[#1A0D2E]';
+
+type Doc = CompanyDocument & { key: string; sent?: boolean; error?: string };
+
+/** Registers a company in one go: details, documents, then its portal login. */
+export function RegisterCompany({ user, affiliates, close, done }: {
+  user?: AuthUser;
+  affiliates: any[];
+  close: () => void;
+  done: (company: any, message: string) => void;
+}) {
+  const id = useId();
+  const canUpload = mayDo(user, 'canAdd', 'kyc:documents', 'kyc:verification', 'registration:customer360') && !user?.isPreview;
+  const steps = canUpload ? ['Company details', 'Documents', 'Portal login'] : ['Company details', 'Portal login'];
+  const [step, setStep] = useState(0);
+  const [form, setForm] = useState({
+    borrowerCategory: 'BOTH', legalName: '', tradingName: '', registrationNumber: '', kraPin: '', sector: '', isIspTelecom: false,
+    county: '', address: '', primaryContactName: '', primaryContactPhone: '', primaryContactEmail: '', nextPayrollDate: '',
+    referredByAffiliateId: '', createPortalUser: true, portalPassword: '',
+  });
+  const [docs, setDocs] = useState<Doc[]>(LISTED.map((kind) => ({ key: kind, kind })));
+  const [show, setShow] = useState(false);
+  const [busy, setBusy] = useState('');
+  const [error, setError] = useState('');
+  const [company, setCompany] = useState<any>(null);
+
+  const chosen = docs.filter((d) => d.file);
+  const change = (key: string, next: Partial<Doc>) => setDocs((all) => all.map((d) => d.key === key ? { ...d, error: undefined, ...next } : d));
+  const message = (sent: number) => `${form.legalName.trim()} registered`
+    + (form.createPortalUser ? ' with a Payroll portal login' : '')
+    + (sent ? `. ${sent} document${sent === 1 ? '' : 's'} uploaded for review.` : '.');
+  const leave = () => {
+    if (busy) return;
+    if (company) return done(company, message(docs.filter((d) => d.sent).length));
+    if (!(form.legalName || form.registrationNumber || chosen.length) || confirm('Close without registering this company? What you typed will be lost.')) close();
+  };
+
+  // The company is saved once. A document that fails can be sent again without registering twice.
+  const register = async () => {
+    setError('');
+    let saved = company;
+    try {
+      if (!saved) {
+        setBusy('Registering the company…');
+        saved = (await apiFetch<{ sme: any }>('/crm/smes', {
+          method: 'POST',
+          body: JSON.stringify({
+            ...form,
+            registrationNumber: form.registrationNumber.trim().toUpperCase(),
+            kraPin: form.kraPin.trim().toUpperCase(),
+            tradingName: form.tradingName.trim() || form.legalName,
+            payrollDayOfMonth: Number(form.nextPayrollDate.slice(-2)),
+            referredByAffiliateId: form.referredByAffiliateId || undefined,
+            relationshipManager: affiliates.find((a) => a.id === form.referredByAffiliateId)?.full_name,
+            portalPassword: form.createPortalUser ? form.portalPassword : undefined,
+          }),
+        })).sme;
+        setCompany(saved);
+      }
+      const waiting = docs.filter((d) => d.file && !d.sent);
+      let failed = 0;
+      for (const [i, doc] of waiting.entries()) {
+        setBusy(`Uploading document ${i + 1} of ${waiting.length}…`);
+        try {
+          await uploadCompanyDocument(saved.id, doc);
+          change(doc.key, { sent: true });
+        } catch (e) {
+          failed++;
+          change(doc.key, { error: e instanceof Error ? e.message : 'Upload failed.' });
+        }
+      }
+      if (!failed) return done(saved, message(chosen.length));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'The company could not be registered.');
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const next = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (busy) return;
+    setError('');
+    if (steps[step] === 'Documents') {
+      const problem = chosen.map(documentError).find(Boolean);
+      if (problem) return setError(problem);
+    }
+    if (step < steps.length - 1) setStep(step + 1);
+    else void register();
+  };
+
+  const field = (key: keyof typeof form, text: string, extra: React.InputHTMLAttributes<HTMLInputElement> = {}, wide = false) => (
+    <div className={wide ? 'sm:col-span-2' : ''}>
+      <label htmlFor={id + key} className={label}>{text}</label>
+      <input id={id + key} required className={input} value={String(form[key])} onChange={(e) => setForm({ ...form, [key]: e.target.value })} {...extra} />
+    </div>
+  );
+  const select = (key: keyof typeof form, text: string, options: Array<[string, string]>, required = true) => (
+    <div>
+      <label htmlFor={id + key} className={label}>{text}</label>
+      <select id={id + key} required={required} className={input} value={String(form[key])} onChange={(e) => setForm({ ...form, [key]: e.target.value })}>
+        {options.map(([value, name]) => <option key={value} value={value}>{name}</option>)}
+      </select>
+    </div>
+  );
+  const list = (names: string[]): Array<[string, string]> => [['', 'Choose'], ...names.map((n): [string, string] => [n, n])];
+  const attach = (doc: Doc) => {
+    const extra = EXTRA.includes(doc.kind);
+    return (
+      <li key={doc.key} className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-3">
+        <div className="mb-2 flex items-center justify-between gap-2">
+          {extra ? (
+            <select aria-label="Document type" className={input} value={doc.kind} onChange={(e) => change(doc.key, { kind: e.target.value })}>
+              {EXTRA.map((k) => <option key={k} value={k}>{COMPANY_DOCUMENTS[k]}</option>)}
+            </select>
+          ) : (
+            <span className="text-sm font-semibold text-[#310264]">
+              {COMPANY_DOCUMENTS[doc.kind]}
+              {REQUIRED_DOCUMENTS.includes(doc.kind) && <span className="ml-2 text-xs font-medium text-[#9A4300]">Needed for approval</span>}
+            </span>
+          )}
+          {extra && (
+            <button type="button" aria-label="Remove this document" onClick={() => setDocs(docs.filter((d) => d.key !== doc.key))}
+              className="grid h-11 w-11 shrink-0 place-items-center rounded-xl text-[#5B4D72] hover:bg-purple-100"><Trash2 className="h-4 w-4" /></button>
+          )}
+        </div>
+        <div className="grid gap-2 sm:grid-cols-2">
+          {doc.kind === 'OTHER' && (
+            <div className="sm:col-span-2"><label htmlFor={id + doc.key + 't'} className={label}>Document name</label>
+              <input id={id + doc.key + 't'} className={input} maxLength={120} value={doc.title || ''} onChange={(e) => change(doc.key, { title: e.target.value })} /></div>
+          )}
+          <div className={doc.kind === 'CR12_OWNERSHIP' || extra ? '' : 'sm:col-span-2'}>
+            <label htmlFor={id + doc.key} className={label}>{doc.file ? 'Selected: ' + doc.file.name : 'File (PDF, Word, JPG or PNG, up to 8 MB)'}</label>
+            <input id={id + doc.key} type="file" accept={DOCUMENT_FILES} className={fileInput} onChange={(e) => change(doc.key, { file: e.target.files?.[0] })} />
+          </div>
+          {doc.kind === 'CR12_OWNERSHIP' && (
+            <div><label htmlFor={id + 'issued'} className={label}>CR12 issue date</label>
+              <input id={id + 'issued'} type="date" max={nairobiToday()} required={!!doc.file} className={input} value={doc.issued || ''} onChange={(e) => change(doc.key, { issued: e.target.value })} /></div>
+          )}
+          {extra && (
+            <div><label htmlFor={id + doc.key + 'x'} className={label}>Expiry date (if it has one)</label>
+              <input id={id + doc.key + 'x'} type="date" className={input} value={doc.expiry || ''} onChange={(e) => change(doc.key, { expiry: e.target.value })} /></div>
+          )}
+        </div>
+      </li>
+    );
+  };
+
+  if (company && !busy) {
+    // Saved, but at least one document did not go through.
+    return (
+      <Modal open onClose={leave} title={company.legal_name + ' is registered'}>
+        <p className="text-sm text-[#1A0D2E]">The company is saved. Some documents were not uploaded:</p>
+        <ul className="my-4 space-y-2">
+          {docs.filter((d) => d.file).map((d) => (
+            <li key={d.key} className={'rounded-xl border p-3 text-sm ' + (d.sent ? 'border-emerald-200 bg-emerald-50 text-emerald-900' : 'border-rose-200 bg-rose-50 text-rose-900')}>
+              <strong>{COMPANY_DOCUMENTS[d.kind]}</strong>: {d.sent ? 'uploaded' : d.error}
+            </li>
+          ))}
+        </ul>
+        <div className="flex flex-wrap justify-end gap-2">
+          <button type="button" onClick={leave} className="min-h-11 rounded-xl border border-[#D6C8E5] px-4 text-sm font-semibold text-[#500684]">Open company</button>
+          <button type="button" onClick={() => void register()} className="rc-btn-primary min-h-11 rounded-xl px-5 text-sm font-bold">Try again</button>
+        </div>
+      </Modal>
+    );
+  }
+
+  return (
+    <Modal open onClose={leave} title="Register SME / Employer" subtitle={`Step ${step + 1} of ${steps.length} · ${steps[step]}`}>
+      <form key={step} onSubmit={next}>
+        <fieldset disabled={!!busy} className="min-w-0 space-y-4">
+          {steps[step] === 'Company details' && (
+            <div className="grid gap-3 sm:grid-cols-2">
+              {select('borrowerCategory', 'Borrower type', [['BOTH', 'SME and employer'], ['SME', 'SME'], ['EMPLOYER', 'Employer']])}
+              {field('legalName', 'Registered company name', { maxLength: 160 })}
+              {field('tradingName', 'Trading name (if different)', { required: false, maxLength: 160 })}
+              {field('registrationNumber', 'Registration number', { maxLength: 60, placeholder: 'As on the certificate' })}
+              {field('kraPin', 'Company KRA PIN', { maxLength: 11, pattern: '\\s*[Pp][0-9]{9}[A-Za-z]\\s*', title: 'P, nine digits, then a letter', placeholder: 'P051234567A' })}
+              {select('sector', 'Type of business', list(SECTORS))}
+              {select('county', 'County', list(COUNTIES))}
+              {field('nextPayrollDate', 'Next payroll date', { type: 'date' })}
+              {field('address', 'Physical address', { maxLength: 200, placeholder: 'Building, street, town' }, true)}
+              {field('primaryContactName', 'Contact person', { maxLength: 120 })}
+              {field('primaryContactPhone', 'Contact phone', { type: 'tel', pattern: '(\\+?254|0)[17][0-9]{8}', title: 'For example 0712345678', placeholder: '0712345678' })}
+              {field('primaryContactEmail', 'Contact email', { type: 'email', maxLength: 254 })}
+              {select('referredByAffiliateId', 'Sales person', [['', 'None · ' + (user?.fullName || 'Admin')], ...affiliates.map((a): [string, string] => [a.id, `${a.full_name} (${a.affiliate_code})`])], false)}
+              <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm font-medium text-[#310264] sm:col-span-2">
+                <input type="checkbox" checked={form.isIspTelecom} onChange={(e) => setForm({ ...form, isIspTelecom: e.target.checked })} className="h-4 w-4 accent-[#310264]" />
+                Internet provider or telecom company
+              </label>
+            </div>
+          )}
+
+          {steps[step] === 'Documents' && (
+            <>
+              <p className="text-sm text-[#5B4D72]">Add what you have now. You can upload the rest later from the company's page.</p>
+              <ul className="space-y-3">{docs.map(attach)}</ul>
+              <button type="button" onClick={() => setDocs([...docs, { key: 'x' + Date.now(), kind: EXTRA[0] }])}
+                className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-dashed border-[#9403AC] px-4 text-sm font-semibold text-[#500684]"><Plus className="h-4 w-4" /> Add another document</button>
+            </>
+          )}
+
+          {steps[step] === 'Portal login' && (
+            <>
+              <div className="space-y-3 rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-4">
+                <label className="flex cursor-pointer items-center gap-2 text-sm font-semibold text-[#310264]">
+                  <input type="checkbox" checked={form.createPortalUser} onChange={(e) => setForm({ ...form, createPortalUser: e.target.checked })} className="h-4 w-4 accent-[#310264]" />
+                  Create a Payroll portal login for {form.primaryContactName}
+                </label>
+                {form.createPortalUser && (
+                  <div>
+                    <p className="mb-3 text-sm text-[#5B4D72]">They sign in at payroll.mkash.co.ke with {form.primaryContactEmail}.</p>
+                    <label htmlFor={id + 'pw'} className={label}>First password (at least 12 characters)</label>
+                    <div className="relative">
+                      <input id={id + 'pw'} required minLength={12} type={show ? 'text' : 'password'} autoComplete="new-password" className={input + ' pr-12'}
+                        value={form.portalPassword} onChange={(e) => setForm({ ...form, portalPassword: e.target.value })} />
+                      <button type="button" onClick={() => setShow(!show)} aria-label={show ? 'Hide password' : 'Show password'}
+                        className="absolute right-0 top-0 grid h-11 w-11 place-items-center text-[#5B4D72]">{show ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}</button>
+                    </div>
+                  </div>
+                )}
+              </div>
+              <div className="rounded-xl border border-[#E6E0F0] p-4 text-sm text-[#1A0D2E]">
+                <strong className="text-[#310264]">{form.legalName}</strong>
+                <p className="text-[#5B4D72]">{form.registrationNumber} · {form.kraPin.toUpperCase()} · {form.county}</p>
+                {canUpload && <ul className="mt-2 space-y-1">
+                  {LISTED.map((k) => {
+                    const has = docs.some((d) => d.kind === k && d.file);
+                    return <li key={k} className={'flex items-center gap-2 ' + (has ? 'text-emerald-800' : 'text-[#5B4D72]')}>
+                      <CheckCircle2 className={'h-4 w-4 ' + (has ? '' : 'opacity-30')} /> {COMPANY_DOCUMENTS[k]}{has ? '' : ' · not added'}
+                    </li>;
+                  })}
+                  {chosen.filter((d) => EXTRA.includes(d.kind)).map((d) => <li key={d.key} className="flex items-center gap-2 text-emerald-800"><CheckCircle2 className="h-4 w-4" /> {d.title || COMPANY_DOCUMENTS[d.kind]}</li>)}
+                </ul>}
+              </div>
+            </>
+          )}
+
+          {error && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-900">{error}</p>}
+          <div className="flex items-center justify-between gap-2 border-t border-[#E6E0F0] pt-4">
+            <button type="button" onClick={() => { setError(''); if (step) setStep(step - 1); else leave(); }}
+              className="min-h-11 rounded-xl border border-[#D6C8E5] px-4 text-sm font-semibold text-[#500684]">{step ? 'Back' : 'Cancel'}</button>
+            <button type="submit" className="rc-btn-primary min-h-11 rounded-xl px-6 text-sm font-bold disabled:opacity-60">
+              {busy || (step < steps.length - 1 ? 'Next' : 'Register company')}
+            </button>
+          </div>
+        </fieldset>
+      </form>
+    </Modal>
+  );
+}
