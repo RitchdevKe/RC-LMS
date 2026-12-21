@@ -1,3 +1,4 @@
+import {payrollEmployees,forPayroll} from '../domain/payrollDestinations.js';
 import { productError } from '../domain/borrowerProducts.js';
 import { clientOwner, ownsClientRecord } from '../domain/clientOwner.js';
 import { safeUploadName } from '../domain/uploadNames.js';
@@ -1056,10 +1057,10 @@ crmRouter.get('/smes/:id/360', requirePortal('ADMIN'), requireSubmodule('registr
     .prepare(`SELECT * FROM verification_checks WHERE subject_type = 'SME' AND subject_id = ? ORDER BY checked_at DESC`)
     .all(smeId);
   const employees = db.prepare(`SELECT e.*, b.id AS branch_id, b.branch_name
-    FROM sme_employees e
+    FROM ${payrollEmployees} e
     LEFT JOIN employee_branch_assignments a ON a.employee_id=e.id AND a.sme_id=e.sme_id
     LEFT JOIN sme_branches b ON b.id=a.branch_id AND b.sme_id=e.sme_id
-    WHERE e.sme_id=? ORDER BY e.full_name COLLATE NOCASE,e.id`).all(smeId);
+    WHERE e.sme_id=? ORDER BY e.full_name COLLATE NOCASE,e.id`).all(smeId).map(forPayroll);
   const salaryAdvances = db
     .prepare(`SELECT a.*,${ADVANCE_REMAINING_CENTS_SQL} AS remaining_cents,
        (SELECT MIN(i.due_date) FROM invoices i WHERE i.salary_advance_id=a.id AND i.status<>'VOID') AS due_date

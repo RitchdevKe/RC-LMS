@@ -7,7 +7,7 @@ export function paymentRegister(db:DatabaseSync){
   j.description,j.journal_no,j.posting_date,j.created_at,j.id jid,
   (SELECT x.subledger_ref FROM journal_lines x WHERE x.journal_id=j.id AND x.subledger_ref LIKE 'FAC:%' LIMIT 1) facref
   FROM journals j JOIN journal_lines l ON j.id=l.journal_id
-  WHERE j.status='POSTED' AND j.source_event_id NOT LIKE 'OPENING_CAPITAL%' AND j.source_module<>'REVERSAL' AND l.account_code IN ('1010','1020') AND (l.debit_cents>0 OR l.credit_cents>0) ORDER BY j.created_at DESC`).all() as Row[];
+  WHERE j.status='POSTED' AND j.source_event_id NOT LIKE 'OPENING_CAPITAL%' AND j.source_module<>'REVERSAL' AND l.account_code IN ('1010','1020','1021') AND (l.debit_cents>0 OR l.credit_cents>0) ORDER BY j.created_at DESC`).all() as Row[];
  const receipts=db.prepare(`SELECT r.*,a.account_no,f.facility_no,c.id c2b FROM payment_receipts r JOIN facilities f ON f.id=r.facility_id
    JOIN loan_accounts a ON a.facility_id=f.id LEFT JOIN mpesa_c2b_transactions c ON c.receipt_id=r.id WHERE r.clearing_status='CLEARED'`).all() as Row[];
  const instructions=db.prepare(`SELECT p.*,a.account_no,b.id batch_id FROM payment_instructions p
@@ -43,7 +43,7 @@ export function paymentRegister(db:DatabaseSync){
  }
  for(const l of lines){
    const inbound=l.debit_cents>0,direction=inbound?'INBOUND':'OUTBOUND';
-   const amount=l.debit_cents||l.credit_cents,channel=l.account_code==='1020'?'MPESA':'BANK_TRANSFER';
+   const amount=l.debit_cents||l.credit_cents,channel=l.account_code==='1021'?'AIRTEL':l.account_code==='1020'?'MPESA':'BANK_TRANSFER';
    const [facId,drawId]=String(l.facref||'').replace('FAC:','').split('|DRW:');
    const loan=loans.get(facId);
    const batch=l.module==='PAYROLL_FINANCING'?l.event:batches.get(drawId);

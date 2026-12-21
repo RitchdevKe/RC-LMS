@@ -841,6 +841,20 @@ CREATE TABLE IF NOT EXISTS payroll_batch_terms (
   loan_invoice_id TEXT UNIQUE REFERENCES invoices(id)
 );
 
+-- Payroll preferences are separate from the verified roster phone and advance destination.
+CREATE TABLE IF NOT EXISTS employee_payroll_destinations (
+  id TEXT PRIMARY KEY,
+  sme_id TEXT NOT NULL REFERENCES smes(id),
+  employee_id TEXT NOT NULL REFERENCES sme_employees(id),
+  channel TEXT NOT NULL CHECK(channel IN ('BANK','MPESA','AIRTEL')),
+  account TEXT NOT NULL,
+  bank_name TEXT,
+  changed_by TEXT NOT NULL REFERENCES users(id),
+  changed_at TEXT NOT NULL,
+  CHECK ((channel='BANK' AND bank_name IS NOT NULL) OR (channel<>'BANK' AND bank_name IS NULL))
+);
+CREATE INDEX IF NOT EXISTS payroll_destination_employee ON employee_payroll_destinations(sme_id,employee_id);
+
 CREATE TABLE IF NOT EXISTS payroll_lines (
   id TEXT PRIMARY KEY,
   batch_id TEXT NOT NULL REFERENCES payroll_batches(id),
@@ -881,7 +895,7 @@ CREATE TABLE IF NOT EXISTS payment_instructions (
   id TEXT PRIMARY KEY,
   idempotency_key TEXT UNIQUE,
   direction TEXT NOT NULL CHECK (direction IN ('OUTBOUND','INBOUND')),
-  channel TEXT NOT NULL CHECK (channel IN ('MPESA_B2C','MPESA_PAYBILL','BANK_TRANSFER','CHEQUE','INTERNAL_NETTING')),
+  channel TEXT NOT NULL CHECK (channel IN ('MPESA_B2C','MPESA_PAYBILL','BANK_TRANSFER','CHEQUE','INTERNAL_NETTING','AIRTEL')),
   source_type TEXT NOT NULL,
   source_id TEXT NOT NULL,
   counterparty_name TEXT NOT NULL,
@@ -1010,7 +1024,7 @@ CREATE TABLE IF NOT EXISTS collection_cases (
 CREATE TABLE IF NOT EXISTS reconciliation_entries (
   id TEXT PRIMARY KEY,
   statement_ref TEXT NOT NULL,
-  channel TEXT NOT NULL CHECK (channel IN ('BANK_TRANSFER','MPESA','CHEQUE')),
+  channel TEXT NOT NULL CHECK (channel IN ('BANK_TRANSFER','MPESA','CHEQUE','AIRTEL')),
   direction TEXT NOT NULL DEFAULT 'INBOUND' CHECK (direction IN ('INBOUND','OUTBOUND')),
   value_date TEXT NOT NULL,
   counterparty TEXT NOT NULL,

@@ -1,3 +1,4 @@
+import {salaryMethod} from '../../components/PayrollDestination';
 import {StatementButton} from '../../components/LoanStatement';
 import { CustomerCare } from '../../components/common/CustomerCare';
 import { QaAdvanceLedger, type QaStatement } from '../../components/QaAdvanceLedger';
@@ -738,13 +739,17 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
                 <div className="text-[#5B4D72]">Employment status</div><div className="font-bold">{profile?.status}</div>
               </div>
               <div>
-                <div className="text-[#5B4D72]">Payout Channel</div>
+                <div className="text-[#5B4D72]">Salary advance channel</div>
                 <div className="font-bold text-[#087F8C]">{elig.payoutReady ? profile?.payout_channel : 'Not set'}</div>
               </div>
               <div>
-                <div className="text-[#5B4D72]">Payout Destination</div>
+                <div className="text-[#5B4D72]">Salary advance destination</div>
                 <div className="font-mono-num font-bold">{profile?.payout_account || 'Not set'}</div>
               </div>
+              {profile?.salaryDestination&&<div className="col-span-full break-words">
+                <div className="text-[#5B4D72]">Salary payment method</div>
+                <strong>{salaryMethod(profile.salaryDestination.channel)} {profile.salaryDestination.bank} · ending {profile.salaryDestination.account.slice(-4)}</strong>
+              </div>}
             </div>
           </div>
 

@@ -13,6 +13,7 @@ export interface JournalLineInput {
 export const CHART_OF_ACCOUNTS = [
   { code: '1010', name: 'Bank Settlement Account (KCB)', accountType: 'ASSET', normalBalance: 'DEBIT' },
   { code: '1020', name: 'M-Pesa B2C / PayBill Float', accountType: 'ASSET', normalBalance: 'DEBIT' },
+  { code: '1021', name: 'Airtel Money payroll float', accountType: 'ASSET', normalBalance: 'DEBIT' },
   { code: '1030', name: 'Cheques Pending Clearing', accountType: 'ASSET', normalBalance: 'DEBIT' },
   { code: '1210', name: 'Salary Advance Receivable (Employer Obligor)', accountType: 'ASSET', normalBalance: 'DEBIT' },
   { code: '1220', name: 'Payroll Financing Receivable (SME)', accountType: 'ASSET', normalBalance: 'DEBIT' },

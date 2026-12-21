@@ -1,3 +1,4 @@
+import { BatchPay,salaryMethod } from '../../components/PayrollDestination';
 import { PayrollBreakdown } from '../../components/PayrollQuote';
 import { grossPayroll } from '../../components/PayrollQuote';
 import React, { useEffect, useMemo, useState } from 'react';
@@ -37,7 +38,7 @@ interface SmePayrollModuleProps {
   onError: (err: string) => void;
 }
 
-type ChannelFilter = 'ALL' | 'MPESA' | 'BANK' | 'WITH_SA';
+type ChannelFilter = 'ALL' | 'MPESA' | 'BANK' | 'AIRTEL' | 'WITH_SA';
 type BatchFilter = 'ALL' | 'PREPARED' | 'SME_APPROVED' | 'DISBURSED';
 
 const SA_OPEN_STATUSES = ['DISBURSED', 'EMPLOYER_OVERDUE'];
@@ -202,6 +203,7 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
     const q = composerSearch.trim().toLowerCase();
     return computedRows.filter((r) => {
       if (channelFilter === 'MPESA' && r.emp.payout_channel !== 'MPESA') return false;
+      if(channelFilter==='AIRTEL'&&r.emp.payout_channel!=='AIRTEL')return false;
       if (channelFilter === 'BANK' && r.emp.payout_channel !== 'BANK') return false;
       if (channelFilter === 'WITH_SA' && r.openSaCents <= 0) return false;
       if (!q) return true;
@@ -243,6 +245,7 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
       saDeductionTotalCents,
       netPayoutTotalCents,
       withSaCount,
+      airtelCount:selected.filter(r=>r.emp.payout_channel==='AIRTEL').length,
       mpesaCount,
       bankCount,
       overrideCount,
@@ -366,7 +369,7 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
         employeeId: r.emp.id,
         netSalaryKes: r.effectiveKes,
         payoutChannel: r.emp.payout_channel,
-        payoutAccount: r.emp.payout_account,
+        payoutAccount: r.emp.payout_account,payoutBank:r.emp.bank_name,destinationId:r.emp.preference_id||undefined,
       }));
       const res = await apiFetch<{ batch: any }>('/sme/payroll-batches', {
         method: 'POST',
@@ -401,7 +404,7 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
     try {
       const res = await apiFetch<{ batch: any }>(`/sme/payroll-batches/${batchId}/sme-approve`, {
         method: 'POST',
-        body: JSON.stringify({}),
+        body: JSON.stringify({version:batchDetail?.batch.version}),
       });
       setBatchDetail(current => current?.batch.id === batchId ? {...current,batch:res.batch} : current);
       onNotify(
@@ -454,6 +457,7 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
         'Roster Snapshot ID',
         'Roster Period',
         'Channel',
+        'Bank',
         'Account',
         'Net Salary (KES)',
         'SA Deduction (KES)',
@@ -469,6 +473,7 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
         l.salary_snapshot_id || '',
         l.roster_period || '',
         l.payout_channel,
+        l.payout_bank_name||'',
         l.payout_account,
         (Number(l.net_salary_cents || 0) / 100).toFixed(2),
         (Number(l.sa_deduction_cents || 0) / 100).toFixed(2),
@@ -577,7 +582,7 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
                 </span>
               </div>
               <div className="mt-1 text-[11px] text-[#5B4D72]">
-                {composerSummary.mpesaCount} M-Pesa &bull; {composerSummary.bankCount} Bank
+                {composerSummary.mpesaCount} M-Pesa &bull; {composerSummary.bankCount} Bank · {composerSummary.airtelCount} Airtel Money
               </div>
             </div>
 
@@ -677,7 +682,7 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
                     [
                       ['ALL', 'All Active'],
                       ['MPESA', 'M-Pesa'],
-                      ['BANK', 'Bank'],
+                      ['BANK', 'Bank'],['AIRTEL','Airtel Money'],
                       ['WITH_SA', 'With Open SA'],
                     ] as [ChannelFilter, string][]
                   ).map(([key, label]) => (
@@ -749,12 +754,12 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
                           </td>
                           <td className="py-2.5 pr-3">
                             <div className="inline-flex items-center gap-1 font-medium text-[#310264]">
-                              {row.emp.payout_channel === 'MPESA' ? (
+                              {row.emp.payout_channel !== 'BANK' ? (
                                 <Smartphone className="h-3.5 w-3.5 text-emerald-600" />
                               ) : (
                                 <Building2 className="h-3.5 w-3.5 text-[#5B06B8]" />
                               )}
-                              {row.emp.payout_channel}
+                              {salaryMethod(row.emp.payout_channel)} {row.emp.bank_name}
                             </div>
                             <div className="text-[11px] tabular-nums text-[#5B4D72]">
                               {row.emp.payout_account}
@@ -1200,7 +1205,7 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
                       <div>
                         <div className="flex items-center gap-2">
                           <h2 className="font-display text-lg font-extrabold text-[#310264]">
-                            {activeBatch.batch_no}
+                            {activeBatch.batch_no} · v{activeBatch.version}
                           </h2>
                           <Badge>{activeBatch.status}</Badge>
                           {loadingDetail && (
@@ -1354,10 +1359,7 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
                                 <div className="text-[10px] text-[#5B4D72]">{l.roster_period ? 'Roster '+l.roster_period+' · '+formatKes(l.roster_salary_cents) : 'Historical roster source unavailable'}</div>
                               </td>
                               <td className="py-2.5 pr-3">
-                                <div className="font-medium text-[#310264]">{l.payout_channel}</div>
-                                <div className="text-[11px] tabular-nums text-[#5B4D72]">
-                                  {l.payout_account}
-                                </div>
+                                <BatchPay batch={activeBatch} line={l} editable={isMakerSameAsChecker&&!user.isPreview&&!!user.access?.capabilities.canEdit} onSaved={m=>{onNotify(m);onReload()}}/>
                               </td>
                               <td className="py-2.5 pr-3 text-right tabular-nums text-[#310264]">
                                 {formatKes(l.net_salary_cents)}

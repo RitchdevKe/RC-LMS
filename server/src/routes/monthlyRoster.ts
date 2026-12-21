@@ -1,3 +1,4 @@
+import {payrollEmployees} from '../domain/payrollDestinations.js';
 import {capabilityIn} from '../domain/rbac.js';
 import {salaryAdvanceFeeBps} from '../domain/advanceFee.js';
 import { Router } from 'express';
@@ -11,7 +12,7 @@ import { updateEmployeeStatusWithObligorProtection } from '../domain/salaryAdvan
 
 export const monthlyRosterRouter=Router();
 type DB=ReturnType<typeof getDb>;
-type Member={id:string;name:string;idNo:string;phone:string;salary:string;email:string;status:string;channel:string;account:string;bank:string};
+type Member={revision?:string;id:string;name:string;idNo:string;phone:string;salary:string;email:string;status:string;channel:string;account:string;bank:string};
 const managers=['PRIMARY_OWNER','HR_MANAGER','PAYROLL_PREPARER','PAYROLL_APPROVER','DIRECTOR'];
 function periodInfo(requestLate=false){
   const t=getNairobiDateParts();
@@ -75,7 +76,7 @@ function baseline(db:DB,sme:string){
       printf('%.2f',e.net_salary_cents/100.0) salary,COALESCE((
         SELECT m.email FROM monthly_roster_members m JOIN net_salary_snapshots n ON n.id=m.snapshot_id
         WHERE n.employee_id=e.id AND n.sme_id=e.sme_id ORDER BY n.rowid DESC LIMIT 1),'') email,
-      e.status,e.payout_channel channel,e.payout_account account,COALESCE(e.bank_name,'') bank FROM sme_employees e WHERE e.sme_id=? ORDER BY e.full_name,e.id`).all(sme) as Member[];
+      e.status,e.salary_channel channel,e.salary_account account,COALESCE(e.salary_bank,'') bank,COALESCE(e.preference_id,'') revision FROM ${payrollEmployees} e WHERE e.sme_id=? ORDER BY e.full_name,e.id`).all(sme) as Member[];
 }
 function latest(db:DB,sme:string,period:string){
   return db.prepare('SELECT * FROM monthly_roll_calls WHERE sme_id=? AND period=? ORDER BY revision DESC LIMIT 1').get(sme,period);
@@ -106,12 +107,15 @@ function validate(input:unknown,base:Member[],ready:boolean){
     if(old && old.idNo!==idNo && getDb().prepare('SELECT 1 FROM users WHERE employee_id=? UNION ALL SELECT 1 FROM salary_advances WHERE employee_id=?').get(id,id))
       bad(line+'this ID is linked to a login or advance. Contact MKASH to correct the identity.');
     const channel=norm(raw?.channel)||old?.channel||'MPESA';
-    if(!['BANK','MPESA'].includes(channel))bad(line+'choose Bank or M-Pesa.');
+    if(!['BANK','MPESA','AIRTEL'].includes(channel))bad(line+'choose bank, Airtel Money or M-Pesa.');
+    if(old&&(old.revision||'')!==norm(raw?.revision))bad(line+'payment details changed. Reload the latest workforce details and review this employee.');
     const bank=channel==='BANK'?norm(raw?.bank):'';
-    const account=channel==='BANK'?norm(raw?.account):old?.channel==='MPESA'&&phone===old.phone?old.account:phone;
-    if(channel==='BANK'&&(!bank||bank.length>100||!account||account.length>64))bad(line+'enter bank and account details.');
+    const account=channel==='BANK'?norm(raw?.account):channel==='AIRTEL'?
+      validateKenyanPhone(norm(raw?.account))||bad(line+'enter a Kenyan Airtel Money number.'):
+      old?.channel==='MPESA'&&(old.revision||phone===old.phone)?old.account:phone;
+    if(channel==='BANK'&&(!bank||bank.length>100||!/^\p{L}[^\r\n]*$/u.test(bank)||!/^\d{4,34}$/.test(account)))bad(line+'enter bank and account details.');
     members.delete(id);seen.add(idNo);if(status==='ACTIVE')phones.add(phone);
-    return {id,name,idNo,phone,salary:Number(salary).toFixed(2),email,status,channel,account,bank};
+    return {id,name,idNo,phone,salary:Number(salary).toFixed(2),email,status,channel,account,bank,revision:old?.revision||''};
   });
   if(members.size)bad('Include every current employee. Mark departures as Left instead of deleting rows.');
   return rows;
@@ -133,7 +137,7 @@ function publish(db:DB,sme:string,period:string,maker:string,checker:string,base
     if(!row.id){
       db.prepare(`INSERT INTO sme_employees (id,sme_id,employee_code,full_name,national_id,phone,payout_channel,payout_account,bank_name,
         net_salary_cents,pre_approved_salary_advance,status,effective_period,updated_at)
-        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(id,sme,'EMP-'+id.slice(4).toUpperCase(),row.name,row.idNo,row.phone,row.channel,row.account,row.bank||null,
+        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(id,sme,'EMP-'+id.slice(4).toUpperCase(),row.name,row.idNo,row.phone,'MPESA',row.phone,null,
           salary,isActive?1:0,row.status,period,now);
       row.id=id;
     }else{
@@ -141,9 +145,14 @@ function publish(db:DB,sme:string,period:string,maker:string,checker:string,base
       if(prev.status!==row.status||Number(prev.salary)!==Number(row.salary))
         updateEmployeeStatusWithObligorProtection(db,{smeId:sme,employeeId:id,newStatus:row.status as 'ACTIVE'|'LEFT'|'SUSPENDED'|'DEACTIVATED'|'FIRED',
           newNetSalaryCents:salary,actorUserId:checker,reason:'Approved monthly roll call '+period});
-      db.prepare(`UPDATE sme_employees SET full_name=?,national_id=?,phone=?,payout_channel=?,payout_account=?,bank_name=?,
+      db.prepare(`UPDATE sme_employees SET full_name=?,national_id=?,phone=?,payout_account=CASE WHEN payout_channel='MPESA' AND payout_account=phone THEN ? ELSE payout_account END,
         pre_approved_salary_advance=?,effective_period=?,updated_at=? WHERE id=? AND sme_id=?`)
-        .run(row.name,row.idNo,row.phone,row.channel,row.account,row.bank||null,isActive?1:0,period,now,id,sme);
+        .run(row.name,row.idNo,row.phone,row.phone,isActive?1:0,period,now,id,sme);
+    }
+    const saved=originals.get(id);
+    if(saved ? saved.channel!==row.channel||saved.account!==row.account||saved.bank!==row.bank : row.channel!=='MPESA'){
+      db.prepare(`INSERT INTO employee_payroll_destinations(id,sme_id,employee_id,channel,account,bank_name,changed_by,changed_at)
+        VALUES(?,?,?,?,?,?,?,?)`).run(newId('dest'),sme,id,row.channel,row.account,row.bank||null,checker,now);
     }
     const snapshot=newId('snp');
     db.prepare(`INSERT INTO net_salary_snapshots(id,sme_id,employee_id,roster_period_id,period_label,net_salary_cents,
@@ -164,6 +173,14 @@ monthlyRosterRouter.get('/',(req,res)=>{
   const prefill=!prev && !base.length && db.prepare('SELECT id,rows_json,created_at FROM monthly_roster_prefills WHERE sme_id=? AND period=?')
     .get(sme,clock.period);
   const rows=prev ? JSON.parse(String(prev.rows_json)):prefill ? validate(JSON.parse(String(prefill.rows_json)),base,false):base.map(r=>({...r,status:r.status==='ACTIVE'?'':r.status}));
+  if(prev&&prev.state!=='SUBMITTED'&&prev.state!=='APPROVED'){
+    for(const row of rows as Member[]){
+      const current=base.find(e=>e.id===row.id);
+      if(current&&current.revision!==(row.revision||''))Object.assign(row,{
+        account:current.account,channel:current.channel,bank:current.bank,revision:current.revision
+      });
+    }
+  }
   const timeline=db.prepare(`SELECT r.state,r.created_at,r.note,r.revision,u.full_name actor FROM monthly_roll_calls r
      JOIN users u ON u.id=r.actor_id WHERE r.sme_id=? AND period=? ORDER BY revision DESC LIMIT 15`).all(sme,clock.period);
   const a=req.auth!;
@@ -201,7 +218,9 @@ monthlyRosterRouter.post('/',(req,res)=>{
       const emp=db.prepare('SELECT status,kyb_status FROM smes WHERE id=?').get(sme);
       if(!emp || !['ACTIVE','ONBOARDING'].includes(String(emp.status)))bad('Employer is not active.');
       const base=baseline(db,sme);
-      const rows=validate(decision ? JSON.parse(String(prev!.rows_json)):b.rows,base,b.action!=='DRAFT');
+      // A stale submission must be returnable for correction. Only approval publishes data.
+      const submitted=decision ? JSON.parse(String(prev!.rows_json)) as Member[] : undefined;
+      const rows=b.action==='RETURNED'?submitted!:validate(submitted??b.rows,base,b.action!=='DRAFT');
       if(!decision && rows.some(r=>!r.id)&&!a.access.capabilities.canAdd)bad('Your payroll role cannot add employees.');
       const maker=decision?String(prev!.submitted_by):a.userId,now=nowNairobiISO();
       let roster:string|null=null;
