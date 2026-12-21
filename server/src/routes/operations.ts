@@ -180,7 +180,7 @@ function evaluateLiveControls(db: ReturnType<typeof getDb>) {
     detail:
       provGap === 0
         ? 'Booked GL 1290 credit loss allowance meets or exceeds CBK ageing guidelines.'
-        : `Provision shortfall of ${formatKes(provGap)} against CBK PAR ageing benchmark; review in Collections > Legal & CRB.`,
+        : `Provision shortfall of ${formatKes(provGap)} against CBK PAR ageing benchmark; review in Collections > Legal Recovery.`,
     navTarget: 'collections:legal',
   };
 

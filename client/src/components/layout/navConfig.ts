@@ -108,10 +108,10 @@ export const ADMIN_NAV_MODULES: NavModule[] = [
     label: 'Collections',
     iconName: 'AlertTriangle',
     children: [
-      { id: 'collections:arrears', label: 'Arrears & PAR' },
-      { id: 'collections:ptp', label: 'Promises to Pay' },
-      { id: 'collections:employer-followups', label: 'Employer Follow-ups' },
-      { id: 'collections:legal', label: 'Legal, CRB & Write-Offs' },
+      { id: 'collections:arrears', label: 'Arrears' },
+      { id: 'collections:ptp', label: 'Promises' },
+      { id: 'collections:employer-followups', label: 'Employers' },
+      { id: 'collections:legal', label: 'Legal Recovery' },
     ],
   },
   {
@@ -119,10 +119,10 @@ export const ADMIN_NAV_MODULES: NavModule[] = [
     label: 'Operations',
     iconName: 'GitBranch',
     children: [
-      { id: 'operations:queues', label: 'Work Queues & SLA' },
-      { id: 'operations:approvals', label: 'Approvals (4-Eyes)' },
-      { id: 'operations:exceptions', label: 'Exceptions & Retries' },
-      { id: 'operations:controls', label: 'Controls & EOD Runbook' },
+      { id: 'operations:queues', label: 'Work Queues' },
+      { id: 'operations:approvals', label: 'Approvals' },
+      { id: 'operations:exceptions', label: 'Exceptions' },
+      { id: 'operations:controls', label: 'End of Day' },
     ],
   },
   {
@@ -130,9 +130,9 @@ export const ADMIN_NAV_MODULES: NavModule[] = [
     label: 'Collateral',
     iconName: 'Server',
     children: [
-      { id: 'assets:registry', label: 'Collateral Register' },
-      { id: 'assets:coverage', label: 'Facility Coverage & LTV' },
-      { id: 'assets:compliance', label: 'Perfection, MPSR & Insurance' },
+      { id: 'assets:registry', label: 'Register' },
+      { id: 'assets:coverage', label: 'Coverage' },
+      { id: 'assets:compliance', label: 'Perfection' },
     ],
   },
   {
@@ -140,10 +140,10 @@ export const ADMIN_NAV_MODULES: NavModule[] = [
     label: 'Accounting',
     iconName: 'BookOpen',
     children: [
-      { id: 'accounting:trial-balance', label: 'Trial Balance & COA' },
-      { id: 'accounting:journals', label: 'Journals & Adjustments' },
-      { id: 'accounting:statements', label: 'P&L & Balance Sheet' },
-      { id: 'accounting:periods', label: 'Treasury & Period Close' },
+      { id: 'accounting:trial-balance', label: 'Trial Balance' },
+      { id: 'accounting:journals', label: 'Journals' },
+      { id: 'accounting:statements', label: 'Statements' },
+      { id: 'accounting:periods', label: 'Period Close' },
     ],
   },
   {
@@ -151,10 +151,10 @@ export const ADMIN_NAV_MODULES: NavModule[] = [
     label: 'Internal Payroll',
     iconName: 'Briefcase',
     children: [
-      { id: 'hr:staff', label: 'Staff & Compensation' },
-      { id: 'hr:advances', label: 'Staff Advances (0% Fee)' },
-      { id: 'hr:payroll', label: 'Payroll Runs & Payslips' },
-      { id: 'hr:statutory', label: 'Statutory & Tax (KRA/SHIF)' },
+      { id: 'hr:staff', label: 'Staff' },
+      { id: 'hr:advances', label: 'Advances' },
+      { id: 'hr:payroll', label: 'Payroll Runs' },
+      { id: 'hr:statutory', label: 'Statutory' },
     ],
   },
   {
@@ -162,9 +162,9 @@ export const ADMIN_NAV_MODULES: NavModule[] = [
     label: 'Affiliates',
     iconName: 'Award',
     children: [
-      { id: 'affiliates:partners', label: 'Partners & Leaderboard' },
-      { id: 'affiliates:referrals', label: 'Referrals & Year-1 Window' },
-      { id: 'affiliates:commissions', label: 'Commissions & Payouts' },
+      { id: 'affiliates:partners', label: 'Partners' },
+      { id: 'affiliates:referrals', label: 'Referrals' },
+      { id: 'affiliates:commissions', label: 'Commissions' },
     ],
   },
   {
@@ -173,7 +173,7 @@ export const ADMIN_NAV_MODULES: NavModule[] = [
     iconName: 'LifeBuoy',
     children: [
       { id: 'support:cases', label: 'Cases' },
-      { id: 'support:communications', label: 'Communications' },
+      { id: 'support:communications', label: 'Messages' },
       { id: 'support:tasks', label: 'Tasks' },
     ],
   },
@@ -182,10 +182,10 @@ export const ADMIN_NAV_MODULES: NavModule[] = [
     label: 'Reports',
     iconName: 'BarChart3',
     children: [
-      { id: 'reports:portfolio', label: 'Executive & Portfolio' },
-      { id: 'reports:risk-payroll', label: 'Payroll & Credit Risk' },
-      { id: 'reports:treasury-compliance', label: 'Treasury, Tax & Compliance' },
-      { id: 'reports:archive', label: 'Custom Builder & Archive' },
+      { id: 'reports:portfolio', label: 'Portfolio' },
+      { id: 'reports:risk-payroll', label: 'Risk' },
+      { id: 'reports:treasury-compliance', label: 'Compliance' },
+      { id: 'reports:archive', label: 'Archive' },
     ],
   },
   {

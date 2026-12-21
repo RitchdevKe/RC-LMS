@@ -580,7 +580,7 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div>
                 <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-widest text-[#FE9A02]">
-                  <BarChart3 className="h-3.5 w-3.5" /> Reports &rsaquo; Executive &amp; Portfolio
+                  <BarChart3 className="h-3.5 w-3.5" /> Reports &rsaquo; Portfolio
                 </div>
                 <h1 className="mt-1 font-display text-xl font-extrabold tracking-tight">
                   Executive Portfolio &amp; Product Yield Analytics
@@ -912,7 +912,7 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div>
                 <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-widest text-[#FE9A02]">
-                  <AlertTriangle className="h-3.5 w-3.5" /> Reports &rsaquo; Payroll &amp; Credit Risk
+                  <AlertTriangle className="h-3.5 w-3.5" /> Reports &rsaquo; Risk
                 </div>
                 <h1 className="mt-1 font-display text-xl font-extrabold tracking-tight">
                   Credit Risk, PAR Ageing &amp; Employer Payroll Netting
@@ -1252,7 +1252,7 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div>
                 <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-widest text-[#FE9A02]">
-                  <Landmark className="h-3.5 w-3.5" /> Reports &rsaquo; Treasury, Tax &amp; Compliance
+                  <Landmark className="h-3.5 w-3.5" /> Reports &rsaquo; Compliance
                 </div>
                 <h1 className="mt-1 font-display text-xl font-extrabold tracking-tight">
                   Treasury Cashflow, Statutory Tax &amp; CBK 2026 Compliance Pack
@@ -1548,7 +1548,7 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div>
                 <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-widest text-[#FE9A02]">
-                  <SlidersHorizontal className="h-3.5 w-3.5" /> Reports &rsaquo; Custom Builder &amp; Archive
+                  <SlidersHorizontal className="h-3.5 w-3.5" /> Reports &rsaquo; Archive
                 </div>
                 <h1 className="mt-1 font-display text-xl font-extrabold tracking-tight">
                   Custom Report Builder, Archive &amp; Schedules

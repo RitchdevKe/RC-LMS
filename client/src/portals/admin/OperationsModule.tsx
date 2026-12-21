@@ -539,7 +539,7 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
               <div>
                 <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-widest text-[#FE9A02]">
                   <GitBranch className="h-3.5 w-3.5" />
-                  Operations &rsaquo; Work Queues &amp; SLA
+                  Operations &rsaquo; Work Queues
                 </div>
                 <h1 className="mt-1 font-display text-xl font-extrabold tracking-tight">
                   SLA Work Queues &amp; Officer Dispatch Workbench
@@ -1104,7 +1104,7 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
               <div>
                 <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-widest text-[#FE9A02]">
                   <UserCheck className="h-3.5 w-3.5" />
-                  Operations &rsaquo; Approvals (4-Eyes)
+                  Operations &rsaquo; Approvals
                 </div>
                 <h1 className="mt-1 font-display text-xl font-extrabold tracking-tight">
                   Maker-Checker (4-Eyes) Unified Approval Inbox
@@ -1615,7 +1615,7 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
               <div>
                 <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-widest text-[#FE9A02]">
                   <AlertOctagon className="h-3.5 w-3.5" />
-                  Operations &rsaquo; Exceptions &amp; Retries
+                  Operations &rsaquo; Exceptions
                 </div>
                 <h1 className="mt-1 font-display text-xl font-extrabold tracking-tight">
                   Operational Exceptions, Payout Retries &amp; Expiry Watchlist
@@ -1969,7 +1969,7 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
               <div>
                 <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-widest text-[#FE9A02]">
                   <ShieldCheck className="h-3.5 w-3.5" />
-                  Operations &rsaquo; Controls &amp; EOD Runbook
+                  Operations &rsaquo; End of Day
                 </div>
                 <h1 className="mt-1 font-display text-xl font-extrabold tracking-tight">
                   Automated Live Controls &amp; Daily 16:00 EAT EOD Runbook
