@@ -57,13 +57,17 @@ crmRouter.get('/national-id/:kind/:id', requirePortal('ADMIN'),
   requireSubmodule('registration:individuals', 'registration:smes', 'registration:branches', 'registration:customer360', 'kyc:verification'),
   (req, res) => {
     const kind = String(req.params.kind);
-    const table = kind === 'individual' ? 'individual_customers' : kind === 'director' ? 'directors_signatories' : null;
+    const employee = kind === 'employee';
+    if (employee && !isSubmoduleAllowed(req.auth!.access, 'registration:customer360', 'registration:smes')) {
+      return void res.status(403).json({ error: 'Customer 360 access required.' });
+    }
+    const table = employee ? 'sme_employees' : kind === 'individual' ? 'individual_customers' : kind === 'director' ? 'directors_signatories' : null;
     if (!table) return void res.status(400).json({ error: 'Unknown record type.' });
     if (req.auth!.isPreview) return void res.status(403).json({ error: 'Persona preview cannot reveal national IDs.' });
     const db = getDb();
-    const row = db.prepare(`SELECT id, national_id, ${kind === 'director' ? 'sme_id' : 'NULL AS sme_id'} FROM ${table} WHERE id = ?`)
+    const row = db.prepare(`SELECT id, national_id, ${kind !== 'individual' ? 'sme_id' : 'NULL AS sme_id'} FROM ${table} WHERE id = ?`)
       .get(String(req.params.id)) as { id: string; national_id: string; sme_id: string | null } | undefined;
-    if (!row) return void res.status(404).json({ error: 'Record not found.' });
+    if (!row || (employee && row.sme_id !== req.query.smeId)) return void res.status(404).json({ error: 'Record not found.' });
     db.prepare(`INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, sme_id, action, entity_type, entity_id, reason, created_at)
       VALUES (?, ?, ?, ?, 'ADMIN', ?, 'NATIONAL_ID_REVEALED', ?, ?, 'Revealed full national ID', ?)`)
       .run(newId('aud'), row.id, req.auth!.userId, req.auth!.role, row.sme_id, kind.toUpperCase(), row.id, nowNairobiISO());
@@ -995,6 +999,42 @@ crmRouter.post('/smes', requirePortal('ADMIN'), requireSubmodule('registration:s
   res.status(201).json(result);
 });
 
+crmRouter.patch('/smes/:id/employees/:employeeId/branch', requirePortal('ADMIN'),
+  requireSubmodule('registration:customer360'), requireCapability('canEdit'), (req, res) => {
+    const auth = req.auth!;
+    if (auth.isPreview) return void res.status(403).json({ error: 'Branch changes are disabled in preview.' });
+    const db = getDb();
+    const smeId = String(req.params.id);
+    const employeeId = String(req.params.employeeId);
+    const branchId = req.body?.branchId;
+    if (branchId !== null && (typeof branchId !== 'string' || !branchId.trim())) {
+      return void res.status(400).json({ error: 'Select a branch or choose Unassigned.' });
+    }
+    const current = db.prepare(`SELECT a.branch_id FROM sme_employees e
+      LEFT JOIN employee_branch_assignments a ON a.employee_id=e.id AND a.sme_id=e.sme_id
+      WHERE e.sme_id=? AND e.id=?`).get(smeId, employeeId);
+    if (!current) return void res.status(404).json({ error: 'Employee not found for this employer.' });
+    if (current.branch_id !== req.body.previousBranchId) {
+      return void res.status(409).json({ error: 'The branch has changed. Refresh the employee record and try again.' });
+    }
+    if (branchId && !db.prepare("SELECT 1 FROM sme_branches WHERE sme_id=? AND id=? AND status='ACTIVE'").get(smeId, branchId)) {
+      return void res.status(400).json({ error: 'Select an active branch for this employer.' });
+    }
+    if (branchId !== current.branch_id) runInTx(db, () => {
+      if (branchId) {
+        db.prepare(`INSERT INTO employee_branch_assignments(sme_id,employee_id,branch_id) VALUES (?,?,?)
+          ON CONFLICT(employee_id) DO UPDATE SET branch_id=excluded.branch_id`).run(smeId,employeeId,branchId);
+      } else {
+        db.prepare('DELETE FROM employee_branch_assignments WHERE sme_id=? AND employee_id=?').run(smeId,employeeId);
+      }
+      db.prepare(`INSERT INTO audit_events (id,correlation_id,actor_user_id,actor_role,portal,sme_id,action,entity_type,entity_id,before_json,after_json,reason,created_at)
+        VALUES (?,?,?,?,'ADMIN',?,'EMPLOYEE_BRANCH_CHANGED','EMPLOYEE',?,?,?,?,?)`)
+        .run(newId('aud'),employeeId,auth.userId,auth.role,smeId,employeeId,JSON.stringify({branchId:current.branch_id}),
+          JSON.stringify({branchId}),'Updated branch in Customer 360',nowNairobiISO());
+    });
+    res.json({branchId});
+  });
+
 crmRouter.get('/smes/:id/360', requirePortal('ADMIN'), requireSubmodule('registration:customer360', 'registration:smes'), (req, res) => {
   const smeId = String(req.params.id);
   const db = getDb();
@@ -1015,7 +1055,11 @@ crmRouter.get('/smes/:id/360', requirePortal('ADMIN'), requireSubmodule('registr
   const checks = db
     .prepare(`SELECT * FROM verification_checks WHERE subject_type = 'SME' AND subject_id = ? ORDER BY checked_at DESC`)
     .all(smeId);
-  const employees = db.prepare(`SELECT * FROM sme_employees WHERE sme_id = ? ORDER BY full_name ASC`).all(smeId);
+  const employees = db.prepare(`SELECT e.*, b.id AS branch_id, b.branch_name
+    FROM sme_employees e
+    LEFT JOIN employee_branch_assignments a ON a.employee_id=e.id AND a.sme_id=e.sme_id
+    LEFT JOIN sme_branches b ON b.id=a.branch_id AND b.sme_id=e.sme_id
+    WHERE e.sme_id=? ORDER BY e.full_name COLLATE NOCASE,e.id`).all(smeId);
   const salaryAdvances = db
     .prepare(`SELECT a.*,${ADVANCE_REMAINING_CENTS_SQL} AS remaining_cents,
        (SELECT MIN(i.due_date) FROM invoices i WHERE i.salary_advance_id=a.id AND i.status<>'VOID') AS due_date
@@ -1471,6 +1515,9 @@ crmRouter.delete('/branches/:branchId', requirePortal('ADMIN'), requireSubmodule
   if (!existing) {
     res.status(404).json({ error: 'Branch not found' });
     return;
+  }
+  if (db.prepare('SELECT 1 FROM employee_branch_assignments WHERE branch_id=?').get(branchId)) {
+    return void res.status(409).json({ error: 'Reassign employees in Customer 360 before deleting this branch.' });
   }
   runInTx(db, () => {
     db.prepare(`DELETE FROM sme_branches WHERE id = ?`).run(branchId);

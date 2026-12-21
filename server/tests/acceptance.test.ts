@@ -8952,6 +8952,46 @@ test('SEC-REGISTRATION: customer onboarding validates input, rejects duplicates 
   }
 });
 
+test('Customer 360 workforce keeps staff identifiers separate, audits reveals and restricts employer branch links', async () => {
+  const db = setupFreshDb();
+  const server = http.createServer(createApp({ skipSeed: true }));
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const base = 'http://127.0.0.1:' + (server.address() as { port: number }).port + '/api/crm';
+    const token = createSessionForUser('usr_admin_1');
+    const call = (path: string, data?: object, method = data ? 'PATCH' : 'GET') =>
+      fetch(base + path, {method, headers:{Authorization:'Bearer ' + token,'Content-Type':'application/json'},body:data && JSON.stringify(data)});
+    const read = async () => (await (await call('/smes/sme_1/360')).json() as any).employees;
+    const original = db.prepare("SELECT * FROM sme_employees WHERE id='emp_1'").get()!;
+    const roster = await read();
+    assert.equal(roster.length, db.prepare("SELECT count(*) n FROM sme_employees WHERE sme_id='sme_1'").get()?.n);
+    const row = roster.find((e:any)=>e.id==='emp_1');
+    for (const key of ['employee_code','full_name','phone','net_salary_cents']) assert.equal(row[key],original[key]);
+    assert.equal(row.national_id,'****'+String(original.national_id).slice(-4));
+    assert.equal(row.branch_id,null);
+    const reveal = '/national-id/employee/emp_1?smeId=';
+    assert.equal((await call(reveal+'sme_2')).status,404);
+    const result = await call(reveal+'sme_1');
+    assert.equal(result.headers.get('cache-control'),'no-store');
+    assert.equal((await result.json() as any).nationalId,original.national_id);
+    const path = '/smes/sme_1/employees/emp_1/branch';
+    const link = {branchId:'br_1',previousBranchId:null};
+    assert.equal((await call(path,{...link,branchId:'br_2'})).status,400);
+    assert.equal((await call(path.replace('emp_1','emp_6'),link)).status,404);
+    assert.equal((await call(path,link)).status,200);
+    assert.equal((await call(path,link)).status,409);
+    assert.equal((await call('/branches/br_1',undefined,'DELETE')).status,409);
+    const updated = (await read()).find((e:any)=>e.id==='emp_1');
+    assert.equal(updated.branch_name,db.prepare("SELECT branch_name FROM sme_branches WHERE id='br_1'").get()?.branch_name);
+    assert.equal((await call(path,{branchId:null,previousBranchId:'br_1'})).status,200);
+    assert.equal((await read()).find((e:any)=>e.id==='emp_1').branch_id,null);
+    assert.deepEqual(db.prepare("SELECT * FROM sme_employees WHERE id='emp_1'").get(),original);
+    const audit = db.prepare("SELECT * FROM audit_events WHERE actor_user_id='usr_admin_1' AND sme_id='sme_1' AND entity_id='emp_1' AND action IN ('NATIONAL_ID_REVEALED','EMPLOYEE_BRANCH_CHANGED')").all();
+    assert.equal(audit.length,3);
+    assert.ok(!JSON.stringify(audit).includes(String(original.national_id)));
+  } finally { server.close(); }
+});
+
 test('SEC-LIVE-REVIEW: IDs masked with audited reveal, one password policy, real KYC files, safe upload names, guarded permissions', async () => {
   const db = setupFreshDb();
   const server = http.createServer(createApp({ skipSeed: true }));
