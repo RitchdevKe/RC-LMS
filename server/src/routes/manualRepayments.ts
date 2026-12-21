@@ -12,7 +12,7 @@ type Summary={
 };
 type Stored={id:string;kind:Kind;record_id:string;reference:string;family:string;maker:string;summary_json:string;payload_json:string;status:string};
 type Action=(req:Request,res:Response,hold:(summary:Summary)=>boolean,review?:string)=>void;
-const actions=new Map<Kind,Action>();
+const actions=new Map<Kind|'C2B',Action>();
 const tabs:Record<string,string>={SALARY_ADVANCE:'loans:salary-advance',PAYROLL_FINANCING:'loans:payroll-financing',
   WORKING_CAPITAL:'loans:working-capital',DIGITAL_INFRASTRUCTURE:'loans:digital-infra',INDIVIDUAL_LOAN:'loans:register'};
 function visible(a:AuthContext,family:string){
@@ -26,8 +26,8 @@ function audit(a:AuthContext,id:string,action:string,summary:Summary,note:string
 
 // The checkpoint runs after validation but before writing receipts, balances or journals.
 // Only the decision route can resume an action, using the stored request, never a client approval flag.
-export function manualPayment(kind:Kind,action:Action):RequestHandler{
-  actions.set(kind,action);
+export function manualPayment(kind:Kind,action:Action,source?:'C2B'):RequestHandler{
+  actions.set(source||kind,action);
   return (req,res)=>{
     const a=req.auth!;
     if(a.isPreview)return void res.status(403).json({error:'Preview cannot submit repayments.'});
@@ -39,7 +39,7 @@ export function manualPayment(kind:Kind,action:Action):RequestHandler{
         }
         const id=newId('repay');
         db.prepare(`INSERT INTO manual_repayments(id,kind,record_id,reference,channel,amount_cents,borrower_id,family,summary_json,payload_json,maker,created_at)
-          VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`).run(id,kind,String(req.params.id||''),summary.reference,summary.channel,summary.amount,summary.borrowerId,summary.family,
+          VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`).run(id,kind,source?source+':'+req.params.id:String(req.params.id||''),summary.reference,summary.channel,summary.amount,summary.borrowerId,summary.family,
           JSON.stringify(summary),JSON.stringify(req.body),a.userId,nowNairobiISO());
         audit(a,id,'SUBMITTED',summary,'Awaiting independent approval');
         return id;
@@ -104,10 +104,11 @@ repaymentReview.post('/:id',(req,res)=>{
     const summary=JSON.parse(r.summary_json) as Summary;
     const status=withdraw?'WITHDRAWN':decision==='REJECT'?'REJECTED':'APPROVED';
     if(status==='APPROVED'){
-      const handler=actions.get(r.kind);
+      const isC2b=r.kind==='LOAN'&&r.record_id.startsWith('C2B:');
+      const handler=actions.get(isC2b?'C2B':r.kind);
       if(!handler)throw new Error('Payment handler unavailable');
       req.body=JSON.parse(r.payload_json);
-      req.params.id=r.record_id;
+      req.params.id=isC2b?r.record_id.slice(4):r.record_id;
       let checked=false;
       handler(req,reply,current=>{
         if(JSON.stringify(current)!==r.summary_json){

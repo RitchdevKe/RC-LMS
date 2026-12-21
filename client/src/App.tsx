@@ -271,7 +271,7 @@ export function App() {
       const transactions = <EmployerDesk user={user} page="transactions" navigate={setActiveNav} />;
       if (!allowed.includes('payments:outbound')) return transactions;
       return (
-        <WorkspaceViews key={activeNav} labels={['Payout Queue', 'Transactions']}>
+        <WorkspaceViews key={activeNav} labels={['All outgoing payments', 'Salary advance transactions']}>
           {operations}
           {transactions}
         </WorkspaceViews>

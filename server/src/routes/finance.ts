@@ -1,3 +1,5 @@
+import {paymentRegister} from '../domain/paymentRegister.js';
+import {issueCredit} from '../domain/loanAccounts.js';
 import {manualPayment,repaymentReview} from './manualRepayments.js';
 import { qaAdvanceStatements } from '../domain/qaAdvanceStatements.js';
 import { gateDecision } from '../domain/approvalControls.js';
@@ -114,7 +116,7 @@ financeRouter.get(
 
   const facilities = db
     .prepare(
-      `SELECT id, facility_no, product_family, obligor_type, obligor_id, obligor_name,
+      `SELECT id, (SELECT account_no FROM loan_accounts WHERE facility_id=facilities.id) account_no, facility_no, product_family, obligor_type, obligor_id, obligor_name,
               approved_limit_cents, disbursed_principal_cents, outstanding_principal_cents,
               interest_rate_bps, fee_bps, access_fee_bps, maintenance_fee_bps, next_due_date, status
        FROM facilities
@@ -124,7 +126,7 @@ financeRouter.get(
 
   const rawInvoices = db
     .prepare(
-      `SELECT i.*, f.facility_no
+      `SELECT i.*, f.facility_no, CASE WHEN i.product_family='WORKING_CAPITAL' THEN (SELECT account_no FROM loan_accounts WHERE facility_id=i.facility_id) ELSE i.invoice_no END mpesaAccount
        FROM invoices i
        LEFT JOIN facilities f ON f.id = i.facility_id
        ORDER BY i.created_at DESC`
@@ -245,7 +247,11 @@ financeRouter.get(
     };
   });
 
+  const movements=paymentRegister(db).filter(row=>row.direction==='INBOUND'
+    ?isSubmoduleAllowed(_req.auth!.access,'payments:inbound','payments:reconciliations')
+    :isSubmoduleAllowed(_req.auth!.access,'payments:outbound','payments:reconciliations'));
   res.json({
+    movements,
     instructions,
     receipts,
     openDrawdowns: openDrawdowns(db),
@@ -659,6 +665,7 @@ financeRouter.post(
   const invNo = `INV-${today.slice(0, 4)}-${String(cnt + 1).padStart(4, '0')}`;
   const shareToken = generateInvoiceShareToken();
   const invStatus = status === 'DRAFT' ? 'DRAFT' : 'ISSUED';
+  runInTx(db,()=>{
 
   db.prepare(
     `INSERT INTO invoices (
@@ -694,6 +701,8 @@ financeRouter.post(
     req.auth!.userId,
     now
   );
+  issueCredit(db,invId,req.auth!.userId);
+  });
 
   const created = db
     .prepare(
@@ -756,6 +765,14 @@ financeRouter.post(
       return;
     }
 
+  if(inv.status==='DRAFT' && inv.product_family==='WORKING_CAPITAL'){
+    runInTx(db,()=>{
+      db.prepare("UPDATE invoices SET status='ISSUED' WHERE id=? AND status='DRAFT'").run(invId);
+      issueCredit(db,invId,req.auth!.userId);
+    });
+    Object.assign(inv,db.prepare('SELECT * FROM invoices WHERE id=?').get(invId));
+  }
+  const account=inv.product_family==='WORKING_CAPITAL'?db.prepare('SELECT account_no FROM loan_accounts WHERE facility_id=?').get(inv.facility_id)?.account_no:inv.invoice_no;
   let token: string = inv.share_token;
   if (!token) {
     token = generateInvoiceShareToken();
@@ -790,8 +807,8 @@ financeRouter.post(
   const emailSubject = `MKASH Invoice ${inv.invoice_no} — KES ${displayAmt} (Due ${inv.due_date})`;
   const defaultBody = inv.status === 'PAID' ? `MKASH Invoice ${inv.invoice_no} has been paid in full. View: ${shareUrl}` :
     channel === 'SMS'
-      ? `MKASH Invoice ${inv.invoice_no}: KES ${displayAmt} due ${inv.due_date}. Paybill ${resolveDarajaConfig(db).shortcode} Acct ${inv.invoice_no}. View: ${shareUrl}`
-      : `Hello ${inv.obligor_name},\n\nYour MKASH invoice ${inv.invoice_no} for KES ${displayAmt} (Due: ${inv.due_date}) is ready.\n\nView & download invoice: ${shareUrl}\n\nPayment Details:\n• M-Pesa Paybill: ${resolveDarajaConfig(db).shortcode} | Account: ${inv.invoice_no}\n• Bank EFT: KCB Bank A/C 1102998811 (MKASH Settlement)\n\nThank you,\nMKASH Treasury`;
+      ? `MKASH Invoice ${inv.invoice_no}: KES ${displayAmt} due ${inv.due_date}. Paybill ${resolveDarajaConfig(db).shortcode} Acct ${account}. View: ${shareUrl}`
+      : `Hello ${inv.obligor_name},\n\nYour MKASH invoice ${inv.invoice_no} for KES ${displayAmt} (Due: ${inv.due_date}) is ready.\n\nView & download invoice: ${shareUrl}\n\nPayment Details:\n• M-Pesa Paybill: ${resolveDarajaConfig(db).shortcode} | Account: ${account}\n• Bank EFT: KCB Bank A/C 1102998811 (MKASH Settlement)\n\nThank you,\nMKASH Treasury`;
 
   const originalText=customMessage?.trim() || defaultBody;
   const emailText=originalText.replace(/https?:\/\/[^\s/]+\/invoice\/[\w-]+/gi,()=>channel==='EMAIL'?shareUrl:gatedUrl());
@@ -1078,7 +1095,10 @@ financeRouter.patch(
       return;
     }
 
-    db.prepare(`UPDATE invoices SET status = ? WHERE id = ?`).run(status, invId);
+    runInTx(db,()=>{
+      db.prepare(`UPDATE invoices SET status = ? WHERE id = ?`).run(status, invId);
+      if(status==='ISSUED')issueCredit(db,invId,req.auth!.userId);
+    });
     logFinanceAudit(db, req, {
       correlationId: existing.invoice_no,
       action: 'INVOICE_STATUS_UPDATED',

@@ -7093,18 +7093,19 @@ test('MPESA-FULL-01: Full M-Pesa Daraja Integration (B2C, C2B Auto-Match & Suspe
     };
     assert.equal(suspRow.allocation_status, 'SUSPENSE');
 
-    const allocRes = await fetch(`${baseUrl}/mpesa/c2b/${suspRow.id}/allocate`, {
+    const allocRes = await approveRecordedPayment(await fetch(`${baseUrl}/mpesa/c2b/${suspRow.id}/allocate`, {
       method: 'POST',
       headers: adminHeaders,
       body: JSON.stringify({ facilityId: 'fac_wc_1', notes: 'Confirmed Savanna transfer' }),
-    });
+    }));
     assert.equal(allocRes.status, 200);
     const facAfterAlloc = (
       db.prepare(`SELECT outstanding_principal_cents FROM facilities WHERE id = 'fac_wc_1'`).get() as {
         outstanding_principal_cents: number;
       }
     ).outstanding_principal_cents;
-    assert.equal(facAfterAlloc, facAfter - 2500000);
+    assert.equal(facAfterAlloc,facAfter);
+    assert.equal(db.prepare("SELECT available_cents FROM loan_customer_credits c JOIN payment_receipts p ON p.id=c.receipt_id WHERE p.external_ref='C2BSUSP01'").get()?.available_cents,2500000);
 
     // 4. STK Push + STK Query
     const stkInit = await fetch(`${baseUrl}/mpesa/stk/initiate`, {

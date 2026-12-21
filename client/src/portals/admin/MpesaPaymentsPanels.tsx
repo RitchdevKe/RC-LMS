@@ -573,14 +573,14 @@ export const MpesaInboundPanel: React.FC<{
     if (!allocTarget || !allocFacilityId) return;
     setBusyKey(`alloc-${allocTarget.id}`);
     try {
-      const res = await apiFetch<{ receipt: { receipt_no: string } }>(`/mpesa/c2b/${allocTarget.id}/allocate`, {
+      const res = await apiFetch<{message:string}>(`/mpesa/c2b/${allocTarget.id}/allocate`, {
         method: 'POST',
         body: JSON.stringify({ facilityId: allocFacilityId, notes: allocNotes }),
       });
       setAllocTarget(null);
       setAllocFacilityId('');
       setAllocNotes('');
-      onNotify(`Allocated suspense C2B ${allocTarget.trans_id} -> ${res.receipt.receipt_no}.`);
+      onNotify(res.message);
       await loadInbound();
       onReload();
     } catch (err: any) {
@@ -711,7 +711,7 @@ export const MpesaInboundPanel: React.FC<{
               </Badge>
             </div>
             <p className="mt-0.5 text-xs text-[#5B4D72]">
-              Review payments in suspense (GL 2200) against the original receipt before allocating to a facility.
+              Working Capital paybill payments match by loan account. Check pending payments against the original receipt and submit a match for independent approval.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -779,12 +779,12 @@ export const MpesaInboundPanel: React.FC<{
                     </td>
                     <td className="px-3 py-2.5"><Badge tone={mpesaBadgeTone(c.allocation_status)}>{c.allocation_status}</Badge></td>
                     <td className="px-3 py-2.5 text-right">
-                      {c.allocation_status !== 'ALLOCATED' && canEdit ? (
+                      {c.allocation_status !== 'ALLOCATED' && canEdit && canPay ? (
                         <button
                           type="button"
                           onClick={() => {
                             setAllocTarget(c);
-                            setAllocFacilityId(activeFacilities[0]?.id || '');
+                            setAllocFacilityId('');
                             setAllocNotes('');
                           }}
                           className="rounded-lg bg-[#310264] px-2.5 py-1 text-[11px] font-bold text-white hover:bg-[#9403AC]"
@@ -823,7 +823,7 @@ export const MpesaInboundPanel: React.FC<{
             >
               {activeFacilities.map((f) => (
                 <option key={f.id} value={f.id}>
-                  {f.facility_no} — {f.obligor_name} (Bal: {formatKes(f.outstanding_principal_cents)})
+                  {f.account_no} · {f.facility_no} — {f.obligor_name} (Bal: {formatKes(f.outstanding_principal_cents)})
                 </option>
               ))}
             </select>
@@ -872,7 +872,7 @@ export const MpesaInboundPanel: React.FC<{
         <form onSubmit={submitSimC2b} className="space-y-3 text-xs">
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
-              <label className="mb-1 block font-bold text-[#310264]">BillRefNumber (Facility / Invoice No)</label>
+              <label className="mb-1 block font-bold text-[#310264]">BillRefNumber (loan account)</label>
               <input
                 required
                 value={simC2bForm.billRefNumber}
@@ -941,9 +941,10 @@ export const MpesaInboundPanel: React.FC<{
                 onChange={(e) => setAllocFacilityId(e.target.value)}
                 className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
               >
+                <option value="">Select loan account</option>
                 {activeFacilities.map((f) => (
                   <option key={f.id} value={f.id}>
-                    {f.facility_no} — {f.obligor_name} (Bal: {formatKes(f.outstanding_principal_cents)})
+                    {f.account_no} · {f.facility_no} — {f.obligor_name} (Bal: {formatKes(f.outstanding_principal_cents)})
                   </option>
                 ))}
               </select>
@@ -962,7 +963,7 @@ export const MpesaInboundPanel: React.FC<{
                 Cancel
               </button>
               <button type="submit" disabled={busyKey === `alloc-${allocTarget.id}`} className="rc-btn-primary rounded-xl px-4 py-2 font-bold">
-                Allocate &amp; Clear Suspense GL 2200
+                Submit match for approval
               </button>
             </div>
           </form>

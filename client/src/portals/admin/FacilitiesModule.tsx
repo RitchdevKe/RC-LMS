@@ -1,3 +1,4 @@
+import {LoanStatement} from '../../components/LoanStatement';
 import { RepaymentCards } from './RepaymentCards';
 import { NumberField } from '../../components/common/NumberField';
 import React, { useMemo, useState } from 'react';
@@ -200,7 +201,7 @@ export const FacilitiesModule: React.FC<FacilitiesModuleProps> = ({
     return facilities.filter((f) => {
       const matchQ =
         !q ||
-        f.facility_no?.toLowerCase().includes(q) ||
+        f.facility_no?.toLowerCase().includes(q) || f.account_no?.includes(q) ||
         f.obligor_name?.toLowerCase().includes(q) ||
         f.agreement_ref?.toLowerCase().includes(q);
       const matchFam = familyFilter === 'ALL' || f.product_family === familyFilter;
@@ -360,7 +361,7 @@ export const FacilitiesModule: React.FC<FacilitiesModuleProps> = ({
                     return (
                       <tr key={f.id} className="hover:bg-[#FAF8FD]">
                         <td className="px-4 py-3">
-                          <div className="font-mono-num font-bold text-[#310264]">{f.facility_no}</div>
+                          <div className="font-mono-num font-bold text-[#310264]">{f.facility_no}</div><div>Loan account {f.account_no}</div>
                           <div className="font-semibold text-[#1A0D2E]">{f.obligor_name}</div>
                           <div className="text-[10px] text-[#5B4D72]">{f.agreement_ref}</div>
                         </td>
@@ -923,6 +924,7 @@ export const FacilitiesModule: React.FC<FacilitiesModuleProps> = ({
       >
         {statementModal && (
           <div className="print-document space-y-4 text-xs">
+            <LoanStatement data={statementModal.statement}/>
             <h2 className="hidden print:block">Facility Statement — {statementModal.facility.facility_no} · {statementModal.facility.obligor_name}</h2>
             <div className="grid grid-cols-3 gap-2 rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-3.5">
               <div>Limit: <strong className="font-mono-num">{formatKes(statementModal.facility.approved_limit_cents)}</strong></div>

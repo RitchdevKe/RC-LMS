@@ -1,3 +1,5 @@
+import {statement as loanStatement} from '../domain/loanStatement.js';
+import {facilityAccounts} from '../domain/loanAccounts.js';
 import { dueMonth, productError } from '../domain/borrowerProducts.js';
 import { withPayrollCapacity } from '../domain/employerLimits.js';
 import { companyClient, clientOwner, ownsClientRecord } from '../domain/clientOwner.js';
@@ -2045,7 +2047,7 @@ creditRouter.get(
     if (req.auth!.portal === 'CLIENT') {
       const owner = clientOwner(req.auth!);
       const facilities = db
-        .prepare(`SELECT * FROM facilities WHERE obligor_type = ? AND obligor_id = ? ORDER BY created_at DESC`)
+        .prepare(`SELECT * FROM ${facilityAccounts} WHERE obligor_type = ? AND obligor_id = ? ORDER BY created_at DESC`)
         .all(owner.type, owner.id).map(f=>withPayrollCapacity(db,f));
       const receipts = db
         .prepare(`SELECT * FROM payment_receipts WHERE obligor_type = ? AND obligor_id = ? ORDER BY created_at DESC`)
@@ -2061,7 +2063,7 @@ creditRouter.get(
     if (req.auth!.portal === 'SME') {
       const smeId = req.auth!.smeId || '';
       const facilities = db
-        .prepare(`SELECT * FROM facilities WHERE obligor_type = 'SME' AND obligor_id = ? ORDER BY created_at DESC`)
+        .prepare(`SELECT * FROM ${facilityAccounts} WHERE obligor_type = 'SME' AND obligor_id = ? ORDER BY created_at DESC`)
         .all(smeId).map(f=>withPayrollCapacity(db,f));
       const drawdowns = db
         .prepare(
@@ -2075,7 +2077,7 @@ creditRouter.get(
       res.json({ facilities, drawdowns });
       return;
     }
-    const facilities = db.prepare(`SELECT * FROM facilities ORDER BY created_at DESC`).all().map(f=>withPayrollCapacity(db,f));
+    const facilities = db.prepare(`SELECT * FROM ${facilityAccounts} ORDER BY created_at DESC`).all().map(f=>withPayrollCapacity(db,f));
     const drawdowns = db
       .prepare(
         `SELECT d.*, f.facility_no, f.obligor_name, f.product_family
@@ -2090,7 +2092,7 @@ creditRouter.get(
                 (SELECT pb.batch_no FROM payroll_lines pl JOIN payroll_batches pb ON pb.id=pl.batch_id
                  JOIN json_each(pl.linked_advance_ids) ids ON ids.value=a.id WHERE pb.sme_id=a.sme_id AND
                  pb.status IN ('PREPARED','SME_APPROVED','RELEASE_PENDING','PARTIALLY_DISBURSED') LIMIT 1) AS reserved_batch,
-                ${ADVANCE_REMAINING_CENTS_SQL} AS remaining_recovery_cents, s.trading_name AS sme_name, roster.period_label AS roster_period,
+                (SELECT account_no FROM loan_accounts WHERE advance_id=a.id) AS account_no, ${ADVANCE_REMAINING_CENTS_SQL} AS remaining_recovery_cents, s.trading_name AS sme_name, roster.period_label AS roster_period,
                 roster.id AS roster_id, batch.batch_no AS settlement_batch_no
          FROM salary_advances a
          JOIN smes s ON s.id = a.sme_id
@@ -2365,7 +2367,7 @@ creditRouter.get(
     const collateral = db.prepare(`SELECT a.id, a.sme_id, a.facility_id, a.title, a.identifier_or_serial, a.pledgeable_legal_status, a.status
       FROM assets_collateral a JOIN facilities f ON f.id=a.facility_id AND f.obligor_type='SME' AND f.obligor_id=a.sme_id
       WHERE f.id=? ORDER BY a.created_at DESC, a.id`).all(facId);
-    res.json({ facility, drawdowns, receipts, collateral });
+    res.json({ facility, drawdowns, receipts, collateral,statement:loanStatement(db,facId) });
   }
 );
 
@@ -2463,7 +2465,14 @@ creditRouter.get(
   // Paid rows are the borrower's actual cleared receipts (value date and amount), never estimates.
   const clearedReceipts = (receipts as Array<{ value_date: string; amount_cents: number; clearing_status: string }>)
     .filter((r) => r.clearing_status === 'CLEARED');
-  const paidMonths = clearedReceipts.length;
+  const held=Number(db.prepare(`SELECT COALESCE(SUM(c.available_cents),0) n FROM loan_customer_credits c JOIN payment_receipts r ON r.id=c.receipt_id
+    WHERE r.facility_id=?`).get(facId)!.n);
+  const applied=clearedReceipts.map(r=>{
+    const split=db.prepare('SELECT SUM(principal_cents) principal,SUM(charges_cents) charges FROM loan_payment_splits WHERE receipt_id=?').get((r as any).id)!;
+    const reserved=db.prepare('SELECT available_cents FROM loan_customer_credits WHERE receipt_id=?').get((r as any).id);
+    return {...r,principal:Number(split.principal??(reserved?0:r.amount_cents)),charges:Number(split.charges||0)};
+  }).filter(r=>r.principal+r.charges>0);
+  const paidMonths = applied.length;
 
   const instalments: Array<{
     instalmentNo: number;
@@ -2478,15 +2487,15 @@ creditRouter.get(
   }> = [];
 
   let runningOpening = disbursedCents;
-  clearedReceipts.forEach((receipt, i) => {
-    const paid = Number(receipt.amount_cents || 0);
-    const closingBalanceCents = Math.max(0, runningOpening - paid);
+  applied.forEach((receipt, i) => {
+    const paid = receipt.principal+receipt.charges;
+    const closingBalanceCents = Math.max(0, runningOpening - receipt.principal);
     instalments.push({
       instalmentNo: i + 1,
       dueDate: String(receipt.value_date).slice(0, 10),
       openingBalanceCents: runningOpening,
-      principalCents: paid,
-      interestCents: 0,
+      principalCents: receipt.principal,
+      interestCents: receipt.charges,
       totalDueCents: paid,
       closingBalanceCents,
       paidCents: paid,
@@ -2530,7 +2539,7 @@ creditRouter.get(
     .reduce((sum, row) => sum + row.interestCents, 0);
 
   const firstUnpaid = instalments.find((row) => row.status !== 'PAID');
-  const nextMonthlyInstalmentCents = firstUnpaid ? firstUnpaid.totalDueCents : 0;
+  const nextMonthlyInstalmentCents = firstUnpaid ? Math.max(0,firstUnpaid.totalDueCents-held) : 0;
   const dailyTargetCents = nextMonthlyInstalmentCents > 0 ? Math.ceil(nextMonthlyInstalmentCents / 30) : 0;
   const estimatedMpesaFeeCents =
     dailyTargetCents <= 0
@@ -2564,7 +2573,8 @@ creditRouter.get(
       asOfDate: today,
       outstandingPrincipalCents: outstandingCents,
       accruedInterestFeesCents: accruedCents,
-      earlySettlementTotalCents: outstandingCents + accruedCents,
+      customerCreditCents: held,
+      earlySettlementTotalCents: Math.max(0,outstandingCents + accruedCents-held),
       remainingScheduledInterestCents,
       estimatedInterestSavingsCents: Math.max(0, remainingScheduledInterestCents - accruedCents),
     },

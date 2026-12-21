@@ -1,3 +1,4 @@
+import {installLoanAccounts} from '../domain/loanAccounts.js';
 import { hashPassword } from '../domain/passwords.js';
 import { installRecordProvenance } from './provenance.js';
 import { DatabaseSync } from 'node:sqlite';
@@ -1228,6 +1229,7 @@ function openDatabase(resolved: string): DatabaseSync {
   followUpOwnershipReview(db);
   db.exec(APPLICATION_SOURCE_TRIGGER);
   installRecordProvenance(db);
+  installLoanAccounts(db);
   return db;
 }
 

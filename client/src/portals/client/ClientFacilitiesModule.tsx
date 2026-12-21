@@ -1,3 +1,4 @@
+import {LoanStatement} from '../../components/LoanStatement';
 import { NumberField } from '../../components/common/NumberField';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
@@ -106,6 +107,7 @@ interface SchedulePayload {
 }
 
 interface StatementPayload {
+  statement?:any;
   facility: FacilityRow;
   drawdowns: Array<{
     id: string;
@@ -750,7 +752,7 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
                       <div className="flex flex-col md:flex-row md:items-start md:justify-between gap-3">
                         <div className="space-y-1.5">
                           <div className="flex flex-wrap items-center gap-2">
-                            <span className="font-mono font-bold text-base text-[#310264]">{f.facility_no}</span>
+                            <span className="font-mono font-bold text-base text-[#310264]">{f.facility_no} {(f as any).account_no&&' · Loan account '+(f as any).account_no}</span>
                             <Badge tone="purple">{f.product_family.replace(/_/g, ' ')}</Badge>
                             <Badge tone="slate">{f.structure}</Badge>
                             <Badge tone={facilityBadgeTone(f.status)}>{f.status}</Badge>
@@ -1251,6 +1253,7 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
             ) : (
               <>
                 <div className="space-y-5">
+                  <LoanStatement data={statementData.statement}/>
                   <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-4">
                     <div>
                       <div className="flex items-center gap-2">

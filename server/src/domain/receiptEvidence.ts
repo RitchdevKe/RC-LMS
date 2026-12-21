@@ -8,6 +8,7 @@ export const RECEIPT_EVIDENCE_SELECT = `SELECT r.*, f.facility_no, f.product_fam
   LEFT JOIN journals original ON original.id=(
     SELECT CASE WHEN COUNT(*)=1 THEN MAX(j.id) END FROM journals j WHERE j.status='POSTED' AND (
       (j.source_module IN ('PAYMENTS','COLLECTIONS_RECOVERY','INVOICE_SETTLEMENT') AND j.source_event_id=r.id)
+      OR EXISTS(SELECT 1 FROM mpesa_c2b_transactions c WHERE c.receipt_id=r.id AND j.source_event_id IN ('C2B_'||c.id,'C2B_ALLOC_'||c.id))
       OR (j.source_module='TREASURY' AND j.source_event_id='RCP_CLEARED_' || upper(r.id))
     ))
   LEFT JOIN journals disposition ON disposition.source_module='PAYMENTS' AND disposition.source_event_id=

@@ -1,3 +1,4 @@
+import {facilityAccounts} from '../domain/loanAccounts.js';
 import { payrollCapacity, withPayrollCapacity } from '../domain/employerLimits.js';
 import { ownsClientRecord } from '../domain/clientOwner.js';
 import { qaAdvanceStatements } from '../domain/qaAdvanceStatements.js';
@@ -50,7 +51,7 @@ smeRouter.get('/overview', requirePortal('SME', 'ADMIN'), requireCapability('can
   const facilities = db
     .prepare(
       `SELECT *, MAX(0, approved_limit_cents - outstanding_principal_cents) AS available_limit_cents
-       FROM facilities WHERE obligor_type = 'SME' AND obligor_id = ? ORDER BY created_at DESC`
+       FROM ${facilityAccounts} WHERE obligor_type = 'SME' AND obligor_id = ? ORDER BY created_at DESC`
     )
     .all(smeId).map(f=>withPayrollCapacity(db,f));
   const drawdowns = db

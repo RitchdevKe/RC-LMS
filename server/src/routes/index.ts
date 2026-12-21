@@ -44,7 +44,7 @@ apiRouter.get('/public/invoices/:token', (req, res) => {
   const db = getDb();
   const inv = db
     .prepare(
-      `SELECT i.invoice_no, f.facility_no, i.obligor_name, i.product_family,
+      `SELECT i.invoice_no, (SELECT account_no FROM loan_accounts WHERE facility_id=f.id) loan_account, f.facility_no, i.obligor_name, i.product_family,
               i.billing_period, i.issue_date, i.due_date, i.principal_due_cents, i.interest_due_cents,
               i.processing_fee_cents, i.access_fee_cents, i.maintenance_fee_cents,
               i.total_amount_cents, i.paid_amount_cents, i.status, i.notes,
@@ -70,7 +70,7 @@ apiRouter.get('/public/invoices/:token', (req, res) => {
     paymentInstructions: {
       companyName: 'MKASH Limited',
       mpesaPaybill: resolveDarajaConfig(db).shortcode,
-      mpesaAccount: inv.invoice_no,
+      mpesaAccount: inv.product_family==='WORKING_CAPITAL'&&inv.loan_account?inv.loan_account:inv.invoice_no,
       bankName: 'KCB Bank Kenya',
       bankAccountName: 'MKASH Settlement Account',
       bankAccountNumber: '1102998811',

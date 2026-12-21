@@ -1,3 +1,4 @@
+import {StatementButton} from '../../components/LoanStatement';
 import { CustomerCare } from '../../components/common/CustomerCare';
 import { QaAdvanceLedger, type QaStatement } from '../../components/QaAdvanceLedger';
 import React, { useEffect, useRef, useState } from 'react';
@@ -678,6 +679,7 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
                         <Badge>{h.status}</Badge>
                       </td>
                       <td data-label="Receipt" className="px-3 py-2.5 text-right">
+                        <StatementButton id={h.id} advance account={(h as any).account_no}/>
                         <button
                           type="button"
                           aria-label={`Download statement for ${h.advance_no}`}

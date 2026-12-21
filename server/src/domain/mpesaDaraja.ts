@@ -1,3 +1,4 @@
+import {planPayment,postPlan} from './loanAccounts.js';
 import { applyFacilityPayment, applyInvoicePayment, invoicePaymentError, receiptAllocation } from './invoiceSettlement.js';
 import type { DatabaseSync } from 'node:sqlite';
 import { settleSalaryAdvance } from './salaryAdvance.js';
@@ -1035,7 +1036,8 @@ export function ingestC2bTransaction(
     .prepare(`SELECT * FROM mpesa_c2b_transactions WHERE UPPER(trans_id) = ?`)
     .get(transId) as unknown as C2bRecord | undefined;
   if (existing) {
-    if (existing.amount_cents!==kesToCents(amountKes) || (params.businessShortCode && existing.business_short_code!==params.businessShortCode)) {
+    if ((params.billRefNumber && existing.bill_ref_number!==params.billRefNumber.trim()) ||
+        existing.amount_cents!==kesToCents(amountKes) || (params.businessShortCode && existing.business_short_code!==params.businessShortCode)) {
       throw new Error('Conflicting C2B receipt details. Reconcile the original transaction.');
     }
     return { alreadyRecorded: true, transaction: existing };
@@ -1059,22 +1061,29 @@ export function ingestC2bTransaction(
     const payerName = String(params.payerName || '').trim() || `M-Pesa (+${cleanMsisdn})`;
     const shortcode = String(params.businessShortCode || cfg.shortcode || '4092811');
 
-    // During seed-to-live cutover, hold real payments for operator matching.
-    const hold = cfg.env==='production' && process.env.DARAJA_C2B_USE_B2C_OAUTH==='true' &&
-      process.env.DARAJA_C2B_AUTO_ALLOCATE!=='true';
-    const { facility, invoice } = hold ? {facility:null,invoice:null} : resolveFacilityMatchForC2b(db, {
-      billRefNumber: billRef,
-      invoiceNumber: params.invoiceNumber,
-      msisdn: cleanMsisdn,
-    });
-
+    if(!Number.isSafeInteger(amountCents)||amountCents/100!==amountKes)throw Error('Invalid collection amount.');
+    if(cfg.env==='production'&&shortcode!==cfg.shortcode)throw Error('Unexpected collection shortcode.');
+    const duplicate=db.prepare(`SELECT id FROM payment_receipts WHERE channel='MPESA' AND upper(trim(external_ref))=?
+      UNION ALL SELECT l.id FROM journal_lines l JOIN journals j ON j.id=l.journal_id
+      WHERE j.status='POSTED' AND l.account_code='1020' AND l.debit_cents>0 AND upper(trim(l.subledger_ref))=? LIMIT 1`).get(transId,transId);
+    if(duplicate)throw Error('M-Pesa transaction already posted. Review its existing receipt.');
+    const byAccount=db.prepare(`SELECT f.* FROM loan_accounts a JOIN facilities f ON a.facility_id=f.id
+      WHERE a.account_no=? AND f.product_family='WORKING_CAPITAL'`).get(billRef) as any;
+    const authorised=cfg.env!=='production'||(cfg.isC2bLiveConfigured&&shortcode===cfg.shortcode&&
+      process.env.DARAJA_C2B_AUTO_ALLOCATE!=='false'&&['C2B_CALLBACK','PULL_API'].includes(params.sourceChannel));
+    // Never resolve a live transfer by phone, identity number or a similar-looking reference.
+    const legacy=cfg.env!=='production'&&!byAccount&&allowsDemoData(db)?resolveFacilityMatchForC2b(db,{
+      billRefNumber:billRef,invoiceNumber:params.invoiceNumber,msisdn:cleanMsisdn}):null;
+    const facility=authorised?(byAccount||legacy?.facility):null;
+    const plan=byAccount&&facility?planPayment(db,facility,amountCents,vDate):null;
+    const invoice=plan?.invoice||legacy?.invoice||null;
     const c2bId = newId('c2b');
     const recId = newId('rec');
 
     const allocation = facility ? receiptAllocation(facility, invoice, amountCents) : null;
-    if (facility && allocation && !['SETTLED', 'WRITTEN_OFF'].includes(facility.status)
+    if (facility && allocation && (plan || (!byAccount && !['SETTLED', 'WRITTEN_OFF'].includes(facility.status)
         && allocation.principalCents <= facility.outstanding_principal_cents
-        && (!invoice || !invoicePaymentError(invoice, facility.id, amountCents))) {
+        && (!invoice || !invoicePaymentError(invoice, facility.id, amountCents))))) {
       const rcpId = newId('rcp');
       const rcpNo = nextUniqueReceiptNo(db, vDate);
 
@@ -1083,12 +1092,13 @@ export function ingestC2bTransaction(
           id, receipt_no, facility_id, invoice_id, drawdown_id, obligor_type, obligor_id, obligor_name,
           channel, external_ref, amount_cents, value_date, clearing_status, allocated_cents,
           proof_notes, recorded_by, cleared_by, created_at
-        ) VALUES (?, ?, ?, ?, NULL, ?, ?, ?, 'MPESA', ?, ?, ?, 'CLEARED', ?, ?, ?, ?, ?)`
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'MPESA', ?, ?, ?, 'CLEARED', ?, ?, ?, ?, ?)`
       ).run(
         rcpId,
         rcpNo,
         facility.id,
         invoice?.id || null,
+        plan?.drawdownId??null,
         facility.obligor_type,
         facility.obligor_id,
         facility.obligor_name,
@@ -1102,8 +1112,11 @@ export function ingestC2bTransaction(
         now
       );
 
-      applyFacilityPayment(db, facility, allocation);
-      if (invoice) applyInvoicePayment(db, invoice, amountCents);
+      if(plan)allocation.credits=postPlan(db,facility,rcpId,plan);
+      else {
+        applyFacilityPayment(db, facility, allocation);
+        if (invoice) applyInvoicePayment(db, invoice, amountCents);
+      }
 
       postJournal(db, {
         sourceModule: 'PAYMENTS',
@@ -1261,7 +1274,7 @@ export function ingestC2bTransaction(
 
 export function allocateSuspenseC2b(
   db: DatabaseSync,
-  params: { c2bId: string; facilityId: string; notes?: string; actorUserId: string; actorRole: string }
+  params: { maker?:string; c2bId: string; facilityId: string; notes?: string; actorUserId: string; actorRole: string }
 ): { transaction: C2bRecord; receipt: any; facility: any } {
   return runInTx(db, () => {
     const c2b = db.prepare(`SELECT * FROM mpesa_c2b_transactions WHERE id = ?`).get(params.c2bId) as unknown as
@@ -1282,7 +1295,8 @@ export function allocateSuspenseC2b(
       err.statusCode = 404;
       throw err;
     }
-    if (['WRITTEN_OFF', 'SETTLED'].includes(fac.status) || c2b.amount_cents > fac.outstanding_principal_cents) {
+    const plan=planPayment(db,fac,c2b.amount_cents,todayNairobiISO());
+    if (!plan) {
       throw new Error('Select an open facility with sufficient outstanding principal for this payment.');
     }
 
@@ -1309,20 +1323,12 @@ export function allocateSuspenseC2b(
       vDate,
       c2b.amount_cents,
       params.notes || `Manual suspense allocation of C2B ${c2b.trans_id} (Ref ${c2b.bill_ref_number})`,
-      params.actorUserId,
+      params.maker||params.actorUserId,
       params.actorUserId,
       now
     );
-
-    const nextOut = Math.max(0, Number(fac.outstanding_principal_cents || 0) - c2b.amount_cents);
-    db.prepare(
-      `UPDATE facilities
-       SET outstanding_principal_cents = ?,
-           status = CASE WHEN ? = 0 THEN 'SETTLED' ELSE status END
-       WHERE id = ?`
-    ).run(nextOut, nextOut, fac.id);
-
-    const recAcct = getReceivableAccountForFacility(fac);
+    db.prepare('UPDATE payment_receipts SET invoice_id=?,drawdown_id=? WHERE id=?').run(plan.invoice?.id??null,plan.drawdownId,rcpId);
+    const credits=postPlan(db,fac,rcpId,plan);
     postJournal(db, {
       sourceModule: 'PAYMENTS',
       sourceEventId: `C2B_ALLOC_${c2b.id}`,
@@ -1336,12 +1342,7 @@ export function allocateSuspenseC2b(
           subledgerRef: c2b.trans_id,
           memo: `Clear Suspense 2200 for ${c2b.trans_id}`,
         },
-        {
-          accountCode: recAcct,
-          creditCents: c2b.amount_cents,
-          subledgerRef: `FAC:${fac.id}`,
-          memo: `Allocated to ${fac.facility_no} (${rcpNo})`,
-        },
+        ...credits,
       ],
     });
 
