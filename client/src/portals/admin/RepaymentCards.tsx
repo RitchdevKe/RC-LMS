@@ -117,6 +117,12 @@ function Review({rows,refresh}:{rows:Row[];refresh:()=>void}){
        <p>{s.invoice&&!s.statement?'Invoice':'Value date'} {s.invoice&&!s.statement?s.invoice:s.date} &middot; {s.statement?'Statement linked':s.channel==='CHEQUE'?'Subject to clearing':'Manual entry'}</p>
        <p>Submitted by {current.submitted_by}</p>{s.drawdown&&<p>Drawdown {s.drawdown}</p>}{s.promise&&<p>Promise {s.promise}</p>}{s.invoice&&<p>{s.invoice}</p>}
      </div>
+     {s.revisions?.map((c:Row)=><div key={c.line} className="rounded-xl bg-amber-50 p-3 text-amber-950">
+       <strong>{c.batch} · Prepared payroll adjustment</strong>
+       <p>Advance deduction {formatKes(c.before)} → {formatKes(c.after)}</p>
+       <p>Employee payout {formatKes(c.payout-c.delta)} → {formatKes(c.payout)}</p>
+       <p>Employer approval is still required. No money will be sent.</p>
+     </div>)}
      {s.items.map((i:Row)=><div key={i.ref} className="flex flex-wrap justify-between gap-2 border-b pb-2">
        <span>{i.name} &middot; {i.ref}</span><strong>{formatKes(i.amount)}</strong></div>)}
      {(current.canReview||current.mine)&&<label className="block">Review note<textarea className={field} value={note} maxLength={500} onChange={e=>setNote(e.target.value)}/></label>}

@@ -1,3 +1,4 @@
+import {capabilityIn as mayRevise} from '../domain/rbac.js';
 import {manualPayment} from './manualRepayments.js';
 import {planPayment} from '../domain/loanAccounts.js';
 import {todayNairobiISO as paymentDay} from '../domain/money.js';
@@ -958,10 +959,12 @@ mpesaRouter.get(
     const advances = (db.prepare(`SELECT a.id, a.sme_id, a.advance_no ref, a.employee_name name, s.legal_name company, l.account_no account, ${ADVANCE_REMAINING_CENTS_SQL} AS owes
       FROM salary_advances a JOIN smes s ON s.id=a.sme_id JOIN salary_loan_accounts l ON l.advance_id=a.id
       WHERE a.status IN ('DISBURSED','EMPLOYER_OVERDUE') ORDER BY a.requested_at, a.id`).all() as any[])
-      .filter((a) => a.owes > 0 && !payrollReservation(db, a.sme_id, a.id));
+      .map(a=>({...a,reservation:payrollReservation(db,a.sme_id,a.id)?.batch_no}))
+      .filter(a=>a.owes>0&&(!a.reservation||(mayRevise(_req.auth!.access,'canEdit','payroll:batches')&&
+        db.prepare("SELECT 1 FROM payroll_batches WHERE batch_no=? AND status='PREPARED' AND locked_at IS NULL").get(a.reservation))));
     const companies = [...new Set(advances.map((a) => a.sme_id))].map((id) => advances.filter((a) => a.sme_id === id)).filter((own) => new Set(own.map(a=>a.account)).size > 1);
     const accounts = [...new Set(advances.map(a=>a.account))].map(account=>advances.filter(a=>a.account===account));
-    const pick = (a: any) => ({ id: a.id, ref: a.ref, name: a.name, owesCents: a.owes });
+    const pick = (a: any) => ({ id: a.id, ref: a.ref, name: a.name, owesCents: a.owes, batch:a.reservation });
     res.json({ targets: [
       ...loans.map((f) => ({ key: f.id, facilityId: f.id, family: f.family, name: f.name, ref: f.ref, account: f.account, owesCents: f.owes })),
       ...companies.map((own) => ({ key: own[0].sme_id, smeId: own[0].sme_id, family: 'SALARY_ADVANCE', name: own[0].company, ref: own.length + ' staff advances, oldest first',
@@ -1028,7 +1031,7 @@ mpesaRouter.post(
 );
 
 /** Match a paybill payment to one company's staff advances. The whole payment must be used. */
-function matchToAdvances(req: Request, res: Response, hold: (summary: any) => boolean, smeId: string, rows: unknown) {
+function matchToAdvances(req: Request, res: Response, hold: (summary: any) => boolean, smeId: string, rows: unknown, review?:string) {
   const db = getDb();
   const payment = db.prepare("SELECT * FROM mpesa_c2b_transactions WHERE id=? AND allocation_status='SUSPENSE' AND receipt_id IS NULL").get(String(req.params.id)) as any;
   const company = db.prepare('SELECT legal_name FROM smes WHERE id=?').get(smeId);
@@ -1045,10 +1048,13 @@ function matchToAdvances(req: Request, res: Response, hold: (summary: any) => bo
     const results = processEmployerSalaryAdvanceRemittance(db, {
       smeId, advanceIds: [...amounts.keys()], allocations: amounts, channel: 'MPESA', externalRef: payment.trans_id, actorUserId: req.auth!.userId,
       paybill: { id: payment.id, reconciliation_id: payment.reconciliation_id },
-      hold: (statement, items) => hold({ reference: payment.trans_id, channel: 'MPESA', amount: payment.amount_cents, date: payment.created_at.slice(0, 10),
+      hold: (statement, items, revisions) => {
+        if(revisions&&!mayRevise(req.auth!.access,review?'canApprove':'canEdit','payroll:batches'))
+          throw Error('Payroll batch rights are required to revise an existing payroll deduction.');
+        return hold({ reference: payment.trans_id, channel: 'MPESA', amount: payment.amount_cents, date: payment.created_at.slice(0, 10),
         borrowerId: smeId, borrower: String(company.legal_name), family: 'SALARY_ADVANCE', statement: statement.id,
         items: items.map((i) => ({ ref: i.advance_no, name: String(db.prepare('SELECT employee_name FROM salary_advances WHERE id=?').get(i.id)!.employee_name),
-          amount: i.amountCents, balance: i.remaining + i.amountCents })) }),
+          amount: i.amountCents, balance: i.remaining + i.amountCents })),revisions }); },
     });
     if (res.writableEnded) return;
     const failed = results.find((r) => r.status !== 'ALLOCATED');
@@ -1068,7 +1074,7 @@ mpesaRouter.post(
   manualPayment('LOAN',(req,res,hold,review)=>{
     const db = getDb();
     const { facilityId, notes, smeId, allocations } = req.body as { facilityId?: string; notes?: string; smeId?: string; allocations?: any[] };
-    if (smeId && !facilityId) return matchToAdvances(req, res, hold, String(smeId), allocations);
+    if (smeId && !facilityId) return matchToAdvances(req, res, hold, String(smeId), allocations,review);
     if (!facilityId) {
       res.status(400).json({ error: 'facilityId is required to allocate suspense C2B payment.' });
       return;

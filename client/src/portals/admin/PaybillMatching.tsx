@@ -5,7 +5,7 @@ import { formatKes } from '../../types';
 import { Modal } from '../../components/common/Modal';
 
 export type WaitingPayment = { id: string; receipt: string; amountCents: number; sender: string; accountRef: string; phone: string | null; paidAt: string; awaitingApproval: boolean };
-type Advance = { id: string; ref: string; name: string; owesCents: number };
+type Advance = { batch?:string; id: string; ref: string; name: string; owesCents: number };
 type Target = { key: string; facilityId?: string; smeId?: string; family: string; name: string; ref: string; account: string; owesCents: number; advances?: Advance[] };
 type Check = { outcome: 'WAITING' | 'MATCHED' | 'ON_STATEMENT' | 'PAID_OUT' | 'ASKED' | 'NOT_FOUND'; message: string };
 type Handlers = { onNotify: (m: string) => void; onReload: () => void };
@@ -22,7 +22,7 @@ function spread(advances: Advance[], cents: number) {
   return advances.map((a) => {
     const amountCents = Math.min(left, a.owesCents);
     left -= amountCents;
-    return { advanceId: a.id, amountCents, balanceCents: a.owesCents, name: a.name, ref: a.ref };
+    return { advanceId: a.id, amountCents, balanceCents: a.owesCents, name: a.name, ref: a.ref, batch:a.batch };
   }).filter((r) => r.amountCents > 0);
 }
 
@@ -91,6 +91,10 @@ export function MatchPaymentDialog({ payment, onClose, onNotify, onReload }: Han
         {parts.length > 1 && !tooMuch && (
           <ul className="rounded-xl bg-[#FAF8FD] p-3 text-xs">{parts.map((p) => <li key={p.advanceId} className="flex justify-between gap-3 py-0.5"><span>{p.name} · {p.ref}</span><b>{formatKes(p.amountCents)}</b></li>)}</ul>
         )}
+        {!tooMuch&&parts.some(p=>p.batch)&&<p className="rounded-xl bg-amber-50 p-3 text-amber-950">
+          Approval will reduce the advance deductions in {Array.from(new Set(parts.map(p=>p.batch).filter(Boolean))).join(', ')}.
+          Employee payouts will rise by {formatKes(parts.reduce((n,p)=>n+(p.batch?p.amountCents:0),0))}. Employer approval will still be required.
+        </p>}
         {tooMuch && <p role="alert" className="rounded-xl bg-amber-50 p-3 text-amber-900">This payment is {formatKes(payment.amountCents - chosen!.owesCents)} more than {chosen!.name} owes. It must be used in full, so choose the company or another customer.</p>}
         {error && <p role="alert" className="rounded-xl bg-red-50 p-3 text-red-800">{error}</p>}
         <p className="text-xs text-[#5B4D72]">A different staff member must approve before any balance changes.</p>

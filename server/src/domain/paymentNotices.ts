@@ -30,6 +30,8 @@ const kes=(cents:number)=>'KES '+(cents/100).toLocaleString('en-KE',{minimumFrac
 // Persist the amounts in the posting transaction. Never take an address from a callback.
 export function queueNotice(db:DatabaseSync,payment:string,id:string,amount:number,advanceBalance?:number){
  const advance=advanceBalance!==undefined;
+ // Acknowledgements are once per receipt, even when a pending notice was already sent.
+ if(db.prepare('SELECT 1 FROM paybill_notices WHERE payment_id=?').get(payment))return;
  const row=db.prepare('SELECT account_no FROM '+(advance?'salary_loan_accounts WHERE advance_id':'loan_accounts WHERE facility_id')+'=?').get(id);
  const p=db.prepare("SELECT trans_id,source_channel FROM mpesa_c2b_transactions WHERE id=? AND allocation_status='ALLOCATED'").get(payment);
  if(!row||!p||p.source_channel==='SANDBOX_SIMULATED')return;
@@ -45,7 +47,12 @@ export function queueNotice(db:DatabaseSync,payment:string,id:string,amount:numb
  }
  const cleared=due===0&&!held;
  const subject=cleared?'MKASH payment received · Balance cleared':'MKASH payment received · Balance update';
- const message=['Thank you. We applied your M-Pesa payment of '+kes(amount)+' to '+(advance?'salary advance':'loan')+' account '+account+'.',
+ const message=advance?[
+   'Thank you. We received and applied your total M-Pesa payment of '+kes(amount)+' to your company’s salary advances.',
+   'M-Pesa reference '+p.trans_id,'Recorded '+nowNairobiISO(),
+   cleared?'Your company’s salary advance balance is fully cleared.':'Outstanding salary advance balance for your company '+kes(due)+'.',
+   'For help, call MKASH on 0722 592 592.'
+ ].join('\n\n'):['Thank you. We applied your M-Pesa payment of '+kes(amount)+' to loan account '+account+'.',
    'M-Pesa reference '+p.trans_id,'Recorded '+nowNairobiISO(),
    cleared?'This account balance is fully cleared. No balance remains on this loan.':'Outstanding balance '+kes(due)+(held?' before applying customer credit.':'.'),
    prepaid?'Applied to future instalments from this payment '+kes(prepaid)+'.':'',

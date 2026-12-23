@@ -1,3 +1,4 @@
+import {revisionPlan,revisePreparedPayroll,type Revision} from './payrollPaymentReview.js';
 import {queueNotice} from './paymentNotices.js';
 import {payrollEmployees,salaryDestination} from './payrollDestinations.js';
 import { grossPayroll, billPayroll, payrollBills, savePayrollTerms } from './payrollBilling.js';
@@ -352,6 +353,10 @@ export function approvePayrollBatchBySme(
 
   const now = nowNairobiISO();
   return runInTx(db, () => {
+    if(db.prepare(`SELECT 1 FROM manual_repayments p JOIN json_each(p.summary_json,'$.revisions') c
+      JOIN payroll_batches b ON b.batch_no=json_extract(c.value,'$.batch') AND b.sme_id=p.borrower_id
+      WHERE p.status='PENDING' AND b.id=?`).get(params.batchId))
+      throw Error('A paybill repayment is awaiting independent review. Resolve it in Main payments before locking this batch.');
     const changed = db.prepare(
       `UPDATE payroll_batches
        SET status = 'SME_APPROVED', approved_by_sme = ?, locked_at = ?
@@ -814,7 +819,7 @@ export function processEmployerSalaryAdvanceRemittance(
     advanceIds: string[];
     allocations?: Map<string,{amountCents:number;balanceCents:number}>;
     statementId?: string;
-    hold?: (statement:{id:string;value_date:string;amount_cents:number},items:Array<{id:string;advance_no:string;amountCents:number;remaining:number}>)=>boolean;
+    hold?: (statement:{id:string;value_date:string;amount_cents:number},items:Array<{id:string;advance_no:string;amountCents:number;remaining:number}>,revisions?:Revision[])=>boolean;
     channel: 'BANK_TRANSFER' | 'MPESA';
     externalRef: string;
     actorUserId: string;
@@ -844,7 +849,7 @@ export function processEmployerSalaryAdvanceRemittance(
       else {
         const reserved = payrollReservation(db, smeId, id);
         const amountCents = recoveryBalance(db, id, adv.requested_amount_cents);
-        if (reserved) reason = 'Already reserved for payroll batch ' + reserved.batch_no;
+        if (reserved && !(params.paybill && !params.paybill.automatic && params.hold)) reason = 'Already reserved for payroll batch ' + reserved.batch_no;
         else if (!amountCents) reason = 'Recovery invoice already paid in full.';
         else {
           const requested=params.allocations?.get(id);
@@ -882,7 +887,8 @@ export function processEmployerSalaryAdvanceRemittance(
       return results;
     }
     const evidence = statement[0]; // Matched in full before any balance is changed.
-    if(params.hold?.(evidence,candidates))return [];
+    const revisions=params.paybill&&!params.paybill.automatic&&params.hold?revisionPlan(db,smeId,candidates):[];
+    if(params.hold?.(evidence,candidates,revisions.length?revisions:undefined))return [];
     const ref = params.allocations?'REM-ALLOC-'+evidence.id:'REM-' + externalRef + '-' + candidates[0].id;
     const journalId = postJournal(db, {
       sourceModule:'PAYMENTS', sourceEventId:ref,
@@ -932,16 +938,10 @@ export function processEmployerSalaryAdvanceRemittance(
           JSON.stringify({ externalRef, channel, journalId, statementId:evidence.id, amountCents:adv.amountCents, remainingCents:adv.remaining }),
           (adv.remaining?'Partially paid ':'Settled ') + adv.advance_no + ' against inbound statement ' + externalRef,now);
     }
+    if(revisions.length)revisePreparedPayroll(db,revisions,smeId,externalRef,actorUserId,actor.role);
     if(params.paybill){
-      // One notice per employee account, with the balance after all splits have posted.
-      const sums=db.prepare(`SELECT min(x.advance_id) id,sum(x.amount_cents) amount,l.account_no
-        FROM advance_payment_allocations x JOIN salary_loan_accounts l ON l.advance_id=x.advance_id
-        WHERE x.statement_id=? GROUP BY l.account_no`).all(evidence.id);
-      for(const sum of sums){
-        const due=db.prepare(`SELECT sum(${ADVANCE_REMAINING_CENTS_SQL}) balance
-          FROM salary_advances a JOIN salary_loan_accounts l ON l.advance_id=a.id WHERE l.account_no=?`).get(sum.account_no)!;
-        queueNotice(db,params.paybill.id,String(sum.id),Number(sum.amount),Number(due.balance));
-      }
+      const balance=db.prepare(`SELECT coalesce(sum(${ADVANCE_REMAINING_CENTS_SQL}),0) due FROM salary_advances a WHERE a.sme_id=?`).get(smeId)!;
+      queueNotice(db,params.paybill.id,candidates[0].id,total,Number(balance.due));
     }
     return results;
   });

@@ -60,6 +60,38 @@ test('Paybill payments are checked with Safaricom, matched to loans or advances,
     assert.deepEqual(moved.map((m: any) => [m.match, m.account, m.amount]), [['Matched', account, 300000]]);
     assert.equal((await tasks(checker)).length, 0);
 
+    // One company receipt covering two employees. Prepared deductions change only on review.
+    db.exec(`INSERT INTO salary_advances
+      (id,advance_no,sme_id,employee_id,employee_name,snapshot_id,net_salary_snapshot_cents,one_third_limit_cents,
+       requested_amount_cents,processing_fee_cents,net_payout_cents,channel,payout_destination,approval_reason,status,requested_at)
+      SELECT 'sa_two','SA-TWO',sme_id,'emp_1','Test Two',snapshot_id,net_salary_snapshot_cents,one_third_limit_cents,
+       2000,200,1800,channel,payout_destination,'test','DISBURSED','2026-12-16' FROM salary_advances WHERE id='sa_seed_1';
+      INSERT INTO payroll_batches(id,batch_no,sme_id,facility_id,period_label,total_employees,total_net_salary_cents,total_sa_deduction_cents,total_payout_cents,prepared_by,created_at)
+      VALUES('hold','HOLD','sme_1','fac_pf_1','2026-12',1,1000000,2000,998000,'usr_admin_1','2026-12-17');
+      INSERT INTO payroll_lines(id,batch_id,employee_id,employee_name,national_id,payout_channel,payout_account,net_salary_cents,sa_deduction_cents,linked_advance_ids,net_payout_cents)
+      VALUES('line','hold','emp_1','Test','test','MPESA','test',1000000,2000,'["sa_two"]',998000)`);
+    const payment=ingestC2bTransaction(db,{transId:'TWOEMP0001',amountKes:7020,msisdn:'masked',billRefNumber:'UNSPECIFIED',sourceChannel:'TX_STATUS_VERIFY'}).transaction;
+    const submit=()=>api('POST','mpesa/c2b/'+payment.id+'/allocate',{smeId:'sme_1',allocations:[
+      {advanceId:'sa_seed_1',amountCents:700000,balanceCents:700000},
+      {advanceId:'sa_two',amountCents:2000,balanceCents:2000}]},202);
+    const draft=await submit();
+    const {approvePayrollBatchBySme}=await import('../src/domain/payrollEngine.js');
+    assert.throws(()=>approvePayrollBatchBySme(db,{smeId:'sme_1',batchId:'hold',approverUserId:'checker',version:1}),/pending|awaiting independent review/i);
+    await api('POST','finance/repayments/'+draft.id,{decision:'APPROVE',note:'own request'},403);
+    db.exec("UPDATE payroll_batches SET version=version+1 WHERE id='hold'");
+    await approve(draft.id,409);
+    assert.equal(db.prepare("SELECT sa_deduction_cents v FROM payroll_lines WHERE id='line'").get()!.v,2000);
+    await api('POST','finance/repayments/'+draft.id,{decision:'REJECT',note:'changed version'},200,checker);
+    const fresh=await submit();
+    await approve(fresh.id);
+    const revised=db.prepare("SELECT version,status,total_sa_deduction_cents,total_payout_cents FROM payroll_batches WHERE id='hold'").get()!;
+    assert.deepEqual(Object.values(revised),[3,'PREPARED',0,1000000]);
+    assert.equal(db.prepare("SELECT linked_advance_ids ids FROM payroll_lines WHERE id='line'").get()!.ids,'[]');
+    const notices=db.prepare("SELECT message FROM paybill_notices WHERE payment_id=?").all(payment.id);
+    assert.equal(notices.length,1);
+    assert.match(String(notices[0].message),/7,020.00/);
+    assert.doesNotMatch(String(notices[0].message),/Test Two|SA-TWO|8000000/);
+    assert.equal(balance('2200'),suspense);
     // 2. A loan with no open invoice used to fail here.
     db.exec("UPDATE invoices SET status='VOID' WHERE facility_id='fac_pf_1' AND status<>'PAID'");
     const second = receive('QAPAYBILL2', 1000);

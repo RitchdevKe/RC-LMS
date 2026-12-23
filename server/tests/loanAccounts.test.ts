@@ -154,6 +154,11 @@ test('Numeric loan accounts, oldest invoice first, deferred customer credit and 
   db.exec("UPDATE payroll_batches SET status='REJECTED' WHERE id='hold'");
   await pay(sa,1000,'SPLITSA3');
   assert.match(one("SELECT message FROM paybill_notices WHERE account_no='"+sa+"' ORDER BY rowid DESC").message,/fully cleared/);
+  const {queueNotice}=await import('../src/domain/paymentNotices.js');
+  const receiptId=one("SELECT id FROM mpesa_c2b_transactions WHERE trans_id='SPLITSA3'").id;
+  db.prepare("UPDATE paybill_notices SET status='SENT',message='Allocation pending' WHERE payment_id=?").run(receiptId);
+  queueNotice(db,receiptId,'NEW-B',100000,0);
+  assert.deepEqual(db.prepare("SELECT message FROM paybill_notices WHERE payment_id=?").all(receiptId).map(n=>n.message),['Allocation pending']);
   const payments=await api('finance/payments');
   const posted=payments.movements.filter((m:any)=>m.posted&&m.direction==='INBOUND');
   const incoming=one("SELECT SUM(l.debit_cents) cents FROM journal_lines l JOIN journals j ON j.id=l.journal_id WHERE l.account_code IN ('1010','1020') AND j.status='POSTED' AND j.source_event_id NOT LIKE 'OPENING_CAPITAL%'").cents;
