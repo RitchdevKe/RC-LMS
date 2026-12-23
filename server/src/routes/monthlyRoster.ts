@@ -54,7 +54,7 @@ export function pendingRosterReviews(db:DB,actor:AuthContext){
     const info={period:clock.period,revision:Number(row.revision),late:clock.late,canApprove:false,
       activeCount:active.length,netCents:active.reduce((total,member)=>total+kesToCents(member.salary),0)};
     pending.set(sme,info);
-    if(!capabilityIn(actor.access,'canApprove','payroll:rosters')||actor.isPreview||actor.profileUserId||sameOperator(db,row.submitted_by,actor.userId))continue;
+    if(!capabilityIn(actor.access,'canApprove','payroll:rosters')||actor.isPreview||actor.profileUserId||sameOperator(db,row.submitted_by,actor.userId)||preparedHere(db,sme,clock.period,actor.userId))continue;
     try {
       const step=authorizeStep(db,actor,clock.late?'LATE':'MONTHLY','roster',String(row.id),String(row.submitted_by),row);
       info.canApprove=!step.final||!clock.late||!handsetOffer(db,sme,clock.period)||capabilityIn(actor.access,'canPay','payroll:rosters');
@@ -164,6 +164,15 @@ function publish(db:DB,sme:string,period:string,maker:string,checker:string,base
   return roster;
 }
 
+// Assisted entry can only append to HR's draft. HR still signs and a separate Main user reviews.
+function canAssist(a:AuthContext){
+ return a.portal==='ADMIN'&&!a.isPreview&&!a.profileUserId&&capabilityIn(a.access,'canAdd','payroll:rosters')&&capabilityIn(a.access,'canEdit','payroll:rosters');
+}
+function preparedHere(db:DB,sme:string,period:string,id:string){
+ return !!db.prepare(`SELECT 1 FROM monthly_roll_calls m JOIN users u ON u.id=m.actor_id
+    WHERE m.sme_id=? AND m.period=? AND m.actor_id=? AND m.state='DRAFT' AND u.portal='ADMIN'
+    AND m.revision>coalesce((SELECT max(revision) FROM monthly_roll_calls WHERE sme_id=m.sme_id AND period=m.period AND state='APPROVED'),0)`).get(sme,period,id);
+}
 monthlyRosterRouter.use(requirePortal('SME','ADMIN'),requireSubmodule('payroll:rosters'),requireCapability('canView'));
 monthlyRosterRouter.get('/',(req,res)=>{
   const sme=resolveScopedSmeId(req,res,req.query.smeId as string);
@@ -185,11 +194,12 @@ monthlyRosterRouter.get('/',(req,res)=>{
      JOIN users u ON u.id=r.actor_id WHERE r.sme_id=? AND period=? ORDER BY revision DESC LIMIT 15`).all(sme,clock.period);
   const a=req.auth!;
   const edit=a.portal==='SME' && managers.includes(a.role) && a.access.capabilities.canEdit && !a.isPreview;
+  const assisted=req.query.assist==='1'&&canAssist(a)&&!['SUBMITTED','APPROVED'].includes(String(prev?.state));
   const closed=clock.late&&published(db,sme,clock.period);
   const offer=clock.late&&!closed&&!!handsetOffer(db,sme,clock.period);
   res.json({...clock,closed,automaticUssd:offer,advanceFeeBps:salaryAdvanceFeeBps(db,sme),canSignTerms:offer&&a.portal==='ADMIN'&&a.access.capabilities.canPay,prefilled:!!prefill,progress:progress(db,clock.late,prev),rows,base,timeline,state:prev?.state||'DRAFT',revision:prev?.revision||0,
-    canEdit:edit&&!closed&&prev?.state!=='SUBMITTED',canAdd:edit&&a.access.capabilities.canAdd,
-    canReview:clock.canDecide&&!closed&&a.portal==='ADMIN'&&a.access.capabilities.canApprove&&!a.isPreview&&prev?.state==='SUBMITTED'&&!sameOperator(db,prev.submitted_by,a.userId)});
+    assisted,canEdit:(edit||assisted)&&!closed&&prev?.state!=='SUBMITTED',canAdd:assisted||edit&&a.access.capabilities.canAdd,
+    canReview:clock.canDecide&&!closed&&a.portal==='ADMIN'&&a.access.capabilities.canApprove&&!a.isPreview&&prev?.state==='SUBMITTED'&&!sameOperator(db,prev.submitted_by,a.userId)&&!preparedHere(db,sme,clock.period,a.userId)});
 });
 monthlyRosterRouter.post('/',(req,res)=>{
   const a=req.auth!,b=req.body||{},sme=resolveScopedSmeId(req,res,b.smeId);
@@ -197,8 +207,9 @@ monthlyRosterRouter.post('/',(req,res)=>{
   const decision=['APPROVED','RETURNED'].includes(b.action);
   if(a.profileUserId&&b.action!=='DRAFT')return void res.status(403).json({error:'Sign in as the employer or MKASH approver directly to sign a payroll.'});
   if(a.isPreview)return void res.status(403).json({error:'Preview cannot change payroll.'});
-  if(decision ? a.portal!=='ADMIN'||!a.access.capabilities.canApprove :
-      a.portal!=='SME'||!managers.includes(a.role)||!a.access.capabilities.canEdit||!['DRAFT','SUBMITTED'].includes(b.action))
+  const assisted=b.action==='DRAFT'&&b.assist===true&&canAssist(a);
+  if(!assisted && (decision ? a.portal!=='ADMIN'||!a.access.capabilities.canApprove :
+      a.portal!=='SME'||!managers.includes(a.role)||!a.access.capabilities.canEdit||!['DRAFT','SUBMITTED'].includes(b.action)))
     return void res.status(403).json({error:'Employer HR prepares payroll. Only MKASH approvers can approve or return it.'});
   const db=getDb();
   try {
@@ -219,9 +230,17 @@ monthlyRosterRouter.post('/',(req,res)=>{
       if(!emp || !['ACTIVE','ONBOARDING'].includes(String(emp.status)))bad('Employer is not active.');
       const base=baseline(db,sme);
       // A stale submission must be returnable for correction. Only approval publishes data.
+      if(decision&&preparedHere(db,sme,period,a.userId))bad('A different MKASH user must review a roster you helped prepare.');
+      if(assisted){
+        if(prev?.state==='APPROVED')bad('This payroll has already been approved.');
+        const prefill=!base.length&&db.prepare('SELECT rows_json FROM monthly_roster_prefills WHERE sme_id=? AND period=?').get(sme,period);
+        const original=prev?JSON.parse(String(prev.rows_json)):prefill?JSON.parse(String(prefill.rows_json)):base.map(row=>({...row,status:row.status==='ACTIVE'?'':row.status}));
+        if(!Array.isArray(b.additions)||!b.additions.length||b.additions.some((item:Member)=>!item||item.id)||b.rows!==undefined)bad('Only new employee entries may be added to the draft.');
+        b.rows=[...original,...b.additions];
+      }
       const submitted=decision ? JSON.parse(String(prev!.rows_json)) as Member[] : undefined;
       const rows=b.action==='RETURNED'?submitted!:validate(submitted??b.rows,base,b.action!=='DRAFT');
-      if(!decision && rows.some(r=>!r.id)&&!a.access.capabilities.canAdd)bad('Your payroll role cannot add employees.');
+      if(!decision && !assisted && rows.some(r=>!r.id)&&!a.access.capabilities.canAdd)bad('Your payroll role cannot add employees.');
       const maker=decision?String(prev!.submitted_by):a.userId,now=nowNairobiISO();
       let roster:string|null=null;
       if(b.action==='APPROVED'){
@@ -252,7 +271,7 @@ monthlyRosterRouter.post('/',(req,res)=>{
         .run(id,sme,period,prev!.id,note,a.userId,now);
       db.prepare(`INSERT INTO audit_events(id,correlation_id,actor_user_id,actor_role,portal,sme_id,action,entity_type,entity_id,after_json,reason,created_at)
         VALUES(?,?,?,?,?,?,?,'ROSTER_PERIOD',?,?,?,?)`).run(newId('aud'),id,a.userId,a.role,a.portal,sme,'MONTHLY_ROSTER_'+b.action,roster||id,
-          JSON.stringify({period,revision:b.revision+1,employees:rows.length,late:clock.late,submittedBy:maker,rosterId:roster}),note||'Monthly roll call',now);
+          JSON.stringify({period,revision:b.revision+1,employees:rows.length,late:clock.late,assisted,added:assisted?b.additions.length:undefined,submittedBy:maker,rosterId:roster}),note||'Monthly roll call',now);
       // A draft, a submission, a return or a partial vote cannot publish a roster.
       // The signed payroll authorizes eligibility only. No money moves here.
       const offer=roster && clock.late && handsetOffer(db,sme,period);

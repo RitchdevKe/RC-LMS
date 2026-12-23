@@ -31,7 +31,7 @@ const ACTIONS: Record<string, Partial<Record<Action, string>>> = {
   'loans:digital-infra': { canPay: 'Pay out and record repayments', canApprove: 'Restructure, approve repayments' },
   'payroll:maturity': { canPay: 'Record repayments' },
   'payroll:batches': { canAdd: 'Create batches', canEdit: 'Edit prepared batch payment details', canApprove: 'Approve and release batches', canPay: 'Record employer remittances' },
-  'payroll:rosters': { canApprove: 'Approve roll calls', canPay: 'Sign late payroll payout terms' },
+  'payroll:rosters': { canAdd: 'Add employees to drafts', canEdit: 'Prepare roster drafts', canApprove: 'Approve roll calls', canPay: 'Sign late payroll payout terms' },
   'payments:inbound': { canPay: 'Record payments', canEdit: 'Match paybill payments', canApprove: 'Approve repayments and cheques' },
   'payments:outbound': { canPay: 'Send and retry payouts' },
   'payments:invoices': { canAdd: 'Create invoices', canEdit: 'Update and share invoices', canPay: 'Record invoice payments', canApprove: 'Approve write-offs' },

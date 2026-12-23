@@ -113,7 +113,7 @@ export function postPlan(db:DatabaseSync,fac:Row,receiptId:string,plan:NonNullab
    if(a.principalCents!==p.principal)throw Error('Invoice allocation changed.');
    current.accrued_interest_fees_cents-=a.accruedReduction;
    credits.push(...a.credits);
-   if(p.invoice)applyInvoicePayment(db,p.invoice,p.amount);
+   // Finish the drawdown before testing if a fully paid payroll batch can close.
    db.prepare('INSERT INTO loan_payment_splits(receipt_id,invoice_id,period,principal_cents,charges_cents,prepaid_cents) VALUES(?,?,?,?,?,?)')
      .run(receiptId,p.invoice?.id??null,p.period,p.principal,p.charges,usingCredit?p.amount:p.prepaid);
  }
@@ -121,6 +121,7 @@ export function postPlan(db:DatabaseSync,fac:Row,receiptId:string,plan:NonNullab
    applyDrawdownPayment(db,fac.id,draw.id,draw.amount);
    db.prepare('INSERT INTO loan_drawdown_splits(receipt_id,drawdown_id,amount_cents) VALUES(?,?,?) ON CONFLICT(receipt_id,drawdown_id) DO UPDATE SET amount_cents=amount_cents+excluded.amount_cents').run(receiptId,draw.id,draw.amount);
  }
+ for(const p of plan.parts)if(p.invoice)applyInvoicePayment(db,p.invoice,p.amount);
  applyFacilityPayment(db,fac,{principalCents:plan.principal,accruedReduction:fac.accrued_interest_fees_cents-current.accrued_interest_fees_cents,credits});
  return credits;
 }

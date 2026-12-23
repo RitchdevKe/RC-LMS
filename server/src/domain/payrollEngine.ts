@@ -1,3 +1,4 @@
+import {queueNotice} from './paymentNotices.js';
 import {payrollEmployees,salaryDestination} from './payrollDestinations.js';
 import { grossPayroll, billPayroll, payrollBills, savePayrollTerms } from './payrollBilling.js';
 import { randomBytes } from 'node:crypto';
@@ -818,7 +819,7 @@ export function processEmployerSalaryAdvanceRemittance(
     externalRef: string;
     actorUserId: string;
     /** A paybill payment already banked in suspense (2200), matched here by a person. */
-    paybill?: { id: string; reconciliation_id: string };
+    paybill?: { id: string; reconciliation_id: string; automatic?:boolean };
   }
 ) {
   const { smeId, channel, externalRef, actorUserId } = params;
@@ -894,7 +895,7 @@ export function processEmployerSalaryAdvanceRemittance(
     db.prepare(`UPDATE reconciliation_entries SET matched_entity_type='JOURNAL',matched_entity_id=?,matched_ref=?,
       variance_cents=0,match_status='MATCHED',reconciled_by=? WHERE id=?`).run(journalId,journal.journal_no,actorUserId,evidence.id);
     if (params.paybill) db.prepare("UPDATE mpesa_c2b_transactions SET allocation_status='ALLOCATED' WHERE id=?").run(params.paybill.id);
-    const actor = financialAuditActor(db, actorUserId);
+    const actor = params.paybill?.automatic && actorUserId==='SYSTEM:C2B' ? {role:'SYSTEM',portal:'ADMIN'} : financialAuditActor(db, actorUserId);
     for (const adv of candidates) {
       if(!adv.remaining){
         db.prepare(`UPDATE salary_advances SET status='SETTLED_BY_EMPLOYER_REMITTANCE',
@@ -924,6 +925,7 @@ export function processEmployerSalaryAdvanceRemittance(
       }
       db.prepare('INSERT INTO advance_payment_allocations(statement_id,journal_id,advance_id,amount_cents,remaining_cents,actor_id,posted_at) VALUES(?,?,?,?,?,?,?)')
         .run(evidence.id,journalId,adv.id,adv.amountCents,adv.remaining,actorUserId,now);
+      if(params.paybill)queueNotice(db,params.paybill.id,adv.id,adv.amountCents,adv.remaining);
       results.push({ advanceId:adv.id,status:'ALLOCATED',reason:adv.remaining?'Partially paid':'Settled by employer remittance',amountCents:adv.amountCents,remainingCents:adv.remaining,journalNo:String(journal.journal_no) });
       db.prepare(`INSERT INTO audit_events (id,correlation_id,actor_user_id,actor_role,portal,sme_id,action,entity_type,entity_id,after_json,reason,created_at)
         VALUES (?,?,?,?,?,?,'SALARY_ADVANCE_REMITTANCE_ALLOCATED','SALARY_ADVANCE',?,?,?,?)`)

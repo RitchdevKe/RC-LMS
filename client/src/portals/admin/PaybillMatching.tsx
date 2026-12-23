@@ -167,9 +167,12 @@ export function PaybillMatching({ canVerify, canMatch, version, onNotify, onRelo
   const [size, setSize] = useState(20);
   const [page, setPage] = useState(0);
   const [current, setCurrent] = useState<WaitingPayment | null>(null);
+  type Notice={receipt:string;account:string;status:string;reason:string|null;created:string};
+  const [notices,showNotices]=useState<Notice[]>([]);
 
   const load = useCallback(async () => {
-    try { setPayments((await apiFetch<{ payments: WaitingPayment[] }>('/mpesa/c2b/unmatched')).payments); setError(''); }
+    try { const res=await apiFetch<{payments:WaitingPayment[];notices:Notice[]}>('/mpesa/c2b/unmatched');
+      setPayments(res.payments);showNotices(res.notices||[]); setError(''); }
     catch (e) { setError(text(e, 'Unable to load payments.')); }
   }, []);
   useEffect(() => { load(); }, [load, version]);
@@ -183,6 +186,15 @@ export function PaybillMatching({ canVerify, canMatch, version, onNotify, onRelo
 
   return (
     <section className="space-y-4">
+      {notices.length>0&&<details className="rounded-2xl border border-purple-100 bg-white p-4">
+        <summary className="cursor-pointer font-bold text-[#310264]">Paybill acknowledgement emails {notices.some(n=>n.status==='REVIEW')?'· Review needed':''}</summary>
+        <p className="my-2 text-sm">Latest 30 notices, with exceptions first. Accepted means the email provider accepted the message.</p>
+        <button type="button" className={button} onClick={()=>void load()}>Refresh status</button>
+        {notices.map(n=><p key={n.receipt+n.account} className="mt-2 flex flex-wrap gap-2 border-t py-2 text-sm">
+          <b>{n.receipt}</b><span>Account {n.account}</span>
+          <span>{n.status==='SENT'?'Accepted':n.status==='QUEUED'?'Queued':'Review needed · '+n.reason}</span>
+        </p>)}
+      </details>}
       {canVerify && <CodeCheck live={live} onFound={async (code) => { setQuery(code); setPage(0); await load(); }} onChanged={load} />}
       <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-sm sm:p-5">
         <h1 className="text-lg font-extrabold text-[#310264]">Payments to match</h1>

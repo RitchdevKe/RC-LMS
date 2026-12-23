@@ -1,3 +1,5 @@
+import {queueNotice} from './paymentNotices.js';
+import {processEmployerSalaryAdvanceRemittance,recoveryBalance,payrollReservation} from './payrollEngine.js';
 import {planPayment,postPlan} from './loanAccounts.js';
 import { applyFacilityPayment, applyInvoicePayment, invoicePaymentError, receiptAllocation } from './invoiceSettlement.js';
 import type { DatabaseSync } from 'node:sqlite';
@@ -874,6 +876,7 @@ export async function registerDarajaC2bUrls(
 
   const token = await fetchDarajaAccessToken(cfg);
   const regRes = await fetch(`${cfg.baseUrl}/mpesa/c2b/v2/registerurl`, {
+    redirect:'error',signal:AbortSignal.timeout(15000),
     method: 'POST',
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -1081,11 +1084,14 @@ export function ingestC2bTransaction(
       WHERE j.status='POSTED' AND l.account_code='1020' AND l.debit_cents>0 AND upper(trim(l.subledger_ref))=? LIMIT 1`).get(transId,transId);
     if(duplicate)throw Error('M-Pesa transaction already posted. Review its existing receipt.');
     const byAccount=db.prepare(`SELECT f.* FROM loan_accounts a JOIN facilities f ON a.facility_id=f.id
-      WHERE a.account_no=? AND f.product_family='WORKING_CAPITAL'`).get(billRef) as any;
+      WHERE a.account_no=? AND f.product_family IN ('WORKING_CAPITAL','PAYROLL_FINANCING','INDIVIDUAL_LOAN','DIGITAL_INFRASTRUCTURE')`).get(billRef) as any;
     const authorised=cfg.env!=='production'||(cfg.isC2bLiveConfigured&&shortcode===cfg.shortcode&&
       process.env.DARAJA_C2B_AUTO_ALLOCATE!=='false'&&['C2B_CALLBACK','PULL_API'].includes(params.sourceChannel));
+    const salary=authorised&&!byAccount ? db.prepare(`SELECT s.id,s.sme_id,s.requested_amount_cents
+      FROM loan_accounts l JOIN salary_advances s ON s.id=l.advance_id
+      WHERE l.account_no=? AND s.status IN ('DISBURSED','EMPLOYER_OVERDUE') AND s.settlement_ref IS NULL`).get(billRef):undefined;
     // Never resolve a live transfer by phone, identity number or a similar-looking reference.
-    const legacy=cfg.env!=='production'&&!byAccount&&allowsDemoData(db)?resolveFacilityMatchForC2b(db,{
+    const legacy=cfg.env!=='production'&&!byAccount&&!salary&&allowsDemoData(db)?resolveFacilityMatchForC2b(db,{
       billRefNumber:billRef,invoiceNumber:params.invoiceNumber,msisdn:cleanMsisdn}):null;
     const facility=authorised?(byAccount||legacy?.facility):null;
     const plan=byAccount&&facility?planPayment(db,facility,amountCents,vDate):null;
@@ -1280,6 +1286,19 @@ export function ingestC2bTransaction(
       });
     }
 
+    // Salary recoveries use the same reconciled 2200 -> 1210 path as reviewed receipts.
+    // The cash leg and recovery commit together. Keep conflicting payroll reservations in review.
+    if (salary) {
+      const id=String(salary.id), smeId=String(salary.sme_id);
+      const balanceCents=recoveryBalance(db,id,Number(salary.requested_amount_cents));
+      const bills=db.prepare("SELECT obligor_id,total_amount_cents FROM invoices WHERE salary_advance_id=? AND status<>'VOID'").all(id);
+      if (balanceCents>=amountCents && !payrollReservation(db,smeId,id) && bills.length<=1 &&
+          bills.every(b=>b.obligor_id===smeId&&b.total_amount_cents===salary.requested_amount_cents)) {
+        processEmployerSalaryAdvanceRemittance(db,{smeId,advanceIds:[id],allocations:new Map([[id,{amountCents,balanceCents}]]),
+          channel:'MPESA',externalRef:transId,actorUserId:'SYSTEM:C2B',paybill:{id:c2bId,reconciliation_id:recId,automatic:true}});
+      }
+    }
+    if(byAccount&&plan)queueNotice(db,c2bId,byAccount.id,amountCents);
     const saved = db.prepare(`SELECT * FROM mpesa_c2b_transactions WHERE id = ?`).get(c2bId) as unknown as C2bRecord;
     return { alreadyRecorded: false, transaction: saved };
   });
@@ -1387,6 +1406,7 @@ export function allocateSuspenseC2b(
        WHERE id = ?`
     ).run(fac.id, rcpId, c2b.id);
 
+    queueNotice(db,c2b.id,fac.id,c2b.amount_cents);
     insertAudit(db, {
       corr: c2b.id,
       actorId: params.actorUserId,

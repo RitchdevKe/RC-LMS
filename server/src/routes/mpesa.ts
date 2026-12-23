@@ -929,7 +929,10 @@ mpesaRouter.get(
     const rows = getDb().prepare(`SELECT c.*, EXISTS(SELECT 1 FROM manual_repayments m
         WHERE m.channel='MPESA' AND m.reference=c.trans_id COLLATE NOCASE AND m.status='PENDING') AS pending
       FROM mpesa_c2b_transactions c WHERE c.allocation_status<>'ALLOCATED' ORDER BY c.created_at DESC, c.rowid DESC`).all() as any[];
-    res.json({ payments: rows.map((c) => ({
+    const notices=getDb().prepare(`SELECT p.trans_id receipt,n.account_no account,n.status,n.reason,n.created_at created
+      FROM paybill_notices n JOIN mpesa_c2b_transactions p ON p.id=n.payment_id
+      ORDER BY n.status='REVIEW' DESC,n.created_at DESC,n.rowid DESC LIMIT 30`).all();
+    res.json({ notices, payments: rows.map((c) => ({
       id: c.id, receipt: c.trans_id, amountCents: c.amount_cents, sender: c.payer_name,
       accountRef: c.bill_ref_number === 'UNSPECIFIED' ? '' : c.bill_ref_number,
       // Safaricom hides most payers' numbers behind a long code, which is no use to staff.

@@ -1,3 +1,4 @@
+import {deliverPaymentNotices} from './domain/paymentNotices.js';
 import { deliverApprovals } from './domain/emailLinks.js';
 import { sendRosterReminders } from './domain/rosterReminder.js';
 import { startPageReviews } from './domain/pageReviewQueue.js';
@@ -18,6 +19,8 @@ const server = app.listen(PORT, () => {
 });
 
 const runReportJobs = () => {
+  withProvenanceActor('SYSTEM_PAYMENT_NOTICE',()=>deliverPaymentNotices(getDb()))
+    .catch(()=>console.error('Payment notice pending'));
   withProvenanceActor('SYSTEM_PAYROLL_KYB',()=>deliverApprovals(getDb()))
     .catch(()=>console.error('Payroll approval notice pending'));
   withProvenanceActor('SYSTEM_PAYROLL_REMINDER',()=>sendRosterReminders(getDb()))

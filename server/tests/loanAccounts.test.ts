@@ -45,10 +45,11 @@ test('Numeric loan accounts, oldest invoice first, deferred customer credit and 
      assert.equal(r.status,200,await r.text());
     }finally{process.env={...old}}
   }
-  await pay(other,120,'TESTNONWC');
+  await pay(other,120,'TESTPAYROLL');
+  assert.equal(one("SELECT allocation_status FROM mpesa_c2b_transactions WHERE trans_id='TESTPAYROLL'").allocation_status,'ALLOCATED');
   await pay('missing',20,'TESTUNKNOWN');
   await pay(account,initial/100+1000,'TESTEXCESS');
-  assert.equal(one("SELECT count(*) n FROM mpesa_c2b_transactions WHERE trans_id LIKE 'TEST%' AND allocation_status='SUSPENSE'").n,3);
+  assert.equal(one("SELECT count(*) n FROM mpesa_c2b_transactions WHERE trans_id LIKE 'TEST%' AND allocation_status='SUSPENSE'").n,2);
   assert.equal(before(),initial);
   await pay(account,260,'TESTFIRST');
   assert.equal(paid(older.id),21000);assert.equal(paid(newer.id),5000);
@@ -80,6 +81,39 @@ test('Numeric loan accounts, oldest invoice first, deferred customer credit and 
   assert.match(advance.account,/^8[0-9]{7}$/);
   const foreign=await fetch(base+'employee/advances/sa_seed_1/statement',{headers:{Authorization:'Bearer '+createSessionForUser('usr_sme1_app')}});
   assert.equal(foreign.status,403);
+  const sa=one("SELECT account_no FROM loan_accounts WHERE advance_id='sa_seed_1'").account_no;
+  db.exec("UPDATE smes SET primary_contact_email='rep@example.test'");
+  await pay(sa,3000,'AUTOSA1');
+  await pay(sa,3000,'AUTOSA1');
+  assert.equal(one("SELECT sum(amount_cents) n FROM advance_payment_allocations WHERE advance_id='sa_seed_1'").n,300000);
+  await pay(sa,7000,'AUTOSA2');
+  await pay(sa,10,'AUTOSA3');
+  assert.equal(one("SELECT status FROM salary_advances WHERE id='sa_seed_1'").status,'SETTLED_BY_EMPLOYER_REMITTANCE');
+  assert.equal(one("SELECT allocation_status FROM mpesa_c2b_transactions WHERE trans_id='AUTOSA3'").allocation_status,'SUSPENSE');
+  assert.equal(one("SELECT COUNT(*) n FROM paybill_notices WHERE account_no='"+sa+"'").n,2);
+  assert.equal(one("SELECT count(*) n FROM advance_payment_allocations p JOIN reconciliation_entries r ON r.id=p.statement_id WHERE r.match_status='MATCHED' AND p.advance_id='sa_seed_1'").n,2);
+  assert.match(one("SELECT message FROM paybill_notices WHERE account_no='"+sa+"' ORDER BY rowid DESC").message,/fully cleared/);
+  const {deliverPaymentNotices}=await import('../src/domain/paymentNotices.js');
+  const originalFetch=globalThis.fetch;
+  const sent:any[]=[];
+  try{
+   process.env.MKASH_EMAIL_OTP_ENABLED='true';process.env.RESEND_API_KEY='re_'+'x'.repeat(20);
+   globalThis.fetch=async (url,opts)=>{
+    assert.equal(url,'https://api.resend.com/emails');
+    sent.push(JSON.parse(String(opts!.body)));
+    return Response.json({id:'delivery-'+sent.length});
+   };
+   await deliverPaymentNotices(db);await deliverPaymentNotices(db);
+   assert.equal(sent.filter(e=>e.to[0]==='rep@example.test'&&e.text.includes('AUTOSA')).length,2);
+   assert.ok(sent.some(e=>e.text.includes('7,000.00')&&e.text.includes('AUTOSA1')));
+  }finally{globalThis.fetch=originalFetch}
+  for(const family of ['INDIVIDUAL_LOAN','DIGITAL_INFRASTRUCTURE']){
+   db.prepare("UPDATE facilities SET product_family=? WHERE id='fac_pf_1'").run(family);
+   const principal=()=>one("SELECT outstanding_principal_cents n FROM facilities WHERE id='fac_pf_1'").n;
+   const start=principal();
+   await pay(other,100,'PAY'+family);
+   assert.equal(principal(),start-10000);
+  }
   const payments=await api('finance/payments');
   const posted=payments.movements.filter((m:any)=>m.posted&&m.direction==='INBOUND');
   const incoming=one("SELECT SUM(l.debit_cents) cents FROM journal_lines l JOIN journals j ON j.id=l.journal_id WHERE l.account_code IN ('1010','1020') AND j.status='POSTED' AND j.source_event_id NOT LIKE 'OPENING_CAPITAL%'").cents;

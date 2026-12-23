@@ -4,6 +4,7 @@ import {apiFetch} from '../../api/client';
 import {downloadRollCall,importRollCall,type Member} from './rollCallFile';
 
 type Review={
+  assisted?:boolean;
   advanceFeeBps?:number;automaticUssd:boolean;canSignTerms:boolean;
   prefilled:boolean;late:boolean;lateAvailable:boolean;current:string;closed:boolean;
   progress?:{steps:string[];votes:{actor:string;name:string}[];next:string};
@@ -24,6 +25,7 @@ const primary=button+' rc-btn-primary border-transparent text-white';
 type Action='DRAFT'|'SUBMITTED'|'RETURNED'|'APPROVED';
 
 export function MonthlyRoster({scope,focus,onReload,initialReview}:{scope?:string;focus:string;onReload:()=>void;initialReview?:{period:string;revision:number;late:boolean}}){
+  const assist=['new','upload'].includes(focus)&&!!scope;
   const picker=useRef<HTMLInputElement>(null);
   const [fileNotice,setFileNotice]=useState<{error:boolean;text:string}>();
   const reason=useRef<HTMLTextAreaElement>(null);
@@ -39,7 +41,7 @@ export function MonthlyRoster({scope,focus,onReload,initialReview}:{scope?:strin
   useEffect(()=>{
     const controller=new AbortController();
     wait(true);fail('');setFileNotice(undefined);
-    apiFetch<Review>(endpoint+'?late='+(late?'1':'0')+(scope?'&smeId='+encodeURIComponent(scope):''),{signal:controller.signal})
+    apiFetch<Review>(endpoint+'?assist='+(assist?'1':'0')+'&late='+(late?'1':'0')+(scope?'&smeId='+encodeURIComponent(scope):''),{signal:controller.signal})
       .then(data=>{
         if(controller.signal.aborted)return;
         if(initialReview && !reload && (data.period!==initialReview.period || data.revision!==initialReview.revision || data.state!=='SUBMITTED')){
@@ -56,6 +58,10 @@ export function MonthlyRoster({scope,focus,onReload,initialReview}:{scope?:strin
     return ()=>controller.abort();
   },[scope,reload,focus,late,initialReview]);
   if(stale)return <p role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-amber-900">This submission changed or the approval window closed. Go back to employers and check the latest payroll status.</p>;
+  useEffect(()=>{
+    if(!busy && !reload && review && (focus==='upload'||focus==='new'&&!review.canEdit))
+      document.getElementById('roll-file-panel')?.scrollIntoView({block:'center'});
+  },[review,reload,focus,busy]);
   if(!review)return <div role="status">{error||'Loading roll call...'} {error&&<button className="rc-btn-soft" onClick={()=>refresh(n=>n+1)}>Retry</button>}</div>;
   const {period,state,revision,canAdd,canEdit,canReview,canDecide,timeline}=review;
   const base=new Map(review.base.map(r=>[r.id,r]));
@@ -77,7 +83,8 @@ export function MonthlyRoster({scope,focus,onReload,initialReview}:{scope?:strin
     try{
       const next=await importRollCall(file,rows,canAdd);
       const added=next.length-rows.length;
-      change(next);search('');go(0);
+      if(review?.assisted&&!added)throw Error('No new employees found. Existing employees can only be updated by HR.');
+      change(review?.assisted?[...rows,...next.slice(rows.length)]:next);search('');go(review?.assisted?Math.floor(rows.length/limit):0);
       setFileNotice({error:false,text:'Imported for review · '+next.length+' staff in this roll call, '+added+' added. Check the entries, then save your draft.'});
     }catch(e){setFileNotice({error:true,text:(e as Error).message});}
     finally{wait(false);}
@@ -99,8 +106,8 @@ export function MonthlyRoster({scope,focus,onReload,initialReview}:{scope?:strin
     if(action==='APPROVED'&&!window.confirm('Approve '+period+' for '+active.length+' active employees with total net salary KES '+total.toLocaleString('en-KE')+'?'+(review?.automaticUssd?' Final approval enables automatic M-Pesa payouts when employees confirm their USSD requests.':'')))return;
     setPending(action);wait(true);
     try{
-      const result=await apiFetch<{state:string}>(endpoint,{method:'POST',body:JSON.stringify({smeId:scope,period,late:review?.late,revision,action,note,rows:canEdit?rows:undefined})});
-      edit(false);notify(result.state==='PARTIAL'?'Signature saved. Waiting for the next approver.':action==='DRAFT'?'Draft saved. You can keep editing or submit when ready.':action==='SUBMITTED'?'Sent to MKASH for approval. This payroll is now read only.':action==='RETURNED'?'Returned to employer HR.':review?.automaticUssd?'Payroll approved. Employees can now confirm advances by USSD.':'Payroll approved. Salary snapshots saved.');
+      const result=await apiFetch<{state:string}>(endpoint,{method:'POST',body:JSON.stringify({smeId:scope,period,late:review?.late,revision,action,note,...(review?.assisted?{assist:true,additions:rows.slice(review.rows.length)}:{rows:canEdit?rows:undefined})})});
+      edit(false);notify(review?.assisted?'Employee draft saved. Employer HR must verify and submit it. Another MKASH user must approve.':result.state==='PARTIAL'?'Signature saved. Waiting for the next approver.':action==='DRAFT'?'Draft saved. You can keep editing or submit when ready.':action==='SUBMITTED'?'Sent to MKASH for approval. This payroll is now read only.':action==='RETURNED'?'Returned to employer HR.':review?.automaticUssd?'Payroll approved. Employees can now confirm advances by USSD.':'Payroll approved. Salary snapshots saved.');
       refresh(n=>n+1);onReload();
     }catch(e){fail((e as Error).message);wait(false);}
     finally{setPending(undefined);}
@@ -126,7 +133,8 @@ export function MonthlyRoster({scope,focus,onReload,initialReview}:{scope?:strin
       <ol className="mt-2 space-y-1">{review.progress.steps.map((s,i)=><li key={i}>{i+1}. {s} &middot; {review.progress!.votes[i]?.name|| (i===review.progress!.votes.length?'Next':'Waiting')}</li>)}</ol>
       <p className="mt-2 break-words">Submission note &middot; {timeline[0]?.note||'None'}</p>
     </section>}
-    <div className="space-y-3 rounded-2xl border bg-white p-4">
+    <div id="roll-file-panel" className="space-y-3 rounded-2xl border bg-white p-4">
+      {assist&&<p className="rounded-xl bg-purple-50 p-3 font-semibold">{review.assisted?'Additions only. Existing rows are protected. Employer HR must review and submit this draft before another MKASH user approves.':state==='SUBMITTED'?'This roster is awaiting review. HR can add staff once the roster is returned.':'This roster is read-only. Check the payroll period and your permissions.'}</p>}
       <div className="flex flex-wrap gap-3 font-semibold">
         <span>{rows.length} staff</span><span className="text-teal-800">{active.length} active</span>
         <span>{rows.length-active.length-unmarked} inactive</span><span className="text-amber-800">{unmarked} unmarked</span>
@@ -157,6 +165,7 @@ export function MonthlyRoster({scope,focus,onReload,initialReview}:{scope?:strin
     </div>
     {visible.slice(current*limit,(current+1)*limit).map(({r,i})=>{
       const old=base.get(r.id);
+      const canEdit=review.canEdit&&(!review.assisted||i>=review.rows.length);
       return <section key={i} id={'entry-'+i} className="space-y-3 rounded-xl border bg-white p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <strong className="break-all">#{i+1} {old?.name||r.name||'New employee'}</strong>
@@ -218,10 +227,10 @@ export function MonthlyRoster({scope,focus,onReload,initialReview}:{scope?:strin
     {(canEdit||canReview)?<div role="group" aria-label="Payroll actions" aria-busy={busy}
       className="grid min-w-0 gap-3 sm:grid-cols-2 lg:max-w-xl">
       {canEdit&&<>
-        <button type="button" className={secondary} onClick={()=>send('DRAFT')}>
+        <button type="button" disabled={review.assisted&&rows.length===review.rows.length} className={secondary} onClick={()=>send('DRAFT')}>
           <Save aria-hidden="true" size={18}/>{pending==='DRAFT'?'Saving…':'Save draft'}
         </button>
-        {canDecide&&<button type="button" className={primary} aria-describedby="roster-note-help" onClick={()=>send('SUBMITTED')}>
+        {canDecide&&!review.assisted&&<button type="button" className={primary} aria-describedby="roster-note-help" onClick={()=>send('SUBMITTED')}>
           <Send aria-hidden="true" size={18}/>{pending==='SUBMITTED'?'Submitting…':review.late?'Submit late payroll':'Submit to MKASH'}
         </button>}
       </>}

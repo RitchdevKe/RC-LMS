@@ -1,3 +1,5 @@
+import {WorkforceActions} from './WorkforceActions';
+import '../sme/payroll.css';
 import EmployerDesk, { Grid, date, money, state } from './EmployerDesk';
 import { RegisterCompany } from './RegisterCompany';
 import { Workforce360 } from './Workforce360';
@@ -1367,6 +1369,7 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
 
                       {tab360 === 'workforce' && isSme && (
                         <div className="min-w-0 space-y-5">
+                          <WorkforceActions key={entity.id+':actions'} company={entity.id} user={user} reload={onReload}/>
                           <Workforce360 key={entity.id} employees={profile360.employees || []} branches={profile360.branches || []}
                             preview={user?.isPreview} editable={canEdit}
                             onBranch={(id, branch) => setProfile360((prev: any) => prev?.sme?.id !== entity.id ? prev : ({
@@ -1374,7 +1377,7 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
                                 ? { ...e, branch_id: branch?.id ?? null, branch_name: branch?.branch_name ?? null } : e),
                             }))} />
                           <div className="space-y-2">
-                            <h3 className="font-bold text-[#310264]">
+                            <h3 id="company-advances" tabIndex={-1} className="font-bold text-[#310264]">
                               Salary Advances (Employer Obligor) ({(profile360.salaryAdvances || []).length})
                             </h3>
                             {(profile360.salaryAdvances || []).map((sa: any) => (
