@@ -33,6 +33,13 @@ export function portalTitleForMode(mode: PortalDeploymentMode): string {
   }
 }
 
+/** Browser tab title. The Main address also serves signed-in sales people. */
+export function tabTitle(mode: PortalDeploymentMode, userPortal?: PortalType): string {
+  const portal = mode === 'ALL' ? userPortal ?? 'ADMIN' : mode;
+  const names: Record<PortalType, string> = { ADMIN: 'Main', SME: 'Payroll', CLIENT: 'SME', EMPLOYEE: 'Staff', AFFILIATE: 'Sales' };
+  return `Mkash: ${names[portal]} Portal`;
+}
+
 export function isUserAllowedInMode(portal: PortalType, mode: PortalDeploymentMode): boolean {
   if (mode === 'ALL') return true;
   return portal === mode;

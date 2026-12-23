@@ -7,7 +7,7 @@ import { apiFetch, clearStoredAuth, endSession, getDeadline, getStoredToken, set
 import { SessionActivity } from './SessionActivity';
 import { canOpenNav, siblingTabs } from './components/layout/navConfig';
 import { LoginPage } from './pages/LoginPage';
-import { getPortalMode, isUserAllowedInMode, portalTitleForMode } from './portalMode';
+import { getPortalMode, isUserAllowedInMode, tabTitle } from './portalMode';
 
 const AppShell = lazy(() => import('./components/layout/AppShell').then((m) => ({ default: m.AppShell })));
 const PublicInvoicePage = lazy(() =>
@@ -130,8 +130,8 @@ export function App() {
   const [booting, setBooting] = useState(() => Boolean(getStoredToken()));
 
 
+  useEffect(() => { document.title = tabTitle(portalMode, user?.portal); }, [portalMode, user?.portal]);
   useEffect(() => {
-    document.title = portalTitleForMode(portalMode);
     const token = getStoredToken();
     if (!token) {
       setBooting(false);
