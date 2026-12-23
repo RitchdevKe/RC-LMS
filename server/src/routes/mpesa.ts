@@ -45,6 +45,8 @@ import {
 } from '../domain/mpesaDaraja.js';
 
 export const mpesaRouter = Router();
+export const paybillRouter = Router();
+mpesaRouter.use(paybillRouter); // Keep existing C2B callbacks working.
 
 /** Safaricom sends 20261012091508 or "2026-10-12 09:15:08", always Nairobi time. */
 function paidAt(value: unknown): string | null {
@@ -257,14 +259,14 @@ mpesaRouter.post('/b2c/timeout', (req, res) => {
 /**
  * Public Safaricom Daraja C2B Validation & Confirmation Webhooks
  */
-mpesaRouter.post('/c2b/validation', (req, res) => {
+paybillRouter.post('/c2b/validation', (req, res) => {
   const db = getDb();
   if (!checkWebhookSecret(req, res, db)) return;
   const verdict = validateC2bPayload(db, req.body || {});
   res.json(verdict);
 });
 
-mpesaRouter.post('/c2b/confirmation', (req, res) => {
+paybillRouter.post('/c2b/confirmation', (req, res) => {
   const db = getDb();
   if (!checkWebhookSecret(req, res, db)) return;
   const b = req.body || {};

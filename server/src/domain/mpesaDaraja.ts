@@ -103,6 +103,8 @@ export function resolveExtendedDarajaConfig(db: DatabaseSync): ExtendedDarajaCon
     isOauthReady && /^\d{5,9}$/.test(b2cShortcode) && initiatorName && securityCredential && callbackBaseUrl
       && (env !== 'production' || (webhookSecret && callbackBaseUrl.startsWith('https://')))
   );
+  // Daraja rejects the word MPESA anywhere in a registered C2B URL.
+  const paybillBase = callbackBaseUrl.replace(/\/mpesa$/i, '/paybill');
   const isC2bLiveConfigured = Boolean(isOauthReady && stkCfg.shortcode && callbackBaseUrl);
   const isPullLiveConfigured = Boolean(isOauthReady && stkCfg.shortcode && nominatedNumber && callbackBaseUrl);
 
@@ -126,8 +128,8 @@ export function resolveExtendedDarajaConfig(db: DatabaseSync): ExtendedDarajaCon
     isPullLiveConfigured,
     callbacks: {
       stkCallback: `${callbackBaseUrl}/stk/callback`,
-      c2bValidation: `${callbackBaseUrl}/c2b/validation`,
-      c2bConfirmation: `${callbackBaseUrl}/c2b/confirmation`,
+      c2bValidation: `${paybillBase}/c2b/validation`,
+      c2bConfirmation: `${paybillBase}/c2b/confirmation`,
       b2cResult: `${callbackBaseUrl}/b2c/result`,
       b2cTimeout: `${callbackBaseUrl}/b2c/timeout`,
       txStatusResult: `${callbackBaseUrl}/tx-status/result`,

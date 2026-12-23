@@ -6910,7 +6910,7 @@ test('Production C2B accepts only the configured paybill and secret and redacts 
   const old={...process.env};
   const server=createApp({skipSeed:true}).listen(0,'127.0.0.1');
   await new Promise<void>(resolve=>server.once('listening',resolve));
-  const base='http://127.0.0.1:'+(server.address() as {port:number}).port+'/api/mpesa/c2b/';
+  const base='http://127.0.0.1:'+(server.address() as {port:number}).port+'/api/paybill/c2b/';
   try {
     Object.assign(process.env,values);
     const post=(sc:string,secret=values.DARAJA_C2B_WEBHOOK_SECRET,path='confirmation')=>fetch(base+path,{
@@ -6929,6 +6929,10 @@ test('Production C2B accepts only the configured paybill and secret and redacts 
       assert.equal(url,'https://api.safaricom.co.ke/mpesa/c2b/v2/registerurl');
       const req=JSON.parse(init.body);
       assert.equal(req.ShortCode,'4201785');
+      for (const [key,path] of [['ValidationURL','validation'],['ConfirmationURL','confirmation']]) {
+        const url=new URL(req[key]);
+        assert.equal(url.origin+url.pathname,'https://app.mkash.co.ke/api/paybill/c2b/'+path);
+      }
       for(const key of ['ValidationURL','ConfirmationURL']) assert.equal(new URL(req[key]).searchParams.get('token'),values.DARAJA_C2B_WEBHOOK_SECRET);
       return Response.json({ResponseCode:ok?'0':'1'});
     });

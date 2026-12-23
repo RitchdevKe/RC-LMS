@@ -24,7 +24,7 @@ import { financeRouter } from './finance.js';
 import { operationsRouter } from './operations.js';
 import { clientSmartRouter } from './clientSmart.js';
 import { clientTeamRouter } from './clientTeam.js';
-import { mpesaRouter } from './mpesa.js';
+import { mpesaRouter, paybillRouter } from './mpesa.js';
 
 export const apiRouter = Router();
 
@@ -146,4 +146,5 @@ apiRouter.use('/approval-rules',approvalRules);
 apiRouter.use('/operations', operationsRouter);
 apiRouter.use('/client-smart', clientSmartRouter);
 apiRouter.use('/client-team', clientTeamRouter);
+apiRouter.use('/paybill', paybillRouter);
 apiRouter.use('/mpesa', mpesaRouter);
