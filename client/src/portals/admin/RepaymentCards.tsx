@@ -357,7 +357,7 @@ export function RepaymentCards({family,user,facilities=emptyRows,advances=emptyR
            return <details className="group min-w-0 rounded-xl border border-[#e5dcf1]" key={id}>
             <summary className="flex cursor-pointer list-none flex-wrap items-center gap-2 p-3">
              <ChevronDown className="h-4 w-4 transition-transform group-open:rotate-180"/>
-             <div><b className="text-sm">{list[0].employee_name}</b><p>{list.length} advances &middot; Issued {formatKes(list.filter(issued).reduce((n,a)=>n+a.requested_amount_cents,0))}</p></div>
+             <div><b className="text-sm">{list[0].employee_name}</b><p>Loan account <b>{list[0].account_no}</b></p><p>{list.length} advances &middot; Issued {formatKes(list.filter(issued).reduce((n,a)=>n+a.requested_amount_cents,0))}</p></div>
              <strong className="ml-auto">Due {formatKes(sum(list))}</strong>
             </summary>
             <div className="space-y-2 px-3 pb-3">
@@ -366,7 +366,7 @@ export function RepaymentCards({family,user,facilities=emptyRows,advances=emptyR
              {sorted.map(a=><div key={a.id} className="flex flex-wrap items-center justify-between gap-2 border-t py-3">
               <div className="min-w-0 break-words"><strong>{a.advance_no} &middot; {a.requested_at.slice(0,10)}</strong>
                <p>{a.status.replaceAll('_',' ')} &middot; {a.channel} &middot; Roster {a.roster_period||'unavailable'}</p>
-               <p>Loan account <b>{a.account_no}</b></p><StatementButton id={a.id} advance/>
+               <StatementButton id={a.id} advance/>
                <p>Principal {formatKes(a.requested_amount_cents)} &middot; Fee {formatKes(a.processing_fee_cents)} &middot; Net {formatKes(a.net_payout_cents)}</p>
                <p>Outstanding <b>{formatKes(due(a))}</b></p>
                <p>{[a.provider_ref,a.recovery_statement_ref,a.recovery_journal_no,a.settlement_batch_no].filter(Boolean).join(' · ')}</p></div>

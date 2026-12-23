@@ -10,18 +10,19 @@ export function paymentRegister(db:DatabaseSync){
   WHERE j.status='POSTED' AND j.source_event_id NOT LIKE 'OPENING_CAPITAL%' AND j.source_module<>'REVERSAL' AND l.account_code IN ('1010','1020','1021') AND (l.debit_cents>0 OR l.credit_cents>0) ORDER BY j.created_at DESC`).all() as Row[];
  const receipts=db.prepare(`SELECT r.*,a.account_no,f.facility_no,c.id c2b FROM payment_receipts r JOIN facilities f ON f.id=r.facility_id
    JOIN loan_accounts a ON a.facility_id=f.id LEFT JOIN mpesa_c2b_transactions c ON c.receipt_id=r.id WHERE r.clearing_status='CLEARED'`).all() as Row[];
- const instructions=db.prepare(`SELECT p.*,a.account_no,b.id batch_id FROM payment_instructions p
+ const instructions=db.prepare(`SELECT p.*,coalesce(sa.account_no,a.account_no) account_no,b.id batch_id FROM payment_instructions p
    LEFT JOIN payroll_lines pl ON p.source_type='PAYROLL_LINE' AND pl.id=p.source_id
    LEFT JOIN payroll_batches b ON b.id=COALESCE(pl.batch_id,CASE WHEN p.source_type='PAYROLL_BATCH' THEN p.source_id END)
    LEFT JOIN facility_drawdowns d ON p.source_type='FACILITY_DRAWDOWN' AND d.id=p.source_id
-   LEFT JOIN loan_accounts a ON a.facility_id=COALESCE(d.facility_id,b.facility_id,p.source_id) OR a.advance_id=p.source_id
+   LEFT JOIN loan_accounts a ON a.facility_id=COALESCE(d.facility_id,b.facility_id,p.source_id)
+   LEFT JOIN salary_loan_accounts sa ON sa.advance_id=p.source_id
    WHERE p.status IN ('SUCCESS','CLEARED') AND p.channel<>'INTERNAL_NETTING'`).all() as Row[];
  const rec=db.prepare('SELECT * FROM reconciliation_entries').all() as Row[];
- const splits=db.prepare(`SELECT x.journal_id,'C2B_SUSP_'||max(c.id) paybill,group_concat(a.account_no,', ') accounts,s.legal_name FROM advance_payment_allocations x
-   JOIN loan_accounts a ON a.advance_id=x.advance_id JOIN salary_advances sa ON sa.id=x.advance_id JOIN smes s ON s.id=sa.sme_id
+ const splits=db.prepare(`SELECT x.journal_id,'C2B_SUSP_'||max(c.id) paybill,group_concat(DISTINCT a.account_no) accounts,s.legal_name FROM advance_payment_allocations x
+   JOIN salary_loan_accounts a ON a.advance_id=x.advance_id JOIN salary_advances sa ON sa.id=x.advance_id JOIN smes s ON s.id=sa.sme_id
    LEFT JOIN mpesa_c2b_transactions c ON c.reconciliation_id=x.statement_id GROUP BY x.journal_id`).all() as Row[];
  const invoices=db.prepare(`SELECT j.id,i.invoice_no,i.obligor_name,a.account_no FROM journals j JOIN audit_events e ON e.id=j.source_event_id
-   JOIN invoices i ON i.id=e.entity_id LEFT JOIN loan_accounts a ON a.advance_id=i.salary_advance_id WHERE j.source_module='INVOICE_SETTLEMENT'`).all() as Row[];
+   JOIN invoices i ON i.id=e.entity_id LEFT JOIN salary_loan_accounts a ON a.advance_id=i.salary_advance_id WHERE j.source_module='INVOICE_SETTLEMENT'`).all() as Row[];
  const loans=new Map(db.prepare('SELECT a.account_no,f.id,f.obligor_name,f.facility_no FROM loan_accounts a JOIN facilities f ON f.id=a.facility_id').all().map(f=>[f.id,f]));
  const batches=new Map(db.prepare('SELECT id,payroll_batch_id FROM facility_drawdowns').all().map(d=>[d.id,d.payroll_batch_id]));
  const out:Movement[]=[];

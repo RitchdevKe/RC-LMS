@@ -19,7 +19,7 @@ test('Numeric loan accounts, oldest invoice first, deferred customer credit and 
   const one=(sql:string)=>db.prepare(sql).get() as any;
   const accounts=()=>db.prepare('SELECT * FROM loan_accounts ORDER BY seq').all();
   const list=accounts();installLoanAccounts(db);assert.deepEqual(accounts(),list);
-  assert.equal(list.length,one('SELECT (SELECT COUNT(*) FROM facilities)+(SELECT COUNT(*) FROM salary_advances) n').n);
+  assert.equal(list.length,one('SELECT (SELECT COUNT(*) FROM facilities)+(SELECT COUNT(*) FROM salary_account_owners) n').n);
   const account=one("SELECT account_no FROM loan_accounts WHERE facility_id='fac_wc_1'").account_no;
   assert.match(account,/^8[0-9]{7}$/);
   const other=one("SELECT account_no FROM loan_accounts WHERE facility_id='fac_pf_1'").account_no;
@@ -114,6 +114,46 @@ test('Numeric loan accounts, oldest invoice first, deferred customer credit and 
    await pay(other,100,'PAY'+family);
    assert.equal(principal(),start-10000);
   }
+  // Preserve a pre-migration alias, then borrow twice after the first loan has cleared.
+  const borrow=(id:string,date:string)=>db.prepare(`INSERT INTO salary_advances
+    (id,advance_no,sme_id,employee_id,employee_name,snapshot_id,net_salary_snapshot_cents,one_third_limit_cents,
+     requested_amount_cents,processing_fee_cents,net_payout_cents,channel,payout_destination,approval_reason,status,requested_at)
+    SELECT ?,?,sme_id,employee_id,employee_name,snapshot_id,net_salary_snapshot_cents,one_third_limit_cents,
+     100000,10000,90000,channel,payout_destination,'test','DISBURSED',? FROM salary_advances WHERE id='sa_seed_1'`).run(id,id,date);
+  borrow('LEGACY-B','2026-11-19');
+  assert.equal(accounts().length,list.length);
+  db.exec("INSERT INTO loan_accounts(advance_id) VALUES('LEGACY-B')");
+  const alias=one("SELECT account_no FROM loan_accounts WHERE advance_id='LEGACY-B'").account_no;
+  borrow('NEW-A','2026-12-15');
+  borrow('NEW-B','2026-12-16');
+  installLoanAccounts(db);
+  assert.equal(accounts().length,list.length+1);
+  assert.equal(one("SELECT count(*) n FROM salary_loan_accounts WHERE account_no='"+sa+"'").n,4);
+  assert.equal(one("SELECT account_no FROM salary_account_references WHERE reference='"+alias+"'").account_no,sa);
+  const targets=(await api('mpesa/c2b/match-targets')).targets.filter((t:any)=>t.account===sa);
+  assert.equal(targets.length,1);
+  assert.equal(targets[0].owesCents,300000);
+  assert.equal((await api('employee/advances/NEW-B/statement')).statement.account,sa);
+  await pay(alias,1400,'SPLITSA1');
+  await pay(alias,1400,'SPLITSA1');
+  const parts=db.prepare("SELECT advance_id,amount_cents FROM advance_payment_allocations WHERE advance_id IN ('NEW-A','NEW-B','LEGACY-B') ORDER BY advance_id").all();
+  assert.deepEqual(parts.map(p=>[p.advance_id,p.amount_cents]),[['LEGACY-B',100000],['NEW-A',40000]]);
+  const notice=one("SELECT count(*) n,account_no,message FROM paybill_notices WHERE payment_id=(SELECT id FROM mpesa_c2b_transactions WHERE trans_id='SPLITSA1')");
+  assert.equal(notice.n,1);assert.equal(notice.account_no,sa);
+  assert.match(notice.message,/1,400.00/);assert.match(notice.message,/1,600.00/);
+  db.exec(`INSERT INTO payroll_batches(id,batch_no,sme_id,facility_id,period_label,total_employees,total_net_salary_cents,total_sa_deduction_cents,total_payout_cents,prepared_by,created_at)
+    VALUES('hold','HOLD','sme_1','fac_pf_1','2026-12',1,1000000,100000,900000,'usr_admin_1','2026-12-17');
+    INSERT INTO payroll_lines(id,batch_id,employee_id,employee_name,national_id,payout_channel,payout_account,net_salary_cents,sa_deduction_cents,linked_advance_ids,net_payout_cents)
+    VALUES('line','hold','emp_2','Test','test','MPESA','test',1000000,100000,'["NEW-B"]',900000)`);
+  await pay(sa,700,'HOLDSA1');
+  assert.equal(one("SELECT allocation_status FROM mpesa_c2b_transactions WHERE trans_id='HOLDSA1'").allocation_status,'SUSPENSE');
+  assert.equal(one("SELECT sum(amount_cents) n FROM advance_payment_allocations WHERE advance_id='NEW-A'").n,40000);
+  await pay(sa,600,'SPLITSA2');
+  assert.equal(one("SELECT status FROM salary_advances WHERE id='NEW-A'").status,'SETTLED_BY_EMPLOYER_REMITTANCE');
+  assert.match(one("SELECT message FROM paybill_notices WHERE account_no='"+sa+"' ORDER BY rowid DESC").message,/1,000.00/);
+  db.exec("UPDATE payroll_batches SET status='REJECTED' WHERE id='hold'");
+  await pay(sa,1000,'SPLITSA3');
+  assert.match(one("SELECT message FROM paybill_notices WHERE account_no='"+sa+"' ORDER BY rowid DESC").message,/fully cleared/);
   const payments=await api('finance/payments');
   const posted=payments.movements.filter((m:any)=>m.posted&&m.direction==='INBOUND');
   const incoming=one("SELECT SUM(l.debit_cents) cents FROM journal_lines l JOIN journals j ON j.id=l.journal_id WHERE l.account_code IN ('1010','1020') AND j.status='POSTED' AND j.source_event_id NOT LIKE 'OPENING_CAPITAL%'").cents;

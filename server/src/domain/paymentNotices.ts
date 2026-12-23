@@ -30,7 +30,7 @@ const kes=(cents:number)=>'KES '+(cents/100).toLocaleString('en-KE',{minimumFrac
 // Persist the amounts in the posting transaction. Never take an address from a callback.
 export function queueNotice(db:DatabaseSync,payment:string,id:string,amount:number,advanceBalance?:number){
  const advance=advanceBalance!==undefined;
- const row=db.prepare('SELECT account_no FROM loan_accounts WHERE '+(advance?'advance_id':'facility_id')+'=?').get(id);
+ const row=db.prepare('SELECT account_no FROM '+(advance?'salary_loan_accounts WHERE advance_id':'loan_accounts WHERE facility_id')+'=?').get(id);
  const p=db.prepare("SELECT trans_id,source_channel FROM mpesa_c2b_transactions WHERE id=? AND allocation_status='ALLOCATED'").get(payment);
  if(!row||!p||p.source_channel==='SANDBOX_SIMULATED')return;
  const account=String(row.account_no),email=mailbox(db,account);

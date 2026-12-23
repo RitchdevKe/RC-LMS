@@ -16,11 +16,30 @@ export function installLoanAccounts(db:DatabaseSync){
     );
     INSERT INTO loan_accounts(facility_id) SELECT id FROM facilities f
       WHERE NOT EXISTS (SELECT 1 FROM loan_accounts WHERE facility_id=f.id) ORDER BY created_at,id;
-    INSERT INTO loan_accounts(advance_id) SELECT id FROM salary_advances a
-      WHERE NOT EXISTS (SELECT 1 FROM loan_accounts WHERE advance_id=a.id) ORDER BY requested_at,id;
+    -- Historical numbers are retained as payment references. The first issued number
+    -- is permanent across payroll months, including after an employee clears the balance.
+    CREATE INDEX IF NOT EXISTS salary_account_batches ON salary_advances(sme_id,employee_id,requested_at,id);
+    CREATE VIEW IF NOT EXISTS salary_account_owners AS
+      SELECT a.sme_id,a.employee_id,min(l.account_no) account_no
+      FROM loan_accounts l JOIN salary_advances a ON a.id=l.advance_id
+      GROUP BY a.sme_id,a.employee_id;
+    CREATE VIEW IF NOT EXISTS salary_loan_accounts AS
+      SELECT a.id advance_id,o.account_no,a.sme_id,a.employee_id
+      FROM salary_advances a JOIN salary_account_owners o USING(sme_id,employee_id);
+    CREATE VIEW IF NOT EXISTS salary_account_references AS
+      SELECT l.account_no reference,s.account_no,s.sme_id,s.employee_id
+      FROM loan_accounts l JOIN salary_loan_accounts s ON s.advance_id=l.advance_id;
+    INSERT INTO loan_accounts(advance_id)
+      SELECT id FROM (SELECT a.id,a.requested_at,row_number() OVER (
+        PARTITION BY a.sme_id,a.employee_id ORDER BY a.requested_at,a.id) first_batch
+        FROM salary_advances a LEFT JOIN salary_account_owners o USING(sme_id,employee_id)
+        WHERE o.account_no IS NULL) WHERE first_batch=1 ORDER BY requested_at,id;
     CREATE TRIGGER IF NOT EXISTS facility_loan_account AFTER INSERT ON facilities
       BEGIN INSERT INTO loan_accounts(facility_id) VALUES(new.id); END;
-    CREATE TRIGGER IF NOT EXISTS advance_loan_account AFTER INSERT ON salary_advances
+    DROP TRIGGER IF EXISTS advance_loan_account;
+    CREATE TRIGGER IF NOT EXISTS employee_salary_account AFTER INSERT ON salary_advances
+      WHEN NOT EXISTS (SELECT 1 FROM salary_account_owners o
+        WHERE o.sme_id=new.sme_id AND o.employee_id=new.employee_id)
       BEGIN INSERT INTO loan_accounts(advance_id) VALUES(new.id); END;
     CREATE TABLE IF NOT EXISTS loan_payment_splits(
       id INTEGER PRIMARY KEY, receipt_id TEXT NOT NULL REFERENCES payment_receipts(id),

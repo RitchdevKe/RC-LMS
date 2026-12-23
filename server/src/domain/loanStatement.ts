@@ -5,7 +5,7 @@ type Kind='ADVANCE'|'CHARGE'|'PAYMENT';
 type Entry={kind:Kind;date:string;ref:string;detail:string;debit:number;credit:number;balance:number};
 const CHANNELS:Record<string,string>={BANK_TRANSFER:'Bank transfer',MPESA:'M-Pesa',CHEQUE:'Cheque'};
 export function statement(db:DatabaseSync,id:string,advance=false){
- const account=db.prepare('SELECT * FROM loan_accounts WHERE '+(advance?'advance_id':'facility_id')+'=?').get(id);
+ const account=db.prepare('SELECT * FROM '+(advance?'salary_loan_accounts WHERE advance_id':'loan_accounts WHERE facility_id')+'=?').get(id);
  const loan=db.prepare(advance?
   'SELECT a.*,s.legal_name FROM salary_advances a JOIN smes s ON s.id=a.sme_id WHERE a.id=?':
   'SELECT * FROM facilities WHERE id=?').get(id) as any;

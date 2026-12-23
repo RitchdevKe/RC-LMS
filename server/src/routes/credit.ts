@@ -2173,7 +2173,7 @@ creditRouter.get(
                 (SELECT pb.batch_no FROM payroll_lines pl JOIN payroll_batches pb ON pb.id=pl.batch_id
                  JOIN json_each(pl.linked_advance_ids) ids ON ids.value=a.id WHERE pb.sme_id=a.sme_id AND
                  pb.status IN ('PREPARED','SME_APPROVED','RELEASE_PENDING','PARTIALLY_DISBURSED') LIMIT 1) AS reserved_batch,
-                (SELECT account_no FROM loan_accounts WHERE advance_id=a.id) AS account_no, ${ADVANCE_REMAINING_CENTS_SQL} AS remaining_recovery_cents, s.trading_name AS sme_name, roster.period_label AS roster_period,
+                (SELECT account_no FROM salary_loan_accounts WHERE advance_id=a.id) AS account_no, ${ADVANCE_REMAINING_CENTS_SQL} AS remaining_recovery_cents, s.trading_name AS sme_name, roster.period_label AS roster_period,
                 roster.id AS roster_id, batch.batch_no AS settlement_batch_no
          FROM salary_advances a
          JOIN smes s ON s.id = a.sme_id

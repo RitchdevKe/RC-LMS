@@ -925,13 +925,23 @@ export function processEmployerSalaryAdvanceRemittance(
       }
       db.prepare('INSERT INTO advance_payment_allocations(statement_id,journal_id,advance_id,amount_cents,remaining_cents,actor_id,posted_at) VALUES(?,?,?,?,?,?,?)')
         .run(evidence.id,journalId,adv.id,adv.amountCents,adv.remaining,actorUserId,now);
-      if(params.paybill)queueNotice(db,params.paybill.id,adv.id,adv.amountCents,adv.remaining);
       results.push({ advanceId:adv.id,status:'ALLOCATED',reason:adv.remaining?'Partially paid':'Settled by employer remittance',amountCents:adv.amountCents,remainingCents:adv.remaining,journalNo:String(journal.journal_no) });
       db.prepare(`INSERT INTO audit_events (id,correlation_id,actor_user_id,actor_role,portal,sme_id,action,entity_type,entity_id,after_json,reason,created_at)
         VALUES (?,?,?,?,?,?,'SALARY_ADVANCE_REMITTANCE_ALLOCATED','SALARY_ADVANCE',?,?,?,?)`)
         .run(newId('aud'),externalRef,actorUserId,actor.role,actor.portal,smeId,adv.id,
           JSON.stringify({ externalRef, channel, journalId, statementId:evidence.id, amountCents:adv.amountCents, remainingCents:adv.remaining }),
           (adv.remaining?'Partially paid ':'Settled ') + adv.advance_no + ' against inbound statement ' + externalRef,now);
+    }
+    if(params.paybill){
+      // One notice per employee account, with the balance after all splits have posted.
+      const sums=db.prepare(`SELECT min(x.advance_id) id,sum(x.amount_cents) amount,l.account_no
+        FROM advance_payment_allocations x JOIN salary_loan_accounts l ON l.advance_id=x.advance_id
+        WHERE x.statement_id=? GROUP BY l.account_no`).all(evidence.id);
+      for(const sum of sums){
+        const due=db.prepare(`SELECT sum(${ADVANCE_REMAINING_CENTS_SQL}) balance
+          FROM salary_advances a JOIN salary_loan_accounts l ON l.advance_id=a.id WHERE l.account_no=?`).get(sum.account_no)!;
+        queueNotice(db,params.paybill.id,String(sum.id),Number(sum.amount),Number(due.balance));
+      }
     }
     return results;
   });

@@ -956,16 +956,19 @@ mpesaRouter.get(
       FROM facilities f JOIN loan_accounts l ON l.facility_id=f.id
       WHERE f.status IN ('ACTIVE','OVERDUE','RESTRUCTURED') AND f.outstanding_principal_cents>0 ORDER BY f.obligor_name, f.created_at`).all() as any[];
     const advances = (db.prepare(`SELECT a.id, a.sme_id, a.advance_no ref, a.employee_name name, s.legal_name company, l.account_no account, ${ADVANCE_REMAINING_CENTS_SQL} AS owes
-      FROM salary_advances a JOIN smes s ON s.id=a.sme_id JOIN loan_accounts l ON l.advance_id=a.id
+      FROM salary_advances a JOIN smes s ON s.id=a.sme_id JOIN salary_loan_accounts l ON l.advance_id=a.id
       WHERE a.status IN ('DISBURSED','EMPLOYER_OVERDUE') ORDER BY a.requested_at, a.id`).all() as any[])
       .filter((a) => a.owes > 0 && !payrollReservation(db, a.sme_id, a.id));
-    const companies = [...new Set(advances.map((a) => a.sme_id))].map((id) => advances.filter((a) => a.sme_id === id)).filter((own) => own.length > 1);
+    const companies = [...new Set(advances.map((a) => a.sme_id))].map((id) => advances.filter((a) => a.sme_id === id)).filter((own) => new Set(own.map(a=>a.account)).size > 1);
+    const accounts = [...new Set(advances.map(a=>a.account))].map(account=>advances.filter(a=>a.account===account));
     const pick = (a: any) => ({ id: a.id, ref: a.ref, name: a.name, owesCents: a.owes });
     res.json({ targets: [
       ...loans.map((f) => ({ key: f.id, facilityId: f.id, family: f.family, name: f.name, ref: f.ref, account: f.account, owesCents: f.owes })),
       ...companies.map((own) => ({ key: own[0].sme_id, smeId: own[0].sme_id, family: 'SALARY_ADVANCE', name: own[0].company, ref: own.length + ' staff advances, oldest first',
         account: '', owesCents: own.reduce((n, a) => n + a.owes, 0), advances: own.map(pick) })),
-      ...advances.map((a) => ({ key: a.id, smeId: a.sme_id, family: 'SALARY_ADVANCE', name: a.name, ref: a.ref + ' · ' + a.company, account: a.account, owesCents: a.owes, advances: [pick(a)] })),
+      ...accounts.map(own=>({key:own[0].id,smeId:own[0].sme_id,family:'SALARY_ADVANCE',name:own[0].name,
+        ref:(own.length===1?own[0].ref:own.length+' advances, oldest first')+' · '+own[0].company,
+        account:own[0].account,owesCents:own.reduce((n,a)=>n+a.owes,0),advances:own.map(pick)})),
     ] });
   }
 );

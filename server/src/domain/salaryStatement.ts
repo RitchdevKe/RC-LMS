@@ -10,7 +10,7 @@ export function salaryStatement(db: DatabaseSync, smeId: string | null, employee
     a.net_payout_cents net,${ADVANCE_REMAINING_CENTS_SQL} balance,
     COALESCE(pb.batch_no,a.settlement_ref) recovery,a.provider_ref
     FROM salary_advances a JOIN smes s ON s.id=a.sme_id
-    JOIN loan_accounts l ON l.advance_id=a.id
+    JOIN salary_loan_accounts l ON l.advance_id=a.id
     LEFT JOIN payroll_batches pb ON pb.id=a.settled_via_batch_id AND pb.sme_id=a.sme_id
     WHERE a.status IN ('DISBURSED','EMPLOYER_OVERDUE','SETTLED_BY_EMPLOYER_REMITTANCE','SETTLED_BY_PAYROLL_NETTING')
       AND (? IS NULL OR a.sme_id=?) AND (? IS NULL OR a.employee_id=?)

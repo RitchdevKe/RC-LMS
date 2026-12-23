@@ -105,7 +105,7 @@ export function AdvanceHistory({rows,report,download,help,refresh,request}:Props
   const history = <Entries rows={paid} report={model?report:null} download={download} help={help}/>;
   return <div className="staff-history">
     <div className="staff-history-heading">
-      <div><h1>History &amp; statements</h1><p>Salary advances · All payroll months</p></div>
+      <div><h1>History &amp; statements</h1><p>Salary advances · All payroll months</p>{report?.employees[0]?.batches[0]?.account_no&&<p>Loan account <strong>{report.employees[0].batches[0].account_no}</strong></p>}</div>
       <div className="staff-tools">
         <button type="button" className="staff-link" onClick={refresh}><RefreshCw size={15}/>Refresh history</button>
         {model&&<StatementActions m={model}/>}

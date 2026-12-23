@@ -88,7 +88,7 @@ employeeRouter.get('/me', (req, res) => {
     const eligibility = checkSalaryAdvanceEligibility(db, employeeId, overrideDay);
     const history = db
       .prepare(
-        `SELECT (SELECT account_no FROM loan_accounts WHERE advance_id=a.id) account_no,a.id, a.advance_no, a.employee_id, a.sme_id, a.snapshot_id, a.settled_via_batch_id,
+        `SELECT (SELECT account_no FROM salary_loan_accounts WHERE advance_id=a.id) account_no,a.id, a.advance_no, a.employee_id, a.sme_id, a.snapshot_id, a.settled_via_batch_id,
                 a.settlement_ref, a.net_salary_snapshot_cents, a.one_third_limit_cents,
                 a.requested_amount_cents, a.processing_fee_cents, a.net_payout_cents, a.channel,
                 a.payout_destination, a.auto_approved, a.approval_reason, a.status, a.provider_ref,

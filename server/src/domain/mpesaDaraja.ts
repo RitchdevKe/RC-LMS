@@ -1091,9 +1091,8 @@ export function ingestC2bTransaction(
       WHERE a.account_no=? AND f.product_family IN ('WORKING_CAPITAL','PAYROLL_FINANCING','INDIVIDUAL_LOAN','DIGITAL_INFRASTRUCTURE')`).get(billRef) as any;
     const authorised=cfg.env!=='production'||(cfg.isC2bLiveConfigured&&shortcode===cfg.shortcode&&
       process.env.DARAJA_C2B_AUTO_ALLOCATE!=='false'&&['C2B_CALLBACK','PULL_API'].includes(params.sourceChannel));
-    const salary=authorised&&!byAccount ? db.prepare(`SELECT s.id,s.sme_id,s.requested_amount_cents
-      FROM loan_accounts l JOIN salary_advances s ON s.id=l.advance_id
-      WHERE l.account_no=? AND s.status IN ('DISBURSED','EMPLOYER_OVERDUE') AND s.settlement_ref IS NULL`).get(billRef):undefined;
+    const salary=authorised&&!byAccount ? db.prepare(
+      'SELECT sme_id,employee_id FROM salary_account_references WHERE reference=?').get(billRef):undefined;
     // Never resolve a live transfer by phone, identity number or a similar-looking reference.
     const legacy=cfg.env!=='production'&&!byAccount&&!salary&&allowsDemoData(db)?resolveFacilityMatchForC2b(db,{
       billRefNumber:billRef,invoiceNumber:params.invoiceNumber,msisdn:cleanMsisdn}):null;
@@ -1293,12 +1292,26 @@ export function ingestC2bTransaction(
     // Salary recoveries use the same reconciled 2200 -> 1210 path as reviewed receipts.
     // The cash leg and recovery commit together. Keep conflicting payroll reservations in review.
     if (salary) {
-      const id=String(salary.id), smeId=String(salary.sme_id);
-      const balanceCents=recoveryBalance(db,id,Number(salary.requested_amount_cents));
-      const bills=db.prepare("SELECT obligor_id,total_amount_cents FROM invoices WHERE salary_advance_id=? AND status<>'VOID'").all(id);
-      if (balanceCents>=amountCents && !payrollReservation(db,smeId,id) && bills.length<=1 &&
-          bills.every(b=>b.obligor_id===smeId&&b.total_amount_cents===salary.requested_amount_cents)) {
-        processEmployerSalaryAdvanceRemittance(db,{smeId,advanceIds:[id],allocations:new Map([[id,{amountCents,balanceCents}]]),
+      const smeId=String(salary.sme_id);
+      const batches=db.prepare(`SELECT id,requested_amount_cents FROM salary_advances
+        WHERE sme_id=? AND employee_id=? AND status IN ('DISBURSED','EMPLOYER_OVERDUE')
+        AND settlement_ref IS NULL ORDER BY requested_at,id`).all(smeId,salary.employee_id);
+      const allocations=new Map<string,{amountCents:number;balanceCents:number}>();
+      let left=amountCents;
+      for(const batch of batches){
+        if(!left)break;
+        const id=String(batch.id),balanceCents=recoveryBalance(db,id,Number(batch.requested_amount_cents));
+        if(!balanceCents)continue;
+        const bills=db.prepare("SELECT obligor_id,total_amount_cents FROM invoices WHERE salary_advance_id=? AND status<>'VOID'").all(id);
+        // Stop at a reserved or inconsistent batch. Never skip it or partly post the receipt.
+        if(payrollReservation(db,smeId,id)||bills.length>1||
+            bills.some(b=>b.obligor_id!==smeId||b.total_amount_cents!==batch.requested_amount_cents))break;
+        const applied=Math.min(left,balanceCents);
+        allocations.set(id,{amountCents:applied,balanceCents});
+        left-=applied;
+      }
+      if(!left&&allocations.size){
+        processEmployerSalaryAdvanceRemittance(db,{smeId,advanceIds:[...allocations.keys()],allocations,
           channel:'MPESA',externalRef:transId,actorUserId:'SYSTEM:C2B',paybill:{id:c2bId,reconciliation_id:recId,automatic:true}});
       }
     }
