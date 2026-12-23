@@ -248,7 +248,7 @@ export const LoginPage: React.FC<{
         <div className="mk-login-card w-full rounded-[28px] bg-gradient-to-br from-[#126430] via-[#126430] to-[#0149C5] p-[2.5px] shadow-[0_24px_60px_rgba(5,14,38,0.65)]">
           <div className="w-full rounded-[25.5px] bg-[#0E1F4D]/95 px-5 pt-5 pb-4 text-white">
             {/* Top Transparent White-Text MKASH Logo */}
-            <div className="mx-auto flex h-16 w-56 max-w-full items-center justify-center rounded-2xl bg-[#0A1738]/75 px-3.5 py-2 shadow-xl ring-2 ring-[#7BE495]/60">
+            <div className="mx-auto flex h-16 w-56 max-w-full items-center justify-center rounded-2xl px-3.5 py-2 ring-2 ring-[#7BE495]/60">
               <img
                 src="/images/mkash-logo.png"
                 alt="MKASH Logo"

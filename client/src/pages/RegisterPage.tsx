@@ -44,7 +44,7 @@ export function RegisterPage({ portal, onBack }: { portal: 'SME' | 'CLIENT'; onB
       <div className="pointer-events-none fixed inset-0 bg-[#0A1738]/45" />
       <div className={'relative z-10 w-full rounded-[28px] bg-gradient-to-br from-[#126430] via-[#126430] to-[#0149C5] p-[2.5px] shadow-[0_24px_60px_rgba(5,14,38,0.65)] ' + (step === 'details' ? 'max-w-xl' : 'max-w-[400px]')}>
         <div className="space-y-4 rounded-[25.5px] bg-[#0E1F4D] px-5 py-5 text-white">
-          <div className="mx-auto flex h-14 w-52 items-center justify-center rounded-2xl bg-[#0A1738]/75 px-3 py-2 ring-2 ring-[#7BE495]/60">
+          <div className="mx-auto flex h-14 w-52 items-center justify-center rounded-2xl px-3 py-2 ring-2 ring-[#7BE495]/60">
             <img src="/images/mkash-logo.png" alt="MKASH" className="h-full w-full object-contain" />
           </div>
           {step === 'done' ? (
