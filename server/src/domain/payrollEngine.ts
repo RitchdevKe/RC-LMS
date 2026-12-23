@@ -573,13 +573,13 @@ export function releasePayrollBatch(
           .prepare(`SELECT * FROM salary_advances WHERE id = ? AND sme_id = ? AND employee_id = ?`)
           .get(advId, batch.sme_id, line.employee_id) as { id: string; requested_amount_cents: number; settlement_ref: string | null } | undefined;
         if (!adv || adv.settlement_ref) throw new Error('Payroll deduction source missing or already settled: ' + advId);
+        deductedCents += recoveryBalance(db, adv.id, adv.requested_amount_cents);
         const settlementRef = `NET-${batch.batch_no}-${adv.id}`;
         db.prepare(
           `UPDATE salary_advances
            SET status = 'SETTLED_BY_PAYROLL_NETTING', settlement_ref = ?, settled_via_batch_id = ?, settled_at = ?, employer_followup_flag = 0
            WHERE id = ?`
         ).run(settlementRef, batch.id, now, adv.id);
-        deductedCents += recoveryBalance(db, adv.id, adv.requested_amount_cents);
         closeRecoveryInvoices(db, adv.id);
       }
       if (deductedCents !== line.sa_deduction_cents) throw new Error('Payroll deduction does not match its linked salary advances.');
@@ -779,8 +779,9 @@ export function releasePayrollBatch(
  * Checks whether a Salary Advance is already settled (SA-07 duplicate recovery prevention)
  */
 export function recoveryBalance(db: DatabaseSync, advanceId: string, principalCents: number): number {
-  const { paid } = db.prepare("SELECT COALESCE(SUM(paid_amount_cents), 0) AS paid FROM invoices WHERE salary_advance_id = ? AND status <> 'VOID'").get(advanceId) as { paid: number };
-  return Math.max(0, principalCents - paid);
+  const row=db.prepare(`SELECT ${ADVANCE_REMAINING_CENTS_SQL} due FROM salary_advances a WHERE a.id=?`).get(advanceId);
+  if(!row)throw new Error('Salary advance missing from the employer ledger.');
+  return Math.min(principalCents, Number(row.due));
 }
 
 function closeRecoveryInvoices(db: DatabaseSync, advanceId: string) {
@@ -812,6 +813,24 @@ export const ADVANCE_REMITTANCE_EVIDENCE_SQL = `
   (SELECT r.statement_ref FROM reconciliation_entries r JOIN journals j ON r.matched_entity_type='JOURNAL' AND r.matched_entity_id=j.id
    WHERE j.source_module='PAYMENTS' AND j.source_event_id=a.settlement_ref AND r.direction='INBOUND' AND r.match_status='MATCHED') AS recovery_statement_ref`;
 
+/** A receipt belongs to the employer. Employee splits must exactly exhaust each older balance first. */
+export function followsEmployerOrder(db:DatabaseSync,sme:string,parts:{id:string;amountCents:number}[]){
+ const amounts=new Map(parts.map(p=>[p.id,p.amountCents]));
+ let left=parts.reduce((n,p)=>n+p.amountCents,0);
+ if(!left||amounts.size!==parts.length)return false;
+ const rows=db.prepare(`SELECT a.id,${ADVANCE_REMAINING_CENTS_SQL} due FROM salary_advances a
+   WHERE a.sme_id=? AND a.status IN ('DISBURSED','EMPLOYER_OVERDUE') AND a.settlement_ref IS NULL
+   ORDER BY a.requested_at,a.advance_no,a.id`).all(sme);
+ for(const row of rows){
+   const used=Math.min(left,Number(row.due));
+   if(!used)continue;
+   if(amounts.get(String(row.id))!==used)return false;
+   amounts.delete(String(row.id));left-=used;
+   if(!left)break;
+ }
+ return left===0&&!amounts.size;
+}
+
 export function processEmployerSalaryAdvanceRemittance(
   db: DatabaseSync,
   params: {
@@ -824,7 +843,7 @@ export function processEmployerSalaryAdvanceRemittance(
     externalRef: string;
     actorUserId: string;
     /** A paybill payment already banked in suspense (2200), matched here by a person. */
-    paybill?: { id: string; reconciliation_id: string; automatic?:boolean };
+    paybill?: { id: string; reconciliation_id: string; automatic?:boolean; priorReview?:boolean };
   }
 ) {
   const { smeId, channel, externalRef, actorUserId } = params;
@@ -882,6 +901,8 @@ export function processEmployerSalaryAdvanceRemittance(
     else if (statement.length !== 1) evidenceError = params.paybill ? 'This payment is no longer waiting to be matched.' : 'Main Payments must have one unmatched inbound statement for this employer, channel and reference.';
     else if(params.statementId && statement[0].id!==params.statementId)evidenceError='Statement changed. Refresh and review the payment.';
     else if (statement[0].amount_cents !== total) evidenceError = 'Inbound statement amount must equal the selected remaining recovery amount.';
+    if(!evidenceError&&!params.paybill?.priorReview&&!followsEmployerOrder(db,smeId,candidates))
+      evidenceError='Apply this payment to the employer account, oldest outstanding advances first. Reserved advances need payroll review.';
     if (evidenceError) {
       for (const adv of candidates) results.push({ advanceId:adv.id, status:'DUPLICATE_REJECTED', reason:evidenceError, amountCents:0 });
       return results;

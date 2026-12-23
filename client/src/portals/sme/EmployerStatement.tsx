@@ -45,11 +45,11 @@ function employerModel(report:SalaryReport, rows:Map<string,Source>, selected?:E
   const owing=t.balance>0;
   const overdue=people.some(e=>e.batches.some(b=>b.balance>0 && rows.get(b.advance_no)?.status==='EMPLOYER_OVERDUE'));
   const pct=t.gross?Math.min(100,Math.floor(t.recovered*100/t.gross)):0;
-  const reference=(selected?'EMP-':'ORG-')+people[0].batches[0].account_no+'-'+asOf.replaceAll('-','');
+  const reference=(selected?'EMP-':'ORG-')+(selected?people[0].batches[0].account_no:people[0].batches[0].salary_account)+'-'+asOf.replaceAll('-','');
   return {
     combined:true, company:statementCompany(issuer), product:selected?'Employee salary advances':'Employer salary advances',
     owner:selected?.name || people[0].company, ownerLines:selected?[selected.company]:[people.length+' '+(people.length===1?'employee':'employees')+' with paid advances'],
-    asOf:date(asOf), account:'',reference,
+    asOf:date(asOf), account:people[0].batches[0].salary_account,reference,
     status:!owing?{text:'PAID',tone:'good'}:overdue?{text:'OVERDUE',tone:'bad'}:{text:t.recovered?'PART PAID':'UNPAID',tone:'plain'},
     details:[['Issued',date(asOf)],['Advances',String(count)],['Net paid',formatKes(t.net)],['Currency','KES']],
     tiles:[['Advanced',formatKes(t.gross)],['Fees included',formatKes(t.fee)],['Recovered',formatKes(t.recovered)],['Balance due',formatKes(t.balance)]],
@@ -72,7 +72,7 @@ function employerModel(report:SalaryReport, rows:Map<string,Source>, selected?:E
     result:['Balance due',formatKes(t.balance)],owing,
     uses:['Amounts in KES. Fees are included in the gross advance. Cumulative borrowing is per employee before repayments. Pending and failed payouts are excluded.'],
     how:{lead:owing?'Recover the outstanding balance through payroll or remittance.':'No outstanding balance.',
-      text:'Quote the advance number and loan account when contacting MKASH.'},
+      text:'Pay the employer salary advance account only. Employee subaccounts are for tracking.'},
     file:'MKASH - Salary advances - '+reference,
   };
 }
@@ -123,7 +123,7 @@ export function EmployerStatement({advances,refresh}:{advances:Source[];refresh:
             {e.batches.map(b=>{
               const r=rows.get(b.advance_no)!;
               return <div key={b.advance_no} className="pay-item">
-                <div><strong>{b.advance_no} · Account {b.account_no}</strong>
+                <div><strong>{b.advance_no} · Subaccount {b.account_no}</strong>
                   <span>{date(b.requested)} · {r.channel==='EMPLOYEE_PORTAL'?'Staff app':r.channel} · {r.snapshot_period || 'No payroll period'}</span>
                 </div>
                 <dl>{[['Advanced',b.gross],['Fee',b.fee],['Net paid',b.net],['Recovered',b.recovered],['Due',b.balance],['Total borrowed to date',b.accumulated]].map(([name,n])=>

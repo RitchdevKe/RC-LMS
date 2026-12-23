@@ -510,10 +510,10 @@ dashboardRouter.get('/quick-search', requireSubmodule('dashboard:quick-search'),
   }
   if(!legacy && selected('SALARY_ADVANCE')&&can('loans:salary-advance')){
     queries.push(`SELECT a.id,a.advance_no,a.employee_name||' · '||s.trading_name||COALESCE(' · Account '||l.account_no,''),'SALARY_ADVANCE',a.status,a.requested_at
-      FROM salary_advances a JOIN smes s ON s.id=a.sme_id LEFT JOIN salary_loan_accounts l ON l.advance_id=a.id
+      FROM salary_advances a JOIN smes s ON s.id=a.sme_id LEFT JOIN salary_loan_accounts l ON l.advance_id=a.id LEFT JOIN employer_loan_accounts e ON e.sme_id=a.sme_id
       WHERE a.advance_no LIKE ? ESCAPE '\\' OR a.employee_name LIKE ? ESCAPE '\\' OR s.trading_name LIKE ? ESCAPE '\\'
-        OR s.legal_name LIKE ? ESCAPE '\\' OR l.account_no IN (SELECT account_no FROM salary_account_references WHERE reference=?)`);
-    values.push(like,like,like,like,q);
+        OR s.legal_name LIKE ? ESCAPE '\\' OR e.salary_account=? OR l.account_no IN (SELECT account_no FROM salary_account_references WHERE reference=?)`);
+    values.push(like,like,like,like,q,q);
   }
   if(selected('PAYROLL_BATCH')&&can('payroll:batches')){
     queries.push(`SELECT p.id,p.batch_no,s.trading_name||' · '||p.period_label,'PAYROLL_BATCH',p.status,p.created_at
@@ -524,7 +524,7 @@ dashboardRouter.get('/quick-search', requireSubmodule('dashboard:quick-search'),
   const families=Object.keys(products).filter(f=>selected(f) && (can('loans:register')||(!legacy&&can(products[f]))));
   if(families.length){
     queries.push(`SELECT f.id,f.facility_no,f.obligor_name||COALESCE(' · Account '||l.account_no,''),f.product_family,f.status,f.created_at
-      FROM facilities f LEFT JOIN loan_accounts l ON l.facility_id=f.id
+      FROM facilities f LEFT JOIN facility_payment_accounts l ON l.facility_id=f.id
       WHERE f.product_family IN (${families.map(()=>'?').join(',')}) AND
         (f.facility_no LIKE ? ESCAPE '\\' OR f.obligor_name LIKE ? ESCAPE '\\' OR CAST(l.account_no AS TEXT)=?)`);
     values.push(...families,like,like,q);

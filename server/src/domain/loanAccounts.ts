@@ -16,7 +16,7 @@ export function installLoanAccounts(db:DatabaseSync){
     );
     INSERT INTO loan_accounts(facility_id) SELECT id FROM facilities f
       WHERE NOT EXISTS (SELECT 1 FROM loan_accounts WHERE facility_id=f.id) ORDER BY created_at,id;
-    -- Historical numbers are retained as payment references. The first issued number
+    -- Historical numbers are retained for lookup only. The first issued number
     -- is permanent across payroll months, including after an employee clears the balance.
     CREATE INDEX IF NOT EXISTS salary_account_batches ON salary_advances(sme_id,employee_id,requested_at,id);
     CREATE VIEW IF NOT EXISTS salary_account_owners AS
@@ -41,6 +41,43 @@ export function installLoanAccounts(db:DatabaseSync){
       WHEN NOT EXISTS (SELECT 1 FROM salary_account_owners o
         WHERE o.sme_id=new.sme_id AND o.employee_id=new.employee_id)
       BEGIN INSERT INTO loan_accounts(advance_id) VALUES(new.id); END;
+    -- One stable pair per employer. Separate namespaces from 8-series subaccounts and facility numbers.
+    CREATE TABLE IF NOT EXISTS employer_loan_accounts(
+      seq INTEGER PRIMARY KEY AUTOINCREMENT,
+      sme_id TEXT UNIQUE NOT NULL REFERENCES smes(id) ON DELETE CASCADE,
+      salary_account TEXT GENERATED ALWAYS AS ('7'||printf('%07d',seq)) STORED UNIQUE,
+      payroll_account TEXT GENERATED ALWAYS AS ('6'||printf('%07d',seq)) STORED UNIQUE
+    );
+    INSERT INTO employer_loan_accounts(sme_id)
+      SELECT s.id FROM smes s WHERE (s.salary_advance_enabled=1 OR s.payroll_financing_enabled=1
+        OR EXISTS(SELECT 1 FROM salary_advances WHERE sme_id=s.id)
+        OR EXISTS(SELECT 1 FROM facilities WHERE product_family='PAYROLL_FINANCING' AND obligor_type='SME' AND obligor_id=s.id))
+        AND NOT EXISTS(SELECT 1 FROM employer_loan_accounts e WHERE e.sme_id=s.id) ORDER BY s.id;
+    CREATE TRIGGER IF NOT EXISTS employer_accounts_create AFTER INSERT ON smes
+      WHEN new.salary_advance_enabled=1 OR new.payroll_financing_enabled=1
+      BEGIN INSERT OR IGNORE INTO employer_loan_accounts(sme_id) VALUES(new.id); END;
+    CREATE TRIGGER IF NOT EXISTS employer_accounts_activate AFTER UPDATE OF salary_advance_enabled,payroll_financing_enabled ON smes
+      WHEN (new.salary_advance_enabled=1 OR new.payroll_financing_enabled=1) AND NOT EXISTS(SELECT 1 FROM employer_loan_accounts WHERE sme_id=new.id)
+      BEGIN INSERT INTO employer_loan_accounts(sme_id) VALUES(new.id); END;
+    CREATE TRIGGER IF NOT EXISTS employer_accounts_salary AFTER INSERT ON salary_advances
+      WHEN NOT EXISTS(SELECT 1 FROM employer_loan_accounts WHERE sme_id=new.sme_id)
+      BEGIN INSERT INTO employer_loan_accounts(sme_id) VALUES(new.sme_id); END;
+    CREATE TRIGGER IF NOT EXISTS employer_accounts_payroll AFTER INSERT ON facilities
+      WHEN new.obligor_type='SME' AND new.product_family='PAYROLL_FINANCING'
+        AND NOT EXISTS(SELECT 1 FROM employer_loan_accounts WHERE sme_id=new.obligor_id)
+      BEGIN INSERT INTO employer_loan_accounts(sme_id) VALUES(new.obligor_id); END;
+    CREATE VIEW IF NOT EXISTS facility_payment_accounts AS
+      SELECT l.facility_id,CASE WHEN f.product_family='PAYROLL_FINANCING' THEN e.payroll_account ELSE l.account_no END account_no
+      FROM loan_accounts l JOIN facilities f ON f.id=l.facility_id
+      LEFT JOIN employer_loan_accounts e ON f.obligor_type='SME' AND e.sme_id=f.obligor_id;
+    CREATE VIEW IF NOT EXISTS salary_payment_accounts AS
+      SELECT a.id advance_id,e.salary_account account_no FROM salary_advances a JOIN employer_loan_accounts e ON e.sme_id=a.sme_id;
+    CREATE VIEW IF NOT EXISTS invoice_payment_accounts AS
+      SELECT i.id,CASE WHEN i.product_family='SALARY_ADVANCE' THEN e.salary_account
+        WHEN i.product_family='PAYROLL_FINANCING' THEN e.payroll_account
+        WHEN i.product_family='WORKING_CAPITAL' THEN f.account_no ELSE i.invoice_no END account_no
+      FROM invoices i LEFT JOIN employer_loan_accounts e ON i.obligor_type='SME' AND e.sme_id=i.obligor_id
+      LEFT JOIN facility_payment_accounts f ON f.facility_id=i.facility_id;
     CREATE TABLE IF NOT EXISTS loan_payment_splits(
       id INTEGER PRIMARY KEY, receipt_id TEXT NOT NULL REFERENCES payment_receipts(id),
       invoice_id TEXT REFERENCES invoices(id), period TEXT NOT NULL,
@@ -71,10 +108,10 @@ export function companyDetails(db:DatabaseSync){
   const logo=profile('LOGO_DATA_URL');
   return {companyName:profile('COMPANY_NAME'),address:profile('ADDRESS'),phone:profile('PHONE'),email:profile('EMAIL'),
     kraPin:profile('KRA_PIN'),cbkLicense:profile('CBK_LICENSE'),settlementBank:profile('SETTLEMENT_BANK'),
-    paybill:cfg.get('CONST_MPESA_SHORTCODE'),logoDataUrl:/^(\/images\/|data:image\/(png|jpeg|webp);base64,)/i.test(logo)?logo:'/images/mkash-logo.png'};
+    paybill:process.env.DARAJA_SHORTCODE||cfg.get('CONST_MPESA_SHORTCODE'),logoDataUrl:/^(\/images\/|data:image\/(png|jpeg|webp);base64,)/i.test(logo)?logo:'/images/mkash-logo.png'};
 }
 
-export const facilityAccounts='(SELECT f.*,la.account_no FROM facilities f JOIN loan_accounts la ON la.facility_id=f.id)';
+export const facilityAccounts='(SELECT f.*,la.account_no FROM facilities f JOIN facility_payment_accounts la ON la.facility_id=f.id)';
 export function monthAfter(period:string){
   const [year,month]=period.split('-').map(Number);
   return new Date(Date.UTC(year,month,1)).toISOString().slice(0,7);

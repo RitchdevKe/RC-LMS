@@ -1,4 +1,4 @@
-import {queueNotice} from './paymentNotices.js';
+import {queueHeldSalaryNotice,queueNotice} from './paymentNotices.js';
 import {processEmployerSalaryAdvanceRemittance,recoveryBalance,payrollReservation} from './payrollEngine.js';
 import {planPayment,postPlan} from './loanAccounts.js';
 import { applyFacilityPayment, applyInvoicePayment, invoicePaymentError, receiptAllocation } from './invoiceSettlement.js';
@@ -919,9 +919,15 @@ export async function registerDarajaC2bUrls(
   };
 }
 
+// These are identifiers only. Keep a real cash confirmation in suspense even
+// when the provider skipped validation or the payer used an old reference.
+export function isInternalReference(db:DatabaseSync,ref:string) {
+  return !!db.prepare(`SELECT 1 FROM loan_accounts l LEFT JOIN facilities f ON f.id=l.facility_id
+    WHERE l.account_no=? AND (l.advance_id IS NOT NULL OR f.product_family='PAYROLL_FINANCING')`).get(ref);
+}
 export function validateC2bPayload(
   db: DatabaseSync,
-  payload: { TransAmount?: unknown; BusinessShortCode?: unknown; TransID?: unknown }
+  payload: { TransAmount?: unknown; BusinessShortCode?: unknown; TransID?: unknown; BillRefNumber?:unknown }, confirmation=false
 ): { ResultCode: string | number; ResultDesc: string } {
   const cfg = resolveC2bConfig(db);
   const amt = Number(payload?.TransAmount || 0);
@@ -932,6 +938,8 @@ export function validateC2bPayload(
   if (cfg.env === 'production' && (!sc || sc !== cfg.shortcode)) {
     return { ResultCode: 'C2B00015', ResultDesc: 'Rejected: Invalid Shortcode' };
   }
+  if(!confirmation&&isInternalReference(db,String(payload.BillRefNumber||'').trim()))
+    return {ResultCode:'C2B00012',ResultDesc:'Use the employer salary advance or payroll financing account.'};
   return { ResultCode: 0, ResultDesc: 'Accepted' };
 }
 
@@ -1087,14 +1095,19 @@ export function ingestC2bTransaction(
       UNION ALL SELECT l.id FROM journal_lines l JOIN journals j ON j.id=l.journal_id
       WHERE j.status='POSTED' AND l.account_code='1020' AND l.debit_cents>0 AND upper(trim(l.subledger_ref))=? LIMIT 1`).get(transId,transId);
     if(duplicate)throw Error('M-Pesa transaction already posted. Review its existing receipt.');
-    const byAccount=db.prepare(`SELECT f.* FROM loan_accounts a JOIN facilities f ON a.facility_id=f.id
-      WHERE a.account_no=? AND f.product_family IN ('WORKING_CAPITAL','PAYROLL_FINANCING','INDIVIDUAL_LOAN','DIGITAL_INFRASTRUCTURE')`).get(billRef) as any;
+    const byAccount=db.prepare(`SELECT f.* FROM facility_payment_accounts a JOIN facilities f ON a.facility_id=f.id
+      WHERE a.account_no=? AND f.product_family IN ('WORKING_CAPITAL','PAYROLL_FINANCING','INDIVIDUAL_LOAN','DIGITAL_INFRASTRUCTURE')
+      AND (f.product_family<>'PAYROLL_FINANCING' OR (f.status IN ('ACTIVE','RESTRUCTURED','OVERDUE') AND
+        (f.outstanding_principal_cents>0 OR f.accrued_interest_fees_cents>0 OR EXISTS(SELECT 1 FROM invoices i
+         WHERE i.facility_id=f.id AND i.status IN ('ISSUED','PARTIALLY_PAID','OVERDUE') AND i.total_amount_cents>i.paid_amount_cents))))
+      ORDER BY coalesce((SELECT min(i.due_date) FROM invoices i WHERE i.facility_id=f.id AND i.status IN ('ISSUED','PARTIALLY_PAID','OVERDUE')
+        AND i.total_amount_cents>i.paid_amount_cents),f.created_at),f.id LIMIT 1`).get(billRef) as any;
     const authorised=cfg.env!=='production'||(cfg.isC2bLiveConfigured&&shortcode===cfg.shortcode&&
       process.env.DARAJA_C2B_AUTO_ALLOCATE!=='false'&&['C2B_CALLBACK','PULL_API'].includes(params.sourceChannel));
     const salary=authorised&&!byAccount ? db.prepare(
-      'SELECT sme_id,employee_id FROM salary_account_references WHERE reference=?').get(billRef):undefined;
+      'SELECT sme_id FROM employer_loan_accounts WHERE salary_account=?').get(billRef):undefined;
     // Never resolve a live transfer by phone, identity number or a similar-looking reference.
-    const legacy=cfg.env!=='production'&&!byAccount&&!salary&&allowsDemoData(db)?resolveFacilityMatchForC2b(db,{
+    const legacy=cfg.env!=='production'&&!byAccount&&!salary&&!isInternalReference(db,billRef)&&allowsDemoData(db)?resolveFacilityMatchForC2b(db,{
       billRefNumber:billRef,invoiceNumber:params.invoiceNumber,msisdn:cleanMsisdn}):null;
     const facility=authorised?(byAccount||legacy?.facility):null;
     const plan=byAccount&&facility?planPayment(db,facility,amountCents,vDate):null;
@@ -1294,8 +1307,8 @@ export function ingestC2bTransaction(
     if (salary) {
       const smeId=String(salary.sme_id);
       const batches=db.prepare(`SELECT id,requested_amount_cents FROM salary_advances
-        WHERE sme_id=? AND employee_id=? AND status IN ('DISBURSED','EMPLOYER_OVERDUE')
-        AND settlement_ref IS NULL ORDER BY requested_at,id`).all(smeId,salary.employee_id);
+        WHERE sme_id=? AND status IN ('DISBURSED','EMPLOYER_OVERDUE')
+        AND settlement_ref IS NULL ORDER BY requested_at,advance_no,id`).all(smeId);
       const allocations=new Map<string,{amountCents:number;balanceCents:number}>();
       let left=amountCents;
       for(const batch of batches){
@@ -1315,6 +1328,7 @@ export function ingestC2bTransaction(
           channel:'MPESA',externalRef:transId,actorUserId:'SYSTEM:C2B',paybill:{id:c2bId,reconciliation_id:recId,automatic:true}});
       }
     }
+    if(salary)queueHeldSalaryNotice(db,c2bId);
     if(byAccount&&plan)queueNotice(db,c2bId,byAccount.id,amountCents);
     const saved = db.prepare(`SELECT * FROM mpesa_c2b_transactions WHERE id = ?`).get(c2bId) as unknown as C2bRecord;
     return { alreadyRecorded: false, transaction: saved };

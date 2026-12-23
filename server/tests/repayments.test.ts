@@ -30,7 +30,7 @@ test('Company salary recovery requires independent review, tracks partial splits
    line('EFT-QA','BANK_TRANSFER',1300000);
    const usage=advanceUsage(db,'sme_1');
    const payload={smeId:'sme_1',channel:'BANK_TRANSFER',externalRef:'EFT-QA',statementId:'EFT-QA',advanceIds:['sa_seed_1','second'],
-    allocations:[{advanceId:'sa_seed_1',amountCents:900012,balanceCents:1000000},{advanceId:'second',amountCents:399988,balanceCents:500000}]};
+    allocations:[{advanceId:'sa_seed_1',amountCents:1000000,balanceCents:1000000},{advanceId:'second',amountCents:300000,balanceCents:500000}]};
    const post=(body:object,status=202)=>call(maker,'salary-advance-remittance',status,body);
    const decide=(id:string,token=checker,status=200,decision='APPROVE')=>call(token,'repayments/'+id,status,{decision,note:'Compared incoming funds to payroll entries'});
    const [first,last]=payload.allocations;
@@ -38,6 +38,7 @@ test('Company salary recovery requires independent review, tracks partial splits
    await post({...payload,allocations:[{...first,amountCents:1000001},last]},400);
    await post({...payload,allocations:[{...first,amountCents:900000},last]},409);
    await post({...payload,smeId:'sme_2'},409);
+   await post({...payload,allocations:[{...first,amountCents:900012},{...last,amountCents:399988}]},409);
    const rejected=await post(payload);
    await decide(rejected.id,maker,403);
    await decide(rejected.id,checker,200,'REJECT');
@@ -52,12 +53,12 @@ test('Company salary recovery requires independent review, tracks partial splits
    db.prepare("UPDATE reconciliation_entries SET amount_cents=1300000 WHERE id='EFT-QA'").run();
    await decide(id);
    await decide(id,checker,409);
-   assert.equal(recoveryBalance(db,'sa_seed_1',1000000),99988);
-   assert.equal(recoveryBalance(db,'second',500000),100012);
+   assert.equal(recoveryBalance(db,'sa_seed_1',1000000),0);
+   assert.equal(recoveryBalance(db,'second',500000),200000);
    assert.equal(advanceUsage(db,'sme_1'),usage-1300000);
    line('MOBILE-QA','MPESA',200000);
    const rest=await post({...payload,channel:'MPESA',externalRef:'MOBILE-QA',statementId:'MOBILE-QA',
-     allocations:[{...first,amountCents:99988,balanceCents:99988},{...last,amountCents:100012,balanceCents:100012}]});
+     advanceIds:['second'],allocations:[{...last,amountCents:200000,balanceCents:200000}]});
    await decide(rest.id);
    assert.equal(advanceUsage(db,'sme_1'),usage-1500000);
    for(const [ref,total] of [['EFT-QA',1300000],['MOBILE-QA',200000]] as const){

@@ -36,6 +36,8 @@ export function queueNotice(db:DatabaseSync,payment:string,id:string,amount:numb
  const p=db.prepare("SELECT trans_id,source_channel FROM mpesa_c2b_transactions WHERE id=? AND allocation_status='ALLOCATED'").get(payment);
  if(!row||!p||p.source_channel==='SANDBOX_SIMULATED')return;
  const account=String(row.account_no),email=mailbox(db,account);
+ const publicNumber=db.prepare('SELECT account_no FROM '+(advance?'salary_payment_accounts WHERE advance_id':'facility_payment_accounts WHERE facility_id')+'=?').get(id)?.account_no;
+ if(!publicNumber)return;
  let due=advanceBalance??0,held=0,prepaid=0;
  if(!advance){
    const f=db.prepare('SELECT outstanding_principal_cents principal,accrued_interest_fees_cents charges FROM facilities WHERE id=?').get(id)!;
@@ -49,10 +51,10 @@ export function queueNotice(db:DatabaseSync,payment:string,id:string,amount:numb
  const subject=cleared?'MKASH payment received · Balance cleared':'MKASH payment received · Balance update';
  const message=advance?[
    'Thank you. We received and applied your total M-Pesa payment of '+kes(amount)+' to your company’s salary advances.',
-   'M-Pesa reference '+p.trans_id,'Recorded '+nowNairobiISO(),
+   'Employer salary advance account '+publicNumber,'M-Pesa reference '+p.trans_id,'Recorded '+nowNairobiISO(),
    cleared?'Your company’s salary advance balance is fully cleared.':'Outstanding salary advance balance for your company '+kes(due)+'.',
    'For help, call MKASH on 0722 592 592.'
- ].join('\n\n'):['Thank you. We applied your M-Pesa payment of '+kes(amount)+' to loan account '+account+'.',
+ ].join('\n\n'):['Thank you. We applied your M-Pesa payment of '+kes(amount)+' to loan account '+publicNumber+'.',
    'M-Pesa reference '+p.trans_id,'Recorded '+nowNairobiISO(),
    cleared?'This account balance is fully cleared. No balance remains on this loan.':'Outstanding balance '+kes(due)+(held?' before applying customer credit.':'.'),
    prepaid?'Applied to future instalments from this payment '+kes(prepaid)+'.':'',
@@ -60,6 +62,28 @@ export function queueNotice(db:DatabaseSync,payment:string,id:string,amount:numb
    'This update covers this account only. For help, call MKASH on 0722 592 592.'].filter(Boolean).join('\n\n');
  db.prepare(`INSERT OR IGNORE INTO paybill_notices(payment_id,account_no,mailbox_hash,message,subject,status,created_at,reason)
    VALUES(?,?,?,?,?,?,?,?)`).run(payment,account,hash(email),message,subject,email?'QUEUED':'REVIEW',nowNairobiISO(),email?null:'Missing registered email');
+}
+
+// A confirmed employer receipt may be held for review, particularly when payroll is prepared.
+// Resolve the mailbox from the employer, never from the caller. The internal key is for lookup only.
+export function queueHeldSalaryNotice(db:DatabaseSync,payment:string){
+ const row=db.prepare(`SELECT p.trans_id,p.amount_cents,e.salary_account,l.account_no
+   FROM mpesa_c2b_transactions p JOIN employer_loan_accounts e ON e.salary_account=p.bill_ref_number
+   JOIN salary_advances a ON a.sme_id=e.sme_id JOIN salary_loan_accounts l ON l.advance_id=a.id
+   WHERE p.id=? AND p.allocation_status='SUSPENSE' AND p.source_channel IN ('C2B_CALLBACK','PULL_API')
+     AND NOT EXISTS (SELECT 1 FROM paybill_notices n WHERE n.payment_id=p.id)
+   ORDER BY a.requested_at,a.advance_no,a.id LIMIT 1`).get(payment);
+ if(!row)return;
+ const email=mailbox(db,String(row.account_no));
+ const message=[
+   'Thank you. MKASH received your total M-Pesa payment of '+kes(Number(row.amount_cents))+'.',
+   'Employer salary advance account '+row.salary_account,'M-Pesa reference '+row.trans_id,
+   'Allocation is pending review. Your outstanding balance has not yet been reduced. Please do not pay this receipt again.',
+   'For help, call MKASH on 0722 592 592.'
+ ].join('\n\n');
+ db.prepare(`INSERT OR IGNORE INTO paybill_notices(payment_id,account_no,mailbox_hash,message,subject,status,created_at,reason)
+   VALUES(?,?,?,?,?,?,?,?)`).run(payment,row.account_no,hash(email),message,'MKASH payment received · Allocation pending',
+     email?'QUEUED':'REVIEW',nowNairobiISO(),email?null:'Missing registered email');
 }
 
 export async function deliverPaymentNotices(db:DatabaseSync,now=Date.now()){

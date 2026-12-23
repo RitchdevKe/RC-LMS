@@ -106,7 +106,7 @@ export const SmeAdvancesModule: React.FC<SmeAdvancesModuleProps> = ({
   const [selectedAdvanceId, setSelectedAdvanceId] = useState<string | null>(null);
 
   // Remittances workbench state (sme:sa-remit)
-  const [selectedRemitIds, setSelectedRemitIds] = useState<Record<string, boolean>>({});
+  const [remitThrough,setRemitThrough]=useState<string>();
   const [remitChannel, setRemitChannel] = useState<'BANK_TRANSFER' | 'MPESA'>('BANK_TRANSFER');
   const [externalRef, setExternalRef] = useState('');
   const [mpesaPhone, setMpesaPhone] = useState<string>(() => sme?.primary_contact_phone || '');
@@ -179,7 +179,10 @@ export const SmeAdvancesModule: React.FC<SmeAdvancesModuleProps> = ({
   }, [enrichedAdvances]);
 
   const metrics = useMemo(() => {
-    const open = enrichedAdvances.filter((a) => a.isUnsettled);
+    const open = enrichedAdvances.filter(a=>a.isUnsettled&&a.remainingCents>0)
+      .sort((a,b)=>String(a.requested_at).localeCompare(String(b.requested_at))||a.advance_no.localeCompare(b.advance_no));
+    const reserved=open.findIndex(a=>!a.canSelect);
+    const eligible=reserved<0?open:open.slice(0,reserved);
     const departedOpen = open.filter(
       (a) => a.isDepartedFollowUp || a.status === 'EMPLOYER_OVERDUE'
     );
@@ -228,7 +231,7 @@ export const SmeAdvancesModule: React.FC<SmeAdvancesModuleProps> = ({
 
     return {
       openAdvances: open,
-      selectableAdvances: open.filter((a) => a.canSelect),
+      selectableAdvances: eligible,
       openCount: open.length,
       openExposureCents,
       departedOpen,
@@ -296,54 +299,20 @@ export const SmeAdvancesModule: React.FC<SmeAdvancesModuleProps> = ({
   }, [filteredLedgerAdvances, selectedAdvanceId]);
 
   // Prune remit selections for any advance that was settled after reload
-  useEffect(() => {
-    const openIdSet = new Set(metrics.selectableAdvances.map((a) => a.id));
-    setSelectedRemitIds((prev) => {
-      const next: Record<string, boolean> = {};
-      let changed = false;
-      for (const [id, checked] of Object.entries(prev)) {
-        if (checked && openIdSet.has(id)) {
-          next[id] = true;
-        } else if (checked) {
-          changed = true;
-        }
-      }
-      return changed ? next : prev;
-    });
-  }, [metrics.selectableAdvances]);
+
 
   const selectedAdvance = useMemo(() => {
     if (!selectedAdvanceId) return null;
     return filteredLedgerAdvances.find((a) => a.id === selectedAdvanceId) || null;
   }, [filteredLedgerAdvances, selectedAdvanceId]);
 
-  const selectedRemitList = useMemo(
-    () => metrics.selectableAdvances.filter((a) => selectedRemitIds[a.id]),
-    [metrics.selectableAdvances, selectedRemitIds]
-  );
+  const selectedRemitList = useMemo(()=>metrics.selectableAdvances.slice(0,
+    metrics.selectableAdvances.findIndex(a=>a.id===remitThrough)+1),[metrics.selectableAdvances,remitThrough]);
 
   const selectedRemitTotalCents = useMemo(
     () => selectedRemitList.reduce((sum, a) => sum + a.remainingCents, 0),
     [selectedRemitList]
   );
-
-  const selectRemitPreset = (mode: 'ALL' | 'DEPARTED' | 'CLEAR') => {
-    if (mode === 'CLEAR') {
-      setSelectedRemitIds({});
-      return;
-    }
-    const next: Record<string, boolean> = {};
-    const source = mode === 'DEPARTED' ? metrics.departedOpen.filter((a) => a.canSelect) : metrics.selectableAdvances;
-    for (const a of source) {
-      next[a.id] = true;
-    }
-    setSelectedRemitIds(next);
-  };
-
-  const handleJumpToRemitForAdvance = (advanceId: string) => {
-    setSelectedRemitIds({ [advanceId]: true });
-    onNavigate?.('sme:sa-remit');
-  };
 
   const handleExportLedgerCsv = () => {
     downloadCsv(
@@ -497,7 +466,7 @@ export const SmeAdvancesModule: React.FC<SmeAdvancesModuleProps> = ({
         );
       }
 
-      setSelectedRemitIds({});
+      setRemitThrough(undefined);
       setExternalRef('');
       onReload();
     } catch (err: unknown) {
@@ -543,7 +512,7 @@ export const SmeAdvancesModule: React.FC<SmeAdvancesModuleProps> = ({
                   </span>
                 </div>
 
-                <h1 className="font-display font-bold">Salary advance ledger</h1>
+                <h1 className="font-display font-bold">Salary advance ledger</h1>{sme.salary_account&&<p>Employer salary advance account <strong>{sme.salary_account}</strong>. Pay this account only. Selecting an advance includes all older unpaid advances. Payroll reservations require review.</p>}
                 <p className="pay-subtitle">Review payouts, payroll deductions and outstanding advances by employee.</p>
               </div>
 
@@ -895,10 +864,10 @@ export const SmeAdvancesModule: React.FC<SmeAdvancesModuleProps> = ({
                         {onNavigate && selectedAdvance.canSelect && (
                           <button
                             type="button"
-                            onClick={() => handleJumpToRemitForAdvance(selectedAdvance.id)}
+                            onClick={() => onNavigate?.('sme:sa-remit')}
                             className="mt-2 inline-flex items-center gap-1.5 rounded-lg bg-rose-700 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-rose-800"
                           >
-                            Settle in Remittances <ArrowRight className="h-3 w-3" />
+                            Open company remittances <ArrowRight className="h-3 w-3" />
                           </button>
                         )}
                       </div>
@@ -1032,7 +1001,7 @@ export const SmeAdvancesModule: React.FC<SmeAdvancesModuleProps> = ({
                   <Banknote className="h-3.5 w-3.5 text-emerald-300" />
                   Month-End Deduction Schedule &amp; Direct Settlement Desk
                 </div>
-                <h1 className="font-display font-bold">Advance remittances</h1>
+                <h1 className="font-display font-bold">Advance remittances</h1>{sme.salary_account&&<p>Employer salary advance account <strong>{sme.salary_account}</strong>. Pay this account only. Selecting an advance includes all older unpaid advances. Payroll reservations require review.</p>}
                 <p className="pay-subtitle">Financed payroll deducts eligible advances. Record direct payments here for other balances.</p>
               </div>
 
@@ -1156,21 +1125,15 @@ export const SmeAdvancesModule: React.FC<SmeAdvancesModuleProps> = ({
                   <div className="flex flex-wrap items-center gap-1.5">
                     <button
                       type="button"
-                      onClick={() => selectRemitPreset('ALL')}
+                      onClick={() => setRemitThrough(metrics.selectableAdvances.at(-1)?.id)}
                       className="rounded-lg border border-[#E6E0F0] bg-[#FAF8FC] px-2.5 py-1 text-xs font-semibold text-[#310264] hover:bg-[#F6F2FB]"
                     >
-                      Select All Open ({metrics.selectableAdvances.length})
+                      Select all available ({metrics.selectableAdvances.length})
                     </button>
+
                     <button
                       type="button"
-                      onClick={() => selectRemitPreset('DEPARTED')}
-                      className="rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 text-xs font-semibold text-rose-700 hover:bg-rose-100"
-                    >
-                      Departed Only ({metrics.departedOpen.filter((a) => a.canSelect).length})
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => selectRemitPreset('CLEAR')}
+                      onClick={() => setRemitThrough(undefined)}
                       className="rounded-lg border border-[#E6E0F0] bg-white px-2.5 py-1 text-xs font-semibold text-[#5B4D72] hover:bg-slate-50"
                     >
                       Clear
@@ -1199,17 +1162,12 @@ export const SmeAdvancesModule: React.FC<SmeAdvancesModuleProps> = ({
                         {metrics.openAdvances.map((sa) => {
                           const requiresDirect =
                             sa.isDepartedFollowUp || sa.status === 'EMPLOYER_OVERDUE';
-                          const checked = sa.canSelect && !!selectedRemitIds[sa.id];
+                          const index=metrics.selectableAdvances.indexOf(sa);
+                          const checked=index>=0&&index<selectedRemitList.length;
                           return (
                             <tr
                               key={sa.id}
-                              onClick={() => sa.canSelect &&
-                                setSelectedRemitIds((prev) => ({
-                                  ...prev,
-                                  [sa.id]: !prev[sa.id],
-                                }))
-                              }
-                              className={`cursor-pointer border-b border-[#E6E0F0]/70 transition ${
+                              className={`border-b border-[#E6E0F0]/70 transition ${
                                 checked ? 'bg-teal-50/50' : 'hover:bg-[#FAF8FC]'
                               }`}
                             >
@@ -1217,16 +1175,10 @@ export const SmeAdvancesModule: React.FC<SmeAdvancesModuleProps> = ({
                                 <input
                                   type="checkbox"
                                   aria-label={`Select ${sa.advance_no} for remittance`}
-                                  disabled={!sa.canSelect}
+                                  disabled={index<0}
                                   checked={checked}
                                   onClick={(ev) => ev.stopPropagation()}
-                                  onChange={(ev) => {
-                                    const checked = ev.currentTarget.checked;
-                                    setSelectedRemitIds((prev) => ({
-                                      ...prev,
-                                      [sa.id]: checked,
-                                    }));
-                                  }}
+                                  onChange={()=>setRemitThrough(checked?metrics.selectableAdvances[index-1]?.id:sa.id)}
                                   className="h-4 w-4 rounded border-[#0B5C5F]/40 accent-[#0B5C5F]"
                                 />
                               </td>
@@ -1513,7 +1465,7 @@ export const SmeAdvancesModule: React.FC<SmeAdvancesModuleProps> = ({
               ...completed.settlement_summary,
             });
           }
-          setSelectedRemitIds({});
+          setRemitThrough(undefined);
           const summary = completed.settlement_summary;
           onNotify(`M-Pesa receipt ${completed.mpesa_receipt_no || completed.checkout_request_id}. ${summary
             ? `${summary.allocatedCount} allocated, ${summary.rejectedCount} rejected.`

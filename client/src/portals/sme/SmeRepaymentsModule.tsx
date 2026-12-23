@@ -437,7 +437,8 @@ export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
                     PF-06 Cheque Clearing Control
                   </span>
                 </div>
-                <h1 className="font-display font-bold">Make a repayment</h1>
+                <h1 className="font-display font-bold">Make a repayment</h1>{sme.payroll_account&&sme.payroll_financing_enabled!==0&&<p>Payroll financing account <strong>{sme.payroll_account}</strong></p>}
+                {sme.salary_account&&!!sme.salary_advance_enabled&&<p>Salary advance account <strong>{sme.salary_account}</strong> · Use Advance remittances to repay.</p>}
                 <p className="pay-subtitle">Choose a facility or drawdown, then enter payment details and proof.</p>
               </div>
 

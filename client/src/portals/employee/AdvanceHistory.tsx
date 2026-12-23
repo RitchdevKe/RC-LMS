@@ -76,7 +76,7 @@ function Entries({rows,report,download,help}:Pick<Props,'rows'|'report'|'downloa
             <dl>
               <div><dt>Net salary</dt><dd><PrivateSalary cents={h.net_salary_snapshot_cents}/></dd></div>
               {[
-                ['Advance',h.advance_no],['Loan account',h.account_no],['Provider reference',h.provider_ref],
+                ['Advance',h.advance_no],['Employee subaccount',h.account_no],['Provider reference',h.provider_ref],
                 ['Salary snapshot',h.snapshot_id],
                 ['Confirmed roster',h.confirmed_roster_id],['Payout statement',h.outbound_statement_ref],
                 ['Payout journal',h.disbursement_journal_no || (h.status==='REQUESTED'?'Awaiting settlement':'No linked journal')],
@@ -105,7 +105,7 @@ export function AdvanceHistory({rows,report,download,help,refresh,request}:Props
   const history = <Entries rows={paid} report={model?report:null} download={download} help={help}/>;
   return <div className="staff-history">
     <div className="staff-history-heading">
-      <div><h1>History &amp; statements</h1><p>Salary advances · All payroll months</p>{report?.employees[0]?.batches[0]?.account_no&&<p>Loan account <strong>{report.employees[0].batches[0].account_no}</strong></p>}</div>
+      <div><h1>History &amp; statements</h1><p>Salary advances · All payroll months</p>{report?.employees[0]?.batches[0]?.account_no&&<p>Tracking only · Employee subaccount <strong>{report.employees[0].batches[0].account_no}</strong></p>}</div>
       <div className="staff-tools">
         <button type="button" className="staff-link" onClick={refresh}><RefreshCw size={15}/>Refresh history</button>
         {model&&<StatementActions m={model}/>}

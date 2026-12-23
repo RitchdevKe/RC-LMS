@@ -6,11 +6,11 @@ import { todayNairobiISO } from './money.js';
 /** Paid-out salary advances by employee. Null means there are none for this selection. */
 export function salaryStatement(db: DatabaseSync, smeId: string | null, employeeId: string | null) {
   const rows=db.prepare(`SELECT s.legal_name company,a.sme_id,a.employee_id,a.employee_name,a.advance_no,
-    l.account_no,substr(a.requested_at,1,10) requested,a.requested_amount_cents gross,a.processing_fee_cents fee,
+    l.account_no,e.salary_account,substr(a.requested_at,1,10) requested,a.requested_amount_cents gross,a.processing_fee_cents fee,
     a.net_payout_cents net,${ADVANCE_REMAINING_CENTS_SQL} balance,
     COALESCE(pb.batch_no,a.settlement_ref) recovery,a.provider_ref
     FROM salary_advances a JOIN smes s ON s.id=a.sme_id
-    JOIN salary_loan_accounts l ON l.advance_id=a.id
+    JOIN salary_loan_accounts l ON l.advance_id=a.id JOIN employer_loan_accounts e ON e.sme_id=a.sme_id
     LEFT JOIN payroll_batches pb ON pb.id=a.settled_via_batch_id AND pb.sme_id=a.sme_id
     WHERE a.status IN ('DISBURSED','EMPLOYER_OVERDUE','SETTLED_BY_EMPLOYER_REMITTANCE','SETTLED_BY_PAYROLL_NETTING')
       AND (? IS NULL OR a.sme_id=?) AND (? IS NULL OR a.employee_id=?)

@@ -37,7 +37,7 @@ test('Paybill payments are checked with Safaricom, matched to loans or advances,
     assert.deepEqual([row.receipt, row.accountRef, row.sender, row.phone, row.amountCents, row.paidAt, row.awaitingApproval],
       ['QAPAYBILL1', 'VERA', 'NANCY', null, 300000, '2026-10-12T09:15:08+03:00', false]);
     const { targets } = await api('GET', 'mpesa/c2b/match-targets', undefined, 200);
-    const target = targets.find((x: any) => x.key === 'sa_seed_1');
+    const target = targets.find((x: any) => x.key === 'sme_1');
     assert.equal(target.owesCents, 1000000);
     const part = (amountCents: number, balanceCents = target.owesCents) => ({ smeId: target.smeId, allocations: [{ advanceId: 'sa_seed_1', amountCents, balanceCents }] });
     await api('POST', `mpesa/c2b/${first.id}/allocate`, part(200000), 409);
@@ -54,8 +54,8 @@ test('Paybill payments are checked with Safaricom, matched to loans or advances,
     assert.equal(cash - balance('1020'), 300000, 'the cash is counted once');
     assert.equal(db.prepare('SELECT allocation_status s FROM mpesa_c2b_transactions WHERE id=?').get(first.id)!.s, 'ALLOCATED');
     assert.equal(db.prepare("SELECT match_status s FROM reconciliation_entries WHERE statement_ref='QAPAYBILL1'").get()!.s, 'MATCHED');
-    assert.equal((await api('GET', 'mpesa/c2b/match-targets', undefined, 200)).targets.find((x: any) => x.key === 'sa_seed_1').owesCents, 700000);
-    const account = db.prepare("SELECT account_no FROM loan_accounts WHERE advance_id='sa_seed_1'").get()!.account_no;
+    assert.equal((await api('GET', 'mpesa/c2b/match-targets', undefined, 200)).targets.find((x: any) => x.key === 'sme_1').owesCents, 700000);
+    const account = db.prepare("SELECT account_no FROM salary_payment_accounts WHERE advance_id='sa_seed_1'").get()!.account_no;
     const moved = (await api('GET', 'finance/payments', undefined, 200)).movements.filter((m: any) => m.reference === 'QAPAYBILL1');
     assert.deepEqual(moved.map((m: any) => [m.match, m.account, m.amount]), [['Matched', account, 300000]]);
     assert.equal((await tasks(checker)).length, 0);

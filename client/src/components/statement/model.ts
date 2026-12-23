@@ -44,7 +44,7 @@ export function statementModel(s: any) {
   // Rounded down, so 99.6% never reads as fully paid.
   const share = (part: number, whole: number) => (whole > 0 ? Math.max(0, Math.min(100, Math.floor((part / whole) * 100))) : 0);
   const used = share(s.principal, s.limit || 0);
-  const question = `Quote loan account ${s.account} for any question.`;
+  const question = s.family==="SALARY_ADVANCE"?"Employee subaccount for tracking only. Payments go to the employer account.":`Quote loan account ${s.account} for any question.`;
   const how = writtenOff ? { lead: 'Contact us about this account.', text: question }
     : balance < 0 ? { lead: `Your account is ${formatKes(-balance)} in credit.`, text: question }
     : balance === 0 ? { lead: 'Nothing is due on this account.', text: question }
@@ -57,7 +57,7 @@ export function statementModel(s: any) {
     product: PRODUCTS[s.family] || String(s.family), account: String(s.account), asOf: day(s.asOf), status,
     reference: `STM-${s.account}-${String(s.asOf).replaceAll('-', '')}`,
     owner: s.owner as string, ownerLines: [s.employer, s.email, s.phone].filter(Boolean) as string[],
-    details: ([['Issued', day(s.asOf)], ['Loan account', s.account], ['Loan number', s.loan],
+    details: ([['Issued', day(s.asOf)], [s.family==='SALARY_ADVANCE'?'Employee subaccount':'Loan account', s.account], ['Loan number', s.loan],
       ['Net payout', s.net != null ? `${formatKes(s.net)} after ${formatKes(s.fee || 0)} fee` : ''],
       ['Payment due', balance > 0 ? day(s.nextDue) : ''], ['Customer credit', s.creditHeld ? formatKes(s.creditHeld) : ''], ['Currency', 'KES']] as Array<[string, string]>).filter(([, v]) => v),
     tiles: [['Amount advanced', formatKes(advanced)], s.fee != null && !charges ? ['Fee included', formatKes(s.fee)] : ['Interest and charges', formatKes(charges)], ['Paid to date', formatKes(paid)],

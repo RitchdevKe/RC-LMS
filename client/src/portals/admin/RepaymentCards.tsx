@@ -146,16 +146,7 @@ function FacilityPayment({salary,rows,canPay,preview,start}:{
  const [choice,select]=useState('');
  const options:PaymentOption[]=[];
  if(salary&&rows.length){
-   options.push({id:'all',title:'All available advances',rows});
-   const staff=new Map<string,Row[]>();
-   for(const row of rows) {
-     if(!staff.has(row.employee_id))staff.set(row.employee_id,[]);
-     staff.get(row.employee_id)!.push(row);
-   }
-   for(const [employee,list] of staff){
-     if(list.length>1)options.push({id:'staff-'+employee,title:list[0].employee_name+' · All advances',rows:list});
-     for(const a of list.sort(ordered))options.push({id:'advance-'+a.id,title:a.employee_name+' · '+a.advance_no,rows:[a]});
-   }
+   options.push({id:'all',title:'Employer salary advance account',rows});
  }else{
    for(const f of rows)options.push({id:f.id,title:f.facility_no,rows:[f]});
  }
@@ -271,11 +262,10 @@ function Pay({target,context,drawdowns,close,done,user}:{target:Target;context:C
    </>:<p>{channel.replace('_',' ')} &middot; {reference} &middot; {date} {currentDraw&&' · '+currentDraw.drawdown_no} {bill&&' · '+bill.invoice_no} &middot; <strong>{formatKes(total)}</strong></p>}
    {salary&&<>
     {!review&&<div className="flex flex-wrap items-center justify-between gap-2"><b>Oldest advances first</b>
-      <button className={secondary} onClick={()=>enter(value)}>Reset allocations</button></div>}
+      <span>Allocated automatically</span></div>}
     {(review?selected:advances).map(a=><div key={a.id} className="grid items-center gap-2 border-t py-2 sm:grid-cols-[1fr_10rem]">
      <div><b>{a.employee_name}</b><p className="text-xs">{a.advance_no} &middot; {a.requested_at.slice(0,10)} &middot; Due {formatKes(due(a))}</p></div>
-     {a.reserved_batch?<span>Reserved for {a.reserved_batch}</span>:review?<div>Pay {formatKes(money(values[a.id]))}<p>Left {formatKes(due(a)-money(values[a.id]))}</p></div>:
-       <input aria-label={'Allocate to '+a.advance_no} className={field} type="number" inputMode="decimal" min={0} step="0.01" max={due(a)} placeholder="0.00" value={values[a.id]??''} onChange={e=>setValues({...values,[a.id]:e.target.value})}/>}
+     {a.reserved_batch?<span>Reserved for {a.reserved_batch}</span>:<div>Pay {formatKes(money(values[a.id]||"0"))}<p>Left {formatKes(due(a)-money(values[a.id]||"0"))}</p></div>}
     </div>)}
     <p className={balanced?'text-teal-800':'text-red-800'}>Allocated {formatKes(allocated)} &middot; {allocated>total?'Over by':'Unallocated'} {formatKes(Math.abs((total||0)-allocated))}
      {!balanced&&' — check each amount.'}</p>
@@ -309,7 +299,7 @@ export function RepaymentCards({family,user,facilities=emptyRows,advances=emptyR
  for(const f of portfolio)if(!salary&&!companies.has(f.obligor_id))companies.set(f.obligor_id,{id:f.obligor_id,legal_name:f.obligor_name,individual:true});
  const groups=Array.from(companies.values()).map(c=>({company:c,rows:portfolio.filter(f=>(salary?f.sme_id:f.obligor_id)===c.id)}))
    .filter(({company:c,rows})=>rows.length||(salary&&c.salary_advance_enabled))
-   .filter(({company:c})=>selected?c.id===selected:[c.legal_name,c.trading_name,c.registration_number,...portfolio.filter(r=>(salary?r.sme_id:r.obligor_id)===c.id).map(r=>r.account_no)].join(' ').toLowerCase().includes(search.trim().toLowerCase()));
+   .filter(({company:c})=>selected?c.id===selected:[c.legal_name,c.trading_name,c.registration_number,salary?c.salary_account:family==='PAYROLL_FINANCING'?c.payroll_account:null,...portfolio.filter(r=>(salary?r.sme_id:r.obligor_id)===c.id).map(r=>r.account_no)].join(' ').toLowerCase().includes(search.trim().toLowerCase()));
  return <div className="space-y-3 text-xs text-[#310264]">
   {notice&&<p className="rounded-xl bg-teal-50 p-3 font-semibold text-teal-900" role="status">{notice}</p>}
   {error&&<p role="alert">{error}</p>}
@@ -330,7 +320,9 @@ export function RepaymentCards({family,user,facilities=emptyRows,advances=emptyR
        const staff=new Map<string,any[]>();
        if(salary)for(const row of rows)staff.set(row.employee_id,[...(staff.get(row.employee_id)||[]),row]);
        const start=(list:any[],title:string)=>setPay({owner:c,title,...(salary?{advances:list}:{loan:list[0]})});
-       const payable=openRows.filter(r=>!r.reserved_batch&&!['WRITTEN_OFF','SETTLED'].includes(r.status));
+       const eligible=salary?[...openRows].sort(ordered):openRows;
+       const reserved=salary?eligible.findIndex(r=>r.reserved_batch):-1;
+       const payable=(reserved<0?eligible:eligible.slice(0,reserved)).filter(r=>!r.reserved_batch&&!['WRITTEN_OFF','SETTLED'].includes(r.status));
        return <article key={c.id} className="min-w-0 space-y-4 rounded-2xl border border-[#d699ef] bg-white p-4 shadow-sm sm:p-5">
         <div className="flex items-start justify-between gap-2">
           <div className="flex min-w-0 items-center gap-3">
@@ -339,6 +331,11 @@ export function RepaymentCards({family,user,facilities=emptyRows,advances=emptyR
           </div>
           {!c.individual&&<div className="text-right"><span className="inline-block rounded-full bg-[#e3f4f5] px-2 py-1 font-bold text-[#00636e]">{c.kyb_status}</span><p>Grade {c.risk_grade}</p></div>}
         </div>
+        {(salary||family==='PAYROLL_FINANCING')&&<div className="rounded-xl bg-purple-50 p-3 text-sm">
+          <p>{salary?'Employer salary advance':'Payroll financing'} account <strong className="font-mono text-lg">{(salary?c.salary_account:c.payroll_account)||'Unavailable'}</strong></p>
+          {salary&&<p>Pay this account only. Payments cover the oldest advances first across all employees.</p>}
+          {reserved>=0&&<p className="font-semibold">Payroll reservation in {eligible[reserved].reserved_batch}. Reconcile before paying the reserved balance.</p>}
+        </div>}
         <div className="grid grid-cols-2 gap-3 rounded-xl border border-[#e6def2] bg-[#faf8fd] p-3 sm:grid-cols-4">
           {Object.entries({'Outstanding':formatKes(sum(rows)),[salary?'Advances':'Facilities']:openRows.length+' open',
             [salary?'Employees':'Total drawn']:salary?staff.size+' borrowing':formatKes(rows.reduce((n,r)=>n+Number(r.disbursed_principal_cents),0)),
@@ -363,12 +360,11 @@ export function RepaymentCards({family,user,facilities=emptyRows,advances=emptyR
            return <details className="group min-w-0 rounded-xl border border-[#e5dcf1]" key={id}>
             <summary className="flex cursor-pointer list-none flex-wrap items-center gap-2 p-3">
              <ChevronDown className="h-4 w-4 transition-transform group-open:rotate-180"/>
-             <div><b className="text-sm">{list[0].employee_name}</b><p>Loan account <b>{list[0].account_no}</b></p><p>{list.length} advances &middot; Issued {formatKes(list.filter(issued).reduce((n,a)=>n+a.requested_amount_cents,0))}</p></div>
+             <div><b className="text-sm">{list[0].employee_name}</b><p>Employee subaccount <b>{list[0].account_no}</b></p><p>{list.length} advances &middot; Issued {formatKes(list.filter(issued).reduce((n,a)=>n+a.requested_amount_cents,0))}</p></div>
              <strong className="ml-auto">Due {formatKes(sum(list))}</strong>
             </summary>
             <div className="space-y-2 px-3 pb-3">
              {list.some(issued)&&<SalaryStatement smeId={c.id} employeeId={id}/>}
-             {canPay&&list.some(r=>due(r)>0&&!r.reserved_batch)&&<button className={secondary} onClick={()=>start(sorted,list[0].employee_name)}>Pay employee balance</button>}
              {sorted.map(a=><div key={a.id} className="flex flex-wrap items-center justify-between gap-2 border-t py-3">
               <div className="min-w-0 break-words"><strong>{a.advance_no} &middot; {a.requested_at.slice(0,10)}</strong>
                <p>{a.status.replaceAll('_',' ')} &middot; {a.channel} &middot; Roster {a.roster_period||'unavailable'}</p>
@@ -376,7 +372,7 @@ export function RepaymentCards({family,user,facilities=emptyRows,advances=emptyR
                <p>Principal {formatKes(a.requested_amount_cents)} &middot; Fee {formatKes(a.processing_fee_cents)} &middot; Net {formatKes(a.net_payout_cents)}</p>
                <p>Outstanding <b>{formatKes(due(a))}</b></p>
                <p>{[a.provider_ref,a.recovery_statement_ref,a.recovery_journal_no,a.settlement_batch_no].filter(Boolean).join(' · ')}</p></div>
-              {a.reserved_batch?<span>Reserved for {a.reserved_batch}</span>:canPay&&due(a)>0&&<button className={secondary} onClick={()=>start([a],a.employee_name+' · '+a.advance_no)}>Pay advance</button>}
+              {a.reserved_batch?<span>Reserved for {a.reserved_batch}</span>:null}
              </div>)}
             </div>
            </details>

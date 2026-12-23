@@ -4,7 +4,7 @@ import {planPayment} from '../domain/loanAccounts.js';
 import {todayNairobiISO as paymentDay} from '../domain/money.js';
 import { ownsClientRecord, clientOwner } from '../domain/clientOwner.js';
 import { drawdownPaymentError } from '../domain/drawdownSettlement.js';
-import { ADVANCE_REMAINING_CENTS_SQL, processEmployerSalaryAdvanceRemittance, recoveryBalance } from '../domain/payrollEngine.js';
+import { ADVANCE_REMAINING_CENTS_SQL, followsEmployerOrder, processEmployerSalaryAdvanceRemittance, recoveryBalance } from '../domain/payrollEngine.js';
 import { payrollReservation } from '../domain/payrollEngine.js';
 import { Router, type Request, type Response } from 'express';
 import { allowsDemoData, getDb, newId } from '../db/index.js';
@@ -273,7 +273,7 @@ paybillRouter.post('/c2b/confirmation', (req, res) => {
   const b = req.body || {};
   const transId = String(b.TransID || '').trim();
   const amount = Number(b.TransAmount);
-  const verdict=validateC2bPayload(db,b);
+  const verdict=validateC2bPayload(db,b,true);
   if (verdict.ResultCode!==0) { res.status(400).json(verdict); return; }
   if (!transId || !Number.isFinite(amount) || amount <= 0) {
     res.status(400).json({ error: 'Invalid C2B confirmation payload: TransID and positive TransAmount required.' });
@@ -542,6 +542,10 @@ mpesaRouter.post(
         }
         openTotalCents += recoveryBalance(db, adv.id, adv.requested_amount_cents);
       }
+      if(!followsEmployerOrder(db,smeId,uniqueIds.map(id=>({id,amountCents:recoveryBalance(db,id,
+        Number(db.prepare("SELECT requested_amount_cents FROM salary_advances WHERE id=?").get(id)!.requested_amount_cents))})))){
+        return void res.status(409).json({error:'Use the employer account and select the oldest advances first.'});
+      }
       if (amountKes !== undefined && amountKes !== null) {
         if (typeof amountKes !== 'number' || !Number.isFinite(amountKes) || amountKes <= 0) {
           res.status(400).json({ error: 'Invalid remittance amountKes.' });
@@ -579,7 +583,7 @@ mpesaRouter.post(
         return;
       }
       amountCents = openTotalCents;
-      accountReference = `SA-${(sme?.registration_number || 'REMIT').replace(/[^A-Za-z0-9]/g, '').slice(0, 8)}`;
+      accountReference=String(db.prepare('SELECT salary_account FROM employer_loan_accounts WHERE sme_id=?').get(smeId)!.salary_account);
       transactionDesc = `Salary Advance Remit (${uniqueIds.length})`;
     } else {
       const parsedAmountKes = Number(amountKes);
@@ -646,7 +650,7 @@ mpesaRouter.post(
       targetFacilityId = fac.id;
       targetDrawdownId = drawdownId || null;
       amountCents = reqCents;
-      accountReference = fac.facility_no;
+      accountReference = String(db.prepare('SELECT account_no FROM facility_payment_accounts WHERE facility_id=?').get(facilityId)?.account_no||fac.facility_no);
       transactionDesc = `Repay ${fac.facility_no}`;
     }
 
@@ -932,7 +936,9 @@ mpesaRouter.get(
     const rows = getDb().prepare(`SELECT c.*, EXISTS(SELECT 1 FROM manual_repayments m
         WHERE m.channel='MPESA' AND m.reference=c.trans_id COLLATE NOCASE AND m.status='PENDING') AS pending
       FROM mpesa_c2b_transactions c WHERE c.allocation_status<>'ALLOCATED' ORDER BY c.created_at DESC, c.rowid DESC`).all() as any[];
-    const notices=getDb().prepare(`SELECT p.trans_id receipt,n.account_no account,n.status,n.reason,n.created_at created
+    const notices=getDb().prepare(`SELECT p.trans_id receipt,coalesce(
+      (SELECT x.account_no FROM loan_accounts l JOIN salary_payment_accounts x ON x.advance_id=l.advance_id WHERE l.account_no=n.account_no),
+      (SELECT x.account_no FROM loan_accounts l JOIN facility_payment_accounts x ON x.facility_id=l.facility_id WHERE l.account_no=n.account_no),n.account_no) account,n.status,n.reason,n.created_at created
       FROM paybill_notices n JOIN mpesa_c2b_transactions p ON p.id=n.payment_id
       ORDER BY n.status='REVIEW' DESC,n.created_at DESC,n.rowid DESC LIMIT 30`).all();
     res.json({ notices, payments: rows.map((c) => ({
@@ -954,24 +960,20 @@ mpesaRouter.get(
   (_req, res) => {
     const db = getDb();
     const loans = db.prepare(`SELECT f.id, f.obligor_name name, f.facility_no ref, f.product_family family, l.account_no account, f.outstanding_principal_cents owes
-      FROM facilities f JOIN loan_accounts l ON l.facility_id=f.id
+      FROM facilities f JOIN facility_payment_accounts l ON l.facility_id=f.id
       WHERE f.status IN ('ACTIVE','OVERDUE','RESTRUCTURED') AND f.outstanding_principal_cents>0 ORDER BY f.obligor_name, f.created_at`).all() as any[];
     const advances = (db.prepare(`SELECT a.id, a.sme_id, a.advance_no ref, a.employee_name name, s.legal_name company, l.account_no account, ${ADVANCE_REMAINING_CENTS_SQL} AS owes
-      FROM salary_advances a JOIN smes s ON s.id=a.sme_id JOIN salary_loan_accounts l ON l.advance_id=a.id
-      WHERE a.status IN ('DISBURSED','EMPLOYER_OVERDUE') ORDER BY a.requested_at, a.id`).all() as any[])
-      .map(a=>({...a,reservation:payrollReservation(db,a.sme_id,a.id)?.batch_no}))
-      .filter(a=>a.owes>0&&(!a.reservation||(mayRevise(_req.auth!.access,'canEdit','payroll:batches')&&
-        db.prepare("SELECT 1 FROM payroll_batches WHERE batch_no=? AND status='PREPARED' AND locked_at IS NULL").get(a.reservation))));
-    const companies = [...new Set(advances.map((a) => a.sme_id))].map((id) => advances.filter((a) => a.sme_id === id)).filter((own) => new Set(own.map(a=>a.account)).size > 1);
-    const accounts = [...new Set(advances.map(a=>a.account))].map(account=>advances.filter(a=>a.account===account));
+      FROM salary_advances a JOIN smes s ON s.id=a.sme_id JOIN salary_payment_accounts l ON l.advance_id=a.id
+      WHERE a.status IN ('DISBURSED','EMPLOYER_OVERDUE') ORDER BY a.requested_at,a.advance_no,a.id`).all() as any[])
+      .map(a=>({...a,reservation:payrollReservation(db,a.sme_id,a.id)?.batch_no})).filter(a=>a.owes>0);
+    const companies = [...new Set(advances.map(a=>a.sme_id))].map(id=>advances.filter(a=>a.sme_id===id))
+      .filter(own=>!own[0].reservation||(mayRevise(_req.auth!.access,'canEdit','payroll:batches')&&
+        db.prepare("SELECT 1 FROM payroll_batches WHERE batch_no=? AND status='PREPARED' AND locked_at IS NULL").get(own[0].reservation)));
     const pick = (a: any) => ({ id: a.id, ref: a.ref, name: a.name, owesCents: a.owes, batch:a.reservation });
     res.json({ targets: [
       ...loans.map((f) => ({ key: f.id, facilityId: f.id, family: f.family, name: f.name, ref: f.ref, account: f.account, owesCents: f.owes })),
       ...companies.map((own) => ({ key: own[0].sme_id, smeId: own[0].sme_id, family: 'SALARY_ADVANCE', name: own[0].company, ref: own.length + ' staff advances, oldest first',
-        account: '', owesCents: own.reduce((n, a) => n + a.owes, 0), advances: own.map(pick) })),
-      ...accounts.map(own=>({key:own[0].id,smeId:own[0].sme_id,family:'SALARY_ADVANCE',name:own[0].name,
-        ref:(own.length===1?own[0].ref:own.length+' advances, oldest first')+' · '+own[0].company,
-        account:own[0].account,owesCents:own.reduce((n,a)=>n+a.owes,0),advances:own.map(pick)})),
+        account: own[0].account, owesCents: own.reduce((n, a) => n + a.owes, 0), advances: own.map(pick) })),
     ] });
   }
 );
@@ -1034,8 +1036,12 @@ mpesaRouter.post(
 function matchToAdvances(req: Request, res: Response, hold: (summary: any) => boolean, smeId: string, rows: unknown, review?:string) {
   const db = getDb();
   const payment = db.prepare("SELECT * FROM mpesa_c2b_transactions WHERE id=? AND allocation_status='SUSPENSE' AND receipt_id IS NULL").get(String(req.params.id)) as any;
-  const company = db.prepare('SELECT legal_name FROM smes WHERE id=?').get(smeId);
+  const company = db.prepare('SELECT s.legal_name,e.salary_account FROM smes s JOIN employer_loan_accounts e ON e.sme_id=s.id WHERE s.id=?').get(smeId);
   if (!payment || !company) return void res.status(409).json({ error: 'Payment or company unavailable. Refresh and review.' });
+  // Previously submitted splits remain subject to their original immutable summary and checker.
+  const priorReview=!!review && !!db.prepare(`SELECT 1 FROM manual_repayments WHERE record_id=? AND maker=? AND status='PENDING'
+     AND reference=? AND borrower_id=? AND family='SALARY_ADVANCE' AND json_extract(summary_json,'$.employerAccount') IS NULL`)
+     .get('C2B:'+payment.id,review,payment.trans_id,smeId);
   const amounts = new Map<string, { amountCents: number; balanceCents: number }>();
   for (const r of Array.isArray(rows) ? rows : []) {
     if (!r || typeof r.advanceId !== 'string' || amounts.has(r.advanceId) || !Number.isSafeInteger(r.amountCents) || r.amountCents < 1 ||
@@ -1047,14 +1053,14 @@ function matchToAdvances(req: Request, res: Response, hold: (summary: any) => bo
   try {
     const results = processEmployerSalaryAdvanceRemittance(db, {
       smeId, advanceIds: [...amounts.keys()], allocations: amounts, channel: 'MPESA', externalRef: payment.trans_id, actorUserId: req.auth!.userId,
-      paybill: { id: payment.id, reconciliation_id: payment.reconciliation_id },
+      paybill: { id: payment.id, reconciliation_id: payment.reconciliation_id, priorReview },
       hold: (statement, items, revisions) => {
         if(revisions&&!mayRevise(req.auth!.access,review?'canApprove':'canEdit','payroll:batches'))
           throw Error('Payroll batch rights are required to revise an existing payroll deduction.');
         return hold({ reference: payment.trans_id, channel: 'MPESA', amount: payment.amount_cents, date: payment.created_at.slice(0, 10),
         borrowerId: smeId, borrower: String(company.legal_name), family: 'SALARY_ADVANCE', statement: statement.id,
         items: items.map((i) => ({ ref: i.advance_no, name: String(db.prepare('SELECT employee_name FROM salary_advances WHERE id=?').get(i.id)!.employee_name),
-          amount: i.amountCents, balance: i.remaining + i.amountCents })),revisions }); },
+          amount: i.amountCents, balance: i.remaining + i.amountCents })),revisions,employerAccount:priorReview?undefined:company.salary_account }); },
     });
     if (res.writableEnded) return;
     const failed = results.find((r) => r.status !== 'ALLOCATED');
@@ -1073,6 +1079,14 @@ mpesaRouter.post(
   requireCapability('canPay'),
   manualPayment('LOAN',(req,res,hold,review)=>{
     const db = getDb();
+    const incoming=db.prepare('SELECT bill_ref_number FROM mpesa_c2b_transactions WHERE id=?').get(String(req.params.id));
+    const owner=incoming&&db.prepare('SELECT * FROM employer_loan_accounts WHERE salary_account=? OR payroll_account=?').get(incoming.bill_ref_number,incoming.bill_ref_number);
+    if(owner){
+      const target=req.body.facilityId
+        ?db.prepare('SELECT account_no FROM facility_payment_accounts WHERE facility_id=?').get(String(req.body.facilityId))?.account_no
+        :db.prepare('SELECT salary_account FROM employer_loan_accounts WHERE sme_id=?').get(String(req.body.smeId))?.salary_account;
+      if(incoming!.bill_ref_number!==target)return void res.status(409).json({error:'Use the employer and product on the payment reference.'});
+    }
     const { facilityId, notes, smeId, allocations } = req.body as { facilityId?: string; notes?: string; smeId?: string; allocations?: any[] };
     if (smeId && !facilityId) return matchToAdvances(req, res, hold, String(smeId), allocations,review);
     if (!facilityId) {
@@ -1081,7 +1095,7 @@ mpesaRouter.post(
     }
     try {
       const payment=db.prepare("SELECT * FROM mpesa_c2b_transactions WHERE id=? AND allocation_status='SUSPENSE' AND receipt_id IS NULL").get(String(req.params.id)) as any;
-      const fac=db.prepare("SELECT f.*,a.account_no FROM facilities f JOIN loan_accounts a ON a.facility_id=f.id WHERE f.id=?").get(String(facilityId)) as any;
+      const fac=db.prepare("SELECT f.*,a.account_no FROM facilities f JOIN facility_payment_accounts a ON a.facility_id=f.id WHERE f.id=?").get(String(facilityId)) as any;
       if(!payment||!fac)return void res.status(409).json({error:'Payment or facility unavailable. Refresh and review.'});
       const plan=planPayment(db,fac,payment.amount_cents,paymentDay());
       if(!plan)return void res.status(409).json({error:'The amount exceeds the outstanding loan or the account is closed. Keep the payment pending.'});

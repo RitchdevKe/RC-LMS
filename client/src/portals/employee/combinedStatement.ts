@@ -42,7 +42,7 @@ export function combinedStatement(report:SalaryReport, rows:RecordRow[]): Statem
   const stamp=asOf.replaceAll('-','');
   const reference='SA-'+batches[0].account_no+'-'+stamp;
   return {
-    combined:true,company:statementCompany(issuer),product:'Salary advance · All accounts',
+    combined:true,company:statementCompany(issuer),product:'Salary advance · All batches',
     owner:name,ownerLines:[company],account:'',reference,asOf:date(asOf),
     status:!owing ? {text:'PAID',tone:'good'} : overdue ? {text:'OVERDUE',tone:'bad'} :
       {text:t.recovered?'PART PAID':'UNPAID',tone:'plain'},
@@ -56,7 +56,7 @@ export function combinedStatement(report:SalaryReport, rows:RecordRow[]): Statem
     result:['Balance due',formatKes(t.balance)],owing,
     uses:['Amounts in KES. Fees were deducted at payout. Cumulative amounts show total borrowing before repayments. Each balance is for one advance.'],
     how:{lead:owing?'Your employer recovers '+formatKes(t.balance)+' through payroll.':'No outstanding salary advances.',
-      text:'Quote the advance number or loan account when contacting MKASH.'},
+      text:'Quote the advance number or employee subaccount for support. Only the employer account accepts payments.'},
     file:'MKASH - Salary advances - '+asOf,
   };
 }

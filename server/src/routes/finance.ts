@@ -19,7 +19,7 @@ import { allowsDemoData, getDb, newId, runInTx } from '../db/index.js';
 import { hasCapability, isSubmoduleAllowed } from '../domain/rbac.js';
 import { requireAuth, requireCapability, requirePortal, requireSubmodule } from '../middleware/auth.js';
 import { ensureChartOfAccounts, getFinancialStatements, getTrialBalance, postJournal } from '../domain/ledgerEngine.js';
-import { ADVANCE_REMAINING_CENTS_SQL, ADVANCE_REMITTANCE_EVIDENCE_SQL, payrollReservation, processEmployerSalaryAdvanceRemittance, recoveryBalance } from '../domain/payrollEngine.js';
+import { ADVANCE_REMAINING_CENTS_SQL, ADVANCE_REMITTANCE_EVIDENCE_SQL, followsEmployerOrder, payrollReservation, processEmployerSalaryAdvanceRemittance, recoveryBalance } from '../domain/payrollEngine.js';
 import { getConfigNumber } from '../domain/salaryAdvance.js';
 import { addCalendarDaysISO, kesToCents, nowNairobiISO, todayNairobiISO } from '../domain/money.js';
 import { commissionVolumeByReferral, determineActivationYear } from '../domain/affiliateEngine.js';
@@ -117,7 +117,7 @@ financeRouter.get(
 
   const facilities = db
     .prepare(
-      `SELECT id, (SELECT account_no FROM loan_accounts WHERE facility_id=facilities.id) account_no, facility_no, product_family, obligor_type, obligor_id, obligor_name,
+      `SELECT id, (SELECT account_no FROM facility_payment_accounts WHERE facility_id=facilities.id) account_no, facility_no, product_family, obligor_type, obligor_id, obligor_name,
               approved_limit_cents, disbursed_principal_cents, outstanding_principal_cents,
               interest_rate_bps, fee_bps, access_fee_bps, maintenance_fee_bps, next_due_date, status
        FROM facilities
@@ -127,7 +127,7 @@ financeRouter.get(
 
   const rawInvoices = db
     .prepare(
-      `SELECT i.*, f.facility_no, CASE WHEN i.product_family='WORKING_CAPITAL' THEN (SELECT account_no FROM loan_accounts WHERE facility_id=i.facility_id) ELSE i.invoice_no END mpesaAccount
+      `SELECT i.*, f.facility_no, (SELECT account_no FROM invoice_payment_accounts WHERE id=i.id) mpesaAccount
        FROM invoices i
        LEFT JOIN facilities f ON f.id = i.facility_id
        ORDER BY i.created_at DESC`
@@ -778,7 +778,7 @@ financeRouter.post(
     });
     Object.assign(inv,db.prepare('SELECT * FROM invoices WHERE id=?').get(invId));
   }
-  const account=inv.product_family==='WORKING_CAPITAL'?db.prepare('SELECT account_no FROM loan_accounts WHERE facility_id=?').get(inv.facility_id)?.account_no:inv.invoice_no;
+  const account=db.prepare('SELECT account_no FROM invoice_payment_accounts WHERE id=?').get(invId)?.account_no;
   let token: string = inv.share_token;
   if (!token) {
     token = generateInvoiceShareToken();
@@ -1022,6 +1022,7 @@ financeRouter.post(
           if (!advance || advance.settlement_ref || !['DISBURSED','EMPLOYER_OVERDUE'].includes(advance.status) || payrollReservation(db, advance.sme_id, advance.id)) {
             return void res.status(409).json({ error: 'This advance is settled, unavailable, or reserved for payroll.' });
           }
+          if (!followsEmployerOrder(db,advance.sme_id,[{id:advance.id,amountCents}])) return void res.status(409).json({error:'Use the employer salary advance account to settle the oldest open advances first.'});
           const due = recoveryBalance(db, advance.id, advance.requested_amount_cents);
           if (amountCents > due) return void res.status(409).json({ error: 'Payment exceeds the outstanding advance.' });
           if(hold({reference:externalRef.trim(),channel:ch,amount:amountCents,date:today,borrowerId:advance.sme_id,

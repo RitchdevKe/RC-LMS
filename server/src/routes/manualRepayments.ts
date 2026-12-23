@@ -64,7 +64,7 @@ repaymentReview.get('/',(req,res)=>{
   const db=getDb();
   const canSee=Object.values(tabs).some(t=>isSubmoduleAllowed(a.access,t,'payments:inbound'));
   if(!canSee)return void res.sendStatus(403);
-  const companies=db.prepare(`SELECT s.id,s.legal_name,s.trading_name,s.county,s.registration_number,s.kyb_status,
+  const companies=db.prepare(`SELECT (SELECT salary_account FROM employer_loan_accounts WHERE sme_id=s.id) salary_account,(SELECT payroll_account FROM employer_loan_accounts WHERE sme_id=s.id) payroll_account,s.id,s.legal_name,s.trading_name,s.county,s.registration_number,s.kyb_status,
     s.risk_grade,s.salary_advance_enabled,s.payroll_financing_enabled,s.next_payroll_date,s.relationship_manager,
     (SELECT count(*) FROM sme_employees e WHERE e.sme_id=s.id AND e.status='ACTIVE') AS staff
     FROM smes s ORDER BY s.legal_name`).all();

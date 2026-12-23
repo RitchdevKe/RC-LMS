@@ -6,7 +6,7 @@ type Amounts={gross:number;fee:number;net:number;recovered:number;balance:number
 export type SalaryReport={
   issuer:Record<string,string>;asOf:string;count:number;total:Amounts;
   employees:{company:string;name:string;totals:Amounts;batches:(Amounts & {
-    requested:string;advance_no:string;account_no:string;provider_ref:string;recovery:string;accumulated:number
+    requested:string;advance_no:string;account_no:string;salary_account:string;provider_ref:string;recovery:string;accumulated:number
   })[]}[];
 };
 const money=(n:number)=>(n/100).toLocaleString('en-KE',{minimumFractionDigits:2,maximumFractionDigits:2});
@@ -22,7 +22,7 @@ async function download(report:SalaryReport,scope:string){
   const subtotal=new Set<number>();
   for(const e of employees){
     for(const b of e.batches){
-      body.push([e.name+'\n'+e.company,b.requested,b.advance_no+'\n'+b.account_no,
+      body.push([e.name+'\n'+e.company+'\nEmployer SA '+b.salary_account,b.requested,b.advance_no+'\n'+b.account_no,
         [b.provider_ref,b.recovery].filter(Boolean).join('\n')||'-',...amounts(b),money(b.accumulated)]);
     }
     subtotal.add(body.length);
@@ -30,7 +30,7 @@ async function download(report:SalaryReport,scope:string){
   }
   autoTable(doc,{
     margin:{top:130,left:26,right:26,bottom:44},
-    head:[['Employee / employer','Requested','Batch / account','Payout / recovery','Advanced','Fee','Net paid','Recovered','Balance','Cumulative']],
+    head:[['Employee / employer','Requested','Batch / subaccount','Payout / recovery','Advanced','Fee','Net paid','Recovered','Balance','Cumulative']],
     body,foot:[['Total (KES)','',count+' batches','',...amounts(total),'']],showFoot:'lastPage',
     theme:'striped',rowPageBreak:'avoid',styles:{fontSize:8,cellPadding:5,halign:'right',valign:'middle'},
     columnStyles:{0:{halign:'left',cellWidth:124},1:{cellWidth:57},2:{halign:'left',cellWidth:95},3:{halign:'left',cellWidth:85}},

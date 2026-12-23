@@ -63,7 +63,7 @@ smeRouter.get('/overview', requirePortal('SME', 'ADMIN'), requireCapability('can
   if (!smeId) return;
 
   const db = getDb();
-  const sme = db.prepare(`SELECT * FROM smes WHERE id = ?`).get(smeId);
+  const sme = db.prepare(`SELECT s.*,e.salary_account,e.payroll_account FROM smes s LEFT JOIN employer_loan_accounts e ON e.sme_id=s.id WHERE s.id = ?`).get(smeId);
   const facilities = db
     .prepare(
       `SELECT *, MAX(0, approved_limit_cents - outstanding_principal_cents) AS available_limit_cents
