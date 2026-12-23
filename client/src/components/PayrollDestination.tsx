@@ -11,7 +11,7 @@ type Props={
   employeeId:string;name:string;smeId:string;current:Destination;
   batch?:{id:string;batch_no:string;version:number};onSaved:(message:string)=>void
 };
-const field='mt-1 min-h-11 w-full rounded-xl border border-[#d9cfea] bg-white px-3 text-base font-normal text-[#241134]';
+const field='mt-1 min-h-11 w-full rounded-xl border border-[#C8D5EF] bg-white px-3 text-base font-normal text-[#112143]';
 export function EditPay({employeeId,name,smeId,current,batch,onSaved}:Props){
   const [open,show]=useState(false),[busy,wait]=useState(false),[error,fail]=useState('');
   const [source,setSource]=useState(current);
@@ -37,16 +37,16 @@ export function EditPay({employeeId,name,smeId,current,batch,onSaved}:Props){
     finally{wait(false)}
   }
   return <>
-    <button type="button" className="my-1 inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-purple-200 bg-purple-50 px-3 text-xs font-bold text-[#490574] hover:bg-purple-100" onClick={begin}>
+    <button type="button" className="my-1 inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-3 text-xs font-bold text-[#052585] hover:bg-blue-100" onClick={begin}>
       <Banknote size={16}/>{batch?'Edit batch payout':'Edit payment details'}
     </button>
     {open&&createPortal(<Modal open onClose={()=>!busy&&show(false)} title="Salary payment details" subtitle={name} maxWidthClass="max-w-md">
-      <form className="space-y-4 text-sm text-[#28153c]" onSubmit={e=>{e.preventDefault();if(confirmed&&!busy)void save()}}>
+      <form className="space-y-4 text-sm text-[#14254B]" onSubmit={e=>{e.preventDefault();if(confirmed&&!busy)void save()}}>
         <fieldset disabled={busy} className="min-w-0 space-y-3">
           <legend className="font-bold">Pay salary via</legend>
           <div className="grid grid-cols-3 gap-2">{channels.map(([key,label])=>
             <button key={key} type="button" aria-pressed={channel===key} onClick={()=>change(key)}
-              className={'flex flex-col items-center justify-center gap-1 rounded-xl border p-2 text-center text-xs font-semibold '+(channel===key?'border-[#540979] bg-[#540979] text-white':'border-[#e6dcef] bg-white')}>
+              className={'flex flex-col items-center justify-center gap-1 rounded-xl border p-2 text-center text-xs font-semibold '+(channel===key?'border-[#082C8F] bg-[#082C8F] text-white':'border-[#D7E1F4] bg-white')}>
               {key==='BANK'?<Landmark size={18}/>:<Smartphone size={18}/>}{label}
             </button>)}</div>
           {channel==='BANK'&&<label className="block font-semibold">Bank name
@@ -56,12 +56,12 @@ export function EditPay({employeeId,name,smeId,current,batch,onSaved}:Props){
             <input className={field} required autoComplete="off" type={channel==='BANK'?'text':'tel'} inputMode={channel==='BANK'?'numeric':'tel'}
               maxLength={channel==='BANK'?34:20} value={account} onChange={e=>{setAccount(e.target.value);check(false)}}/>
           </label>
-          <p className="rounded-xl bg-[#f7f4fc] p-3 text-xs leading-relaxed">
+          <p className="rounded-xl bg-[#F2F6FD] p-3 text-xs leading-relaxed">
             {batch?'Updates '+batch.batch_no+' and future batches. The revised batch will need review before approval.':'Applies to future batches. Only the preparer can edit a batch awaiting approval.'}
             {' '}Sign-in, USSD and salary advances keep their current details.
           </p>
           <label className="flex items-start gap-2 text-xs leading-relaxed">
-            <input required type="checkbox" className="mt-0.5 h-4 w-4 shrink-0 accent-purple-800" checked={confirmed} onChange={e=>check(e.target.checked)}/>
+            <input required type="checkbox" className="mt-0.5 h-4 w-4 shrink-0 accent-blue-800" checked={confirmed} onChange={e=>check(e.target.checked)}/>
             I verified these payment details with {name}.
           </label>
         </fieldset>

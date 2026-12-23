@@ -877,8 +877,8 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
       {isCatalogueView ? (
         <>
           {/* CATALOGUE HERO WITH AI PRE-QUALIFICATION */}
-          <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#230347] via-[#310264] to-[#56117e] p-6 sm:p-7 text-white shadow-xl">
-            <div className="absolute -right-10 -top-12 h-56 w-56 rounded-full bg-[#FE9A02]/20 blur-3xl pointer-events-none" />
+          <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#051A57] via-[#162E6E] to-[#0B3093] p-6 sm:p-7 text-white shadow-xl">
+            <div className="absolute -right-10 -top-12 h-56 w-56 rounded-full bg-[#7BE495]/20 blur-3xl pointer-events-none" />
             <div className="relative flex flex-col lg:flex-row lg:items-center lg:justify-between gap-5">
               <div className="space-y-2 max-w-2xl">
                 <div className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3 py-1 text-xs font-semibold uppercase tracking-wider text-amber-200">
@@ -888,14 +888,14 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                 <h2 className="text-2xl sm:text-3xl font-bold tracking-tight">
                   Match the Right Credit Facility to Your Cashflow
                 </h2>
-                <p className="text-sm text-purple-100/90 leading-relaxed">
+                <p className="text-sm text-blue-100/90 leading-relaxed">
                   Filter by your business goal, preview itemized amortization and daily Paybill split instalments with an
                   interactive SVG cost ring, and launch fast-track financing calibrated to your AI Credit Score.
                 </p>
               </div>
               <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 shrink-0">
                 <div className="rounded-2xl bg-white/10 border border-white/15 px-4 py-3 backdrop-blur-md">
-                  <p className="text-[11px] uppercase tracking-wider text-purple-200 font-semibold flex items-center gap-1.5">
+                  <p className="text-[11px] uppercase tracking-wider text-blue-200 font-semibold flex items-center gap-1.5">
                     <Bot className="w-3.5 h-3.5 text-amber-300" />
                     AI Pre-Qualified Limit
                   </p>
@@ -909,7 +909,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                   ) : (
                     <div className="mt-1">
                       <p className="text-sm font-semibold text-amber-200">Not Yet Scored ({docReadinessCount}/4 Docs)</p>
-                      <p className="mt-1 text-[11px] text-purple-200">
+                      <p className="mt-1 text-[11px] text-blue-200">
                         Upload docs in AI Credit Scoring anytime for pre-qualification.
                       </p>
                     </div>
@@ -926,7 +926,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                         tenorDays: simTenorDays,
                       })
                     }
-                    className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#F86805] hover:bg-[#e05b00] px-4 py-2.5 text-xs font-bold text-white shadow-sm"
+                    className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#17803A] hover:bg-[#126430] px-4 py-2.5 text-xs font-bold text-white shadow-sm"
                   >
                     Quick Apply Now <ArrowRight className="w-4 h-4" />
                   </button>
@@ -939,16 +939,16 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
           </div>
 
           {/* SMART USE-CASE MATCHMAKER PILLS */}
-          <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-xs flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div className="rounded-2xl border border-[#DCE4F2] bg-white p-4 shadow-xs flex flex-wrap items-center justify-between gap-3 text-xs">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="font-bold text-[#310264] mr-1">What are you financing?</span>
+              <span className="font-bold text-[#162E6E] mr-1">What are you financing?</span>
               <button
                 type="button"
                 onClick={() => selectUseCaseGoal('ALL')}
                 className={`rounded-full px-3 py-1.5 font-semibold transition-colors ${
                   selectedUseCase === 'ALL'
-                    ? 'bg-[#310264] text-white'
-                    : 'bg-[#FAF8FD] text-[#5B4D72] hover:bg-purple-50'
+                    ? 'bg-[#162E6E] text-white'
+                    : 'bg-[#F7F9FE] text-[#4A5878] hover:bg-blue-50'
                 }`}
               >
                 Show All
@@ -960,15 +960,15 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                   onClick={() => selectUseCaseGoal(u.id)}
                   className={`rounded-full px-3 py-1.5 font-semibold transition-colors ${
                     selectedUseCase === u.id
-                      ? 'bg-[#087F8C] text-white'
-                      : 'bg-[#FAF8FD] text-[#5B4D72] hover:bg-teal-50'
+                      ? 'bg-[#17803A] text-white'
+                      : 'bg-[#F7F9FE] text-[#4A5878] hover:bg-emerald-50'
                   }`}
                 >
                   {u.label}
                 </button>
               ))}
             </div>
-            <span className="text-[11px] font-medium text-[#5B4D72]">
+            <span className="text-[11px] font-medium text-[#4A5878]">
               {docReadinessCount === 4
                 ? '4/4 AI Docs Ready — Eligible for Fast-Track Underwriting'
                 : `${docReadinessCount}/4 Core Docs Uploaded`}
@@ -989,16 +989,16 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                   key={p.id}
                   className={`flex flex-col justify-between rounded-2xl border bg-white shadow-sm transition-all overflow-hidden ${
                     isBestMatch
-                      ? 'border-[#087F8C] ring-2 ring-[#087F8C]/20 shadow-md'
-                      : 'border-[#E6E0F0] hover:shadow-md'
+                      ? 'border-[#17803A] ring-2 ring-[#17803A]/20 shadow-md'
+                      : 'border-[#DCE4F2] hover:shadow-md'
                   }`}
                 >
                   <div>
                     <div
                       className={`h-2 w-full ${
                         isInfra
-                          ? 'bg-gradient-to-r from-[#087F8C] to-emerald-500'
-                          : 'bg-gradient-to-r from-[#310264] to-[#A30653]'
+                          ? 'bg-gradient-to-r from-[#126430] to-emerald-500'
+                          : 'bg-gradient-to-r from-[#162E6E] to-[#0149C5]'
                       }`}
                     />
                     <div className="p-6 space-y-4">
@@ -1006,7 +1006,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                         <div className="flex items-center gap-2.5">
                           <div
                             className={`flex h-10 w-10 items-center justify-center rounded-xl ${
-                              isInfra ? 'bg-[#087F8C]/10 text-[#087F8C]' : 'bg-[#310264]/10 text-[#310264]'
+                              isInfra ? 'bg-[#17803A]/10 text-[#126430]' : 'bg-[#162E6E]/10 text-[#162E6E]'
                             }`}
                           >
                             {isInfra ? <Server className="w-5 h-5" /> : <Wallet className="w-5 h-5" />}
@@ -1017,7 +1017,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                               <Badge tone="teal">{p.structure.replace(/_/g, ' ')}</Badge>
                               {isBestMatch && <Badge tone="orange">Best Match</Badge>}
                             </div>
-                            <h3 className="mt-1 text-base font-bold text-[#0f172a]">{p.name}</h3>
+                            <h3 className="mt-1 text-base font-bold text-[#0F1B3D]">{p.name}</h3>
                           </div>
                         </div>
                         <div className="flex flex-col items-end gap-1">
@@ -1032,36 +1032,36 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                         </div>
                       </div>
 
-                      <p className="text-xs text-[#5B4D72] leading-relaxed">
+                      <p className="text-xs text-[#4A5878] leading-relaxed">
                         {isInfra
                           ? 'Built for ISPs, fibre operators, towers & digital equipment capex. Uses recurring subscriber MRR/ARR sizing caps with flexible 60–360 day repayment.'
                           : 'Revolving float or term expansion capital for stock, inventory, and supplier settlement backed by M-Pesa / Bank cashflow conduct and Paybill auto-split.'}
                       </p>
 
                       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
-                        <div className="rounded-xl bg-[#FAF8FD] border border-[#E6E0F0]/70 p-3">
-                          <p className="text-[11px] text-[#5B4D72]">Interest Rate</p>
-                          <p className="mt-0.5 font-mono font-bold text-[#310264]">
+                        <div className="rounded-xl bg-[#F7F9FE] border border-[#DCE4F2]/70 p-3">
+                          <p className="text-[11px] text-[#4A5878]">Interest Rate</p>
+                          <p className="mt-0.5 font-mono font-bold text-[#162E6E]">
                             {(p.interest_rate_bps / 100).toFixed(2)}% / mo
                           </p>
                         </div>
-                        <div className="rounded-xl bg-[#FAF8FD] border border-[#E6E0F0]/70 p-3">
-                          <p className="text-[11px] text-[#5B4D72]">Processing Fee</p>
-                          <p className="mt-0.5 font-mono font-bold text-[#0f172a]">
+                        <div className="rounded-xl bg-[#F7F9FE] border border-[#DCE4F2]/70 p-3">
+                          <p className="text-[11px] text-[#4A5878]">Processing Fee</p>
+                          <p className="mt-0.5 font-mono font-bold text-[#0F1B3D]">
                             {(p.fee_bps / 100).toFixed(2)}%
                           </p>
                         </div>
-                        <div className="rounded-xl bg-[#FAF8FD] border border-[#E6E0F0]/70 p-3">
-                          <p className="text-[11px] text-[#5B4D72]">Access / Maint.</p>
+                        <div className="rounded-xl bg-[#F7F9FE] border border-[#DCE4F2]/70 p-3">
+                          <p className="text-[11px] text-[#4A5878]">Access / Maint.</p>
                           <p className="mt-0.5 font-mono font-bold text-emerald-700">
                             {p.access_fee_bps === 0 && p.maintenance_fee_bps === 0
                               ? '0.00% (Waived)'
                               : `${((p.access_fee_bps + p.maintenance_fee_bps) / 100).toFixed(2)}%`}
                           </p>
                         </div>
-                        <div className="rounded-xl bg-[#FAF8FD] border border-[#E6E0F0]/70 p-3">
-                          <p className="text-[11px] text-[#5B4D72]">Ticket Range</p>
-                          <p className="mt-0.5 font-mono font-bold text-[#0f172a] truncate">
+                        <div className="rounded-xl bg-[#F7F9FE] border border-[#DCE4F2]/70 p-3">
+                          <p className="text-[11px] text-[#4A5878]">Ticket Range</p>
+                          <p className="mt-0.5 font-mono font-bold text-[#0F1B3D] truncate">
                             {formatKes(p.min_amount_cents)} – {formatKes(p.max_amount_cents)}
                           </p>
                         </div>
@@ -1069,15 +1069,15 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
 
                       <div className="flex flex-wrap gap-2 text-[11px]">
                         <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-1 font-medium text-slate-700">
-                          <CheckCircle2 className="w-3 h-3 text-teal-600" />
+                          <CheckCircle2 className="w-3 h-3 text-emerald-600" />
                           Audience: {p.audience}
                         </span>
                         {rules.arrCoverageCeilingPct && (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-purple-50 px-2.5 py-1 font-medium text-purple-800">
+                          <span className="inline-flex items-center gap-1 rounded-full bg-blue-50 px-2.5 py-1 font-medium text-blue-800">
                             Up to {rules.arrCoverageCeilingPct}% ARR Sizing Cap
                           </span>
                         )}
-                        <span className="inline-flex items-center gap-1 rounded-full bg-teal-50 px-2.5 py-1 font-medium text-teal-800">
+                        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 font-medium text-emerald-800">
                           <GitBranch className="w-3 h-3" />
                           Split Paybill Compatible
                         </span>
@@ -1085,7 +1085,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                     </div>
                   </div>
 
-                  <div className="border-t border-[#E6E0F0] bg-[#FAF8FD]/70 px-6 py-3.5 flex flex-wrap items-center justify-between gap-2">
+                  <div className="border-t border-[#DCE4F2] bg-[#F7F9FE]/70 px-6 py-3.5 flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-3">
                       <button
                         type="button"
@@ -1093,13 +1093,13 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                           pickSimProduct(p);
                           onNotify(`Loaded ${p.name} into the deal simulator.`);
                         }}
-                        className="text-xs font-semibold text-[#5B4D72] hover:text-[#310264] inline-flex items-center gap-1.5"
+                        className="text-xs font-semibold text-[#4A5878] hover:text-[#162E6E] inline-flex items-center gap-1.5"
                       >
                         <Calculator className="w-3.5 h-3.5" />
                         Simulate
                       </button>
                       {docReadinessCount < 4 && (
-                        <span className="text-[11px] font-medium text-[#087F8C]">
+                        <span className="text-[11px] font-medium text-[#17803A]">
                           {docReadinessCount}/4 Pillars Ready
                         </span>
                       )}
@@ -1112,7 +1112,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                           structure: 'TERM',
                         })
                       }
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#310264] hover:bg-[#46078d] px-4 py-2 text-xs font-semibold text-white"
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#162E6E] hover:bg-[#032798] px-4 py-2 text-xs font-semibold text-white"
                     >
                       Configure &amp; Apply <ArrowRight className="w-3.5 h-3.5" />
                     </button>
@@ -1123,14 +1123,14 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
           </div>
 
           {/* UPGRADED INTERACTIVE DEAL SIMULATOR WITH SVG DONUT & SCHEDULE PREVIEW */}
-          <div className="rounded-2xl border border-[#E6E0F0] bg-white p-6 shadow-sm space-y-5">
+          <div className="rounded-2xl border border-[#DCE4F2] bg-white p-6 shadow-sm space-y-5">
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
               <div>
-                <h3 className="text-lg font-bold text-[#0f172a] flex items-center gap-2">
-                  <Sliders className="w-5 h-5 text-[#F86805]" />
+                <h3 className="text-lg font-bold text-[#0F1B3D] flex items-center gap-2">
+                  <Sliders className="w-5 h-5 text-[#0149C5]" />
                   Interactive Deal &amp; Daily Split Simulator
                 </h3>
-                <p className="text-xs text-[#5B4D72] mt-0.5">
+                <p className="text-xs text-[#4A5878] mt-0.5">
                   Visualize Principal vs. Interest vs. Fee cost, inspect monthly schedules, or print an indicative offer.
                 </p>
               </div>
@@ -1145,7 +1145,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                 <button
                   type="button"
                   onClick={() => setShowIndicativeModal(true)}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] hover:bg-purple-50 px-3 py-1.5 text-xs font-semibold text-[#310264]"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] hover:bg-blue-50 px-3 py-1.5 text-xs font-semibold text-[#162E6E]"
                 >
                   <Printer className="w-3.5 h-3.5" /> Indicative Term Sheet
                 </button>
@@ -1164,7 +1164,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                         const p = clientProducts.find((x) => x.id === e.target.value);
                         if (p) pickSimProduct(p);
                       }}
-                      className="w-full rounded-xl border border-[#E6E0F0] bg-white px-3 py-2.5 font-medium text-[#0f172a]"
+                      className="w-full rounded-xl border border-[#DCE4F2] bg-white px-3 py-2.5 font-medium text-[#0F1B3D]"
                     >
                       {clientProducts.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}
                     </select>
@@ -1178,7 +1178,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                           type="button"
                           onClick={() => setSimStructure(st)}
                           className={`rounded-lg py-1.5 font-semibold transition-colors ${
-                            simStructure === st ? 'bg-white text-[#310264] shadow-xs' : 'text-slate-600'
+                            simStructure === st ? 'bg-white text-[#162E6E] shadow-xs' : 'text-slate-600'
                           }`}
                         >
                           {st === 'TERM' ? 'Term Loan' : 'Revolving'}
@@ -1191,7 +1191,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                 <div>
                   <div className="flex items-center justify-between mb-1.5">
                     <label className="font-semibold text-slate-600">Requested Amount (KES)</label>
-                    <span className="font-mono font-bold text-sm text-[#310264]">
+                    <span className="font-mono font-bold text-sm text-[#162E6E]">
                       {formatKes(simAmountKes * 100)}
                     </span>
                   </div>
@@ -1202,7 +1202,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                     step={50000}
                     value={Math.min(5000000, simAmountKes)}
                     onChange={(e) => setSimAmountKes(Number(e.target.value))}
-                    className="w-full accent-[#310264]"
+                    className="w-full accent-[#162E6E]"
                   />
                   <div className="mt-2 flex flex-wrap gap-2">
                     {[250000, 500000, 1000000, 2500000].map((preset) => (
@@ -1212,8 +1212,8 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                         onClick={() => setSimAmountKes(preset)}
                         className={`rounded-lg border px-2.5 py-1 font-mono font-semibold ${
                           simAmountKes === preset
-                            ? 'border-[#310264] bg-[#310264] text-white'
-                            : 'border-[#E6E0F0] bg-[#FAF8FD] text-[#310264]'
+                            ? 'border-[#162E6E] bg-[#162E6E] text-white'
+                            : 'border-[#DCE4F2] bg-[#F7F9FE] text-[#162E6E]'
                         }`}
                       >
                         KES {(preset / 1000).toLocaleString()}k
@@ -1241,8 +1241,8 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                         onClick={() => setSimTenorDays(t)}
                         className={`rounded-xl border px-3.5 py-2 font-semibold transition-colors ${
                           simTenorDays === t
-                            ? 'border-[#087F8C] bg-[#087F8C] text-white'
-                            : 'border-[#E6E0F0] bg-white text-slate-700 hover:bg-slate-50'
+                            ? 'border-[#17803A] bg-[#17803A] text-white'
+                            : 'border-[#DCE4F2] bg-white text-slate-700 hover:bg-slate-50'
                         }`}
                       >
                         {t}d ({Math.round(t / 30)}m)
@@ -1252,19 +1252,19 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                 </div>
               </div>
 
-              <div className="lg:col-span-6 rounded-2xl border border-[#E6E0F0] bg-[#FAF8FD] p-5 space-y-4">
+              <div className="lg:col-span-6 rounded-2xl border border-[#DCE4F2] bg-[#F7F9FE] p-5 space-y-4">
                 {/* SVG Cost Composition Donut + Core Readouts */}
                 <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-center">
                   <div className="sm:col-span-5 flex flex-col items-center">
                     <svg viewBox="0 0 92 92" className="w-28 h-28">
-                      <circle cx="46" cy="46" r="34" fill="none" stroke="#E6E0F0" strokeWidth="10" />
+                      <circle cx="46" cy="46" r="34" fill="none" stroke="#DCE4F2" strokeWidth="10" />
                       {/* Principal arc */}
                       <circle
                         cx="46"
                         cy="46"
                         r="34"
                         fill="none"
-                        stroke="#310264"
+                        stroke="#162E6E"
                         strokeWidth="10"
                         strokeDasharray={`${(simMetrics.principalPct / 100) * 213.6} 213.6`}
                         transform="rotate(-90 46 46)"
@@ -1275,51 +1275,51 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                         cy="46"
                         r="34"
                         fill="none"
-                        stroke="#087F8C"
+                        stroke="#17803A"
                         strokeWidth="10"
                         strokeDasharray={`${(simMetrics.interestPct / 100) * 213.6} 213.6`}
                         strokeDashoffset={-((simMetrics.principalPct / 100) * 213.6)}
                         transform="rotate(-90 46 46)"
                       />
-                      <text x="46" y="43" textAnchor="middle" className="fill-[#310264] font-bold text-[10px] font-mono">
+                      <text x="46" y="43" textAnchor="middle" className="fill-[#162E6E] font-bold text-[10px] font-mono">
                         {simMetrics.months}m
                       </text>
-                      <text x="46" y="55" textAnchor="middle" className="fill-[#5B4D72] text-[8px] font-semibold">
+                      <text x="46" y="55" textAnchor="middle" className="fill-[#4A5878] text-[8px] font-semibold">
                         {simMetrics.principalPct}% Prin.
                       </text>
                     </svg>
-                    <div className="flex flex-wrap justify-center gap-2 text-[10px] text-[#5B4D72]">
+                    <div className="flex flex-wrap justify-center gap-2 text-[10px] text-[#4A5878]">
                       <span className="inline-flex items-center gap-1">
-                        <span className="w-2 h-2 rounded-full bg-[#310264]" /> Principal
+                        <span className="w-2 h-2 rounded-full bg-[#162E6E]" /> Principal
                       </span>
                       <span className="inline-flex items-center gap-1">
-                        <span className="w-2 h-2 rounded-full bg-[#087F8C]" /> Int ({simMetrics.interestPct}%)
+                        <span className="w-2 h-2 rounded-full bg-[#17803A]" /> Int ({simMetrics.interestPct}%)
                       </span>
                     </div>
                   </div>
 
                   <div className="sm:col-span-7 grid grid-cols-2 gap-2.5 text-xs">
-                    <div className="rounded-xl bg-white p-3 border border-[#E6E0F0]">
-                      <p className="text-[10px] text-[#5B4D72]">Net Disbursement</p>
-                      <p className="mt-0.5 font-mono font-bold text-[#0f172a]">
+                    <div className="rounded-xl bg-white p-3 border border-[#DCE4F2]">
+                      <p className="text-[10px] text-[#4A5878]">Net Disbursement</p>
+                      <p className="mt-0.5 font-mono font-bold text-[#0F1B3D]">
                         {formatKes(simMetrics.netDisbursementKes * 100)}
                       </p>
                     </div>
-                    <div className="rounded-xl bg-white p-3 border border-[#E6E0F0]">
-                      <p className="text-[10px] text-[#5B4D72]">Monthly Instalment</p>
-                      <p className="mt-0.5 font-mono font-bold text-[#310264]">
+                    <div className="rounded-xl bg-white p-3 border border-[#DCE4F2]">
+                      <p className="text-[10px] text-[#4A5878]">Monthly Instalment</p>
+                      <p className="mt-0.5 font-mono font-bold text-[#162E6E]">
                         {formatKes(simMetrics.monthlyInstalmentKes * 100)}
                       </p>
                     </div>
-                    <div className="rounded-xl bg-teal-50 p-3 border border-teal-200">
-                      <p className="text-[10px] text-teal-800 font-semibold">Daily Paybill Split</p>
-                      <p className="mt-0.5 font-mono font-bold text-teal-950">
+                    <div className="rounded-xl bg-emerald-50 p-3 border border-emerald-200">
+                      <p className="text-[10px] text-emerald-800 font-semibold">Daily Paybill Split</p>
+                      <p className="mt-0.5 font-mono font-bold text-emerald-950">
                         {formatKes(simMetrics.dailySplitKes * 100)}
                       </p>
                     </div>
-                    <div className="rounded-xl bg-white p-3 border border-[#E6E0F0]">
-                      <p className="text-[10px] text-[#5B4D72]">Total Repayable</p>
-                      <p className="mt-0.5 font-mono font-bold text-[#0f172a]">
+                    <div className="rounded-xl bg-white p-3 border border-[#DCE4F2]">
+                      <p className="text-[10px] text-[#4A5878]">Total Repayable</p>
+                      <p className="mt-0.5 font-mono font-bold text-[#0F1B3D]">
                         {formatKes(simMetrics.totalRepayableKes * 100)}
                       </p>
                     </div>
@@ -1330,7 +1330,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                   <button
                     type="button"
                     onClick={() => setShowSimSchedule((v) => !v)}
-                    className="inline-flex items-center gap-1 text-xs font-bold text-[#310264] hover:underline"
+                    className="inline-flex items-center gap-1 text-xs font-bold text-[#162E6E] hover:underline"
                   >
                     {showSimSchedule ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
                     {showSimSchedule ? 'Hide' : 'Preview'} {simMetrics.months}-Month Instalment Table
@@ -1345,7 +1345,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                         tenorDays: simTenorDays,
                       })
                     }
-                    className="inline-flex items-center gap-2 rounded-xl bg-[#F86805] hover:bg-[#e05b00] px-4 py-2.5 text-xs font-bold text-white shadow-xs"
+                    className="inline-flex items-center gap-2 rounded-xl bg-[#17803A] hover:bg-[#126430] px-4 py-2.5 text-xs font-bold text-white shadow-xs"
                   >
                     Apply with These Terms <ArrowRight className="w-3.5 h-3.5" />
                   </button>
@@ -1355,10 +1355,10 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
 
             {/* EXPANDABLE MONTH-BY-MONTH SCHEDULE PREVIEW */}
             {showSimSchedule && (
-              <div className="rounded-xl border border-[#E6E0F0] overflow-x-auto">
+              <div className="rounded-xl border border-[#DCE4F2] overflow-x-auto">
                 <table className="w-full text-left border-collapse text-xs">
                   <thead>
-                    <tr className="bg-[#FAF8FD] border-b border-[#E6E0F0] text-[#5B4D72] uppercase tracking-wider">
+                    <tr className="bg-[#F7F9FE] border-b border-[#DCE4F2] text-[#4A5878] uppercase tracking-wider">
                       <th className="py-2.5 px-4 font-semibold">Month</th>
                       <th className="py-2.5 px-4 font-semibold text-right">Principal</th>
                       <th className="py-2.5 px-4 font-semibold text-right">Interest</th>
@@ -1366,15 +1366,15 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                       <th className="py-2.5 px-4 font-semibold text-right">Ending Balance</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[#E6E0F0]/70">
+                  <tbody className="divide-y divide-[#DCE4F2]/70">
                     {simMetrics.schedulePreview.map((row) => (
                       <tr key={row.m} className="hover:bg-slate-50/70">
-                        <td className="py-2 px-4 font-mono font-bold text-[#310264]">Month {row.m}</td>
+                        <td className="py-2 px-4 font-mono font-bold text-[#162E6E]">Month {row.m}</td>
                         <td className="py-2 px-4 text-right font-mono">{formatKes(row.principal * 100)}</td>
-                        <td className="py-2 px-4 text-right font-mono text-[#5B4D72]">
+                        <td className="py-2 px-4 text-right font-mono text-[#4A5878]">
                           {formatKes(row.interest * 100)}
                         </td>
-                        <td className="py-2 px-4 text-right font-mono font-bold text-[#0f172a]">
+                        <td className="py-2 px-4 text-right font-mono font-bold text-[#0F1B3D]">
                           {formatKes(row.total * 100)}
                         </td>
                         <td className="py-2 px-4 text-right font-mono text-slate-600">
@@ -1389,32 +1389,32 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
           </div>
 
           {/* COLLAPSIBLE COMPARISON MATRIX */}
-          <div className="rounded-2xl border border-[#E6E0F0] bg-white shadow-sm overflow-hidden">
+          <div className="rounded-2xl border border-[#DCE4F2] bg-white shadow-sm overflow-hidden">
             <div
               onClick={() => setShowCompareMatrix((v) => !v)}
-              className="cursor-pointer px-6 py-4 flex flex-wrap items-center justify-between gap-2 hover:bg-[#FAF8FD]/60"
+              className="cursor-pointer px-6 py-4 flex flex-wrap items-center justify-between gap-2 hover:bg-[#F7F9FE]/60"
             >
               <div className="flex items-center gap-2">
                 {showCompareMatrix ? (
-                  <ChevronDown className="w-4 h-4 text-[#310264]" />
+                  <ChevronDown className="w-4 h-4 text-[#162E6E]" />
                 ) : (
-                  <ChevronRight className="w-4 h-4 text-[#310264]" />
+                  <ChevronRight className="w-4 h-4 text-[#162E6E]" />
                 )}
-                <h3 className="text-sm font-bold text-[#0f172a]">Side-by-Side Product Comparison Matrix</h3>
+                <h3 className="text-sm font-bold text-[#0F1B3D]">Side-by-Side Product Comparison Matrix</h3>
               </div>
-              <span className="text-xs text-[#5B4D72]">
+              <span className="text-xs text-[#4A5878]">
                 {showCompareMatrix ? 'Click to collapse' : 'Expand to compare rates, tickets & Paybill split rules'}
               </span>
             </div>
 
             {showCompareMatrix && (
-              <div className="border-t border-[#E6E0F0]">
+              <div className="border-t border-[#DCE4F2]">
                 {smePayrollProducts.length > 0 && (
-                  <div className="px-6 py-2.5 bg-[#FAF8FD] border-b border-[#E6E0F0] flex justify-end">
+                  <div className="px-6 py-2.5 bg-[#F7F9FE] border-b border-[#DCE4F2] flex justify-end">
                     <button
                       type="button"
                       onClick={() => setShowSmeProducts((v) => !v)}
-                      className="text-xs font-semibold text-[#310264] hover:underline"
+                      className="text-xs font-semibold text-[#162E6E] hover:underline"
                     >
                       {showSmeProducts ? 'Hide' : 'Include'} Employer Payroll Products ({smePayrollProducts.length})
                     </button>
@@ -1423,7 +1423,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                 <div className="overflow-x-auto">
                   <table className="w-full text-left border-collapse text-xs">
                     <thead>
-                      <tr className="bg-[#FAF8FD] border-b border-[#E6E0F0] text-[#5B4D72] uppercase tracking-wider">
+                      <tr className="bg-[#F7F9FE] border-b border-[#DCE4F2] text-[#4A5878] uppercase tracking-wider">
                         <th className="py-3 px-4 font-semibold">Product</th>
                         <th className="py-3 px-4 font-semibold">Structure</th>
                         <th className="py-3 px-4 font-semibold">Ticket Range</th>
@@ -1432,12 +1432,12 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                         <th className="py-3 px-4 font-semibold">Split Paybill</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-[#E6E0F0]/70">
+                    <tbody className="divide-y divide-[#DCE4F2]/70">
                       {[...clientProducts, ...(showSmeProducts ? smePayrollProducts : [])].map((p) => (
                         <tr key={p.id} className="hover:bg-slate-50/70">
-                          <td className="py-3 px-4 font-semibold text-[#0f172a]">
+                          <td className="py-3 px-4 font-semibold text-[#0F1B3D]">
                             {p.name}
-                            <span className="block text-[11px] font-normal text-[#5B4D72]">{p.code}</span>
+                            <span className="block text-[11px] font-normal text-[#4A5878]">{p.code}</span>
                           </td>
                           <td className="py-3 px-4">
                             <Badge tone="teal">{p.structure.replace(/_/g, ' ')}</Badge>
@@ -1445,7 +1445,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                           <td className="py-3 px-4 font-mono">
                             {formatKes(p.min_amount_cents)} – {formatKes(p.max_amount_cents)}
                           </td>
-                          <td className="py-3 px-4 font-mono font-semibold text-[#310264]">
+                          <td className="py-3 px-4 font-mono font-semibold text-[#162E6E]">
                             {(p.interest_rate_bps / 100).toFixed(2)}% / mo
                           </td>
                           <td className="py-3 px-4 font-mono">{(p.fee_bps / 100).toFixed(2)}%</td>
@@ -1468,11 +1468,11 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
       ) : isApplyView ? (
         <>
           {/* APPLY NOW — 3-STEP WIZARD HERO WITH DRAFT AUTO-SAVE */}
-          <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#064e56] via-[#087F8C] to-[#0d9488] p-6 sm:p-7 text-white shadow-xl">
+          <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#254F2E] via-[#126430] to-[#126430] p-6 sm:p-7 text-white shadow-xl">
             <div className="relative flex flex-col lg:flex-row lg:items-center lg:justify-between gap-5">
               <div className="space-y-2 max-w-2xl">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="inline-flex items-center gap-2 rounded-full bg-white/15 px-3 py-1 text-xs font-semibold uppercase tracking-wider text-teal-50">
+                  <span className="inline-flex items-center gap-2 rounded-full bg-white/15 px-3 py-1 text-xs font-semibold uppercase tracking-wider text-emerald-50">
                     <Sparkles className="w-3.5 h-3.5" />
                     3-Step Guided Wizard &bull; Real-Time Approval Readiness
                   </span>
@@ -1485,7 +1485,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                 <h2 className="text-2xl sm:text-3xl font-bold tracking-tight">
                   Apply for Business Credit
                 </h2>
-                <p className="text-sm text-teal-50/90">
+                <p className="text-sm text-emerald-50/90">
                   Progress saves automatically as you complete product terms, cashflow metrics, and final review.
                 </p>
               </div>
@@ -1501,10 +1501,10 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                     onClick={() => setWizardStep(item.step)}
                     className={`rounded-xl px-3.5 py-2 text-xs font-bold transition-all ${
                       wizardStep === item.step
-                        ? 'bg-white text-[#087F8C] shadow-sm'
+                        ? 'bg-white text-[#17803A] shadow-sm'
                         : wizardStep > item.step
                         ? 'bg-emerald-400/25 text-white border border-emerald-200/40'
-                        : 'bg-white/10 text-teal-100 hover:bg-white/20'
+                        : 'bg-white/10 text-emerald-100 hover:bg-white/20'
                     }`}
                   >
                     {item.label}
@@ -1551,8 +1551,8 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
           )}
 
           {storedDraftAvailable && (
-            <div className="rounded-2xl border border-purple-200 bg-purple-50/70 p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs">
-              <span className="text-[#310264] font-medium">
+            <div className="rounded-2xl border border-blue-200 bg-blue-50/70 p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+              <span className="text-[#162E6E] font-medium">
                 Previous draft found ({formatKes(storedDraftAvailable.requestedAmountKes * 100)} —{' '}
                 {storedDraftAvailable.productFamily.replace(/_/g, ' ')}).
               </span>
@@ -1565,7 +1565,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                     setStoredDraftAvailable(null);
                     onNotify('Restored saved application draft.');
                   }}
-                  className="rounded-lg bg-[#310264] px-3 py-1.5 font-bold text-white"
+                  className="rounded-lg bg-[#162E6E] px-3 py-1.5 font-bold text-white"
                 >
                   Restore Saved Draft
                 </button>
@@ -1608,13 +1608,13 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
           <div className="grid gap-6 lg:grid-cols-12 items-start">
             <form
               onSubmit={handleSubmitWizard}
-              className="lg:col-span-8 rounded-2xl border border-[#E6E0F0] bg-white p-6 shadow-sm space-y-5 text-xs"
+              className="lg:col-span-8 rounded-2xl border border-[#DCE4F2] bg-white p-6 shadow-sm space-y-5 text-xs"
             >
               {wizardStep === 1 && (
                 <div className="space-y-5">
                   <div>
-                    <h3 className="text-base font-bold text-[#0f172a]">Step 1 — Product Family &amp; Facility Terms</h3>
-                    <p className="text-xs text-[#5B4D72] mt-0.5">Select the credit line tailored to your objective.</p>
+                    <h3 className="text-base font-bold text-[#0F1B3D]">Step 1 — Product Family &amp; Facility Terms</h3>
+                    <p className="text-xs text-[#4A5878] mt-0.5">Select the credit line tailored to your objective.</p>
                   </div>
 
                   <div className="grid sm:grid-cols-2 gap-3">
@@ -1628,16 +1628,16 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                           onClick={() => setApplyForm((prev) => ({ ...prev, productFamily: p.family as ClientApplyFormState['productFamily'], productId: p.id, structure: fitStructure(p, prev.structure) }))}
                           className={`text-left rounded-2xl border p-4 transition-all ${
                             active
-                              ? 'border-[#087F8C] bg-[#087F8C]/5 ring-2 ring-[#087F8C]/20'
-                              : 'border-[#E6E0F0] hover:border-[#087F8C]/40'
+                              ? 'border-[#17803A] bg-[#17803A]/5 ring-2 ring-[#17803A]/20'
+                              : 'border-[#DCE4F2] hover:border-[#17803A]/40'
                           }`}
                         >
                           <div className="flex items-center justify-between">
-                            <Icon className={`w-5 h-5 ${active ? 'text-[#087F8C]' : 'text-slate-400'}`} />
+                            <Icon className={`w-5 h-5 ${active ? 'text-[#17803A]' : 'text-slate-400'}`} />
                             {active && <Badge tone="teal">Selected</Badge>}
                           </div>
-                          <p className="mt-2 font-bold text-sm text-[#0f172a]">{p.name}</p>
-                          <p className="mt-0.5 text-[11px] text-[#5B4D72]">{(p.interest_rate_bps / 100).toFixed(2)}% a month &bull; {formatKes(p.min_amount_cents)} to {formatKes(p.max_amount_cents)}</p>
+                          <p className="mt-2 font-bold text-sm text-[#0F1B3D]">{p.name}</p>
+                          <p className="mt-0.5 text-[11px] text-[#4A5878]">{(p.interest_rate_bps / 100).toFixed(2)}% a month &bull; {formatKes(p.min_amount_cents)} to {formatKes(p.max_amount_cents)}</p>
                         </button>
                       );
                     })}
@@ -1653,7 +1653,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                             type="button"
                             onClick={() => setApplyForm((prev) => ({ ...prev, structure: st }))}
                             className={`rounded-lg py-2 font-semibold transition-colors ${
-                              applyForm.structure === st ? 'bg-white text-[#310264] shadow-xs' : 'text-slate-600'
+                              applyForm.structure === st ? 'bg-white text-[#162E6E] shadow-xs' : 'text-slate-600'
                             }`}
                           >
                             {st === 'TERM' ? 'Term Loan' : 'Revolving Credit'}
@@ -1670,7 +1670,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                         onChange={(e) =>
                           setApplyForm((prev) => ({ ...prev, requestedAmountKes: Number(e.target.value) }))
                         }
-                        className="w-full rounded-xl border border-[#E6E0F0] px-3.5 py-2.5 font-mono font-bold text-[#0f172a]"
+                        className="w-full rounded-xl border border-[#DCE4F2] px-3.5 py-2.5 font-mono font-bold text-[#0F1B3D]"
                       />
                     </div>
                   </div>
@@ -1685,7 +1685,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                       onChange={(e) =>
                         setApplyForm((prev) => ({ ...prev, requestedAmountKes: Number(e.target.value) }))
                       }
-                      className="w-full accent-[#087F8C]"
+                      className="w-full accent-[#17803A]"
                     />
                     <div className="mt-2 flex flex-wrap gap-2">
                       {[250000, 500000, 1000000, 2000000].map((amt) => (
@@ -1693,7 +1693,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                           key={amt}
                           type="button"
                           onClick={() => setApplyForm((prev) => ({ ...prev, requestedAmountKes: amt }))}
-                          className="rounded-lg border border-[#E6E0F0] bg-[#FAF8FD] hover:bg-purple-50 px-2.5 py-1 font-mono font-semibold text-[#310264]"
+                          className="rounded-lg border border-[#DCE4F2] bg-[#F7F9FE] hover:bg-blue-50 px-2.5 py-1 font-mono font-semibold text-[#162E6E]"
                         >
                           KES {(amt / 1000).toLocaleString()}k
                         </button>
@@ -1726,8 +1726,8 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                           onClick={() => setApplyForm((prev) => ({ ...prev, tenorDays: t }))}
                           className={`rounded-xl border px-3.5 py-2 font-semibold ${
                             applyForm.tenorDays === t
-                              ? 'border-[#087F8C] bg-[#087F8C] text-white'
-                              : 'border-[#E6E0F0] bg-white text-slate-700'
+                              ? 'border-[#17803A] bg-[#17803A] text-white'
+                              : 'border-[#DCE4F2] bg-white text-slate-700'
                           }`}
                         >
                           {t} days
@@ -1740,7 +1740,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                     <button
                       type="button"
                       onClick={() => setWizardStep(2)}
-                      className="inline-flex items-center gap-2 rounded-xl bg-[#310264] hover:bg-[#46078d] px-5 py-2.5 font-semibold text-white"
+                      className="inline-flex items-center gap-2 rounded-xl bg-[#162E6E] hover:bg-[#032798] px-5 py-2.5 font-semibold text-white"
                     >
                       Continue to Cashflow &amp; Collateral <ArrowRight className="w-4 h-4" />
                     </button>
@@ -1751,10 +1751,10 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
               {wizardStep === 2 && (
                 <div className="space-y-5">
                   <div>
-                    <h3 className="text-base font-bold text-[#0f172a]">
+                    <h3 className="text-base font-bold text-[#0F1B3D]">
                       Step 2 — Business Cashflow, Purpose &amp; Security
                     </h3>
-                    <p className="text-xs text-[#5B4D72] mt-0.5">
+                    <p className="text-xs text-[#4A5878] mt-0.5">
                       Used to validate pro-forma DSCR and automated Split-Paybill sizing.
                     </p>
                   </div>
@@ -1769,7 +1769,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                         onChange={(e) =>
                           setApplyForm((prev) => ({ ...prev, monthlyRevenueKes: Number(e.target.value) }))
                         }
-                        className="w-full rounded-xl border border-[#E6E0F0] px-3.5 py-2.5 font-mono"
+                        className="w-full rounded-xl border border-[#DCE4F2] px-3.5 py-2.5 font-mono"
                       />
                     </div>
                     <div>
@@ -1781,18 +1781,18 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                         onChange={(e) =>
                           setApplyForm((prev) => ({ ...prev, monthlyExpenseKes: Number(e.target.value) }))
                         }
-                        className="w-full rounded-xl border border-[#E6E0F0] px-3.5 py-2.5 font-mono"
+                        className="w-full rounded-xl border border-[#DCE4F2] px-3.5 py-2.5 font-mono"
                       />
                     </div>
                   </div>
 
                   <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-3">
-                    <label className="inline-flex items-center gap-2 font-semibold text-[#0f172a] cursor-pointer">
+                    <label className="inline-flex items-center gap-2 font-semibold text-[#0F1B3D] cursor-pointer">
                       <input
                         type="checkbox"
                         checked={includeMrr}
                         onChange={(e) => setIncludeMrr(e.target.checked)}
-                        className="rounded border-slate-300 text-[#087F8C]"
+                        className="rounded border-slate-300 text-[#17803A]"
                       />
                       My business has recurring subscriber / contract revenue (MRR / ARR)
                     </label>
@@ -1813,7 +1813,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                         <div className="flex items-end">
                           <div className="w-full rounded-xl bg-white border border-slate-200 px-3 py-2">
                             <span className="text-[10px] text-slate-400 block">70% ARR Policy Cap</span>
-                            <span className="font-mono font-bold text-[#310264]">
+                            <span className="font-mono font-bold text-[#162E6E]">
                               {formatKes(Math.round(applyForm.mrrKes * 12 * 0.7) * 100)}
                             </span>
                           </div>
@@ -1830,7 +1830,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                           key={tpl}
                           type="button"
                           onClick={() => setApplyForm((prev) => ({ ...prev, purpose: tpl }))}
-                          className="rounded-full border border-[#E6E0F0] bg-[#FAF8FD] hover:bg-purple-50 px-2.5 py-1 text-[11px] font-medium text-[#310264]"
+                          className="rounded-full border border-[#DCE4F2] bg-[#F7F9FE] hover:bg-blue-50 px-2.5 py-1 text-[11px] font-medium text-[#162E6E]"
                         >
                           + {tpl}
                         </button>
@@ -1842,7 +1842,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                       value={applyForm.purpose}
                       onChange={(e) => setApplyForm((prev) => ({ ...prev, purpose: e.target.value }))}
                       placeholder="Describe how the funds will grow revenue or fulfil contracts..."
-                      className="w-full rounded-xl border border-[#E6E0F0] p-3"
+                      className="w-full rounded-xl border border-[#DCE4F2] p-3"
                     />
                   </div>
 
@@ -1855,16 +1855,16 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                       value={applyForm.collateralSummary}
                       onChange={(e) => setApplyForm((prev) => ({ ...prev, collateralSummary: e.target.value }))}
                       placeholder="e.g. Paybill receivables assignment, network hardware, or stock chattel"
-                      className="w-full rounded-xl border border-[#E6E0F0] px-3.5 py-2.5"
+                      className="w-full rounded-xl border border-[#DCE4F2] px-3.5 py-2.5"
                     />
                   </div>
 
-                  <label className="flex items-center gap-2 rounded-xl border border-teal-200 bg-teal-50/50 p-3 text-teal-950 font-medium cursor-pointer">
+                  <label className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50/50 p-3 text-emerald-950 font-medium cursor-pointer">
                     <input
                       type="checkbox"
                       checked={preferSplitRepay}
                       onChange={(e) => setPreferSplitRepay(e.target.checked)}
-                      className="rounded border-teal-300 text-teal-700"
+                      className="rounded border-emerald-300 text-emerald-700"
                     />
                     Opt-in for Automated Daily Paybill Split Repayment ({formatKes(applyMetrics.dailySplitKes * 100)}/day)
                   </label>
@@ -1880,7 +1880,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                     <button
                       type="button"
                       onClick={() => setWizardStep(3)}
-                      className="inline-flex items-center gap-2 rounded-xl bg-[#310264] hover:bg-[#46078d] px-5 py-2.5 font-semibold text-white"
+                      className="inline-flex items-center gap-2 rounded-xl bg-[#162E6E] hover:bg-[#032798] px-5 py-2.5 font-semibold text-white"
                     >
                       Review &amp; Confirm <ArrowRight className="w-4 h-4" />
                     </button>
@@ -1892,40 +1892,40 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                 <div className="space-y-5">
                   <div className="flex items-center justify-between">
                     <div>
-                      <h3 className="text-base font-bold text-[#0f172a]">Step 3 — Term-Sheet Review &amp; Submit</h3>
-                      <p className="text-xs text-[#5B4D72] mt-0.5">Verify terms and first 3 scheduled instalments.</p>
+                      <h3 className="text-base font-bold text-[#0F1B3D]">Step 3 — Term-Sheet Review &amp; Submit</h3>
+                      <p className="text-xs text-[#4A5878] mt-0.5">Verify terms and first 3 scheduled instalments.</p>
                     </div>
                     <Badge tone="teal">KYC {kyc.profile?.kyc_status || 'Unverified'}</Badge>
                   </div>
 
-                  <div className="rounded-2xl border border-[#E6E0F0] bg-[#FAF8FD] p-4 grid sm:grid-cols-2 gap-3 text-xs">
+                  <div className="rounded-2xl border border-[#DCE4F2] bg-[#F7F9FE] p-4 grid sm:grid-cols-2 gap-3 text-xs">
                     <div>
-                      <span className="text-[#5B4D72]">Product &amp; Structure</span>
-                      <p className="font-bold text-[#0f172a] mt-0.5">
+                      <span className="text-[#4A5878]">Product &amp; Structure</span>
+                      <p className="font-bold text-[#0F1B3D] mt-0.5">
                         {applyForm.productFamily.replace(/_/g, ' ')} ({applyForm.structure})
                       </p>
                     </div>
                     <div>
-                      <span className="text-[#5B4D72]">Requested Principal</span>
-                      <p className="font-mono font-bold text-[#310264] mt-0.5">
+                      <span className="text-[#4A5878]">Requested Principal</span>
+                      <p className="font-mono font-bold text-[#162E6E] mt-0.5">
                         {formatKes(applyForm.requestedAmountKes * 100)} ({applyForm.tenorDays} days)
                       </p>
                     </div>
                     <div>
-                      <span className="text-[#5B4D72]">Declared Monthly Cashflow</span>
-                      <p className="font-mono font-semibold text-[#0f172a] mt-0.5">
+                      <span className="text-[#4A5878]">Declared Monthly Cashflow</span>
+                      <p className="font-mono font-semibold text-[#0F1B3D] mt-0.5">
                         Rev {formatKes(applyForm.monthlyRevenueKes * 100)} / Exp {formatKes(applyForm.monthlyExpenseKes * 100)}
                       </p>
                     </div>
                     <div>
-                      <span className="text-[#5B4D72]">Est. DSCR &amp; Paybill Split</span>
-                      <p className="font-mono font-semibold text-teal-800 mt-0.5">
+                      <span className="text-[#4A5878]">Est. DSCR &amp; Paybill Split</span>
+                      <p className="font-mono font-semibold text-emerald-800 mt-0.5">
                         {applyMetrics.dscr.toFixed(2)}x &bull; {formatKes(applyMetrics.dailySplitKes * 100)} / day
                       </p>
                     </div>
                     <div className="sm:col-span-2">
-                      <span className="text-[#5B4D72]">Purpose &amp; Security</span>
-                      <p className="font-medium text-[#0f172a] mt-0.5">
+                      <span className="text-[#4A5878]">Purpose &amp; Security</span>
+                      <p className="font-medium text-[#0F1B3D] mt-0.5">
                         {applyForm.purpose}
                         {applyForm.collateralSummary ? ` — Security: ${applyForm.collateralSummary}` : ''}
                       </p>
@@ -1933,18 +1933,18 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                   </div>
 
                   {/* Step 3 Repayment Snapshot */}
-                  <div className="rounded-xl border border-[#E6E0F0] overflow-hidden">
-                    <div className="bg-slate-50 px-4 py-2 font-bold text-[#310264] border-b border-[#E6E0F0]">
+                  <div className="rounded-xl border border-[#DCE4F2] overflow-hidden">
+                    <div className="bg-slate-50 px-4 py-2 font-bold text-[#162E6E] border-b border-[#DCE4F2]">
                       First 3 Projected Monthly Instalments
                     </div>
                     <div className="divide-y divide-slate-100">
                       {applyMetrics.previewInstalments.map((inst) => (
                         <div key={inst.m} className="px-4 py-2 flex justify-between font-mono text-[11px]">
-                          <span className="font-bold text-[#310264]">Month {inst.m}</span>
-                          <span className="text-[#5B4D72]">
+                          <span className="font-bold text-[#162E6E]">Month {inst.m}</span>
+                          <span className="text-[#4A5878]">
                             Prin {formatKes(inst.principal * 100)} + Int {formatKes(inst.interest * 100)}
                           </span>
-                          <span className="font-bold text-[#0f172a]">{formatKes(inst.total * 100)}</span>
+                          <span className="font-bold text-[#0F1B3D]">{formatKes(inst.total * 100)}</span>
                         </div>
                       ))}
                     </div>
@@ -1955,7 +1955,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                       type="checkbox"
                       checked={declaredTruth}
                       onChange={(e) => setDeclaredTruth(e.target.checked)}
-                      className="mt-0.5 rounded border-slate-300 text-[#087F8C]"
+                      className="mt-0.5 rounded border-slate-300 text-[#17803A]"
                     />
                     <span className="text-slate-600 leading-relaxed">
                       I confirm that the financial disclosures above reflect true business operations for{' '}
@@ -1974,7 +1974,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                     <button
                       type="submit"
                       disabled={readOnly || submitting || !declaredTruth} title={readOnly ? 'Only the account owner, a client admin or the Finance Manager can apply for credit.' : undefined}
-                      className="inline-flex items-center gap-2 rounded-xl bg-[#F86805] hover:bg-[#e05b00] px-6 py-2.5 font-bold text-white shadow-sm disabled:opacity-50"
+                      className="inline-flex items-center gap-2 rounded-xl bg-[#17803A] hover:bg-[#126430] px-6 py-2.5 font-bold text-white shadow-sm disabled:opacity-50"
                     >
                       <CheckCircle2 className="w-4 h-4" />
                       {submitting ? 'Submitting...' : 'Submit Financing Application'}
@@ -1985,10 +1985,10 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
             </form>
 
             {/* STICKY LIVE TERM SHEET + 5-POINT APPROVAL READINESS METER */}
-            <div className="lg:col-span-4 rounded-2xl border border-[#E6E0F0] bg-white p-5 shadow-sm space-y-4 lg:sticky lg:top-4 text-xs">
+            <div className="lg:col-span-4 rounded-2xl border border-[#DCE4F2] bg-white p-5 shadow-sm space-y-4 lg:sticky lg:top-4 text-xs">
               <div className="flex items-center justify-between">
-                <h3 className="text-sm font-bold text-[#310264] flex items-center gap-2">
-                  <TrendingUp className="w-4 h-4 text-[#087F8C]" />
+                <h3 className="text-sm font-bold text-[#162E6E] flex items-center gap-2">
+                  <TrendingUp className="w-4 h-4 text-[#17803A]" />
                   Live Term Sheet &amp; Readiness
                 </h3>
                 <Badge tone={applyMetrics.dscr >= 1.25 ? 'green' : applyMetrics.dscr >= 1.0 ? 'gold' : 'red'}>
@@ -1998,31 +1998,31 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
 
               <div className="space-y-2 divide-y divide-slate-100">
                 <div className="flex justify-between pt-1">
-                  <span className="text-[#5B4D72]">Requested Principal</span>
-                  <span className="font-mono font-bold text-[#0f172a]">
+                  <span className="text-[#4A5878]">Requested Principal</span>
+                  <span className="font-mono font-bold text-[#0F1B3D]">
                     {formatKes(applyForm.requestedAmountKes * 100)}
                   </span>
                 </div>
                 <div className="flex justify-between pt-2">
-                  <span className="text-[#5B4D72]">Monthly Rate / Fee</span>
+                  <span className="text-[#4A5878]">Monthly Rate / Fee</span>
                   <span className="font-mono font-semibold">
                     {applyMetrics.ratePct}% / mo &bull; {applyMetrics.feePct}%
                   </span>
                 </div>
                 <div className="flex justify-between pt-2">
-                  <span className="text-[#5B4D72]">Est. Monthly Instalment</span>
-                  <span className="font-mono font-bold text-[#310264]">
+                  <span className="text-[#4A5878]">Est. Monthly Instalment</span>
+                  <span className="font-mono font-bold text-[#162E6E]">
                     {formatKes(applyMetrics.monthlyInstalmentKes * 100)}
                   </span>
                 </div>
                 <div className="flex justify-between pt-2">
-                  <span className="text-[#5B4D72]">Daily Split Paybill Slice</span>
-                  <span className="font-mono font-bold text-[#087F8C]">
+                  <span className="text-[#4A5878]">Daily Split Paybill Slice</span>
+                  <span className="font-mono font-bold text-[#17803A]">
                     {formatKes(applyMetrics.dailySplitKes * 100)} / day
                   </span>
                 </div>
                 <div className="flex justify-between pt-2">
-                  <span className="text-[#5B4D72]">Net Monthly Surplus</span>
+                  <span className="text-[#4A5878]">Net Monthly Surplus</span>
                   <span
                     className={`font-mono font-bold ${
                       applyMetrics.netSurplusKes > 0 ? 'text-emerald-700' : 'text-rose-700'
@@ -2034,8 +2034,8 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
               </div>
 
               {/* 5-Point Approval Readiness Score */}
-              <div className="rounded-xl bg-[#FAF8FD] border border-[#E6E0F0] p-3.5 space-y-2.5">
-                <div className="flex justify-between font-bold text-[#310264]">
+              <div className="rounded-xl bg-[#F7F9FE] border border-[#DCE4F2] p-3.5 space-y-2.5">
+                <div className="flex justify-between font-bold text-[#162E6E]">
                   <span>Approval Readiness Score</span>
                   <span className="font-mono">{applyMetrics.readinessPct}%</span>
                 </div>
@@ -2045,7 +2045,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                       applyMetrics.readinessPct >= 80
                         ? 'bg-emerald-500'
                         : applyMetrics.readinessPct >= 60
-                        ? 'bg-[#087F8C]'
+                        ? 'bg-[#17803A]'
                         : 'bg-amber-500'
                     }`}
                     style={{ width: `${applyMetrics.readinessPct}%` }}
@@ -2057,7 +2057,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                       <CheckCircle2
                         className={`w-3.5 h-3.5 shrink-0 ${c.ok ? 'text-emerald-600' : 'text-slate-300'}`}
                       />
-                      <span className={c.ok ? 'text-[#0f172a] font-medium' : 'text-slate-400'}>{c.label}</span>
+                      <span className={c.ok ? 'text-[#0F1B3D] font-medium' : 'text-slate-400'}>{c.label}</span>
                     </div>
                   ))}
                 </div>
@@ -2068,15 +2068,15 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
       ) : (
         <>
           {/* APPLICATIONS PIPELINE HERO */}
-          <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#1f0b3a] via-[#310264] to-[#4a127d] p-6 sm:p-7 text-white shadow-xl">
+          <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#0A1C48] via-[#162E6E] to-[#092B8B] p-6 sm:p-7 text-white shadow-xl">
             <div className="relative flex flex-col lg:flex-row lg:items-center lg:justify-between gap-5">
               <div className="space-y-1.5">
-                <div className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3 py-1 text-xs font-semibold uppercase tracking-wider text-purple-200">
+                <div className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3 py-1 text-xs font-semibold uppercase tracking-wider text-blue-200">
                   <ShieldCheck className="w-3.5 h-3.5" />
                   Live Underwriting Pipeline &amp; Decision Audit
                 </div>
                 <h2 className="text-2xl sm:text-3xl font-bold tracking-tight">My Financing Applications</h2>
-                <p className="text-sm text-purple-100/90">
+                <p className="text-sm text-blue-100/90">
                   Switch between Cards, Kanban Board, or Table view to monitor underwriting milestones and export dossiers.
                 </p>
               </div>
@@ -2096,28 +2096,28 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
 
           {/* 4-CARD KPI STRIP */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-xs">
-              <p className="text-xs font-semibold text-[#5B4D72]">Total Applications</p>
-              <p className="mt-1.5 text-2xl font-bold font-mono text-[#0f172a]">{appStats.total}</p>
+            <div className="rounded-2xl border border-[#DCE4F2] bg-white p-4 shadow-xs">
+              <p className="text-xs font-semibold text-[#4A5878]">Total Applications</p>
+              <p className="mt-1.5 text-2xl font-bold font-mono text-[#0F1B3D]">{appStats.total}</p>
             </div>
-            <div className="rounded-2xl border border-purple-200 bg-purple-50/40 p-4 shadow-xs">
-              <p className="text-xs font-semibold text-purple-800">In Underwriting</p>
-              <p className="mt-1.5 text-2xl font-bold font-mono text-purple-950">{appStats.inReview}</p>
+            <div className="rounded-2xl border border-blue-200 bg-blue-50/40 p-4 shadow-xs">
+              <p className="text-xs font-semibold text-blue-800">In Underwriting</p>
+              <p className="mt-1.5 text-2xl font-bold font-mono text-blue-950">{appStats.inReview}</p>
             </div>
             <div className="rounded-2xl border border-emerald-200 bg-emerald-50/40 p-4 shadow-xs">
               <p className="text-xs font-semibold text-emerald-800">Approved / Disbursed</p>
               <p className="mt-1.5 text-2xl font-bold font-mono text-emerald-950">{appStats.approvedOrFunded}</p>
             </div>
-            <div className="rounded-2xl border border-teal-200 bg-teal-50/40 p-4 shadow-xs">
-              <p className="text-xs font-semibold text-teal-800">Total Requested Volume</p>
-              <p className="mt-1.5 text-2xl font-bold font-mono text-teal-950">
+            <div className="rounded-2xl border border-emerald-200 bg-emerald-50/40 p-4 shadow-xs">
+              <p className="text-xs font-semibold text-emerald-800">Total Requested Volume</p>
+              <p className="mt-1.5 text-2xl font-bold font-mono text-emerald-950">
                 {formatKes(appStats.totalRequestedCents)}
               </p>
             </div>
           </div>
 
           {/* SEARCH, STATUS FILTER PILLS & 3-MODE VIEW SWITCHER */}
-          <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-xs flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 text-xs">
+          <div className="rounded-2xl border border-[#DCE4F2] bg-white p-4 shadow-xs flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 text-xs">
             <div className="relative flex-1 max-w-md">
               <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
@@ -2125,7 +2125,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Search by Application No., product, or purpose..."
-                className="w-full rounded-xl border border-[#E6E0F0] pl-9 pr-3 py-2 focus:outline-none focus:ring-2 focus:ring-[#310264]"
+                className="w-full rounded-xl border border-[#DCE4F2] pl-9 pr-3 py-2 focus:outline-none focus:ring-2 focus:ring-[#162E6E]"
               />
             </div>
 
@@ -2147,8 +2147,8 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                     onClick={() => setStatusFilter(tab.id)}
                     className={`rounded-xl px-3 py-1.5 font-semibold transition-colors ${
                       statusFilter === tab.id
-                        ? 'bg-[#310264] text-white'
-                        : 'bg-[#FAF8FD] text-[#5B4D72] hover:bg-purple-50'
+                        ? 'bg-[#162E6E] text-white'
+                        : 'bg-[#F7F9FE] text-[#4A5878] hover:bg-blue-50'
                     }`}
                   >
                     {tab.label}
@@ -2169,7 +2169,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                       type="button"
                       onClick={() => setAppsViewMode(v.id)}
                       className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 font-semibold ${
-                        appsViewMode === v.id ? 'bg-white text-[#310264] shadow-xs' : 'text-slate-600'
+                        appsViewMode === v.id ? 'bg-white text-[#162E6E] shadow-xs' : 'text-slate-600'
                       }`}
                     >
                       <Icon className="w-3.5 h-3.5" /> {v.label}
@@ -2181,10 +2181,10 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
           </div>
 
           {filteredApps.length === 0 ? (
-            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-10 text-center space-y-3">
+            <div className="rounded-2xl border border-[#DCE4F2] bg-white p-10 text-center space-y-3">
               <FileSpreadsheet className="w-8 h-8 text-slate-300 mx-auto" />
-              <p className="text-sm font-semibold text-[#0f172a]">No matching applications found</p>
-              <p className="text-xs text-[#5B4D72]">
+              <p className="text-sm font-semibold text-[#0F1B3D]">No matching applications found</p>
+              <p className="text-xs text-[#4A5878]">
                 Adjust your filters or start a new financing application in the guided wizard.
               </p>
             </div>
@@ -2200,23 +2200,23 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                 return (
                   <div
                     key={app.id}
-                    className="rounded-2xl border border-[#E6E0F0] bg-white p-5 shadow-xs space-y-4 text-xs"
+                    className="rounded-2xl border border-[#DCE4F2] bg-white p-5 shadow-xs space-y-4 text-xs"
                   >
                     <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                       <div className="space-y-1">
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-mono font-bold text-sm text-[#310264]">{app.application_no}</span>
+                          <span className="font-mono font-bold text-sm text-[#162E6E]">{app.application_no}</span>
                           <Badge tone="purple">{app.product_family.replace(/_/g, ' ')}</Badge>
                           <Badge tone="slate">{app.structure}</Badge>
                           <Badge tone={badge.tone}>{badge.label}</Badge>
                         </div>
-                        <p className="text-[#5B4D72]">{app.purpose}</p>
+                        <p className="text-[#4A5878]">{app.purpose}</p>
                       </div>
                       <div className="text-left sm:text-right shrink-0">
-                        <p className="font-mono font-bold text-lg text-[#0f172a]">
+                        <p className="font-mono font-bold text-lg text-[#0F1B3D]">
                           {formatKes(app.requested_amount_cents)}
                         </p>
-                        <p className="text-[11px] text-[#5B4D72]">
+                        <p className="text-[11px] text-[#4A5878]">
                           {app.tenor_days} days &bull; Applied {app.created_at.slice(0, 10)}
                         </p>
                       </div>
@@ -2231,10 +2231,10 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                             <div key={label} className="space-y-1">
                               <div
                                 className={`h-2 rounded-full ${
-                                  done ? 'bg-gradient-to-r from-[#310264] to-[#087F8C]' : 'bg-slate-200'
+                                  done ? 'bg-gradient-to-r from-[#162E6E] to-[#126430]' : 'bg-slate-200'
                                 }`}
                               />
-                              <p className={`text-[10px] font-semibold truncate ${done ? 'text-[#310264]' : 'text-slate-400'}`}>
+                              <p className={`text-[10px] font-semibold truncate ${done ? 'text-[#162E6E]' : 'text-slate-400'}`}>
                                 {label}
                               </p>
                             </div>
@@ -2248,7 +2248,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                       </div>
                     )}
 
-                    <div className="rounded-xl bg-[#FAF8FD] border border-[#E6E0F0] px-3.5 py-2 text-[11px] text-[#310264]">
+                    <div className="rounded-xl bg-[#F7F9FE] border border-[#DCE4F2] px-3.5 py-2 text-[11px] text-[#162E6E]">
                       <strong>Next Step:</strong> {appNextActionHint(app)}
                     </div>
 
@@ -2285,7 +2285,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                     )}
 
                     <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
-                      <div className="flex items-center gap-3 text-[11px] text-[#5B4D72]">
+                      <div className="flex items-center gap-3 text-[11px] text-[#4A5878]">
                         <span>Affordability: <strong>{app.affordability_status || 'PASS'}</strong></span>
                         <span>Risk Grade: <strong>{app.risk_grade || 'Pending'}</strong></span>
                       </div>
@@ -2293,14 +2293,14 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                         <button
                           type="button"
                           onClick={() => setSelectedApp(app)}
-                          className="inline-flex items-center gap-1.5 rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] hover:bg-purple-50 px-3 py-1.5 font-semibold text-[#310264]"
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] hover:bg-blue-50 px-3 py-1.5 font-semibold text-[#162E6E]"
                         >
                           <Eye className="w-3.5 h-3.5" /> Inspect Details
                         </button>
                         <button
                           type="button"
                           onClick={() => handleCloneApp(app)}
-                          className="inline-flex items-center gap-1.5 rounded-xl border border-[#E6E0F0] bg-white hover:bg-slate-50 px-3 py-1.5 font-semibold text-slate-700"
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-[#DCE4F2] bg-white hover:bg-slate-50 px-3 py-1.5 font-semibold text-slate-700"
                         >
                           <Copy className="w-3.5 h-3.5" /> Clone
                         </button>
@@ -2325,9 +2325,9 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
           ) : appsViewMode === 'KANBAN' ? (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
               {kanbanColumns.map((col) => (
-                <div key={col.title} className="rounded-2xl border border-[#E6E0F0] bg-[#FAF8FD] p-3.5 space-y-3">
+                <div key={col.title} className="rounded-2xl border border-[#DCE4F2] bg-[#F7F9FE] p-3.5 space-y-3">
                   <div className="flex items-center justify-between">
-                    <span className="font-bold text-[#310264]">{col.title}</span>
+                    <span className="font-bold text-[#162E6E]">{col.title}</span>
                     <Badge tone={col.tone}>{col.items.length}</Badge>
                   </div>
                   <div className="space-y-2.5">
@@ -2341,16 +2341,16 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                           key={a.id}
                           type="button"
                           onClick={() => setSelectedApp(a)}
-                          className="w-full text-left rounded-xl border border-[#E6E0F0] bg-white p-3 shadow-xs hover:border-[#310264] transition-colors space-y-1.5"
+                          className="w-full text-left rounded-xl border border-[#DCE4F2] bg-white p-3 shadow-xs hover:border-[#162E6E] transition-colors space-y-1.5"
                         >
                           <div className="flex items-center justify-between gap-1">
-                            <span className="font-mono font-bold text-[#310264]">{a.application_no}</span>
+                            <span className="font-mono font-bold text-[#162E6E]">{a.application_no}</span>
                             <Badge tone={appBadgeInfo(a).tone}>{appBadgeInfo(a).label}</Badge>
                           </div>
-                          <p className="font-mono font-bold text-sm text-[#0f172a]">
+                          <p className="font-mono font-bold text-sm text-[#0F1B3D]">
                             {formatKes(a.requested_amount_cents)}
                           </p>
-                          <p className="text-[11px] text-[#5B4D72] truncate">{a.purpose}</p>
+                          <p className="text-[11px] text-[#4A5878] truncate">{a.purpose}</p>
                         </button>
                       ))
                     )}
@@ -2359,10 +2359,10 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
               ))}
             </div>
           ) : (
-            <div className="rounded-2xl border border-[#E6E0F0] bg-white shadow-sm overflow-x-auto text-xs">
+            <div className="rounded-2xl border border-[#DCE4F2] bg-white shadow-sm overflow-x-auto text-xs">
               <table className="w-full text-left border-collapse">
                 <thead>
-                  <tr className="bg-[#FAF8FD] border-b border-[#E6E0F0] text-[#5B4D72] uppercase tracking-wider">
+                  <tr className="bg-[#F7F9FE] border-b border-[#DCE4F2] text-[#4A5878] uppercase tracking-wider">
                     <th className="py-3 px-4 font-semibold">Application No</th>
                     <th className="py-3 px-4 font-semibold">Product</th>
                     <th className="py-3 px-4 font-semibold text-right">Amount</th>
@@ -2372,10 +2372,10 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                     <th className="py-3 px-4 font-semibold text-right">Actions</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#E6E0F0]/70">
+                <tbody className="divide-y divide-[#DCE4F2]/70">
                   {filteredApps.map((a) => (
                     <tr key={a.id} className="hover:bg-slate-50/70">
-                      <td className="py-3 px-4 font-mono font-bold text-[#310264]">{a.application_no}</td>
+                      <td className="py-3 px-4 font-mono font-bold text-[#162E6E]">{a.application_no}</td>
                       <td className="py-3 px-4">
                         {a.product_family.replace(/_/g, ' ')} ({a.structure})
                       </td>
@@ -2386,19 +2386,19 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                       <td className="py-3 px-4">
                         <Badge tone={appBadgeInfo(a).tone}>{appBadgeInfo(a).label}</Badge>
                       </td>
-                      <td className="py-3 px-4 font-mono text-[#5B4D72]">{a.created_at.slice(0, 10)}</td>
+                      <td className="py-3 px-4 font-mono text-[#4A5878]">{a.created_at.slice(0, 10)}</td>
                       <td className="py-3 px-4 text-right space-x-1.5">
                         <button
                           type="button"
                           onClick={() => setSelectedApp(a)}
-                          className="rounded-lg border border-[#E6E0F0] px-2.5 py-1 font-semibold text-[#310264] hover:bg-purple-50"
+                          className="rounded-lg border border-[#DCE4F2] px-2.5 py-1 font-semibold text-[#162E6E] hover:bg-blue-50"
                         >
                           Inspect
                         </button>
                         <button
                           type="button"
                           onClick={() => handleCloneApp(a)}
-                          className="rounded-lg border border-[#E6E0F0] px-2.5 py-1 font-semibold text-slate-700 hover:bg-slate-50"
+                          className="rounded-lg border border-[#DCE4F2] px-2.5 py-1 font-semibold text-slate-700 hover:bg-slate-50"
                         >
                           Clone
                         </button>
@@ -2415,16 +2415,16 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
       {/* INDICATIVE TERM SHEET PRINTABLE MODAL */}
       {showIndicativeModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-xl rounded-3xl bg-white border-2 border-[#310264]/20 p-6 sm:p-8 shadow-2xl space-y-5 text-xs">
+          <div className="w-full max-w-xl rounded-3xl bg-white border-2 border-[#162E6E]/20 p-6 sm:p-8 shadow-2xl space-y-5 text-xs">
             <div className="flex items-start justify-between gap-4 border-b border-slate-200 pb-4">
               <div>
-                <p className="text-[11px] font-bold uppercase tracking-widest text-[#087F8C]">
+                <p className="text-[11px] font-bold uppercase tracking-widest text-[#17803A]">
                   MKASH Limited &bull; Indicative Credit Term Sheet
                 </p>
-                <h3 className="font-display text-lg font-extrabold text-[#310264] mt-1">
+                <h3 className="font-display text-lg font-extrabold text-[#162E6E] mt-1">
                   {simProduct?.name || 'Loan'} ({simStructure})
                 </h3>
-                <p className="text-[#5B4D72]">Prepared for {user.fullName}</p>
+                <p className="text-[#4A5878]">Prepared for {user.fullName}</p>
               </div>
               <button
                 type="button"
@@ -2435,32 +2435,32 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
               </button>
             </div>
 
-            <div className="rounded-2xl bg-[#FAF8FD] border border-[#E6E0F0] p-4 grid grid-cols-2 gap-3">
+            <div className="rounded-2xl bg-[#F7F9FE] border border-[#DCE4F2] p-4 grid grid-cols-2 gap-3">
               <div>
-                <span className="text-[#5B4D72]">Facility Principal</span>
-                <p className="font-mono font-bold text-base text-[#310264]">{formatKes(simAmountKes * 100)}</p>
+                <span className="text-[#4A5878]">Facility Principal</span>
+                <p className="font-mono font-bold text-base text-[#162E6E]">{formatKes(simAmountKes * 100)}</p>
               </div>
               <div>
-                <span className="text-[#5B4D72]">Tenor &amp; Rate</span>
-                <p className="font-mono font-bold text-[#0f172a]">
+                <span className="text-[#4A5878]">Tenor &amp; Rate</span>
+                <p className="font-mono font-bold text-[#0F1B3D]">
                   {simTenorDays} days &bull; {simMetrics.ratePct}% / mo
                 </p>
               </div>
               <div>
-                <span className="text-[#5B4D72]">Net Disbursement</span>
+                <span className="text-[#4A5878]">Net Disbursement</span>
                 <p className="font-mono font-bold text-emerald-700">
                   {formatKes(simMetrics.netDisbursementKes * 100)}
                 </p>
               </div>
               <div>
-                <span className="text-[#5B4D72]">Monthly / Daily Split</span>
-                <p className="font-mono font-bold text-[#087F8C]">
+                <span className="text-[#4A5878]">Monthly / Daily Split</span>
+                <p className="font-mono font-bold text-[#17803A]">
                   {formatKes(simMetrics.monthlyInstalmentKes * 100)} / {formatKes(simMetrics.dailySplitKes * 100)}d
                 </p>
               </div>
             </div>
 
-            <p className="text-[11px] text-[#5B4D72]">
+            <p className="text-[11px] text-[#4A5878]">
               Indicative terms only — final pricing &amp; limit subject to underwriting and Policy v1.0 verification.
             </p>
 
@@ -2468,7 +2468,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
               <button
                 type="button"
                 onClick={() => window.print()}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#310264] hover:bg-[#46078d] px-4 py-2 font-bold text-white"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#162E6E] hover:bg-[#032798] px-4 py-2 font-bold text-white"
               >
                 <Printer className="w-3.5 h-3.5" /> Print Term Sheet
               </button>
@@ -2487,15 +2487,15 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
       {/* SLIDE-OVER APPLICATION DETAIL DRAWER WITH PRINT DOSSIER */}
       {selectedApp && (
         <div className="fixed inset-0 z-50 flex justify-end bg-slate-900/45 backdrop-blur-xs">
-          <div className="w-full max-w-lg bg-white h-full shadow-2xl border-l border-[#E6E0F0] p-6 overflow-y-auto flex flex-col justify-between space-y-6 text-xs">
+          <div className="w-full max-w-lg bg-white h-full shadow-2xl border-l border-[#DCE4F2] p-6 overflow-y-auto flex flex-col justify-between space-y-6 text-xs">
             <div className="space-y-5">
               <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-4">
                 <div>
                   <div className="flex items-center gap-2">
-                    <span className="font-mono font-bold text-base text-[#310264]">{selectedApp.application_no}</span>
+                    <span className="font-mono font-bold text-base text-[#162E6E]">{selectedApp.application_no}</span>
                     <Badge tone={appBadgeInfo(selectedApp).tone}>{appBadgeInfo(selectedApp).label}</Badge>
                   </div>
-                  <p className="text-[#5B4D72] mt-1">
+                  <p className="text-[#4A5878] mt-1">
                     {selectedApp.product_family.replace(/_/g, ' ')} &bull; {selectedApp.structure}
                   </p>
                 </div>
@@ -2508,27 +2508,27 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                 </button>
               </div>
 
-              <div className="rounded-2xl bg-[#FAF8FD] border border-[#E6E0F0] p-4 grid grid-cols-2 gap-3">
+              <div className="rounded-2xl bg-[#F7F9FE] border border-[#DCE4F2] p-4 grid grid-cols-2 gap-3">
                 <div>
-                  <span className="text-[#5B4D72]">Requested Amount</span>
-                  <p className="font-mono font-bold text-base text-[#0f172a] mt-0.5">
+                  <span className="text-[#4A5878]">Requested Amount</span>
+                  <p className="font-mono font-bold text-base text-[#0F1B3D] mt-0.5">
                     {formatKes(selectedApp.requested_amount_cents)}
                   </p>
                 </div>
                 <div>
-                  <span className="text-[#5B4D72]">Tenor &amp; Submission Date</span>
-                  <p className="font-mono font-bold text-[#0f172a] mt-0.5">
+                  <span className="text-[#4A5878]">Tenor &amp; Submission Date</span>
+                  <p className="font-mono font-bold text-[#0F1B3D] mt-0.5">
                     {selectedApp.tenor_days} days &bull; {selectedApp.created_at.slice(0, 10)}
                   </p>
                 </div>
                 <div>
-                  <span className="text-[#5B4D72]">Monthly Revenue</span>
+                  <span className="text-[#4A5878]">Monthly Revenue</span>
                   <p className="font-mono font-semibold mt-0.5">
                     {formatKes(Number(selectedApp.monthly_revenue_cents || 0))}
                   </p>
                 </div>
                 <div>
-                  <span className="text-[#5B4D72]">Monthly Expense</span>
+                  <span className="text-[#4A5878]">Monthly Expense</span>
                   <p className="font-mono font-semibold mt-0.5">
                     {formatKes(Number(selectedApp.monthly_expense_cents || 0))}
                   </p>
@@ -2536,13 +2536,13 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                 {Number(selectedApp.mrr_cents || 0) > 0 && (
                   <>
                     <div>
-                      <span className="text-[#5B4D72]">Declared MRR</span>
+                      <span className="text-[#4A5878]">Declared MRR</span>
                       <p className="font-mono font-semibold mt-0.5">
                         {formatKes(Number(selectedApp.mrr_cents || 0))}
                       </p>
                     </div>
                     <div>
-                      <span className="text-[#5B4D72]">Implied ARR</span>
+                      <span className="text-[#4A5878]">Implied ARR</span>
                       <p className="font-mono font-semibold mt-0.5">
                         {formatKes(Number(selectedApp.arr_cents || 0))}
                       </p>
@@ -2550,28 +2550,28 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                   </>
                 )}
                 <div>
-                  <span className="text-[#5B4D72]">Underwriting Grade</span>
-                  <p className="font-bold text-[#310264] mt-0.5">
+                  <span className="text-[#4A5878]">Underwriting Grade</span>
+                  <p className="font-bold text-[#162E6E] mt-0.5">
                     {selectedApp.risk_grade || 'Pending'} ({selectedApp.risk_score ?? '—'}/100)
                   </p>
                 </div>
                 <div>
-                  <span className="text-[#5B4D72]">Affordability Check</span>
-                  <p className="font-bold text-teal-800 mt-0.5">{selectedApp.affordability_status || 'PASS'}</p>
+                  <span className="text-[#4A5878]">Affordability Check</span>
+                  <p className="font-bold text-emerald-800 mt-0.5">{selectedApp.affordability_status || 'PASS'}</p>
                 </div>
               </div>
 
               <div className="space-y-3">
                 <div>
                   <p className="font-semibold text-slate-600 mb-1">Financing Purpose</p>
-                  <p className="rounded-xl border border-slate-200 p-3 text-[#0f172a] leading-relaxed">
+                  <p className="rounded-xl border border-slate-200 p-3 text-[#0F1B3D] leading-relaxed">
                     {selectedApp.purpose}
                   </p>
                 </div>
                 {selectedApp.collateral_summary && (
                   <div>
                     <p className="font-semibold text-slate-600 mb-1">Collateral &amp; Security</p>
-                    <p className="rounded-xl border border-slate-200 p-3 text-[#0f172a]">
+                    <p className="rounded-xl border border-slate-200 p-3 text-[#0F1B3D]">
                       {selectedApp.collateral_summary}
                     </p>
                   </div>
@@ -2579,7 +2579,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                 {selectedApp.technical_notes && (
                   <div>
                     <p className="font-semibold text-slate-600 mb-1">Repayment &amp; Technical Notes</p>
-                    <p className="rounded-xl border border-slate-200 p-3 text-[#0f172a]">
+                    <p className="rounded-xl border border-slate-200 p-3 text-[#0F1B3D]">
                       {selectedApp.technical_notes}
                     </p>
                   </div>
@@ -2587,10 +2587,10 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                 {selectedApp.decision_rationale && (
                   <div>
                     <p className="font-semibold text-slate-600 mb-1 flex items-center gap-1.5">
-                      <BadgeCheck className="w-3.5 h-3.5 text-[#310264]" />
+                      <BadgeCheck className="w-3.5 h-3.5 text-[#162E6E]" />
                       Decision / Audit Rationale
                     </p>
-                    <p className="rounded-xl border border-purple-200 bg-purple-50/40 p-3 text-[#310264]">
+                    <p className="rounded-xl border border-blue-200 bg-blue-50/40 p-3 text-[#162E6E]">
                       {selectedApp.decision_rationale}
                     </p>
                   </div>
@@ -2603,14 +2603,14 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                 <button
                   type="button"
                   onClick={() => handleCloneApp(selectedApp)}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#310264] hover:bg-[#46078d] px-4 py-2.5 font-semibold text-white"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#162E6E] hover:bg-[#032798] px-4 py-2.5 font-semibold text-white"
                 >
                   <Copy className="w-3.5 h-3.5" /> Clone
                 </button>
                 <button
                   type="button"
                   onClick={() => window.print()}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] px-3.5 py-2.5 font-semibold text-[#310264]"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] px-3.5 py-2.5 font-semibold text-[#162E6E]"
                 >
                   <Printer className="w-3.5 h-3.5" /> Print Dossier
                 </button>
@@ -2632,12 +2632,12 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
           <form
             onSubmit={handleSubmitQuickApply}
-            className="w-full max-w-lg rounded-2xl bg-white shadow-2xl border border-[#E6E0F0] p-6 space-y-4 text-xs"
+            className="w-full max-w-lg rounded-2xl bg-white shadow-2xl border border-[#DCE4F2] p-6 space-y-4 text-xs"
           >
             <div className="flex items-start justify-between gap-2 border-b border-slate-100 pb-3">
               <div>
-                <h3 className="text-base font-bold text-[#310264]">Quick Application — Submit In Place</h3>
-                <p className="text-[#5B4D72]">Complete and submit without leaving the Product Catalogue.</p>
+                <h3 className="text-base font-bold text-[#162E6E]">Quick Application — Submit In Place</h3>
+                <p className="text-[#4A5878]">Complete and submit without leaving the Product Catalogue.</p>
               </div>
               <button
                 type="button"
@@ -2657,7 +2657,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                     const p = clientProducts.find((x) => x.id === e.target.value);
                     if (p) setQuickApplyModal({ ...quickApplyModal, productId: p.id, structure: fitStructure(p, quickApplyModal.structure) });
                   }}
-                  className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-semibold"
+                  className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2 font-semibold"
                 >
                   {clientProducts.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
                 </select>
@@ -2672,7 +2672,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                       structure: e.target.value as 'TERM' | 'REVOLVING',
                     })
                   }
-                  className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-semibold"
+                  className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2 font-semibold"
                 >
                   {structuresOf(clientProducts.find((p) => p.id === quickApplyModal.productId)).map((st) => (
                     <option key={st} value={st}>{st === 'TERM' ? 'Term Loan' : 'Revolving Line'}</option>
@@ -2687,7 +2687,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                   required
                   value={quickApplyModal.amountKes}
                   onChange={(e) => setQuickApplyModal({ ...quickApplyModal, amountKes: Number(e.target.value) })}
-                  className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono font-bold"
+                  className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2 font-mono font-bold"
                 />
               </div>
               <div>
@@ -2695,7 +2695,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                 <select
                   value={quickApplyModal.tenorDays}
                   onChange={(e) => setQuickApplyModal({ ...quickApplyModal, tenorDays: Number(e.target.value) })}
-                  className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-semibold"
+                  className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2 font-semibold"
                 >
                   {TENOR_OPTIONS.map((t) => (
                     <option key={t} value={t}>{t} days</option>
@@ -2712,7 +2712,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                   onChange={(e) =>
                     setQuickApplyModal({ ...quickApplyModal, monthlyRevenueKes: Number(e.target.value) })
                   }
-                  className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono"
+                  className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2 font-mono"
                 />
               </div>
               <div>
@@ -2725,7 +2725,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                   onChange={(e) =>
                     setQuickApplyModal({ ...quickApplyModal, monthlyExpenseKes: Number(e.target.value) })
                   }
-                  className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono"
+                  className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2 font-mono"
                 />
               </div>
             </div>
@@ -2736,7 +2736,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                 required
                 value={quickApplyModal.purpose}
                 onChange={(e) => setQuickApplyModal({ ...quickApplyModal, purpose: e.target.value })}
-                className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+                className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
               />
             </div>
             <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
@@ -2750,7 +2750,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
               <button
                 type="submit"
                 disabled={readOnly || quickApplySubmitting} title={readOnly ? 'Only the account owner, a client admin or the Finance Manager can apply for credit.' : undefined}
-                className="rounded-xl bg-[#F86805] hover:bg-[#e05b00] px-5 py-2 font-bold text-white disabled:opacity-50"
+                className="rounded-xl bg-[#17803A] hover:bg-[#126430] px-5 py-2 font-bold text-white disabled:opacity-50"
               >
                 {quickApplySubmitting ? 'Submitting...' : 'Submit Application'}
               </button>
@@ -2764,14 +2764,14 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
           <form
             onSubmit={handleSubmitClone}
-            className="w-full max-w-lg rounded-2xl bg-white shadow-2xl border border-[#E6E0F0] p-6 space-y-4 text-xs"
+            className="w-full max-w-lg rounded-2xl bg-white shadow-2xl border border-[#DCE4F2] p-6 space-y-4 text-xs"
           >
             <div className="flex items-start justify-between gap-2 border-b border-slate-100 pb-3">
               <div>
-                <h3 className="text-base font-bold text-[#310264]">
+                <h3 className="text-base font-bold text-[#162E6E]">
                   Clone &amp; Re-Submit ({cloneModal.sourceAppNo})
                 </h3>
-                <p className="text-[#5B4D72]">Adjust terms and submit directly inside Applications.</p>
+                <p className="text-[#4A5878]">Adjust terms and submit directly inside Applications.</p>
               </div>
               <button
                 type="button"
@@ -2791,7 +2791,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                     const p = clientProducts.find((x) => x.id === e.target.value);
                     if (p) setCloneModal({ ...cloneModal, productId: p.id, structure: fitStructure(p, cloneModal.structure) });
                   }}
-                  className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-semibold"
+                  className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2 font-semibold"
                 >
                   {clientProducts.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
                 </select>
@@ -2806,7 +2806,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                       structure: e.target.value as 'TERM' | 'REVOLVING',
                     })
                   }
-                  className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-semibold"
+                  className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2 font-semibold"
                 >
                   {structuresOf(clientProducts.find((p) => p.id === cloneModal.productId)).map((st) => (
                     <option key={st} value={st}>{st === 'TERM' ? 'Term Loan' : 'Revolving Line'}</option>
@@ -2821,7 +2821,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                   required
                   value={cloneModal.amountKes}
                   onChange={(e) => setCloneModal({ ...cloneModal, amountKes: Number(e.target.value) })}
-                  className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono font-bold"
+                  className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2 font-mono font-bold"
                 />
               </div>
               <div>
@@ -2829,7 +2829,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                 <select
                   value={cloneModal.tenorDays}
                   onChange={(e) => setCloneModal({ ...cloneModal, tenorDays: Number(e.target.value) })}
-                  className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-semibold"
+                  className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2 font-semibold"
                 >
                   {TENOR_OPTIONS.map((t) => (
                     <option key={t} value={t}>{t} days</option>
@@ -2846,7 +2846,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                   onChange={(e) =>
                     setCloneModal({ ...cloneModal, monthlyRevenueKes: Number(e.target.value) })
                   }
-                  className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono"
+                  className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2 font-mono"
                 />
               </div>
               <div>
@@ -2859,7 +2859,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                   onChange={(e) =>
                     setCloneModal({ ...cloneModal, monthlyExpenseKes: Number(e.target.value) })
                   }
-                  className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono"
+                  className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2 font-mono"
                 />
               </div>
             </div>
@@ -2870,7 +2870,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                 required
                 value={cloneModal.purpose}
                 onChange={(e) => setCloneModal({ ...cloneModal, purpose: e.target.value })}
-                className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+                className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
               />
             </div>
             <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
@@ -2884,7 +2884,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
               <button
                 type="submit"
                 disabled={readOnly || cloneSubmitting}
-                className="rounded-xl bg-[#310264] hover:bg-[#46078d] px-5 py-2 font-bold text-white disabled:opacity-50"
+                className="rounded-xl bg-[#162E6E] hover:bg-[#032798] px-5 py-2 font-bold text-white disabled:opacity-50"
               >
                 {cloneSubmitting ? 'Submitting...' : 'Submit Cloned Application'}
               </button>

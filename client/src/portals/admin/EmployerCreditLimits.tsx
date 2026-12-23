@@ -6,8 +6,8 @@ import { formatKes } from '../../types';
 type Limit={manual?:boolean;policy?:number;kind:string;target:string;label:string;cap:number|null;used:number;reserved?:number;free:number;min?:number;max?:number;expiry?:string;review?:string;enabled:boolean};
 type RequestRow={id:string;kind:string;target_id:string;amount_cents:number;previous_cents:number|null;maker:string;checker?:string;created_at:string;review_on:string;expires_on:string;status:string;reason:string;decision_note?:string;employee?:string;facility_no?:string;decide:boolean;withdraw:boolean;signed:number};
 type Data={rows:Limit[];requests:RequestRow[];today:string;required:number;verified:boolean;canRequest:boolean};
-const input='mt-1 block min-h-10 w-full min-w-0 rounded-lg border border-[#cfc0e4] bg-white p-2 text-sm font-normal text-[#24143d]';
-const btn='rounded-lg border border-[#cfc0e4] bg-white px-3 py-2 font-bold text-[#500684] hover:bg-[#f7f1ff] disabled:opacity-60';
+const input='mt-1 block min-h-10 w-full min-w-0 rounded-lg border border-[#B7C8EB] bg-white p-2 text-sm font-normal text-[#12234A]';
+const btn='rounded-lg border border-[#B7C8EB] bg-white px-3 py-2 font-bold text-[#052A95] hover:bg-[#EFF4FF] disabled:opacity-60';
 const primary='rc-btn-primary rounded-lg px-4 py-2 font-bold disabled:opacity-60';
 export function EmployerCreditLimits({employerId,changed}:{employerId:string;changed?:()=>void}){
   const [data,setData]=useState<Data>(),[busy,setBusy]=useState(false),[message,setMessage]=useState(''),[error,setError]=useState('');
@@ -33,7 +33,7 @@ export function EmployerCreditLimits({employerId,changed}:{employerId:string;cha
       reset();setMessage(result.message);reload(x=>x+1);changed?.();
     }catch(e:any){setError(e.message)}finally{setBusy(false)}
   }
-  const editor=(row?:Limit)=> <form className="mt-3 space-y-3 rounded-xl bg-[#f7f4fc] p-3" onSubmit={e=>{e.preventDefault();void send(new FormData(e.currentTarget))}}>
+  const editor=(row?:Limit)=> <form className="mt-3 space-y-3 rounded-xl bg-[#F2F6FD] p-3" onSubmit={e=>{e.preventDefault();void send(new FormData(e.currentTarget))}}>
     {row&&<>
       {row.target==='NEW'&&<p>Approval creates a revolving payroll facility with zero drawn.</p>}
       <div className="grid min-w-0 gap-2 sm:grid-cols-3">
@@ -48,10 +48,10 @@ export function EmployerCreditLimits({employerId,changed}:{employerId:string;cha
     <div className="flex flex-wrap gap-2"><button className={primary} disabled={busy}>{row?'Submit limit request':'Confirm '+action?.decision.toLowerCase()}</button>
     <button type="button" className={btn} disabled={busy} onClick={reset}>Cancel</button></div>
   </form>;
-  return <section className="min-w-0 space-y-3 text-left text-xs text-[#310264]" aria-label="Credit Limits">
+  return <section className="min-w-0 space-y-3 text-left text-xs text-[#162E6E]" aria-label="Credit Limits">
     <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-base font-bold">Credit Limits</h3>
       <button type="button" disabled={busy} className={btn} onClick={()=>{reset();reload(x=>x+1)}}>Refresh limits</button></div>
-    {message&&<p role="status" className="text-teal-800">{message}</p>}
+    {message&&<p role="status" className="text-emerald-800">{message}</p>}
     {error&&!editing&&!action&&<p role="alert" className="text-red-800">{error}</p>}
     {!data&&!error&&<p>Loading limits...</p>}
     {data&&<>
@@ -60,7 +60,7 @@ export function EmployerCreditLimits({employerId,changed}:{employerId:string;cha
     <p>Salary advances share the employer balance. Each employee is also limited by confirmed net pay and payroll eligibility. Expiry stops new use.</p>
     {data.rows.map(row=>{
       const pending=data.requests.some(r=>r.status==='PENDING'&&r.target_id===row.target&&r.kind===row.kind);
-      return <article key={row.kind+row.target} className="min-w-0 rounded-xl border border-[#e2daee] bg-white p-4">
+      return <article key={row.kind+row.target} className="min-w-0 rounded-xl border border-[#D5DFF2] bg-white p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <strong className="break-words text-sm">{row.label}</strong>
           {!row.enabled?'Programme unavailable':pending?'Pending approval':data.canRequest&&data.verified&&
@@ -70,13 +70,13 @@ export function EmployerCreditLimits({employerId,changed}:{employerId:string;cha
           {Object.entries({'Limit':row.cap===null?(row.kind==='PAYROLL'?'No facility':row.manual?'Manual approval needed':row.policy!=null?formatKes(row.policy):'Policy only'):formatKes(row.cap),'Utilised':formatKes(row.used),
             ...(row.reserved!=null?{Reserved:formatKes(row.reserved)}:{}),'Available':formatKes(row.enabled?row.free:0),
             'Review':row.review?(row.review<=data.today?'Due ':'')+row.review:'Unset','Expiry':row.expiry?(row.expiry<data.today?'Expired ':'')+row.expiry:'Unset'}).map(([k,v])=>
-             <div key={k}><dt className="text-[#67557b]">{k}</dt><dd className="mt-1 break-words font-semibold">{v}</dd></div>)}
+             <div key={k}><dt className="text-[#4C5E83]">{k}</dt><dd className="mt-1 break-words font-semibold">{v}</dd></div>)}
         </dl>
         {editing===row&&editor(row)}
       </article>
     })}
     <h4 className="font-bold">Requests and decisions ({data.requests.length})</h4>
-    {data.requests.map(r=><article key={r.id} className="space-y-2 break-words rounded-xl border border-[#e2daee] bg-white p-3">
+    {data.requests.map(r=><article key={r.id} className="space-y-2 break-words rounded-xl border border-[#D5DFF2] bg-white p-3">
       <strong>{r.employee||r.facility_no||(r.kind==='AGGREGATE'?'All employees':'Payroll financing')} &middot; {r.status}</strong>
       <p>{r.previous_cents===null?'New':formatKes(r.previous_cents)} &rarr; {formatKes(r.amount_cents)} &middot; Review {r.review_on} &middot; Expires {r.expires_on}</p>
       <p>{r.created_at.slice(0,10)} &middot; {r.maker} &middot; {r.reason}</p>

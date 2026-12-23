@@ -293,13 +293,13 @@ export const ClientDashboardModule: React.FC<ClientDashboardModuleProps> = ({
       {isOverview ? (
         <>
           {/* 1A. BORROWER HERO BANNER */}
-          <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#310264] via-[#45078A] to-[#5B06B8] p-6 text-white shadow-lg">
+          <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#162E6E] via-[#032695] to-[#0B3FA8] p-6 text-white shadow-lg">
             <div className="pointer-events-none absolute -right-12 -top-12 h-48 w-48 rounded-full bg-white/10 blur-2xl" />
-            <div className="pointer-events-none absolute -bottom-16 left-1/3 h-40 w-40 rounded-full bg-[#F86805]/20 blur-2xl" />
+            <div className="pointer-events-none absolute -bottom-16 left-1/3 h-40 w-40 rounded-full bg-[#F59E0B]/20 blur-2xl" />
             <div className="relative flex flex-wrap items-start justify-between gap-4">
               <div className="space-y-2.5">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-white/25 bg-white/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-purple-100">
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-white/25 bg-white/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-blue-100">
                     <Sparkles className="h-3.5 w-3.5 text-amber-300" />
                     {user.smeId ? 'SME workspace' : 'Individual & sole-proprietor workspace'}
                   </span>
@@ -307,10 +307,10 @@ export const ClientDashboardModule: React.FC<ClientDashboardModuleProps> = ({
                     <ShieldCheck className="h-3.5 w-3.5" />
                     KYC: {kyc.profile?.kyc_status || 'Not verified'}
                   </span>
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-3 py-1 text-[11px] font-semibold text-purple-100">
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-3 py-1 text-[11px] font-semibold text-blue-100">
                     KRA: {kyc.profile?.kra_pin || '—'}
                   </span>
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-3 py-1 text-[11px] font-semibold text-purple-100">
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-3 py-1 text-[11px] font-semibold text-blue-100">
                     RM: {kyc.profile?.relationship_manager || 'Client Desk'}
                   </span>
                 </div>
@@ -318,7 +318,7 @@ export const ClientDashboardModule: React.FC<ClientDashboardModuleProps> = ({
                 <h1 className="font-display text-2xl font-extrabold tracking-tight">
                   Welcome back, {user.fullName}
                 </h1>
-                <p className="max-w-2xl text-xs text-purple-100/90">
+                <p className="max-w-2xl text-xs text-blue-100/90">
                   {user.smeId ? kyc.profile?.full_name : (kyc.profile?.business_activity || 'Individual Credit Portfolio')} &bull;{' '}
                   {metrics.earliestDueDate
                     ? `Earliest upcoming instalment due ${metrics.earliestDueDate}`
@@ -373,13 +373,13 @@ export const ClientDashboardModule: React.FC<ClientDashboardModuleProps> = ({
           </div>
 
           {/* 1C. SMART ACTION & COMPLIANCE STRIP */}
-          <h2 className="font-bold text-[#310264]">Priority Actions</h2>
+          <h2 className="font-bold text-[#162E6E]">Priority Actions</h2>
           <div className="flex flex-wrap items-center gap-2.5">
             {!metrics.earliestDueDate && !metrics.pendingChequesCount && !metrics.pendingDocsCount && !metrics.openCasesCount &&
-              <p className="text-sm text-[#514462]">No upcoming payments or pending actions.</p>}
+              <p className="text-sm text-[#3D4B67]">No upcoming payments or pending actions.</p>}
             {metrics.earliestDueDate && (
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-purple-200 bg-[#F6F2FB] px-3 py-1.5 text-xs font-semibold text-[#310264]">
-                <CalendarClock className="h-3.5 w-3.5 text-[#5B06B8]" />
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-blue-200 bg-[#EEF3FD] px-3 py-1.5 text-xs font-semibold text-[#162E6E]">
+                <CalendarClock className="h-3.5 w-3.5 text-[#0B3FA8]" />
                 Next instalment due {metrics.earliestDueDate}
               </span>
             )}
@@ -391,14 +391,14 @@ export const ClientDashboardModule: React.FC<ClientDashboardModuleProps> = ({
               </span>
             )}
             {metrics.pendingDocsCount > 0 && (
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-teal-200 bg-teal-50 px-3 py-1.5 text-xs font-semibold text-[#0B5C5F]">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-[#14692F]">
                 <CheckCircle2 className="h-3.5 w-3.5" />
                 {metrics.pendingDocsCount} KYC document(s) pending compliance review
               </span>
             )}
             {metrics.openCasesCount > 0 && (
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-[#E6E0F0] bg-white px-3 py-1.5 text-xs font-semibold text-[#310264]">
-                <AlertTriangle className="h-3.5 w-3.5 text-[#F86805]" />
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-[#DCE4F2] bg-white px-3 py-1.5 text-xs font-semibold text-[#162E6E]">
+                <AlertTriangle className="h-3.5 w-3.5 text-[#0149C5]" />
                 {metrics.openCasesCount} open support case(s)
               </span>
             )}
@@ -408,20 +408,20 @@ export const ClientDashboardModule: React.FC<ClientDashboardModuleProps> = ({
           <div className="grid gap-5 lg:grid-cols-12">
             {/* Left Pane: My Active Facilities + Recent Activity Feed */}
             <div className="space-y-5 lg:col-span-7">
-              <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5 shadow-sm space-y-3">
+              <div className="rounded-2xl border border-[#DCE4F2] bg-white p-5 shadow-sm space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <h2 className="font-display text-base font-extrabold text-[#310264]">
+                    <h2 className="font-display text-base font-extrabold text-[#162E6E]">
                       My Active Facilities
                     </h2>
-                    <p className="text-xs text-[#5B4D72]">
+                    <p className="text-xs text-[#4A5878]">
                       Principal progress, pricing terms, and quick repayment selection.
                     </p>
                   </div>
                 </div>
 
                 {facilities.length === 0 ? (
-                  <div className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FC] p-6 text-center text-xs text-[#5B4D72]">
+                  <div className="rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-6 text-center text-xs text-[#4A5878]">
                     No active credit facilities yet. Use the Products section in the
                     sidebar to apply.
                   </div>
@@ -440,19 +440,19 @@ export const ClientDashboardModule: React.FC<ClientDashboardModuleProps> = ({
                       return (
                         <div
                           key={f.id}
-                          className="rounded-2xl border border-[#E6E0F0] bg-[#FAF8FD] p-4 text-xs"
+                          className="rounded-2xl border border-[#DCE4F2] bg-[#F7F9FE] p-4 text-xs"
                         >
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <div>
-                              <span className="font-mono-num text-sm font-extrabold text-[#310264]">
+                              <span className="font-mono-num text-sm font-extrabold text-[#162E6E]">
                                 {f.facility_no}
                               </span>{' '}
-                              <span className="text-[#5B4D72]">
+                              <span className="text-[#4A5878]">
                                 ({String(f.product_subtype || f.product_family).replace(/_/g, ' ')})
                               </span>
                             </div>
                             <div className="flex items-center gap-1.5">
-                              <span className="rounded-md bg-white border border-[#E6E0F0] px-2 py-0.5 text-[10px] font-bold text-[#310264]">
+                              <span className="rounded-md bg-white border border-[#DCE4F2] px-2 py-0.5 text-[10px] font-bold text-[#162E6E]">
                                 {formatBpsPct(f.interest_rate_bps)} /{' '}
                                 {f.interest_period || 'MONTHLY'}
                               </span>
@@ -466,7 +466,7 @@ export const ClientDashboardModule: React.FC<ClientDashboardModuleProps> = ({
                             </div>
                             <div>
                               Outstanding:{' '}
-                              <strong className="text-[#F86805]">
+                              <strong className="text-[#0149C5]">
                                 {formatKes(f.outstanding_principal_cents)}
                               </strong>
                             </div>
@@ -476,25 +476,25 @@ export const ClientDashboardModule: React.FC<ClientDashboardModuleProps> = ({
                           </div>
 
                           <div className="mt-3">
-                            <div className="mb-1 flex justify-between text-[11px] text-[#5B4D72]">
+                            <div className="mb-1 flex justify-between text-[11px] text-[#4A5878]">
                               <span>Repayment Progress</span>
-                              <span className="font-bold text-[#087F8C]">{repaidPct}%</span>
+                              <span className="font-bold text-[#17803A]">{repaidPct}%</span>
                             </div>
-                            <div className="h-2 w-full overflow-hidden rounded-full bg-[#E6E0F0]">
+                            <div className="h-2 w-full overflow-hidden rounded-full bg-[#DCE4F2]">
                               <div
-                                className="h-full rounded-full bg-[#087F8C]"
+                                className="h-full rounded-full bg-[#17803A]"
                                 style={{ width: `${Math.min(100, Math.max(0, repaidPct))}%` }}
                               />
                             </div>
                           </div>
 
-                          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[#E6E0F0] pt-2.5 text-[11px]">
-                            <span className="text-[#5B4D72]">
+                          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[#DCE4F2] pt-2.5 text-[11px]">
+                            <span className="text-[#4A5878]">
                               Mode: <strong>{f.repayment_mode}</strong>
                             </span>
                             <div className="flex items-center gap-2">
                               {onPay && f.outstanding_principal_cents > 0 && !['SETTLED','WRITTEN_OFF'].includes(f.status) &&
-                                <button type="button" className="rounded-lg bg-[#310264] px-3 py-3 font-bold text-white" onClick={() => onPay(f.id)}>Select for Quick Pay</button>}
+                                <button type="button" className="rounded-lg bg-[#162E6E] px-3 py-3 font-bold text-white" onClick={() => onPay(f.id)}>Select for Quick Pay</button>}
                             </div>
                           </div>
                         </div>
@@ -505,15 +505,15 @@ export const ClientDashboardModule: React.FC<ClientDashboardModuleProps> = ({
               </div>
 
               {/* Recent Account Activity Feed */}
-              <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5 shadow-sm space-y-3">
+              <div className="rounded-2xl border border-[#DCE4F2] bg-white p-5 shadow-sm space-y-3">
                 <div className="flex items-center justify-between">
-                  <h2 className="font-display text-base font-extrabold text-[#310264]">
+                  <h2 className="font-display text-base font-extrabold text-[#162E6E]">
                     Recent Activity Feed
                   </h2>
                 </div>
 
                 {recentActivity.length === 0 ? (
-                  <div className="rounded-xl bg-[#FAF8FC] p-5 text-center text-xs text-[#5B4D72]">
+                  <div className="rounded-xl bg-[#F7F9FE] p-5 text-center text-xs text-[#4A5878]">
                     No recent repayments or applications recorded yet.
                   </div>
                 ) : (
@@ -521,10 +521,10 @@ export const ClientDashboardModule: React.FC<ClientDashboardModuleProps> = ({
                     {recentActivity.map((item) => (
                       <div
                         key={item.id}
-                        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E6E0F0] bg-[#FAF8FC] px-3.5 py-2.5 text-xs"
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] px-3.5 py-2.5 text-xs"
                       >
                         <div className="flex items-center gap-2.5">
-                          <div className="rounded-lg bg-white p-1.5 text-[#5B06B8] border border-[#E6E0F0]">
+                          <div className="rounded-lg bg-white p-1.5 text-[#0B3FA8] border border-[#DCE4F2]">
                             {item.kind === 'RECEIPT' ? (
                               <Receipt className="h-3.5 w-3.5" />
                             ) : (
@@ -532,12 +532,12 @@ export const ClientDashboardModule: React.FC<ClientDashboardModuleProps> = ({
                             )}
                           </div>
                           <div>
-                            <div className="font-bold text-[#310264]">{item.title}</div>
-                            <div className="text-[11px] text-[#5B4D72]">{item.subtitle}</div>
+                            <div className="font-bold text-[#162E6E]">{item.title}</div>
+                            <div className="text-[11px] text-[#4A5878]">{item.subtitle}</div>
                           </div>
                         </div>
                         <div className="flex items-center gap-2">
-                          <span className="font-mono-num font-bold text-[#310264]">
+                          <span className="font-mono-num font-bold text-[#162E6E]">
                             {formatKes(item.amountCents)}
                           </span>
                           <Badge>{item.status}</Badge>
@@ -555,19 +555,19 @@ export const ClientDashboardModule: React.FC<ClientDashboardModuleProps> = ({
       ) : (
         <>
           {/* 2A. CLIENT ANALYTICS HERO BANNER */}
-          <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#0B5C5F] via-[#0F766E] to-[#115E59] p-6 text-white shadow-lg">
+          <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#126430] via-[#126430] to-[#2E5E38] p-6 text-white shadow-lg">
             <div className="pointer-events-none absolute -right-10 -top-12 h-48 w-48 rounded-full bg-white/10 blur-2xl" />
             <div className="pointer-events-none absolute -bottom-14 left-1/4 h-40 w-40 rounded-full bg-emerald-300/15 blur-2xl" />
             <div className="relative flex flex-wrap items-start justify-between gap-4">
               <div className="space-y-2">
-                <div className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-teal-100">
+                <div className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-emerald-100">
                   <TrendingUp className="h-3.5 w-3.5 text-emerald-300" />
                   Credit and repayments
                 </div>
                 <h1 className="font-display text-2xl font-extrabold tracking-tight">
                   Credit &amp; Payoff Analytics — {user.smeId ? kyc.profile?.full_name : user.fullName}
                 </h1>
-                <p className="max-w-2xl text-xs text-teal-50/90">
+                <p className="max-w-2xl text-xs text-emerald-50/90">
                   Review repayments, payment channels, estimated early repayment savings and verification status.
                 </p>
               </div>
@@ -576,7 +576,7 @@ export const ClientDashboardModule: React.FC<ClientDashboardModuleProps> = ({
                 <button
                   type="button"
                   onClick={handleExportAnalyticsCsv}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3.5 py-2 text-xs font-bold text-[#0B5C5F] shadow-sm transition hover:bg-teal-50"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3.5 py-2 text-xs font-bold text-[#14692F] shadow-sm transition hover:bg-emerald-50"
                 >
                   <FileSpreadsheet className="h-3.5 w-3.5" /> Export Credit Analytics CSV
                 </button>
@@ -613,41 +613,41 @@ export const ClientDashboardModule: React.FC<ClientDashboardModuleProps> = ({
               </div>
             </div>
 
-            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-sm">
-              <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[#5B4D72]">
+            <div className="rounded-2xl border border-[#DCE4F2] bg-white p-4 shadow-sm">
+              <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[#4A5878]">
                 <span>Credit Limit Utilization</span>
-                <CreditCard className="h-4 w-4 text-[#5B06B8]" />
+                <CreditCard className="h-4 w-4 text-[#0B3FA8]" />
               </div>
-              <div className="mt-2 font-display text-2xl font-extrabold tabular-nums text-[#310264]">
+              <div className="mt-2 font-display text-2xl font-extrabold tabular-nums text-[#162E6E]">
                 {metrics.utilizationPct.toFixed(1)}%
               </div>
-              <div className="mt-1 text-[11px] tabular-nums text-[#5B4D72]">
+              <div className="mt-1 text-[11px] tabular-nums text-[#4A5878]">
                 Headroom: {formatKes(Math.max(0, metrics.totalLimit - metrics.totalOut))}
               </div>
             </div>
 
-            <div className="rounded-2xl border border-teal-200 bg-teal-50/40 p-4 shadow-sm">
-              <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-teal-800">
+            <div className="rounded-2xl border border-emerald-200 bg-emerald-50/40 p-4 shadow-sm">
+              <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-emerald-800">
                 <span>Cleared vs. Pending</span>
-                <Wallet className="h-4 w-4 text-[#0B5C5F]" />
+                <Wallet className="h-4 w-4 text-[#14692F]" />
               </div>
-              <div className="mt-2 font-display text-2xl font-extrabold tabular-nums text-[#0B5C5F]">
+              <div className="mt-2 font-display text-2xl font-extrabold tabular-nums text-[#14692F]">
                 {formatKes(metrics.clearedReceiptsCents)}
               </div>
-              <div className="mt-1 text-[11px] tabular-nums text-teal-800/90">
+              <div className="mt-1 text-[11px] tabular-nums text-emerald-800/90">
                 Pending cheques: {formatKes(metrics.pendingChequesCents)}
               </div>
             </div>
 
-            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-sm">
-              <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[#5B4D72]">
+            <div className="rounded-2xl border border-[#DCE4F2] bg-white p-4 shadow-sm">
+              <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[#4A5878]">
                 <span>Weighted Facility Rate</span>
-                <Percent className="h-4 w-4 text-[#F86805]" />
+                <Percent className="h-4 w-4 text-[#0149C5]" />
               </div>
-              <div className="mt-2 font-display text-2xl font-extrabold tabular-nums text-[#310264]">
+              <div className="mt-2 font-display text-2xl font-extrabold tabular-nums text-[#162E6E]">
                 {formatBpsPct(metrics.weightedRateBps)}
               </div>
-              <div className="mt-1 text-[11px] tabular-nums text-[#5B4D72]">
+              <div className="mt-1 text-[11px] tabular-nums text-[#4A5878]">
                 Accrued fees/interest: {formatKes(metrics.totalAccrued)}
               </div>
             </div>
@@ -656,30 +656,30 @@ export const ClientDashboardModule: React.FC<ClientDashboardModuleProps> = ({
           {/* 2C. VISUAL ANALYTICS GRID */}
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
             {/* Card 1: Principal Paydown & Receipt Velocity Chart */}
-            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5 shadow-sm space-y-4 lg:col-span-7">
+            <div className="rounded-2xl border border-[#DCE4F2] bg-white p-5 shadow-sm space-y-4 lg:col-span-7">
               <div>
-                <h2 className="font-display text-base font-extrabold text-[#310264]">
+                <h2 className="font-display text-base font-extrabold text-[#162E6E]">
                   Principal and recent payments
                 </h2>
-                <p className="text-xs text-[#5B4D72]">
+                <p className="text-xs text-[#4A5878]">
                   Compare the balance with recent receipts and their clearing status.
                 </p>
               </div>
 
               {/* Stacked Horizontal Breakdown */}
-              <div className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FC] p-3.5 text-xs space-y-2">
+              <div className="rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-3.5 text-xs space-y-2">
                 <div className="flex flex-wrap justify-between gap-2 text-[11px]">
                   <span className="font-bold text-emerald-700">
                     Repaid: {formatKes(metrics.totalPaid)}
                   </span>
-                  <span className="font-bold text-[#F86805]">
+                  <span className="font-bold text-[#0149C5]">
                     Remaining: {formatKes(metrics.totalOut)}
                   </span>
-                  <span className="text-[#5B4D72]">
+                  <span className="text-[#4A5878]">
                     Undrawn: {formatKes(Math.max(0, metrics.totalLimit - metrics.totalOut))}
                   </span>
                 </div>
-                <div className="flex h-3 w-full overflow-hidden rounded-full bg-[#E6E0F0]">
+                <div className="flex h-3 w-full overflow-hidden rounded-full bg-[#DCE4F2]">
                   <div
                     className="h-full bg-emerald-600"
                     style={{
@@ -691,7 +691,7 @@ export const ClientDashboardModule: React.FC<ClientDashboardModuleProps> = ({
                     }}
                   />
                   <div
-                    className="h-full bg-[#F86805]"
+                    className="h-full bg-[#F59E0B]"
                     style={{
                       width: `${
                         metrics.totalDisbursed > 0
@@ -705,11 +705,11 @@ export const ClientDashboardModule: React.FC<ClientDashboardModuleProps> = ({
 
               {/* Recent receipts relative to the largest payment */}
               {analyticsData.trendReceipts.length === 0 ? (
-                <div className="rounded-xl bg-[#FAF8FC] p-8 text-center text-xs text-[#5B4D72]">
+                <div className="rounded-xl bg-[#F7F9FE] p-8 text-center text-xs text-[#4A5878]">
                   No payment receipts recorded yet.
                 </div>
               ) : (
-                <ul className="space-y-3 rounded-xl border border-[#E6E0F0] bg-[#FAF8FC] p-4">
+                <ul className="space-y-3 rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-4">
                   {analyticsData.trendReceipts.map((r) => {
                     const amount = Number(r.amount_cents || 0);
                     const pending = r.clearing_status === 'PENDING_CLEARING';
@@ -717,13 +717,13 @@ export const ClientDashboardModule: React.FC<ClientDashboardModuleProps> = ({
                       <li key={r.id} className="space-y-1.5">
                         <div className="flex flex-wrap justify-between gap-2 text-sm">
                           <span>{formatDateShort(r.value_date || r.created_at)} · {r.clearing_status?.replaceAll('_', ' ').toLowerCase() || 'Status unavailable'}</span>
-                          <strong className="tabular-nums text-[#310264]">{formatKes(amount)}</strong>
+                          <strong className="tabular-nums text-[#162E6E]">{formatKes(amount)}</strong>
                         </div>
-                        <div className="h-2 overflow-hidden rounded-full bg-[#e7e0ef]" aria-hidden="true">
-                          <div className={pending ? 'h-full bg-amber-700' : 'h-full bg-[#0B5C5F]'}
+                        <div className="h-2 overflow-hidden rounded-full bg-[#DCE4F2]" aria-hidden="true">
+                          <div className={pending ? 'h-full bg-amber-700' : 'h-full bg-[#14692F]'}
                             style={{ width: (100 * amount / analyticsData.maxBarCents) + '%' }} />
                         </div>
-                        <span className="text-xs text-[#514462]">{r.receipt_no}</span>
+                        <span className="text-xs text-[#3D4B67]">{r.receipt_no}</span>
                       </li>
                     );
                   })}
@@ -732,12 +732,12 @@ export const ClientDashboardModule: React.FC<ClientDashboardModuleProps> = ({
             </div>
 
             {/* Card 2: Payment Channel & Clearing Mix */}
-            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5 shadow-sm space-y-4 lg:col-span-5">
+            <div className="rounded-2xl border border-[#DCE4F2] bg-white p-5 shadow-sm space-y-4 lg:col-span-5">
               <div>
-                <h2 className="font-display text-base font-extrabold text-[#310264]">
+                <h2 className="font-display text-base font-extrabold text-[#162E6E]">
                   Payment Channel &amp; Clearing Mix
                 </h2>
-                <p className="text-xs text-[#5B4D72]">
+                <p className="text-xs text-[#4A5878]">
                   Settlement distribution across M-Pesa PayBill, Bank EFT, and Cheque.
                 </p>
               </div>
@@ -746,27 +746,27 @@ export const ClientDashboardModule: React.FC<ClientDashboardModuleProps> = ({
                 {!analyticsData.channels.some(ch => ch.sumCents > 0) ? <p>No payments recorded by channel yet.</p> : analyticsData.channels.map((ch) => (
                   <div
                     key={ch.channel}
-                    className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FC] p-3 space-y-1.5"
+                    className="rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-3 space-y-1.5"
                   >
                     <div className="flex items-center justify-between">
-                      <span className="font-bold text-[#310264]">{ch.label}</span>
-                      <span className="font-bold tabular-nums text-[#0B5C5F]">
+                      <span className="font-bold text-[#162E6E]">{ch.label}</span>
+                      <span className="font-bold tabular-nums text-[#14692F]">
                         {formatKes(ch.sumCents)}
                       </span>
                     </div>
-                    <div className="h-2 w-full overflow-hidden rounded-full bg-[#E6E0F0]">
+                    <div className="h-2 w-full overflow-hidden rounded-full bg-[#DCE4F2]">
                       <div
                         className={`h-full rounded-full ${
                           ch.channel === 'MPESA'
                             ? 'bg-emerald-600'
                             : ch.channel === 'BANK_TRANSFER'
-                            ? 'bg-[#5B06B8]'
+                            ? 'bg-[#0B3FA8]'
                             : 'bg-amber-500'
                         }`}
                         style={{ width: `${ch.sharePct}%` }}
                       />
                     </div>
-                    <div className="flex justify-between text-[11px] text-[#5B4D72]">
+                    <div className="flex justify-between text-[11px] text-[#4A5878]">
                       <span>{ch.count} receipt(s)</span>
                       <span className="tabular-nums">{ch.sharePct}% share</span>
                     </div>
@@ -776,12 +776,12 @@ export const ClientDashboardModule: React.FC<ClientDashboardModuleProps> = ({
             </div>
 
             {/* Card 3: Interactive Early-Payoff Simulator */}
-            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5 shadow-sm space-y-4 lg:col-span-6">
+            <div className="rounded-2xl border border-[#DCE4F2] bg-white p-5 shadow-sm space-y-4 lg:col-span-6">
               <div>
-                <h2 className="font-display text-base font-extrabold text-[#310264]">
+                <h2 className="font-display text-base font-extrabold text-[#162E6E]">
                   Interactive Early-Payoff Simulator
                 </h2>
-                <p className="text-xs text-[#5B4D72]">
+                <p className="text-xs text-[#4A5878]">
                   Model how a monthly instalment plan or one-time lump sum accelerates zero-debt
                   payoff.
                 </p>
@@ -789,9 +789,9 @@ export const ClientDashboardModule: React.FC<ClientDashboardModuleProps> = ({
 
               <div className="space-y-3 text-xs">
                 <div>
-                  <div className="mb-1 flex justify-between font-bold text-[#310264]">
+                  <div className="mb-1 flex justify-between font-bold text-[#162E6E]">
                     <span>Planned Monthly Payment</span>
-                    <span className="tabular-nums text-[#0B5C5F]">
+                    <span className="tabular-nums text-[#14692F]">
                       KES {monthlyPlanKes.toLocaleString()} / mo
                     </span>
                   </div>
@@ -802,12 +802,12 @@ export const ClientDashboardModule: React.FC<ClientDashboardModuleProps> = ({
                     step={5000}
                     value={monthlyPlanKes}
                     onChange={(e) => setMonthlyPlanKes(Number(e.target.value))}
-                    className="w-full accent-[#0B5C5F]"
+                    className="w-full accent-[#14692F]"
                   />
                 </div>
 
                 <div>
-                  <div className="mb-1.5 font-bold text-[#310264]">One-Time Extra Lump Sum</div>
+                  <div className="mb-1.5 font-bold text-[#162E6E]">One-Time Extra Lump Sum</div>
                   <div className="flex flex-wrap gap-1.5">
                     {[0, 50000, 100000, 200000].map((amt) => (
                       <button
@@ -816,8 +816,8 @@ export const ClientDashboardModule: React.FC<ClientDashboardModuleProps> = ({
                         onClick={() => setLumpSumKes(amt)}
                         className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
                           lumpSumKes === amt
-                            ? 'bg-[#0B5C5F] text-white'
-                            : 'border border-[#E6E0F0] bg-[#FAF8FC] text-[#310264] hover:bg-teal-50'
+                            ? 'bg-[#14692F] text-white'
+                            : 'border border-[#DCE4F2] bg-[#F7F9FE] text-[#162E6E] hover:bg-emerald-50'
                         }`}
                       >
                         KES {(amt / 1000).toLocaleString()}k
@@ -827,21 +827,21 @@ export const ClientDashboardModule: React.FC<ClientDashboardModuleProps> = ({
                 </div>
 
                 <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 text-[11px]">
-                  <div className="rounded-xl bg-[#FAF8FC] p-2.5">
-                    <div className="text-[#5B4D72]">After Lump Sum</div>
-                    <div className="mt-0.5 font-bold tabular-nums text-[#310264]">
+                  <div className="rounded-xl bg-[#F7F9FE] p-2.5">
+                    <div className="text-[#4A5878]">After Lump Sum</div>
+                    <div className="mt-0.5 font-bold tabular-nums text-[#162E6E]">
                       {formatKes(analyticsData.remainingAfterLumpCents)}
                     </div>
                   </div>
-                  <div className="rounded-xl bg-[#FAF8FC] p-2.5">
-                    <div className="text-[#5B4D72]">Projected Paid %</div>
+                  <div className="rounded-xl bg-[#F7F9FE] p-2.5">
+                    <div className="text-[#4A5878]">Projected Paid %</div>
                     <div className="mt-0.5 font-bold tabular-nums text-emerald-700">
                       {analyticsData.projectedPayoffPct}%
                     </div>
                   </div>
-                  <div className="rounded-xl bg-[#FAF8FC] p-2.5">
-                    <div className="text-[#5B4D72]">Est. Payoff Time</div>
-                    <div className="mt-0.5 font-bold tabular-nums text-[#310264]">
+                  <div className="rounded-xl bg-[#F7F9FE] p-2.5">
+                    <div className="text-[#4A5878]">Est. Payoff Time</div>
+                    <div className="mt-0.5 font-bold tabular-nums text-[#162E6E]">
                       {analyticsData.acceleratedMonths} mo
                     </div>
                   </div>
@@ -856,41 +856,41 @@ export const ClientDashboardModule: React.FC<ClientDashboardModuleProps> = ({
             </div>
 
             {/* Card 4: Credit Standing & KYC Verification Scorecard */}
-            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5 shadow-sm space-y-4 lg:col-span-6">
+            <div className="rounded-2xl border border-[#DCE4F2] bg-white p-5 shadow-sm space-y-4 lg:col-span-6">
               <div className="flex items-center justify-between">
                 <div>
-                  <h2 className="font-display text-base font-extrabold text-[#310264]">
+                  <h2 className="font-display text-base font-extrabold text-[#162E6E]">
                     Credit Standing &amp; Registry Checks
                   </h2>
-                  <p className="text-xs text-[#5B4D72]">
+                  <p className="text-xs text-[#4A5878]">
                     IPRS, KRA PIN, CRB Metropole &amp; document compliance summary.
                   </p>
                 </div>
               </div>
 
               <div className="grid grid-cols-3 gap-2 text-[11px]">
-                <div className="rounded-xl bg-[#FAF8FC] p-2.5">
-                  <div className="text-[#5B4D72]">Risk Rating</div>
-                  <div className="mt-0.5 font-bold text-[#310264]">
+                <div className="rounded-xl bg-[#F7F9FE] p-2.5">
+                  <div className="text-[#4A5878]">Risk Rating</div>
+                  <div className="mt-0.5 font-bold text-[#162E6E]">
                     {kyc.profile?.risk_rating || 'Not assessed'}
                   </div>
                 </div>
-                <div className="rounded-xl bg-[#FAF8FC] p-2.5">
-                  <div className="text-[#5B4D72]">Verified Docs</div>
-                  <div className="mt-0.5 font-bold text-[#0B5C5F]">
+                <div className="rounded-xl bg-[#F7F9FE] p-2.5">
+                  <div className="text-[#4A5878]">Verified Docs</div>
+                  <div className="mt-0.5 font-bold text-[#14692F]">
                     {metrics.verifiedDocsCount} / {metrics.docs.length}
                   </div>
                 </div>
-                <div className="rounded-xl bg-[#FAF8FC] p-2.5">
-                  <div className="text-[#5B4D72]">Approved Apps</div>
-                  <div className="mt-0.5 font-bold text-[#310264]">
+                <div className="rounded-xl bg-[#F7F9FE] p-2.5">
+                  <div className="text-[#4A5878]">Approved Apps</div>
+                  <div className="mt-0.5 font-bold text-[#162E6E]">
                     {metrics.approvedAppsCount} / {apps.length}
                   </div>
                 </div>
               </div>
 
               {metrics.checks.length === 0 ? (
-                <div className="rounded-xl bg-[#FAF8FC] p-4 text-center text-xs text-[#5B4D72]">
+                <div className="rounded-xl bg-[#F7F9FE] p-4 text-center text-xs text-[#4A5878]">
                   No external registry verification checks recorded yet.
                 </div>
               ) : (
@@ -898,14 +898,14 @@ export const ClientDashboardModule: React.FC<ClientDashboardModuleProps> = ({
                   {metrics.checks.map((c) => (
                     <div
                       key={c.id}
-                      className="flex items-center justify-between gap-2 rounded-xl border border-[#E6E0F0] bg-[#FAF8FC] px-3 py-2 text-[11px]"
+                      className="flex items-center justify-between gap-2 rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] px-3 py-2 text-[11px]"
                     >
                       <div>
-                        <div className="font-bold text-[#310264]">
+                        <div className="font-bold text-[#162E6E]">
                           {String(c.provider || '').replace(/_/g, ' ')} &bull;{' '}
                           <code>{c.reference_no}</code>
                         </div>
-                        <div className="text-[#5B4D72]">{c.summary}</div>
+                        <div className="text-[#4A5878]">{c.summary}</div>
                       </div>
                       <Badge>{c.result_status}</Badge>
                     </div>

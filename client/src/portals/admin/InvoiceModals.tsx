@@ -208,12 +208,12 @@ export const GenerateInvoiceModal: React.FC<GenerateInvoiceModalProps> = ({
     <Modal open={open} onClose={onClose} title="Generate Full Invoice Statement">
       <div className="space-y-3.5 text-xs">
         {/* Mode Switcher */}
-        <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-[#FAF8FD] p-1 border border-[#E6E0F0]">
+        <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-[#F7F9FE] p-1 border border-[#DCE4F2]">
           <button
             type="button"
             onClick={() => setMode('FACILITY')}
             className={`rounded-lg py-2 font-bold transition ${
-              mode === 'FACILITY' ? 'bg-[#310264] text-white' : 'text-[#5B4D72] hover:text-[#310264]'
+              mode === 'FACILITY' ? 'bg-[#162E6E] text-white' : 'text-[#4A5878] hover:text-[#162E6E]'
             }`}
           >
             Facility Billing (Monthly % p.m.)
@@ -222,7 +222,7 @@ export const GenerateInvoiceModal: React.FC<GenerateInvoiceModalProps> = ({
             type="button"
             onClick={() => setMode('CUSTOM')}
             className={`rounded-lg py-2 font-bold transition ${
-              mode === 'CUSTOM' ? 'bg-[#310264] text-white' : 'text-[#5B4D72] hover:text-[#310264]'
+              mode === 'CUSTOM' ? 'bg-[#162E6E] text-white' : 'text-[#4A5878] hover:text-[#162E6E]'
             }`}
           >
             Custom / Multi-Line Invoice
@@ -232,11 +232,11 @@ export const GenerateInvoiceModal: React.FC<GenerateInvoiceModalProps> = ({
         {/* Target Facility OR Customer Selection */}
         {mode === 'FACILITY' ? (
           <div>
-            <label className="mb-1 block font-bold text-[#310264]">Select Active Facility</label>
+            <label className="mb-1 block font-bold text-[#162E6E]">Select Active Facility</label>
             <select
               value={facilityId}
               onChange={(e) => applyFacilityDefaults(e.target.value)}
-              className="w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] px-3 py-2 font-semibold text-[#310264]"
+              className="w-full rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] px-3 py-2 font-semibold text-[#162E6E]"
             >
               {facilities.map((f) => (
                 <option key={f.id} value={f.id}>
@@ -249,7 +249,7 @@ export const GenerateInvoiceModal: React.FC<GenerateInvoiceModalProps> = ({
           <div className="space-y-2">
             <div className="grid grid-cols-2 gap-2">
               <div>
-                <label className="mb-1 block font-bold text-[#310264]">Customer Type</label>
+                <label className="mb-1 block font-bold text-[#162E6E]">Customer Type</label>
                 <select
                   value={customPartyType}
                   onChange={(e) => {
@@ -274,7 +274,7 @@ export const GenerateInvoiceModal: React.FC<GenerateInvoiceModalProps> = ({
                       setRecipientPhone('');
                     }
                   }}
-                  className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+                  className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
                 >
                   <option value="SME">Registered SME</option>
                   <option value="INDIVIDUAL">Individual Borrower</option>
@@ -282,11 +282,11 @@ export const GenerateInvoiceModal: React.FC<GenerateInvoiceModalProps> = ({
                 </select>
               </div>
               <div>
-                <label className="mb-1 block font-bold text-[#310264]">Product / Category</label>
+                <label className="mb-1 block font-bold text-[#162E6E]">Product / Category</label>
                 <select
                   value={productFamily}
                   onChange={(e) => setProductFamily(e.target.value)}
-                  className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+                  className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
                 >
                   <option value="WORKING_CAPITAL">Working Capital</option>
                   <option value="DIGITAL_INFRASTRUCTURE">Digital Infrastructure</option>
@@ -306,7 +306,7 @@ export const GenerateInvoiceModal: React.FC<GenerateInvoiceModalProps> = ({
                   setRecipientEmail(c.email);
                   setRecipientPhone(c.phone);
                 }}
-                className="w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] px-3 py-2 font-semibold text-[#310264]"
+                className="w-full rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] px-3 py-2 font-semibold text-[#162E6E]"
               >
                 {(customPartyType === 'SME' ? smes : individuals).map((item) => (
                   <option key={item.id} value={item.id}>
@@ -320,7 +320,7 @@ export const GenerateInvoiceModal: React.FC<GenerateInvoiceModalProps> = ({
                 placeholder="Client / Company Full Legal Name"
                 value={obligorName}
                 onChange={(e) => setObligorName(e.target.value)}
-                className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+                className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
               />
             )}
           </div>
@@ -329,22 +329,22 @@ export const GenerateInvoiceModal: React.FC<GenerateInvoiceModalProps> = ({
         {/* Recipient Email & Phone (for Email, WhatsApp & SMS Sharing) */}
         <div className="grid grid-cols-2 gap-2">
           <div>
-            <label className="mb-1 block font-bold text-[#310264]">Recipient Email</label>
+            <label className="mb-1 block font-bold text-[#162E6E]">Recipient Email</label>
             <input
               type="email"
               placeholder="finance@company.co.ke"
               value={recipientEmail}
               onChange={(e) => setRecipientEmail(e.target.value)}
-              className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+              className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
             />
           </div>
           <div>
-            <label className="mb-1 block font-bold text-[#310264]">Recipient Phone (WhatsApp / SMS)</label>
+            <label className="mb-1 block font-bold text-[#162E6E]">Recipient Phone (WhatsApp / SMS)</label>
             <input
               placeholder="+254722000000"
               value={recipientPhone}
               onChange={(e) => setRecipientPhone(e.target.value)}
-              className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num"
+              className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2 font-mono-num"
             />
           </div>
         </div>
@@ -352,87 +352,87 @@ export const GenerateInvoiceModal: React.FC<GenerateInvoiceModalProps> = ({
         {/* Dates & Billing Period */}
         <div className="grid grid-cols-3 gap-2">
           <div>
-            <label className="mb-1 block font-bold text-[#310264]">Billing Period</label>
+            <label className="mb-1 block font-bold text-[#162E6E]">Billing Period</label>
             <input
               value={billingPeriod}
               onChange={(e) => setBillingPeriod(e.target.value)}
-              className="w-full rounded-xl border border-[#E6E0F0] px-2.5 py-2 font-mono-num"
+              className="w-full rounded-xl border border-[#DCE4F2] px-2.5 py-2 font-mono-num"
             />
           </div>
           <div>
-            <label className="mb-1 block font-bold text-[#310264]">Issue Date</label>
+            <label className="mb-1 block font-bold text-[#162E6E]">Issue Date</label>
             <input
               type="date"
               value={issueDate}
               onChange={(e) => setIssueDate(e.target.value)}
-              className="w-full rounded-xl border border-[#E6E0F0] px-2.5 py-2 font-mono-num"
+              className="w-full rounded-xl border border-[#DCE4F2] px-2.5 py-2 font-mono-num"
             />
           </div>
           <div>
-            <label className="mb-1 block font-bold text-[#310264]">Due Date</label>
+            <label className="mb-1 block font-bold text-[#162E6E]">Due Date</label>
             <input
               type="date"
               value={dueDate}
               onChange={(e) => setDueDate(e.target.value)}
-              className="w-full rounded-xl border border-[#E6E0F0] px-2.5 py-2 font-mono-num"
+              className="w-full rounded-xl border border-[#DCE4F2] px-2.5 py-2 font-mono-num"
             />
           </div>
         </div>
 
         {/* Structured Facility Amounts */}
         {mode === 'FACILITY' && (
-          <div className="space-y-2 rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-3">
+          <div className="space-y-2 rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-3">
             <div className="grid grid-cols-2 gap-2">
               <div>
-                <label className="mb-1 block font-bold text-[#310264]">Principal Due (KES)</label>
+                <label className="mb-1 block font-bold text-[#162E6E]">Principal Due (KES)</label>
                 <NumberField
                   type="number"
                   min={0}
                   value={principalDueKes}
                   onChange={(e) => setPrincipalDueKes(Number(e.target.value))}
-                  className="w-full rounded-lg border border-[#E6E0F0] bg-white px-2.5 py-1.5 font-mono-num"
+                  className="w-full rounded-lg border border-[#DCE4F2] bg-white px-2.5 py-1.5 font-mono-num"
                 />
               </div>
               <div>
-                <label className="mb-1 block font-bold text-[#310264]">Monthly Interest (KES)</label>
+                <label className="mb-1 block font-bold text-[#162E6E]">Monthly Interest (KES)</label>
                 <NumberField
                   type="number"
                   min={0}
                   value={interestDueKes}
                   onChange={(e) => setInterestDueKes(Number(e.target.value))}
-                  className="w-full rounded-lg border border-[#E6E0F0] bg-white px-2.5 py-1.5 font-mono-num"
+                  className="w-full rounded-lg border border-[#DCE4F2] bg-white px-2.5 py-1.5 font-mono-num"
                 />
               </div>
             </div>
             <div className="grid grid-cols-3 gap-2">
               <div>
-                <label className="mb-1 block text-[11px] font-bold text-[#5B4D72]">Processing Fee</label>
+                <label className="mb-1 block text-[11px] font-bold text-[#4A5878]">Processing Fee</label>
                 <NumberField
                   type="number"
                   min={0}
                   value={processingFeeKes}
                   onChange={(e) => setProcessingFeeKes(Number(e.target.value))}
-                  className="w-full rounded-lg border border-[#E6E0F0] bg-white px-2 py-1.5 font-mono-num"
+                  className="w-full rounded-lg border border-[#DCE4F2] bg-white px-2 py-1.5 font-mono-num"
                 />
               </div>
               <div>
-                <label className="mb-1 block text-[11px] font-bold text-[#5B4D72]">Access Fee</label>
+                <label className="mb-1 block text-[11px] font-bold text-[#4A5878]">Access Fee</label>
                 <NumberField
                   type="number"
                   min={0}
                   value={accessFeeKes}
                   onChange={(e) => setAccessFeeKes(Number(e.target.value))}
-                  className="w-full rounded-lg border border-[#E6E0F0] bg-white px-2 py-1.5 font-mono-num"
+                  className="w-full rounded-lg border border-[#DCE4F2] bg-white px-2 py-1.5 font-mono-num"
                 />
               </div>
               <div>
-                <label className="mb-1 block text-[11px] font-bold text-[#5B4D72]">Maintenance Fee</label>
+                <label className="mb-1 block text-[11px] font-bold text-[#4A5878]">Maintenance Fee</label>
                 <NumberField
                   type="number"
                   min={0}
                   value={maintenanceFeeKes}
                   onChange={(e) => setMaintenanceFeeKes(Number(e.target.value))}
-                  className="w-full rounded-lg border border-[#E6E0F0] bg-white px-2 py-1.5 font-mono-num"
+                  className="w-full rounded-lg border border-[#DCE4F2] bg-white px-2 py-1.5 font-mono-num"
                 />
               </div>
             </div>
@@ -442,13 +442,13 @@ export const GenerateInvoiceModal: React.FC<GenerateInvoiceModalProps> = ({
         {/* Dynamic Custom Line Items */}
         <div className="space-y-2">
           <div className="flex items-center justify-between">
-            <span className="font-bold text-[#310264]">
+            <span className="font-bold text-[#162E6E]">
               {mode === 'FACILITY' ? 'Additional Custom Line Items (Optional)' : 'Invoice Line Items'}
             </span>
             <button
               type="button"
               onClick={() => setLineItems([...lineItems, { description: '', quantity: 1, unitPriceKes: 0 }])}
-              className="inline-flex items-center gap-1 text-[11px] font-bold text-[#9403AC] hover:underline"
+              className="inline-flex items-center gap-1 text-[11px] font-bold text-[#0149C5] hover:underline"
             >
               <Plus className="h-3.5 w-3.5" /> Add Line Item
             </button>
@@ -463,7 +463,7 @@ export const GenerateInvoiceModal: React.FC<GenerateInvoiceModalProps> = ({
                   next[idx] = { ...li, description: e.target.value };
                   setLineItems(next);
                 }}
-                className="col-span-6 rounded-lg border border-[#E6E0F0] px-2.5 py-1.5"
+                className="col-span-6 rounded-lg border border-[#DCE4F2] px-2.5 py-1.5"
               />
               <input
                 type="number"
@@ -475,7 +475,7 @@ export const GenerateInvoiceModal: React.FC<GenerateInvoiceModalProps> = ({
                   next[idx] = { ...li, quantity: Math.max(1, Number(e.target.value) || 1) };
                   setLineItems(next);
                 }}
-                className="col-span-2 rounded-lg border border-[#E6E0F0] px-2 py-1.5 font-mono-num text-right"
+                className="col-span-2 rounded-lg border border-[#DCE4F2] px-2 py-1.5 font-mono-num text-right"
               />
               <NumberField
                 type="number"
@@ -487,13 +487,13 @@ export const GenerateInvoiceModal: React.FC<GenerateInvoiceModalProps> = ({
                   next[idx] = { ...li, unitPriceKes: Number(e.target.value) };
                   setLineItems(next);
                 }}
-                className="col-span-3 rounded-lg border border-[#E6E0F0] px-2 py-1.5 font-mono-num text-right"
+                className="col-span-3 rounded-lg border border-[#DCE4F2] px-2 py-1.5 font-mono-num text-right"
               />
               <button
                 type="button"
                 aria-label={`Remove line item ${idx + 1}`}
                 onClick={() => setLineItems(lineItems.filter((_, i) => i !== idx))}
-                className="col-span-1 flex justify-center text-[#5B4D72] hover:text-[#A30653]"
+                className="col-span-1 flex justify-center text-[#4A5878] hover:text-[#B42318]"
               >
                 <Trash2 className="h-3.5 w-3.5" />
               </button>
@@ -505,13 +505,13 @@ export const GenerateInvoiceModal: React.FC<GenerateInvoiceModalProps> = ({
           placeholder="Invoice notes / remittance terms"
           value={notes}
           onChange={(e) => setNotes(e.target.value)}
-          className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+          className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
         />
 
         {/* Grand Total Bar */}
-        <div className="flex items-center justify-between rounded-xl border border-[#310264]/20 bg-[#FAF5FD] px-4 py-2.5">
-          <span className="font-bold text-[#310264]">Grand Total Due:</span>
-          <span className="font-mono-num text-base font-extrabold text-[#087F8C]">
+        <div className="flex items-center justify-between rounded-xl border border-[#162E6E]/20 bg-[#F1F6FF] px-4 py-2.5">
+          <span className="font-bold text-[#162E6E]">Grand Total Due:</span>
+          <span className="font-mono-num text-base font-extrabold text-[#17803A]">
             KES {grandTotalKes.toLocaleString()}
           </span>
         </div>
@@ -522,7 +522,7 @@ export const GenerateInvoiceModal: React.FC<GenerateInvoiceModalProps> = ({
             type="button"
             disabled={submitting}
             onClick={() => submitInvoice('DRAFT', false)}
-            className="rounded-xl border border-[#E6E0F0] bg-white py-2 font-semibold text-[#5B4D72] hover:bg-[#FAF8FD] disabled:opacity-50"
+            className="rounded-xl border border-[#DCE4F2] bg-white py-2 font-semibold text-[#4A5878] hover:bg-[#F7F9FE] disabled:opacity-50"
           >
             Save Draft
           </button>
@@ -530,7 +530,7 @@ export const GenerateInvoiceModal: React.FC<GenerateInvoiceModalProps> = ({
             type="button"
             disabled={submitting}
             onClick={() => submitInvoice('ISSUED', false)}
-            className="rounded-xl border border-[#310264]/30 bg-white py-2 font-semibold text-[#310264] hover:bg-[#FAF5FD] disabled:opacity-50"
+            className="rounded-xl border border-[#162E6E]/30 bg-white py-2 font-semibold text-[#162E6E] hover:bg-[#F1F6FF] disabled:opacity-50"
           >
             Issue Invoice
           </button>
@@ -675,31 +675,31 @@ export const ShareInvoiceModal: React.FC<ShareInvoiceModalProps> = ({
     <Modal open={!!invoice} onClose={onClose} title={`Share Invoice — ${invoice.invoice_no}`}>
       <div className="space-y-4 text-xs">
         {/* Summary Strip */}
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-3">
           <div>
-            <div className="font-bold text-[#310264]">{invoice.obligor_name}</div>
-            <div className="text-[11px] text-[#5B4D72]">
+            <div className="font-bold text-[#162E6E]">{invoice.obligor_name}</div>
+            <div className="text-[11px] text-[#4A5878]">
               Due {invoice.due_date} • Total {formatKes(invoice.total_amount_cents)}
             </div>
           </div>
           <div className="text-right font-mono-num">
-            <div className="text-[10px] uppercase text-[#5B4D72]">Balance Due</div>
-            <div className="text-sm font-extrabold text-[#F86805]">KES {displayAmt}</div>
+            <div className="text-[10px] uppercase text-[#4A5878]">Balance Due</div>
+            <div className="text-sm font-extrabold text-[#0149C5]">KES {displayAmt}</div>
           </div>
         </div>
 
         {/* 1. Direct Shareable Link Bar */}
-        <div className="rounded-xl border border-[#087F8C]/35 bg-[#F0FAFB] p-3 space-y-2">
+        <div className="rounded-xl border border-[#17803A]/35 bg-[#F2FAF3] p-3 space-y-2">
           <div className="flex items-center justify-between">
-            <span className="inline-flex items-center gap-1.5 font-bold text-[#06636D]">
-              <Link2 className="h-3.5 w-3.5 text-[#087F8C]" /> Public Shareable Invoice Link
+            <span className="inline-flex items-center gap-1.5 font-bold text-[#126430]">
+              <Link2 className="h-3.5 w-3.5 text-[#17803A]" /> Public Shareable Invoice Link
             </span>
             {shareUrl && (
               <a
                 href={shareUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 text-[11px] font-bold text-[#9403AC] hover:underline"
+                className="inline-flex items-center gap-1 text-[11px] font-bold text-[#0149C5] hover:underline"
               >
                 Open Public Invoice <ExternalLink className="h-3 w-3" />
               </a>
@@ -709,13 +709,13 @@ export const ShareInvoiceModal: React.FC<ShareInvoiceModalProps> = ({
             <input
               readOnly
               value={shareUrl || 'Click Copy Link to generate share URL'}
-              className="w-full rounded-lg border border-[#E6E0F0] bg-white px-2.5 py-1.5 font-mono-num text-[11px] text-[#310264]"
+              className="w-full rounded-lg border border-[#DCE4F2] bg-white px-2.5 py-1.5 font-mono-num text-[11px] text-[#162E6E]"
             />
             <button
               type="button"
               disabled={sending}
               onClick={() => dispatchShare('LINK')}
-              className="shrink-0 inline-flex items-center gap-1 rounded-lg bg-[#087F8C] px-3 py-1.5 font-semibold text-white hover:bg-[#06636D]"
+              className="shrink-0 inline-flex items-center gap-1 rounded-lg bg-[#17803A] px-3 py-1.5 font-semibold text-white hover:bg-[#126430]"
             >
               {copiedLink ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
               {copiedLink ? 'Copied!' : 'Copy Link'}
@@ -724,12 +724,12 @@ export const ShareInvoiceModal: React.FC<ShareInvoiceModalProps> = ({
         </div>
 
         {/* 2. Channel Selector (WhatsApp, Email, SMS Link) */}
-        <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-[#FAF8FD] p-1 border border-[#E6E0F0]">
+        <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-[#F7F9FE] p-1 border border-[#DCE4F2]">
           <button
             type="button"
             onClick={() => setChannel('WHATSAPP')}
             className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-2 font-bold transition ${
-              channel === 'WHATSAPP' ? 'bg-[#087F8C] text-white' : 'text-[#5B4D72] hover:text-[#310264]'
+              channel === 'WHATSAPP' ? 'bg-[#17803A] text-white' : 'text-[#4A5878] hover:text-[#162E6E]'
             }`}
           >
             <MessageCircle className="h-3.5 w-3.5" /> WhatsApp
@@ -738,7 +738,7 @@ export const ShareInvoiceModal: React.FC<ShareInvoiceModalProps> = ({
             type="button"
             onClick={() => setChannel('EMAIL')}
             className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-2 font-bold transition ${
-              channel === 'EMAIL' ? 'bg-[#310264] text-white' : 'text-[#5B4D72] hover:text-[#310264]'
+              channel === 'EMAIL' ? 'bg-[#162E6E] text-white' : 'text-[#4A5878] hover:text-[#162E6E]'
             }`}
           >
             <Mail className="h-3.5 w-3.5" /> Email
@@ -747,7 +747,7 @@ export const ShareInvoiceModal: React.FC<ShareInvoiceModalProps> = ({
             type="button"
             onClick={() => setChannel('SMS')}
             className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-2 font-bold transition ${
-              channel === 'SMS' ? 'bg-[#F86805] text-white' : 'text-[#5B4D72] hover:text-[#310264]'
+              channel === 'SMS' ? 'bg-[#17803A] text-white' : 'text-[#4A5878] hover:text-[#162E6E]'
             }`}
           >
             <MessageSquare className="h-3.5 w-3.5" /> SMS Link
@@ -757,19 +757,19 @@ export const ShareInvoiceModal: React.FC<ShareInvoiceModalProps> = ({
         {/* Recipient Field */}
         {channel === 'EMAIL' ? (
           <div>
-            <label className="mb-1 block font-bold text-[#310264]">Recipient Email Address</label>
+            <label className="mb-1 block font-bold text-[#162E6E]">Recipient Email Address</label>
             <input
               type="email"
               required
               placeholder="finance@company.co.ke"
               value={emailTo}
               onChange={(e) => setEmailTo(e.target.value)}
-              className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+              className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
             />
           </div>
         ) : (
           <div>
-            <label className="mb-1 block font-bold text-[#310264]">
+            <label className="mb-1 block font-bold text-[#162E6E]">
               Recipient Mobile Number ({channel === 'WHATSAPP' ? 'WhatsApp' : 'SMS'})
             </label>
             <input
@@ -777,7 +777,7 @@ export const ShareInvoiceModal: React.FC<ShareInvoiceModalProps> = ({
               placeholder="+254722889900"
               value={phoneTo}
               onChange={(e) => setPhoneTo(e.target.value)}
-              className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num"
+              className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2 font-mono-num"
             />
           </div>
         )}
@@ -785,9 +785,9 @@ export const ShareInvoiceModal: React.FC<ShareInvoiceModalProps> = ({
         {/* Editable Message Preview */}
         <div>
           <div className="mb-1 flex items-center justify-between">
-            <label className="font-bold text-[#310264]">Message Preview (includes direct invoice link)</label>
+            <label className="font-bold text-[#162E6E]">Message Preview (includes direct invoice link)</label>
             {channel === 'SMS' && (
-              <span className={`font-mono-num text-[10px] font-bold ${customMessage.length > 160 ? 'text-[#F86805]' : 'text-[#087F8C]'}`}>
+              <span className={`font-mono-num text-[10px] font-bold ${customMessage.length > 160 ? 'text-[#0149C5]' : 'text-[#17803A]'}`}>
                 {customMessage.length} chars
               </span>
             )}
@@ -796,7 +796,7 @@ export const ShareInvoiceModal: React.FC<ShareInvoiceModalProps> = ({
             rows={channel === 'SMS' ? 3 : 6}
             value={customMessage}
             onChange={(e) => setCustomMessage(e.target.value)}
-            className="w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-2.5 text-[11px] font-mono-num text-[#310264]"
+            className="w-full rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-2.5 text-[11px] font-mono-num text-[#162E6E]"
           />
         </div>
 
@@ -817,23 +817,23 @@ export const ShareInvoiceModal: React.FC<ShareInvoiceModalProps> = ({
         </button>
 
         {/* Share Audit History */}
-        <div className="border-t border-[#E6E0F0] pt-3">
-          <div className="mb-2 inline-flex items-center gap-1.5 font-bold text-[#310264]">
-            <History className="h-3.5 w-3.5 text-[#9403AC]" /> Delivery &amp; Share History ({shareLogs.length})
+        <div className="border-t border-[#DCE4F2] pt-3">
+          <div className="mb-2 inline-flex items-center gap-1.5 font-bold text-[#162E6E]">
+            <History className="h-3.5 w-3.5 text-[#0149C5]" /> Delivery &amp; Share History ({shareLogs.length})
           </div>
           {shareLogs.length === 0 ? (
-            <p className="text-[11px] text-[#5B4D72]">Not shared yet. Use any channel above to send and record delivery.</p>
+            <p className="text-[11px] text-[#4A5878]">Not shared yet. Use any channel above to send and record delivery.</p>
           ) : (
             <div className="max-h-36 space-y-1.5 overflow-y-auto">
               {shareLogs.map((log) => (
-                <div key={log.id} className="flex items-center justify-between rounded-lg border border-[#E6E0F0] bg-[#FAF8FD] px-2.5 py-1.5 text-[11px]">
+                <div key={log.id} className="flex items-center justify-between rounded-lg border border-[#DCE4F2] bg-[#F7F9FE] px-2.5 py-1.5 text-[11px]">
                   <div className="flex items-center gap-2">
                     <Badge tone={log.channel === 'WHATSAPP' ? 'teal' : log.channel === 'SMS' ? 'orange' : 'purple'}>
                       {log.channel}
                     </Badge>
-                    <span className="font-semibold text-[#310264]">{log.recipient}</span>
+                    <span className="font-semibold text-[#162E6E]">{log.recipient}</span>
                   </div>
-                  <span className="font-mono-num text-[10px] text-[#5B4D72]">
+                  <span className="font-mono-num text-[10px] text-[#4A5878]">
                     {String(log.created_at || '').slice(0, 16).replace('T', ' ')}
                   </span>
                 </div>

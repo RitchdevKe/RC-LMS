@@ -45,7 +45,7 @@ export function TrainingTraces({ selected, onSelect }: { selected: string | null
     const [source, owner] = traceSummary(receipt);
     return <section aria-label="Trace details" className="space-y-4 p-5 text-sm">
       <div className="flex justify-between gap-4"><h2 className="font-bold">{receipt.workflow}</h2>
-        <button type="button" className="font-semibold text-[#740788]" onClick={() => onSelect(null)}>Close trace</button></div>
+        <button type="button" className="font-semibold text-[#0F3AAF]" onClick={() => onSelect(null)}>Close trace</button></div>
       <dl className="grid gap-3 sm:grid-cols-2">
         <div><dt className="font-semibold">Source</dt><dd data-testid="trace-source">{String(source || 'Source unavailable')}</dd></div>
         <div><dt className="font-semibold">Workflow owner</dt><dd data-testid="trace-owner">{String(owner || 'Owner unavailable')}</dd></div>
@@ -53,7 +53,7 @@ export function TrainingTraces({ selected, onSelect }: { selected: string | null
         <div><dt className="font-semibold">Historical status</dt><dd data-testid="historical-status">{receipt.disposition || 'Unavailable'}</dd></div>
       </dl>
       <h3 className="font-semibold">Recorded training evidence</h3>
-      <pre className="overflow-auto whitespace-pre-wrap break-words rounded-lg bg-[#FAF8FD] p-3 text-xs">{JSON.stringify(receipt.evidence, null, 2)}</pre>
+      <pre className="overflow-auto whitespace-pre-wrap break-words rounded-lg bg-[#F7F9FE] p-3 text-xs">{JSON.stringify(receipt.evidence, null, 2)}</pre>
       <p className="break-all text-xs">Training report SHA-256 · {receipt.reportSha256}</p>
     </section>;
   }
@@ -61,8 +61,8 @@ export function TrainingTraces({ selected, onSelect }: { selected: string | null
     {selected && <p role="alert">This trace is unavailable.</p>}
     {rows.length === 0 && <p>No training traces have been published.</p>}
     {rows.map(row => <button key={row.id} type="button" aria-label={'Open trace '+row.historical}
-      onClick={() => onSelect(row.id)} className="flex w-full items-center justify-between gap-3 border-b border-[#E6E0F0] px-2 py-3 text-left hover:bg-[#FAF8FD]">
-      <span><strong>{row.workflow}</strong> · {row.historical}</span><span className="font-semibold text-[#740788]">Open trace</span>
+      onClick={() => onSelect(row.id)} className="flex w-full items-center justify-between gap-3 border-b border-[#DCE4F2] px-2 py-3 text-left hover:bg-[#F7F9FE]">
+      <span><strong>{row.workflow}</strong> · {row.historical}</span><span className="font-semibold text-[#0F3AAF]">Open trace</span>
     </button>)}
   </section>;
 }

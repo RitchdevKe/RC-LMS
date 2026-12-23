@@ -804,23 +804,23 @@ export const ClientSplitPaymentsModule: React.FC<ClientSplitPaymentsModuleProps>
       {isSetupView ? (
         <>
           {/* COMPACT EXECUTIVE STATUS BAR */}
-          <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#230347] via-[#310264] to-[#5B06B8] p-6 text-white shadow-xl">
-            <div className="absolute -right-12 -top-12 h-52 w-52 rounded-full bg-[#FE9A02]/15 blur-3xl pointer-events-none" />
+          <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#051A57] via-[#162E6E] to-[#0B3FA8] p-6 text-white shadow-xl">
+            <div className="absolute -right-12 -top-12 h-52 w-52 rounded-full bg-[#7BE495]/15 blur-3xl pointer-events-none" />
             <div className="relative flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
               <div className="space-y-1.5 max-w-2xl">
-                <div className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-purple-100">
+                <div className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-blue-100">
                   <GitBranch className="w-3.5 h-3.5 text-amber-300" />
                   Split-Paybill Onboarding Studio &bull; {companyPaybillNo || 'Unlinked'} &rarr; Ritch {ritchPaybill}
                 </div>
                 <h2 className="text-2xl font-bold tracking-tight">Paybill Whitelisting &amp; Daraja API Studio</h2>
-                <p className="text-xs sm:text-sm text-purple-100/90">
+                <p className="text-xs sm:text-sm text-blue-100/90">
                   Complete the 3 guided steps below to link your Paybill, whitelist MKASH (`{ritchPaybill}`), and
                   protect excess inflows with one daily auto-split.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2.5 shrink-0">
                 <div className="rounded-2xl bg-white/10 border border-white/15 px-3.5 py-2 text-right backdrop-blur-md">
-                  <span className="text-[10px] uppercase tracking-wider text-purple-200 font-semibold block">
+                  <span className="text-[10px] uppercase tracking-wider text-blue-200 font-semibold block">
                     Mandate
                   </span>
                   <span className="text-sm font-bold flex items-center gap-1.5 justify-end">
@@ -858,10 +858,10 @@ export const ClientSplitPaymentsModule: React.FC<ClientSplitPaymentsModuleProps>
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
             <form
               onSubmit={handleSaveMandate}
-              className="lg:col-span-7 rounded-2xl border border-[#E6E0F0] bg-white p-6 shadow-sm space-y-5 text-xs"
+              className="lg:col-span-7 rounded-2xl border border-[#DCE4F2] bg-white p-6 shadow-sm space-y-5 text-xs"
             >
               {/* Clickable 3-Step Pill Bar */}
-              <div className="grid grid-cols-3 gap-2 rounded-2xl bg-[#FAF8FD] p-1.5 border border-[#E6E0F0]">
+              <div className="grid grid-cols-3 gap-2 rounded-2xl bg-[#F7F9FE] p-1.5 border border-[#DCE4F2]">
                 {[
                   { id: 1 as const, label: '1. Paybill & Rules' },
                   { id: 2 as const, label: '2. Whitelist 4092811' },
@@ -873,10 +873,10 @@ export const ClientSplitPaymentsModule: React.FC<ClientSplitPaymentsModuleProps>
                     onClick={() => setSetupStep(s.id)}
                     className={`rounded-xl py-2.5 px-2 font-bold text-center transition-all ${
                       setupStep === s.id
-                        ? 'bg-[#310264] text-white shadow-xs'
+                        ? 'bg-[#162E6E] text-white shadow-xs'
                         : setupStep > s.id
                         ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-                        : 'text-[#5B4D72] hover:bg-purple-50'
+                        : 'text-[#4A5878] hover:bg-blue-50'
                     }`}
                   >
                     {s.label}
@@ -888,8 +888,8 @@ export const ClientSplitPaymentsModule: React.FC<ClientSplitPaymentsModuleProps>
                 <div className="space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
-                      <h3 className="text-base font-bold text-[#310264]">Step 1 — Paybill Channel &amp; Daily Slice</h3>
-                      <p className="text-[#5B4D72]">Configure your collection Paybill and monthly repayment split.</p>
+                      <h3 className="text-base font-bold text-[#162E6E]">Step 1 — Paybill Channel &amp; Daily Slice</h3>
+                      <p className="text-[#4A5878]">Configure your collection Paybill and monthly repayment split.</p>
                     </div>
                     <div className="inline-flex rounded-xl bg-slate-100 p-1">
                       {(['PAYBILL', 'TILL'] as const).map((tp) => (
@@ -898,7 +898,7 @@ export const ClientSplitPaymentsModule: React.FC<ClientSplitPaymentsModuleProps>
                           type="button"
                           onClick={() => setShortcodeType(tp)}
                           className={`rounded-lg px-3 py-1 font-semibold ${
-                            shortcodeType === tp ? 'bg-white text-[#310264] shadow-xs' : 'text-slate-600'
+                            shortcodeType === tp ? 'bg-white text-[#162E6E] shadow-xs' : 'text-slate-600'
                           }`}
                         >
                           {tp === 'PAYBILL' ? 'M-Pesa Paybill' : 'Buy Goods Till'}
@@ -917,7 +917,7 @@ export const ClientSplitPaymentsModule: React.FC<ClientSplitPaymentsModuleProps>
                         value={companyPaybillNo}
                         onChange={(e) => setCompanyPaybillNo(e.target.value)}
                         placeholder="e.g. 5421800"
-                        className="w-full rounded-xl border border-[#E6E0F0] px-3.5 py-2.5 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-[#310264]"
+                        className="w-full rounded-xl border border-[#DCE4F2] px-3.5 py-2.5 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-[#162E6E]"
                       />
                     </div>
                     <div>
@@ -927,7 +927,7 @@ export const ClientSplitPaymentsModule: React.FC<ClientSplitPaymentsModuleProps>
                         value={companyAccountName}
                         onChange={(e) => setCompanyAccountName(e.target.value)}
                         placeholder="e.g. Acme Fibre Enterprises"
-                        className="w-full rounded-xl border border-[#E6E0F0] px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#310264]"
+                        className="w-full rounded-xl border border-[#DCE4F2] px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#162E6E]"
                       />
                     </div>
                   </div>
@@ -939,7 +939,7 @@ export const ClientSplitPaymentsModule: React.FC<ClientSplitPaymentsModuleProps>
                         type="button"
                         disabled={!facilityId || syncingFacility}
                         onClick={handleSyncFromFacility}
-                        className="inline-flex items-center gap-1 font-bold text-[#087F8C] hover:underline disabled:opacity-40"
+                        className="inline-flex items-center gap-1 font-bold text-[#17803A] hover:underline disabled:opacity-40"
                       >
                         <RefreshCw className={`w-3 h-3 ${syncingFacility ? 'animate-spin' : ''}`} />
                         Sync from Schedule
@@ -948,7 +948,7 @@ export const ClientSplitPaymentsModule: React.FC<ClientSplitPaymentsModuleProps>
                     <select
                       value={facilityId}
                       onChange={(e) => setFacilityId(e.target.value)}
-                      className="w-full rounded-xl border border-[#E6E0F0] bg-white px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#310264]"
+                      className="w-full rounded-xl border border-[#DCE4F2] bg-white px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-[#162E6E]"
                     >
                       <option value="">General SME Repayment Mandate</option>
                       {(payload?.facilities || []).map((f) => (
@@ -968,7 +968,7 @@ export const ClientSplitPaymentsModule: React.FC<ClientSplitPaymentsModuleProps>
                         min={1000}
                         value={monthlyInstalmentKes}
                         onChange={(e) => setMonthlyInstalmentKes(Number(e.target.value))}
-                        className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 text-sm font-mono"
+                        className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2 text-sm font-mono"
                       />
                     </div>
                     <div>
@@ -979,7 +979,7 @@ export const ClientSplitPaymentsModule: React.FC<ClientSplitPaymentsModuleProps>
                         max={31}
                         value={billingCycleDays}
                         onChange={(e) => setBillingCycleDays(Number(e.target.value))}
-                        className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 text-sm font-mono"
+                        className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2 text-sm font-mono"
                       />
                     </div>
                     <div>
@@ -989,7 +989,7 @@ export const ClientSplitPaymentsModule: React.FC<ClientSplitPaymentsModuleProps>
                         min={0}
                         value={mpesaChargeKes}
                         onChange={(e) => setMpesaChargeKes(Number(e.target.value))}
-                        className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 text-sm font-mono"
+                        className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2 text-sm font-mono"
                       />
                     </div>
                   </div>
@@ -998,7 +998,7 @@ export const ClientSplitPaymentsModule: React.FC<ClientSplitPaymentsModuleProps>
                     <button
                       type="button"
                       onClick={() => setSetupStep(2)}
-                      className="inline-flex items-center gap-2 rounded-xl bg-[#310264] hover:bg-[#45078A] px-5 py-2.5 font-bold text-white"
+                      className="inline-flex items-center gap-2 rounded-xl bg-[#162E6E] hover:bg-[#032695] px-5 py-2.5 font-bold text-white"
                     >
                       Continue: Whitelist {ritchPaybill} <ArrowRight className="w-4 h-4" />
                     </button>
@@ -1010,13 +1010,13 @@ export const ClientSplitPaymentsModule: React.FC<ClientSplitPaymentsModuleProps>
                 <div className="space-y-4">
                   <div className="flex items-start justify-between gap-2">
                     <div>
-                      <h3 className="text-base font-bold text-[#310264] flex items-center gap-2">
-                        <ShieldCheck className="w-4 h-4 text-[#087F8C]" />
+                      <h3 className="text-base font-bold text-[#162E6E] flex items-center gap-2">
+                        <ShieldCheck className="w-4 h-4 text-[#17803A]" />
                         Step 2 — Whitelist MKASH Settlement Paybill
                       </h3>
-                      <p className="text-[#5B4D72] mt-0.5">
+                      <p className="text-[#4A5878] mt-0.5">
                         Authorize automated B2B split settlement from your shortcode to Paybill{' '}
-                        <span className="font-mono font-bold text-[#310264]">{ritchPaybill}</span>.
+                        <span className="font-mono font-bold text-[#162E6E]">{ritchPaybill}</span>.
                       </p>
                     </div>
                     <Badge tone={ritchWhitelisted ? 'green' : 'gold'}>
@@ -1024,7 +1024,7 @@ export const ClientSplitPaymentsModule: React.FC<ClientSplitPaymentsModuleProps>
                     </Badge>
                   </div>
 
-                  <div className="rounded-2xl border border-purple-200 bg-[#FAF8FD] p-4 space-y-3">
+                  <div className="rounded-2xl border border-blue-200 bg-[#F7F9FE] p-4 space-y-3">
                     {[
                       {
                         step: '1. Log in to Safaricom M-Pesa Org Portal',
@@ -1039,32 +1039,32 @@ export const ClientSplitPaymentsModule: React.FC<ClientSplitPaymentsModuleProps>
                         detail: 'Paste the MKASH C2B listener URL so incoming customer payments trigger instantaneously.',
                       },
                     ].map((row) => (
-                      <div key={row.step} className="rounded-xl bg-white border border-purple-100 p-3">
-                        <p className="font-bold text-[#310264]">{row.step}</p>
-                        <p className="text-[11px] text-[#5B4D72] mt-0.5">{row.detail}</p>
+                      <div key={row.step} className="rounded-xl bg-white border border-blue-100 p-3">
+                        <p className="font-bold text-[#162E6E]">{row.step}</p>
+                        <p className="text-[11px] text-[#4A5878] mt-0.5">{row.detail}</p>
                       </div>
                     ))}
                   </div>
 
                   <div className="grid sm:grid-cols-2 gap-3">
-                    <div className="rounded-xl border border-[#E6E0F0] p-3 flex items-center justify-between gap-2">
+                    <div className="rounded-xl border border-[#DCE4F2] p-3 flex items-center justify-between gap-2">
                       <div>
-                        <span className="text-[10px] uppercase text-[#5B4D72] font-semibold block">
+                        <span className="text-[10px] uppercase text-[#4A5878] font-semibold block">
                           Ritch Paybill
                         </span>
-                        <span className="font-mono font-bold text-base text-[#310264]">{ritchPaybill}</span>
+                        <span className="font-mono font-bold text-base text-[#162E6E]">{ritchPaybill}</span>
                       </div>
                       <button
                         type="button"
                         onClick={() => copyToClipboard(ritchPaybill, 'Ritch Settlement Paybill')}
-                        className="rounded-lg border border-purple-200 bg-[#FAF8FD] px-2.5 py-1.5 font-semibold text-[#310264] inline-flex items-center gap-1"
+                        className="rounded-lg border border-blue-200 bg-[#F7F9FE] px-2.5 py-1.5 font-semibold text-[#162E6E] inline-flex items-center gap-1"
                       >
                         <Copy className="w-3 h-3" /> Copy
                       </button>
                     </div>
-                    <div className="rounded-xl border border-[#E6E0F0] p-3 flex items-center justify-between gap-2">
+                    <div className="rounded-xl border border-[#DCE4F2] p-3 flex items-center justify-between gap-2">
                       <div className="min-w-0">
-                        <span className="text-[10px] uppercase text-[#5B4D72] font-semibold block">
+                        <span className="text-[10px] uppercase text-[#4A5878] font-semibold block">
                           Callback Endpoint
                         </span>
                         <span className="font-mono text-[11px] text-slate-700 truncate block">{webhookUrl}</span>
@@ -1072,7 +1072,7 @@ export const ClientSplitPaymentsModule: React.FC<ClientSplitPaymentsModuleProps>
                       <button
                         type="button"
                         onClick={() => copyToClipboard(webhookUrl, 'Callback URL')}
-                        className="rounded-lg border border-purple-200 bg-[#FAF8FD] px-2.5 py-1.5 font-semibold text-[#310264] inline-flex items-center gap-1 shrink-0"
+                        className="rounded-lg border border-blue-200 bg-[#F7F9FE] px-2.5 py-1.5 font-semibold text-[#162E6E] inline-flex items-center gap-1 shrink-0"
                       >
                         <Copy className="w-3 h-3" /> Copy
                       </button>
@@ -1100,7 +1100,7 @@ export const ClientSplitPaymentsModule: React.FC<ClientSplitPaymentsModuleProps>
                     <button
                       type="button"
                       onClick={() => setSetupStep(3)}
-                      className="inline-flex items-center gap-2 rounded-xl bg-[#310264] hover:bg-[#45078A] px-5 py-2.5 font-bold text-white"
+                      className="inline-flex items-center gap-2 rounded-xl bg-[#162E6E] hover:bg-[#032695] px-5 py-2.5 font-bold text-white"
                     >
                       Continue: Daraja Keys &amp; Alerts <ArrowRight className="w-4 h-4" />
                     </button>
@@ -1112,11 +1112,11 @@ export const ClientSplitPaymentsModule: React.FC<ClientSplitPaymentsModuleProps>
                 <div className="space-y-4">
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div>
-                      <h3 className="text-base font-bold text-[#310264] flex items-center gap-2">
-                        <KeyRound className="w-4 h-4 text-[#5B06B8]" />
+                      <h3 className="text-base font-bold text-[#162E6E] flex items-center gap-2">
+                        <KeyRound className="w-4 h-4 text-[#0B3FA8]" />
                         Step 3 — Daraja API Keys, Diagnostics &amp; Alerts
                       </h3>
-                      <p className="text-[#5B4D72] mt-0.5">
+                      <p className="text-[#4A5878] mt-0.5">
                         {payload?.simulationEnabled ? 'Load seed credentials to simulate activation.' : 'Save configuration only. Secret entry is disabled until secure live onboarding is available.'}
                       </p>
                     </div>
@@ -1125,19 +1125,19 @@ export const ClientSplitPaymentsModule: React.FC<ClientSplitPaymentsModuleProps>
                         type="button"
                         disabled={restricted || !payload?.simulationEnabled}
                         onClick={handleLoadSandboxCreds}
-                        className="rounded-xl border border-teal-200 bg-teal-50 hover:bg-teal-100 px-2.5 py-1.5 font-semibold text-teal-900"
+                        className="rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 px-2.5 py-1.5 font-semibold text-emerald-900"
                       >
                         Sandbox Preset
                       </button>
                       <button
                         type="button"
                         onClick={handleDownloadSampleDarajaJson}
-                        className="rounded-xl border border-[#E6E0F0] bg-white hover:bg-slate-50 px-2.5 py-1.5 font-semibold text-slate-700 inline-flex items-center gap-1"
+                        className="rounded-xl border border-[#DCE4F2] bg-white hover:bg-slate-50 px-2.5 py-1.5 font-semibold text-slate-700 inline-flex items-center gap-1"
                       >
                         <Download className="w-3 h-3" /> Sample JSON
                       </button>
-                      <label className="inline-flex items-center gap-1 cursor-pointer rounded-xl border border-purple-200 bg-[#FAF8FD] hover:bg-purple-50 px-2.5 py-1.5 font-semibold text-[#310264]">
-                        <Upload className="w-3 h-3 text-[#5B06B8]" /> Upload API
+                      <label className="inline-flex items-center gap-1 cursor-pointer rounded-xl border border-blue-200 bg-[#F7F9FE] hover:bg-blue-50 px-2.5 py-1.5 font-semibold text-[#162E6E]">
+                        <Upload className="w-3 h-3 text-[#0B3FA8]" /> Upload API
                         <input
                           type="file"
                           accept=".json,.env,.txt"
@@ -1163,7 +1163,7 @@ export const ClientSplitPaymentsModule: React.FC<ClientSplitPaymentsModuleProps>
                         value={darajaConsumerKey}
                         onChange={(e) => setDarajaConsumerKey(e.target.value)}
                         placeholder="daraja_ck_live_9821"
-                        className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono"
+                        className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2 font-mono"
                       />
                     </div>
                     <div>
@@ -1175,7 +1175,7 @@ export const ClientSplitPaymentsModule: React.FC<ClientSplitPaymentsModuleProps>
                         disabled={!payload?.simulationEnabled} value={darajaConsumerSecret}
                         onChange={(e) => setDarajaConsumerSecret(e.target.value)}
                         placeholder={payload?.mandate?.daraja_consumer_secret || 'Enter secret'}
-                        className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono"
+                        className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2 font-mono"
                       />
                     </div>
                     <div>
@@ -1187,7 +1187,7 @@ export const ClientSplitPaymentsModule: React.FC<ClientSplitPaymentsModuleProps>
                         disabled={!payload?.simulationEnabled} value={darajaPasskey}
                         onChange={(e) => setDarajaPasskey(e.target.value)}
                         placeholder={payload?.mandate?.daraja_passkey || 'Enter passkey'}
-                        className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono"
+                        className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2 font-mono"
                       />
                     </div>
                     <div>
@@ -1196,7 +1196,7 @@ export const ClientSplitPaymentsModule: React.FC<ClientSplitPaymentsModuleProps>
                         type="text"
                         value={darajaInitiatorName}
                         onChange={(e) => setDarajaInitiatorName(e.target.value)}
-                        className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono"
+                        className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2 font-mono"
                       />
                     </div>
                   </div>
@@ -1209,13 +1209,13 @@ export const ClientSplitPaymentsModule: React.FC<ClientSplitPaymentsModuleProps>
                       type="url"
                       value={webhookUrl}
                       onChange={(e) => setWebhookUrl(e.target.value)}
-                      className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono text-slate-700"
+                      className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2 font-mono text-slate-700"
                     />
                   </div>
 
                   {/* 4-Point Connection Diagnostics Panel */}
-                  <div className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-3.5 space-y-2">
-                    <div className="flex items-center justify-between font-bold text-[#310264]">
+                  <div className="rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-3.5 space-y-2">
+                    <div className="flex items-center justify-between font-bold text-[#162E6E]">
                       <span>4-Point Connection Diagnostics</span>
                       <Badge tone={diagnostics.score === 4 ? 'green' : 'gold'}>{diagnostics.score}/4 Ready</Badge>
                     </div>
@@ -1240,8 +1240,8 @@ export const ClientSplitPaymentsModule: React.FC<ClientSplitPaymentsModuleProps>
 
                   {/* Notification Preferences */}
                   <div className="rounded-xl border border-slate-200 p-3.5 space-y-2">
-                    <p className="font-bold text-[#0f172a] flex items-center gap-1.5">
-                      <Bell className="w-3.5 h-3.5 text-[#087F8C]" />
+                    <p className="font-bold text-[#0F1B3D] flex items-center gap-1.5">
+                      <Bell className="w-3.5 h-3.5 text-[#17803A]" />
                       Notification preferences (delivery integration pending)
                     </p>
                     <div className="grid sm:grid-cols-3 gap-2">
@@ -1284,16 +1284,16 @@ export const ClientSplitPaymentsModule: React.FC<ClientSplitPaymentsModuleProps>
                       <button
                         type="submit"
                         disabled={restricted || saving}
-                        className="inline-flex items-center gap-1.5 rounded-xl border border-[#E6E0F0] bg-white hover:bg-[#FAF8FD] px-4 py-2.5 font-bold text-[#310264]"
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-[#DCE4F2] bg-white hover:bg-[#F7F9FE] px-4 py-2.5 font-bold text-[#162E6E]"
                       >
-                        {saving ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle2 className="w-3.5 h-3.5 text-[#087F8C]" />}
+                        {saving ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle2 className="w-3.5 h-3.5 text-[#17803A]" />}
                         Save Config
                       </button>
                       <button
                         type="button"
                         onClick={handleTestAndActivate}
                         disabled={restricted || !payload?.simulationEnabled || testing || !ritchWhitelisted}
-                        className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#310264] to-[#5B06B8] hover:from-[#230347] hover:to-[#45078A] px-5 py-2.5 font-bold text-white shadow-sm disabled:opacity-50"
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#162E6E] to-[#0B3FA8] hover:from-[#051A57] hover:to-[#032695] px-5 py-2.5 font-bold text-white shadow-sm disabled:opacity-50"
                       >
                         {testing ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Zap className="w-3.5 h-3.5 text-amber-300" />}
                         Verify &amp; Activate Auto-Deduction
@@ -1306,22 +1306,22 @@ export const ClientSplitPaymentsModule: React.FC<ClientSplitPaymentsModuleProps>
 
             {/* STICKY RIGHT COLUMN: LIVE BLUEPRINT & INTERACTIVE DAY-FLOW TESTER */}
             <div className="lg:col-span-5 lg:sticky lg:top-4 space-y-4 text-xs">
-              <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5 shadow-sm space-y-4">
+              <div className="rounded-2xl border border-[#DCE4F2] bg-white p-5 shadow-sm space-y-4">
                 <div className="flex items-center justify-between">
-                  <span className="font-bold text-sm text-[#310264]">Live Daily Split Blueprint</span>
+                  <span className="font-bold text-sm text-[#162E6E]">Live Daily Split Blueprint</span>
                   <Badge tone="teal">Once Daily</Badge>
                 </div>
 
                 <div className="grid grid-cols-2 gap-2.5">
-                  <div className="rounded-xl bg-[#FAF8FD] border border-[#E6E0F0] p-3">
-                    <span className="text-[#5B4D72] block">Monthly Instalment</span>
-                    <span className="font-mono font-bold text-base text-[#0f172a]">
+                  <div className="rounded-xl bg-[#F7F9FE] border border-[#DCE4F2] p-3">
+                    <span className="text-[#4A5878] block">Monthly Instalment</span>
+                    <span className="font-mono font-bold text-base text-[#0F1B3D]">
                       {formatKes(schedulePreview.monthly * 100)}
                     </span>
                   </div>
-                  <div className="rounded-xl bg-[#FAF8FD] border border-[#E6E0F0] p-3">
-                    <span className="text-[#5B4D72] block">Daily Principal Slice</span>
-                    <span className="font-mono font-bold text-base text-[#310264]">
+                  <div className="rounded-xl bg-[#F7F9FE] border border-[#DCE4F2] p-3">
+                    <span className="text-[#4A5878] block">Daily Principal Slice</span>
+                    <span className="font-mono font-bold text-base text-[#162E6E]">
                       {formatKes(schedulePreview.dailyTarget * 100)}
                     </span>
                   </div>
@@ -1340,8 +1340,8 @@ export const ClientSplitPaymentsModule: React.FC<ClientSplitPaymentsModuleProps>
                 </div>
 
                 {/* Interactive "What-If" Day Inflow Tester */}
-                <div className="rounded-2xl border border-teal-200 bg-teal-50/40 p-4 space-y-3">
-                  <div className="flex items-center justify-between font-bold text-[#06636D]">
+                <div className="rounded-2xl border border-emerald-200 bg-emerald-50/40 p-4 space-y-3">
+                  <div className="flex items-center justify-between font-bold text-[#126430]">
                     <span className="flex items-center gap-1.5">
                       <Sliders className="w-3.5 h-3.5" /> Test a Day&apos;s Paybill Inflows
                     </span>
@@ -1354,12 +1354,12 @@ export const ClientSplitPaymentsModule: React.FC<ClientSplitPaymentsModuleProps>
                     step={500}
                     value={dayTestInflowKes}
                     onChange={(e) => setDayTestInflowKes(Number(e.target.value))}
-                    className="w-full accent-[#087F8C]"
+                    className="w-full accent-[#17803A]"
                   />
                   <div className="grid grid-cols-3 gap-2 text-center">
                     <div className="rounded-lg bg-white border border-slate-200 p-2">
                       <span className="text-[10px] text-slate-500 block">Ritch Split</span>
-                      <span className="font-mono font-bold text-[#310264]">
+                      <span className="font-mono font-bold text-[#162E6E]">
                         {formatKes(whatIfDayResult.deductedPrincipal * 100)}
                       </span>
                     </div>
@@ -1390,8 +1390,8 @@ export const ClientSplitPaymentsModule: React.FC<ClientSplitPaymentsModuleProps>
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2 rounded-xl bg-purple-50/70 border border-purple-100 p-3 text-[#310264]">
-                  <Lock className="w-4 h-4 shrink-0 text-[#5B06B8]" />
+                <div className="flex items-center gap-2 rounded-xl bg-blue-50/70 border border-blue-100 p-3 text-[#162E6E]">
+                  <Lock className="w-4 h-4 shrink-0 text-[#0B3FA8]" />
                   <span>
                     Once threshold clears, MKASH locks today&apos;s mandate so further receipts stay{' '}
                     <strong>100% untouched</strong>.
@@ -1404,18 +1404,18 @@ export const ClientSplitPaymentsModule: React.FC<ClientSplitPaymentsModuleProps>
       ) : (
         <>
           {/* DAILY DEDUCTIONS TELEMETRY HERO */}
-          <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#064e56] via-[#087F8C] to-[#0f766e] p-6 sm:p-7 text-white shadow-xl">
-            <div className="absolute -right-12 -top-12 h-56 w-56 rounded-full bg-teal-300/15 blur-3xl pointer-events-none" />
+          <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#254F2E] via-[#126430] to-[#126430] p-6 sm:p-7 text-white shadow-xl">
+            <div className="absolute -right-12 -top-12 h-56 w-56 rounded-full bg-emerald-300/15 blur-3xl pointer-events-none" />
             <div className="relative flex flex-col lg:flex-row lg:items-center lg:justify-between gap-5">
               <div className="space-y-2 max-w-2xl">
-                <div className="inline-flex items-center gap-2 rounded-full bg-white/15 px-3 py-1 text-xs font-semibold uppercase tracking-wider text-teal-50">
+                <div className="inline-flex items-center gap-2 rounded-full bg-white/15 px-3 py-1 text-xs font-semibold uppercase tracking-wider text-emerald-50">
                   <Activity className="w-3.5 h-3.5" />
                   Live Revenue Shield &amp; Split Collector
                 </div>
                 <h2 className="text-2xl sm:text-3xl font-bold tracking-tight">
                   Daily Deductions, Heatmap &amp; Carry-Forward Console
                 </h2>
-                <p className="text-sm text-teal-50/90 leading-relaxed">
+                <p className="text-sm text-emerald-50/90 leading-relaxed">
                   Listening on Paybill{' '}
                   <span className="font-mono font-bold text-white">
                     {payload?.mandate?.company_paybill_no || 'Not Linked'}
@@ -1425,7 +1425,7 @@ export const ClientSplitPaymentsModule: React.FC<ClientSplitPaymentsModuleProps>
               </div>
               <div className="flex flex-wrap items-center gap-2.5 shrink-0">
                 <div className="rounded-2xl bg-white/15 border border-white/20 px-4 py-2 text-right backdrop-blur-md">
-                  <p className="text-[10px] uppercase tracking-wider text-teal-100 font-semibold">
+                  <p className="text-[10px] uppercase tracking-wider text-emerald-100 font-semibold">
                     23:00 EAT Sweep In
                   </p>
                   <p className="font-mono text-lg font-extrabold text-white">{eatCountdown}</p>
@@ -1468,7 +1468,7 @@ export const ClientSplitPaymentsModule: React.FC<ClientSplitPaymentsModuleProps>
                   type="button"
                   disabled={restricted || togglingPause || (mandateStatus === 'PAUSED' && !payload?.simulationEnabled)}
                   onClick={handleTogglePauseResume}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#F86805] hover:bg-[#e05b00] px-4 py-2 font-bold text-white shrink-0 disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#17803A] hover:bg-[#126430] px-4 py-2 font-bold text-white shrink-0 disabled:opacity-50"
                 >
                   <Play className="w-3.5 h-3.5" />
                   {togglingPause ? 'Resuming...' : 'Resume Mandate'}
@@ -1479,7 +1479,7 @@ export const ClientSplitPaymentsModule: React.FC<ClientSplitPaymentsModuleProps>
                   type="button"
                   disabled={restricted || !payload?.simulationEnabled || testing || saving}
                   onClick={handleTestAndActivate}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#F86805] hover:bg-[#e05b00] px-4 py-2 font-bold text-white shrink-0 disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#17803A] hover:bg-[#126430] px-4 py-2 font-bold text-white shrink-0 disabled:opacity-50"
                 >
                   <CheckCircle2 className="w-3.5 h-3.5" />
                   {testing ? 'Activating...' : 'Verify & Activate Mandate'}
@@ -1489,15 +1489,15 @@ export const ClientSplitPaymentsModule: React.FC<ClientSplitPaymentsModuleProps>
           )}
 
           {/* REVENUE SHIELD LIVE CARD (VISUAL 3-STAGE MONEY FLOW) */}
-          <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5 shadow-sm space-y-4 text-xs">
+          <div className="rounded-2xl border border-[#DCE4F2] bg-white p-5 shadow-sm space-y-4 text-xs">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Shield
                   className={`w-5 h-5 ${
-                    todayStats.status === 'SATISFIED' ? 'text-emerald-600' : 'text-[#087F8C]'
+                    todayStats.status === 'SATISFIED' ? 'text-emerald-600' : 'text-[#17803A]'
                   }`}
                 />
-                <span className="font-bold text-sm text-[#0f172a]">
+                <span className="font-bold text-sm text-[#0F1B3D]">
                   Today&apos;s Revenue Shield &amp; Split Breakdown ({simCycleDate || payload?.todayCycle?.cycle_date || 'Today'})
                 </span>
               </div>
@@ -1509,31 +1509,31 @@ export const ClientSplitPaymentsModule: React.FC<ClientSplitPaymentsModuleProps>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-4 gap-3 items-center">
-              <div className="flex items-center gap-3 rounded-xl bg-[#FAF8FD] border border-[#E6E0F0] p-3">
+              <div className="flex items-center gap-3 rounded-xl bg-[#F7F9FE] border border-[#DCE4F2] p-3">
                 <svg viewBox="0 0 72 72" className="w-16 h-16 shrink-0">
-                  <circle cx="36" cy="36" r="27" fill="none" stroke="#E6E0F0" strokeWidth="7" />
+                  <circle cx="36" cy="36" r="27" fill="none" stroke="#DCE4F2" strokeWidth="7" />
                   <circle
                     cx="36"
                     cy="36"
                     r="27"
                     fill="none"
-                    stroke={todayStats.status === 'SATISFIED' ? '#10b981' : '#087F8C'}
+                    stroke={todayStats.status === 'SATISFIED' ? '#10b981' : '#17803A'}
                     strokeWidth="7"
                     strokeLinecap="round"
                     strokeDasharray="169.6"
                     strokeDashoffset={169.6 * (1 - todayStats.progressPct / 100)}
                     transform="rotate(-90 36 36)"
                   />
-                  <text x="36" y="40" textAnchor="middle" className="fill-[#310264] font-bold text-xs font-mono">
+                  <text x="36" y="40" textAnchor="middle" className="fill-[#162E6E] font-bold text-xs font-mono">
                     {todayStats.progressPct}%
                   </text>
                 </svg>
                 <div>
-                  <span className="text-[11px] text-[#5B4D72] block">Required Threshold</span>
-                  <span className="font-mono font-bold text-sm text-[#0f172a]">
+                  <span className="text-[11px] text-[#4A5878] block">Required Threshold</span>
+                  <span className="font-mono font-bold text-sm text-[#0F1B3D]">
                     {formatKes(todayStats.thresholdCents)}
                   </span>
-                  <span className="text-[10px] text-[#5B4D72] block">
+                  <span className="text-[10px] text-[#4A5878] block">
                     {formatKes(todayStats.requiredCents)} + {formatKes(todayStats.feeCents)} fee
                   </span>
                 </div>
@@ -1541,18 +1541,18 @@ export const ClientSplitPaymentsModule: React.FC<ClientSplitPaymentsModuleProps>
 
               <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5">
                 <span className="text-[11px] text-slate-500 font-semibold block">1. Gross Paybill Receipts</span>
-                <span className="font-mono font-bold text-xl text-[#0f172a] mt-0.5 block">
+                <span className="font-mono font-bold text-xl text-[#0F1B3D] mt-0.5 block">
                   {formatKes(todayStats.collectedCents)}
                 </span>
                 <span className="text-[10px] text-slate-500">Buffer waiting: {formatKes(todayStats.availableCents)}</span>
               </div>
 
-              <div className="rounded-xl bg-purple-50/50 border border-purple-200 p-3.5">
-                <span className="text-[11px] text-purple-800 font-semibold block">2. Deducted Split + Fee</span>
-                <span className="font-mono font-bold text-xl text-[#310264] mt-0.5 block">
+              <div className="rounded-xl bg-blue-50/50 border border-blue-200 p-3.5">
+                <span className="text-[11px] text-blue-800 font-semibold block">2. Deducted Split + Fee</span>
+                <span className="font-mono font-bold text-xl text-[#162E6E] mt-0.5 block">
                   {formatKes(todayStats.deductedPrincipalCents)}
                 </span>
-                <span className="text-[10px] text-purple-700">
+                <span className="text-[10px] text-blue-700">
                   M-Pesa tariff paid: {formatKes(todayStats.deductedFeeCents)}
                 </span>
               </div>
@@ -1593,16 +1593,16 @@ export const ClientSplitPaymentsModule: React.FC<ClientSplitPaymentsModuleProps>
 
           {/* 30-DAY HEATMAP (6 COLS) + 1-CLICK SCENARIO & C2B SIMULATOR (6 COLS) */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-            <div className="lg:col-span-6 rounded-2xl border border-[#E6E0F0] bg-white p-5 shadow-sm space-y-4 text-xs">
+            <div className="lg:col-span-6 rounded-2xl border border-[#DCE4F2] bg-white p-5 shadow-sm space-y-4 text-xs">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <h3 className="font-bold text-sm text-[#310264] flex items-center gap-1.5">
-                    <Calendar className="w-4 h-4 text-[#087F8C]" />
+                  <h3 className="font-bold text-sm text-[#162E6E] flex items-center gap-1.5">
+                    <Calendar className="w-4 h-4 text-[#17803A]" />
                     30-Day Paybill Collection Heatmap
                   </h3>
-                  <p className="text-[11px] text-[#5B4D72]">Click any highlighted day tile to open its Split Audit.</p>
+                  <p className="text-[11px] text-[#4A5878]">Click any highlighted day tile to open its Split Audit.</p>
                 </div>
-                <div className="flex items-center gap-2 text-[10px] text-[#5B4D72]">
+                <div className="flex items-center gap-2 text-[10px] text-[#4A5878]">
                   <span className="inline-flex items-center gap-1">
                     <span className="w-2.5 h-2.5 rounded-xs bg-emerald-500 inline-block" /> Satisfied
                   </span>
@@ -1610,7 +1610,7 @@ export const ClientSplitPaymentsModule: React.FC<ClientSplitPaymentsModuleProps>
                     <span className="w-2.5 h-2.5 rounded-xs bg-amber-400 inline-block" /> 11PM Sweep
                   </span>
                   <span className="inline-flex items-center gap-1">
-                    <span className="w-2.5 h-2.5 rounded-xs bg-teal-500 inline-block" /> Listening
+                    <span className="w-2.5 h-2.5 rounded-xs bg-emerald-500 inline-block" /> Listening
                   </span>
                 </div>
               </div>
@@ -1626,7 +1626,7 @@ export const ClientSplitPaymentsModule: React.FC<ClientSplitPaymentsModuleProps>
                       : st === 'MISSED_11PM'
                       ? 'bg-rose-500 text-white hover:bg-rose-600'
                       : st === 'LISTENING'
-                      ? 'bg-[#087F8C] text-white ring-2 ring-[#087F8C]/30'
+                      ? 'bg-[#17803A] text-white ring-2 ring-[#17803A]/30'
                       : 'bg-slate-100 text-slate-400';
                   return (
                     <button
@@ -1648,22 +1648,22 @@ export const ClientSplitPaymentsModule: React.FC<ClientSplitPaymentsModuleProps>
               </div>
             </div>
 
-            {payload?.simulationEnabled && <div className="lg:col-span-6 rounded-2xl border border-[#E6E0F0] bg-white p-5 shadow-sm space-y-4 text-xs">
+            {payload?.simulationEnabled && <div className="lg:col-span-6 rounded-2xl border border-[#DCE4F2] bg-white p-5 shadow-sm space-y-4 text-xs">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <h3 className="font-bold text-sm text-[#310264] flex items-center gap-1.5">
-                    <Wallet className="w-4 h-4 text-[#F86805]" />
+                  <h3 className="font-bold text-sm text-[#162E6E] flex items-center gap-1.5">
+                    <Wallet className="w-4 h-4 text-[#0149C5]" />
                     1-Click Scenario Runner &amp; C2B Simulator
                   </h3>
-                  <p className="text-[11px] text-[#5B4D72]">{payload?.simulationEnabled ? 'Run scenarios against isolated seed data.' : 'Scenario posting is available only in an isolated test database.'}</p>
+                  <p className="text-[11px] text-[#4A5878]">{payload?.simulationEnabled ? 'Run scenarios against isolated seed data.' : 'Scenario posting is available only in an isolated test database.'}</p>
                 </div>
                 <div className="flex items-center gap-1.5">
-                  <span className="text-[11px] text-[#5B4D72] font-semibold">Date:</span>
+                  <span className="text-[11px] text-[#4A5878] font-semibold">Date:</span>
                   <input
                     type="date"
                     value={simCycleDate}
                     onChange={(e) => setSimCycleDate(e.target.value)}
-                    className="rounded-lg border border-[#E6E0F0] px-2 py-1 font-mono text-[11px]"
+                    className="rounded-lg border border-[#DCE4F2] px-2 py-1 font-mono text-[11px]"
                   />
                 </div>
               </div>
@@ -1691,10 +1691,10 @@ export const ClientSplitPaymentsModule: React.FC<ClientSplitPaymentsModuleProps>
                   type="button"
                   disabled={restricted || !payload?.simulationEnabled || runningScenario !== null || mandateStatus !== 'ACTIVE'}
                   onClick={() => handleRunScenario('SHIELD_EXCESS')}
-                  className="rounded-xl border border-purple-200 bg-purple-50 hover:bg-purple-100 p-2.5 text-left disabled:opacity-40"
+                  className="rounded-xl border border-blue-200 bg-blue-50 hover:bg-blue-100 p-2.5 text-left disabled:opacity-40"
                 >
-                  <span className="font-bold text-[#310264] block">Excess +KES 6,000</span>
-                  <span className="text-[10px] text-[#5B4D72]">100% untouched test</span>
+                  <span className="font-bold text-[#162E6E] block">Excess +KES 6,000</span>
+                  <span className="text-[10px] text-[#4A5878]">100% untouched test</span>
                 </button>
               </div>
 
@@ -1706,7 +1706,7 @@ export const ClientSplitPaymentsModule: React.FC<ClientSplitPaymentsModuleProps>
                     min={1}
                     value={inflowAmountKes}
                     onChange={(e) => setInflowAmountKes(Number(e.target.value))}
-                    className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono"
+                    className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2 font-mono"
                   />
                 </div>
                 <div>
@@ -1715,7 +1715,7 @@ export const ClientSplitPaymentsModule: React.FC<ClientSplitPaymentsModuleProps>
                     type="text"
                     value={payerName}
                     onChange={(e) => setPayerName(e.target.value)}
-                    className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+                    className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
                   />
                 </div>
                 <div className="flex items-end">
@@ -1723,7 +1723,7 @@ export const ClientSplitPaymentsModule: React.FC<ClientSplitPaymentsModuleProps>
                     type="button"
                     disabled={restricted || !payload?.simulationEnabled || simulating || mandateStatus !== 'ACTIVE'}
                     onClick={() => handleSimulateInflow()}
-                    className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#087F8C] hover:bg-[#06636D] py-2 font-bold text-white disabled:opacity-40"
+                    className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#17803A] hover:bg-[#126430] py-2 font-bold text-white disabled:opacity-40"
                   >
                     <Sparkles className="w-3.5 h-3.5" /> Post Inflow
                   </button>
@@ -1743,7 +1743,7 @@ export const ClientSplitPaymentsModule: React.FC<ClientSplitPaymentsModuleProps>
                   type="button"
                   disabled={restricted || !payload?.simulationEnabled || sweeping || mandateStatus !== 'ACTIVE'}
                   onClick={handleRun11pmSweep}
-                  className="rounded-xl bg-[#F86805] hover:bg-[#e05b00] px-3.5 py-2 text-[11px] font-bold text-white shrink-0 disabled:opacity-40"
+                  className="rounded-xl bg-[#17803A] hover:bg-[#126430] px-3.5 py-2 text-[11px] font-bold text-white shrink-0 disabled:opacity-40"
                 >
                   Run 11PM Sweep
                 </button>
@@ -1752,9 +1752,9 @@ export const ClientSplitPaymentsModule: React.FC<ClientSplitPaymentsModuleProps>
           </div>
 
           {/* TABBED BOTTOM WORKSPACE (LEDGER / WEBHOOK STREAM / RETENTION CHART) */}
-          <div className="rounded-2xl border border-[#E6E0F0] bg-white shadow-sm overflow-hidden text-xs">
-            <div className="px-5 py-3.5 border-b border-[#E6E0F0] flex flex-wrap items-center justify-between gap-3 bg-[#FAF8FD]">
-              <div className="inline-flex rounded-xl bg-white p-1 border border-[#E6E0F0]">
+          <div className="rounded-2xl border border-[#DCE4F2] bg-white shadow-sm overflow-hidden text-xs">
+            <div className="px-5 py-3.5 border-b border-[#DCE4F2] flex flex-wrap items-center justify-between gap-3 bg-[#F7F9FE]">
+              <div className="inline-flex rounded-xl bg-white p-1 border border-[#DCE4F2]">
                 {[
                   { id: 'LEDGER' as const, label: `Day-by-Day Ledger (${filteredCycles.length})` },
                   { id: 'EVENTS' as const, label: `Webhook Stream (${filteredEvents.length})` },
@@ -1765,7 +1765,7 @@ export const ClientSplitPaymentsModule: React.FC<ClientSplitPaymentsModuleProps>
                     type="button"
                     onClick={() => setLedgerTab(t.id)}
                     className={`rounded-lg px-3.5 py-1.5 font-bold transition-colors ${
-                      ledgerTab === t.id ? 'bg-[#310264] text-white' : 'text-[#5B4D72] hover:bg-purple-50'
+                      ledgerTab === t.id ? 'bg-[#162E6E] text-white' : 'text-[#4A5878] hover:bg-blue-50'
                     }`}
                   >
                     {t.label}
@@ -1782,8 +1782,8 @@ export const ClientSplitPaymentsModule: React.FC<ClientSplitPaymentsModuleProps>
                       onClick={() => setCycleFilter(tab)}
                       className={`rounded-lg px-2.5 py-1 font-semibold ${
                         cycleFilter === tab
-                          ? 'bg-[#087F8C] text-white'
-                          : 'bg-white border border-[#E6E0F0] text-[#5B4D72]'
+                          ? 'bg-[#17803A] text-white'
+                          : 'bg-white border border-[#DCE4F2] text-[#4A5878]'
                       }`}
                     >
                       {tab === 'UNMET' ? 'Partial / Missed' : tab}
@@ -1793,7 +1793,7 @@ export const ClientSplitPaymentsModule: React.FC<ClientSplitPaymentsModuleProps>
                     type="button"
                     onClick={exportCyclesCsv}
                     disabled={filteredCycles.length === 0}
-                    className="inline-flex items-center gap-1 rounded-lg border border-[#E6E0F0] bg-white hover:bg-slate-50 px-3 py-1 font-semibold text-slate-700 disabled:opacity-40"
+                    className="inline-flex items-center gap-1 rounded-lg border border-[#DCE4F2] bg-white hover:bg-slate-50 px-3 py-1 font-semibold text-slate-700 disabled:opacity-40"
                   >
                     <Download className="w-3.5 h-3.5" /> CSV
                   </button>
@@ -1816,8 +1816,8 @@ export const ClientSplitPaymentsModule: React.FC<ClientSplitPaymentsModuleProps>
                       onClick={() => setEventFilter(tab.id)}
                       className={`rounded-lg px-2.5 py-1 font-semibold ${
                         eventFilter === tab.id
-                          ? 'bg-[#310264] text-white'
-                          : 'bg-white border border-[#E6E0F0] text-[#5B4D72]'
+                          ? 'bg-[#162E6E] text-white'
+                          : 'bg-white border border-[#DCE4F2] text-[#4A5878]'
                       }`}
                     >
                       {tab.label}
@@ -1831,7 +1831,7 @@ export const ClientSplitPaymentsModule: React.FC<ClientSplitPaymentsModuleProps>
               <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse">
                   <thead>
-                    <tr className="bg-slate-50 border-b border-[#E6E0F0] text-[#5B4D72] uppercase tracking-wider">
+                    <tr className="bg-slate-50 border-b border-[#DCE4F2] text-[#4A5878] uppercase tracking-wider">
                       <th className="py-3 px-4 font-semibold">Date</th>
                       <th className="py-3 px-4 font-semibold">Status</th>
                       <th className="py-3 px-4 font-semibold text-right">Target + CF</th>
@@ -1843,17 +1843,17 @@ export const ClientSplitPaymentsModule: React.FC<ClientSplitPaymentsModuleProps>
                       <th className="py-3 px-4 font-semibold text-right">Audit</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[#E6E0F0]/70">
+                  <tbody className="divide-y divide-[#DCE4F2]/70">
                     {filteredCycles.length === 0 ? (
                       <tr>
-                        <td colSpan={9} className="py-8 text-center text-[#5B4D72]">
+                        <td colSpan={9} className="py-8 text-center text-[#4A5878]">
                           No daily split cycles recorded for this filter.
                         </td>
                       </tr>
                     ) : (
                       filteredCycles.map((c) => (
                         <tr key={c.id} className="hover:bg-slate-50/70">
-                          <td className="py-3 px-4 font-mono font-semibold text-[#0f172a]">{c.cycle_date}</td>
+                          <td className="py-3 px-4 font-mono font-semibold text-[#0F1B3D]">{c.cycle_date}</td>
                           <td className="py-3 px-4">
                             <Badge tone={cycleBadgeTone(c.status)}>{c.status.replace(/_/g, ' ')}</Badge>
                           </td>
@@ -1872,7 +1872,7 @@ export const ClientSplitPaymentsModule: React.FC<ClientSplitPaymentsModuleProps>
                           <td className="py-3 px-4 text-right font-mono text-slate-500">
                             {formatKes(c.deducted_mpesa_fee_cents)}
                           </td>
-                          <td className="py-3 px-4 text-right font-mono font-semibold text-[#087F8C]">
+                          <td className="py-3 px-4 text-right font-mono font-semibold text-[#17803A]">
                             {formatKes(c.untouched_sme_funds_cents)}
                           </td>
                           <td className="py-3 px-4 text-right font-mono font-semibold text-rose-700">
@@ -1882,7 +1882,7 @@ export const ClientSplitPaymentsModule: React.FC<ClientSplitPaymentsModuleProps>
                             <button
                               type="button"
                               onClick={() => setInspectedCycle(c)}
-                              className="inline-flex items-center gap-1 rounded-lg border border-[#E6E0F0] bg-white hover:bg-purple-50 px-2.5 py-1 text-[11px] font-semibold text-[#310264]"
+                              className="inline-flex items-center gap-1 rounded-lg border border-[#DCE4F2] bg-white hover:bg-blue-50 px-2.5 py-1 text-[11px] font-semibold text-[#162E6E]"
                             >
                               <Eye className="w-3 h-3" /> Inspect
                             </button>
@@ -1898,14 +1898,14 @@ export const ClientSplitPaymentsModule: React.FC<ClientSplitPaymentsModuleProps>
             {ledgerTab === 'EVENTS' && (
               <div className="p-5 grid sm:grid-cols-2 gap-3 max-h-[420px] overflow-y-auto">
                 {filteredEvents.length === 0 ? (
-                  <p className="sm:col-span-2 py-8 text-center text-[#5B4D72]">
+                  <p className="sm:col-span-2 py-8 text-center text-[#4A5878]">
                     No webhook events match this filter.
                   </p>
                 ) : (
                   filteredEvents.map((ev) => (
                     <div
                       key={ev.id}
-                      className="rounded-xl border border-[#E6E0F0]/70 bg-[#FAF8FD] p-3 space-y-1.5"
+                      className="rounded-xl border border-[#DCE4F2]/70 bg-[#F7F9FE] p-3 space-y-1.5"
                     >
                       <div className="flex items-center justify-between gap-2">
                         <Badge tone={eventBadgeTone(ev.event_type)}>{ev.event_type.replace(/_/g, ' ')}</Badge>
@@ -1930,13 +1930,13 @@ export const ClientSplitPaymentsModule: React.FC<ClientSplitPaymentsModuleProps>
             {ledgerTab === 'CHART' && (
               <div className="p-5 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-bold text-[#0f172a]">
-                    Deducted Principal (#310264) vs. Untouched SME Retained Revenue (#087F8C)
+                  <span className="font-bold text-[#0F1B3D]">
+                    Deducted Principal (#162E6E) vs. Untouched SME Retained Revenue (#17803A)
                   </span>
-                  <BadgeCheck className="w-4 h-4 text-[#087F8C]" />
+                  <BadgeCheck className="w-4 h-4 text-[#17803A]" />
                 </div>
                 {chronologicalCycles.length === 0 ? (
-                  <p className="py-8 text-center text-[#5B4D72]">No cycles available yet to chart.</p>
+                  <p className="py-8 text-center text-[#4A5878]">No cycles available yet to chart.</p>
                 ) : (
                   <div className="overflow-x-auto">
                     <svg viewBox="0 0 680 150" className="w-full min-w-[460px] h-36">
@@ -1951,7 +1951,7 @@ export const ClientSplitPaymentsModule: React.FC<ClientSplitPaymentsModuleProps>
                         const slotW = 640 / Math.max(1, n);
                         return (
                           <>
-                            <line x1="20" y1="120" x2="660" y2="120" stroke="#E6E0F0" strokeWidth="1" />
+                            <line x1="20" y1="120" x2="660" y2="120" stroke="#DCE4F2" strokeWidth="1" />
                             {chronologicalCycles.map((c, idx) => {
                               const xCenter = 20 + idx * slotW + slotW / 2;
                               const bw = Math.min(18, slotW * 0.3);
@@ -1970,7 +1970,7 @@ export const ClientSplitPaymentsModule: React.FC<ClientSplitPaymentsModuleProps>
                                     width={bw}
                                     height={hDeducted}
                                     rx="3"
-                                    fill="#310264"
+                                    fill="#162E6E"
                                   />
                                   <rect
                                     x={xCenter + 2}
@@ -1978,13 +1978,13 @@ export const ClientSplitPaymentsModule: React.FC<ClientSplitPaymentsModuleProps>
                                     width={bw}
                                     height={hUntouched}
                                     rx="3"
-                                    fill="#087F8C"
+                                    fill="#17803A"
                                   />
                                   <text
                                     x={xCenter}
                                     y="138"
                                     textAnchor="middle"
-                                    className="fill-[#5B4D72] text-[10px] font-mono"
+                                    className="fill-[#4A5878] text-[10px] font-mono"
                                   >
                                     {c.cycle_date.slice(5)}
                                   </text>
@@ -2006,19 +2006,19 @@ export const ClientSplitPaymentsModule: React.FC<ClientSplitPaymentsModuleProps>
       {/* SLIDE-OVER DAILY SPLIT AUDIT DRAWER */}
       {inspectedCycle && (
         <div className="fixed inset-0 z-50 flex justify-end bg-slate-900/45 backdrop-blur-xs">
-          <div className="w-full max-w-lg bg-white h-full shadow-2xl border-l border-[#E6E0F0] p-6 overflow-y-auto flex flex-col justify-between space-y-6 text-xs">
+          <div className="w-full max-w-lg bg-white h-full shadow-2xl border-l border-[#DCE4F2] p-6 overflow-y-auto flex flex-col justify-between space-y-6 text-xs">
             <div className="space-y-5">
               <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-4">
                 <div>
                   <div className="flex items-center gap-2">
-                    <span className="font-mono font-bold text-base text-[#310264]">
+                    <span className="font-mono font-bold text-base text-[#162E6E]">
                       Split Audit — {inspectedCycle.cycle_date}
                     </span>
                     <Badge tone={cycleBadgeTone(inspectedCycle.status)}>
                       {inspectedCycle.status.replace(/_/g, ' ')}
                     </Badge>
                   </div>
-                  <p className="text-[#5B4D72] mt-1">
+                  <p className="text-[#4A5878] mt-1">
                     Paybill {payload?.mandate?.company_paybill_no || '—'} &rarr; Ritch {ritchPaybill}
                   </p>
                 </div>
@@ -2031,39 +2031,39 @@ export const ClientSplitPaymentsModule: React.FC<ClientSplitPaymentsModuleProps>
                 </button>
               </div>
 
-              <div className="rounded-2xl bg-[#FAF8FD] border border-[#E6E0F0] p-4 grid grid-cols-2 gap-3">
+              <div className="rounded-2xl bg-[#F7F9FE] border border-[#DCE4F2] p-4 grid grid-cols-2 gap-3">
                 <div>
-                  <span className="text-[#5B4D72]">Daily Target + Carry-In</span>
-                  <p className="font-mono font-bold text-[#0f172a] mt-0.5">
+                  <span className="text-[#4A5878]">Daily Target + Carry-In</span>
+                  <p className="font-mono font-bold text-[#0F1B3D] mt-0.5">
                     {formatKes(inspectedCycle.daily_target_cents)} + {formatKes(inspectedCycle.carry_forward_in_cents)}
                   </p>
                 </div>
                 <div>
-                  <span className="text-[#5B4D72]">Gross C2B Inflows</span>
-                  <p className="font-mono font-bold text-[#0f172a] mt-0.5">
+                  <span className="text-[#4A5878]">Gross C2B Inflows</span>
+                  <p className="font-mono font-bold text-[#0F1B3D] mt-0.5">
                     {formatKes(inspectedCycle.gross_inflows_cents)}
                   </p>
                 </div>
                 <div>
-                  <span className="text-[#5B4D72]">Deducted Principal</span>
+                  <span className="text-[#4A5878]">Deducted Principal</span>
                   <p className="font-mono font-bold text-emerald-700 mt-0.5">
                     {formatKes(inspectedCycle.deducted_principal_cents)}
                   </p>
                 </div>
                 <div>
-                  <span className="text-[#5B4D72]">M-Pesa B2B Fee</span>
+                  <span className="text-[#4A5878]">M-Pesa B2B Fee</span>
                   <p className="font-mono font-semibold text-slate-700 mt-0.5">
                     {formatKes(inspectedCycle.deducted_mpesa_fee_cents)}
                   </p>
                 </div>
                 <div>
-                  <span className="text-[#5B4D72]">Untouched SME Retained</span>
-                  <p className="font-mono font-bold text-[#087F8C] mt-0.5">
+                  <span className="text-[#4A5878]">Untouched SME Retained</span>
+                  <p className="font-mono font-bold text-[#17803A] mt-0.5">
                     {formatKes(inspectedCycle.untouched_sme_funds_cents)}
                   </p>
                 </div>
                 <div>
-                  <span className="text-[#5B4D72]">Carry-Forward Out</span>
+                  <span className="text-[#4A5878]">Carry-Forward Out</span>
                   <p className="font-mono font-bold text-rose-700 mt-0.5">
                     {formatKes(inspectedCycle.carry_forward_out_cents)}
                   </p>
@@ -2071,11 +2071,11 @@ export const ClientSplitPaymentsModule: React.FC<ClientSplitPaymentsModuleProps>
               </div>
 
               <div>
-                <h4 className="font-bold text-[#310264] uppercase tracking-wider mb-2">
+                <h4 className="font-bold text-[#162E6E] uppercase tracking-wider mb-2">
                   Cycle Webhook Events ({inspectedCycleEvents.length})
                 </h4>
                 {inspectedCycleEvents.length === 0 ? (
-                  <p className="rounded-xl border border-slate-200 p-3 text-[#5B4D72]">
+                  <p className="rounded-xl border border-slate-200 p-3 text-[#4A5878]">
                     No webhook events logged for {inspectedCycle.cycle_date}.
                   </p>
                 ) : (
@@ -2098,7 +2098,7 @@ export const ClientSplitPaymentsModule: React.FC<ClientSplitPaymentsModuleProps>
               <button
                 type="button"
                 onClick={() => window.print()}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#310264] hover:bg-[#45078A] px-4 py-2 font-bold text-white"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#162E6E] hover:bg-[#032695] px-4 py-2 font-bold text-white"
               >
                 <Printer className="w-3.5 h-3.5" />
                 Print Daily Receipt

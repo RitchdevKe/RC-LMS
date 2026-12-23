@@ -8,8 +8,8 @@ import { DrawdownAllocation } from './DrawdownAllocation';
 import { Modal } from '../../components/common/Modal';
 import { CheckCircle2, Download, ChevronDown } from 'lucide-react';
 
-const field='block min-h-11 min-w-0 w-full rounded-xl border border-[#dcd4eb] bg-white px-3 py-2 text-sm font-normal text-[#25163c]';
-const secondary='min-h-10 rounded-xl border border-[#dcd4eb] bg-white px-3 py-2 font-semibold text-[#490574] hover:bg-purple-50';
+const field='block min-h-11 min-w-0 w-full rounded-xl border border-[#CED9EF] bg-white px-3 py-2 text-sm font-normal text-[#152549]';
+const secondary='min-h-10 rounded-xl border border-[#CED9EF] bg-white px-3 py-2 font-semibold text-[#052585] hover:bg-blue-50';
 const primary='rc-btn-primary min-h-11 rounded-xl px-5 py-2 text-sm font-bold disabled:opacity-50';
 const normalize=(s:string)=>s?.trim().toLowerCase();
 const money=(s:string)=>/^\d+(\.\d{1,2})?$/.test(s)?Math.round(Number(s)*100):s===''?0:NaN;
@@ -43,7 +43,7 @@ function ReceiptView({receipt,close}:{receipt:Receipt;close:()=>void}){
   };
   return <Modal open title="Payment receipt" onClose={close}>
     <section className="space-y-4 break-words text-sm">
-      <div className="rounded-xl bg-teal-50 p-4 text-teal-900">
+      <div className="rounded-xl bg-emerald-50 p-4 text-emerald-900">
         <CheckCircle2 className="mb-1"/><strong>{receipt.company}</strong>
         <p className="text-xl font-bold">{formatKes(total)}</p>
         <p>{receipt.date} &middot; {receipt.channel.replace('_',' ')} &middot; {receipt.reference}</p>
@@ -83,8 +83,8 @@ function Review({rows,refresh}:{rows:Row[];refresh:()=>void}){
    }catch(e:any){setError(e.message)}finally{wait(false)}
  }
  if(!rows.length)return null;
- return <section className="space-y-2 rounded-2xl border border-[#e6def2] bg-white p-4 text-xs">
-  <h3 className="text-sm font-bold text-[#310264]">Payment approvals &middot; {pending.length} pending</h3>
+ return <section className="space-y-2 rounded-2xl border border-[#D9E3F6] bg-white p-4 text-xs">
+  <h3 className="text-sm font-bold text-[#162E6E]">Payment approvals &middot; {pending.length} pending</h3>
   {rows.map(r=>{
     const x=r.summary;
     if(r.status!=='PENDING')return null;
@@ -113,7 +113,7 @@ function Review({rows,refresh}:{rows:Row[];refresh:()=>void}){
   <Modal open={!!current} title="Review payment" onClose={()=>{if(!saving)setCurrent(undefined)}}>
     {current&&<div className="space-y-3 break-words text-sm">
      <strong>{s.borrower} &middot; {labels[s.family]}</strong>
-     <div className="rounded-xl bg-[#f6f3fb] p-3"><b>{formatKes(s.amount)}</b> &middot; {s.channel} &middot; {s.reference}
+     <div className="rounded-xl bg-[#F1F5FC] p-3"><b>{formatKes(s.amount)}</b> &middot; {s.channel} &middot; {s.reference}
        <p>{s.invoice&&!s.statement?'Invoice':'Value date'} {s.invoice&&!s.statement?s.invoice:s.date} &middot; {s.statement?'Statement linked':s.channel==='CHEQUE'?'Subject to clearing':'Manual entry'}</p>
        <p>Submitted by {current.submitted_by}</p>{s.drawdown&&<p>Drawdown {s.drawdown}</p>}{s.promise&&<p>Promise {s.promise}</p>}{s.invoice&&<p>{s.invoice}</p>}
      </div>
@@ -154,9 +154,9 @@ function FacilityPayment({salary,rows,canPay,preview,start}:{
  const selected=choice?options.find(o=>o.id===choice):salary||options.length===1?options[0]:undefined;
  const reason=preview?'Payments are unavailable in preview.':!canPay?'Your role cannot record payments.':
    !rows.length?'No outstanding balance is available for payment.':'';
- return <section aria-label="Facility payment" className="flex min-w-0 flex-wrap items-end gap-3 rounded-xl border border-[#e6def2] bg-[#faf8fd] p-3">
+ return <section aria-label="Facility payment" className="flex min-w-0 flex-wrap items-end gap-3 rounded-xl border border-[#D9E3F6] bg-[#F7F9FE] p-3">
    <div className="min-w-0 flex-1 basis-56">
-    {reason?<p className="py-2 text-sm text-[#5b4d72]">{reason}</p>:
+    {reason?<p className="py-2 text-sm text-[#4A5878]">{reason}</p>:
       options.length===1&&selected?<div><b>{selected.title}</b><p className="text-base font-bold">{formatKes(sum(selected.rows))}</p></div>:
       <label className="block font-bold">Apply payment to
        <select className={field+' mt-1 truncate'} value={selected?.id||''} onChange={e=>select(e.target.value)}>
@@ -232,8 +232,8 @@ function Pay({target,context,drawdowns,close,done,user}:{target:Target;context:C
    }catch(e:any){setError(e.message);setReview(false)}finally{setBusy(false)}
  }
  return <Modal open title={review?'Review repayment':'Record payment'} onClose={()=>{if(!busy)close()}}>
-  <fieldset disabled={busy} className="min-w-0 space-y-4 text-sm text-[#310264]">
-   <div className="rounded-xl bg-[#f7f4fc] p-3"><strong>{owner.legal_name}</strong><p>{target.title}</p>
+  <fieldset disabled={busy} className="min-w-0 space-y-4 text-sm text-[#162E6E]">
+   <div className="rounded-xl bg-[#F2F6FD] p-3"><strong>{owner.legal_name}</strong><p>{target.title}</p>
     <p>Available to repay <b>{formatKes(max)}</b></p></div>
    {!review?<><div className="grid gap-3 sm:grid-cols-2">
      <label>Payment method<select className={field} value={channel} onChange={e=>{method(e.target.value);ref('');setDate('');enter('')}}>
@@ -267,11 +267,11 @@ function Pay({target,context,drawdowns,close,done,user}:{target:Target;context:C
      <div><b>{a.employee_name}</b><p className="text-xs">{a.advance_no} &middot; {a.requested_at.slice(0,10)} &middot; Due {formatKes(due(a))}</p></div>
      {a.reserved_batch?<span>Reserved for {a.reserved_batch}</span>:<div>Pay {formatKes(money(values[a.id]||"0"))}<p>Left {formatKes(due(a)-money(values[a.id]||"0"))}</p></div>}
     </div>)}
-    <p className={balanced?'text-teal-800':'text-red-800'}>Allocated {formatKes(allocated)} &middot; {allocated>total?'Over by':'Unallocated'} {formatKes(Math.abs((total||0)-allocated))}
+    <p className={balanced?'text-emerald-800':'text-red-800'}>Allocated {formatKes(allocated)} &middot; {allocated>total?'Over by':'Unallocated'} {formatKes(Math.abs((total||0)-allocated))}
      {!balanced&&' — check each amount.'}</p>
    </>}
    {error&&<p role="alert" className="text-red-800">{error}</p>}
-   <p className="text-xs text-[#625476]">Another staff member must approve this payment before balances change.{cheque?' Cheques also require clearing.':''}</p>
+   <p className="text-xs text-[#4B5B7C]">Another staff member must approve this payment before balances change.{cheque?' Cheques also require clearing.':''}</p>
    <div className="flex flex-wrap justify-end gap-2">
      <button className={secondary} onClick={()=>review?setReview(false):close()}>{review?'Edit':'Cancel'}</button>
      <button className={primary} disabled={!valid} onClick={()=>review?post():setReview(true)}>{review?'Submit for approval':'Review payment'}</button>
@@ -300,8 +300,8 @@ export function RepaymentCards({family,user,facilities=emptyRows,advances=emptyR
  const groups=Array.from(companies.values()).map(c=>({company:c,rows:portfolio.filter(f=>(salary?f.sme_id:f.obligor_id)===c.id)}))
    .filter(({company:c,rows})=>rows.length||(salary&&c.salary_advance_enabled))
    .filter(({company:c})=>selected?c.id===selected:[c.legal_name,c.trading_name,c.registration_number,salary?c.salary_account:family==='PAYROLL_FINANCING'?c.payroll_account:null,...portfolio.filter(r=>(salary?r.sme_id:r.obligor_id)===c.id).map(r=>r.account_no)].join(' ').toLowerCase().includes(search.trim().toLowerCase()));
- return <div className="space-y-3 text-xs text-[#310264]">
-  {notice&&<p className="rounded-xl bg-teal-50 p-3 font-semibold text-teal-900" role="status">{notice}</p>}
+ return <div className="space-y-3 text-xs text-[#162E6E]">
+  {notice&&<p className="rounded-xl bg-emerald-50 p-3 font-semibold text-emerald-900" role="status">{notice}</p>}
   {error&&<p role="alert">{error}</p>}
   <Review rows={pending} refresh={()=>{message('Payment request updated.');reload()}}/>
   {!queueOnly&&<>
@@ -323,27 +323,27 @@ export function RepaymentCards({family,user,facilities=emptyRows,advances=emptyR
        const eligible=salary?[...openRows].sort(ordered):openRows;
        const reserved=salary?eligible.findIndex(r=>r.reserved_batch):-1;
        const payable=(reserved<0?eligible:eligible.slice(0,reserved)).filter(r=>!r.reserved_batch&&!['WRITTEN_OFF','SETTLED'].includes(r.status));
-       return <article key={c.id} className="min-w-0 space-y-4 rounded-2xl border border-[#d699ef] bg-white p-4 shadow-sm sm:p-5">
+       return <article key={c.id} className="min-w-0 space-y-4 rounded-2xl border border-[#8FB4FF] bg-white p-4 shadow-sm sm:p-5">
         <div className="flex items-start justify-between gap-2">
           <div className="flex min-w-0 items-center gap-3">
-           <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-[#310264] font-bold text-white">{c.legal_name.split(/\s+/).slice(0,2).map((n:string)=>n[0]).join('')}</span>
-           <div className="min-w-0 break-words"><h3 className="text-sm font-extrabold">{c.legal_name}</h3><p className="text-[#675579]">{c.individual?'Individual borrower':c.county+' · '+c.registration_number}</p></div>
+           <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-[#162E6E] font-bold text-white">{c.legal_name.split(/\s+/).slice(0,2).map((n:string)=>n[0]).join('')}</span>
+           <div className="min-w-0 break-words"><h3 className="text-sm font-extrabold">{c.legal_name}</h3><p className="text-[#4D5E81]">{c.individual?'Individual borrower':c.county+' · '+c.registration_number}</p></div>
           </div>
-          {!c.individual&&<div className="text-right"><span className="inline-block rounded-full bg-[#e3f4f5] px-2 py-1 font-bold text-[#00636e]">{c.kyb_status}</span><p>Grade {c.risk_grade}</p></div>}
+          {!c.individual&&<div className="text-right"><span className="inline-block rounded-full bg-[#E7F4E9] px-2 py-1 font-bold text-[#2E653A]">{c.kyb_status}</span><p>Grade {c.risk_grade}</p></div>}
         </div>
-        {(salary||family==='PAYROLL_FINANCING')&&<div className="rounded-xl bg-purple-50 p-3 text-sm">
+        {(salary||family==='PAYROLL_FINANCING')&&<div className="rounded-xl bg-blue-50 p-3 text-sm">
           <p>{salary?'Employer salary advance':'Payroll financing'} account <strong className="font-mono text-lg">{(salary?c.salary_account:c.payroll_account)||'Unavailable'}</strong></p>
           {salary&&<p>Pay this account only. Payments cover the oldest advances first across all employees.</p>}
           {reserved>=0&&<p className="font-semibold">Payroll reservation in {eligible[reserved].reserved_batch}. Reconcile before paying the reserved balance.</p>}
         </div>}
-        <div className="grid grid-cols-2 gap-3 rounded-xl border border-[#e6def2] bg-[#faf8fd] p-3 sm:grid-cols-4">
+        <div className="grid grid-cols-2 gap-3 rounded-xl border border-[#D9E3F6] bg-[#F7F9FE] p-3 sm:grid-cols-4">
           {Object.entries({'Outstanding':formatKes(sum(rows)),[salary?'Advances':'Facilities']:openRows.length+' open',
             [salary?'Employees':'Total drawn']:salary?staff.size+' borrowing':formatKes(rows.reduce((n,r)=>n+Number(r.disbursed_principal_cents),0)),
             [salary?'Total advanced':'Credit limit']:formatKes(active.reduce((n,r)=>n+Number(salary?r.requested_amount_cents:r.approved_limit_cents),0))}).map(([label,value])=>
-            <div key={label} className="min-w-0 break-words"><p className="text-[#675579]">{label}</p><strong className="text-sm">{value}</strong></div>)}
+            <div key={label} className="min-w-0 break-words"><p className="text-[#4D5E81]">{label}</p><strong className="text-sm">{value}</strong></div>)}
         </div>
-        {!c.individual&&<div className="flex flex-wrap gap-2 text-[#665574]">
-          <b className="rounded-full bg-teal-50 px-2 text-teal-800">{c.staff} staff</b>
+        {!c.individual&&<div className="flex flex-wrap gap-2 text-[#4E5D7C]">
+          <b className="rounded-full bg-emerald-50 px-2 text-emerald-800">{c.staff} staff</b>
           {c.next_payroll_date&&<span>Next payroll {c.next_payroll_date}</span>}
           {c.relationship_manager&&<span className="ml-auto">RM {c.relationship_manager}</span>}
         </div>}
@@ -357,7 +357,7 @@ export function RepaymentCards({family,user,facilities=emptyRows,advances=emptyR
          {!rows.length&&<p>No facilities recorded for this company.</p>}
          {salary?Array.from(staff.entries()).map(([id,list])=>{
            const sorted=list.sort(ordered);
-           return <details className="group min-w-0 rounded-xl border border-[#e5dcf1]" key={id}>
+           return <details className="group min-w-0 rounded-xl border border-[#D7E1F5]" key={id}>
             <summary className="flex cursor-pointer list-none flex-wrap items-center gap-2 p-3">
              <ChevronDown className="h-4 w-4 transition-transform group-open:rotate-180"/>
              <div><b className="text-sm">{list[0].employee_name}</b><p>Employee subaccount <b>{list[0].account_no}</b></p><p>{list.length} advances &middot; Issued {formatKes(list.filter(issued).reduce((n,a)=>n+a.requested_amount_cents,0))}</p></div>

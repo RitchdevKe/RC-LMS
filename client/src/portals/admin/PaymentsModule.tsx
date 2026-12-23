@@ -336,10 +336,10 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
           <RepaymentCards queueOnly user={user} refresh={onReload} version={payData} />
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h1 className="font-display text-xl font-extrabold text-[#310264] inline-flex items-center gap-2">
-                <ArrowDownLeft className="h-5 w-5 text-[#087F8C]" /> Loan receipts & employer remittances
+              <h1 className="font-display text-xl font-extrabold text-[#162E6E] inline-flex items-center gap-2">
+                <ArrowDownLeft className="h-5 w-5 text-[#17803A]" /> Loan receipts & employer remittances
               </h1>
-              <p className="text-xs text-[#5B4D72]">
+              <p className="text-xs text-[#4A5878]">
                 Customer loan repayments (Bank EFT, M-Pesa Paybill, Cheque) & Employer Salary Advance collections with SA-07 duplicate protection
               </p>
             </div>
@@ -362,7 +362,7 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
                     ])
                   )
                 }
-                className="inline-flex items-center gap-1.5 rounded-xl border border-[#E6E0F0] bg-white px-3 py-2 text-xs font-semibold text-[#310264] hover:bg-[#FAF5FD]"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[#DCE4F2] bg-white px-3 py-2 text-xs font-semibold text-[#162E6E] hover:bg-[#F1F6FF]"
               >
                 <Download className="h-3.5 w-3.5" /> Export CSV
               </button>
@@ -405,21 +405,21 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
           </div>
 
           {/* Search & Channel Filters */}
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#E6E0F0] bg-white px-4 py-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#DCE4F2] bg-white px-4 py-2.5">
             <div className="relative">
-              <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-[#5B4D72]" />
+              <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-[#4A5878]" />
               <input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search receipt, obligor, reference..."
-                className="w-64 rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] py-1.5 pl-8 pr-3 text-xs text-[#310264] focus:border-[#9403AC] focus:outline-none"
+                className="w-64 rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] py-1.5 pl-8 pr-3 text-xs text-[#162E6E] focus:border-[#0149C5] focus:outline-none"
               />
             </div>
             <div className="flex flex-wrap gap-2 text-xs">
               <select
                 value={channelFilter}
                 onChange={(e) => setChannelFilter(e.target.value)}
-                className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] px-2.5 py-1.5 font-medium text-[#310264]"
+                className="rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] px-2.5 py-1.5 font-medium text-[#162E6E]"
               >
                 <option value="ALL">All Channels</option>
                 <option value="BANK_TRANSFER">Bank EFT / RTGS</option>
@@ -429,7 +429,7 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
               <select
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value)}
-                className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] px-2.5 py-1.5 font-medium text-[#310264]"
+                className="rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] px-2.5 py-1.5 font-medium text-[#162E6E]"
               >
                 <option value="ALL">All Statuses</option>
                 <option value="CLEARED">Cleared</option>
@@ -440,9 +440,9 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
           </div>
 
           {/* Inbound Receipts Table */}
-          <div className="overflow-x-auto rounded-2xl border border-[#E6E0F0] bg-white">
+          <div className="overflow-x-auto rounded-2xl border border-[#DCE4F2] bg-white">
             <table className="w-full text-left text-xs">
-              <thead className="border-b border-[#E6E0F0] bg-[#FAF8FD] text-[11px] font-bold uppercase text-[#5B4D72]">
+              <thead className="border-b border-[#DCE4F2] bg-[#F7F9FE] text-[11px] font-bold uppercase text-[#4A5878]">
                 <tr>
                   <th className="px-4 py-3">Receipt & Facility</th>
                   <th className="px-4 py-3">Obligor</th>
@@ -453,22 +453,22 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
                   <th className="px-4 py-3 text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#E6E0F0]">
+              <tbody className="divide-y divide-[#DCE4F2]">
                 {filteredReceipts.map((r) => (
-                  <tr key={r.id} className="hover:bg-[#FAF8FD]">
+                  <tr key={r.id} className="hover:bg-[#F7F9FE]">
                     <td className="px-4 py-3">
-                      <div className="font-mono-num font-bold text-[#310264]">{r.receipt_no}</div>
-                      <div className="text-[10px] text-[#9403AC]">{r.facility_no} • {r.product_family}</div>
+                      <div className="font-mono-num font-bold text-[#162E6E]">{r.receipt_no}</div>
+                      <div className="text-[10px] text-[#0149C5]">{r.facility_no} • {r.product_family}</div>
                     </td>
-                    <td className="px-4 py-3 font-semibold text-[#1A0D2E]">{r.obligor_name}</td>
+                    <td className="px-4 py-3 font-semibold text-[#0F1B3D]">{r.obligor_name}</td>
                     <td className="px-4 py-3">
                       <Badge tone={r.channel === 'MPESA' ? 'teal' : r.channel === 'CHEQUE' ? 'orange' : 'purple'}>
                         {r.channel}
                       </Badge>
-                      <div className="mt-1 font-mono-num text-[11px] text-[#5B4D72]">{r.external_ref}</div>
+                      <div className="mt-1 font-mono-num text-[11px] text-[#4A5878]">{r.external_ref}</div>
                     </td>
-                    <td className="px-4 py-3 font-mono-num text-[#5B4D72]">{r.value_date}</td>
-                    <td className="px-4 py-3 text-right font-mono-num font-extrabold text-[#310264]">
+                    <td className="px-4 py-3 font-mono-num text-[#4A5878]">{r.value_date}</td>
+                    <td className="px-4 py-3 text-right font-mono-num font-extrabold text-[#162E6E]">
                       {formatKes(r.amount_cents)}
                     </td>
                     <td className="px-4 py-3">
@@ -481,7 +481,7 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
                             type="button"
                             disabled={busyKey === `chq-${r.id}`}
                             onClick={() => clearCheque(r.id, 'CLEAR')}
-                            className="rounded-lg bg-[#087F8C] px-2.5 py-1 text-[10px] font-semibold text-white hover:bg-[#06636D] disabled:opacity-50"
+                            className="rounded-lg bg-[#17803A] px-2.5 py-1 text-[10px] font-semibold text-white hover:bg-[#126430] disabled:opacity-50"
                           >
                             {busyKey === `chq-${r.id}` ? 'Saving...' : 'Clear'}
                           </button>
@@ -489,7 +489,7 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
                         <button
                           type="button"
                           onClick={() => setViewReceipt(r)}
-                          className="rounded-lg border border-[#E6E0F0] px-2.5 py-1 text-[10px] font-semibold text-[#310264] hover:bg-[#FAF5FD]"
+                          className="rounded-lg border border-[#DCE4F2] px-2.5 py-1 text-[10px] font-semibold text-[#162E6E] hover:bg-[#F1F6FF]"
                         >
                           Slip
                         </button>
@@ -502,45 +502,45 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
           </div>
 
           {/* Employer Salary Advance Remittance & SA-07 Guard */}
-          <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5">
+          <div className="rounded-2xl border border-[#DCE4F2] bg-white p-5">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h2 className="text-sm font-extrabold text-[#310264] inline-flex items-center gap-1.5">
-                  <ShieldCheck className="h-4 w-4 text-[#087F8C]" /> Employer Salary Advance Remittances (SA-07 Duplicate Recovery Guard)
+                <h2 className="text-sm font-extrabold text-[#162E6E] inline-flex items-center gap-1.5">
+                  <ShieldCheck className="h-4 w-4 text-[#17803A]" /> Employer Salary Advance Remittances (SA-07 Duplicate Recovery Guard)
                 </h2>
-                <p className="text-[11px] text-[#5B4D72]">
+                <p className="text-[11px] text-[#4A5878]">
                   Enter the reference from an unmatched inbound bank statement for the employer. Its amount must equal the outstanding recovery.
                 </p>
               </div>
               <div className="flex items-center gap-2 text-xs">
-                <span className="font-semibold text-[#5B4D72]">Remittance Ref:</span>
+                <span className="font-semibold text-[#4A5878]">Remittance Ref:</span>
                 <input
                   aria-label="Remittance reference"
                   placeholder="Bank remittance reference"
                   value={remitRef}
                   onChange={(e) => setRemitRef(e.target.value)}
-                  className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] px-3 py-1.5 font-mono-num text-xs text-[#310264]"
+                  className="rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] px-3 py-1.5 font-mono-num text-xs text-[#162E6E]"
                 />
               </div>
             </div>
             <div className="space-y-2">
               {advances.map((sa) => (
-                <div key={sa.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-3 text-xs">
+                <div key={sa.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-3 text-xs">
                   <div>
-                    <span className="font-mono-num font-bold text-[#310264]">{sa.advance_no}</span> • {sa.employee_name}{' '}
-                    <span className="text-[#5B4D72]">(Employer Obligor: <strong>{sa.sme_name}</strong>)</span>
+                    <span className="font-mono-num font-bold text-[#162E6E]">{sa.advance_no}</span> • {sa.employee_name}{' '}
+                    <span className="text-[#4A5878]">(Employer Obligor: <strong>{sa.sme_name}</strong>)</span>
                     {sa.recovery_statement_ref && <div>Inbound statement: {sa.recovery_statement_ref} · Journal: {sa.recovery_journal_no}</div>}
-                    <div className="text-[11px] text-[#5B4D72]">Settlement Ref: {sa.settlement_ref || 'Unsettled — awaiting payroll netting or remittance'}</div>
+                    <div className="text-[11px] text-[#4A5878]">Settlement Ref: {sa.settlement_ref || 'Unsettled — awaiting payroll netting or remittance'}</div>
                   </div>
                   <div className="flex items-center gap-2">
-                    <span className="font-mono-num font-bold text-[#310264]">Outstanding {formatKes(sa.remaining_recovery_cents)}</span>
+                    <span className="font-mono-num font-bold text-[#162E6E]">Outstanding {formatKes(sa.remaining_recovery_cents)}</span>
                     <Badge tone={statusTone(sa.status)}>{sa.status}</Badge>
                     {canPay && !sa.settlement_ref && ['DISBURSED', 'EMPLOYER_OVERDUE'].includes(sa.status) && (
                       <button
                         type="button"
                         disabled={busyKey === `rem-${sa.id}`}
                         onClick={() => allocateRemittance(sa)}
-                        className="rounded-lg border border-[#9403AC]/35 bg-white px-3 py-1 text-[11px] font-semibold text-[#9403AC] hover:bg-[#9403AC] hover:text-white transition disabled:opacity-50"
+                        className="rounded-lg border border-[#0149C5]/35 bg-white px-3 py-1 text-[11px] font-semibold text-[#0149C5] hover:bg-[#0149C5] hover:text-white transition disabled:opacity-50"
                       >
                         {busyKey === `rem-${sa.id}` ? 'Allocating...' : 'Submit remittance'}
                       </button>
@@ -567,10 +567,10 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
         <>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h1 className="font-display text-xl font-extrabold text-[#310264] inline-flex items-center gap-2">
-                <ArrowUpRight className="h-5 w-5 text-[#F86805]" /> Payout instructions
+              <h1 className="font-display text-xl font-extrabold text-[#162E6E] inline-flex items-center gap-2">
+                <ArrowUpRight className="h-5 w-5 text-[#0149C5]" /> Payout instructions
               </h1>
-              <p className="text-xs text-[#5B4D72]">
+              <p className="text-xs text-[#4A5878]">
                 Unified idempotent rail for Facility Disbursements, External Payroll Batches, Salary Advances & Affiliate Commission Payouts
               </p>
             </div>
@@ -622,21 +622,21 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
             />
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#E6E0F0] bg-white px-4 py-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#DCE4F2] bg-white px-4 py-2.5">
             <div className="relative">
-              <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-[#5B4D72]" />
+              <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-[#4A5878]" />
               <input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search beneficiary, account, ref..."
-                className="w-64 rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] py-1.5 pl-8 pr-3 text-xs text-[#310264]"
+                className="w-64 rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] py-1.5 pl-8 pr-3 text-xs text-[#162E6E]"
               />
             </div>
             <div className="flex flex-wrap gap-2 text-xs">
               <select
                 value={sourceFilter}
                 onChange={(e) => setSourceFilter(e.target.value)}
-                className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] px-2.5 py-1.5 font-medium text-[#310264]"
+                className="rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] px-2.5 py-1.5 font-medium text-[#162E6E]"
               >
                 <option value="ALL">All Payout Types</option>
                 <option value="DIRECT_DISBURSEMENT">Direct Disbursement</option>
@@ -649,7 +649,7 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
               <select
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value)}
-                className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] px-2.5 py-1.5 font-medium text-[#310264]"
+                className="rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] px-2.5 py-1.5 font-medium text-[#162E6E]"
               >
                 <option value="ALL">All Statuses</option>
                 <option value="SUCCESS">Success</option>
@@ -664,9 +664,9 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
             </div>
           </div>
 
-          <div className="overflow-x-auto rounded-2xl border border-[#E6E0F0] bg-white">
+          <div className="overflow-x-auto rounded-2xl border border-[#DCE4F2] bg-white">
             <table className="w-full text-left text-xs">
-              <thead className="border-b border-[#E6E0F0] bg-[#FAF8FD] text-[11px] font-bold uppercase text-[#5B4D72]">
+              <thead className="border-b border-[#DCE4F2] bg-[#F7F9FE] text-[11px] font-bold uppercase text-[#4A5878]">
                 <tr>
                   <th className="px-4 py-3">Source & Channel</th>
                   <th className="px-4 py-3">Beneficiary / Counterparty</th>
@@ -677,19 +677,19 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
                   <th className="px-4 py-3 text-right">Action</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#E6E0F0]">
+              <tbody className="divide-y divide-[#DCE4F2]">
                 {filteredOutbound.map((pi) => (
-                  <tr key={pi.id} className="hover:bg-[#FAF8FD]">
+                  <tr key={pi.id} className="hover:bg-[#F7F9FE]">
                     <td className="px-4 py-3">
-                      <div className="font-bold text-[#310264]">{pi.source_type.replace(/_/g, ' ')}</div>
-                      <div className="text-[10px] font-semibold text-[#9403AC]">{pi.channel} · {pi.source_id}</div>
+                      <div className="font-bold text-[#162E6E]">{pi.source_type.replace(/_/g, ' ')}</div>
+                      <div className="text-[10px] font-semibold text-[#0149C5]">{pi.channel} · {pi.source_id}</div>
                     </td>
-                    <td className="px-4 py-3 font-semibold text-[#1A0D2E]">{pi.counterparty_name}</td>
-                    <td className="px-4 py-3 font-mono-num text-[#5B4D72]">{pi.account_ref}</td>
-                    <td className="px-4 py-3 text-right font-mono-num font-extrabold text-[#310264]">
+                    <td className="px-4 py-3 font-semibold text-[#0F1B3D]">{pi.counterparty_name}</td>
+                    <td className="px-4 py-3 font-mono-num text-[#4A5878]">{pi.account_ref}</td>
+                    <td className="px-4 py-3 text-right font-mono-num font-extrabold text-[#162E6E]">
                       {formatKes(pi.amount_cents)}
                     </td>
-                    <td className="px-4 py-3 font-mono-num text-[11px] text-[#5B4D72]">{pi.provider_ref || '—'}</td>
+                    <td className="px-4 py-3 font-mono-num text-[11px] text-[#4A5878]">{pi.provider_ref || '—'}</td>
                     <td className="px-4 py-3">
                       <Badge tone={statusTone(pi.status)}>{pi.status}</Badge>
                     </td>
@@ -704,15 +704,15 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
                             type="button"
                             disabled={busyKey === `out-${pi.id}`}
                             onClick={() => retryOutbound(pi.id)}
-                            className="inline-flex items-center gap-1 rounded-lg bg-[#F86805] px-2.5 py-1 text-[10px] font-semibold text-white hover:bg-[#D95900] disabled:opacity-50"
+                            className="inline-flex items-center gap-1 rounded-lg bg-[#17803A] px-2.5 py-1 text-[10px] font-semibold text-white hover:bg-[#126430] disabled:opacity-50"
                           >
                             <RefreshCw className={`h-3 w-3 ${busyKey === `out-${pi.id}` ? 'animate-spin' : ''}`} /> Confirm external settlement
                           </button>
                         ) : (
-                          <span className="text-[11px] font-semibold text-[#F86805]">Awaiting Pay Role</span>
+                          <span className="text-[11px] font-semibold text-[#0149C5]">Awaiting Pay Role</span>
                         )
                       ) : (
-                        <span className="text-[11px] font-semibold text-[#087F8C]">{['SUCCESS', 'CLEARED'].includes(pi.status) ? 'Settled' : pi.status}</span>
+                        <span className="text-[11px] font-semibold text-[#17803A]">{['SUCCESS', 'CLEARED'].includes(pi.status) ? 'Settled' : pi.status}</span>
                       )}
                     </td>
                   </tr>
@@ -735,10 +735,10 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
         <>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h1 className="font-display text-xl font-extrabold text-[#310264] inline-flex items-center gap-2">
-                <FileText className="h-5 w-5 text-[#9403AC]" /> Facility Invoices & Billing Statements
+              <h1 className="font-display text-xl font-extrabold text-[#162E6E] inline-flex items-center gap-2">
+                <FileText className="h-5 w-5 text-[#0149C5]" /> Facility Invoices & Billing Statements
               </h1>
-              <p className="text-xs text-[#5B4D72]">
+              <p className="text-xs text-[#4A5878]">
                 Generate full facility or custom multi-line invoices and share directly via Email, WhatsApp, SMS link, or shareable URL
               </p>
             </div>
@@ -762,7 +762,7 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
                     ])
                   )
                 }
-                className="inline-flex items-center gap-1.5 rounded-xl border border-[#E6E0F0] bg-white px-3 py-2 text-xs font-semibold text-[#310264] hover:bg-[#FAF5FD]"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[#DCE4F2] bg-white px-3 py-2 text-xs font-semibold text-[#162E6E] hover:bg-[#F1F6FF]"
               >
                 <Download className="h-3.5 w-3.5" /> Export CSV
               </button>
@@ -802,20 +802,20 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
           </div>
 
           {/* Search & Status Filter Bar */}
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#E6E0F0] bg-white px-4 py-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#DCE4F2] bg-white px-4 py-2.5">
             <div className="relative">
-              <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-[#5B4D72]" />
+              <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-[#4A5878]" />
               <input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search invoice no, customer, facility..."
-                className="w-64 rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] py-1.5 pl-8 pr-3 text-xs text-[#310264]"
+                className="w-64 rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] py-1.5 pl-8 pr-3 text-xs text-[#162E6E]"
               />
             </div>
             <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
-              className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] px-3 py-1.5 text-xs font-medium text-[#310264]"
+              className="rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] px-3 py-1.5 text-xs font-medium text-[#162E6E]"
             >
               <option value="ALL">All Statuses</option>
               <option value="DRAFT">Draft</option>
@@ -827,9 +827,9 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
             </select>
           </div>
 
-          <div className="overflow-x-auto rounded-2xl border border-[#E6E0F0] bg-white">
+          <div className="overflow-x-auto rounded-2xl border border-[#DCE4F2] bg-white">
             <table className="w-full text-left text-xs">
-              <thead className="border-b border-[#E6E0F0] bg-[#FAF8FD] text-[11px] font-bold uppercase text-[#5B4D72]">
+              <thead className="border-b border-[#DCE4F2] bg-[#F7F9FE] text-[11px] font-bold uppercase text-[#4A5878]">
                 <tr>
                   <th className="px-4 py-3">Invoice & Facility</th>
                   <th className="px-4 py-3">Obligor & Contact</th>
@@ -840,7 +840,7 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
                   <th className="px-4 py-3 text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#E6E0F0]">
+              <tbody className="divide-y divide-[#DCE4F2]">
                 {filteredInvoices.map((inv) => {
                   const feesCents =
                     Number(inv.processing_fee_cents || 0) +
@@ -849,39 +849,39 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
                   const customItems: any[] = inv.line_items || [];
                   const balanceCents = Math.max(0, Number(inv.total_amount_cents) - Number(inv.paid_amount_cents || 0));
                   return (
-                    <tr key={inv.id} className="hover:bg-[#FAF8FD]">
+                    <tr key={inv.id} className="hover:bg-[#F7F9FE]">
                       <td className="px-4 py-3">
-                        <div className="font-mono-num font-bold text-[#310264]">{inv.invoice_no}</div>
-                        <div className="text-[10px] text-[#9403AC]">{inv.facility_no || inv.product_family}</div>
+                        <div className="font-mono-num font-bold text-[#162E6E]">{inv.invoice_no}</div>
+                        <div className="text-[10px] text-[#0149C5]">{inv.facility_no || inv.product_family}</div>
                       </td>
                       <td className="px-4 py-3">
-                        <div className="font-semibold text-[#1A0D2E]">{inv.obligor_name}</div>
-                        <div className="text-[10px] text-[#5B4D72]">
+                        <div className="font-semibold text-[#0F1B3D]">{inv.obligor_name}</div>
+                        <div className="text-[10px] text-[#4A5878]">
                           {inv.recipient_email || inv.recipient_phone || `Period: ${inv.billing_period}`}
                         </div>
                       </td>
-                      <td className="px-4 py-3 font-mono-num text-[11px] text-[#5B4D72]">
+                      <td className="px-4 py-3 font-mono-num text-[11px] text-[#4A5878]">
                         {(Number(inv.principal_due_cents || 0) > 0 || Number(inv.interest_due_cents || 0) > 0) && (
                           <>
-                            <div>Prin: <strong className="text-[#310264]">{formatKes(inv.principal_due_cents)}</strong></div>
-                            <div>Int: <strong className="text-[#087F8C]">{formatKes(inv.interest_due_cents)}</strong> • Fees: {formatKes(feesCents)}</div>
+                            <div>Prin: <strong className="text-[#162E6E]">{formatKes(inv.principal_due_cents)}</strong></div>
+                            <div>Int: <strong className="text-[#17803A]">{formatKes(inv.interest_due_cents)}</strong> • Fees: {formatKes(feesCents)}</div>
                           </>
                         )}
                         {customItems.length > 0 && (
-                          <div className="text-[10px] font-semibold text-[#9403AC]">
+                          <div className="text-[10px] font-semibold text-[#0149C5]">
                             + {customItems.length} custom line item{customItems.length > 1 ? 's' : ''}
                           </div>
                         )}
                       </td>
-                      <td className="px-4 py-3 font-mono-num text-[#5B4D72]">{inv.due_date}</td>
+                      <td className="px-4 py-3 font-mono-num text-[#4A5878]">{inv.due_date}</td>
                       <td className="px-4 py-3 text-right font-mono-num">
-                        <div className="font-extrabold text-[#310264]">{formatKes(inv.total_amount_cents)}</div>
-                        <div className="text-[10px] text-[#087F8C]">Paid: {formatKes(inv.paid_amount_cents)}</div>
+                        <div className="font-extrabold text-[#162E6E]">{formatKes(inv.total_amount_cents)}</div>
+                        <div className="text-[10px] text-[#17803A]">Paid: {formatKes(inv.paid_amount_cents)}</div>
                       </td>
                       <td className="px-4 py-3">
                         <Badge tone={statusTone(inv.status)}>{inv.status}</Badge>
                         {Number(inv.share_count || 0) > 0 && (
-                          <div className="mt-1 text-[10px] font-semibold text-[#9403AC]">
+                          <div className="mt-1 text-[10px] font-semibold text-[#0149C5]">
                             Shared {inv.share_count}×
                           </div>
                         )}
@@ -892,7 +892,7 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
                             <button
                               type="button"
                               onClick={() => setShareInvoiceModal(inv)}
-                              className="inline-flex items-center gap-1 rounded-lg bg-[#9403AC] px-2.5 py-1 text-[10px] font-semibold text-white hover:bg-[#7A028F]"
+                              className="inline-flex items-center gap-1 rounded-lg bg-[#0149C5] px-2.5 py-1 text-[10px] font-semibold text-white hover:bg-[#013A9E]"
                               title="Share via Email, WhatsApp, SMS or Link"
                             >
                               <Share2 className="h-3 w-3" /> Share
@@ -909,7 +909,7 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
                                   amountKes: balanceCents / 100,
                                 });
                               }}
-                              className="rounded-lg bg-[#087F8C] px-2.5 py-1 text-[10px] font-semibold text-white hover:bg-[#06636D]"
+                              className="rounded-lg bg-[#17803A] px-2.5 py-1 text-[10px] font-semibold text-white hover:bg-[#126430]"
                             >
                               Pay
                             </button>
@@ -917,7 +917,7 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
                           <button
                             type="button"
                             onClick={() => setViewInvoice(inv)}
-                            className="rounded-lg border border-[#E6E0F0] px-2.5 py-1 text-[10px] font-semibold text-[#310264] hover:bg-[#FAF5FD]"
+                            className="rounded-lg border border-[#DCE4F2] px-2.5 py-1 text-[10px] font-semibold text-[#162E6E] hover:bg-[#F1F6FF]"
                           >
                             View
                           </button>
@@ -937,10 +937,10 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
         <>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h1 className="font-display text-xl font-extrabold text-[#310264] inline-flex items-center gap-2">
-                <Scale className="h-5 w-5 text-[#087F8C]" /> Statements & cheque clearing
+              <h1 className="font-display text-xl font-extrabold text-[#162E6E] inline-flex items-center gap-2">
+                <Scale className="h-5 w-5 text-[#17803A]" /> Statements & cheque clearing
               </h1>
-              <p className="text-xs text-[#5B4D72]">
+              <p className="text-xs text-[#4A5878]">
                 Bank/M-Pesa statement auto-matching, PF-06 uncleared cheque control & live General Ledger treasury verification
               </p>
             </div>
@@ -958,24 +958,24 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
           {/* GL Treasury Control Strip */}
           {gl && (
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5 text-xs">
-              <div className="rounded-2xl border-l-4 border-[#310264] bg-white p-3.5 shadow-xs">
-                <div className="text-[10px] font-bold uppercase text-[#5B4D72]">1010 Bank Float</div>
-                <div className="mt-1 font-mono-num text-sm font-extrabold text-[#310264]">{formatKes(gl.bankBalanceCents)}</div>
+              <div className="rounded-2xl border-l-4 border-[#162E6E] bg-white p-3.5 shadow-xs">
+                <div className="text-[10px] font-bold uppercase text-[#4A5878]">1010 Bank Float</div>
+                <div className="mt-1 font-mono-num text-sm font-extrabold text-[#162E6E]">{formatKes(gl.bankBalanceCents)}</div>
               </div>
-              <div className="rounded-2xl border-l-4 border-[#087F8C] bg-white p-3.5 shadow-xs">
-                <div className="text-[10px] font-bold uppercase text-[#5B4D72]">1020 M-Pesa Float</div>
-                <div className="mt-1 font-mono-num text-sm font-extrabold text-[#087F8C]">{formatKes(gl.mpesaFloatCents)}</div>
+              <div className="rounded-2xl border-l-4 border-[#17803A] bg-white p-3.5 shadow-xs">
+                <div className="text-[10px] font-bold uppercase text-[#4A5878]">1020 M-Pesa Float</div>
+                <div className="mt-1 font-mono-num text-sm font-extrabold text-[#17803A]">{formatKes(gl.mpesaFloatCents)}</div>
               </div>
-              <div className="rounded-2xl border-l-4 border-[#F86805] bg-white p-3.5 shadow-xs">
-                <div className="text-[10px] font-bold uppercase text-[#5B4D72]">1030 Pending Cheques</div>
-                <div className="mt-1 font-mono-num text-sm font-extrabold text-[#F86805]">{formatKes(gl.pendingChequesCents)}</div>
+              <div className="rounded-2xl border-l-4 border-[#1F9D45] bg-white p-3.5 shadow-xs">
+                <div className="text-[10px] font-bold uppercase text-[#4A5878]">1030 Pending Cheques</div>
+                <div className="mt-1 font-mono-num text-sm font-extrabold text-[#0149C5]">{formatKes(gl.pendingChequesCents)}</div>
               </div>
-              <div className="rounded-2xl border-l-4 border-[#A30653] bg-white p-3.5 shadow-xs">
-                <div className="text-[10px] font-bold uppercase text-[#5B4D72]">2200 Suspense Liability</div>
-                <div className="mt-1 font-mono-num text-sm font-extrabold text-[#A30653]">{formatKes(gl.suspenseLiabilityCents)}</div>
+              <div className="rounded-2xl border-l-4 border-[#B42318] bg-white p-3.5 shadow-xs">
+                <div className="text-[10px] font-bold uppercase text-[#4A5878]">2200 Suspense Liability</div>
+                <div className="mt-1 font-mono-num text-sm font-extrabold text-[#B42318]">{formatKes(gl.suspenseLiabilityCents)}</div>
               </div>
-              <div className="rounded-2xl border-l-4 border-[#9403AC] bg-white p-3.5 shadow-xs">
-                <div className="text-[10px] font-bold uppercase text-[#5B4D72]">GL Control Integrity</div>
+              <div className="rounded-2xl border-l-4 border-[#0149C5] bg-white p-3.5 shadow-xs">
+                <div className="text-[10px] font-bold uppercase text-[#4A5878]">GL Control Integrity</div>
                 <div className="mt-1">
                   <Badge tone={gl.isLedgerBalanced ? 'teal' : 'magenta'}>
                     {gl.isLedgerBalanced ? 'BALANCED' : 'OUT OF BALANCE'}
@@ -992,29 +992,29 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
           </div>
 
           {/* PF-06 Uncleared Cheque Queue */}
-          <div className="rounded-2xl border border-[#F86805]/35 bg-white p-5">
-            <h2 className="mb-3 text-sm font-extrabold text-[#310264] inline-flex items-center gap-1.5">
-              <Landmark className="h-4 w-4 text-[#F86805]" /> Uncleared Cheques Control Queue (PF-06)
+          <div className="rounded-2xl border border-[#1F9D45]/35 bg-white p-5">
+            <h2 className="mb-3 text-sm font-extrabold text-[#162E6E] inline-flex items-center gap-1.5">
+              <Landmark className="h-4 w-4 text-[#0149C5]" /> Uncleared Cheques Control Queue (PF-06)
             </h2>
             {reconMetrics.pendingCheques.length === 0 ? (
-              <p className="text-xs text-[#087F8C] font-semibold">All deposited cheques have been cleared or resolved.</p>
+              <p className="text-xs text-[#17803A] font-semibold">All deposited cheques have been cleared or resolved.</p>
             ) : (
               <div className="space-y-2.5">
                 {reconMetrics.pendingCheques.map((r) => (
-                  <div key={r.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#FE9A02]/50 bg-[#FFFBEB] p-3.5 text-xs">
+                  <div key={r.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#F59E0B]/50 bg-[#FFFBEB] p-3.5 text-xs">
                     <div>
-                      <div className="font-bold text-[#310264]">{r.receipt_no} • {r.obligor_name} ({r.facility_no})</div>
-                      <div className="text-[#5B4D72]">Cheque Ref: <strong className="font-mono-num">{r.external_ref}</strong> • Value Date: {r.value_date}</div>
+                      <div className="font-bold text-[#162E6E]">{r.receipt_no} • {r.obligor_name} ({r.facility_no})</div>
+                      <div className="text-[#4A5878]">Cheque Ref: <strong className="font-mono-num">{r.external_ref}</strong> • Value Date: {r.value_date}</div>
                     </div>
                     <div className="flex items-center gap-2">
-                      <span className="font-mono-num text-sm font-extrabold text-[#310264]">{formatKes(r.amount_cents)}</span>
+                      <span className="font-mono-num text-sm font-extrabold text-[#162E6E]">{formatKes(r.amount_cents)}</span>
                       {canApprove && (
                         <>
                           <button
                             type="button"
                             disabled={busyKey === `chq-${r.id}`}
                             onClick={() => clearCheque(r.id, 'CLEAR')}
-                            className="rounded-lg bg-[#087F8C] px-3 py-1.5 font-semibold text-white hover:bg-[#06636D] disabled:opacity-50"
+                            className="rounded-lg bg-[#17803A] px-3 py-1.5 font-semibold text-white hover:bg-[#126430] disabled:opacity-50"
                           >
                             {busyKey === `chq-${r.id}` ? 'Processing...' : 'Clear Cheque'}
                           </button>
@@ -1022,7 +1022,7 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
                             type="button"
                             disabled={busyKey === `chq-${r.id}`}
                             onClick={() => clearCheque(r.id, 'RETURN')}
-                            className="rounded-lg bg-[#A30653] px-3 py-1.5 font-semibold text-white hover:bg-[#8A0445] disabled:opacity-50"
+                            className="rounded-lg bg-[#B42318] px-3 py-1.5 font-semibold text-white hover:bg-[#8F1A12] disabled:opacity-50"
                           >
                             Return Unpaid
                           </button>
@@ -1036,13 +1036,13 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
           </div>
 
           {/* Bank & M-Pesa Statement Auto-Matcher Table */}
-          <div className="overflow-x-auto rounded-2xl border border-[#E6E0F0] bg-white">
-            <div className="border-b border-[#E6E0F0] px-5 py-3 flex items-center justify-between">
-              <h2 className="text-sm font-extrabold text-[#310264]">Bank & M-Pesa Statement Matching Ledger</h2>
-              <span className="text-[11px] text-[#5B4D72]">Auto-matches external references against Inbound receipts & Outbound payouts</span>
+          <div className="overflow-x-auto rounded-2xl border border-[#DCE4F2] bg-white">
+            <div className="border-b border-[#DCE4F2] px-5 py-3 flex items-center justify-between">
+              <h2 className="text-sm font-extrabold text-[#162E6E]">Bank & M-Pesa Statement Matching Ledger</h2>
+              <span className="text-[11px] text-[#4A5878]">Auto-matches external references against Inbound receipts & Outbound payouts</span>
             </div>
             <table className="w-full text-left text-xs">
-              <thead className="border-b border-[#E6E0F0] bg-[#FAF8FD] text-[11px] font-bold uppercase text-[#5B4D72]">
+              <thead className="border-b border-[#DCE4F2] bg-[#F7F9FE] text-[11px] font-bold uppercase text-[#4A5878]">
                 <tr>
                   <th className="px-4 py-3">Statement Ref & Channel</th>
                   <th className="px-4 py-3">Counterparty & Date</th>
@@ -1053,22 +1053,22 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
                   <th className="px-4 py-3 text-right">Action</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#E6E0F0]">
+              <tbody className="divide-y divide-[#DCE4F2]">
                 {reconciliations.map((rec) => (
-                  <tr key={rec.id} className="hover:bg-[#FAF8FD]">
+                  <tr key={rec.id} className="hover:bg-[#F7F9FE]">
                     <td className="px-4 py-3">
-                      <div className="font-mono-num font-bold text-[#310264]">{rec.statement_ref}</div>
-                      <div className="text-[10px] text-[#9403AC]">{rec.direction} • {rec.channel}</div>
+                      <div className="font-mono-num font-bold text-[#162E6E]">{rec.statement_ref}</div>
+                      <div className="text-[10px] text-[#0149C5]">{rec.direction} • {rec.channel}</div>
                     </td>
                     <td className="px-4 py-3">
-                      <div className="font-semibold text-[#1A0D2E]">{rec.counterparty}</div>
-                      <div className="text-[10px] text-[#5B4D72]">{rec.value_date} • {rec.notes}</div>
+                      <div className="font-semibold text-[#0F1B3D]">{rec.counterparty}</div>
+                      <div className="text-[10px] text-[#4A5878]">{rec.value_date} • {rec.notes}</div>
                     </td>
-                    <td className="px-4 py-3 text-right font-mono-num font-bold text-[#310264]">{formatKes(rec.amount_cents)}</td>
-                    <td className="px-4 py-3 font-mono-num text-[11px] text-[#5B4D72]">
-                      {rec.matched_ref ? `${rec.matched_entity_type}: ${rec.matched_ref}` : <span className="italic text-[#A30653]">Unmatched (Suspense)</span>}
+                    <td className="px-4 py-3 text-right font-mono-num font-bold text-[#162E6E]">{formatKes(rec.amount_cents)}</td>
+                    <td className="px-4 py-3 font-mono-num text-[11px] text-[#4A5878]">
+                      {rec.matched_ref ? `${rec.matched_entity_type}: ${rec.matched_ref}` : <span className="italic text-[#B42318]">Unmatched (Suspense)</span>}
                     </td>
-                    <td className={`px-4 py-3 text-right font-mono-num font-bold ${Number(rec.variance_cents) === 0 ? 'text-[#087F8C]' : 'text-[#A30653]'}`}>
+                    <td className={`px-4 py-3 text-right font-mono-num font-bold ${Number(rec.variance_cents) === 0 ? 'text-[#17803A]' : 'text-[#B42318]'}`}>
                       {formatKes(rec.variance_cents)}
                     </td>
                     <td className="px-4 py-3">
@@ -1097,15 +1097,15 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
                                 setBusyKey(null);
                               }
                             }}
-                            className="rounded-lg border border-[#310264]/30 px-2.5 py-1 text-[10px] font-semibold text-[#310264] hover:bg-[#310264] hover:text-white transition disabled:opacity-50"
+                            className="rounded-lg border border-[#162E6E]/30 px-2.5 py-1 text-[10px] font-semibold text-[#162E6E] hover:bg-[#162E6E] hover:text-white transition disabled:opacity-50"
                           >
                             {busyKey === `rec-${rec.id}` ? 'Resolving...' : 'Resolve'}
                           </button>
                         ) : (
-                          <span className="text-[11px] font-semibold text-[#F86805]">Requires Resolve Role</span>
+                          <span className="text-[11px] font-semibold text-[#0149C5]">Requires Resolve Role</span>
                         )
                       ) : (
-                        <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#087F8C]">
+                        <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#17803A]">
                           <CheckCircle2 className="h-3.5 w-3.5" /> Clean
                         </span>
                       )}
@@ -1155,12 +1155,12 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
           className="space-y-3 text-xs"
         >
           <div>
-            <label className="mb-1 block font-bold text-[#310264]">Target Facility</label>
+            <label className="mb-1 block font-bold text-[#162E6E]">Target Facility</label>
             <select
               required
               value={inboundForm.facilityId}
               onChange={(e) => setInboundForm({ ...inboundForm, facilityId: e.target.value, invoiceId: '', drawdownId: '' })}
-              className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+              className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
             >
               <option value="">Select facility</option>
               {payableFacilities.map((f) => (
@@ -1172,8 +1172,8 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
           </div>
           <DrawdownAllocation rows={payData.openDrawdowns} facilityId={inboundForm.facilityId} value={inboundForm.drawdownId} onChange={drawdownId => setInboundForm({ ...inboundForm, drawdownId })} />
           <div>
-            <label className="mb-1 block font-bold text-[#310264]" htmlFor="inbound-invoice">Allocate to Invoice (Optional)</label>
-            <select id="inbound-invoice" value={inboundForm.invoiceId} onChange={(e) => setInboundForm({ ...inboundForm, invoiceId: e.target.value })} className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2">
+            <label className="mb-1 block font-bold text-[#162E6E]" htmlFor="inbound-invoice">Allocate to Invoice (Optional)</label>
+            <select id="inbound-invoice" value={inboundForm.invoiceId} onChange={(e) => setInboundForm({ ...inboundForm, invoiceId: e.target.value })} className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2">
               <option value="">Facility principal only</option>
               {invoices.filter((inv) => inv.facility_id === inboundForm.facilityId && ['ISSUED', 'PARTIALLY_PAID', 'OVERDUE'].includes(inv.status)).map((inv) => (
                 <option key={inv.id} value={inv.id}>{inv.invoice_no} — {formatKes(inv.total_amount_cents - inv.paid_amount_cents)} due</option>
@@ -1182,11 +1182,11 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
           </div>
           <div className="grid grid-cols-2 gap-2">
             <div>
-              <label className="mb-1 block font-bold text-[#310264]">Channel</label>
+              <label className="mb-1 block font-bold text-[#162E6E]">Channel</label>
               <select
                 value={inboundForm.channel}
                 onChange={(e) => setInboundForm({ ...inboundForm, channel: e.target.value as any })}
-                className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+                className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
               >
                 <option value="BANK_TRANSFER">Bank EFT / RTGS</option>
                 <option value="MPESA">M-Pesa Paybill</option>
@@ -1194,7 +1194,7 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
               </select>
             </div>
             <div>
-              <label className="mb-1 block font-bold text-[#310264]">Amount (KES)</label>
+              <label className="mb-1 block font-bold text-[#162E6E]">Amount (KES)</label>
               <input
                 type="number"
                 required
@@ -1203,22 +1203,22 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
                 max={inboundInvoice ? (inboundInvoice.total_amount_cents - inboundInvoice.paid_amount_cents) / 100 : undefined}
                 value={inboundForm.amountKes}
                 onChange={(e) => setInboundForm({ ...inboundForm, amountKes: e.target.value })}
-                className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num"
+                className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2 font-mono-num"
               />
             </div>
           </div>
           <div>
-            <label className="mb-1 block font-bold text-[#310264]">External Bank / M-Pesa / Cheque Ref</label>
+            <label className="mb-1 block font-bold text-[#162E6E]">External Bank / M-Pesa / Cheque Ref</label>
             <input
               required
               placeholder="e.g. KCB-EFT-993012 or MPESA-SL82910"
               value={inboundForm.externalRef}
               onChange={(e) => setInboundForm({ ...inboundForm, externalRef: e.target.value })}
-              className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num"
+              className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2 font-mono-num"
             />
           </div>
           {inboundForm.channel === 'CHEQUE' && (
-            <div className="flex items-start gap-2 rounded-xl border border-[#F86805]/40 bg-[#FFF7ED] p-3 text-[11px] text-[#C84E00]">
+            <div className="flex items-start gap-2 rounded-xl border border-[#F59E0B]/40 bg-[#FFF7ED] p-3 text-[11px] text-[#B54708]">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
               <span>PF-06 Control: Cheques enter 1030 Cheques Pending Clearing and do not reduce borrower balance until cleared in Reconciliations.</span>
             </div>
@@ -1227,7 +1227,7 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
             placeholder="Payment notes / narration (optional)"
             value={inboundForm.proofNotes}
             onChange={(e) => setInboundForm({ ...inboundForm, proofNotes: e.target.value })}
-            className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+            className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
           />
           <button type="submit" disabled={submittingModal} className="rc-btn-primary w-full rounded-xl py-2.5 font-semibold disabled:opacity-50">
             {submittingModal ? 'Submitting...' : 'Submit for approval'}
@@ -1239,9 +1239,9 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
       <Modal open={!!viewReceipt} onClose={() => setViewReceipt(null)} title={viewReceipt ? `Official Receipt — ${viewReceipt.receipt_no}` : ''}>
         {viewReceipt && (
           <div className="print-document space-y-4 text-xs">
-            <div className="rounded-2xl border-2 border-[#310264]/20 bg-[#FAF8FD] p-4 space-y-2">
-              <div className="flex justify-between border-b border-[#E6E0F0] pb-2">
-                <span className="font-display font-extrabold text-[#310264]">MKASH — PAYMENT RECEIPT</span>
+            <div className="rounded-2xl border-2 border-[#162E6E]/20 bg-[#F7F9FE] p-4 space-y-2">
+              <div className="flex justify-between border-b border-[#DCE4F2] pb-2">
+                <span className="font-display font-extrabold text-[#162E6E]">MKASH — PAYMENT RECEIPT</span>
                 <Badge tone={statusTone(viewReceipt.clearing_status)}>{viewReceipt.clearing_status}</Badge>
               </div>
               <div><strong>Receipt No:</strong> <span className="font-mono-num">{viewReceipt.receipt_no}</span></div>
@@ -1256,7 +1256,7 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
               {viewReceipt.statement_ref && <div>Statement {viewReceipt.statement_ref} · {viewReceipt.reconciliation_status}</div>}
               {viewReceipt.journal_no && <div>Receipt journal {viewReceipt.journal_no}</div>}
               {viewReceipt.clearing_journal_no && <div>{viewReceipt.clearing_status === 'RETURNED' ? 'Return' : 'Clearing'} journal {viewReceipt.clearing_journal_no}</div>}
-              <div className="border-t border-[#E6E0F0] pt-2 text-sm font-extrabold text-[#087F8C]">
+              <div className="border-t border-[#DCE4F2] pt-2 text-sm font-extrabold text-[#17803A]">
                 Receipt amount: {formatKes(viewReceipt.amount_cents)}
               </div>
             </div>
@@ -1328,9 +1328,9 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
             }}
             className="space-y-3 text-xs"
           >
-            <div className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-3">
-              <div className="font-bold text-[#310264]">{payInvoiceModal.obligor_name}</div>
-              <div className="text-[#5B4D72]">
+            <div className="rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-3">
+              <div className="font-bold text-[#162E6E]">{payInvoiceModal.obligor_name}</div>
+              <div className="text-[#4A5878]">
                 Balance Due: <strong>{formatKes(Math.max(0, Number(payInvoiceModal.total_amount_cents) - Number(payInvoiceModal.paid_amount_cents || 0)))}</strong>
               </div>
             </div>
@@ -1338,7 +1338,7 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
               <select
                 value={payInvoiceForm.channel}
                 onChange={(e) => setPayInvoiceForm({ ...payInvoiceForm, channel: e.target.value as any })}
-                className="rounded-xl border border-[#E6E0F0] px-3 py-2"
+                className="rounded-xl border border-[#DCE4F2] px-3 py-2"
               >
                 <option value="BANK_TRANSFER">Bank EFT / RTGS</option>
                 <option value="MPESA">M-Pesa Paybill</option>
@@ -1351,7 +1351,7 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
                 max={(payInvoiceModal.total_amount_cents - payInvoiceModal.paid_amount_cents) / 100}
                 value={payInvoiceForm.amountKes}
                 onChange={(e) => setPayInvoiceForm({ ...payInvoiceForm, amountKes: Number(e.target.value) })}
-                className="rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num"
+                className="rounded-xl border border-[#DCE4F2] px-3 py-2 font-mono-num"
               />
             </div>
             <input
@@ -1359,7 +1359,7 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
               placeholder="External Payment Reference"
               value={payInvoiceForm.externalRef}
               onChange={(e) => setPayInvoiceForm({ ...payInvoiceForm, externalRef: e.target.value })}
-              className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num"
+              className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2 font-mono-num"
             />
             <button type="submit" disabled={submittingModal} className="rc-btn-primary w-full rounded-xl py-2.5 font-semibold disabled:opacity-50">
               {submittingModal ? 'Submitting...' : 'Submit payment'}
@@ -1372,14 +1372,14 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
       <Modal open={!!viewInvoice} onClose={() => setViewInvoice(null)} title={viewInvoice ? `Tax / Billing Statement — ${viewInvoice.invoice_no}` : ''}>
         {viewInvoice && (
           <div className="print-document space-y-4 text-xs">
-            <div className="rounded-2xl border-2 border-[#310264]/20 bg-[#FAF8FD] p-5 space-y-2.5">
-              <div className="flex items-center justify-between border-b border-[#E6E0F0] pb-2">
+            <div className="rounded-2xl border-2 border-[#162E6E]/20 bg-[#F7F9FE] p-5 space-y-2.5">
+              <div className="flex items-center justify-between border-b border-[#DCE4F2] pb-2">
                 <div>
-                  <div className="font-display text-sm font-extrabold text-[#310264]">MKASH Limited</div>
-                  <div className="text-[10px] text-[#5B4D72]">Nairobi, Kenya • Integrated Financing Platform</div>
+                  <div className="font-display text-sm font-extrabold text-[#162E6E]">MKASH Limited</div>
+                  <div className="text-[10px] text-[#4A5878]">Nairobi, Kenya • Integrated Financing Platform</div>
                 </div>
                 <div className="text-right">
-                  <div className="font-mono-num font-bold text-[#9403AC]">{viewInvoice.invoice_no}</div>
+                  <div className="font-mono-num font-bold text-[#0149C5]">{viewInvoice.invoice_no}</div>
                   <Badge tone={statusTone(viewInvoice.status)}>{viewInvoice.status}</Badge>
                 </div>
               </div>
@@ -1389,7 +1389,7 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
                 <div><strong>Facility:</strong> {viewInvoice.facility_no || viewInvoice.product_family}</div>
                 <div className="text-right"><strong>Billing Period:</strong> {viewInvoice.billing_period}</div>
               </div>
-              <div className="space-y-1 border-t border-b border-[#E6E0F0] py-2 font-mono-num">
+              <div className="space-y-1 border-t border-b border-[#DCE4F2] py-2 font-mono-num">
                 {Number(viewInvoice.principal_due_cents || 0) > 0 && (
                   <div className="flex justify-between"><span>Principal Instalment:</span><strong>{formatKes(viewInvoice.principal_due_cents)}</strong></div>
                 )}
@@ -1412,15 +1412,15 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
                   </div>
                 ))}
               </div>
-              <div className="flex justify-between text-sm font-extrabold text-[#310264]">
+              <div className="flex justify-between text-sm font-extrabold text-[#162E6E]">
                 <span>Invoice total:</span>
                 <span>{formatKes(viewInvoice.total_amount_cents)}</span>
               </div>
-              <div className="flex justify-between text-sm font-extrabold text-[#310264]">
+              <div className="flex justify-between text-sm font-extrabold text-[#162E6E]">
                 <span>Balance due:</span>
                 <span>{formatKes(Math.max(0, viewInvoice.total_amount_cents - viewInvoice.paid_amount_cents))}</span>
               </div>
-              <div className="rounded-xl bg-white p-2.5 text-[11px] text-[#5B4D72] border border-[#E6E0F0]">
+              <div className="rounded-xl bg-white p-2.5 text-[11px] text-[#4A5878] border border-[#DCE4F2]">
                 <strong>Remittance Instructions:</strong> KCB Bank Kenya (A/C 1102998811 — MKASH Settlement) or M-Pesa Paybill <strong>{viewInvoice.mpesaPaybill || 'See invoice link'}</strong> (Account: <strong>{viewInvoice.mpesaAccount||viewInvoice.invoice_no}</strong>).
               </div>
             </div>
@@ -1433,7 +1433,7 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
                     setViewInvoice(null);
                     setShareInvoiceModal(inv);
                   }}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#9403AC] px-4 py-2 font-semibold text-white hover:bg-[#7A028F]"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#0149C5] px-4 py-2 font-semibold text-white hover:bg-[#013A9E]"
                 >
                   <Share2 className="h-3.5 w-3.5" /> Share (Email / WhatsApp / SMS / Link)
                 </button>
@@ -1478,22 +1478,22 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
         >
           <div className="grid grid-cols-2 gap-2">
             <div>
-              <label className="mb-1 block font-bold text-[#310264]">Direction</label>
+              <label className="mb-1 block font-bold text-[#162E6E]">Direction</label>
               <select
                 value={reconForm.direction}
                 onChange={(e) => setReconForm({ ...reconForm, channel:e.target.value==='INBOUND'&&String(reconForm.channel)==='AIRTEL'?'BANK_TRANSFER':reconForm.channel,direction: e.target.value as any })}
-                className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+                className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
               >
                 <option value="INBOUND">Inbound Credit</option>
                 <option value="OUTBOUND">Outbound Debit</option>
               </select>
             </div>
             <div>
-              <label className="mb-1 block font-bold text-[#310264]">Channel</label>
+              <label className="mb-1 block font-bold text-[#162E6E]">Channel</label>
               <select
                 value={reconForm.channel}
                 onChange={(e) => setReconForm({ ...reconForm, channel: e.target.value as any })}
-                className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+                className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
               >
                 <option value="BANK_TRANSFER">Bank EFT / RTGS</option>
                 <option value="MPESA">M-Pesa Paybill / B2C</option>
@@ -1507,7 +1507,7 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
             placeholder="Statement Reference (e.g. KCB-EFT-882910 for auto-match)"
             value={reconForm.statementRef}
             onChange={(e) => setReconForm({ ...reconForm, statementRef: e.target.value })}
-            className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num"
+            className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2 font-mono-num"
           />
           <div className="grid grid-cols-2 gap-2">
             <input
@@ -1515,7 +1515,7 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
               placeholder="Counterparty Name"
               value={reconForm.counterparty}
               onChange={(e) => setReconForm({ ...reconForm, counterparty: e.target.value })}
-              className="rounded-xl border border-[#E6E0F0] px-3 py-2"
+              className="rounded-xl border border-[#DCE4F2] px-3 py-2"
             />
             <NumberField
               type="number"
@@ -1525,19 +1525,19 @@ export const PaymentsModule: React.FC<PaymentsModuleProps> = ({
               placeholder="Amount (KES)"
               value={reconForm.amountKes}
               onChange={(e) => setReconForm({ ...reconForm, amountKes: Number(e.target.value) })}
-              className="rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num"
+              className="rounded-xl border border-[#DCE4F2] px-3 py-2 font-mono-num"
             />
           </div>
           <label className="block font-bold">Statement value date
             <input type="date" required value={reconForm.valueDate}
               onChange={(e) => setReconForm({ ...reconForm, valueDate: e.target.value })}
-              className="mt-1 w-full rounded-xl border border-[#E6E0F0] px-3 py-2" />
+              className="mt-1 w-full rounded-xl border border-[#DCE4F2] px-3 py-2" />
           </label>
           <input
             placeholder="Notes (optional)"
             value={reconForm.notes}
             onChange={(e) => setReconForm({ ...reconForm, notes: e.target.value })}
-            className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+            className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
           />
           <button type="submit" disabled={submittingModal} className="rc-btn-primary w-full rounded-xl py-2.5 font-semibold disabled:opacity-50">
             {submittingModal ? 'Importing...' : 'Import & Run Auto-Match'}

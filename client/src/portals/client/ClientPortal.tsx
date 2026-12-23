@@ -185,21 +185,21 @@ export const ClientPortal: React.FC<{
   };
 
   const repayment = (
-          <div id="repayment-desk" tabIndex={-1} className="min-w-0 scroll-mt-24 lg:col-span-5 rounded-2xl border border-[#E6E0F0] bg-white p-5">
-            <h2 className="mb-3 flex items-center gap-2 text-sm font-bold text-[#310264]">
-              <CreditCard className="h-4 w-4 text-[#F86805]" /> Make Facility Repayment
+          <div id="repayment-desk" tabIndex={-1} className="min-w-0 scroll-mt-24 lg:col-span-5 rounded-2xl border border-[#DCE4F2] bg-white p-5">
+            <h2 className="mb-3 flex items-center gap-2 text-sm font-bold text-[#162E6E]">
+              <CreditCard className="h-4 w-4 text-[#0149C5]" /> Make Facility Repayment
             </h2>
             {!canPay ? <p className="text-sm">Your access is read-only for payments.</p> : !facility && !payableFacilities.length ?
               <p className="text-sm">No outstanding balances to pay.</p> :
             <form onSubmit={submitRepayment} className="space-y-3 text-xs">
               <div>
-                <label className="mb-1 block font-semibold text-[#5B4D72]">Facility</label>
+                <label className="mb-1 block font-semibold text-[#4A5878]">Facility</label>
                 <select
                   required
                   aria-label="Facility"
                   value={facility?.id ?? ''}
                   onChange={(e) => chooseFacility(e.target.value)}
-                  className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+                  className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
                 >
                   {!facility && <option value="" disabled>Select a payable facility</option>}
                   {payableFacilities.map((f) => (
@@ -218,12 +218,12 @@ export const ClientPortal: React.FC<{
                 </label>
               )}
               <div>
-                <label className="mb-1 block font-semibold text-[#5B4D72]">Channel</label>
+                <label className="mb-1 block font-semibold text-[#4A5878]">Channel</label>
                 <select
                   aria-label="Payment channel"
                   value={payForm.channel}
                   onChange={(e) => setPayForm({ ...payForm, channel: e.target.value, externalRef:'', valueDate:'' })}
-                  className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+                  className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
                 >
                   {facData.stkAvailable && <option value="MPESA">M-Pesa STK Push</option>}
                   <option value="BANK_TRANSFER">Bank Transfer</option>
@@ -231,7 +231,7 @@ export const ClientPortal: React.FC<{
                 </select>
               </div>
               <div>
-                <label className="mb-1 block font-semibold text-[#5B4D72]">Amount (KES)</label>
+                <label className="mb-1 block font-semibold text-[#4A5878]">Amount (KES)</label>
                 <input
                   type="number"
                   required
@@ -241,7 +241,7 @@ export const ClientPortal: React.FC<{
                   aria-label="Amount in KES"
                   value={payForm.amountKes}
                   onChange={(e) => setPayForm({ ...payForm, amountKes: e.target.value })}
-                  className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono font-bold"
+                  className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2 font-mono font-bold"
                 />
               </div>
               {activeNav === 'client:dashboard' && allocation && <div className="flex flex-wrap gap-2">
@@ -251,13 +251,13 @@ export const ClientPortal: React.FC<{
               {!facData.stkAvailable && <p>M-PESA prompts are unavailable. Use a bank reference or cheque.</p>}
               {payForm.channel === 'MPESA' ? (
                 <div>
-                  <label className="mb-1 block font-semibold text-[#5B4D72]">M-Pesa Phone Number</label>
+                  <label className="mb-1 block font-semibold text-[#4A5878]">M-Pesa Phone Number</label>
                   <input
                     required
                     aria-label="M-PESA phone" value={mpesaPhone}
                     onChange={(e) => setMpesaPhone(e.target.value)}
                     placeholder="0712345678 or +254712345678"
-                    className="w-full rounded-xl border border-emerald-300 bg-emerald-50/40 px-3 py-2 font-mono font-semibold text-[#065f46]"
+                    className="w-full rounded-xl border border-emerald-300 bg-emerald-50/40 px-3 py-2 font-mono font-semibold text-[#1F5F30]"
                   />
                   <p className="mt-1 text-[11px] text-[#047857]">
                     An STK Push prompt will be sent to this phone.
@@ -265,12 +265,12 @@ export const ClientPortal: React.FC<{
                 </div>
               ) : (
                 <div>
-                  <label className="mb-1 block font-semibold text-[#5B4D72]">External Reference</label>
+                  <label className="mb-1 block font-semibold text-[#4A5878]">External Reference</label>
                   <input
                     required
                     aria-label="Payment reference" value={payForm.externalRef}
                     onChange={(e) => setPayForm({ ...payForm, externalRef: e.target.value })}
-                    className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono"
+                    className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2 font-mono"
                   />
                 </div>
               )}
@@ -278,7 +278,7 @@ export const ClientPortal: React.FC<{
                 <input type="date" className="block w-full rounded-xl border p-2" value={payForm.valueDate}
                   onChange={e=>setPayForm({...payForm,valueDate:e.target.value})} />
               </label>}
-              {allocation && Number(payForm.amountKes)>0 && Number(payForm.amountKes)*100 <= allocation.cents && <p className="rounded-xl bg-[#FAF5FD] p-3">
+              {allocation && Number(payForm.amountKes)>0 && Number(payForm.amountKes)*100 <= allocation.cents && <p className="rounded-xl bg-[#F1F6FF] p-3">
                 Balance after clearing · <strong>{formatKes(allocation.cents - Math.round(Number(payForm.amountKes)*100))}</strong>
               </p>}
               <p>Bank transfers require matching statement evidence. Cheques remain pending until cleared.</p>
@@ -287,7 +287,7 @@ export const ClientPortal: React.FC<{
                 disabled={submittingPayment || !allocation || !agreementsReady || (payForm.channel==='MPESA' && !facData.stkAvailable)}
                 className={`w-full rounded-xl py-2.5 font-semibold text-white disabled:opacity-50 ${
                   payForm.channel === 'MPESA'
-                    ? 'bg-[#047857] hover:bg-[#065f46]'
+                    ? 'bg-[#047857] hover:bg-[#1F5F30]'
                     : 'rc-btn-primary'
                 }`}
               >
@@ -326,10 +326,10 @@ export const ClientPortal: React.FC<{
       ].includes(activeNav) && (
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h1 className="font-display text-xl font-extrabold text-[#310264]">
+            <h1 className="font-display text-xl font-extrabold text-[#162E6E]">
               {user.smeId ? (kyc.profile?.full_name || 'SME Portal') : 'Client Borrower Portal - '+user.fullName}
             </h1>
-            <p className="text-xs text-[#5B4D72]">
+            <p className="text-xs text-[#4A5878]">
               {user.smeId ? 'Company workspace' : 'Individual & Sole-Proprietor Workspace'} • Activity:{' '}
               <strong>{kyc.profile?.business_activity || (user.smeId ? 'Company' : 'Individual Borrower')}</strong> • KRA:{' '}
               <strong>{kyc.profile?.kra_pin || '—'}</strong>
@@ -422,17 +422,17 @@ export const ClientPortal: React.FC<{
       {/* 4A. PAYMENTS > MAKE PAYMENT (DEDICATED REPAYMENT DESK) */}
       {activeNav === 'client:pay' && (
         <div className="grid gap-5 lg:grid-cols-12">
-          <div className="lg:col-span-7 rounded-2xl border border-[#E6E0F0] bg-white p-5 space-y-3 text-xs">
+          <div className="lg:col-span-7 rounded-2xl border border-[#DCE4F2] bg-white p-5 space-y-3 text-xs">
             <div>
-              <h2 className="flex items-center gap-2 text-sm font-bold text-[#310264]">
-                <Wallet className="h-4 w-4 text-[#087F8C]" /> Select Active Facility to Pay
+              <h2 className="flex items-center gap-2 text-sm font-bold text-[#162E6E]">
+                <Wallet className="h-4 w-4 text-[#17803A]" /> Select Active Facility to Pay
               </h2>
-              <p className="text-[#5B4D72] mt-0.5">
+              <p className="text-[#4A5878] mt-0.5">
                 Choose a facility. For multiple balances, select the drawdown before using an amount preset.
               </p>
             </div>
             {payableFacilities.length === 0 ? (
-              <div className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-6 text-center text-[#5B4D72]">
+              <div className="rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-6 text-center text-[#4A5878]">
                 No facilities available for payment yet.
               </div>
             ) : (
@@ -443,11 +443,11 @@ export const ClientPortal: React.FC<{
                     key={f.id}
                     className={`rounded-xl border p-4 transition ${
                       isSelected
-                        ? 'border-[#310264] bg-[#F6F2FB] ring-1 ring-[#310264]/20'
-                        : 'border-[#E6E0F0] bg-[#FAF8FD]'
+                        ? 'border-[#162E6E] bg-[#EEF3FD] ring-1 ring-[#162E6E]/20'
+                        : 'border-[#DCE4F2] bg-[#F7F9FE]'
                     }`}
                   >
-                    <div className="flex flex-wrap items-center justify-between gap-2 font-bold text-[#310264]">
+                    <div className="flex flex-wrap items-center justify-between gap-2 font-bold text-[#162E6E]">
                       <span>
                         {f.facility_no} — {f.product_family.replace(/_/g, ' ')}
                       </span>
@@ -459,7 +459,7 @@ export const ClientPortal: React.FC<{
                       </div>
                       <div>
                         Outstanding:{' '}
-                        <strong className="text-[#F86805]">{formatKes(f.outstanding_principal_cents)}</strong>
+                        <strong className="text-[#0149C5]">{formatKes(f.outstanding_principal_cents)}</strong>
                       </div>
                       <div>
                         Maturity: <strong>{f.maturity_date || '—'}</strong>
@@ -475,7 +475,7 @@ export const ClientPortal: React.FC<{
                           key={preset.label}
                           type="button"
                           disabled={!canPay} onClick={() => chooseFacility(f.id, preset.pct)}
-                          className="rounded-lg border border-[#E6E0F0] bg-white px-2.5 py-1 font-semibold text-[#310264] hover:bg-purple-50"
+                          className="rounded-lg border border-[#DCE4F2] bg-white px-2.5 py-1 font-semibold text-[#162E6E] hover:bg-blue-50"
                         >
                           Pay {preset.label}
                         </button>
@@ -493,20 +493,20 @@ export const ClientPortal: React.FC<{
 
       {/* 4B. PAYMENTS > RECEIPTS (DEDICATED RECEIPTS & CLEARING LEDGER) */}
       {activeNav === 'client:receipts' && (
-        <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5 space-y-4 text-xs">
+        <div className="rounded-2xl border border-[#DCE4F2] bg-white p-5 space-y-4 text-xs">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h2 className="flex items-center gap-2 text-sm font-bold text-[#310264]">
-                <Receipt className="h-4 w-4 text-[#087F8C]" /> Payment Receipts &amp; Clearing Ledger
+              <h2 className="flex items-center gap-2 text-sm font-bold text-[#162E6E]">
+                <Receipt className="h-4 w-4 text-[#17803A]" /> Payment Receipts &amp; Clearing Ledger
               </h2>
-              <p className="text-[#5B4D72] mt-0.5">
+              <p className="text-[#4A5878] mt-0.5">
                 Audit settled and pending-clearing payment receipts across all channels.
               </p>
             </div>
             <button
               type="button"
               onClick={() => window.print()}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] px-3 py-2 font-semibold text-[#310264] hover:bg-purple-50"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] px-3 py-2 font-semibold text-[#162E6E] hover:bg-blue-50"
             >
               <Printer className="h-3.5 w-3.5" /> Print Receipts
             </button>
@@ -520,7 +520,7 @@ export const ClientPortal: React.FC<{
                 value={receiptSearch}
                 onChange={(e) => setReceiptSearch(e.target.value)}
                 placeholder="Search receipt no. or reference..."
-                className="w-full rounded-xl border border-[#E6E0F0] pl-8 pr-3 py-2"
+                className="w-full rounded-xl border border-[#DCE4F2] pl-8 pr-3 py-2"
               />
             </div>
             <div className="flex flex-wrap gap-1.5">
@@ -531,8 +531,8 @@ export const ClientPortal: React.FC<{
                   onClick={() => setReceiptChannelFilter(ch)}
                   className={`rounded-xl px-3 py-1.5 font-semibold ${
                     receiptChannelFilter === ch
-                      ? 'bg-[#310264] text-white'
-                      : 'bg-[#FAF8FD] text-[#5B4D72] hover:bg-purple-50'
+                      ? 'bg-[#162E6E] text-white'
+                      : 'bg-[#F7F9FE] text-[#4A5878] hover:bg-blue-50'
                   }`}
                 >
                   {ch.replace(/_/g, ' ')}
@@ -553,7 +553,7 @@ export const ClientPortal: React.FC<{
             });
             if (list.length === 0) {
               return (
-                <div className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-8 text-center text-[#5B4D72]">
+                <div className="rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-8 text-center text-[#4A5878]">
                   No payment receipts match your filter.
                 </div>
               );
@@ -563,13 +563,13 @@ export const ClientPortal: React.FC<{
                 {list.map((r) => (
                   <div
                     key={r.id}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E6E0F0] p-3.5"
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#DCE4F2] p-3.5"
                   >
                     <div>
-                      <div className="font-mono font-bold text-[#310264]">
+                      <div className="font-mono font-bold text-[#162E6E]">
                         {r.receipt_no} &bull; {r.channel.replace(/_/g, ' ')}
                       </div>
-                      <div className="text-[11px] text-[#5B4D72]">
+                      <div className="text-[11px] text-[#4A5878]">
                         Facility: {facData.facilities.find(f => f.id === r.facility_id)?.facility_no ?? r.facility_id}
                         {r.drawdown_id && <> · {facData.drawdowns.find(d => d.id === r.drawdown_id)?.drawdown_no ?? r.drawdown_id}</>}<br />
                         Ref: {r.external_ref} &bull; Value Date: {r.value_date || r.created_at?.slice(0, 10) || '—'}
@@ -593,49 +593,49 @@ export const ClientPortal: React.FC<{
 
       {/* 5A. COMPLIANCE > KYC PROFILE (DEDICATED IDENTITY & REGISTRY PROFILE) */}
       {activeNav === 'client:kyc' && (
-        <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5 space-y-4 text-xs">
-          <h2 className="flex items-center gap-2 text-sm font-bold text-[#310264]">
-            <ShieldCheck className="h-4 w-4 text-[#087F8C]" /> KYC &amp; Compliance Profile
+        <div className="rounded-2xl border border-[#DCE4F2] bg-white p-5 space-y-4 text-xs">
+          <h2 className="flex items-center gap-2 text-sm font-bold text-[#162E6E]">
+            <ShieldCheck className="h-4 w-4 text-[#17803A]" /> KYC &amp; Compliance Profile
           </h2>
           <p>KYC status · {kyc.profile?.kyc_status ?? 'Unavailable'}</p>
           {kyc.profile && (
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 rounded-xl bg-[#FAF8FD] p-4 border border-[#E6E0F0]">
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 rounded-xl bg-[#F7F9FE] p-4 border border-[#DCE4F2]">
               <div>
-                <div className="text-[#5B4D72]">{user.smeId ? 'Legal name' : 'Full Name'}</div>
-                <div className="mt-0.5 font-bold text-[#310264]">{kyc.profile.full_name}</div>
+                <div className="text-[#4A5878]">{user.smeId ? 'Legal name' : 'Full Name'}</div>
+                <div className="mt-0.5 font-bold text-[#162E6E]">{kyc.profile.full_name}</div>
               </div>
               <div>
-                <div className="text-[#5B4D72]">{user.smeId ? 'Registration number' : 'National ID'}</div>
-                <div className="mt-0.5 font-mono font-bold text-[#310264]">{user.smeId ? kyc.profile.registration_number : kyc.profile.national_id}</div>
+                <div className="text-[#4A5878]">{user.smeId ? 'Registration number' : 'National ID'}</div>
+                <div className="mt-0.5 font-mono font-bold text-[#162E6E]">{user.smeId ? kyc.profile.registration_number : kyc.profile.national_id}</div>
               </div>
               <div>
-                <div className="text-[#5B4D72]">KRA PIN</div>
-                <div className="mt-0.5 font-mono font-bold text-[#310264]">{kyc.profile.kra_pin}</div>
+                <div className="text-[#4A5878]">KRA PIN</div>
+                <div className="mt-0.5 font-mono font-bold text-[#162E6E]">{kyc.profile.kra_pin}</div>
               </div>
               <div>
-                <div className="text-[#5B4D72]">Business Activity</div>
-                <div className="mt-0.5 font-bold text-[#310264]">{kyc.profile.business_activity}</div>
+                <div className="text-[#4A5878]">Business Activity</div>
+                <div className="mt-0.5 font-bold text-[#162E6E]">{kyc.profile.business_activity}</div>
               </div>
             </div>
           )}
           <div className="space-y-2">
-            <h3 className="font-bold uppercase text-[#5B4D72]">External Registry Verification Checks</h3>
+            <h3 className="font-bold uppercase text-[#4A5878]">External Registry Verification Checks</h3>
             {kyc.checks.length === 0 ? (
-              <div className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-5 text-center text-[#5B4D72]">
+              <div className="rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-5 text-center text-[#4A5878]">
                 No registry checks recorded yet.
               </div>
             ) : (
               kyc.checks.map((chk) => (
                 <div
                   key={chk.id}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E6E0F0] p-3.5"
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#DCE4F2] p-3.5"
                 >
                   <div>
-                    <div className="font-bold text-[#310264]">
+                    <div className="font-bold text-[#162E6E]">
                       {String(chk.provider || '').replace(/_/g, ' ')} &bull; Ref:{' '}
                       <span className="font-mono">{chk.reference_no}</span>
                     </div>
-                    <div className="text-[11px] text-[#5B4D72]">{chk.summary}</div>
+                    <div className="text-[11px] text-[#4A5878]">{chk.summary}</div>
                   </div>
                   <Badge tone={chk.result_status === 'MATCHED' ? 'green' : 'gold'}>{chk.result_status}</Badge>
                 </div>
@@ -648,23 +648,23 @@ export const ClientPortal: React.FC<{
       {/* 5B. COMPLIANCE > DOCUMENTS (DEDICATED DOCUMENT VAULT & UPLOAD MANAGER) */}
       {activeNav === 'client:documents' && (
         <div className="grid gap-5 lg:grid-cols-12 text-xs">
-          <div className="lg:col-span-7 rounded-2xl border border-[#E6E0F0] bg-white p-5 space-y-3">
-            <h2 className="flex items-center gap-2 text-sm font-bold text-[#310264]">
-              <FileText className="h-4 w-4 text-[#9403AC]" /> Compliance Document Vault ({kyc.documents.length})
+          <div className="lg:col-span-7 rounded-2xl border border-[#DCE4F2] bg-white p-5 space-y-3">
+            <h2 className="flex items-center gap-2 text-sm font-bold text-[#162E6E]">
+              <FileText className="h-4 w-4 text-[#0149C5]" /> Compliance Document Vault ({kyc.documents.length})
             </h2>
             {kyc.documents.length === 0 ? (
-              <div className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-6 text-center text-[#5B4D72]">
+              <div className="rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-6 text-center text-[#4A5878]">
                 No KYC or statement documents uploaded yet.
               </div>
             ) : (
               kyc.documents.map((d) => (
                 <div
                   key={d.id}
-                  className="flex items-center justify-between rounded-xl border border-[#E6E0F0] p-3"
+                  className="flex items-center justify-between rounded-xl border border-[#DCE4F2] p-3"
                 >
                   <div>
-                    <div className="font-bold text-[#310264]">{d.title}</div>
-                    <div className="text-[11px] text-[#5B4D72]">
+                    <div className="font-bold text-[#162E6E]">{d.title}</div>
+                    <div className="text-[11px] text-[#4A5878]">
                       {d.doc_type} &bull; {d.file_name} · v{d.version}
                       {d.notes && <p>Review notes · {d.notes}</p>}
                       {d.sha256 ? <button type="button" className="block underline" onClick={() =>
@@ -678,9 +678,9 @@ export const ClientPortal: React.FC<{
             )}
           </div>
 
-          <div className="lg:col-span-5 rounded-2xl border border-[#E6E0F0] bg-white p-5">
-            <h2 className="mb-3 flex items-center gap-2 text-sm font-bold text-[#310264]">
-              <Upload className="h-4 w-4 text-[#087F8C]" /> Upload KYC / Statement
+          <div className="lg:col-span-5 rounded-2xl border border-[#DCE4F2] bg-white p-5">
+            <h2 className="mb-3 flex items-center gap-2 text-sm font-bold text-[#162E6E]">
+              <Upload className="h-4 w-4 text-[#17803A]" /> Upload KYC / Statement
             </h2>
             <form
               onSubmit={async (e) => {
@@ -718,11 +718,11 @@ export const ClientPortal: React.FC<{
               className="space-y-3"
             >
               <div>
-                <label className="mb-1 block font-semibold text-[#5B4D72]">Document Category</label>
+                <label className="mb-1 block font-semibold text-[#4A5878]">Document Category</label>
                 <select
                   value={docForm.docType}
                   onChange={(e) => setDocForm({ ...docForm, docType: e.target.value })}
-                  className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+                  className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
                 >
                   {user.smeId && <>
                     <option value="BUSINESS_CERTIFICATE">Company registration certificate</option>
@@ -741,23 +741,23 @@ export const ClientPortal: React.FC<{
                 placeholder="Document Title"
                 value={docForm.title}
                 onChange={(e) => setDocForm({ ...docForm, title: e.target.value })}
-                className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+                className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
               />
               {/* MKASH can only verify a CR12 that shows when it expires. */}
-              <label className="block font-semibold text-[#5B4D72]">
+              <label className="block font-semibold text-[#4A5878]">
                 Expiry date {docForm.docType === 'CR12_OWNERSHIP' ? '(required for a CR12)' : '(optional)'}
                 <input
                   type="date"
                   required={docForm.docType === 'CR12_OWNERSHIP'}
                   value={docForm.expiryDate}
                   onChange={(e) => setDocForm({ ...docForm, expiryDate: e.target.value })}
-                  className="mt-1 w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-normal"
+                  className="mt-1 w-full rounded-xl border border-[#DCE4F2] px-3 py-2 font-normal"
                 />
               </label>
               <input
                 required
                 type="file" name="original" aria-label="Original file (up to 8 MiB)"
-                className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+                className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
               />
               <button
                 type="submit"
@@ -772,14 +772,14 @@ export const ClientPortal: React.FC<{
       )}
 
       {activeNav === 'client:contracts' && (
-        <section className="print-document space-y-4 rounded-2xl border border-[#E6E0F0] bg-white p-5 text-xs">
+        <section className="print-document space-y-4 rounded-2xl border border-[#DCE4F2] bg-white p-5 text-xs">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="flex items-center gap-2 text-sm font-bold text-[#310264]">
-              <FileCheck2 className="h-4 w-4 text-[#087F8C]" /> Facility Agreements
+            <h2 className="flex items-center gap-2 text-sm font-bold text-[#162E6E]">
+              <FileCheck2 className="h-4 w-4 text-[#17803A]" /> Facility Agreements
             </h2>
             <button type="button" disabled={!agreementsReady || !facData.facilities.length}
               onClick={() => window.print()}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-[#E6E0F0] px-3 py-2 font-semibold text-[#310264] disabled:opacity-50">
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#DCE4F2] px-3 py-2 font-semibold text-[#162E6E] disabled:opacity-50">
               <Printer className="h-3.5 w-3.5" /> Print Summary
             </button>
           </div>
@@ -790,8 +790,8 @@ export const ClientPortal: React.FC<{
           ) : facData.facilities.map(f => {
             const application = apps.find(a => a.id === f.application_id && a.borrower_id === f.obligor_id);
             return (
-              <article key={f.id} className="break-inside-avoid space-y-1 rounded-xl border border-[#E6E0F0] p-4">
-                <h3 className="font-bold text-[#310264]">{f.agreement_ref?.trim() || 'Agreement reference unavailable'}</h3>
+              <article key={f.id} className="break-inside-avoid space-y-1 rounded-xl border border-[#DCE4F2] p-4">
+                <h3 className="font-bold text-[#162E6E]">{f.agreement_ref?.trim() || 'Agreement reference unavailable'}</h3>
                 <p>Borrower · {f.obligor_name} ({f.obligor_id})</p>
                 <p>Facility · {f.facility_no} · {f.status}</p>
                 <p>Application · {application?.application_no || 'Source unavailable'}</p>

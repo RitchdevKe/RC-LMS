@@ -34,7 +34,7 @@ const AffiliatePortal = lazy(() =>
 );
 
 const PortalLoader: React.FC = () => (
-  <div className="flex h-screen items-center justify-center bg-[#310264] text-sm font-semibold text-white">
+  <div className="flex h-screen items-center justify-center bg-[#162E6E] text-sm font-semibold text-white">
     Loading MKASH Portal...
   </div>
 );
@@ -50,12 +50,12 @@ function WorkspaceViews({ labels, children }: {
   const [view, setView] = useState(0);
   return (
     <div className="min-w-0 space-y-3">
-      <div role="group" aria-label="Workspace views" className="inline-flex max-w-full gap-1 rounded-xl border border-[#E6E0F0] bg-white p-1">
+      <div role="group" aria-label="Workspace views" className="inline-flex max-w-full gap-1 rounded-xl border border-[#DCE4F2] bg-white p-1">
         {labels.map((label, index) => (
           <button key={label} type="button" aria-pressed={view === index}
             onClick={() => setView(index)}
             className={'min-h-11 flex-1 rounded-lg px-3 py-2 text-sm font-semibold sm:flex-auto ' +
-              (view === index ? 'bg-[#310264] text-white' : 'text-[#5B4D72] hover:bg-purple-50')}>
+              (view === index ? 'bg-[#162E6E] text-white' : 'text-[#4A5878] hover:bg-blue-50')}>
             {label}
           </button>
         ))}
@@ -73,12 +73,12 @@ function SubmoduleTabs({ activeNav, allowed, onSelect }: {
   const tabs = siblingTabs(activeNav, allowed);
   if (!tabs.length) return null;
   return (
-    <nav aria-label="Submodule tabs" className="mb-3 inline-flex max-w-full flex-wrap gap-1 rounded-xl border border-[#E6E0F0] bg-white p-1">
+    <nav aria-label="Submodule tabs" className="mb-3 inline-flex max-w-full flex-wrap gap-1 rounded-xl border border-[#DCE4F2] bg-white p-1">
       {tabs.map((tab) => (
         <button key={tab.id} type="button" aria-current={tab.id === activeNav ? 'page' : undefined}
           onClick={() => onSelect(tab.id)}
           className={'min-h-11 flex-1 whitespace-nowrap rounded-lg px-3 py-2 text-sm font-semibold sm:flex-auto ' +
-            (tab.id === activeNav ? 'bg-[#310264] text-white' : 'text-[#5B4D72] hover:bg-purple-50')}>
+            (tab.id === activeNav ? 'bg-[#162E6E] text-white' : 'text-[#4A5878] hover:bg-blue-50')}>
           {tab.label}
         </button>
       ))}
@@ -239,7 +239,7 @@ export function App() {
 
   if (booting) {
     return (
-      <div className="flex h-screen items-center justify-center bg-[#310264] text-sm font-semibold text-white">
+      <div className="flex h-screen items-center justify-center bg-[#162E6E] text-sm font-semibold text-white">
         Initializing MKASH Platform...
       </div>
     );
@@ -263,7 +263,7 @@ export function App() {
     ) {
       return (
         <div className="rounded-2xl border border-amber-200 bg-amber-50 p-8 text-center text-xs text-amber-900">
-          <div className="text-sm font-bold text-[#310264]">Access Restricted by Role Policy</div>
+          <div className="text-sm font-bold text-[#162E6E]">Access Restricted by Role Policy</div>
           <p className="mt-1">
             Your assigned role (<strong>{user.access.roleName || user.role}</strong>) does not permit access to{' '}
             <code>{activeNav}</code>. Contact Super Admin to adjust role permissions in Settings.
@@ -318,7 +318,7 @@ export function App() {
           {user.portal === 'ADMIN' && (
             <SubmoduleTabs activeNav={activeNav} allowed={user.access?.allowedSubmodules} onSelect={setActiveNav} />
           )}
-          <Suspense fallback={<div role="status" className="rounded-2xl border border-[#E6E0F0] bg-white p-6 text-sm font-semibold text-[#310264]">
+          <Suspense fallback={<div role="status" className="rounded-2xl border border-[#DCE4F2] bg-white p-6 text-sm font-semibold text-[#162E6E]">
             Loading module…
           </div>}>
           {user.portal === 'ADMIN' && renderAdminContent()}

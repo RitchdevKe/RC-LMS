@@ -56,13 +56,13 @@
   gap: 7px;
 }
 .employer-desk button.primary {
-  background: #054ac0;
+  background: #0149C5;
   color: white;
-  border-color: #054ac0;
+  border-color: #0149C5;
 }
 .employer-desk button.link {
   background: none;
-  color: #064abe;
+  color: #0149C5;
   border: 0;
   padding: 5px 0;
   text-align: left;
@@ -114,7 +114,7 @@
 }
 .employer-desk .tiles > div.blue,
 .employer-desk .blue :is(small, strong) {
-  background: #054ac0;
+  background: #0149C5;
   color: white;
 }
 .employer-desk .gridbox {
@@ -162,9 +162,9 @@
   overflow-wrap: anywhere;
 }
 .employer-desk .ok {
-  background: #edfff8;
-  color: #07644c;
-  border-color: #77c8af;
+  background: #F0FFF1;
+  color: #246434;
+  border-color: #87C892;
 }
 .employer-desk label {
   display: grid;
@@ -249,14 +249,14 @@
   margin-bottom: 12px;
 }
 .employer-desk .company-credit-actions button {
-  color: #064abe;
+  color: #0149C5;
   border-color: #c5d6ee;
   font-size: 12px;
   white-space: normal;
 }
 .employer-desk .company-credit-actions button:first-child {
-  background: #054ac0;
-  border-color: #054ac0;
+  background: #0149C5;
+  border-color: #0149C5;
   color: white;
 }
 .employer-desk td .company-credit-actions {

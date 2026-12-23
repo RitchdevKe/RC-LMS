@@ -284,19 +284,19 @@ export const KycModule: React.FC<KycModuleProps> = ({
         <>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h1 className="font-display text-xl font-extrabold text-[#310264]">
+              <h1 className="font-display text-xl font-extrabold text-[#162E6E]">
                 KYB & KYC Verification Workbench
               </h1>
-              <p className="text-xs text-[#5B4D72]">
+              <p className="text-xs text-[#4A5878]">
                 Tailored entity checklists, live external registry checks (IPRS, KRA, BRS CR12, CRB, Sanctions) & sign-off
               </p>
             </div>
-            <div className="flex rounded-xl border border-[#E6E0F0] bg-white p-1 text-xs font-semibold">
+            <div className="flex rounded-xl border border-[#DCE4F2] bg-white p-1 text-xs font-semibold">
               <button
                 type="button"
                 onClick={() => setEntityTab('SME')}
                 className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 transition ${
-                  entityTab === 'SME' ? 'bg-[#310264] text-white' : 'text-[#5B4D72] hover:text-[#310264]'
+                  entityTab === 'SME' ? 'bg-[#162E6E] text-white' : 'text-[#4A5878] hover:text-[#162E6E]'
                 }`}
               >
                 <Building2 className="h-3.5 w-3.5" /> Business KYB ({smes.length})
@@ -305,7 +305,7 @@ export const KycModule: React.FC<KycModuleProps> = ({
                 type="button"
                 onClick={() => setEntityTab('INDIVIDUAL')}
                 className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 transition ${
-                  entityTab === 'INDIVIDUAL' ? 'bg-[#F86805] text-white' : 'text-[#5B4D72] hover:text-[#310264]'
+                  entityTab === 'INDIVIDUAL' ? 'bg-[#17803A] text-white' : 'text-[#4A5878] hover:text-[#162E6E]'
                 }`}
               >
                 <UserCheck className="h-3.5 w-3.5" /> Individual KYC ({individuals.length})
@@ -316,7 +316,7 @@ export const KycModule: React.FC<KycModuleProps> = ({
           <div className="grid gap-5 lg:grid-cols-12">
             {/* Left Readiness Queue (4 cols) */}
             <div className="space-y-2.5 lg:col-span-4">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-[#5B4D72]">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-[#4A5878]">
                 {entityTab === 'SME' ? 'Corporate / Employer Queue' : 'Individual Borrower Queue'}
               </div>
               {(entityTab === 'SME' ? smes : individuals).map((ent) => {
@@ -332,16 +332,16 @@ export const KycModule: React.FC<KycModuleProps> = ({
                     onClick={() => setSelectedEntityId(ent.id)}
                     className={`w-full rounded-2xl border p-4 text-left transition ${
                       active
-                        ? 'border-[#310264] bg-[#FAF5FD] shadow-sm'
-                        : 'border-[#E6E0F0] bg-white hover:border-[#9403AC]/40'
+                        ? 'border-[#162E6E] bg-[#F1F6FF] shadow-sm'
+                        : 'border-[#DCE4F2] bg-white hover:border-[#0149C5]/40'
                     }`}
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div>
-                        <div className="text-xs font-extrabold text-[#310264]">
+                        <div className="text-xs font-extrabold text-[#162E6E]">
                           {entityTab === 'SME' ? ent.legal_name : ent.full_name}
                         </div>
-                        <div className="mt-0.5 text-[11px] text-[#5B4D72]">
+                        <div className="mt-0.5 text-[11px] text-[#4A5878]">
                           {entityTab === 'SME'
                             ? `${ent.registration_number} • ${ent.sector}`
                             : `ID: ${ent.national_id} • ${ent.business_activity || 'Activity not recorded'}`}
@@ -350,13 +350,13 @@ export const KycModule: React.FC<KycModuleProps> = ({
                       <Badge tone={statusTone(status)}>{status}</Badge>
                     </div>
                     <div className="mt-3 flex items-center gap-2">
-                      <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-[#E6E0F0]">
+                      <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-[#DCE4F2]">
                         <div
-                          className="h-full rounded-full bg-gradient-to-r from-[#310264] to-[#087F8C]"
+                          className="h-full rounded-full bg-gradient-to-r from-[#162E6E] to-[#126430]"
                           style={{ width: `${pct}%` }}
                         />
                       </div>
-                      <span className="font-mono-num text-[10px] font-bold text-[#310264]">
+                      <span className="font-mono-num text-[10px] font-bold text-[#162E6E]">
                         {doneCount}/{list.length}
                       </span>
                     </div>
@@ -368,15 +368,15 @@ export const KycModule: React.FC<KycModuleProps> = ({
             {/* Right Inspector & Provider Runner (8 cols) */}
             <div className="lg:col-span-8">
               {selectedEntity ? (
-                <div className="overflow-hidden rounded-2xl border border-[#E6E0F0] bg-white shadow-xs">
+                <div className="overflow-hidden rounded-2xl border border-[#DCE4F2] bg-white shadow-xs">
                   {/* Selected Entity Header */}
-                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E6E0F0] bg-gradient-to-r from-[#310264] to-[#4D078E] p-5 text-white">
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#DCE4F2] bg-gradient-to-r from-[#162E6E] to-[#042A9C] p-5 text-white">
                     <div>
                       <div className="flex items-center gap-2">
                         <h2 className="font-display text-base font-extrabold">
                           {entityTab === 'SME' ? selectedEntity.legal_name : selectedEntity.full_name}
                         </h2>
-                        <span className="rounded-full bg-[#FE9A02] px-2 py-0.5 text-[10px] font-extrabold text-[#310264]">
+                        <span className="rounded-full bg-[#7BE495] px-2 py-0.5 text-[10px] font-extrabold text-[#162E6E]">
                           {entityTab === 'SME'
                             ? selectedEntity.is_isp_telecom
                               ? 'ISP / TELECOM KYB'
@@ -403,7 +403,7 @@ export const KycModule: React.FC<KycModuleProps> = ({
                                 entityTab === 'SME' ? selectedEntity.legal_name : selectedEntity.full_name
                               )
                             }
-                            className="inline-flex items-center gap-1 rounded-xl bg-[#087F8C] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#06636D]"
+                            className="inline-flex items-center gap-1 rounded-xl bg-[#17803A] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#126430]"
                           >
                             <CheckCircle2 className="h-3.5 w-3.5" /> Approve {entityTab === 'SME' ? 'KYB' : 'KYC'}
                           </button>
@@ -417,7 +417,7 @@ export const KycModule: React.FC<KycModuleProps> = ({
                                 entityTab === 'SME' ? selectedEntity.legal_name : selectedEntity.full_name
                               )
                             }
-                            className="inline-flex items-center gap-1 rounded-xl bg-[#A30653] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#8A0445]"
+                            className="inline-flex items-center gap-1 rounded-xl bg-[#B42318] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#8F1A12]"
                           >
                             <ShieldAlert className="h-3.5 w-3.5" /> Flag Exception
                           </button>
@@ -429,7 +429,7 @@ export const KycModule: React.FC<KycModuleProps> = ({
                   <div className="space-y-5 p-5">
                     {/* Tailored Checklist */}
                     <div>
-                      <h3 className="mb-2.5 text-xs font-extrabold uppercase tracking-wider text-[#310264]">
+                      <h3 className="mb-2.5 text-xs font-extrabold uppercase tracking-wider text-[#162E6E]">
                         Mandatory {entityTab === 'SME' ? 'Business KYB' : 'Individual KYC'} Checklist
                       </h3>
                       <div className="grid gap-2 sm:grid-cols-2">
@@ -438,15 +438,15 @@ export const KycModule: React.FC<KycModuleProps> = ({
                             key={item.key}
                             className={`flex items-center justify-between rounded-xl border p-3 text-xs ${
                               item.done
-                                ? 'border-[#087F8C]/30 bg-[#F0FAFB]'
-                                : 'border-[#FE9A02]/40 bg-[#FFFBEB]'
+                                ? 'border-[#17803A]/30 bg-[#F2FAF3]'
+                                : 'border-[#F59E0B]/40 bg-[#FFFBEB]'
                             }`}
                           >
-                            <span className="font-semibold text-[#310264]">{item.label}</span>
+                            <span className="font-semibold text-[#162E6E]">{item.label}</span>
                             {item.done ? (
-                              <CheckCircle2 className="h-4 w-4 shrink-0 text-[#087F8C]" />
+                              <CheckCircle2 className="h-4 w-4 shrink-0 text-[#17803A]" />
                             ) : (
-                              <Clock className="h-4 w-4 shrink-0 text-[#F86805]" />
+                              <Clock className="h-4 w-4 shrink-0 text-[#0149C5]" />
                             )}
                           </div>
                         ))}
@@ -455,7 +455,7 @@ export const KycModule: React.FC<KycModuleProps> = ({
 
                     {/* Interactive External Registry Runner */}
                     <div>
-                      <h3 className="mb-2.5 text-xs font-extrabold uppercase tracking-wider text-[#310264]">
+                      <h3 className="mb-2.5 text-xs font-extrabold uppercase tracking-wider text-[#162E6E]">
                         Request External Registry & Bureau Checks
                       </h3>
                       <div className="flex flex-wrap gap-2">
@@ -468,14 +468,14 @@ export const KycModule: React.FC<KycModuleProps> = ({
                               type="button"
                               disabled={runningProvider === p.code}
                               onClick={() => runExternalCheck(entityTab, selectedEntity.id, p.code)}
-                              className="inline-flex items-center gap-1.5 rounded-xl border border-[#310264]/20 bg-[#FAF8FD] px-3 py-2 text-xs font-semibold text-[#310264] transition hover:border-[#310264] hover:bg-[#310264] hover:text-white disabled:opacity-50"
+                              className="inline-flex items-center gap-1.5 rounded-xl border border-[#162E6E]/20 bg-[#F7F9FE] px-3 py-2 text-xs font-semibold text-[#162E6E] transition hover:border-[#162E6E] hover:bg-[#162E6E] hover:text-white disabled:opacity-50"
                             >
                               <Play className="h-3 w-3" />
                               {runningProvider === p.code ? `Running ${p.label}...` : p.label}
                             </button>
                           ))
                         ) : (
-                          <span className="text-xs text-[#5B4D72]">Approve capability required to run registry checks.</span>
+                          <span className="text-xs text-[#4A5878]">Approve capability required to run registry checks.</span>
                         )}
                       </div>
                     </div>
@@ -517,55 +517,55 @@ export const KycModule: React.FC<KycModuleProps> = ({
                               {(values as string[]).map(v => <option key={v} value={v}>{v.replace(/_/g,' ')}</option>)}
                             </select></label>
                           ))}
-                          <button disabled={runningProvider !== null} className="rounded bg-[#310264] p-2 text-white">Save verified findings</button>
+                          <button disabled={runningProvider !== null} className="rounded bg-[#162E6E] p-2 text-white">Save verified findings</button>
                         </form>
                       </details>
                     )}
                     {/* Recent Checks & Evidence for this Entity */}
                     <div className="grid gap-4 md:grid-cols-2">
                       <div>
-                        <h4 className="mb-2 text-xs font-bold text-[#310264]">
+                        <h4 className="mb-2 text-xs font-bold text-[#162E6E]">
                           Registry Results ({entityChecks.length})
                         </h4>
                         <div className="space-y-2">
                           {entityChecks.length === 0 && (
-                            <p className="rounded-xl border border-dashed border-[#E6E0F0] p-3 text-xs text-[#5B4D72]">
+                            <p className="rounded-xl border border-dashed border-[#DCE4F2] p-3 text-xs text-[#4A5878]">
                               No registry checks run yet. Use the buttons above to verify.
                             </p>
                           )}
                           {entityChecks.map((c) => (
-                            <div key={c.id} className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-3 text-xs">
+                            <div key={c.id} className="rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-3 text-xs">
                               <div className="flex items-center justify-between">
-                                <span className="font-bold text-[#310264]">{c.provider}</span>
+                                <span className="font-bold text-[#162E6E]">{c.provider}</span>
                                 <Badge tone={statusTone(c.result_status)}>{c.result_status}</Badge>
                               </div>
-                              <div className="mt-1 font-mono-num text-[10px] text-[#5B4D72]">
+                              <div className="mt-1 font-mono-num text-[10px] text-[#4A5878]">
                                 Ref: {c.reference_no}
                               </div>
-                              <p className="mt-1 text-[11px] text-[#5B4D72]">{c.summary}</p>
+                              <p className="mt-1 text-[11px] text-[#4A5878]">{c.summary}</p>
                             </div>
                           ))}
                         </div>
                       </div>
 
                       <div>
-                        <h4 className="mb-2 text-xs font-bold text-[#310264]">
+                        <h4 className="mb-2 text-xs font-bold text-[#162E6E]">
                           Linked Evidence Files ({entityDocs.length})
                         </h4>
                         <div className="space-y-2">
                           {entityDocs.length === 0 && (
-                            <p className="rounded-xl border border-dashed border-[#E6E0F0] p-3 text-xs text-[#5B4D72]">
+                            <p className="rounded-xl border border-dashed border-[#DCE4F2] p-3 text-xs text-[#4A5878]">
                               No documents uploaded for this entity yet.
                             </p>
                           )}
                           {entityDocs.map((d) => (
                             <div
                               key={d.id}
-                              className="flex items-center justify-between gap-2 rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-3 text-xs"
+                              className="flex items-center justify-between gap-2 rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-3 text-xs"
                             >
                               <div>
-                                <div className="font-bold text-[#310264]">{d.title}</div>
-                                <div className="text-[10px] text-[#5B4D72]">
+                                <div className="font-bold text-[#162E6E]">{d.title}</div>
+                                <div className="text-[10px] text-[#4A5878]">
                                   {d.doc_type} • v{d.version || 1}
                                 </div>
                               </div>
@@ -578,7 +578,7 @@ export const KycModule: React.FC<KycModuleProps> = ({
                   </div>
                 </div>
               ) : (
-                <div className="rounded-2xl border border-[#E6E0F0] bg-white p-8 text-center text-xs text-[#5B4D72]">
+                <div className="rounded-2xl border border-[#DCE4F2] bg-white p-8 text-center text-xs text-[#4A5878]">
                   Select an entity from the queue to inspect compliance readiness.
                 </div>
               )}
@@ -592,10 +592,10 @@ export const KycModule: React.FC<KycModuleProps> = ({
         <>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h1 className="font-display text-xl font-extrabold text-[#310264]">
+              <h1 className="font-display text-xl font-extrabold text-[#162E6E]">
                 Document Vault & Expiry Radar
               </h1>
-              <p className="text-xs text-[#5B4D72]">
+              <p className="text-xs text-[#4A5878]">
                 Versioned evidence repository, pending verification queue & expiring permit/TCC tracking
               </p>
             </div>
@@ -633,21 +633,21 @@ export const KycModule: React.FC<KycModuleProps> = ({
             />
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#E6E0F0] bg-white px-4 py-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#DCE4F2] bg-white px-4 py-2.5">
             <div className="relative">
-              <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-[#5B4D72]" />
+              <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-[#4A5878]" />
               <input
                 value={docSearch}
                 onChange={(e) => setDocSearch(e.target.value)}
                 placeholder="Search customer, title, doc type, filename..."
-                className="w-72 rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] py-1.5 pl-8 pr-3 text-xs text-[#310264] focus:border-[#9403AC] focus:outline-none"
+                className="w-72 rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] py-1.5 pl-8 pr-3 text-xs text-[#162E6E] focus:border-[#0149C5] focus:outline-none"
               />
             </div>
             <div className="flex flex-wrap gap-2">
               <select
                 value={docSubjectFilter}
                 onChange={(e) => setDocSubjectFilter(e.target.value)}
-                className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] px-2.5 py-1.5 text-xs font-medium text-[#310264]"
+                className="rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] px-2.5 py-1.5 text-xs font-medium text-[#162E6E]"
               >
                 <option value="ALL">All Entities</option>
                 <option value="SME">SME / Corporate</option>
@@ -658,7 +658,7 @@ export const KycModule: React.FC<KycModuleProps> = ({
               <select
                 value={docStatusFilter}
                 onChange={(e) => setDocStatusFilter(e.target.value)}
-                className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] px-2.5 py-1.5 text-xs font-medium text-[#310264]"
+                className="rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] px-2.5 py-1.5 text-xs font-medium text-[#162E6E]"
               >
                 <option value="ALL">All Statuses</option>
                 <option value="PENDING">Pending</option>
@@ -669,9 +669,9 @@ export const KycModule: React.FC<KycModuleProps> = ({
             </div>
           </div>
 
-          <div className="overflow-x-auto rounded-2xl border border-[#E6E0F0] bg-white">
+          <div className="overflow-x-auto rounded-2xl border border-[#DCE4F2] bg-white">
             <table className="w-full text-left text-xs">
-              <thead className="border-b border-[#E6E0F0] bg-[#FAF8FD] text-[11px] font-bold uppercase text-[#5B4D72]">
+              <thead className="border-b border-[#DCE4F2] bg-[#F7F9FE] text-[11px] font-bold uppercase text-[#4A5878]">
                 <tr>
                   <th className="px-4 py-3">Document & File</th>
                   <th className="px-4 py-3">Customer / Subject</th>
@@ -681,40 +681,40 @@ export const KycModule: React.FC<KycModuleProps> = ({
                   <th className="px-4 py-3 text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#E6E0F0]">
+              <tbody className="divide-y divide-[#DCE4F2]">
                 {filteredDocs.map((doc) => {
                   const days = daysUntil(doc.expiry_date);
                   return (
-                    <tr key={doc.id} className="hover:bg-[#FAF8FD]">
+                    <tr key={doc.id} className="hover:bg-[#F7F9FE]">
                       <td className="px-4 py-3">
-                        <div className="font-bold text-[#310264]">{doc.title}</div>
-                        <div className="font-mono-num text-[10px] text-[#5B4D72]">{doc.file_name}</div>
+                        <div className="font-bold text-[#162E6E]">{doc.title}</div>
+                        <div className="font-mono-num text-[10px] text-[#4A5878]">{doc.file_name}</div>
                         {doc.sha256 && <button type="button" className="text-xs underline" onClick={() =>
                           downloadKycOriginal(doc.id, doc.file_name).catch(e => onError(e.message))
                         }>Download original</button>}
                       </td>
                       <td className="px-4 py-3">
-                        <div className="font-semibold text-[#310264]">{doc.subject_name || doc.subject_id}</div>
-                        <div className="text-[10px] text-[#9403AC]">{doc.subject_type}</div>
+                        <div className="font-semibold text-[#162E6E]">{doc.subject_name || doc.subject_id}</div>
+                        <div className="text-[10px] text-[#0149C5]">{doc.subject_type}</div>
                       </td>
                       <td className="px-4 py-3">
-                        <span className="rounded-md bg-[#FAF5FD] px-2 py-0.5 font-mono-num text-[10px] font-bold text-[#310264]">
+                        <span className="rounded-md bg-[#F1F6FF] px-2 py-0.5 font-mono-num text-[10px] font-bold text-[#162E6E]">
                           {doc.doc_type}
                         </span>
-                        <span className="ml-1.5 text-[10px] font-bold text-[#5B4D72]">v{doc.version || 1}</span>
+                        <span className="ml-1.5 text-[10px] font-bold text-[#4A5878]">v{doc.version || 1}</span>
                       </td>
                       <td className="px-4 py-3 font-mono-num text-[11px]">
                         {doc.expiry_date ? (
                           <span
                             className={`font-semibold ${
-                              days !== null && days <= 30 ? 'text-[#A30653]' : 'text-[#5B4D72]'
+                              days !== null && days <= 30 ? 'text-[#B42318]' : 'text-[#4A5878]'
                             }`}
                           >
                             {doc.expiry_date}
                             {days !== null && days <= 30 ? ` (${days <= 0 ? 'Expired' : `${days}d`})` : ''}
                           </span>
                         ) : (
-                          <span className="text-[#5B4D72]/60">No expiry</span>
+                          <span className="text-[#4A5878]/60">No expiry</span>
                         )}
                       </td>
                       <td className="px-4 py-3">
@@ -728,7 +728,7 @@ export const KycModule: React.FC<KycModuleProps> = ({
                               setInspectDoc(doc);
                               setRejectReason('');
                             }}
-                            className="inline-flex items-center gap-1 rounded-lg border border-[#E6E0F0] px-2.5 py-1 text-[11px] font-semibold text-[#310264] hover:bg-[#FAF5FD]"
+                            className="inline-flex items-center gap-1 rounded-lg border border-[#DCE4F2] px-2.5 py-1 text-[11px] font-semibold text-[#162E6E] hover:bg-[#F1F6FF]"
                           >
                             <Eye className="h-3 w-3" /> Inspect
                           </button>
@@ -747,7 +747,7 @@ export const KycModule: React.FC<KycModuleProps> = ({
                                   onError(ex instanceof Error ? ex.message : 'Verification failed');
                                 }
                               }}
-                              className="rounded-lg bg-[#087F8C] px-2.5 py-1 text-[11px] font-semibold text-white"
+                              className="rounded-lg bg-[#17803A] px-2.5 py-1 text-[11px] font-semibold text-white"
                             >
                               Verify
                             </button>
@@ -768,17 +768,17 @@ export const KycModule: React.FC<KycModuleProps> = ({
         <>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h1 className="font-display text-xl font-extrabold text-[#310264]">
+              <h1 className="font-display text-xl font-extrabold text-[#162E6E]">
                 AML / CRB Screening & Exceptions Log
               </h1>
-              <p className="text-xs text-[#5B4D72]">
+              <p className="text-xs text-[#4A5878]">
                 Regulatory audit feed of all external checks, compliance exceptions & expiring evidence
               </p>
             </div>
               <button
                 type="button"
                 onClick={onReload}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-[#E6E0F0] bg-white px-3.5 py-2 text-xs font-semibold text-[#310264] hover:bg-[#FAF8FD]"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[#DCE4F2] bg-white px-3.5 py-2 text-xs font-semibold text-[#162E6E] hover:bg-[#F7F9FE]"
               >
                 <RefreshCw className="h-3.5 w-3.5" /> Refresh Registry
               </button>
@@ -786,25 +786,25 @@ export const KycModule: React.FC<KycModuleProps> = ({
 
           {/* Two-Column Action Board */}
           <div className="grid gap-4 lg:grid-cols-2">
-            <div className="rounded-2xl border border-[#A30653]/30 bg-white p-5">
+            <div className="rounded-2xl border border-[#B42318]/30 bg-white p-5">
               <div className="mb-3 flex items-center justify-between">
-                <h2 className="inline-flex items-center gap-1.5 text-sm font-extrabold text-[#310264]">
-                  <AlertTriangle className="h-4 w-4 text-[#A30653]" /> Pending & Exception Entities ({exceptionEntities.length})
+                <h2 className="inline-flex items-center gap-1.5 text-sm font-extrabold text-[#162E6E]">
+                  <AlertTriangle className="h-4 w-4 text-[#B42318]" /> Pending & Exception Entities ({exceptionEntities.length})
                 </h2>
                 <Badge tone="magenta">Action Required</Badge>
               </div>
               <div className="space-y-2 text-xs">
                 {exceptionEntities.length === 0 && (
-                  <p className="text-[#087F8C] font-semibold">All registered entities are KYB/KYC verified.</p>
+                  <p className="text-[#17803A] font-semibold">All registered entities are KYB/KYC verified.</p>
                 )}
                 {exceptionEntities.map((ex) => (
                   <div
                     key={`${ex.type}:${ex.id}`}
-                    className="flex items-center justify-between rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-3"
+                    className="flex items-center justify-between rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-3"
                   >
                     <div>
-                      <div className="font-bold text-[#310264]">{ex.name}</div>
-                      <div className="text-[11px] text-[#5B4D72]">
+                      <div className="font-bold text-[#162E6E]">{ex.name}</div>
+                      <div className="text-[11px] text-[#4A5878]">
                         {ex.type} • {ex.detail}
                       </div>
                     </div>
@@ -847,7 +847,7 @@ export const KycModule: React.FC<KycModuleProps> = ({
                               onError(e instanceof Error ? e.message : 'Verification failed');
                             }
                           }}
-                          className="rounded-lg bg-[#310264] px-2.5 py-1 text-[11px] font-semibold text-white"
+                          className="rounded-lg bg-[#162E6E] px-2.5 py-1 text-[11px] font-semibold text-white"
                         >
                           Record Clearance &amp; Verify
                         </button>
@@ -858,25 +858,25 @@ export const KycModule: React.FC<KycModuleProps> = ({
               </div>
             </div>
 
-            <div className="rounded-2xl border border-[#FE9A02]/50 bg-white p-5">
+            <div className="rounded-2xl border border-[#7BE495]/50 bg-white p-5">
               <div className="mb-3 flex items-center justify-between">
-                <h2 className="inline-flex items-center gap-1.5 text-sm font-extrabold text-[#310264]">
-                  <Clock className="h-4 w-4 text-[#F86805]" /> Expiring, Expired & Rejected Evidence ({expiringDocs.length})
+                <h2 className="inline-flex items-center gap-1.5 text-sm font-extrabold text-[#162E6E]">
+                  <Clock className="h-4 w-4 text-[#0149C5]" /> Expiring, Expired & Rejected Evidence ({expiringDocs.length})
                 </h2>
                 <Badge tone="orange">Expiry Radar</Badge>
               </div>
               <div className="space-y-2 text-xs">
                 {expiringDocs.length === 0 && (
-                  <p className="text-[#087F8C] font-semibold">No expired or rejected evidence items.</p>
+                  <p className="text-[#17803A] font-semibold">No expired or rejected evidence items.</p>
                 )}
                 {expiringDocs.map((d) => (
                   <div
                     key={d.id}
-                    className="flex items-center justify-between rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-3"
+                    className="flex items-center justify-between rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-3"
                   >
                     <div>
-                      <div className="font-bold text-[#310264]">{d.title}</div>
-                      <div className="text-[11px] text-[#5B4D72]">
+                      <div className="font-bold text-[#162E6E]">{d.title}</div>
+                      <div className="text-[11px] text-[#4A5878]">
                         {d.subject_name || d.subject_id} • {d.expiry_date || 'Rejected'}
                       </div>
                     </div>
@@ -888,25 +888,25 @@ export const KycModule: React.FC<KycModuleProps> = ({
           </div>
 
           {/* Full External Registry Audit Feed */}
-          <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5">
+          <div className="rounded-2xl border border-[#DCE4F2] bg-white p-5">
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-              <h2 className="text-sm font-extrabold text-[#310264]">
+              <h2 className="text-sm font-extrabold text-[#162E6E]">
                 External Provider Audit Log ({filteredChecks.length})
               </h2>
               <div className="flex flex-wrap items-center gap-2">
                 <div className="relative">
-                  <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-[#5B4D72]" />
+                  <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-[#4A5878]" />
                   <input
                     value={checkSearch}
                     onChange={(e) => setCheckSearch(e.target.value)}
                     placeholder="Search entity, reference, provider..."
-                    className="w-60 rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] py-1.5 pl-8 pr-3 text-xs text-[#310264]"
+                    className="w-60 rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] py-1.5 pl-8 pr-3 text-xs text-[#162E6E]"
                   />
                 </div>
                 <select
                   value={providerFilter}
                   onChange={(e) => setProviderFilter(e.target.value)}
-                  className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] px-2.5 py-1.5 text-xs font-medium text-[#310264]"
+                  className="rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] px-2.5 py-1.5 text-xs font-medium text-[#162E6E]"
                 >
                   <option value="ALL">All Providers</option>
                   {PROVIDERS.map((p) => (
@@ -920,7 +920,7 @@ export const KycModule: React.FC<KycModuleProps> = ({
 
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
-                <thead className="border-b border-[#E6E0F0] bg-[#FAF8FD] text-[11px] font-bold uppercase text-[#5B4D72]">
+                <thead className="border-b border-[#DCE4F2] bg-[#F7F9FE] text-[11px] font-bold uppercase text-[#4A5878]">
                   <tr>
                     <th className="px-3 py-2.5">Provider</th>
                     <th className="px-3 py-2.5">Entity</th>
@@ -930,25 +930,25 @@ export const KycModule: React.FC<KycModuleProps> = ({
                     <th className="px-3 py-2.5 text-right">Re-run</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#E6E0F0]">
+                <tbody className="divide-y divide-[#DCE4F2]">
                   {filteredChecks.map((c) => (
-                    <tr key={c.id} className="hover:bg-[#FAF8FD]">
-                      <td className="px-3 py-2.5 font-bold text-[#310264]">{c.provider}</td>
+                    <tr key={c.id} className="hover:bg-[#F7F9FE]">
+                      <td className="px-3 py-2.5 font-bold text-[#162E6E]">{c.provider}</td>
                       <td className="px-3 py-2.5">
-                        <div className="font-semibold text-[#310264]">{c.subject_name || c.subject_id}</div>
-                        <div className="text-[10px] text-[#9403AC]">{c.subject_type}</div>
+                        <div className="font-semibold text-[#162E6E]">{c.subject_name || c.subject_id}</div>
+                        <div className="text-[10px] text-[#0149C5]">{c.subject_type}</div>
                       </td>
-                      <td className="px-3 py-2.5 font-mono-num text-[#5B4D72]">{c.reference_no}</td>
+                      <td className="px-3 py-2.5 font-mono-num text-[#4A5878]">{c.reference_no}</td>
                       <td className="px-3 py-2.5">
                         <Badge tone={statusTone(c.result_status)}>{c.result_status}</Badge>
                       </td>
-                      <td className="px-3 py-2.5 text-[#5B4D72]">{c.summary}</td>
+                      <td className="px-3 py-2.5 text-[#4A5878]">{c.summary}</td>
                       <td className="px-3 py-2.5 text-right">
                         {canApprove && (
                           <button
                             type="button"
                             onClick={() => runExternalCheck(c.subject_type, c.subject_id, c.provider)}
-                            className="inline-flex items-center gap-1 rounded-lg border border-[#E6E0F0] px-2 py-1 text-[11px] font-semibold text-[#310264] hover:bg-[#FAF5FD]"
+                            className="inline-flex items-center gap-1 rounded-lg border border-[#DCE4F2] px-2 py-1 text-[11px] font-semibold text-[#162E6E] hover:bg-[#F1F6FF]"
                           >
                             <RefreshCw className="h-3 w-3" /> Retry
                           </button>
@@ -986,7 +986,7 @@ export const KycModule: React.FC<KycModuleProps> = ({
         >
           <div className="grid grid-cols-2 gap-2">
             <div>
-              <label className="mb-1 block font-bold text-[#310264]">Entity Type</label>
+              <label className="mb-1 block font-bold text-[#162E6E]">Entity Type</label>
               <select
                 value={uploadForm.subjectType}
                 onChange={(e) => {
@@ -998,19 +998,19 @@ export const KycModule: React.FC<KycModuleProps> = ({
                     subjectId: nextType === 'SME' ? smes[0]?.id || '' : individuals[0]?.id || '',
                   });
                 }}
-                className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+                className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
               >
                 <option value="SME">SME / Employer</option>
                 <option value="INDIVIDUAL">Individual Borrower</option>
               </select>
             </div>
             <div>
-              <label className="mb-1 block font-bold text-[#310264]">Select Customer</label>
+              <label className="mb-1 block font-bold text-[#162E6E]">Select Customer</label>
               <select
                 required
                 value={uploadForm.subjectId}
                 onChange={(e) => setUploadForm({ ...uploadForm, subjectId: e.target.value })}
-                className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+                className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
               >
                 {(uploadForm.subjectType === 'SME' ? smes : individuals).map((ent) => (
                   <option key={ent.id} value={ent.id}>
@@ -1022,11 +1022,11 @@ export const KycModule: React.FC<KycModuleProps> = ({
           </div>
           <div className="grid grid-cols-2 gap-2">
             <div>
-              <label className="mb-1 block font-bold text-[#310264]">Document Category</label>
+              <label className="mb-1 block font-bold text-[#162E6E]">Document Category</label>
               <select
                 value={uploadForm.docType}
                 onChange={(e) => setUploadForm({ ...uploadForm, docType: e.target.value })}
-                className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+                className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
               >
                 {uploadForm.subjectType === 'SME' && <>
                   <option value="CR12_OWNERSHIP">CR12 and ownership</option>
@@ -1040,13 +1040,13 @@ export const KycModule: React.FC<KycModuleProps> = ({
               </select>
             </div>
             <div>
-              <label className="mb-1 block font-bold text-[#310264]">Expiry Date {uploadForm.docType === 'CR12_OWNERSHIP' ? '(required)' : '(optional)'}</label>
+              <label className="mb-1 block font-bold text-[#162E6E]">Expiry Date {uploadForm.docType === 'CR12_OWNERSHIP' ? '(required)' : '(optional)'}</label>
               <input
                 type="date"
                 required={uploadForm.docType === 'CR12_OWNERSHIP'}
                 value={uploadForm.expiryDate}
                 onChange={(e) => setUploadForm({ ...uploadForm, expiryDate: e.target.value })}
-                className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+                className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
               />
             </div>
           </div>
@@ -1055,10 +1055,10 @@ export const KycModule: React.FC<KycModuleProps> = ({
             placeholder="Document Title (e.g. 2026 KRA Tax Compliance Certificate)"
             value={uploadForm.title}
             onChange={(e) => setUploadForm({ ...uploadForm, title: e.target.value })}
-            className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+            className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
           />
           {/* The original file is required: a document nobody can open cannot be verified. */}
-          <label className="block font-bold text-[#310264]">
+          <label className="block font-bold text-[#162E6E]">
             Original file (up to 8 MB)
             <input
               required
@@ -1076,7 +1076,7 @@ export const KycModule: React.FC<KycModuleProps> = ({
                   setUploadForm((prev) => ({ ...prev, fileName: file.name, contentBase64: String(reader.result).split(',')[1] || '' }));
                 reader.readAsDataURL(file);
               }}
-              className="mt-1 w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-normal"
+              className="mt-1 w-full rounded-xl border border-[#DCE4F2] px-3 py-2 font-normal"
             />
           </label>
           <button type="submit" className="rc-btn-primary w-full rounded-xl py-2.5 font-semibold">
@@ -1093,7 +1093,7 @@ export const KycModule: React.FC<KycModuleProps> = ({
       >
         {inspectDoc && (
           <div className="space-y-4 text-xs">
-            <div className="grid grid-cols-2 gap-2.5 rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-3.5">
+            <div className="grid grid-cols-2 gap-2.5 rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-3.5">
               <div>Customer: <strong>{inspectDoc.subject_name || inspectDoc.subject_id}</strong></div>
               <div>Category: <strong>{inspectDoc.doc_type} (v{inspectDoc.version || 1})</strong></div>
               <div>
@@ -1102,19 +1102,19 @@ export const KycModule: React.FC<KycModuleProps> = ({
                   <button
                     type="button"
                     onClick={() => downloadKycOriginal(inspectDoc.id, inspectDoc.file_name || 'document').catch((err) => onError(err.message))}
-                    className="ml-1 font-bold text-[#9403AC] underline"
+                    className="ml-1 font-bold text-[#0149C5] underline"
                   >
                     Open original
                   </button>
                 ) : (
-                  <span className="ml-1 font-bold text-[#A30653]">No file on record: cannot be verified</span>
+                  <span className="ml-1 font-bold text-[#B42318]">No file on record: cannot be verified</span>
                 )}
               </div>
               <div>Expiry: <strong>{inspectDoc.expiry_date || 'Non-expiring'}</strong></div>
               <div>Status: <Badge tone={statusTone(inspectDoc.status)}>{inspectDoc.status}</Badge></div>
               <div>Uploaded: <strong>{String(inspectDoc.created_at || '').slice(0, 10)}</strong></div>
               {inspectDoc.notes && (
-                <div className="col-span-2 rounded-lg border border-[#E6E0F0] bg-white px-2.5 py-1.5 text-[11px] text-[#310264]">
+                <div className="col-span-2 rounded-lg border border-[#DCE4F2] bg-white px-2.5 py-1.5 text-[11px] text-[#162E6E]">
                   <strong>Saved Review Note:</strong> {inspectDoc.notes}
                 </div>
               )}
@@ -1123,7 +1123,7 @@ export const KycModule: React.FC<KycModuleProps> = ({
             {canApprove && (
               <>
                 <div>
-                  <label className="mb-1 block font-bold text-[#310264]">
+                  <label className="mb-1 block font-bold text-[#162E6E]">
                     Compliance Review / Rejection Note (required if rejecting)
                   </label>
                   <textarea
@@ -1131,7 +1131,7 @@ export const KycModule: React.FC<KycModuleProps> = ({
                     value={rejectReason}
                     onChange={(e) => setRejectReason(e.target.value)}
                     placeholder="e.g. Document is legible and matches BRS CR12 registry / Expired TCC requires renewal..."
-                    className="w-full rounded-xl border border-[#E6E0F0] p-2.5"
+                    className="w-full rounded-xl border border-[#DCE4F2] p-2.5"
                   />
                 </div>
 
@@ -1151,7 +1151,7 @@ export const KycModule: React.FC<KycModuleProps> = ({
                         onError(ex instanceof Error ? ex.message : 'Verification failed');
                       }
                     }}
-                    className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#087F8C] py-2.5 font-semibold text-white"
+                    className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#17803A] py-2.5 font-semibold text-white"
                   >
                     <FileCheck2 className="h-4 w-4" /> Verify Document
                   </button>
@@ -1174,7 +1174,7 @@ export const KycModule: React.FC<KycModuleProps> = ({
                         onError(ex instanceof Error ? ex.message : 'Rejection failed');
                       }
                     }}
-                    className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#A30653] py-2.5 font-semibold text-white"
+                    className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#B42318] py-2.5 font-semibold text-white"
                   >
                     <XCircle className="h-4 w-4" /> Reject
                   </button>

@@ -17,7 +17,7 @@ export function SessionActivity({token,onLogout}:{token:string;onLogout:()=>void
   const time = Math.floor(seconds/60) + ':' + String(seconds%60).padStart(2,'0');
   if (minimized) return (
     <button type="button" data-session-warning onClick={()=>dismiss(false)}
-      className="fixed bottom-4 right-4 z-[9999] min-h-11 max-w-[calc(100%-2rem)] rounded-full bg-[#cb0073] px-5 text-sm font-semibold text-white shadow-lg">
+      className="fixed bottom-4 right-4 z-[9999] min-h-11 max-w-[calc(100%-2rem)] rounded-full bg-[#C83029] px-5 text-sm font-semibold text-white shadow-lg">
       Signing out in <span className="tabular-nums">{time}</span>
     </button>
   );
@@ -39,7 +39,7 @@ export function SessionActivity({token,onLogout}:{token:string;onLogout:()=>void
       <div className="mt-7 flex flex-wrap justify-end gap-2.5 text-[15px]">
         <button type="button" onClick={onLogout} className="min-h-[46px] rounded-lg border border-[#dde3eb] bg-white px-4 font-medium shadow-sm hover:bg-slate-50">Sign out</button>
         <button type="button" onClick={stay} disabled={busy}
-          className="min-h-[46px] rounded-lg bg-[#cb0073] px-4 font-bold text-white shadow-sm hover:bg-[#a6005e] disabled:opacity-70">
+          className="min-h-[46px] rounded-lg bg-[#C83029] px-4 font-bold text-white shadow-sm hover:bg-[#AD070D] disabled:opacity-70">
           {busy?'Extending…':'Stay signed in'}
         </button>
       </div>

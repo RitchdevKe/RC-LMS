@@ -158,7 +158,7 @@ export const AdminModulesPart1: React.FC<{creditStart?:{id:string;family:string}
   }, [msg]);
 
   if (loading && (mod !== 'payroll' || !payrollData)) {
-    return <div className="rounded-2xl border border-[#E6E0F0] bg-white p-10 text-center text-xs text-[#5B4D72]">Loading module...</div>;
+    return <div className="rounded-2xl border border-[#DCE4F2] bg-white p-10 text-center text-xs text-[#4A5878]">Loading module...</div>;
   }
 
   return (
@@ -305,28 +305,28 @@ export const AdminModulesPart1: React.FC<{creditStart?:{id:string;family:string}
           }}
           className="space-y-3 text-xs"
         >
-          <input required placeholder="Full Name" value={indForm.fullName} onChange={(e) => setIndForm({ ...indForm, fullName: e.target.value })} className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2" />
+          <input required placeholder="Full Name" value={indForm.fullName} onChange={(e) => setIndForm({ ...indForm, fullName: e.target.value })} className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2" />
           <div className="grid grid-cols-2 gap-2">
-            <input required placeholder="National ID" value={indForm.nationalId} onChange={(e) => setIndForm({ ...indForm, nationalId: e.target.value })} className="rounded-xl border border-[#E6E0F0] px-3 py-2" />
-            <input placeholder="KRA PIN (e.g. A00...)" value={indForm.kraPin} onChange={(e) => setIndForm({ ...indForm, kraPin: e.target.value })} className="rounded-xl border border-[#E6E0F0] px-3 py-2" />
+            <input required placeholder="National ID" value={indForm.nationalId} onChange={(e) => setIndForm({ ...indForm, nationalId: e.target.value })} className="rounded-xl border border-[#DCE4F2] px-3 py-2" />
+            <input placeholder="KRA PIN (e.g. A00...)" value={indForm.kraPin} onChange={(e) => setIndForm({ ...indForm, kraPin: e.target.value })} className="rounded-xl border border-[#DCE4F2] px-3 py-2" />
           </div>
           <div className="grid grid-cols-2 gap-2">
-            <input required placeholder="Phone (+254...)" value={indForm.phone} onChange={(e) => setIndForm({ ...indForm, phone: e.target.value })} className="rounded-xl border border-[#E6E0F0] px-3 py-2" />
-            <input type="email" placeholder="Email Address" value={indForm.email} onChange={(e) => setIndForm({ ...indForm, email: e.target.value })} className="rounded-xl border border-[#E6E0F0] px-3 py-2" />
+            <input required placeholder="Phone (+254...)" value={indForm.phone} onChange={(e) => setIndForm({ ...indForm, phone: e.target.value })} className="rounded-xl border border-[#DCE4F2] px-3 py-2" />
+            <input type="email" placeholder="Email Address" value={indForm.email} onChange={(e) => setIndForm({ ...indForm, email: e.target.value })} className="rounded-xl border border-[#DCE4F2] px-3 py-2" />
           </div>
           <div className="grid grid-cols-2 gap-2">
-            <input placeholder="County (e.g. Nairobi)" value={indForm.county} onChange={(e) => setIndForm({ ...indForm, county: e.target.value })} className="rounded-xl border border-[#E6E0F0] px-3 py-2" />
-            <input placeholder="Business Activity" value={indForm.businessActivity} onChange={(e) => setIndForm({ ...indForm, businessActivity: e.target.value })} className="rounded-xl border border-[#E6E0F0] px-3 py-2" />
+            <input placeholder="County (e.g. Nairobi)" value={indForm.county} onChange={(e) => setIndForm({ ...indForm, county: e.target.value })} className="rounded-xl border border-[#DCE4F2] px-3 py-2" />
+            <input placeholder="Business Activity" value={indForm.businessActivity} onChange={(e) => setIndForm({ ...indForm, businessActivity: e.target.value })} className="rounded-xl border border-[#DCE4F2] px-3 py-2" />
           </div>
-          <select value={indForm.referredByAffiliateId} onChange={(e) => setIndForm({ ...indForm, referredByAffiliateId: e.target.value })} className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 bg-white">
+          <select value={indForm.referredByAffiliateId} onChange={(e) => setIndForm({ ...indForm, referredByAffiliateId: e.target.value })} className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2 bg-white">
             <option value="">No Affiliate Attribution</option>
             {(custData.affiliates || []).map((a) => (
               <option key={a.id} value={a.id}>{a.full_name} ({a.affiliate_code})</option>
             ))}
           </select>
-          <div className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-3 space-y-2">
-            <label className="flex items-center gap-2 font-semibold text-[#310264] cursor-pointer">
-              <input type="checkbox" checked={indForm.createPortalUser} onChange={(e) => setIndForm({ ...indForm, createPortalUser: e.target.checked })} className="accent-[#F86805]" />
+          <div className="rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-3 space-y-2">
+            <label className="flex items-center gap-2 font-semibold text-[#162E6E] cursor-pointer">
+              <input type="checkbox" checked={indForm.createPortalUser} onChange={(e) => setIndForm({ ...indForm, createPortalUser: e.target.checked })} className="accent-[#1F9D45]" />
               Provision SME/Client Portal Login (sme.mkash.co.ke)
             </label>
             {indForm.createPortalUser && (
@@ -337,7 +337,7 @@ export const AdminModulesPart1: React.FC<{creditStart?:{id:string;family:string}
                 placeholder="Initial Client Portal password (min 12 chars)"
                 value={indForm.portalPassword}
                 onChange={(e) => setIndForm({ ...indForm, portalPassword: e.target.value })}
-                className="w-full rounded-xl border border-[#E6E0F0] bg-white px-3 py-2"
+                className="w-full rounded-xl border border-[#DCE4F2] bg-white px-3 py-2"
               />
             )}
           </div>

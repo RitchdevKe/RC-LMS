@@ -634,10 +634,10 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
               </div>
             </div>
           )}
-          <div className="rounded-2xl bg-gradient-to-r from-[#310264] via-[#4A0580] to-[#9403AC] p-5 text-white shadow-sm">
+          <div className="rounded-2xl bg-gradient-to-r from-[#162E6E] via-[#1E3F96] to-[#0149C5] p-5 text-white shadow-sm">
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div>
-                <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-widest text-[#FE9A02]">
+                <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-widest text-[#7BE495]">
                   <Briefcase className="h-3.5 w-3.5" />
                   MKASH Internal HR — Isolated from External SME Payroll
                 </div>
@@ -653,7 +653,7 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
                   <button
                     type="button"
                     onClick={() => openAddStaff()}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#F86805] px-3.5 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-[#E05C00]"
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#17803A] px-3.5 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-[#126430]"
                   >
                     <UserPlus className="h-3.5 w-3.5" /> Onboard Internal Staff
                   </button>
@@ -685,45 +685,45 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
 
           {/* Staff-Only 4-Card KPI Strip */}
           <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
-            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-2xs">
-              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">Active Internal Headcount</div>
-              <div className="mt-1 font-mono-num text-xl font-extrabold text-[#310264]">
-                {totals.activeCount} <span className="text-xs font-semibold text-[#5B4D72]">/ {staff.length} staff</span>
+            <div className="rounded-2xl border border-[#DCE4F2] bg-white p-4 shadow-2xs">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#4A5878]">Active Internal Headcount</div>
+              <div className="mt-1 font-mono-num text-xl font-extrabold text-[#162E6E]">
+                {totals.activeCount} <span className="text-xs font-semibold text-[#4A5878]">/ {staff.length} staff</span>
               </div>
-              <div className="mt-1 text-[11px] text-[#5B4D72]">{departments.length} departments active</div>
+              <div className="mt-1 text-[11px] text-[#4A5878]">{departments.length} departments active</div>
             </div>
 
-            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-2xs">
-              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">Monthly Gross Roll</div>
-              <div className="mt-1 font-mono-num text-xl font-extrabold text-[#9403AC]">{formatKes(totals.gross)}</div>
-              <div className="mt-1 text-[11px] text-[#5B4D72]">Before statutory &amp; advance deductions</div>
+            <div className="rounded-2xl border border-[#DCE4F2] bg-white p-4 shadow-2xs">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#4A5878]">Monthly Gross Roll</div>
+              <div className="mt-1 font-mono-num text-xl font-extrabold text-[#0149C5]">{formatKes(totals.gross)}</div>
+              <div className="mt-1 text-[11px] text-[#4A5878]">Before statutory &amp; advance deductions</div>
             </div>
 
-            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-2xs">
-              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">Monthly Net Take-Home</div>
-              <div className="mt-1 font-mono-num text-xl font-extrabold text-[#087F8C]">{formatKes(totals.netBeforeAdv)}</div>
-              <div className="mt-1 text-[11px] text-[#5B4D72]">Total Statutory: −{formatKes(totals.statutory)}</div>
+            <div className="rounded-2xl border border-[#DCE4F2] bg-white p-4 shadow-2xs">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#4A5878]">Monthly Net Take-Home</div>
+              <div className="mt-1 font-mono-num text-xl font-extrabold text-[#17803A]">{formatKes(totals.netBeforeAdv)}</div>
+              <div className="mt-1 text-[11px] text-[#4A5878]">Total Statutory: −{formatKes(totals.statutory)}</div>
             </div>
 
-            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-2xs">
-              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">Leave Pool &amp; Away</div>
-              <div className="mt-1 font-mono-num text-xl font-extrabold text-[#310264]">
-                {totals.avgLeave} <span className="text-xs font-semibold text-[#5B4D72]">avg days</span>
+            <div className="rounded-2xl border border-[#DCE4F2] bg-white p-4 shadow-2xs">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#4A5878]">Leave Pool &amp; Away</div>
+              <div className="mt-1 font-mono-num text-xl font-extrabold text-[#162E6E]">
+                {totals.avgLeave} <span className="text-xs font-semibold text-[#4A5878]">avg days</span>
               </div>
-              <div className="mt-1 text-[11px] text-[#5B4D72]">{totals.onLeaveCount} staff currently on leave</div>
+              <div className="mt-1 text-[11px] text-[#4A5878]">{totals.onLeaveCount} staff currently on leave</div>
             </div>
           </div>
 
           {/* Interactive Kenya Gross-to-Net Compensation Simulator */}
           {simExpanded && (
-            <div className="rounded-2xl border border-[#9403AC]/30 bg-gradient-to-br from-[#FAF5FF] to-white p-5 space-y-4">
+            <div className="rounded-2xl border border-[#0149C5]/30 bg-gradient-to-br from-[#F1F6FF] to-white p-5 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <div className="flex items-center gap-2 text-xs font-extrabold text-[#310264]">
-                    <Calculator className="h-4 w-4 text-[#9403AC]" />
+                  <div className="flex items-center gap-2 text-xs font-extrabold text-[#162E6E]">
+                    <Calculator className="h-4 w-4 text-[#0149C5]" />
                     Kenya Statutory Gross-to-Net Salary &amp; Offer Simulator
                   </div>
-                  <p className="text-[11px] text-[#5B4D72]">
+                  <p className="text-[11px] text-[#4A5878]">
                     Uses live KRA PAYE bands (after KES 2,400 relief), NSSF Tier I+II (max {formatKes(nssfMonthlyMaxCents)}), SHA SHIF (2.75%), and AHL (1.5%).
                   </p>
                 </div>
@@ -731,7 +731,7 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
                   <button
                     type="button"
                     onClick={() => openAddStaff(simGrossKes)}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#310264] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#4A0580]"
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#162E6E] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#1E3F96]"
                   >
                     <UserPlus className="h-3.5 w-3.5" /> Onboard Staff at KES {simGrossKes.toLocaleString()}
                   </button>
@@ -739,33 +739,33 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
               </div>
               <div className="grid gap-3 sm:grid-cols-6 items-center text-xs">
                 <div className="sm:col-span-2">
-                  <label className="mb-1 block font-bold text-[#310264]">Proposed Gross Salary (KES)</label>
+                  <label className="mb-1 block font-bold text-[#162E6E]">Proposed Gross Salary (KES)</label>
                   <NumberField
                     type="number"
                     min={1000}
                     step={0.01}
                     value={simGrossKes}
                     onChange={(e) => setSimGrossKes(Number(e.target.value))}
-                    className="w-full rounded-xl border border-[#E6E0F0] bg-white px-3 py-2 font-mono-num font-bold text-[#310264]"
+                    className="w-full rounded-xl border border-[#DCE4F2] bg-white px-3 py-2 font-mono-num font-bold text-[#162E6E]"
                   />
                 </div>
-                <div className="rounded-xl border border-[#E6E0F0] bg-white p-2.5 font-mono-num">
-                  <div className="font-sans text-[10px] text-[#5B4D72]">NSSF / SHIF / AHL</div>
-                  <div className="font-bold text-[#A30653]">
+                <div className="rounded-xl border border-[#DCE4F2] bg-white p-2.5 font-mono-num">
+                  <div className="font-sans text-[10px] text-[#4A5878]">NSSF / SHIF / AHL</div>
+                  <div className="font-bold text-[#B42318]">
                     −{formatKes(simPreview.nssfCents + simPreview.shifCents + simPreview.ahlCents)}
                   </div>
                 </div>
-                <div className="rounded-xl border border-[#E6E0F0] bg-white p-2.5 font-mono-num">
-                  <div className="font-sans text-[10px] text-[#5B4D72]">KRA PAYE</div>
-                  <div className="font-bold text-[#A30653]">−{formatKes(simPreview.payeCents)}</div>
+                <div className="rounded-xl border border-[#DCE4F2] bg-white p-2.5 font-mono-num">
+                  <div className="font-sans text-[10px] text-[#4A5878]">KRA PAYE</div>
+                  <div className="font-bold text-[#B42318]">−{formatKes(simPreview.payeCents)}</div>
                 </div>
-                <div className="rounded-xl border border-[#087F8C]/30 bg-[#F0FDFA] p-2.5 font-mono-num">
-                  <div className="font-sans text-[10px] text-[#06636D]">Net Take-Home</div>
-                  <div className="font-extrabold text-[#087F8C]">{formatKes(simPreview.netSalaryCents)}</div>
+                <div className="rounded-xl border border-[#17803A]/30 bg-[#F3FDF4] p-2.5 font-mono-num">
+                  <div className="font-sans text-[10px] text-[#126430]">Net Take-Home</div>
+                  <div className="font-extrabold text-[#17803A]">{formatKes(simPreview.netSalaryCents)}</div>
                 </div>
-                <div className="rounded-xl border border-[#F86805]/30 bg-[#FFF7ED] p-2.5 font-mono-num">
-                  <div className="font-sans text-[10px] text-[#F86805]">Advance Cap</div>
-                  <div className="font-extrabold text-[#F86805]">{manualSalaryLimit(simPreview.netSalaryCents)?'Manual limit':formatKes(simPreview.advanceCapCents)}</div>
+                <div className="rounded-xl border border-[#F59E0B]/30 bg-[#FFF7ED] p-2.5 font-mono-num">
+                  <div className="font-sans text-[10px] text-[#0149C5]">Advance Cap</div>
+                  <div className="font-extrabold text-[#0149C5]">{manualSalaryLimit(simPreview.netSalaryCents)?'Manual limit':formatKes(simPreview.advanceCapCents)}</div>
                 </div>
               </div>
             </div>
@@ -782,15 +782,15 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
                     type="button"
                     onClick={() => setDeptFilter(active ? 'ALL' : d.name)}
                     className={`rounded-2xl border p-3.5 text-left transition ${
-                      active ? 'border-[#9403AC] bg-[#FAF5FF] ring-1 ring-[#9403AC]/30' : 'border-[#E6E0F0] bg-white hover:border-[#9403AC]/50'
+                      active ? 'border-[#0149C5] bg-[#F1F6FF] ring-1 ring-[#0149C5]/30' : 'border-[#DCE4F2] bg-white hover:border-[#0149C5]/50'
                     }`}
                   >
                     <div className="flex items-center justify-between text-xs">
-                      <span className="font-bold text-[#310264]">{d.name}</span>
+                      <span className="font-bold text-[#162E6E]">{d.name}</span>
                       <Badge tone="purple">{d.count} staff</Badge>
                     </div>
-                    <div className="mt-1.5 font-mono-num text-sm font-extrabold text-[#1A0D2E]">{formatKes(d.grossCents)}</div>
-                    <div className="text-[10px] text-[#5B4D72]">Net roll: {formatKes(d.netCents)}</div>
+                    <div className="mt-1.5 font-mono-num text-sm font-extrabold text-[#0F1B3D]">{formatKes(d.grossCents)}</div>
+                    <div className="text-[10px] text-[#4A5878]">Net roll: {formatKes(d.netCents)}</div>
                   </button>
                 );
               })}
@@ -798,20 +798,20 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
           )}
 
           {/* Search & Status Filters */}
-          <div className="flex flex-wrap items-center gap-2.5 rounded-2xl border border-[#E6E0F0] bg-white p-3.5 text-xs">
+          <div className="flex flex-wrap items-center gap-2.5 rounded-2xl border border-[#DCE4F2] bg-white p-3.5 text-xs">
             <div className="relative flex-1 min-w-[200px]">
-              <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-[#5B4D72]" />
+              <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-[#4A5878]" />
               <input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search staff no, name, title, KRA PIN..."
-                className="w-full rounded-xl border border-[#E6E0F0] py-2 pl-8 pr-3 text-xs focus:border-[#9403AC] focus:outline-none"
+                className="w-full rounded-xl border border-[#DCE4F2] py-2 pl-8 pr-3 text-xs focus:border-[#0149C5] focus:outline-none"
               />
             </div>
             <select
               value={deptFilter}
               onChange={(e) => setDeptFilter(e.target.value)}
-              className="rounded-xl border border-[#E6E0F0] px-3 py-2 text-xs"
+              className="rounded-xl border border-[#DCE4F2] px-3 py-2 text-xs"
             >
               <option value="ALL">All Departments</option>
               {departments.map((d) => (
@@ -821,7 +821,7 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
             <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
-              className="rounded-xl border border-[#E6E0F0] px-3 py-2 text-xs"
+              className="rounded-xl border border-[#DCE4F2] px-3 py-2 text-xs"
             >
               <option value="ALL">All Statuses</option>
               <option value="ONBOARDING">Onboarding</option>
@@ -846,54 +846,54 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
                     onClick={() => setSelectedStaffId(s.id)}
                     className={`cursor-pointer rounded-2xl border p-4 text-xs transition ${
                       isSel
-                        ? 'border-[#9403AC] bg-[#FAF5FF] shadow-xs ring-1 ring-[#9403AC]/30'
-                        : 'border-[#E6E0F0] bg-white hover:border-[#9403AC]/50'
+                        ? 'border-[#0149C5] bg-[#F1F6FF] shadow-xs ring-1 ring-[#0149C5]/30'
+                        : 'border-[#DCE4F2] bg-white hover:border-[#0149C5]/50'
                     }`}
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-2">
-                        <span className="font-mono-num font-bold text-[#9403AC]">{s.staff_no}</span>
-                        <span className="text-sm font-extrabold text-[#310264]">{s.full_name}</span>
+                        <span className="font-mono-num font-bold text-[#0149C5]">{s.staff_no}</span>
+                        <span className="text-sm font-extrabold text-[#162E6E]">{s.full_name}</span>
                         <Badge tone={s.status === 'ACTIVE' ? 'teal' : s.status === 'ON_LEAVE' ? 'gold' : 'magenta'}>
                           {s.status}
                         </Badge>
                       </div>
-                      <span className="font-mono-num text-[11px] text-[#5B4D72]">
+                      <span className="font-mono-num text-[11px] text-[#4A5878]">
                         {s.kra_pin ? `KRA: ${s.kra_pin}` : 'KRA PIN Missing'}
                       </span>
                     </div>
 
-                    <div className="mt-1 flex flex-wrap items-center gap-3 text-[11px] text-[#5B4D72]">
+                    <div className="mt-1 flex flex-wrap items-center gap-3 text-[11px] text-[#4A5878]">
                       <span className="inline-flex items-center gap-1"><Building2 className="h-3 w-3" /> {s.department} · {s.job_title}</span>
-                      {s.registration_status && <span className="font-bold text-[#720872]">{s.registration_status} · Payroll pending</span>}
-                      <span>Leave: <strong className="text-[#310264]">{s.leave_balance_days} days</strong></span>
+                      {s.registration_status && <span className="font-bold text-[#1138A0]">{s.registration_status} · Payroll pending</span>}
+                      <span>Leave: <strong className="text-[#162E6E]">{s.leave_balance_days} days</strong></span>
                     </div>
 
-                    <div className="mt-3 grid grid-cols-3 gap-2 rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-2.5 font-mono-num text-[11px]">
+                    <div className="mt-3 grid grid-cols-3 gap-2 rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-2.5 font-mono-num text-[11px]">
                       <div>
-                        <div className="font-sans text-[10px] text-[#5B4D72]">Gross Salary</div>
-                        <div className="font-bold text-[#1A0D2E]">{formatKes(s.gross_salary_cents)}</div>
+                        <div className="font-sans text-[10px] text-[#4A5878]">Gross Salary</div>
+                        <div className="font-bold text-[#0F1B3D]">{formatKes(s.gross_salary_cents)}</div>
                       </div>
                       <div>
-                        <div className="font-sans text-[10px] text-[#5B4D72]">Kenya Statutory</div>
-                        <div className="font-bold text-[#A30653]">−{formatKes(s.statutory_deductions_cents)}</div>
+                        <div className="font-sans text-[10px] text-[#4A5878]">Kenya Statutory</div>
+                        <div className="font-bold text-[#B42318]">−{formatKes(s.statutory_deductions_cents)}</div>
                       </div>
                       <div className="text-right">
-                        <div className="font-sans text-[10px] text-[#5B4D72]">Monthly Net Pay</div>
-                        <div className="font-extrabold text-[#087F8C]">{formatKes(s.net_salary_cents)}</div>
+                        <div className="font-sans text-[10px] text-[#4A5878]">Monthly Net Pay</div>
+                        <div className="font-extrabold text-[#17803A]">{formatKes(s.net_salary_cents)}</div>
                       </div>
                     </div>
 
                     <div className="mt-2.5 space-y-1">
-                      <div className="flex justify-between text-[10px] text-[#5B4D72]">
+                      <div className="flex justify-between text-[10px] text-[#4A5878]">
                         <span>Advance Cap Utilization ({utilPct}%)</span>
-                        <span className="font-mono-num font-bold text-[#087F8C]">
+                        <span className="font-mono-num font-bold text-[#17803A]">
                           Avail: {formatKes(s.available_advance_cents)} / {formatKes(cap)}
                         </span>
                       </div>
-                      <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#E6E0F0]">
+                      <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#DCE4F2]">
                         <div
-                          className={`h-full rounded-full ${utilPct >= 90 ? 'bg-[#A30653]' : utilPct > 0 ? 'bg-[#F86805]' : 'bg-[#087F8C]'}`}
+                          className={`h-full rounded-full ${utilPct >= 90 ? 'bg-[#B42318]' : utilPct > 0 ? 'bg-[#F59E0B]' : 'bg-[#17803A]'}`}
                           style={{ width: `${utilPct}%` }}
                         />
                       </div>
@@ -906,75 +906,75 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
             {/* Right 5 Cols: Staff Compensation & Statutory Inspector */}
             <div className="lg:col-span-5">
               {selectedStaff ? (
-                <div className="sticky top-4 rounded-2xl border border-[#E6E0F0] bg-white p-5 space-y-4 text-xs shadow-xs">
-                  <div className="flex items-start justify-between gap-2 border-b border-[#E6E0F0] pb-3">
+                <div className="sticky top-4 rounded-2xl border border-[#DCE4F2] bg-white p-5 space-y-4 text-xs shadow-xs">
+                  <div className="flex items-start justify-between gap-2 border-b border-[#DCE4F2] pb-3">
                     <div>
                       <div className="flex items-center gap-1.5">
-                        <span className="font-mono-num font-bold text-[#9403AC]">{selectedStaff.staff_no}</span>
+                        <span className="font-mono-num font-bold text-[#0149C5]">{selectedStaff.staff_no}</span>
                         <Badge tone={selectedStaff.status === 'ACTIVE' ? 'teal' : 'magenta'}>{selectedStaff.status}</Badge>
                       </div>
-                      <h2 className="mt-1 text-base font-extrabold text-[#310264]">{selectedStaff.full_name}</h2>
-                      <div className="text-[11px] text-[#5B4D72]">{selectedStaff.department} · {selectedStaff.job_title}</div>
+                      <h2 className="mt-1 text-base font-extrabold text-[#162E6E]">{selectedStaff.full_name}</h2>
+                      <div className="text-[11px] text-[#4A5878]">{selectedStaff.department} · {selectedStaff.job_title}</div>
                     </div>
                     {canEdit && !selectedStaff.registration_status && <button
                       type="button"
                       onClick={() => openEditStaff(selectedStaff)}
-                      className="inline-flex items-center gap-1 rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] px-3 py-1.5 font-semibold text-[#310264] hover:border-[#9403AC]"
+                      className="inline-flex items-center gap-1 rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] px-3 py-1.5 font-semibold text-[#162E6E] hover:border-[#0149C5]"
                     >
                       <Edit3 className="h-3.5 w-3.5" /> Edit
                     </button>}
                   </div>
 
-                  <div className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-3.5 space-y-1.5">
-                    <div className="text-[10px] font-bold uppercase tracking-wider text-[#9403AC]">
+                  <div className="rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-3.5 space-y-1.5">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-[#0149C5]">
                       Itemized Kenya Monthly Statutory Waterfall
                     </div>
-                    <div className="flex justify-between font-semibold text-[#1A0D2E]">
+                    <div className="flex justify-between font-semibold text-[#0F1B3D]">
                       <span>Gross Monthly Salary</span>
                       <span className="font-mono-num">{formatKes(selectedStaff.gross_salary_cents)}</span>
                     </div>
-                    <div className="flex justify-between text-[#5B4D72]">
+                    <div className="flex justify-between text-[#4A5878]">
                       <span>NSSF (Tier I + II · Tax-Deductible)</span>
-                      <span className="font-mono-num text-[#A30653]">−{formatKes(selectedStaff.nssf_cents || 0)}</span>
+                      <span className="font-mono-num text-[#B42318]">−{formatKes(selectedStaff.nssf_cents || 0)}</span>
                     </div>
-                    <div className="flex justify-between text-[#5B4D72]">
+                    <div className="flex justify-between text-[#4A5878]">
                       <span>SHA SHIF (2.75% · Tax-Deductible)</span>
-                      <span className="font-mono-num text-[#A30653]">−{formatKes(selectedStaff.shif_cents || 0)}</span>
+                      <span className="font-mono-num text-[#B42318]">−{formatKes(selectedStaff.shif_cents || 0)}</span>
                     </div>
-                    <div className="flex justify-between text-[#5B4D72]">
+                    <div className="flex justify-between text-[#4A5878]">
                       <span>Affordable Housing Levy (1.50%)</span>
-                      <span className="font-mono-num text-[#A30653]">−{formatKes(selectedStaff.ahl_cents || 0)}</span>
+                      <span className="font-mono-num text-[#B42318]">−{formatKes(selectedStaff.ahl_cents || 0)}</span>
                     </div>
-                    <div className="flex justify-between text-[#5B4D72]">
+                    <div className="flex justify-between text-[#4A5878]">
                       <span>KRA PAYE (After KES 2,400 Relief)</span>
-                      <span className="font-mono-num text-[#A30653]">−{formatKes(selectedStaff.paye_cents || 0)}</span>
+                      <span className="font-mono-num text-[#B42318]">−{formatKes(selectedStaff.paye_cents || 0)}</span>
                     </div>
-                    <div className="flex justify-between border-t border-[#E6E0F0] pt-1.5 font-extrabold text-[#087F8C]">
+                    <div className="flex justify-between border-t border-[#DCE4F2] pt-1.5 font-extrabold text-[#17803A]">
                       <span>Net Take-Home Salary</span>
                       <span className="font-mono-num text-sm">{formatKes(selectedStaff.net_salary_cents)}</span>
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2.5 rounded-xl border border-[#E6E0F0] p-3 text-[11px]">
+                  <div className="grid grid-cols-2 gap-2.5 rounded-xl border border-[#DCE4F2] p-3 text-[11px]">
                     <div>
-                      <div className="text-[10px] uppercase text-[#5B4D72]">KRA PIN / ID</div>
-                      <div className="font-mono-num font-bold text-[#310264]">
+                      <div className="text-[10px] uppercase text-[#4A5878]">KRA PIN / ID</div>
+                      <div className="font-mono-num font-bold text-[#162E6E]">
                         {selectedStaff.kra_pin || '—'} · {selectedStaff.national_id || '—'}
                       </div>
                     </div>
                     <div>
-                      <div className="text-[10px] uppercase text-[#5B4D72]">Payout Channel</div>
-                      <div className="font-semibold text-[#1A0D2E]">
+                      <div className="text-[10px] uppercase text-[#4A5878]">Payout Channel</div>
+                      <div className="font-semibold text-[#0F1B3D]">
                         {selectedStaff.payout_channel==='PENDING'?'Pending confirmation':[selectedStaff.payout_channel,selectedStaff.bank_name].filter(Boolean).join(' · ')}
                       </div>
                     </div>
                     <div>
-                      <div className="text-[10px] uppercase text-[#5B4D72]">Account / Phone</div>
-                      <div className="font-mono-num text-[#1A0D2E]">{selectedStaff.payout_channel==='PENDING'?'—':selectedStaff.payout_account || selectedStaff.phone || '—'}</div>
+                      <div className="text-[10px] uppercase text-[#4A5878]">Account / Phone</div>
+                      <div className="font-mono-num text-[#0F1B3D]">{selectedStaff.payout_channel==='PENDING'?'—':selectedStaff.payout_account || selectedStaff.phone || '—'}</div>
                     </div>
                     <div>
-                      <div className="text-[10px] uppercase text-[#5B4D72]">Leave Balance</div>
-                      <div className="font-bold text-[#310264]">{selectedStaff.leave_balance_days} days remaining</div>
+                      <div className="text-[10px] uppercase text-[#4A5878]">Leave Balance</div>
+                      <div className="font-bold text-[#162E6E]">{selectedStaff.leave_balance_days} days remaining</div>
                     </div>
                   </div>
 
@@ -993,7 +993,7 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
                           });
                           setAdvModalOpen(true);
                         }}
-                        className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#F86805] px-3 py-2 font-bold text-white hover:bg-[#E05C00] disabled:opacity-40"
+                        className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#17803A] px-3 py-2 font-bold text-white hover:bg-[#126430] disabled:opacity-40"
                       >
                         <Wallet className="h-3.5 w-3.5" /> Record advance
                       </button>
@@ -1002,7 +1002,7 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
                       <button
                         type="button"
                         onClick={() => openEditStaff(selectedStaff)}
-                        className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#310264] px-3 py-2 font-bold text-white hover:bg-[#4A0580]"
+                        className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#162E6E] px-3 py-2 font-bold text-white hover:bg-[#1E3F96]"
                       >
                         <Calendar className="h-3.5 w-3.5" /> Salary / Leave
                       </button>
@@ -1010,7 +1010,7 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
                   </div>
                 </div>
               ) : (
-                <div className="rounded-2xl border border-[#E6E0F0] bg-white p-8 text-center text-xs text-[#5B4D72]">
+                <div className="rounded-2xl border border-[#DCE4F2] bg-white p-8 text-center text-xs text-[#4A5878]">
                   Select an internal staff member to inspect itemized Kenya statutory deductions and payout profile.
                 </div>
               )}
@@ -1024,7 +1024,7 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
       {/* ===================================================================== */}
       {sub === 'advances' && (
         <div className="space-y-5">
-          <div className="rounded-2xl bg-gradient-to-r from-[#F86805] via-[#d85704] to-[#310264] p-5 text-white shadow-sm">
+          <div className="rounded-2xl bg-gradient-to-r from-[#126430] via-[#126430] to-[#162E6E] p-5 text-white shadow-sm">
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div>
                 <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-widest text-white/90">
@@ -1044,7 +1044,7 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
                     type="button"
                     onClick={() => { const first = staff.find((s) => s.status === 'ACTIVE' && s.available_advance_cents > 0); if (first) { setAdvanceRef(''); setAdvForm({ staffId: first.id, payoutChannel: first.payout_channel, amountKes: 0, reason: '' }); setAdvModalOpen(true); } }}
                     disabled={!staff.some((s) => s.status === 'ACTIVE' && s.available_advance_cents > 0)}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3.5 py-2 text-xs font-extrabold text-[#310264] shadow-xs transition hover:bg-[#FAF5FF]"
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3.5 py-2 text-xs font-extrabold text-[#162E6E] shadow-xs transition hover:bg-[#F1F6FF]"
                   >
                     <Plus className="h-3.5 w-3.5" /> Record staff advance
                   </button>
@@ -1069,39 +1069,39 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
 
           {/* Advance-Only 4-Card KPI Strip */}
           <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
-            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-2xs">
-              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">Open Advances (GL 1260)</div>
+            <div className="rounded-2xl border border-[#DCE4F2] bg-white p-4 shadow-2xs">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#4A5878]">Open Advances (GL 1260)</div>
               <div className="mt-1 flex items-baseline justify-between">
-                <span className="font-mono-num text-xl font-extrabold text-[#F86805]">{formatKes(totals.openAdvCents)}</span>
+                <span className="font-mono-num text-xl font-extrabold text-[#0149C5]">{formatKes(totals.openAdvCents)}</span>
                 <Badge tone="orange">{totals.openAdvCount} Open</Badge>
               </div>
-              <div className="mt-1 text-[11px] text-[#5B4D72]">Pending netting on next payroll run</div>
+              <div className="mt-1 text-[11px] text-[#4A5878]">Pending netting on next payroll run</div>
             </div>
 
-            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-2xs">
-              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">Payroll-Netted Historical</div>
-              <div className="mt-1 font-mono-num text-xl font-extrabold text-[#087F8C]">{formatKes(totals.settledAdvCents)}</div>
-              <div className="mt-1 text-[11px] text-[#5B4D72]">{totals.settledAdvCount} recovered cleanly via payroll</div>
+            <div className="rounded-2xl border border-[#DCE4F2] bg-white p-4 shadow-2xs">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#4A5878]">Payroll-Netted Historical</div>
+              <div className="mt-1 font-mono-num text-xl font-extrabold text-[#17803A]">{formatKes(totals.settledAdvCents)}</div>
+              <div className="mt-1 text-[11px] text-[#4A5878]">{totals.settledAdvCount} recovered cleanly via payroll</div>
             </div>
 
-            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-2xs">
-              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">Remaining Headroom</div>
-              <div className="mt-1 font-mono-num text-xl font-extrabold text-[#310264]">{formatKes(totals.totalHeadroom)}</div>
-              <div className="mt-1 text-[11px] text-[#5B4D72]">Available across {totals.activeCount} active staff</div>
+            <div className="rounded-2xl border border-[#DCE4F2] bg-white p-4 shadow-2xs">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#4A5878]">Remaining Headroom</div>
+              <div className="mt-1 font-mono-num text-xl font-extrabold text-[#162E6E]">{formatKes(totals.totalHeadroom)}</div>
+              <div className="mt-1 text-[11px] text-[#4A5878]">Available across {totals.activeCount} active staff</div>
             </div>
 
-            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-2xs">
-              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">Staff Benefit Policy</div>
-              <div className="mt-1 font-mono-num text-xl font-extrabold text-[#9403AC]">Company rate</div>
-              <div className="mt-1 text-[11px] text-[#5B4D72]">Fee deducted at payout</div>
+            <div className="rounded-2xl border border-[#DCE4F2] bg-white p-4 shadow-2xs">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#4A5878]">Staff Benefit Policy</div>
+              <div className="mt-1 font-mono-num text-xl font-extrabold text-[#0149C5]">Company rate</div>
+              <div className="mt-1 text-[11px] text-[#4A5878]">Fee deducted at payout</div>
             </div>
           </div>
 
           <SalaryBands/>
-          <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5 space-y-3">
+          <div className="rounded-2xl border border-[#DCE4F2] bg-white p-5 space-y-3">
             <div className="flex items-center justify-between">
-              <h2 className="text-sm font-extrabold text-[#310264]">Available by employee</h2>
-              <span className="text-[11px] text-[#5B4D72]">Click + Advance on any employee with open headroom</span>
+              <h2 className="text-sm font-extrabold text-[#162E6E]">Available by employee</h2>
+              <span className="text-[11px] text-[#4A5878]">Click + Advance on any employee with open headroom</span>
             </div>
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {activePreviewRows.map((s) => {
@@ -1110,11 +1110,11 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
                 const avail = Number(s.available_advance_cents || 0);
                 const utilPct = cap > 0 ? Math.min(100, Math.round((used / cap) * 100)) : 0;
                 return (
-                  <div key={s.id} className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-3.5 text-xs space-y-2">
+                  <div key={s.id} className="rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-3.5 text-xs space-y-2">
                     <div className="flex items-start justify-between gap-2">
                       <div>
-                        <div className="font-bold text-[#310264]">{s.full_name}</div>
-                        <div className="text-[10px] text-[#5B4D72]">{s.staff_no} · {s.department}</div>
+                        <div className="font-bold text-[#162E6E]">{s.full_name}</div>
+                        <div className="text-[10px] text-[#4A5878]">{s.staff_no} · {s.department}</div>
                       </div>
                       {canPay && (
                         <button
@@ -1130,19 +1130,19 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
                             });
                             setAdvModalOpen(true);
                           }}
-                          className="rounded-lg bg-[#F86805] px-2.5 py-1 text-[11px] font-bold text-white hover:bg-[#E05C00] disabled:opacity-40"
+                          className="rounded-lg bg-[#17803A] px-2.5 py-1 text-[11px] font-bold text-white hover:bg-[#126430] disabled:opacity-40"
                         >
                           + Advance
                         </button>
                       )}
                     </div>
                     <div className="flex justify-between font-mono-num text-[11px]">
-                      <span className="text-[#5B4D72]">Cap: {formatKes(cap)}</span>
-                      <span className="font-bold text-[#087F8C]">{!s.advance_fee_bps?'Employer rate missing':s.manual_needed?'Manual limit required':'Available '+formatKes(avail)}</span>
+                      <span className="text-[#4A5878]">Cap: {formatKes(cap)}</span>
+                      <span className="font-bold text-[#17803A]">{!s.advance_fee_bps?'Employer rate missing':s.manual_needed?'Manual limit required':'Available '+formatKes(avail)}</span>
                     </div>
-                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#E6E0F0]">
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#DCE4F2]">
                       <div
-                        className={`h-full rounded-full ${utilPct >= 90 ? 'bg-[#A30653]' : utilPct > 0 ? 'bg-[#F86805]' : 'bg-[#087F8C]'}`}
+                        className={`h-full rounded-full ${utilPct >= 90 ? 'bg-[#B42318]' : utilPct > 0 ? 'bg-[#F59E0B]' : 'bg-[#17803A]'}`}
                         style={{ width: `${utilPct}%` }}
                       />
                     </div>
@@ -1153,7 +1153,7 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
           </div>
 
           {/* Filterable Advances Register */}
-          <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5 space-y-4">
+          <div className="rounded-2xl border border-[#DCE4F2] bg-white p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-wrap gap-1.5">
                 {['ALL', 'DISBURSED', 'DEDUCTED_IN_PAYROLL'].map((st) => (
@@ -1162,7 +1162,7 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
                     type="button"
                     onClick={() => setAdvFilter(st)}
                     className={`rounded-full border px-3 py-1 text-xs font-semibold transition ${
-                      advFilter === st ? 'border-[#310264] bg-[#310264] text-white' : 'border-[#E6E0F0] bg-white text-[#5B4D72]'
+                      advFilter === st ? 'border-[#162E6E] bg-[#162E6E] text-white' : 'border-[#DCE4F2] bg-white text-[#4A5878]'
                     }`}
                   >
                     {st === 'ALL' ? `All (${advances.length})` : st.replace(/_/g, ' ')}
@@ -1170,19 +1170,19 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
                 ))}
               </div>
               <div className="relative min-w-[220px]">
-                <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-[#5B4D72]" />
+                <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-[#4A5878]" />
                 <input
                   value={advSearch}
                   onChange={(e) => setAdvSearch(e.target.value)}
                   placeholder="Search advance ref, staff, dept..."
-                  className="w-full rounded-xl border border-[#E6E0F0] py-1.5 pl-8 pr-3 text-xs focus:border-[#F86805] focus:outline-none"
+                  className="w-full rounded-xl border border-[#DCE4F2] py-1.5 pl-8 pr-3 text-xs focus:border-[#1F9D45] focus:outline-none"
                 />
               </div>
             </div>
 
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
-                <thead className="border-b border-[#E6E0F0] bg-[#FAF8FD] text-[10px] font-bold uppercase text-[#5B4D72]">
+                <thead className="border-b border-[#DCE4F2] bg-[#F7F9FE] text-[10px] font-bold uppercase text-[#4A5878]">
                   <tr>
                     <th className="px-3 py-2.5">Advance No</th>
                     <th className="px-3 py-2.5">MKASH Staff</th>
@@ -1192,37 +1192,37 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
                     <th className="px-3 py-2.5">Status &amp; Payroll Netting</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#E6E0F0]">
+                <tbody className="divide-y divide-[#DCE4F2]">
                   {filteredAdvances.length === 0 ? (
                     <tr>
-                      <td colSpan={6} className="px-4 py-8 text-center text-[#5B4D72]">
+                      <td colSpan={6} className="px-4 py-8 text-center text-[#4A5878]">
                         No internal staff salary advances found for this filter.
                       </td>
                     </tr>
                   ) : (
                     filteredAdvances.map((a) => (
-                      <tr key={a.id} className="hover:bg-[#FAF8FD]">
-                        <td className="px-3 py-3 font-mono-num font-bold text-[#310264]">{a.advance_no}</td>
+                      <tr key={a.id} className="hover:bg-[#F7F9FE]">
+                        <td className="px-3 py-3 font-mono-num font-bold text-[#162E6E]">{a.advance_no}</td>
                         <td className="px-3 py-3">
-                          <div className="font-bold text-[#1A0D2E]">{a.staff_name}</div>
-                          <div className="text-[10px] text-[#5B4D72]">{a.staff_no} · {a.department}</div>
+                          <div className="font-bold text-[#0F1B3D]">{a.staff_name}</div>
+                          <div className="text-[10px] text-[#4A5878]">{a.staff_no} · {a.department}</div>
                         </td>
                         <td className="px-3 py-3"><Badge tone="purple">{a.payout_channel || 'BANK'}</Badge>
                           {a.provider_ref && <div className="mt-1 font-mono-num text-[10px]">{a.provider_ref}</div>}
                         </td>
                         <td className="px-3 py-3 font-mono-num text-[11px]">
                           <div>Net: {formatKes(a.net_salary_snapshot_cents)}</div>
-                          <div className="text-[10px] text-[#087F8C]">Cap: {formatKes(a.one_third_limit_cents)}</div>
+                          <div className="text-[10px] text-[#17803A]">Cap: {formatKes(a.one_third_limit_cents)}</div>
                         </td>
-                        <td className="px-3 py-3 text-right font-mono-num font-extrabold text-[#F86805]">
+                        <td className="px-3 py-3 text-right font-mono-num font-extrabold text-[#0149C5]">
                           {formatKes(a.net_payout_cents)}
-                          <div className="text-xs text-[#59445e]">Gross {formatKes(a.requested_amount_cents)} · Fee {formatKes(a.fee_cents)}</div>
-                          <div className="font-sans text-[10px] font-normal text-[#5B4D72]">{a.reason}</div>
+                          <div className="text-xs text-[#3F4D68]">Gross {formatKes(a.requested_amount_cents)} · Fee {formatKes(a.fee_cents)}</div>
+                          <div className="font-sans text-[10px] font-normal text-[#4A5878]">{a.reason}</div>
                         </td>
                         <td className="px-3 py-3">
                           <Badge tone={a.status === 'DEDUCTED_IN_PAYROLL' ? 'teal' : 'orange'}>{a.status.replace(/_/g, ' ')}</Badge>
                           {a.payroll_run_no && (
-                            <div className="mt-0.5 font-mono-num text-[10px] text-[#087F8C]">Netted in {a.payroll_run_no}</div>
+                            <div className="mt-0.5 font-mono-num text-[10px] text-[#17803A]">Netted in {a.payroll_run_no}</div>
                           )}
                         </td>
                       </tr>
@@ -1240,10 +1240,10 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
       {/* ===================================================================== */}
       {sub === 'payroll' && (
         <div className="space-y-5">
-          <div className="rounded-2xl bg-gradient-to-r from-[#087F8C] via-[#06636e] to-[#310264] p-5 text-white shadow-sm">
+          <div className="rounded-2xl bg-gradient-to-r from-[#126430] via-[#126430] to-[#162E6E] p-5 text-white shadow-sm">
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div>
-                <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-widest text-[#FE9A02]">
+                <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-widest text-[#7BE495]">
                   <Play className="h-3.5 w-3.5" />
                   Monthly Payroll Execution, Bank EFT &amp; Official Payslips
                 </div>
@@ -1266,7 +1266,7 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
                     type="button"
                     disabled={busyId === 'run-payroll' || Boolean(existingPeriodRun)}
                     onClick={handleExecutePayrollRun}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#F86805] px-4 py-2 text-xs font-extrabold text-white shadow-xs transition hover:bg-[#E05C00] disabled:opacity-50"
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#17803A] px-4 py-2 text-xs font-extrabold text-white shadow-xs transition hover:bg-[#126430] disabled:opacity-50"
                   >
                     <Play className="h-3.5 w-3.5" />
                     {existingPeriodRun ? `Run ${existingPeriodRun.run_no} Executed` : busyId === 'run-payroll' ? 'Executing...' : 'Execute Payroll Run'}
@@ -1285,37 +1285,37 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
 
           {/* Payroll-Run Only 4-Card KPI Strip */}
           <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
-            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-2xs">
-              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">Next Run Gross (DR 5020)</div>
-              <div className="mt-1 font-mono-num text-xl font-extrabold text-[#310264]">{formatKes(totals.gross)}</div>
-              <div className="mt-1 text-[11px] text-[#5B4D72]">{totals.activeCount} active MKASH staff</div>
+            <div className="rounded-2xl border border-[#DCE4F2] bg-white p-4 shadow-2xs">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#4A5878]">Next Run Gross (DR 5020)</div>
+              <div className="mt-1 font-mono-num text-xl font-extrabold text-[#162E6E]">{formatKes(totals.gross)}</div>
+              <div className="mt-1 text-[11px] text-[#4A5878]">{totals.activeCount} active MKASH staff</div>
             </div>
 
-            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-2xs">
-              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">Statutory Withholdings (CR 2130)</div>
-              <div className="mt-1 font-mono-num text-xl font-extrabold text-[#A30653]">−{formatKes(totals.statutory)}</div>
-              <div className="mt-1 text-[11px] text-[#5B4D72]">PAYE · NSSF · SHIF · Housing Levy</div>
+            <div className="rounded-2xl border border-[#DCE4F2] bg-white p-4 shadow-2xs">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#4A5878]">Statutory Withholdings (CR 2130)</div>
+              <div className="mt-1 font-mono-num text-xl font-extrabold text-[#B42318]">−{formatKes(totals.statutory)}</div>
+              <div className="mt-1 text-[11px] text-[#4A5878]">PAYE · NSSF · SHIF · Housing Levy</div>
             </div>
 
-            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-2xs">
-              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">Advances Auto-Netted (CR 1260)</div>
-              <div className="mt-1 font-mono-num text-xl font-extrabold text-[#F86805]">−{formatKes(totals.openAdvCents)}</div>
-              <div className="mt-1 text-[11px] text-[#5B4D72]">{totals.openAdvCount} open advances netted</div>
+            <div className="rounded-2xl border border-[#DCE4F2] bg-white p-4 shadow-2xs">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#4A5878]">Advances Auto-Netted (CR 1260)</div>
+              <div className="mt-1 font-mono-num text-xl font-extrabold text-[#0149C5]">−{formatKes(totals.openAdvCents)}</div>
+              <div className="mt-1 text-[11px] text-[#4A5878]">{totals.openAdvCount} open advances netted</div>
             </div>
 
-            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-2xs">
-              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">Final Net Bank Payout (CR 1010)</div>
-              <div className="mt-1 font-mono-num text-xl font-extrabold text-[#087F8C]">{formatKes(totals.finalNetPayout)}</div>
-              <div className="mt-1 text-[11px] text-[#5B4D72]">{payrollRuns.length} completed run(s) archived</div>
+            <div className="rounded-2xl border border-[#DCE4F2] bg-white p-4 shadow-2xs">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#4A5878]">Final Net Bank Payout (CR 1010)</div>
+              <div className="mt-1 font-mono-num text-xl font-extrabold text-[#17803A]">{formatKes(totals.finalNetPayout)}</div>
+              <div className="mt-1 text-[11px] text-[#4A5878]">{payrollRuns.length} completed run(s) archived</div>
             </div>
           </div>
 
           {/* Pre-Run Netting Preview */}
-          <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5 space-y-4">
+          <div className="rounded-2xl border border-[#DCE4F2] bg-white p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h2 className="text-sm font-extrabold text-[#310264]">Pre-Run Payout &amp; Advance Netting Preview ({runPeriod})</h2>
-                <p className="text-xs text-[#5B4D72]">
+                <h2 className="text-sm font-extrabold text-[#162E6E]">Pre-Run Payout &amp; Advance Netting Preview ({runPeriod})</h2>
+                <p className="text-xs text-[#4A5878]">
                   {existingPeriodRun
                     ? `Period ${runPeriod} is already locked under run ${existingPeriodRun.run_no}. Select a new period month to run payroll.`
                     : 'Review per-employee statutory withholdings and advance recovery before committing to the General Ledger.'}
@@ -1328,7 +1328,7 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
 
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
-                <thead className="border-b border-[#E6E0F0] bg-[#FAF8FD] text-[10px] uppercase text-[#5B4D72]">
+                <thead className="border-b border-[#DCE4F2] bg-[#F7F9FE] text-[10px] uppercase text-[#4A5878]">
                   <tr>
                     <th className="px-3 py-2">Staff</th>
                     <th className="px-3 py-2 text-right">Gross</th>
@@ -1340,20 +1340,20 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
                     <th className="px-3 py-2 text-right">Net Payout</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#E6E0F0] font-mono-num">
+                <tbody className="divide-y divide-[#DCE4F2] font-mono-num">
                   {activePreviewRows.map((r) => (
                     <tr key={r.id}>
                       <td className="px-3 py-2 font-sans">
-                        <span className="font-mono-num font-bold text-[#9403AC]">{r.staff_no}</span>{' '}
-                        <strong className="text-[#310264]">{r.full_name}</strong>
+                        <span className="font-mono-num font-bold text-[#0149C5]">{r.staff_no}</span>{' '}
+                        <strong className="text-[#162E6E]">{r.full_name}</strong>
                       </td>
                       <td className="px-3 py-2 text-right">{formatKes(r.gross_salary_cents)}</td>
-                      <td className="px-3 py-2 text-right text-[#5B4D72]">{formatKes(r.nssf_cents)}</td>
-                      <td className="px-3 py-2 text-right text-[#5B4D72]">{formatKes(r.shif_cents)}</td>
-                      <td className="px-3 py-2 text-right text-[#5B4D72]">{formatKes(r.ahl_cents)}</td>
-                      <td className="px-3 py-2 text-right text-[#A30653]">{formatKes(r.paye_cents)}</td>
-                      <td className="px-3 py-2 text-right text-[#F86805]">{formatKes(r.advance_deduction_cents)}</td>
-                      <td className="px-3 py-2 text-right font-bold text-[#087F8C]">{formatKes(r.final_net_payout_cents)}</td>
+                      <td className="px-3 py-2 text-right text-[#4A5878]">{formatKes(r.nssf_cents)}</td>
+                      <td className="px-3 py-2 text-right text-[#4A5878]">{formatKes(r.shif_cents)}</td>
+                      <td className="px-3 py-2 text-right text-[#4A5878]">{formatKes(r.ahl_cents)}</td>
+                      <td className="px-3 py-2 text-right text-[#B42318]">{formatKes(r.paye_cents)}</td>
+                      <td className="px-3 py-2 text-right text-[#0149C5]">{formatKes(r.advance_deduction_cents)}</td>
+                      <td className="px-3 py-2 text-right font-bold text-[#17803A]">{formatKes(r.final_net_payout_cents)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -1362,14 +1362,14 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
           </div>
 
           {/* Completed Runs Archive */}
-          <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5 space-y-3">
+          <div className="rounded-2xl border border-[#DCE4F2] bg-white p-5 space-y-3">
             <div className="flex items-center justify-between">
-              <h2 className="inline-flex items-center gap-1.5 text-sm font-extrabold text-[#310264]">
-                <ShieldCheck className="h-4 w-4 text-[#087F8C]" /> Completed Payroll Runs &amp; Printable Payslips ({payrollRuns.length})
+              <h2 className="inline-flex items-center gap-1.5 text-sm font-extrabold text-[#162E6E]">
+                <ShieldCheck className="h-4 w-4 text-[#17803A]" /> Completed Payroll Runs &amp; Printable Payslips ({payrollRuns.length})
               </h2>
             </div>
             {payrollRuns.length === 0 ? (
-              <p className="rounded-xl bg-[#FAF8FD] p-4 text-xs text-[#5B4D72]">
+              <p className="rounded-xl bg-[#F7F9FE] p-4 text-xs text-[#4A5878]">
                 No internal payroll runs executed yet. Click <strong>Execute Payroll Run</strong> above to process salaries, generate employee payslips, and create statutory remittance obligations.
               </p>
             ) : (
@@ -1377,18 +1377,18 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
                 {payrollRuns.map((run) => {
                   const isOpen = expandedRunId === run.id;
                   return (
-                    <div key={run.id} className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-4 text-xs space-y-3">
+                    <div key={run.id} className="rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-4 text-xs space-y-3">
                       <div className="flex flex-wrap items-center justify-between gap-3">
                         <div>
                           <div className="flex items-center gap-2">
-                            <span className="font-mono-num font-extrabold text-[#310264]">{run.run_no}</span>
+                            <span className="font-mono-num font-extrabold text-[#162E6E]">{run.run_no}</span>
                             <Badge tone="teal">{run.status}</Badge>
                             <Badge tone="purple">Period {run.period_label}</Badge>
                           </div>
-                          <div className="mt-1 text-[11px] text-[#5B4D72]">
+                          <div className="mt-1 text-[11px] text-[#4A5878]">
                             {run.staff_count} staff · Gross <strong>{formatKes(run.total_gross_cents)}</strong> · Statutory{' '}
-                            <strong className="text-[#A30653]">{formatKes(run.total_statutory_cents)}</strong> · Net pay{' '}
-                            <strong className="text-[#087F8C]">{formatKes(run.total_net_payout_cents)}</strong> · by {run.run_by}
+                            <strong className="text-[#B42318]">{formatKes(run.total_statutory_cents)}</strong> · Net pay{' '}
+                            <strong className="text-[#17803A]">{formatKes(run.total_net_payout_cents)}</strong> · by {run.run_by}
                           </div>
                         </div>
                         <div className="flex flex-wrap items-center gap-2">
@@ -1396,7 +1396,7 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
                             <button
                               type="button"
                               onClick={() => exportBankEftCsv(run)}
-                              className="inline-flex items-center gap-1 rounded-lg border border-[#E6E0F0] bg-white px-2.5 py-1.5 font-semibold text-[#310264] hover:border-[#9403AC]"
+                              className="inline-flex items-center gap-1 rounded-lg border border-[#DCE4F2] bg-white px-2.5 py-1.5 font-semibold text-[#162E6E] hover:border-[#0149C5]"
                             >
                               <Download className="h-3.5 w-3.5" /> Bank EFT CSV
                             </button>
@@ -1404,7 +1404,7 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
                           <button
                             type="button"
                             onClick={() => setExpandedRunId(isOpen ? null : run.id)}
-                            className="rounded-lg bg-[#310264] px-3 py-1.5 font-semibold text-white hover:bg-[#4A0580]"
+                            className="rounded-lg bg-[#162E6E] px-3 py-1.5 font-semibold text-white hover:bg-[#1E3F96]"
                           >
                             {isOpen ? 'Hide Payslips' : `View Payslips (${(run.lines || []).length})`}
                           </button>
@@ -1412,9 +1412,9 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
                       </div>
 
                       {isOpen && (run.lines || []).length > 0 && (
-                        <div className="overflow-x-auto rounded-xl border border-[#E6E0F0] bg-white">
+                        <div className="overflow-x-auto rounded-xl border border-[#DCE4F2] bg-white">
                           <table className="w-full text-left text-[11px]">
-                            <thead className="border-b border-[#E6E0F0] bg-[#FAF8FD] text-[10px] uppercase text-[#5B4D72]">
+                            <thead className="border-b border-[#DCE4F2] bg-[#F7F9FE] text-[10px] uppercase text-[#4A5878]">
                               <tr>
                                 <th className="px-3 py-2">Staff</th>
                                 <th className="px-3 py-2">Payout</th>
@@ -1425,20 +1425,20 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
                                 <th className="px-3 py-2 text-right">Payslip</th>
                               </tr>
                             </thead>
-                            <tbody className="divide-y divide-[#E6E0F0]">
+                            <tbody className="divide-y divide-[#DCE4F2]">
                               {run.lines.map((l: any) => (
                                 <tr key={l.id}>
-                                  <td className="px-3 py-2 font-bold text-[#310264]">{l.staff_no} · {l.full_name}</td>
-                                  <td className="px-3 py-2 text-[#5B4D72]">{l.payout_channel} · {l.payout_account || '—'}</td>
+                                  <td className="px-3 py-2 font-bold text-[#162E6E]">{l.staff_no} · {l.full_name}</td>
+                                  <td className="px-3 py-2 text-[#4A5878]">{l.payout_channel} · {l.payout_account || '—'}</td>
                                   <td className="px-3 py-2 text-right font-mono-num">{formatKes(l.gross_salary_cents)}</td>
-                                  <td className="px-3 py-2 text-right font-mono-num text-[#A30653]">{formatKes(l.statutory_deductions_cents)}</td>
-                                  <td className="px-3 py-2 text-right font-mono-num text-[#F86805]">{formatKes(l.advance_deduction_cents)}</td>
-                                  <td className="px-3 py-2 text-right font-mono-num font-bold text-[#087F8C]">{formatKes(l.net_payout_cents)}</td>
+                                  <td className="px-3 py-2 text-right font-mono-num text-[#B42318]">{formatKes(l.statutory_deductions_cents)}</td>
+                                  <td className="px-3 py-2 text-right font-mono-num text-[#0149C5]">{formatKes(l.advance_deduction_cents)}</td>
+                                  <td className="px-3 py-2 text-right font-mono-num font-bold text-[#17803A]">{formatKes(l.net_payout_cents)}</td>
                                   <td className="px-3 py-2 text-right">
                                     <button
                                       type="button"
                                       onClick={() => setPayslipModal({ run, line: l })}
-                                      className="inline-flex items-center gap-1 rounded-lg border border-[#9403AC]/30 bg-[#FAF5FF] px-2.5 py-1 font-semibold text-[#9403AC] hover:bg-[#9403AC] hover:text-white"
+                                      className="inline-flex items-center gap-1 rounded-lg border border-[#0149C5]/30 bg-[#F1F6FF] px-2.5 py-1 font-semibold text-[#0149C5] hover:bg-[#0149C5] hover:text-white"
                                     >
                                       <FileText className="h-3 w-3" /> Payslip
                                     </button>
@@ -1477,10 +1477,10 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
       {/* ===================================================================== */}
       {sub === 'statutory' && (
         <div className="space-y-5">
-          <div className="rounded-2xl bg-gradient-to-r from-[#A30653] via-[#7c0440] to-[#310264] p-5 text-white shadow-sm">
+          <div className="rounded-2xl bg-gradient-to-r from-[#162E6E] via-[#0B3FA8] to-[#0149C5] p-5 text-white shadow-sm">
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div>
-                <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-widest text-[#FE9A02]">
+                <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-widest text-[#7BE495]">
                   <Landmark className="h-3.5 w-3.5" />
                   Kenya Statutory Remittance &amp; Tax Compliance Desk (GL 2130)
                 </div>
@@ -1495,7 +1495,7 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
                 <button
                   type="button"
                   onClick={exportStatutoryCsv}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#F86805] px-3.5 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-[#E05C00]"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#17803A] px-3.5 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-[#126430]"
                 >
                   <Download className="h-3.5 w-3.5" /> Export Statutory Returns CSV
                 </button>
@@ -1512,10 +1512,10 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
 
           {/* Statutory-Only 4-Card KPI Strip */}
           <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
-            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-2xs">
-              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">Pending Liabilities (GL 2130)</div>
+            <div className="rounded-2xl border border-[#DCE4F2] bg-white p-4 shadow-2xs">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#4A5878]">Pending Liabilities (GL 2130)</div>
               <div className="mt-1 flex items-baseline justify-between gap-2">
-                <span className="whitespace-nowrap font-mono-num text-lg xl:text-xl font-extrabold text-[#A30653]">
+                <span className="whitespace-nowrap font-mono-num text-lg xl:text-xl font-extrabold text-[#B42318]">
                   {formatKes(summary?.pendingRemittancesCents || 0)}
                 </span>
                 <span className="whitespace-nowrap shrink-0">
@@ -1524,25 +1524,25 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
                   </Badge>
                 </span>
               </div>
-              <div className="mt-1 text-[11px] text-[#5B4D72]">GL 2130 Bal: {formatKes(summary?.gl2130BalanceCents || 0)}</div>
+              <div className="mt-1 text-[11px] text-[#4A5878]">GL 2130 Bal: {formatKes(summary?.gl2130BalanceCents || 0)}</div>
             </div>
 
-            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-2xs">
-              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">Settled Returns</div>
-              <div className="mt-1 font-mono-num text-xl font-extrabold text-[#087F8C]">{formatKes(paidRemitsCents)}</div>
-              <div className="mt-1 text-[11px] text-[#5B4D72]">{paidRemitsCount} PRN filings settled</div>
+            <div className="rounded-2xl border border-[#DCE4F2] bg-white p-4 shadow-2xs">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#4A5878]">Settled Returns</div>
+              <div className="mt-1 font-mono-num text-xl font-extrabold text-[#17803A]">{formatKes(paidRemitsCents)}</div>
+              <div className="mt-1 text-[11px] text-[#4A5878]">{paidRemitsCount} PRN filings settled</div>
             </div>
 
-            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-2xs">
-              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">KRA iTax (PAYE + AHL)</div>
-              <div className="mt-1 font-mono-num text-xl font-extrabold text-[#310264]">{formatKes(kraPendingCents)}</div>
-              <div className="mt-1 text-[11px] text-[#5B4D72]">Income tax &amp; 1.5% Housing Levy due</div>
+            <div className="rounded-2xl border border-[#DCE4F2] bg-white p-4 shadow-2xs">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#4A5878]">KRA iTax (PAYE + AHL)</div>
+              <div className="mt-1 font-mono-num text-xl font-extrabold text-[#162E6E]">{formatKes(kraPendingCents)}</div>
+              <div className="mt-1 text-[11px] text-[#4A5878]">Income tax &amp; 1.5% Housing Levy due</div>
             </div>
 
-            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-2xs">
-              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">NSSF &amp; SHA SHIF Due</div>
-              <div className="mt-1 font-mono-num text-xl font-extrabold text-[#9403AC]">{formatKes(socialPendingCents)}</div>
-              <div className="mt-1 text-[11px] text-[#5B4D72]">Pension &amp; 2.75% health deductions</div>
+            <div className="rounded-2xl border border-[#DCE4F2] bg-white p-4 shadow-2xs">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#4A5878]">NSSF &amp; SHA SHIF Due</div>
+              <div className="mt-1 font-mono-num text-xl font-extrabold text-[#0149C5]">{formatKes(socialPendingCents)}</div>
+              <div className="mt-1 text-[11px] text-[#4A5878]">Pension &amp; 2.75% health deductions</div>
             </div>
           </div>
 
@@ -1556,23 +1556,23 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
                   type="button"
                   onClick={() => setStatAuthorityFilter(active ? 'ALL' : auth.authority)}
                   className={`rounded-2xl border p-4 text-left transition ${
-                    active ? 'border-[#A30653] bg-rose-50/50 ring-1 ring-[#A30653]/30' : 'border-[#E6E0F0] bg-white hover:border-[#A30653]/60'
+                    active ? 'border-[#B42318] bg-rose-50/50 ring-1 ring-[#B42318]/30' : 'border-[#DCE4F2] bg-white hover:border-[#B42318]/60'
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-extrabold text-[#310264]">{auth.shortLabel}</span>
+                    <span className="text-xs font-extrabold text-[#162E6E]">{auth.shortLabel}</span>
                     <Badge tone={auth.pendingCount > 0 ? 'orange' : 'teal'}>{auth.pendingCount} due</Badge>
                   </div>
-                  <div className="mt-0.5 text-[10px] text-[#5B4D72]">{auth.channel}</div>
-                  <div className="mt-2 font-mono-num text-sm font-extrabold text-[#A30653]">{formatKes(auth.pendingCents)}</div>
-                  <div className="text-[10px] text-[#087F8C]">Paid to date: {formatKes(auth.paidCents)}</div>
+                  <div className="mt-0.5 text-[10px] text-[#4A5878]">{auth.channel}</div>
+                  <div className="mt-2 font-mono-num text-sm font-extrabold text-[#B42318]">{formatKes(auth.pendingCents)}</div>
+                  <div className="text-[10px] text-[#17803A]">Paid to date: {formatKes(auth.paidCents)}</div>
                 </button>
               );
             })}
           </div>
 
           {/* Statutory Queue Table */}
-          <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5 space-y-4">
+          <div className="rounded-2xl border border-[#DCE4F2] bg-white p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-wrap gap-1.5">
                 {(['ALL', 'PENDING', 'PAID'] as const).map((st) => (
@@ -1582,8 +1582,8 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
                     onClick={() => setStatStatusFilter(st)}
                     className={`rounded-full border px-3 py-1 text-xs font-semibold transition ${
                       statStatusFilter === st
-                        ? 'border-[#310264] bg-[#310264] text-white'
-                        : 'border-[#E6E0F0] bg-[#FAF8FD] text-[#5B4D72] hover:border-[#9403AC]'
+                        ? 'border-[#162E6E] bg-[#162E6E] text-white'
+                        : 'border-[#DCE4F2] bg-[#F7F9FE] text-[#4A5878] hover:border-[#0149C5]'
                     }`}
                   >
                     {st === 'ALL' ? 'All Remittances' : st}
@@ -1594,7 +1594,7 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
                 <button
                   type="button"
                   onClick={() => setStatAuthorityFilter('ALL')}
-                  className="text-xs font-semibold text-[#A30653] hover:underline"
+                  className="text-xs font-semibold text-[#B42318] hover:underline"
                 >
                   Clear Authority Filter ({AUTHORITY_META[statAuthorityFilter]?.shortLabel})
                 </button>
@@ -1602,13 +1602,13 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
             </div>
 
             {filteredRemittances.length === 0 ? (
-              <p className="rounded-xl bg-[#FAF8FD] p-5 text-xs text-[#5B4D72]">
+              <p className="rounded-xl bg-[#F7F9FE] p-5 text-xs text-[#4A5878]">
                 No statutory remittance records match this filter. Execute a monthly internal payroll run to generate KRA PAYE, NSSF, SHA SHIF, and Housing Levy obligations.
               </p>
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
-                  <thead className="border-b border-[#E6E0F0] bg-[#FAF8FD] text-[10px] uppercase text-[#5B4D72]">
+                  <thead className="border-b border-[#DCE4F2] bg-[#F7F9FE] text-[10px] uppercase text-[#4A5878]">
                     <tr>
                       <th className="px-3 py-2.5">Authority &amp; Filing Channel</th>
                       <th className="px-3 py-2.5">Run / Period</th>
@@ -1618,27 +1618,27 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
                       <th className="px-3 py-2.5 text-right">Action</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[#E6E0F0]">
+                  <tbody className="divide-y divide-[#DCE4F2]">
                     {filteredRemittances.map((r) => {
                       const meta = AUTHORITY_META[r.authority] || { label: r.authority, channel: 'Portal' };
                       return (
-                        <tr key={r.id} className="hover:bg-[#FAF8FD]/60">
+                        <tr key={r.id} className="hover:bg-[#F7F9FE]/60">
                           <td className="px-3 py-3">
-                            <div className="font-bold text-[#310264]">{meta.label}</div>
-                            <div className="text-[10px] text-[#5B4D72]">{meta.channel}</div>
+                            <div className="font-bold text-[#162E6E]">{meta.label}</div>
+                            <div className="text-[10px] text-[#4A5878]">{meta.channel}</div>
                           </td>
                           <td className="px-3 py-3 font-mono-num">
                             <div className="font-bold">{r.period_label}</div>
-                            <div className="text-[10px] text-[#5B4D72]">{r.run_no}</div>
+                            <div className="text-[10px] text-[#4A5878]">{r.run_no}</div>
                           </td>
                           <td className="px-3 py-3 font-mono-num">{r.due_date}</td>
-                          <td className="px-3 py-3 text-right font-mono-num font-extrabold text-[#310264]">
+                          <td className="px-3 py-3 text-right font-mono-num font-extrabold text-[#162E6E]">
                             {formatKes(r.amount_cents)}
                           </td>
                           <td className="px-3 py-3">
                             <Badge tone={r.status === 'PAID' ? 'teal' : 'orange'}>{r.status}</Badge>
                             {r.reference_no && (
-                              <div className="mt-0.5 font-mono-num text-[10px] text-[#087F8C]">Ref: {r.reference_no}</div>
+                              <div className="mt-0.5 font-mono-num text-[10px] text-[#17803A]">Ref: {r.reference_no}</div>
                             )}
                           </td>
                           <td className="px-3 py-3 text-right">
@@ -1651,15 +1651,15 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
                                     setRemitModal(r);
                                     setRemitRef('');
                                   }}
-                                  className="inline-flex items-center gap-1 rounded-xl bg-[#087F8C] px-3 py-1.5 font-semibold text-white hover:bg-[#06636D]"
+                                  className="inline-flex items-center gap-1 rounded-xl bg-[#17803A] px-3 py-1.5 font-semibold text-white hover:bg-[#126430]"
                                 >
                                   <Landmark className="h-3.5 w-3.5" /> Record Remittance
                                 </button>
                               ) : (
-                                <span className="text-[11px] font-semibold text-[#5B4D72]">Awaiting Pay Role</span>
+                                <span className="text-[11px] font-semibold text-[#4A5878]">Awaiting Pay Role</span>
                               )
                             ) : (
-                              <span className="text-[11px] text-[#5B4D72]">Settled by {r.paid_by}</span>
+                              <span className="text-[11px] text-[#4A5878]">Settled by {r.paid_by}</span>
                             )}
                           </td>
                         </tr>
@@ -1677,51 +1677,51 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
       {/* MODAL 1: ADD / EDIT INTERNAL STAFF                                    */}
       {/* ===================================================================== */}
       {staffModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1A0D2E]/50 p-4 backdrop-blur-xs">
-          <div className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-[#E6E0F0] bg-white p-6 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-[#E6E0F0] pb-3">
-              <h3 className="font-display text-base font-extrabold text-[#310264]">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1B3D]/50 p-4 backdrop-blur-xs">
+          <div className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-[#DCE4F2] bg-white p-6 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-[#DCE4F2] pb-3">
+              <h3 className="font-display text-base font-extrabold text-[#162E6E]">
                 {editingStaff ? `Edit Internal Staff — ${editingStaff.staff_no}` : 'Onboard MKASH Internal Staff'}
               </h3>
-              <button type="button" aria-label="Close staff form" onClick={() => setStaffModalOpen(false)} className="text-[#5B4D72]"><X className="h-4 w-4" /></button>
+              <button type="button" aria-label="Close staff form" onClick={() => setStaffModalOpen(false)} className="text-[#4A5878]"><X className="h-4 w-4" /></button>
             </div>
             <form onSubmit={handleSaveStaff} className="mt-4 space-y-3 text-xs">
               <div className="grid gap-3 sm:grid-cols-2">
                 <div>
-                  <label className="mb-1 block font-bold text-[#310264]">Full Name</label>
-                  <input required value={staffForm.fullName} onChange={(e) => setStaffForm({ ...staffForm, fullName: e.target.value })} className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2" />
+                  <label className="mb-1 block font-bold text-[#162E6E]">Full Name</label>
+                  <input required value={staffForm.fullName} onChange={(e) => setStaffForm({ ...staffForm, fullName: e.target.value })} className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2" />
                 </div>
                 <div>
-                  <label className="mb-1 block font-bold text-[#310264]">Work Email</label>
-                  <input type="email" value={staffForm.email} onChange={(e) => setStaffForm({ ...staffForm, email: e.target.value })} placeholder="name@mkash.co.ke" className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2" />
-                </div>
-              </div>
-              <div className="grid gap-3 sm:grid-cols-3">
-                <div>
-                  <label className="mb-1 block font-bold text-[#310264]">Phone</label>
-                  <input value={staffForm.phone} onChange={(e) => setStaffForm({ ...staffForm, phone: e.target.value })} className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2" />
-                </div>
-                <div>
-                  <label className="mb-1 block font-bold text-[#310264]">National ID</label>
-                  <input value={staffForm.nationalId} onChange={(e) => setStaffForm({ ...staffForm, nationalId: e.target.value })} className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num" />
-                </div>
-                <div>
-                  <label className="mb-1 block font-bold text-[#310264]">KRA PIN</label>
-                  <input value={staffForm.kraPin} onChange={(e) => setStaffForm({ ...staffForm, kraPin: e.target.value.toUpperCase() })} placeholder="A00..." className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num" />
+                  <label className="mb-1 block font-bold text-[#162E6E]">Work Email</label>
+                  <input type="email" value={staffForm.email} onChange={(e) => setStaffForm({ ...staffForm, email: e.target.value })} placeholder="name@mkash.co.ke" className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2" />
                 </div>
               </div>
               <div className="grid gap-3 sm:grid-cols-3">
                 <div>
-                  <label className="mb-1 block font-bold text-[#310264]">Department</label>
-                  <input required value={staffForm.department} onChange={(e) => setStaffForm({ ...staffForm, department: e.target.value })} className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2" />
+                  <label className="mb-1 block font-bold text-[#162E6E]">Phone</label>
+                  <input value={staffForm.phone} onChange={(e) => setStaffForm({ ...staffForm, phone: e.target.value })} className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2" />
                 </div>
                 <div>
-                  <label className="mb-1 block font-bold text-[#310264]">Job Title</label>
-                  <input required value={staffForm.jobTitle} onChange={(e) => setStaffForm({ ...staffForm, jobTitle: e.target.value })} className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2" />
+                  <label className="mb-1 block font-bold text-[#162E6E]">National ID</label>
+                  <input value={staffForm.nationalId} onChange={(e) => setStaffForm({ ...staffForm, nationalId: e.target.value })} className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2 font-mono-num" />
                 </div>
                 <div>
-                  <label className="mb-1 block font-bold text-[#310264]">Employment Status</label>
-                  <select value={staffForm.status} onChange={(e) => setStaffForm({ ...staffForm, status: e.target.value as any })} className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2">
+                  <label className="mb-1 block font-bold text-[#162E6E]">KRA PIN</label>
+                  <input value={staffForm.kraPin} onChange={(e) => setStaffForm({ ...staffForm, kraPin: e.target.value.toUpperCase() })} placeholder="A00..." className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2 font-mono-num" />
+                </div>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-3">
+                <div>
+                  <label className="mb-1 block font-bold text-[#162E6E]">Department</label>
+                  <input required value={staffForm.department} onChange={(e) => setStaffForm({ ...staffForm, department: e.target.value })} className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2" />
+                </div>
+                <div>
+                  <label className="mb-1 block font-bold text-[#162E6E]">Job Title</label>
+                  <input required value={staffForm.jobTitle} onChange={(e) => setStaffForm({ ...staffForm, jobTitle: e.target.value })} className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2" />
+                </div>
+                <div>
+                  <label className="mb-1 block font-bold text-[#162E6E]">Employment Status</label>
+                  <select value={staffForm.status} onChange={(e) => setStaffForm({ ...staffForm, status: e.target.value as any })} className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2">
                     <option value="ACTIVE">ACTIVE</option>
                     <option value="ON_LEAVE">ON LEAVE</option>
                     <option value="SUSPENDED">SUSPENDED</option>
@@ -1731,33 +1731,33 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
               </div>
               <div className="grid gap-3 sm:grid-cols-3">
                 <div>
-                  <label className="mb-1 block font-bold text-[#310264]">Monthly Gross Salary (KES)</label>
-                  <NumberField type="number" required min={1000} step={0.01} value={staffForm.grossSalaryKes} onChange={(e) => setStaffForm({ ...staffForm, grossSalaryKes: Number(e.target.value) })} className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num" />
+                  <label className="mb-1 block font-bold text-[#162E6E]">Monthly Gross Salary (KES)</label>
+                  <NumberField type="number" required min={1000} step={0.01} value={staffForm.grossSalaryKes} onChange={(e) => setStaffForm({ ...staffForm, grossSalaryKes: Number(e.target.value) })} className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2 font-mono-num" />
                 </div>
                 <div>
-                  <label className="mb-1 block font-bold text-[#310264]">Payout Channel</label>
-                  <select value={staffForm.payoutChannel} onChange={(e) => setStaffForm({ ...staffForm, payoutChannel: e.target.value as any })} className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2">
+                  <label className="mb-1 block font-bold text-[#162E6E]">Payout Channel</label>
+                  <select value={staffForm.payoutChannel} onChange={(e) => setStaffForm({ ...staffForm, payoutChannel: e.target.value as any })} className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2">
                     <option value="BANK">BANK TRANSFER</option>
                     <option value="MPESA">M-PESA</option>
                   </select>
                 </div>
                 <div>
-                  <label className="mb-1 block font-bold text-[#310264]">Leave Balance (Days)</label>
-                  <NumberField type="number" min={0} step="any" value={staffForm.leaveBalanceDays} onChange={(e) => setStaffForm({ ...staffForm, leaveBalanceDays: Number(e.target.value) })} className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num" />
+                  <label className="mb-1 block font-bold text-[#162E6E]">Leave Balance (Days)</label>
+                  <NumberField type="number" min={0} step="any" value={staffForm.leaveBalanceDays} onChange={(e) => setStaffForm({ ...staffForm, leaveBalanceDays: Number(e.target.value) })} className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2 font-mono-num" />
                 </div>
               </div>
               <div className="grid gap-3 sm:grid-cols-2">
                 <div>
-                  <label className="mb-1 block font-bold text-[#310264]">Bank Name</label>
-                  <input value={staffForm.bankName} onChange={(e) => setStaffForm({ ...staffForm, bankName: e.target.value })} className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2" />
+                  <label className="mb-1 block font-bold text-[#162E6E]">Bank Name</label>
+                  <input value={staffForm.bankName} onChange={(e) => setStaffForm({ ...staffForm, bankName: e.target.value })} className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2" />
                 </div>
                 <div>
-                  <label className="mb-1 block font-bold text-[#310264]">Bank Account / M-Pesa Number</label>
-                  <input value={staffForm.payoutAccount} onChange={(e) => setStaffForm({ ...staffForm, payoutAccount: e.target.value })} className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num" />
+                  <label className="mb-1 block font-bold text-[#162E6E]">Bank Account / M-Pesa Number</label>
+                  <input value={staffForm.payoutAccount} onChange={(e) => setStaffForm({ ...staffForm, payoutAccount: e.target.value })} className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2 font-mono-num" />
                 </div>
               </div>
               <div className="flex justify-end gap-2 pt-2">
-                <button type="button" onClick={() => setStaffModalOpen(false)} className="rounded-xl border border-[#E6E0F0] px-4 py-2 font-semibold text-[#5B4D72]">Cancel</button>
+                <button type="button" onClick={() => setStaffModalOpen(false)} className="rounded-xl border border-[#DCE4F2] px-4 py-2 font-semibold text-[#4A5878]">Cancel</button>
                 <button type="submit" disabled={busyId === 'save-staff'} className="rc-btn-primary rounded-xl px-4 py-2 font-bold">
                   {editingStaff ? 'Save Staff Profile' : 'Onboard Internal Staff'}
                 </button>
@@ -1769,59 +1769,59 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
 
       {/* MODAL 2: DISBURSE INTERNAL STAFF ADVANCE */}
       {advModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1A0D2E]/50 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-md rounded-2xl border border-[#E6E0F0] bg-white p-6 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-[#E6E0F0] pb-3">
-              <h3 className="font-display text-base font-extrabold text-[#310264]">Disburse Internal Staff Advance</h3>
-              <button type="button" aria-label="Close advance form" onClick={() => setAdvModalOpen(false)} className="text-[#5B4D72]"><X className="h-4 w-4" /></button>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1B3D]/50 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-md rounded-2xl border border-[#DCE4F2] bg-white p-6 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-[#DCE4F2] pb-3">
+              <h3 className="font-display text-base font-extrabold text-[#162E6E]">Disburse Internal Staff Advance</h3>
+              <button type="button" aria-label="Close advance form" onClick={() => setAdvModalOpen(false)} className="text-[#4A5878]"><X className="h-4 w-4" /></button>
             </div>
             <form onSubmit={handleDisburseAdvance} className="mt-4 space-y-3 text-xs">
               <div>
-                <label className="mb-1 block font-bold text-[#310264]">Staff Member</label>
+                <label className="mb-1 block font-bold text-[#162E6E]">Staff Member</label>
                 <select required value={advForm.staffId} onChange={(e) => {
                   const member = staff.find((s) => s.id === e.target.value);
                   setAdvanceRef('');
                   setAdvForm({ ...advForm, staffId: e.target.value, amountKes: 0, payoutChannel: member?.payout_channel || 'BANK' });
-                }} className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2">
+                }} className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2">
                   {staff.filter((s) => s.status === 'ACTIVE').map((s) => (
                     <option key={s.id} value={s.id}>{s.staff_no} — {s.full_name} (Avail: {formatKes(s.available_advance_cents || 0)})</option>
                   ))}
                 </select>
               </div>
               {selectedAdvStaff && (
-                <div className="grid grid-cols-3 gap-2 rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-3 font-mono-num">
-                  <div><div className="font-sans text-[10px] text-[#5B4D72]">Net Pay</div><strong>{formatKes(selectedAdvStaff.net_salary_cents)}</strong></div>
-                  <div><div className="font-sans text-[10px] text-[#5B4D72]">Cap</div><strong>{formatKes(selectedAdvStaff.salary_limit_cents)}</strong></div>
-                  <div><div className="font-sans text-[10px] text-[#5B4D72]">Available</div><strong className="text-[#087F8C]">{formatKes(selectedAdvStaff.available_advance_cents)}</strong></div>
+                <div className="grid grid-cols-3 gap-2 rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-3 font-mono-num">
+                  <div><div className="font-sans text-[10px] text-[#4A5878]">Net Pay</div><strong>{formatKes(selectedAdvStaff.net_salary_cents)}</strong></div>
+                  <div><div className="font-sans text-[10px] text-[#4A5878]">Cap</div><strong>{formatKes(selectedAdvStaff.salary_limit_cents)}</strong></div>
+                  <div><div className="font-sans text-[10px] text-[#4A5878]">Available</div><strong className="text-[#17803A]">{formatKes(selectedAdvStaff.available_advance_cents)}</strong></div>
                 </div>
               )}
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="mb-1 block font-bold text-[#310264]">Amount (KES)</label>
-                  <input type="number" required min={1000} step={1000} max={Number(selectedAdvStaff?.available_advance_cents || 0) / 100} value={advForm.amountKes || ''} onChange={(e) => setAdvForm({ ...advForm, amountKes: Number(e.target.value) })} className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num" />
+                  <label className="mb-1 block font-bold text-[#162E6E]">Amount (KES)</label>
+                  <input type="number" required min={1000} step={1000} max={Number(selectedAdvStaff?.available_advance_cents || 0) / 100} value={advForm.amountKes || ''} onChange={(e) => setAdvForm({ ...advForm, amountKes: Number(e.target.value) })} className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2 font-mono-num" />
                 </div>
                 <div>
-                  <label className="mb-1 block font-bold text-[#310264]">Disbursement Channel</label>
-                  <select value={advForm.payoutChannel} onChange={(e) => setAdvForm({ ...advForm, payoutChannel: e.target.value as any })} className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2">
+                  <label className="mb-1 block font-bold text-[#162E6E]">Disbursement Channel</label>
+                  <select value={advForm.payoutChannel} onChange={(e) => setAdvForm({ ...advForm, payoutChannel: e.target.value as any })} className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2">
                     <option value="BANK">Bank Transfer (GL 1010)</option>
                     <option value="MPESA">M-Pesa B2C (GL 1020)</option>
                   </select>
                 </div>
               </div>
-              {selectedAdvStaff && <div className="rounded-xl bg-purple-50 p-3 text-sm">
+              {selectedAdvStaff && <div className="rounded-xl bg-blue-50 p-3 text-sm">
                 <strong>Request in KES 1,000 steps</strong>
                 <p>Company fee {selectedAdvStaff.advance_fee_bps/100}% · {formatKes(Math.round(advForm.amountKes*selectedAdvStaff.advance_fee_bps/100))}</p>
                 <p>Match a net payout of {formatKes(Math.round(advForm.amountKes*100)-Math.round(advForm.amountKes*selectedAdvStaff.advance_fee_bps/100))}</p>
                 <p>Recover {formatKes(Math.round(advForm.amountKes*100))} through payroll.</p>
               </div>}
               <div>
-                <label className="mb-1 block font-bold text-[#310264]">Imported outbound statement reference</label>
-                <input required aria-label="Imported outbound statement reference" value={advanceRef} onChange={(e) => setAdvanceRef(e.target.value)} className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2" />
-                <label className="mb-1 block font-bold text-[#310264]">Reason</label>
-                <input value={advForm.reason} onChange={(e) => setAdvForm({ ...advForm, reason: e.target.value })} className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2" />
+                <label className="mb-1 block font-bold text-[#162E6E]">Imported outbound statement reference</label>
+                <input required aria-label="Imported outbound statement reference" value={advanceRef} onChange={(e) => setAdvanceRef(e.target.value)} className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2" />
+                <label className="mb-1 block font-bold text-[#162E6E]">Reason</label>
+                <input value={advForm.reason} onChange={(e) => setAdvForm({ ...advForm, reason: e.target.value })} className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2" />
               </div>
               <div className="flex justify-end gap-2">
-                <button type="button" onClick={() => setAdvModalOpen(false)} className="rounded-xl border border-[#E6E0F0] px-4 py-2 font-semibold text-[#5B4D72]">Cancel</button>
+                <button type="button" onClick={() => setAdvModalOpen(false)} className="rounded-xl border border-[#DCE4F2] px-4 py-2 font-semibold text-[#4A5878]">Cancel</button>
                 <button type="submit" disabled={busyId === 'disburse-adv'} className="rc-btn-orange rounded-xl px-4 py-2 font-bold disabled:opacity-50">
                   <CheckCircle2 className="mr-1 inline h-3.5 w-3.5" /> {busyId === 'disburse-adv' ? 'Disbursing...' : 'Disburse Advance'}
                 </button>
@@ -1833,25 +1833,25 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
 
       {/* MODAL 3: PRINTABLE BRANDED PAYSLIP */}
       {payslipModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1A0D2E]/50 p-4 backdrop-blur-xs">
-          <div className="print-document max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-[#E6E0F0] bg-white p-6 shadow-2xl text-xs space-y-4">
-            <div className="flex items-start justify-between border-b border-[#E6E0F0] pb-3">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1B3D]/50 p-4 backdrop-blur-xs">
+          <div className="print-document max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-[#DCE4F2] bg-white p-6 shadow-2xl text-xs space-y-4">
+            <div className="flex items-start justify-between border-b border-[#DCE4F2] pb-3">
               <div>
-                <div className="text-[10px] font-bold uppercase tracking-widest text-[#9403AC]">MKASH Limited · Official Payslip</div>
-                <h3 className="font-display text-lg font-extrabold text-[#310264]">{payslipModal.line.full_name}</h3>
-                <div className="text-[11px] text-[#5B4D72]">
+                <div className="text-[10px] font-bold uppercase tracking-widest text-[#0149C5]">MKASH Limited · Official Payslip</div>
+                <h3 className="font-display text-lg font-extrabold text-[#162E6E]">{payslipModal.line.full_name}</h3>
+                <div className="text-[11px] text-[#4A5878]">
                   {payslipModal.line.staff_no} · {payslipModal.line.department} · {payslipModal.line.job_title}
                 </div>
               </div>
               <div className="flex items-center gap-2">
-                <button type="button" onClick={() => window.print()} className="inline-flex items-center gap-1 rounded-xl bg-[#310264] px-3 py-1.5 font-semibold text-white hover:bg-[#4A0580]">
+                <button type="button" onClick={() => window.print()} className="inline-flex items-center gap-1 rounded-xl bg-[#162E6E] px-3 py-1.5 font-semibold text-white hover:bg-[#1E3F96]">
                   <Printer className="h-3.5 w-3.5" /> Print / PDF
                 </button>
-                <button type="button" aria-label="Close payslip modal" onClick={() => setPayslipModal(null)} className="text-[#5B4D72]"><X className="h-4 w-4" /></button>
+                <button type="button" aria-label="Close payslip modal" onClick={() => setPayslipModal(null)} className="text-[#4A5878]"><X className="h-4 w-4" /></button>
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-2 rounded-xl bg-[#FAF8FD] p-3 text-[11px]">
+            <div className="grid grid-cols-2 gap-2 rounded-xl bg-[#F7F9FE] p-3 text-[11px]">
               <div>Payroll Run: <strong className="font-mono-num">{payslipModal.run.run_no}</strong></div>
               <div>Period: <strong className="font-mono-num">{payslipModal.line.period_label}</strong></div>
               <div>KRA PIN: <strong className="font-mono-num">{payslipModal.line.kra_pin || '—'}</strong></div>
@@ -1859,21 +1859,21 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
             </div>
 
             <div className="space-y-1.5">
-              <div className="flex justify-between border-b border-[#E6E0F0] py-1.5 font-bold text-[#310264]">
+              <div className="flex justify-between border-b border-[#DCE4F2] py-1.5 font-bold text-[#162E6E]">
                 <span>Basic / Gross Monthly Salary</span>
                 <span className="font-mono-num">{formatKes(payslipModal.line.gross_salary_cents)}</span>
               </div>
-              <div className="flex justify-between py-1 text-[#5B4D72]"><span>NSSF Contribution (Tier I + II)</span><span className="font-mono-num">−{formatKes(payslipModal.line.nssf_cents)}</span></div>
-              <div className="flex justify-between py-1 text-[#5B4D72]"><span>SHA SHIF (2.75%)</span><span className="font-mono-num">−{formatKes(payslipModal.line.shif_cents)}</span></div>
-              <div className="flex justify-between py-1 text-[#5B4D72]"><span>Affordable Housing Levy (1.50%)</span><span className="font-mono-num">−{formatKes(payslipModal.line.ahl_cents)}</span></div>
-              <div className="flex justify-between py-1 text-[#5B4D72]"><span>KRA PAYE (Net of KES 2,400 Relief)</span><span className="font-mono-num">−{formatKes(payslipModal.line.paye_cents)}</span></div>
+              <div className="flex justify-between py-1 text-[#4A5878]"><span>NSSF Contribution (Tier I + II)</span><span className="font-mono-num">−{formatKes(payslipModal.line.nssf_cents)}</span></div>
+              <div className="flex justify-between py-1 text-[#4A5878]"><span>SHA SHIF (2.75%)</span><span className="font-mono-num">−{formatKes(payslipModal.line.shif_cents)}</span></div>
+              <div className="flex justify-between py-1 text-[#4A5878]"><span>Affordable Housing Levy (1.50%)</span><span className="font-mono-num">−{formatKes(payslipModal.line.ahl_cents)}</span></div>
+              <div className="flex justify-between py-1 text-[#4A5878]"><span>KRA PAYE (Net of KES 2,400 Relief)</span><span className="font-mono-num">−{formatKes(payslipModal.line.paye_cents)}</span></div>
               {payslipModal.line.advance_deduction_cents > 0 && (
-                <div className="flex justify-between py-1 font-semibold text-[#F86805]">
+                <div className="flex justify-between py-1 font-semibold text-[#0149C5]">
                   <span>Internal Staff Salary Advance Netted</span>
                   <span className="font-mono-num">−{formatKes(payslipModal.line.advance_deduction_cents)}</span>
                 </div>
               )}
-              <div className="flex justify-between rounded-xl bg-[#310264] px-4 py-3 text-sm font-extrabold text-white">
+              <div className="flex justify-between rounded-xl bg-[#162E6E] px-4 py-3 text-sm font-extrabold text-white">
                 <span>Net take-home pay</span>
                 <span className="font-mono-num">{formatKes(payslipModal.line.net_payout_cents)}</span>
               </div>
@@ -1884,36 +1884,36 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
 
       {/* MODAL 4: RECORD STATUTORY REMITTANCE PAYMENT */}
       {remitModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1A0D2E]/50 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-md rounded-2xl border border-[#E6E0F0] bg-white p-6 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-[#E6E0F0] pb-3">
-              <h3 className="font-display text-base font-extrabold text-[#310264]">Record Statutory Remittance</h3>
-              <button type="button" aria-label="Close remittance" onClick={() => setRemitModal(null)} className="text-[#5B4D72]"><X className="h-4 w-4" /></button>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1B3D]/50 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-md rounded-2xl border border-[#DCE4F2] bg-white p-6 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-[#DCE4F2] pb-3">
+              <h3 className="font-display text-base font-extrabold text-[#162E6E]">Record Statutory Remittance</h3>
+              <button type="button" aria-label="Close remittance" onClick={() => setRemitModal(null)} className="text-[#4A5878]"><X className="h-4 w-4" /></button>
             </div>
             <form onSubmit={handlePayRemittance} className="mt-4 space-y-3 text-xs">
-              <div className="rounded-xl bg-[#FAF8FD] p-3">
-                <div className="font-bold text-[#310264]">{AUTHORITY_META[remitModal.authority]?.label || remitModal.authority}</div>
-                <div className="mt-0.5 text-[#5B4D72]">
+              <div className="rounded-xl bg-[#F7F9FE] p-3">
+                <div className="font-bold text-[#162E6E]">{AUTHORITY_META[remitModal.authority]?.label || remitModal.authority}</div>
+                <div className="mt-0.5 text-[#4A5878]">
                   Period {remitModal.period_label} · Amount:{' '}
-                  <strong className="font-mono-num text-[#310264]">{formatKes(remitModal.amount_cents)}</strong>
+                  <strong className="font-mono-num text-[#162E6E]">{formatKes(remitModal.amount_cents)}</strong>
                 </div>
               </div>
               <div>
-                <label className="mb-1 block font-bold text-[#310264]">Authority receipt or payment reference</label>
+                <label className="mb-1 block font-bold text-[#162E6E]">Authority receipt or payment reference</label>
                 <input
                   required
                   value={remitRef}
                   onChange={(e) => setRemitRef(e.target.value)}
                   placeholder="e.g., PRN2026110098412"
-                  className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num"
+                  className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2 font-mono-num"
                 />
               </div>
               <label className="block font-bold">Imported bank statement reference
                 <input required value={bankRef} onChange={(e) => setBankRef(e.target.value)} placeholder="Bank statement reference" className="w-full rounded-xl border p-2" />
               </label>
               <div className="flex justify-end gap-2">
-                <button type="button" onClick={() => setRemitModal(null)} className="rounded-xl border border-[#E6E0F0] px-4 py-2 font-semibold text-[#5B4D72]">Cancel</button>
-                <button type="submit" disabled={busyId === remitModal.id} className="rounded-xl bg-[#087F8C] px-4 py-2 font-bold text-white hover:bg-[#06636D] disabled:opacity-50">
+                <button type="button" onClick={() => setRemitModal(null)} className="rounded-xl border border-[#DCE4F2] px-4 py-2 font-semibold text-[#4A5878]">Cancel</button>
+                <button type="submit" disabled={busyId === remitModal.id} className="rounded-xl bg-[#17803A] px-4 py-2 font-bold text-white hover:bg-[#126430] disabled:opacity-50">
                   {busyId === remitModal.id ? 'Recording...' : 'Confirm Payment (DR 2130 / CR 1010)'}
                 </button>
               </div>

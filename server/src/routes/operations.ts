@@ -4580,7 +4580,7 @@ function buildReportsHubPayload(
     {
       family: 'PAYROLL_FINANCING',
       label: 'Payroll Financing (Overdraft)',
-      color: '#310264',
+      color: '#162E6E',
       count: pfFacs.length,
       disbursedCents: sumBy(pfFacs, 'disbursed_principal_cents'),
       outstandingCents: sumBy(pfFacs, 'outstanding_principal_cents'),
@@ -4590,7 +4590,7 @@ function buildReportsHubPayload(
     {
       family: 'SALARY_ADVANCE',
       label: `Salary Advances (Net pay bands · company fee)`,
-      color: '#9403AC',
+      color: '#0149C5',
       count: allAdvances.length,
       disbursedCents: sumBy(allAdvances, 'requested_amount_cents'),
       outstandingCents: allAdvances.reduce((n, a) => n + advanceBalance(a), 0),
@@ -4600,7 +4600,7 @@ function buildReportsHubPayload(
     {
       family: 'WORKING_CAPITAL',
       label: 'Working Capital Loans',
-      color: '#F86805',
+      color: '#0B8BE8',
       count: wcFacs.length,
       disbursedCents: sumBy(wcFacs, 'disbursed_principal_cents'),
       outstandingCents: sumBy(wcFacs, 'outstanding_principal_cents'),
@@ -4610,7 +4610,7 @@ function buildReportsHubPayload(
     {
       family: 'DIGITAL_INFRASTRUCTURE',
       label: 'Digital Infrastructure Loans',
-      color: '#087F8C',
+      color: '#1F9D45',
       count: diFacs.length,
       disbursedCents: sumBy(diFacs, 'disbursed_principal_cents'),
       outstandingCents: sumBy(diFacs, 'outstanding_principal_cents'),
@@ -4691,11 +4691,11 @@ function buildReportsHubPayload(
       ? allFacilities
       : allFacilities.filter((f) => f.product_family === productFamily);
   const bucketDefs = [
-    { key: 'CURRENT', label: 'Current (0 DPD)', min: 0, max: 0, cbkRatePct: 0, color: '#087F8C' },
-    { key: 'WATCH', label: 'Watch (1–30 DPD)', min: 1, max: 30, cbkRatePct: 1, color: '#FE9A02' },
-    { key: 'SUBSTANDARD', label: 'Substandard (31–60 DPD)', min: 31, max: 60, cbkRatePct: 20, color: '#F86805' },
-    { key: 'DOUBTFUL', label: 'Doubtful (61–89 DPD)', min: 61, max: 89, cbkRatePct: 50, color: '#A30653' },
-    { key: 'LOSS', label: 'Loss (90+ DPD)', min: 90, max: Number.MAX_SAFE_INTEGER, cbkRatePct: 100, color: '#310264' },
+    { key: 'CURRENT', label: 'Current (0 DPD)', min: 0, max: 0, cbkRatePct: 0, color: '#1F9D45' },
+    { key: 'WATCH', label: 'Watch (1–30 DPD)', min: 1, max: 30, cbkRatePct: 1, color: '#F5B70B' },
+    { key: 'SUBSTANDARD', label: 'Substandard (31–60 DPD)', min: 31, max: 60, cbkRatePct: 20, color: '#EA7317' },
+    { key: 'DOUBTFUL', label: 'Doubtful (61–89 DPD)', min: 61, max: 89, cbkRatePct: 50, color: '#D92D20' },
+    { key: 'LOSS', label: 'Loss (90+ DPD)', min: 90, max: Number.MAX_SAFE_INTEGER, cbkRatePct: 100, color: '#7F1D1D' },
   ];
   const parBuckets = bucketDefs.map((b) => {
     const matched = scopedFacilities.filter((f) => {

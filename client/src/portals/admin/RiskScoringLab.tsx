@@ -152,11 +152,11 @@ export const RiskScoringLab: React.FC<RiskScoringLabProps> = ({
 
   if (!selectedApp) {
     return (
-      <div className="rounded-2xl border border-[#E6E0F0] bg-white p-8 text-center text-xs text-[#5B4D72] space-y-2">
-        <div className="inline-flex items-center gap-1.5 rounded-full bg-[#F0FAFB] px-3 py-1 font-bold text-[#087F8C]">
+      <div className="rounded-2xl border border-[#DCE4F2] bg-white p-8 text-center text-xs text-[#4A5878] space-y-2">
+        <div className="inline-flex items-center gap-1.5 rounded-full bg-[#F2FAF3] px-3 py-1 font-bold text-[#17803A]">
           <ShieldCheck className="h-3.5 w-3.5" /> Working Capital & Digital Infrastructure Only
         </div>
-        <p className="font-semibold text-[#310264]">
+        <p className="font-semibold text-[#162E6E]">
           No Working Capital or Digital Infrastructure Financing applications are currently in the queue.
         </p>
         <p>
@@ -177,10 +177,10 @@ export const RiskScoringLab: React.FC<RiskScoringLabProps> = ({
   return (
     <div className="space-y-4">
       {/* Top Bar: Application Switcher + Quick Upload + Version Save */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#E6E0F0] bg-white px-5 py-3.5">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#DCE4F2] bg-white px-5 py-3.5">
         <div>
           <div className="flex flex-wrap items-center gap-2">
-            <h1 className="font-display text-lg font-extrabold text-[#310264]">
+            <h1 className="font-display text-lg font-extrabold text-[#162E6E]">
               SME Alternative-Data Credit Scoring
             </h1>
             <Badge tone="purple">Policy v1.0 Baseline</Badge>
@@ -189,7 +189,7 @@ export const RiskScoringLab: React.FC<RiskScoringLabProps> = ({
               <Badge tone="teal">Saved Snapshot v{payload.currentVersion}</Badge>
             )}
           </div>
-          <p className="text-xs text-[#5B4D72]">
+          <p className="text-xs text-[#4A5878]">
             100-point scorecard (40/25/20/10/5), Data Confidence, 6-window timing & AI PD gate • Payroll Financing & Salary Advance are fully secured and exempt
             {exemptCount > 0 ? ` (${exemptCount} excluded)` : ''}
           </p>
@@ -199,7 +199,7 @@ export const RiskScoringLab: React.FC<RiskScoringLabProps> = ({
           <select
             value={selectedApp.id}
             onChange={(e) => onSelectAppId(e.target.value)}
-            className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] px-3 py-2 font-semibold text-[#310264]"
+            className="rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] px-3 py-2 font-semibold text-[#162E6E]"
           >
             {eligibleApps.map((a) => (
               <option key={a.id} value={a.id}>
@@ -212,8 +212,8 @@ export const RiskScoringLab: React.FC<RiskScoringLabProps> = ({
             onClick={() => setTab('documents')}
             className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 font-semibold transition ${
               tab === 'documents'
-                ? 'border-[#087F8C] bg-[#087F8C] text-white'
-                : 'border-[#087F8C]/40 bg-[#F0FAFB] text-[#06636D] hover:bg-[#087F8C] hover:text-white'
+                ? 'border-[#17803A] bg-[#17803A] text-white'
+                : 'border-[#17803A]/40 bg-[#F2FAF3] text-[#126430] hover:bg-[#17803A] hover:text-white'
             }`}
           >
             <Upload className="h-3.5 w-3.5" />
@@ -234,44 +234,44 @@ export const RiskScoringLab: React.FC<RiskScoringLabProps> = ({
       </div>
 
       {payload?.eligible === false ? (
-        <div className="rounded-2xl border border-[#087F8C]/40 bg-[#F0FAFB] p-6 text-xs text-[#06636D]">
-          <div className="flex items-center gap-2 font-bold text-[#310264]">
-            <ShieldCheck className="h-4 w-4 text-[#087F8C]" /> Fully Secured Facility — Risk Scoring Not Required
+        <div className="rounded-2xl border border-[#17803A]/40 bg-[#F2FAF3] p-6 text-xs text-[#126430]">
+          <div className="flex items-center gap-2 font-bold text-[#162E6E]">
+            <ShieldCheck className="h-4 w-4 text-[#17803A]" /> Fully Secured Facility — Risk Scoring Not Required
           </div>
           <p className="mt-1.5">{payload.exemptReason}</p>
         </div>
       ) : loading || !sc || !inputs ? (
-        <div className="rounded-2xl border border-[#E6E0F0] bg-white p-10 text-center text-xs text-[#5B4D72]">
+        <div className="rounded-2xl border border-[#DCE4F2] bg-white p-10 text-center text-xs text-[#4A5878]">
           Evaluating Policy v1.0 alternative-data scorecard...
         </div>
       ) : (
         <>
           {sc.creditMemo && (
-            <section className="rounded-2xl border border-[#E6E0F0] bg-white p-4 text-sm">
-              <h2 className="font-bold text-[#310264]">Credit officer memo</h2>
+            <section className="rounded-2xl border border-[#DCE4F2] bg-white p-4 text-sm">
+              <h2 className="font-bold text-[#162E6E]">Credit officer memo</h2>
               <p className="my-2">{sc.creditMemo.text}</p>
-              <p className="text-xs text-[#5B4D72]">{sc.creditMemo.provider} · Assessment v{payload.currentVersion}</p>
+              <p className="text-xs text-[#4A5878]">{sc.creditMemo.provider} · Assessment v{payload.currentVersion}</p>
             </section>
           )}
           {/* ==================== 4 SEPARATE OUTPUT CARDS (SECTION 1.2 & 8.2) ==================== */}
           <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
             {/* 1. Deterministic 100-Point Policy Score */}
-            <div className="rounded-2xl border-t-4 border-t-[#310264] border border-[#E6E0F0] bg-white p-4 shadow-xs">
-              <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-[#5B4D72]">
+            <div className="rounded-2xl border-t-4 border-t-[#162E6E] border border-[#DCE4F2] bg-white p-4 shadow-xs">
+              <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-[#4A5878]">
                 <span>1. Policy Scorecard</span>
                 <Badge tone={bandTone(sc.is_provisional ? 'PROVISIONAL' : sc.score_band)}>
                   {sc.is_provisional ? 'PROVISIONAL' : sc.score_band}
                 </Badge>
               </div>
               <div className="mt-2 flex items-baseline gap-2">
-                <span className="font-mono-num text-3xl font-extrabold text-[#310264]">
+                <span className="font-mono-num text-3xl font-extrabold text-[#162E6E]">
                   {sc.is_provisional ? sc.assessed_points : sc.policy_score}
                 </span>
-                <span className="font-mono-num text-xs font-bold text-[#5B4D72]">
+                <span className="font-mono-num text-xs font-bold text-[#4A5878]">
                   / {sc.is_provisional ? `${sc.assessed_max} assessed` : '100'}
                 </span>
               </div>
-              <div className="mt-1 text-[11px] text-[#5B4D72]">
+              <div className="mt-1 text-[11px] text-[#4A5878]">
                 {sc.is_provisional
                   ? 'Not rescaled to 100 (Missing-Data Rule)'
                   : `Grade ${sc.risk_grade} • Complete 5-category score`}
@@ -279,55 +279,55 @@ export const RiskScoringLab: React.FC<RiskScoringLabProps> = ({
             </div>
 
             {/* 2. Separate Data Confidence Score (0-100) */}
-            <div className="rounded-2xl border-t-4 border-t-[#087F8C] border border-[#E6E0F0] bg-white p-4 shadow-xs">
-              <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-[#5B4D72]">
+            <div className="rounded-2xl border-t-4 border-t-[#17803A] border border-[#DCE4F2] bg-white p-4 shadow-xs">
+              <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-[#4A5878]">
                 <span>2. Data Confidence</span>
                 <Badge tone={bandTone(sc.data_confidence.band)}>{sc.data_confidence.band}</Badge>
               </div>
               <div className="mt-2 flex items-baseline gap-2">
-                <span className="font-mono-num text-3xl font-extrabold text-[#087F8C]">
+                <span className="font-mono-num text-3xl font-extrabold text-[#17803A]">
                   {sc.data_confidence.score}
                 </span>
-                <span className="font-mono-num text-xs font-bold text-[#5B4D72]">/ 100</span>
+                <span className="font-mono-num text-xs font-bold text-[#4A5878]">/ 100</span>
               </div>
-              <div className="mt-1 text-[11px] text-[#5B4D72]">
+              <div className="mt-1 text-[11px] text-[#4A5878]">
                 Separate evidence quality (never added to score)
               </div>
             </div>
 
             {/* 3. Separate AI 12-Month PD Governance Gate */}
-            <div className="rounded-2xl border-t-4 border-t-[#9403AC] border border-[#E6E0F0] bg-white p-4 shadow-xs">
-              <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-[#5B4D72]">
+            <div className="rounded-2xl border-t-4 border-t-[#0149C5] border border-[#DCE4F2] bg-white p-4 shadow-xs">
+              <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-[#4A5878]">
                 <span>3. AI 12-Month PD</span>
                 <Badge tone="purple">SHADOW PILOT</Badge>
               </div>
               <div className="mt-2 flex items-center gap-2">
-                <Lock className="h-5 w-5 text-[#9403AC]" />
-                <span className="font-display text-lg font-extrabold text-[#310264]">NOT AVAILABLE</span>
+                <Lock className="h-5 w-5 text-[#0149C5]" />
+                <span className="font-display text-lg font-extrabold text-[#162E6E]">NOT AVAILABLE</span>
               </div>
-              <div className="mt-1 text-[11px] text-[#5B4D72]">
+              <div className="mt-1 text-[11px] text-[#4A5878]">
                 Gate: {gate?.maturedOutcomes ?? 0}/1,000 outcomes • {gate?.defaultEvents ?? 0}/100 defaults
               </div>
             </div>
 
             {/* 4. Decision Recommendation & Human Accountability */}
-            <div className="rounded-2xl border-t-4 border-t-[#F86805] border border-[#E6E0F0] bg-white p-4 shadow-xs min-w-0">
-              <div className="flex flex-wrap items-center justify-between gap-1.5 text-[10px] font-bold uppercase tracking-wider text-[#5B4D72]">
+            <div className="rounded-2xl border-t-4 border-t-[#1F9D45] border border-[#DCE4F2] bg-white p-4 shadow-xs min-w-0">
+              <div className="flex flex-wrap items-center justify-between gap-1.5 text-[10px] font-bold uppercase tracking-wider text-[#4A5878]">
                 <span>4. Recommendation</span>
                 <Badge tone={bandTone(sc.decision_status)} className="max-w-full whitespace-normal text-right leading-tight">
                   {sc.decision_status.replace(/_/g, ' ')}
                 </Badge>
               </div>
-              <div className="mt-2 text-xs font-bold text-[#310264]">
+              <div className="mt-2 text-xs font-bold text-[#162E6E]">
                 Human Review Mandatory
               </div>
-              <div className="mt-1 flex items-center justify-between gap-2 text-[11px] text-[#5B4D72]">
+              <div className="mt-1 flex items-center justify-between gap-2 text-[11px] text-[#4A5878]">
                 <span>{sc.reason_codes.hard_stop_flags.length} hard-stop flag(s)</span>
                 {canApprove && ['SUBMITTED', 'UNDERWRITING', 'CONDITIONALLY_APPROVED'].includes(selectedApp.status) && (
                   <button
                     type="button"
                     onClick={() => onOpenDecisionModal(selectedApp)}
-                    className="font-bold text-[#F86805] hover:underline"
+                    className="font-bold text-[#0149C5] hover:underline"
                   >
                     Decide →
                   </button>
@@ -338,16 +338,16 @@ export const RiskScoringLab: React.FC<RiskScoringLabProps> = ({
 
           {/* Hard-Stop / Provisional Warning Strip */}
           {(sc.reason_codes.hard_stop_flags.length > 0 || sc.is_provisional) && (
-            <div className="rounded-2xl border border-[#A30653]/40 bg-[#FDF2F8] p-4 text-xs">
-              <div className="flex items-center gap-2 font-extrabold text-[#A30653]">
+            <div className="rounded-2xl border border-[#B42318]/40 bg-[#FEF3F2] p-4 text-xs">
+              <div className="flex items-center gap-2 font-extrabold text-[#B42318]">
                 <ShieldAlert className="h-4 w-4" />
                 {sc.reason_codes.hard_stop_flags.length > 0
                   ? 'Hard-Stop Governance Flags Triggered — Manual / Fraud Review Required'
                   : 'Provisional Assessment — Incomplete Evidence or <6 Months Coverage'}
               </div>
-              <ul className="mt-1.5 list-disc space-y-1 pl-5 text-[#5B4D72]">
+              <ul className="mt-1.5 list-disc space-y-1 pl-5 text-[#4A5878]">
                 {sc.reason_codes.hard_stop_flags.map((f: string, idx: number) => (
-                  <li key={`hs-${idx}`} className="font-semibold text-[#A30653]">{f}</li>
+                  <li key={`hs-${idx}`} className="font-semibold text-[#B42318]">{f}</li>
                 ))}
                 {sc.provisional_reasons.map((r: string, idx: number) => (
                   <li key={`pr-${idx}`}>{r}</li>
@@ -357,7 +357,7 @@ export const RiskScoringLab: React.FC<RiskScoringLabProps> = ({
           )}
 
           {/* Sub-Tab Switcher */}
-          <div className="flex flex-wrap gap-1.5 rounded-2xl border border-[#E6E0F0] bg-white px-4 py-2.5 text-xs">
+          <div className="flex flex-wrap gap-1.5 rounded-2xl border border-[#DCE4F2] bg-white px-4 py-2.5 text-xs">
             {(
               [
                 { id: 'documents', label: `Evidence & Documents (${documents.length})`, icon: Upload },
@@ -375,8 +375,8 @@ export const RiskScoringLab: React.FC<RiskScoringLabProps> = ({
                   onClick={() => setTab(t.id)}
                   className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 font-semibold transition ${
                     tab === t.id
-                      ? 'bg-[#310264] text-white shadow-xs'
-                      : 'text-[#5B4D72] hover:bg-[#FAF5FD] hover:text-[#310264]'
+                      ? 'bg-[#162E6E] text-white shadow-xs'
+                      : 'text-[#4A5878] hover:bg-[#F1F6FF] hover:text-[#162E6E]'
                   }`}
                 >
                   <Icon className="h-3.5 w-3.5" /> {t.label}
@@ -433,21 +433,21 @@ export const RiskScoringLab: React.FC<RiskScoringLabProps> = ({
                 {sc.category_scores.map((cat: any) => {
                   const pct = cat.maxPoints > 0 ? Math.round((cat.points / cat.maxPoints) * 100) : 0;
                   return (
-                    <div key={cat.category} className="rounded-2xl border border-[#E6E0F0] bg-white p-4 text-xs">
+                    <div key={cat.category} className="rounded-2xl border border-[#DCE4F2] bg-white p-4 text-xs">
                       <div className="flex items-center justify-between">
-                        <span className="font-bold text-[#9403AC]">Cat {cat.category}</span>
+                        <span className="font-bold text-[#0149C5]">Cat {cat.category}</span>
                         {cat.hasMissingFactors && <Badge tone="orange">Has N/A</Badge>}
                       </div>
-                      <div className="mt-1 font-bold text-[#310264]">{cat.name}</div>
+                      <div className="mt-1 font-bold text-[#162E6E]">{cat.name}</div>
                       <div className="mt-2 flex items-baseline justify-between font-mono-num">
-                        <span className="text-lg font-extrabold text-[#310264]">{cat.points}</span>
-                        <span className="text-[11px] text-[#5B4D72]">
+                        <span className="text-lg font-extrabold text-[#162E6E]">{cat.points}</span>
+                        <span className="text-[11px] text-[#4A5878]">
                           / {cat.assessedMax === cat.maxPoints ? cat.maxPoints : `${cat.assessedMax} (${cat.maxPoints} max)`}
                         </span>
                       </div>
-                      <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-[#E6E0F0]">
+                      <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-[#DCE4F2]">
                         <div
-                          className="h-full rounded-full bg-gradient-to-r from-[#310264] to-[#087F8C]"
+                          className="h-full rounded-full bg-gradient-to-r from-[#162E6E] to-[#126430]"
                           style={{ width: `${pct}%` }}
                         />
                       </div>
@@ -458,8 +458,8 @@ export const RiskScoringLab: React.FC<RiskScoringLabProps> = ({
 
               {/* Qualitative & Bureau Controls (Categories 3, 4, 5) */}
               <div className="grid gap-4 lg:grid-cols-3 text-xs">
-                <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 space-y-2.5">
-                  <h3 className="font-extrabold text-[#310264]">Cat 3: Company Structure & Resilience (20 pts)</h3>
+                <div className="rounded-2xl border border-[#DCE4F2] bg-white p-4 space-y-2.5">
+                  <h3 className="font-extrabold text-[#162E6E]">Cat 3: Company Structure & Resilience (20 pts)</h3>
                   {[
                     { key: 'keyPersonContinuityScore', label: '3.1 Key-person continuity (0–6)', max: 6 },
                     { key: 'managementDelegationScore', label: '3.2 Management delegation (0–4)', max: 4 },
@@ -468,18 +468,18 @@ export const RiskScoringLab: React.FC<RiskScoringLabProps> = ({
                     { key: 'registrationComplianceScore', label: '3.5 Licences & compliance (0–3)', max: 3 },
                   ].map((item) => (
                     <div key={item.key} className="flex items-center justify-between gap-2">
-                      <span className="text-[#5B4D72]">{item.label}</span>
+                      <span className="text-[#4A5878]">{item.label}</span>
                       <NumberField
                         type="number"
                         min={0}
                         max={item.max}
                         value={inputs[item.key] ?? 0}
                         onChange={(e) => setInputs({ ...inputs, [item.key]: Number(e.target.value) })}
-                        className="w-16 rounded-lg border border-[#E6E0F0] bg-[#FAF8FD] px-2 py-1 text-right font-mono-num font-bold text-[#310264]"
+                        className="w-16 rounded-lg border border-[#DCE4F2] bg-[#F7F9FE] px-2 py-1 text-right font-mono-num font-bold text-[#162E6E]"
                       />
                     </div>
                   ))}
-                  <label className="flex items-center gap-2 pt-1 font-semibold text-[#A30653]">
+                  <label className="flex items-center gap-2 pt-1 font-semibold text-[#B42318]">
                     <input
                       type="checkbox"
                       checked={!!inputs.legalEligibilityBreach}
@@ -489,14 +489,14 @@ export const RiskScoringLab: React.FC<RiskScoringLabProps> = ({
                   </label>
                 </div>
 
-                <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 space-y-2.5">
-                  <h3 className="font-extrabold text-[#310264]">Cat 4: Lawful CRB Bureau Status (10 pts)</h3>
+                <div className="rounded-2xl border border-[#DCE4F2] bg-white p-4 space-y-2.5">
+                  <h3 className="font-extrabold text-[#162E6E]">Cat 4: Lawful CRB Bureau Status (10 pts)</h3>
                   <div>
-                    <label className="mb-1 block text-[11px] font-semibold text-[#5B4D72]">4.1 Company History (4 pts)</label>
+                    <label className="mb-1 block text-[11px] font-semibold text-[#4A5878]">4.1 Company History (4 pts)</label>
                     <select
                       value={inputs.crbHistoryBand || ''}
                       onChange={(e) => setInputs({ ...inputs, crbHistoryBand: e.target.value || null })}
-                      className="w-full rounded-lg border border-[#E6E0F0] bg-[#FAF8FD] px-2.5 py-1.5"
+                      className="w-full rounded-lg border border-[#DCE4F2] bg-[#F7F9FE] px-2.5 py-1.5"
                     >
                       <option value="">N/A (Not supplied — Provisional)</option>
                       <option value="CLEAN_24M">4 pts — Established, clean 24m</option>
@@ -508,11 +508,11 @@ export const RiskScoringLab: React.FC<RiskScoringLabProps> = ({
                   </div>
                   <div className="grid grid-cols-2 gap-2">
                     <div>
-                      <label className="mb-1 block text-[11px] font-semibold text-[#5B4D72]">4.2 Arrears (2 pts)</label>
+                      <label className="mb-1 block text-[11px] font-semibold text-[#4A5878]">4.2 Arrears (2 pts)</label>
                       <select
                         value={inputs.crbCurrentArrearsBand || ''}
                         onChange={(e) => setInputs({ ...inputs, crbCurrentArrearsBand: e.target.value || null })}
-                        className="w-full rounded-lg border border-[#E6E0F0] bg-[#FAF8FD] px-2 py-1.5"
+                        className="w-full rounded-lg border border-[#DCE4F2] bg-[#F7F9FE] px-2 py-1.5"
                       >
                         <option value="NONE">2 — None</option>
                         <option value="MINOR_1_29_OR_RECENT_CURED">1 — 1–29 DPD</option>
@@ -520,11 +520,11 @@ export const RiskScoringLab: React.FC<RiskScoringLabProps> = ({
                       </select>
                     </div>
                     <div>
-                      <label className="mb-1 block text-[11px] font-semibold text-[#5B4D72]">4.3 Directors (2 pts)</label>
+                      <label className="mb-1 block text-[11px] font-semibold text-[#4A5878]">4.3 Directors (2 pts)</label>
                       <select
                         value={inputs.crbDirectorsBand || ''}
                         onChange={(e) => setInputs({ ...inputs, crbDirectorsBand: e.target.value || null })}
-                        className="w-full rounded-lg border border-[#E6E0F0] bg-[#FAF8FD] px-2 py-1.5"
+                        className="w-full rounded-lg border border-[#DCE4F2] bg-[#F7F9FE] px-2 py-1.5"
                       >
                         <option value="CLEAN">2 — Clean</option>
                         <option value="THIN_OR_OLD_RESOLVED">1 — Thin/Old</option>
@@ -532,7 +532,7 @@ export const RiskScoringLab: React.FC<RiskScoringLabProps> = ({
                       </select>
                     </div>
                   </div>
-                  <label className="flex items-center gap-2 font-semibold text-[#A30653]">
+                  <label className="flex items-center gap-2 font-semibold text-[#B42318]">
                     <input
                       type="checkbox"
                       checked={!!inputs.crbUnderActiveDispute}
@@ -542,10 +542,10 @@ export const RiskScoringLab: React.FC<RiskScoringLabProps> = ({
                   </label>
                 </div>
 
-                <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 space-y-2.5">
-                  <h3 className="font-extrabold text-[#310264]">Cat 5: Operating Maturity (5 pts) & Reasons</h3>
+                <div className="rounded-2xl border border-[#DCE4F2] bg-white p-4 space-y-2.5">
+                  <h3 className="font-extrabold text-[#162E6E]">Cat 5: Operating Maturity (5 pts) & Reasons</h3>
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[#5B4D72]">5.1 Verified Trading Years</span>
+                    <span className="text-[#4A5878]">5.1 Verified Trading Years</span>
                     <div className="flex items-center gap-1.5">
                       <NumberField
                         type="number"
@@ -554,7 +554,7 @@ export const RiskScoringLab: React.FC<RiskScoringLabProps> = ({
                         disabled={inputs.verifiedYearsOperating === null}
                         value={inputs.verifiedYearsOperating ?? ''}
                         onChange={(e) => setInputs({ ...inputs, verifiedYearsOperating: Number(e.target.value) })}
-                        className="w-16 rounded-lg border border-[#E6E0F0] bg-[#FAF8FD] px-2 py-1 text-right font-mono-num font-bold"
+                        className="w-16 rounded-lg border border-[#DCE4F2] bg-[#F7F9FE] px-2 py-1 text-right font-mono-num font-bold"
                       />
                       <button
                         type="button"
@@ -564,26 +564,26 @@ export const RiskScoringLab: React.FC<RiskScoringLabProps> = ({
                             verifiedYearsOperating: inputs.verifiedYearsOperating === null ? 4.5 : null,
                           })
                         }
-                        className="rounded-lg border border-[#E6E0F0] px-2 py-1 text-[10px] font-bold text-[#5B4D72]"
+                        className="rounded-lg border border-[#DCE4F2] px-2 py-1 text-[10px] font-bold text-[#4A5878]"
                       >
                         {inputs.verifiedYearsOperating === null ? 'Set Yrs' : 'Mark N/A'}
                       </button>
                     </div>
                   </div>
-                  <div className="rounded-xl bg-[#FAF8FD] p-2.5 space-y-1">
-                    <div className="text-[10px] font-bold uppercase text-[#087F8C]">Positive Contributors</div>
+                  <div className="rounded-xl bg-[#F7F9FE] p-2.5 space-y-1">
+                    <div className="text-[10px] font-bold uppercase text-[#17803A]">Positive Contributors</div>
                     {sc.reason_codes.positive.length === 0 ? (
-                      <div className="text-[11px] text-[#5B4D72]">None flagged yet.</div>
+                      <div className="text-[11px] text-[#4A5878]">None flagged yet.</div>
                     ) : (
                       sc.reason_codes.positive.slice(0, 3).map((r: string, i: number) => (
-                        <div key={i} className="text-[11px] text-[#310264]">• {r}</div>
+                        <div key={i} className="text-[11px] text-[#162E6E]">• {r}</div>
                       ))
                     )}
                     {sc.reason_codes.negative.length > 0 && (
                       <>
-                        <div className="pt-1 text-[10px] font-bold uppercase text-[#A30653]">Negative Contributors</div>
+                        <div className="pt-1 text-[10px] font-bold uppercase text-[#B42318]">Negative Contributors</div>
                         {sc.reason_codes.negative.slice(0, 3).map((r: string, i: number) => (
-                          <div key={i} className="text-[11px] text-[#A30653]">• {r}</div>
+                          <div key={i} className="text-[11px] text-[#B42318]">• {r}</div>
                         ))}
                       </>
                     )}
@@ -592,9 +592,9 @@ export const RiskScoringLab: React.FC<RiskScoringLabProps> = ({
               </div>
 
               {/* Full 25-Factor Explainable Audit Table */}
-              <div className="overflow-x-auto rounded-2xl border border-[#E6E0F0] bg-white">
+              <div className="overflow-x-auto rounded-2xl border border-[#DCE4F2] bg-white">
                 <table className="w-full text-left text-xs">
-                  <thead className="border-b border-[#E6E0F0] bg-[#FAF8FD] text-[10px] font-bold uppercase text-[#5B4D72]">
+                  <thead className="border-b border-[#DCE4F2] bg-[#F7F9FE] text-[10px] font-bold uppercase text-[#4A5878]">
                     <tr>
                       <th className="px-4 py-2.5">Code & Factor</th>
                       <th className="px-4 py-2.5">Observed Value</th>
@@ -604,24 +604,24 @@ export const RiskScoringLab: React.FC<RiskScoringLabProps> = ({
                       <th className="px-4 py-2.5 text-right">Override</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[#E6E0F0]">
+                  <tbody className="divide-y divide-[#DCE4F2]">
                     {sc.category_scores.flatMap((c: any) => c.factors).map((f: any) => (
-                      <tr key={f.code} className="hover:bg-[#FAF8FD]">
+                      <tr key={f.code} className="hover:bg-[#F7F9FE]">
                         <td className="px-4 py-2.5">
-                          <span className="font-mono-num font-bold text-[#9403AC]">{f.code}</span>{' '}
-                          <span className="font-semibold text-[#310264]">{f.label}</span>
+                          <span className="font-mono-num font-bold text-[#0149C5]">{f.code}</span>{' '}
+                          <span className="font-semibold text-[#162E6E]">{f.label}</span>
                           {f.exceptionFlag && (
                             <Badge tone="magenta" className="ml-1.5">{f.exceptionFlag}</Badge>
                           )}
                         </td>
-                        <td className="px-4 py-2.5 font-mono-num text-[#1A0D2E]">{f.observedValue}</td>
-                        <td className="px-4 py-2.5 text-[#5B4D72]">{f.thresholdMet}</td>
-                        <td className="px-4 py-2.5 text-[11px] text-[#5B4D72]">{f.evidenceRef}</td>
+                        <td className="px-4 py-2.5 font-mono-num text-[#0F1B3D]">{f.observedValue}</td>
+                        <td className="px-4 py-2.5 text-[#4A5878]">{f.thresholdMet}</td>
+                        <td className="px-4 py-2.5 text-[11px] text-[#4A5878]">{f.evidenceRef}</td>
                         <td className="px-4 py-2.5 text-right font-mono-num font-extrabold">
                           {f.status === 'NA' ? (
                             <Badge tone="orange">N/A</Badge>
                           ) : (
-                            <span className={f.points === 0 ? 'text-[#A30653]' : 'text-[#310264]'}>
+                            <span className={f.points === 0 ? 'text-[#B42318]' : 'text-[#162E6E]'}>
                               {f.points} / {f.maxPoints}
                             </span>
                           )}
@@ -638,12 +638,12 @@ export const RiskScoringLab: React.FC<RiskScoringLabProps> = ({
                                   rationale: '',
                                 });
                               }}
-                              className="inline-flex items-center gap-1 rounded-lg border border-[#E6E0F0] px-2 py-1 text-[10px] font-semibold text-[#310264] hover:bg-[#FAF5FD]"
+                              className="inline-flex items-center gap-1 rounded-lg border border-[#DCE4F2] px-2 py-1 text-[10px] font-semibold text-[#162E6E] hover:bg-[#F1F6FF]"
                             >
                               <Edit3 className="h-3 w-3" /> Override
                             </button>
                           ) : (
-                            <span className="text-[10px] text-[#5B4D72]">Locked</span>
+                            <span className="text-[10px] text-[#4A5878]">Locked</span>
                           )}
                         </td>
                       </tr>
@@ -658,7 +658,7 @@ export const RiskScoringLab: React.FC<RiskScoringLabProps> = ({
           {tab === 'timing' && (
             <div className="space-y-4">
               {sc.payment_timing.insufficient_history_warning && (
-                <div className="flex items-center gap-2 rounded-2xl border border-[#FE9A02]/50 bg-[#FFFBEB] px-4 py-3 text-xs font-bold text-[#9C5C00]">
+                <div className="flex items-center gap-2 rounded-2xl border border-[#F59E0B]/50 bg-[#FFFBEB] px-4 py-3 text-xs font-bold text-[#9C5C00]">
                   <AlertTriangle className="h-4 w-4 shrink-0" />
                   {sc.payment_timing.insufficient_history_warning}
                 </div>
@@ -666,13 +666,13 @@ export const RiskScoringLab: React.FC<RiskScoringLabProps> = ({
 
               <div className="grid gap-4 lg:grid-cols-12">
                 {/* Visual Six-Window Daily-Normalized Bar Chart (8 cols) */}
-                <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5 lg:col-span-8">
+                <div className="rounded-2xl border border-[#DCE4F2] bg-white p-5 lg:col-span-8">
                   <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
                     <div>
-                      <h2 className="text-sm font-extrabold text-[#310264]">
+                      <h2 className="text-sm font-extrabold text-[#162E6E]">
                         Average Daily Verified Operating Receipts by Date Window
                       </h2>
-                      <p className="text-[11px] text-[#5B4D72]">
+                      <p className="text-[11px] text-[#4A5878]">
                         Non-overlapping calendar-normalized windows (26th–Month-End normalized by actual days)
                       </p>
                     </div>
@@ -687,33 +687,33 @@ export const RiskScoringLab: React.FC<RiskScoringLabProps> = ({
                         {wins.map((w) => {
                           const hPct = Math.max(12, Math.round((w.avgDailyKes / maxDaily) * 100));
                           const barColor = w.isPeak
-                            ? 'bg-gradient-to-t from-[#087F8C] to-[#0CB5C7]'
+                            ? 'bg-gradient-to-t from-[#126430] to-[#126430]'
                             : w.isLowest
-                            ? 'bg-gradient-to-t from-[#A30653] to-[#D61E77]'
-                            : 'bg-gradient-to-t from-[#310264] to-[#9403AC]';
+                            ? 'bg-gradient-to-t from-[#B45309] to-[#F59E0B]'
+                            : 'bg-gradient-to-t from-[#162E6E] to-[#0149C5]';
                           return (
                             <div key={w.windowId} className="flex flex-col items-center">
-                              <div className="mb-1 text-center font-mono-num text-[10px] font-extrabold text-[#310264]">
+                              <div className="mb-1 text-center font-mono-num text-[10px] font-extrabold text-[#162E6E]">
                                 KES {Math.round(w.avgDailyKes / 1000)}k/d
                               </div>
-                              <div className="flex h-44 w-full items-end rounded-xl bg-[#FAF8FD] p-1.5 border border-[#E6E0F0]">
+                              <div className="flex h-44 w-full items-end rounded-xl bg-[#F7F9FE] p-1.5 border border-[#DCE4F2]">
                                 <div
                                   className={`w-full rounded-lg transition-all ${barColor}`}
                                   style={{ height: `${hPct}%` }}
                                   title={`${w.label}: KES ${w.avgDailyKes.toLocaleString()}/day (${w.sharePct}% share, ${w.txCount} txs)`}
                                 />
                               </div>
-                              <div className="mt-2 text-center text-[11px] font-bold text-[#310264]">{w.label}</div>
-                              <div className="font-mono-num text-[10px] font-semibold text-[#5B4D72]">
+                              <div className="mt-2 text-center text-[11px] font-bold text-[#162E6E]">{w.label}</div>
+                              <div className="font-mono-num text-[10px] font-semibold text-[#4A5878]">
                                 {w.sharePct}% • {w.txCount} tx
                               </div>
                               {w.isPeak && (
-                                <span className="mt-1 rounded-full bg-[#087F8C]/15 px-1.5 py-0.5 text-[9px] font-extrabold text-[#06636D]">
+                                <span className="mt-1 rounded-full bg-[#17803A]/15 px-1.5 py-0.5 text-[9px] font-extrabold text-[#126430]">
                                   PEAK
                                 </span>
                               )}
                               {w.isLowest && (
-                                <span className="mt-1 rounded-full bg-[#A30653]/15 px-1.5 py-0.5 text-[9px] font-extrabold text-[#A30653]">
+                                <span className="mt-1 rounded-full bg-[#B42318]/15 px-1.5 py-0.5 text-[9px] font-extrabold text-[#B42318]">
                                   LOWEST
                                 </span>
                               )}
@@ -726,35 +726,35 @@ export const RiskScoringLab: React.FC<RiskScoringLabProps> = ({
                 </div>
 
                 {/* Peak / Lowest Summary & Payment-Cycle Controls (4 cols) */}
-                <div className="space-y-3 rounded-2xl border border-[#E6E0F0] bg-white p-5 text-xs lg:col-span-4">
-                  <h3 className="font-extrabold text-[#310264]">Payment-Cycle Reliability (Factor 1.6)</h3>
-                  <div className="rounded-xl border border-[#087F8C]/30 bg-[#F0FAFB] p-3">
-                    <div className="text-[10px] font-bold uppercase text-[#06636D]">Peak Collection Window</div>
-                    <div className="mt-0.5 text-sm font-extrabold text-[#310264]">
+                <div className="space-y-3 rounded-2xl border border-[#DCE4F2] bg-white p-5 text-xs lg:col-span-4">
+                  <h3 className="font-extrabold text-[#162E6E]">Payment-Cycle Reliability (Factor 1.6)</h3>
+                  <div className="rounded-xl border border-[#17803A]/30 bg-[#F2FAF3] p-3">
+                    <div className="text-[10px] font-bold uppercase text-[#126430]">Peak Collection Window</div>
+                    <div className="mt-0.5 text-sm font-extrabold text-[#162E6E]">
                       {sc.payment_timing.peak_payment_window?.label || 'N/A'} — KES{' '}
                       {(sc.payment_timing.peak_payment_window?.avgDailyKes || 0).toLocaleString()}/day
                     </div>
                   </div>
-                  <div className="rounded-xl border border-[#A30653]/30 bg-[#FDF2F8] p-3">
-                    <div className="text-[10px] font-bold uppercase text-[#A30653]">Lowest Collection Window</div>
-                    <div className="mt-0.5 text-sm font-extrabold text-[#310264]">
+                  <div className="rounded-xl border border-[#B42318]/30 bg-[#FEF3F2] p-3">
+                    <div className="text-[10px] font-bold uppercase text-[#B42318]">Lowest Collection Window</div>
+                    <div className="mt-0.5 text-sm font-extrabold text-[#162E6E]">
                       {sc.payment_timing.lowest_payment_window?.label || 'N/A'} — KES{' '}
                       {(sc.payment_timing.lowest_payment_window?.avgDailyKes || 0).toLocaleString()}/day
                     </div>
                   </div>
                   <div>
-                    <label className="mb-1 block font-bold text-[#310264]">Peak / Adjacent Window Repeatability (%)</label>
+                    <label className="mb-1 block font-bold text-[#162E6E]">Peak / Adjacent Window Repeatability (%)</label>
                     <NumberField
                       type="number"
                       min={0}
                       max={100}
                       value={inputs.peakWindowRepeatPct ?? 0}
                       onChange={(e) => setInputs({ ...inputs, peakWindowRepeatPct: Number(e.target.value) })}
-                      className="w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] px-3 py-2 font-mono-num"
+                      className="w-full rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] px-3 py-2 font-mono-num"
                     />
                   </div>
                   <div>
-                    <label className="mb-1 block font-bold text-[#310264]">
+                    <label className="mb-1 block font-bold text-[#162E6E]">
                       Months w/ Liquidity Shortfall Near Obligations
                     </label>
                     <NumberField
@@ -763,9 +763,9 @@ export const RiskScoringLab: React.FC<RiskScoringLabProps> = ({
                       max={12}
                       value={inputs.shortfallMonthsCount}
                       onChange={(e) => setInputs({ ...inputs, shortfallMonthsCount: Number(e.target.value) })}
-                      className="w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] px-3 py-2 font-mono-num"
+                      className="w-full rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] px-3 py-2 font-mono-num"
                     />
-                    <p className="mt-1 text-[10px] text-[#A30653]">
+                    <p className="mt-1 text-[10px] text-[#B42318]">
                       Rule 1.6 Override: 2+ shortfall months forces Factor 1.6 to 0/5 regardless of peak %.
                     </p>
                   </div>
@@ -773,9 +773,9 @@ export const RiskScoringLab: React.FC<RiskScoringLabProps> = ({
               </div>
 
               {/* Six-Window Transaction & Ticket Table (Editable) */}
-              <div className="overflow-x-auto rounded-2xl border border-[#E6E0F0] bg-white">
+              <div className="overflow-x-auto rounded-2xl border border-[#DCE4F2] bg-white">
                 <table className="w-full text-left text-xs">
-                  <thead className="border-b border-[#E6E0F0] bg-[#FAF8FD] text-[10px] font-bold uppercase text-[#5B4D72]">
+                  <thead className="border-b border-[#DCE4F2] bg-[#F7F9FE] text-[10px] font-bold uppercase text-[#4A5878]">
                     <tr>
                       <th className="px-4 py-2.5">Date Window</th>
                       <th className="px-4 py-2.5">Calendar Days</th>
@@ -786,10 +786,10 @@ export const RiskScoringLab: React.FC<RiskScoringLabProps> = ({
                       <th className="px-4 py-2.5">Avg / Median Ticket</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[#E6E0F0]">
+                  <tbody className="divide-y divide-[#DCE4F2]">
                     {sc.payment_timing.windows.map((w: any, idx: number) => (
                       <tr key={w.windowId}>
-                        <td className="px-4 py-2.5 font-bold text-[#310264]">W{w.windowId}: {w.label}</td>
+                        <td className="px-4 py-2.5 font-bold text-[#162E6E]">W{w.windowId}: {w.label}</td>
                         <td className="px-4 py-2.5 font-mono-num">{w.calendarDays}d</td>
                         <td className="px-4 py-2.5">
                           <NumberField
@@ -801,10 +801,10 @@ export const RiskScoringLab: React.FC<RiskScoringLabProps> = ({
                               next[idx] = { ...next[idx], verifiedReceiptsKes: Number(e.target.value) };
                               setInputs({ ...inputs, paymentWindows: next });
                             }}
-                            className="w-32 rounded-lg border border-[#E6E0F0] bg-[#FAF8FD] px-2 py-1 font-mono-num font-bold"
+                            className="w-32 rounded-lg border border-[#DCE4F2] bg-[#F7F9FE] px-2 py-1 font-mono-num font-bold"
                           />
                         </td>
-                        <td className="px-4 py-2.5 font-mono-num font-bold text-[#087F8C]">
+                        <td className="px-4 py-2.5 font-mono-num font-bold text-[#17803A]">
                           KES {w.avgDailyKes.toLocaleString()}
                         </td>
                         <td className="px-4 py-2.5 font-mono-num">{w.sharePct}%</td>
@@ -818,10 +818,10 @@ export const RiskScoringLab: React.FC<RiskScoringLabProps> = ({
                               next[idx] = { ...next[idx], txCount: Number(e.target.value) };
                               setInputs({ ...inputs, paymentWindows: next });
                             }}
-                            className="w-20 rounded-lg border border-[#E6E0F0] bg-[#FAF8FD] px-2 py-1 font-mono-num"
+                            className="w-20 rounded-lg border border-[#DCE4F2] bg-[#F7F9FE] px-2 py-1 font-mono-num"
                           />
                         </td>
-                        <td className="px-4 py-2.5 font-mono-num text-[#5B4D72]">
+                        <td className="px-4 py-2.5 font-mono-num text-[#4A5878]">
                           KES {w.avgTicketKes.toLocaleString()} / {w.medianTicketKes.toLocaleString()}
                         </td>
                       </tr>
@@ -836,35 +836,35 @@ export const RiskScoringLab: React.FC<RiskScoringLabProps> = ({
           {tab === 'financials' && (
             <div className="grid gap-5 lg:grid-cols-12 text-xs">
               {/* Left: Statement Coverage, Reconciliation & Revenue Inputs (7 cols) */}
-              <div className="space-y-4 rounded-2xl border border-[#E6E0F0] bg-white p-5 lg:col-span-7">
-                <h2 className="text-sm font-extrabold text-[#310264]">
+              <div className="space-y-4 rounded-2xl border border-[#DCE4F2] bg-white p-5 lg:col-span-7">
+                <h2 className="text-sm font-extrabold text-[#162E6E]">
                   Statement Coverage, Reconciliation & Cash-Flow Inputs
                 </h2>
 
                 <div className="grid gap-3 sm:grid-cols-3">
                   <div>
-                    <label className="mb-1 block font-bold text-[#310264]">Coverage Months (Min 6)</label>
+                    <label className="mb-1 block font-bold text-[#162E6E]">Coverage Months (Min 6)</label>
                     <NumberField
                       type="number"
                       min={1}
                       max={24}
                       value={inputs.statementCoverageMonths}
                       onChange={(e) => setInputs({ ...inputs, statementCoverageMonths: Number(e.target.value) })}
-                      className="w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] px-3 py-2 font-mono-num"
+                      className="w-full rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] px-3 py-2 font-mono-num"
                     />
                   </div>
                   <div>
-                    <label className="mb-1 block font-bold text-[#310264]">Excluded Transfers (KES)</label>
+                    <label className="mb-1 block font-bold text-[#162E6E]">Excluded Transfers (KES)</label>
                     <NumberField
                       type="number"
                       min={0}
                       value={inputs.excludedTransfersKes}
                       onChange={(e) => setInputs({ ...inputs, excludedTransfersKes: Number(e.target.value) })}
-                      className="w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] px-3 py-2 font-mono-num"
+                      className="w-full rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] px-3 py-2 font-mono-num"
                     />
                   </div>
                   <div>
-                    <label className="mb-1 block font-bold text-[#310264]">Verified Inflows (%)</label>
+                    <label className="mb-1 block font-bold text-[#162E6E]">Verified Inflows (%)</label>
                     <NumberField
                       type="number"
                       min={0}
@@ -872,13 +872,13 @@ export const RiskScoringLab: React.FC<RiskScoringLabProps> = ({
                       step="0.5"
                       value={inputs.verifiedOperatingInflowsPct ?? 0}
                       onChange={(e) => setInputs({ ...inputs, verifiedOperatingInflowsPct: Number(e.target.value) })}
-                      className="w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] px-3 py-2 font-mono-num"
+                      className="w-full rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] px-3 py-2 font-mono-num"
                     />
                   </div>
                 </div>
 
-                <div className="flex flex-wrap gap-4 rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-3">
-                  <label className="flex items-center gap-2 font-semibold text-[#310264]">
+                <div className="flex flex-wrap gap-4 rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-3">
+                  <label className="flex items-center gap-2 font-semibold text-[#162E6E]">
                     <input
                       type="checkbox"
                       checked={inputs.reconciledWithinTolerance}
@@ -886,7 +886,7 @@ export const RiskScoringLab: React.FC<RiskScoringLabProps> = ({
                     />
                     Opening + Credits − Debits = Closing (Reconciled)
                   </label>
-                  <label className="flex items-center gap-2 font-semibold text-[#A30653]">
+                  <label className="flex items-center gap-2 font-semibold text-[#B42318]">
                     <input
                       type="checkbox"
                       checked={!!inputs.statementIntegrityConcern}
@@ -898,7 +898,7 @@ export const RiskScoringLab: React.FC<RiskScoringLabProps> = ({
 
                 <div className="grid gap-3 sm:grid-cols-2">
                   <div>
-                    <label className="mb-1 block font-bold text-[#310264]">Monthly Operating Revenue (KES)</label>
+                    <label className="mb-1 block font-bold text-[#162E6E]">Monthly Operating Revenue (KES)</label>
                     <NumberField
                       type="number"
                       min={0}
@@ -907,78 +907,78 @@ export const RiskScoringLab: React.FC<RiskScoringLabProps> = ({
                         const rev = Number(e.target.value);
                         setInputs({ ...inputs, monthlyOperatingRevenueKes: rev, ttmOperatingReceiptsKes: rev * 12 });
                       }}
-                      className="w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] px-3 py-2 font-mono-num"
+                      className="w-full rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] px-3 py-2 font-mono-num"
                     />
                   </div>
                   <div>
-                    <label className="mb-1 block font-bold text-[#310264]">Monthly Operating Expense (KES)</label>
+                    <label className="mb-1 block font-bold text-[#162E6E]">Monthly Operating Expense (KES)</label>
                     <NumberField
                       type="number"
                       min={0}
                       value={inputs.monthlyOperatingExpenseKes}
                       onChange={(e) => setInputs({ ...inputs, monthlyOperatingExpenseKes: Number(e.target.value) })}
-                      className="w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] px-3 py-2 font-mono-num"
+                      className="w-full rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] px-3 py-2 font-mono-num"
                     />
                   </div>
                   <div>
-                    <label className="mb-1 block font-bold text-[#310264]">Existing Monthly Debt Service (KES)</label>
+                    <label className="mb-1 block font-bold text-[#162E6E]">Existing Monthly Debt Service (KES)</label>
                     <NumberField
                       type="number"
                       min={0}
                       value={inputs.existingMonthlyDebtServiceKes}
                       onChange={(e) => setInputs({ ...inputs, existingMonthlyDebtServiceKes: Number(e.target.value) })}
-                      className="w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] px-3 py-2 font-mono-num"
+                      className="w-full rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] px-3 py-2 font-mono-num"
                     />
                   </div>
                   <div>
-                    <label className="mb-1 block font-bold text-[#310264]">Proposed Monthly Instalment (KES)</label>
+                    <label className="mb-1 block font-bold text-[#162E6E]">Proposed Monthly Instalment (KES)</label>
                     <NumberField
                       type="number"
                       min={0}
                       value={inputs.proposedMonthlyInstalmentKes}
                       onChange={(e) => setInputs({ ...inputs, proposedMonthlyInstalmentKes: Number(e.target.value) })}
-                      className="w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] px-3 py-2 font-mono-num"
+                      className="w-full rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] px-3 py-2 font-mono-num"
                     />
                   </div>
                 </div>
 
                 <div className="grid gap-3 sm:grid-cols-3">
                   <div>
-                    <label className="mb-1 block font-bold text-[#310264]">Liquidity Buffer (Days)</label>
+                    <label className="mb-1 block font-bold text-[#162E6E]">Liquidity Buffer (Days)</label>
                     <NumberField
                       type="number"
                       min={0}
                       value={inputs.liquidityBufferDays ?? 0}
                       onChange={(e) => setInputs({ ...inputs, liquidityBufferDays: Number(e.target.value) })}
-                      className="w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] px-3 py-2 font-mono-num"
+                      className="w-full rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] px-3 py-2 font-mono-num"
                     />
                   </div>
                   <div>
-                    <label className="mb-1 block font-bold text-[#310264]">Top-Customer Share (%)</label>
+                    <label className="mb-1 block font-bold text-[#162E6E]">Top-Customer Share (%)</label>
                     <NumberField
                       type="number"
                       min={0}
                       max={100}
                       value={inputs.topCustomerSharePct ?? 0}
                       onChange={(e) => setInputs({ ...inputs, topCustomerSharePct: Number(e.target.value) })}
-                      className="w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] px-3 py-2 font-mono-num"
+                      className="w-full rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] px-3 py-2 font-mono-num"
                     />
                   </div>
                   <div>
-                    <label className="mb-1 block font-bold text-[#310264]">Positive Cash Months (0–6)</label>
+                    <label className="mb-1 block font-bold text-[#162E6E]">Positive Cash Months (0–6)</label>
                     <NumberField
                       type="number"
                       min={0}
                       max={6}
                       value={inputs.positiveCashFlowMonths6m ?? 0}
                       onChange={(e) => setInputs({ ...inputs, positiveCashFlowMonths6m: Number(e.target.value) })}
-                      className="w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] px-3 py-2 font-mono-num"
+                      className="w-full rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] px-3 py-2 font-mono-num"
                     />
                   </div>
                 </div>
 
-                <div className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-3.5 space-y-2.5">
-                  <label className="flex items-center gap-2 font-bold text-[#310264]">
+                <div className="rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-3.5 space-y-2.5">
+                  <label className="flex items-center gap-2 font-bold text-[#162E6E]">
                     <input
                       type="checkbox"
                       checked={inputs.recurringRevenueEvidenced}
@@ -988,13 +988,13 @@ export const RiskScoringLab: React.FC<RiskScoringLabProps> = ({
                   </label>
                   {inputs.recurringRevenueEvidenced && (
                     <div>
-                      <label className="mb-1 block font-bold text-[#310264]">Verified MRR (KES) → auto computes DRR (÷30.4) & ARR (×12)</label>
+                      <label className="mb-1 block font-bold text-[#162E6E]">Verified MRR (KES) → auto computes DRR (÷30.4) & ARR (×12)</label>
                       <NumberField
                         type="number"
                         min={0}
                         value={inputs.mrrVerifiedKes ?? 0}
                         onChange={(e) => setInputs({ ...inputs, mrrVerifiedKes: Number(e.target.value) })}
-                        className="w-full rounded-xl border border-[#E6E0F0] bg-white px-3 py-2 font-mono-num"
+                        className="w-full rounded-xl border border-[#DCE4F2] bg-white px-3 py-2 font-mono-num"
                       />
                     </div>
                   )}
@@ -1003,38 +1003,38 @@ export const RiskScoringLab: React.FC<RiskScoringLabProps> = ({
 
               {/* Right: Computed Core Financial Indicators (5 cols) */}
               <div className="space-y-4 lg:col-span-5">
-                <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5 space-y-3">
-                  <h3 className="text-sm font-extrabold text-[#310264]">Derived Financial Indicators (Appendix C)</h3>
+                <div className="rounded-2xl border border-[#DCE4F2] bg-white p-5 space-y-3">
+                  <h3 className="text-sm font-extrabold text-[#162E6E]">Derived Financial Indicators (Appendix C)</h3>
                   <div className="grid grid-cols-2 gap-2.5">
-                    <div className="rounded-xl bg-[#FAF8FD] p-3 border border-[#E6E0F0]">
-                      <div className="text-[10px] text-[#5B4D72]">TTM Operating Receipts</div>
-                      <div className="font-mono-num text-sm font-extrabold text-[#310264]">
+                    <div className="rounded-xl bg-[#F7F9FE] p-3 border border-[#DCE4F2]">
+                      <div className="text-[10px] text-[#4A5878]">TTM Operating Receipts</div>
+                      <div className="font-mono-num text-sm font-extrabold text-[#162E6E]">
                         KES {sc.financial_metrics.ttm_operating_receipts_kes.toLocaleString()}
                       </div>
                     </div>
-                    <div className="rounded-xl bg-[#FAF8FD] p-3 border border-[#E6E0F0]">
-                      <div className="text-[10px] text-[#5B4D72]">Operating Profit Margin</div>
-                      <div className="font-mono-num text-sm font-extrabold text-[#087F8C]">
+                    <div className="rounded-xl bg-[#F7F9FE] p-3 border border-[#DCE4F2]">
+                      <div className="text-[10px] text-[#4A5878]">Operating Profit Margin</div>
+                      <div className="font-mono-num text-sm font-extrabold text-[#17803A]">
                         {sc.financial_metrics.operating_margin_pct}%
                       </div>
                     </div>
-                    <div className="rounded-xl bg-[#FAF8FD] p-3 border border-[#E6E0F0]">
-                      <div className="text-[10px] text-[#5B4D72]">Pro-forma DSCR</div>
-                      <div className="font-mono-num text-sm font-extrabold text-[#310264]">
+                    <div className="rounded-xl bg-[#F7F9FE] p-3 border border-[#DCE4F2]">
+                      <div className="text-[10px] text-[#4A5878]">Pro-forma DSCR</div>
+                      <div className="font-mono-num text-sm font-extrabold text-[#162E6E]">
                         {sc.financial_metrics.dscr_proforma !== null ? `${sc.financial_metrics.dscr_proforma}x` : 'N/A'}
                       </div>
                     </div>
-                    <div className="rounded-xl bg-[#FAF8FD] p-3 border border-[#E6E0F0]">
-                      <div className="text-[10px] text-[#5B4D72]">Liquidity Buffer</div>
-                      <div className="font-mono-num text-sm font-extrabold text-[#F86805]">
+                    <div className="rounded-xl bg-[#F7F9FE] p-3 border border-[#DCE4F2]">
+                      <div className="text-[10px] text-[#4A5878]">Liquidity Buffer</div>
+                      <div className="font-mono-num text-sm font-extrabold text-[#0149C5]">
                         {sc.financial_metrics.liquidity_buffer_days ?? 'N/A'} days
                       </div>
                     </div>
                   </div>
 
                   {sc.financial_metrics.recurring_evidenced ? (
-                    <div className="rounded-xl border border-[#087F8C]/30 bg-[#F0FAFB] p-3.5 space-y-1.5">
-                      <div className="font-bold text-[#06636D]">Verified Recurring Run-Rate (MRR / DRR / ARR)</div>
+                    <div className="rounded-xl border border-[#17803A]/30 bg-[#F2FAF3] p-3.5 space-y-1.5">
+                      <div className="font-bold text-[#126430]">Verified Recurring Run-Rate (MRR / DRR / ARR)</div>
                       <div className="flex justify-between font-mono-num">
                         <span>MRR:</span> <strong>KES {(sc.financial_metrics.mrr_verified_kes || 0).toLocaleString()}</strong>
                       </div>
@@ -1044,20 +1044,20 @@ export const RiskScoringLab: React.FC<RiskScoringLabProps> = ({
                       <div className="flex justify-between font-mono-num">
                         <span>ARR (MRR × 12):</span> <strong>KES {(sc.financial_metrics.arr_verified_kes || 0).toLocaleString()}</strong>
                       </div>
-                      <div className="flex justify-between border-t border-[#087F8C]/20 pt-1.5 font-mono-num">
+                      <div className="flex justify-between border-t border-[#17803A]/20 pt-1.5 font-mono-num">
                         <span>70% ISP ARR Cap:</span>
-                        <strong className={sc.financial_metrics.arr_cap_breached ? 'text-[#A30653]' : 'text-[#087F8C]'}>
+                        <strong className={sc.financial_metrics.arr_cap_breached ? 'text-[#B42318]' : 'text-[#17803A]'}>
                           KES {(sc.financial_metrics.arr_70pct_cap_kes || 0).toLocaleString()}
                           {sc.financial_metrics.arr_cap_breached ? ' (BREACHED)' : ' (PASS)'}
                         </strong>
                       </div>
                     </div>
                   ) : (
-                    <div className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-3.5">
-                      <div className="font-bold text-[#310264]">Non-Recurring Business Model</div>
-                      <p className="mt-1 text-[11px] text-[#5B4D72]">
+                    <div className="rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-3.5">
+                      <div className="font-bold text-[#162E6E]">Non-Recurring Business Model</div>
+                      <p className="mt-1 text-[11px] text-[#4A5878]">
                         MRR/DRR/ARR suppressed per Section 4.1 (not evidenced). Annualised operating-receipt estimate:{' '}
-                        <strong className="font-mono-num text-[#310264]">
+                        <strong className="font-mono-num text-[#162E6E]">
                           KES {sc.financial_metrics.annualised_estimate_kes.toLocaleString()}
                         </strong>.
                       </p>
@@ -1072,16 +1072,16 @@ export const RiskScoringLab: React.FC<RiskScoringLabProps> = ({
           {tab === 'governance' && (
             <div className="grid gap-5 lg:grid-cols-12 text-xs">
               {/* Left: Separate Data Confidence Editor (6 cols) */}
-              <div className="space-y-4 rounded-2xl border border-[#E6E0F0] bg-white p-5 lg:col-span-6">
+              <div className="space-y-4 rounded-2xl border border-[#DCE4F2] bg-white p-5 lg:col-span-6">
                 <div className="flex items-center justify-between">
-                  <h2 className="text-sm font-extrabold text-[#310264]">
+                  <h2 className="text-sm font-extrabold text-[#162E6E]">
                     Separate Data Confidence Score (0–100)
                   </h2>
                   <Badge tone={bandTone(sc.data_confidence.band)}>
                     {sc.data_confidence.score}/100 ({sc.data_confidence.band})
                   </Badge>
                 </div>
-                <p className="text-[11px] text-[#5B4D72]">
+                <p className="text-[11px] text-[#4A5878]">
                   Section 8.1: Governs review intensity, NOT borrower credit quality. Never added to the 100-point policy score.
                 </p>
                 {[
@@ -1094,7 +1094,7 @@ export const RiskScoringLab: React.FC<RiskScoringLabProps> = ({
                 ].map((c) => (
                   <div key={c.key} className="space-y-1">
                     <div className="flex items-center justify-between">
-                      <span className="font-semibold text-[#310264]">{c.label}</span>
+                      <span className="font-semibold text-[#162E6E]">{c.label}</span>
                       <div className="flex items-center gap-1.5 font-mono-num">
                         <NumberField
                           type="number"
@@ -1110,28 +1110,28 @@ export const RiskScoringLab: React.FC<RiskScoringLabProps> = ({
                               },
                             })
                           }
-                          className="w-14 rounded-lg border border-[#E6E0F0] bg-[#FAF8FD] px-2 py-1 text-right font-bold"
+                          className="w-14 rounded-lg border border-[#DCE4F2] bg-[#F7F9FE] px-2 py-1 text-right font-bold"
                         />
-                        <span className="text-[#5B4D72]">/ {c.max}</span>
+                        <span className="text-[#4A5878]">/ {c.max}</span>
                       </div>
                     </div>
                   </div>
                 ))}
 
                 {/* Compliance Notices */}
-                <div className="rounded-xl border border-[#310264]/20 bg-[#FAF5FD] p-3.5 space-y-1.5">
-                  <div className="font-bold text-[#310264]">Kenyan Regulatory & Privacy Safeguards</div>
+                <div className="rounded-xl border border-[#162E6E]/20 bg-[#F1F6FF] p-3.5 space-y-1.5">
+                  <div className="font-bold text-[#162E6E]">Kenyan Regulatory & Privacy Safeguards</div>
                   {sc.compliance_notices.map((n: string, i: number) => (
-                    <div key={i} className="text-[11px] text-[#5B4D72]">• {n}</div>
+                    <div key={i} className="text-[11px] text-[#4A5878]">• {n}</div>
                   ))}
                 </div>
               </div>
 
               {/* Right: AI PD Governance Gate + Immutable Versions + Overrides (6 cols) */}
               <div className="space-y-4 lg:col-span-6">
-                <div className="rounded-2xl border border-[#9403AC]/40 bg-gradient-to-br from-[#310264] to-[#4A0887] p-5 text-white">
+                <div className="rounded-2xl border border-[#0149C5]/40 bg-gradient-to-br from-[#162E6E] to-[#042895] p-5 text-white">
                   <div className="flex items-center justify-between">
-                    <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#FE9A02]">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#7BE495]">
                       <Cpu className="h-4 w-4" /> AI 12-Month PD Model Governance Gate
                     </span>
                     <span className="rounded-full bg-white/15 px-2.5 py-0.5 text-[10px] font-bold">
@@ -1144,13 +1144,13 @@ export const RiskScoringLab: React.FC<RiskScoringLabProps> = ({
                   <div className="mt-3 grid grid-cols-2 gap-3 text-[11px]">
                     <div className="rounded-xl bg-white/10 p-3">
                       <div>Matured 12m Outcomes</div>
-                      <div className="mt-1 font-mono-num text-base font-extrabold text-[#FE9A02]">
+                      <div className="mt-1 font-mono-num text-base font-extrabold text-[#BDF1C5]">
                         {gate?.maturedOutcomes ?? 0} / 1,000
                       </div>
                     </div>
                     <div className="rounded-xl bg-white/10 p-3">
                       <div>Observed Default Events</div>
-                      <div className="mt-1 font-mono-num text-base font-extrabold text-[#FE9A02]">
+                      <div className="mt-1 font-mono-num text-base font-extrabold text-[#BDF1C5]">
                         {gate?.defaultEvents ?? 0} / 100
                       </div>
                     </div>
@@ -1158,23 +1158,23 @@ export const RiskScoringLab: React.FC<RiskScoringLabProps> = ({
                 </div>
 
                 {/* Immutable Snapshot History */}
-                <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5">
-                  <h3 className="mb-2.5 inline-flex items-center gap-1.5 text-sm font-extrabold text-[#310264]">
-                    <History className="h-4 w-4 text-[#9403AC]" /> Immutable Assessment Snapshots ({versions.length})
+                <div className="rounded-2xl border border-[#DCE4F2] bg-white p-5">
+                  <h3 className="mb-2.5 inline-flex items-center gap-1.5 text-sm font-extrabold text-[#162E6E]">
+                    <History className="h-4 w-4 text-[#0149C5]" /> Immutable Assessment Snapshots ({versions.length})
                   </h3>
                   {versions.length === 0 ? (
-                    <p className="text-[#5B4D72]">
+                    <p className="text-[#4A5878]">
                       No saved snapshot yet. Click <strong>Save Assessment (v1)</strong> above to persist an immutable versioned snapshot.
                     </p>
                   ) : (
                     <div className="space-y-2">
                       {versions.map((v) => (
-                        <div key={v.id} className="flex items-center justify-between rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-3">
+                        <div key={v.id} className="flex items-center justify-between rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-3">
                           <div>
-                            <div className="font-bold text-[#310264]">
+                            <div className="font-bold text-[#162E6E]">
                               v{v.version} • {v.is_provisional ? `Provisional ${v.assessed_points}/${v.assessed_max}` : `${v.policy_score}/100 (${v.score_band})`}
                             </div>
-                            <div className="text-[10px] text-[#5B4D72]">
+                            <div className="text-[10px] text-[#4A5878]">
                               Conf: {v.data_confidence_score}/100 ({v.data_confidence_band}) • By {v.assessed_by}
                             </div>
                           </div>
@@ -1186,23 +1186,23 @@ export const RiskScoringLab: React.FC<RiskScoringLabProps> = ({
                 </div>
 
                 {/* Human Reviewer Overrides */}
-                <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5">
-                  <h3 className="mb-2.5 inline-flex items-center gap-1.5 text-sm font-extrabold text-[#310264]">
-                    <ShieldCheck className="h-4 w-4 text-[#087F8C]" /> Human Reviewer Override Log ({overrides.length})
+                <div className="rounded-2xl border border-[#DCE4F2] bg-white p-5">
+                  <h3 className="mb-2.5 inline-flex items-center gap-1.5 text-sm font-extrabold text-[#162E6E]">
+                    <ShieldCheck className="h-4 w-4 text-[#17803A]" /> Human Reviewer Override Log ({overrides.length})
                   </h3>
                   {overrides.length === 0 ? (
-                    <p className="text-[#5B4D72]">No human overrides logged. Use <strong>Override</strong> on any factor row to log a reasoned adjustment.</p>
+                    <p className="text-[#4A5878]">No human overrides logged. Use <strong>Override</strong> on any factor row to log a reasoned adjustment.</p>
                   ) : (
                     <div className="space-y-2">
                       {overrides.map((o) => (
-                        <div key={o.id} className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-3">
+                        <div key={o.id} className="rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-3">
                           <div className="flex items-center justify-between">
-                            <span className="font-bold text-[#310264]">
+                            <span className="font-bold text-[#162E6E]">
                               Factor {o.factor_code}: {o.original_value} → {o.corrected_value}
                             </span>
                             <Badge tone="orange">{o.reason_code}</Badge>
                           </div>
-                          <div className="mt-1 text-[11px] text-[#5B4D72]">
+                          <div className="mt-1 text-[11px] text-[#4A5878]">
                             {o.rationale} — <em>{o.reviewer_name}</em>
                           </div>
                         </div>
@@ -1224,28 +1224,28 @@ export const RiskScoringLab: React.FC<RiskScoringLabProps> = ({
       >
         {overrideFactor && (
           <form onSubmit={handleRecordOverride} className="space-y-3 text-xs">
-            <div className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-3">
-              <div className="font-bold text-[#310264]">{overrideFactor.label}</div>
-              <div className="mt-0.5 text-[#5B4D72]">
+            <div className="rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-3">
+              <div className="font-bold text-[#162E6E]">{overrideFactor.label}</div>
+              <div className="mt-0.5 text-[#4A5878]">
                 Raw observed value: <strong>{overrideFactor.observedValue}</strong> ({overrideFactor.points ?? 'N/A'}/{overrideFactor.maxPoints})
               </div>
             </div>
             <div className="grid grid-cols-2 gap-2">
               <div>
-                <label className="mb-1 block font-bold text-[#310264]">Corrected Value / Points</label>
+                <label className="mb-1 block font-bold text-[#162E6E]">Corrected Value / Points</label>
                 <input
                   required
                   value={overrideForm.correctedValue}
                   onChange={(e) => setOverrideForm({ ...overrideForm, correctedValue: e.target.value })}
-                  className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+                  className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
                 />
               </div>
               <div>
-                <label className="mb-1 block font-bold text-[#310264]">Reason Code</label>
+                <label className="mb-1 block font-bold text-[#162E6E]">Reason Code</label>
                 <select
                   value={overrideForm.reasonCode}
                   onChange={(e) => setOverrideForm({ ...overrideForm, reasonCode: e.target.value })}
-                  className="w-full rounded-xl border border-[#E6E0F0] px-2.5 py-2"
+                  className="w-full rounded-xl border border-[#DCE4F2] px-2.5 py-2"
                 >
                   <option value="VERIFIED_OFFLINE_EVIDENCE">VERIFIED_OFFLINE_EVIDENCE</option>
                   <option value="SEASONAL_CYCLE_CONFIRMED">SEASONAL_CYCLE_CONFIRMED</option>
@@ -1255,14 +1255,14 @@ export const RiskScoringLab: React.FC<RiskScoringLabProps> = ({
               </div>
             </div>
             <div>
-              <label className="mb-1 block font-bold text-[#310264]">Mandatory Audit Rationale</label>
+              <label className="mb-1 block font-bold text-[#162E6E]">Mandatory Audit Rationale</label>
               <textarea
                 required
                 rows={3}
                 placeholder="Explain the supporting evidence justifying this reviewer override (raw model value remains preserved)..."
                 value={overrideForm.rationale}
                 onChange={(e) => setOverrideForm({ ...overrideForm, rationale: e.target.value })}
-                className="w-full rounded-xl border border-[#E6E0F0] p-2.5"
+                className="w-full rounded-xl border border-[#DCE4F2] p-2.5"
               />
             </div>
             <button type="submit" className="rc-btn-primary w-full rounded-xl py-2.5 font-semibold">

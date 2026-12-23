@@ -15,7 +15,7 @@ export interface QaStatement {
 
 export function QaAdvanceLedger({records, download}: {records:QaStatement[]; download?:(record:QaStatement)=>void}) {
   if (!records.length) return null;
-  return <section className="my-4 min-w-0 space-y-3 rounded-xl border border-purple-200 bg-purple-50 p-4 text-sm [overflow-wrap:anywhere]">
+  return <section className="my-4 min-w-0 space-y-3 rounded-xl border border-blue-200 bg-blue-50 p-4 text-sm [overflow-wrap:anywhere]">
     <h2 className="font-bold">QA ledger · simulated salary advances</h2>
     <p>Test entries are excluded from payments and financial balances.</p>
     {records.map(record=><article key={record.advance_no} className="space-y-2 border-t pt-3">

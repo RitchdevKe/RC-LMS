@@ -112,7 +112,7 @@ export const MpesaStkPushModal: React.FC<MpesaStkPushModalProps> = ({
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 backdrop-blur-xs p-4">
       <div className="w-full max-w-md overflow-hidden rounded-3xl border border-emerald-200 bg-white shadow-2xl text-xs">
         {/* Safaricom M-Pesa Branded Header */}
-        <div className="bg-gradient-to-r from-[#065f46] via-[#047857] to-[#059669] px-5 py-4 text-white flex items-start justify-between gap-3">
+        <div className="bg-gradient-to-r from-[#1F5F30] via-[#126430] to-[#126430] px-5 py-4 text-white flex items-start justify-between gap-3">
           <div className="space-y-1">
             <div className="flex items-center gap-2">
               <span className="inline-flex items-center gap-1 rounded-full bg-white/15 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider">
@@ -144,27 +144,27 @@ export const MpesaStkPushModal: React.FC<MpesaStkPushModalProps> = ({
 
         <div className="p-5 space-y-4">
           {/* Prompt Metadata Card */}
-          <div className="rounded-2xl border border-[#E6E0F0] bg-[#FAF8FC] p-4 space-y-2.5">
+          <div className="rounded-2xl border border-[#DCE4F2] bg-[#F7F9FE] p-4 space-y-2.5">
             <div className="flex items-center justify-between">
-              <span className="text-[#5B4D72]">Amount Requested</span>
+              <span className="text-[#4A5878]">Amount Requested</span>
               <span className="font-display text-xl font-extrabold tabular-nums text-[#047857]">
                 {formatKes(current.amount_cents)}
               </span>
             </div>
-            <div className="grid grid-cols-2 gap-2 border-t border-[#E6E0F0] pt-2.5 text-[11px]">
+            <div className="grid grid-cols-2 gap-2 border-t border-[#DCE4F2] pt-2.5 text-[11px]">
               <div>
-                <span className="text-[#5B4D72] block">M-Pesa Phone</span>
-                <strong className="font-mono text-[#310264]">+{current.phone_msisdn}</strong>
+                <span className="text-[#4A5878] block">M-Pesa Phone</span>
+                <strong className="font-mono text-[#162E6E]">+{current.phone_msisdn}</strong>
               </div>
               <div>
-                <span className="text-[#5B4D72] block">Paybill / Account Ref</span>
-                <strong className="font-mono text-[#310264]">
+                <span className="text-[#4A5878] block">Paybill / Account Ref</span>
+                <strong className="font-mono text-[#162E6E]">
                   {current.paybillShortcode || '4092811'} &bull; {current.account_reference}
                 </strong>
               </div>
               <div className="col-span-2">
-                <span className="text-[#5B4D72] block">Checkout Request ID</span>
-                <code className="font-mono text-[10px] text-[#310264]">
+                <span className="text-[#4A5878] block">Checkout Request ID</span>
+                <code className="font-mono text-[10px] text-[#162E6E]">
                   {current.checkout_request_id}
                 </code>
               </div>
@@ -195,12 +195,12 @@ export const MpesaStkPushModal: React.FC<MpesaStkPushModalProps> = ({
               </div>
 
               {current.daraja_mode === 'SANDBOX_SIMULATED' && (
-                <div className="rounded-2xl border border-purple-200 bg-[#F6F2FB] p-3.5 space-y-2.5">
-                  <div className="flex items-center gap-1.5 font-bold text-[#310264]">
-                    <Lock className="w-3.5 h-3.5 text-[#5B06B8]" />
+                <div className="rounded-2xl border border-blue-200 bg-[#EEF3FD] p-3.5 space-y-2.5">
+                  <div className="flex items-center gap-1.5 font-bold text-[#162E6E]">
+                    <Lock className="w-3.5 h-3.5 text-[#0B3FA8]" />
                     Sandbox Handset Simulator (Daraja Test Mode)
                   </div>
-                  <p className="text-[11px] text-[#5B4D72]">
+                  <p className="text-[11px] text-[#4A5878]">
                     Live Safaricom Daraja keys are not configured in this environment. Simulate your
                     phone&apos;s PIN prompt response below:
                   </p>
@@ -209,7 +209,7 @@ export const MpesaStkPushModal: React.FC<MpesaStkPushModalProps> = ({
                       type="button"
                       disabled={simulating !== null}
                       onClick={() => handleSimulateOutcome('ACCEPT')}
-                      className="inline-flex items-center justify-center gap-1 rounded-xl bg-[#047857] hover:bg-[#065f46] px-3 py-2 font-bold text-white disabled:opacity-50"
+                      className="inline-flex items-center justify-center gap-1 rounded-xl bg-[#047857] hover:bg-[#1F5F30] px-3 py-2 font-bold text-white disabled:opacity-50"
                     >
                       <CheckCircle2 className="w-3.5 h-3.5" />
                       {simulating === 'ACCEPT' ? 'Confirming...' : 'Enter PIN & Confirm'}
@@ -267,7 +267,7 @@ export const MpesaStkPushModal: React.FC<MpesaStkPushModalProps> = ({
               <button
                 type="button"
                 onClick={onClose}
-                className="w-full rounded-xl bg-[#310264] hover:bg-[#45078A] py-2.5 font-bold text-white"
+                className="w-full rounded-xl bg-[#162E6E] hover:bg-[#032695] py-2.5 font-bold text-white"
               >
                 Done
               </button>

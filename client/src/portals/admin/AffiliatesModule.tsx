@@ -534,10 +534,10 @@ export const AffiliatesModule: React.FC<AffiliatesModuleProps> = ({
               </div>
             </div>
           )}
-          <div className="rounded-2xl bg-gradient-to-r from-[#310264] via-[#4A0580] to-[#9403AC] p-5 text-white shadow-sm">
+          <div className="rounded-2xl bg-gradient-to-r from-[#162E6E] via-[#1E3F96] to-[#0149C5] p-5 text-white shadow-sm">
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div>
-                <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-widest text-[#FE9A02]">
+                <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-widest text-[#7BE495]">
                   <Award className="h-3.5 w-3.5" />
                   Affiliate Partner Network &amp; Leaderboard
                 </div>
@@ -553,7 +553,7 @@ export const AffiliatesModule: React.FC<AffiliatesModuleProps> = ({
                   <button
                     type="button"
                     onClick={openOnboardPartner}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#F86805] px-3.5 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-[#E05C00]"
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#17803A] px-3.5 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-[#126430]"
                   >
                     <UserPlus className="h-3.5 w-3.5" /> Onboard Partner
                   </button>
@@ -578,49 +578,49 @@ export const AffiliatesModule: React.FC<AffiliatesModuleProps> = ({
 
           {/* Partner-Only 4-Card KPI Strip */}
           <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
-            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-2xs">
-              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">Active Partners</div>
-              <div className="mt-1 font-mono-num text-xl font-extrabold text-[#310264]">
-                {summary?.activePartnersCount ?? affiliates.length} <span className="text-xs font-semibold text-[#5B4D72]">/ {summary?.totalPartnersCount ?? affiliates.length}</span>
+            <div className="rounded-2xl border border-[#DCE4F2] bg-white p-4 shadow-2xs">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#4A5878]">Active Partners</div>
+              <div className="mt-1 font-mono-num text-xl font-extrabold text-[#162E6E]">
+                {summary?.activePartnersCount ?? affiliates.length} <span className="text-xs font-semibold text-[#4A5878]">/ {summary?.totalPartnersCount ?? affiliates.length}</span>
               </div>
-              <div className="mt-1 text-[11px] text-[#5B4D72]">Signed Year-1 agreements</div>
+              <div className="mt-1 text-[11px] text-[#4A5878]">Signed Year-1 agreements</div>
             </div>
 
-            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-2xs">
-              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">Partner Channel Mix</div>
+            <div className="rounded-2xl border border-[#DCE4F2] bg-white p-4 shadow-2xs">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#4A5878]">Partner Channel Mix</div>
               <div className="mt-1 flex items-baseline gap-2">
-                <span className="font-mono-num text-xl font-extrabold text-[#087F8C]">{metrics.indCount}</span>
-                <span className="text-xs text-[#5B4D72]">Independent · <strong className="text-[#9403AC]">{metrics.bdCount}</strong> BD Staff</span>
+                <span className="font-mono-num text-xl font-extrabold text-[#17803A]">{metrics.indCount}</span>
+                <span className="text-xs text-[#4A5878]">Independent · <strong className="text-[#0149C5]">{metrics.bdCount}</strong> BD Staff</span>
               </div>
-              <div className="mt-1 text-[11px] text-[#5B4D72]">Dual origination network</div>
+              <div className="mt-1 text-[11px] text-[#4A5878]">Dual origination network</div>
             </div>
 
-            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-2xs">
-              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">Monthly Retainer Book</div>
-              <div className="mt-1 font-mono-num text-xl font-extrabold text-[#F86805]">
+            <div className="rounded-2xl border border-[#DCE4F2] bg-white p-4 shadow-2xs">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#4A5878]">Monthly Retainer Book</div>
+              <div className="mt-1 font-mono-num text-xl font-extrabold text-[#0149C5]">
                 {formatKes(summary?.monthlyRetainersCents || 0)}
               </div>
-              <div className="mt-1 text-[11px] text-[#5B4D72]">Active fixed BD / partner retainers</div>
+              <div className="mt-1 text-[11px] text-[#4A5878]">Active fixed BD / partner retainers</div>
             </div>
 
-            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-2xs">
-              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">Cumulative Partner Earnings</div>
+            <div className="rounded-2xl border border-[#DCE4F2] bg-white p-4 shadow-2xs">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#4A5878]">Cumulative Partner Earnings</div>
               <div className="mt-1 font-mono-num text-xl font-extrabold text-emerald-700">
                 {formatKes(metrics.lifetimePartnerEarningsCents)}
               </div>
-              <div className="mt-1 text-[11px] text-[#5B4D72]">Accrued + settled commissions</div>
+              <div className="mt-1 text-[11px] text-[#4A5878]">Accrued + settled commissions</div>
             </div>
           </div>
 
           {/* Search & Category Filter */}
-          <div className="flex flex-wrap items-center gap-2.5 rounded-2xl border border-[#E6E0F0] bg-white p-3.5 text-xs">
+          <div className="flex flex-wrap items-center gap-2.5 rounded-2xl border border-[#DCE4F2] bg-white p-3.5 text-xs">
             <div className="relative flex-1 min-w-[200px]">
-              <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-[#5B4D72]" />
+              <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-[#4A5878]" />
               <input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search partner code, name, email, phone..."
-                className="w-full rounded-xl border border-[#E6E0F0] py-2 pl-8 pr-3 text-xs focus:border-[#9403AC] focus:outline-none"
+                className="w-full rounded-xl border border-[#DCE4F2] py-2 pl-8 pr-3 text-xs focus:border-[#0149C5] focus:outline-none"
               />
             </div>
             <div className="flex gap-1.5">
@@ -634,14 +634,14 @@ export const AffiliatesModule: React.FC<AffiliatesModuleProps> = ({
                   type="button"
                   onClick={() => setCatFilter(cat.id)}
                   className={`rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
-                    catFilter === cat.id ? 'border-[#310264] bg-[#310264] text-white' : 'border-[#E6E0F0] bg-[#FAF8FD] text-[#5B4D72]'
+                    catFilter === cat.id ? 'border-[#162E6E] bg-[#162E6E] text-white' : 'border-[#DCE4F2] bg-[#F7F9FE] text-[#4A5878]'
                   }`}
                 >
                   {cat.label}
                 </button>
               ))}
             </div>
-            <select aria-label="Partner status" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="rounded-xl border border-[#E6E0F0] px-3 py-2 text-xs">
+            <select aria-label="Partner status" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="rounded-xl border border-[#DCE4F2] px-3 py-2 text-xs">
               <option value="ALL">All Statuses</option>
               <option value="ACTIVE">Active</option>
               <option value="PAUSED">Paused</option>
@@ -665,17 +665,17 @@ export const AffiliatesModule: React.FC<AffiliatesModuleProps> = ({
                     }}
                     className={`cursor-pointer rounded-2xl border p-4 text-xs transition ${
                       isSel
-                        ? 'border-[#9403AC] bg-[#FAF5FF] shadow-xs ring-1 ring-[#9403AC]/30'
-                        : 'border-[#E6E0F0] bg-white hover:border-[#9403AC]/50'
+                        ? 'border-[#0149C5] bg-[#F1F6FF] shadow-xs ring-1 ring-[#0149C5]/30'
+                        : 'border-[#DCE4F2] bg-white hover:border-[#0149C5]/50'
                     }`}
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#310264] font-mono-num text-[10px] font-extrabold text-white">
+                        <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#162E6E] font-mono-num text-[10px] font-extrabold text-white">
                           #{idx + 1}
                         </span>
-                        <span className="font-mono-num font-bold text-[#9403AC]">{p.affiliate_code}</span>
-                        <span className="text-sm font-extrabold text-[#310264]">{p.full_name}</span>
+                        <span className="font-mono-num font-bold text-[#0149C5]">{p.affiliate_code}</span>
+                        <span className="text-sm font-extrabold text-[#162E6E]">{p.full_name}</span>
                         <Badge tone={p.category === 'BD_STAFF' ? 'purple' : 'teal'}>{p.category.replace(/_/g, ' ')}</Badge>
                       </div>
                       <div className="flex items-center gap-1.5">
@@ -684,25 +684,25 @@ export const AffiliatesModule: React.FC<AffiliatesModuleProps> = ({
                       </div>
                     </div>
 
-                    <div className="mt-1 text-[11px] text-[#5B4D72]">
+                    <div className="mt-1 text-[11px] text-[#4A5878]">
                       {p.email} · {p.phone} · Payout: <strong>{p.payout_channel}</strong> ({p.payout_account})
                     </div>
 
-                    <div className="mt-3 grid grid-cols-4 gap-2 rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-2.5 font-mono-num text-[11px]">
+                    <div className="mt-3 grid grid-cols-4 gap-2 rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-2.5 font-mono-num text-[11px]">
                       <div>
-                        <div className="font-sans text-[10px] text-[#5B4D72]">Referrals</div>
-                        <div className="font-bold text-[#310264]">{p.approvedReferralsCount || 0}/{p.referralsCount || 0} ({p.conversionRatePct || 0}%)</div>
+                        <div className="font-sans text-[10px] text-[#4A5878]">Referrals</div>
+                        <div className="font-bold text-[#162E6E]">{p.approvedReferralsCount || 0}/{p.referralsCount || 0} ({p.conversionRatePct || 0}%)</div>
                       </div>
                       <div>
-                        <div className="font-sans text-[10px] text-[#5B4D72]">Yr-1 Portfolio</div>
-                        <div className="font-bold text-[#087F8C]">{formatKes(p.eligiblePortfolioCents || 0)}</div>
+                        <div className="font-sans text-[10px] text-[#4A5878]">Yr-1 Portfolio</div>
+                        <div className="font-bold text-[#17803A]">{formatKes(p.eligiblePortfolioCents || 0)}</div>
                       </div>
                       <div>
-                        <div className="font-sans text-[10px] text-[#5B4D72]">Payable</div>
-                        <div className="font-bold text-[#9403AC]">{formatKes(p.accruedPayableCents || 0)}</div>
+                        <div className="font-sans text-[10px] text-[#4A5878]">Payable</div>
+                        <div className="font-bold text-[#0149C5]">{formatKes(p.accruedPayableCents || 0)}</div>
                       </div>
                       <div className="text-right">
-                        <div className="font-sans text-[10px] text-[#5B4D72]">Paid Out</div>
+                        <div className="font-sans text-[10px] text-[#4A5878]">Paid Out</div>
                         <div className="font-extrabold text-emerald-700">{formatKes(p.paidOutCents || 0)}</div>
                       </div>
                     </div>
@@ -714,15 +714,15 @@ export const AffiliatesModule: React.FC<AffiliatesModuleProps> = ({
             {/* Right 5 Cols: Sticky 360° Partner Dossier, Rate Calibrator & Earnings Estimator */}
             <div className="lg:col-span-5">
               {selectedPartner ? (
-                <div className="sticky top-4 rounded-2xl border border-[#E6E0F0] bg-white p-5 space-y-4 text-xs shadow-xs">
-                  <div className="flex items-start justify-between gap-2 border-b border-[#E6E0F0] pb-3">
+                <div className="sticky top-4 rounded-2xl border border-[#DCE4F2] bg-white p-5 space-y-4 text-xs shadow-xs">
+                  <div className="flex items-start justify-between gap-2 border-b border-[#DCE4F2] pb-3">
                     <div>
                       <div className="flex items-center gap-1.5">
-                        <span className="font-mono-num font-bold text-[#9403AC]">{selectedPartner.affiliate_code}</span>
+                        <span className="font-mono-num font-bold text-[#0149C5]">{selectedPartner.affiliate_code}</span>
                         <Badge tone={selectedPartner.status === 'ACTIVE' ? 'teal' : 'magenta'}>{selectedPartner.status}</Badge>
                       </div>
-                      <h2 className="mt-1 text-base font-extrabold text-[#310264]">{selectedPartner.full_name}</h2>
-                      <div className="text-[11px] text-[#5B4D72]">
+                      <h2 className="mt-1 text-base font-extrabold text-[#162E6E]">{selectedPartner.full_name}</h2>
+                      <div className="text-[11px] text-[#4A5878]">
                         {selectedPartner.category.replace(/_/g, ' ')} · Since {selectedPartner.agreement_start}
                       </div>
                     </div>
@@ -730,7 +730,7 @@ export const AffiliatesModule: React.FC<AffiliatesModuleProps> = ({
                       <button
                         type="button"
                         onClick={() => openEditPartner(selectedPartner)}
-                        className="inline-flex items-center gap-1 rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] px-3 py-1.5 font-semibold text-[#310264] hover:border-[#9403AC]"
+                        className="inline-flex items-center gap-1 rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] px-3 py-1.5 font-semibold text-[#162E6E] hover:border-[#0149C5]"
                       >
                         <Edit3 className="h-3.5 w-3.5" /> Edit
                       </button>
@@ -738,10 +738,10 @@ export const AffiliatesModule: React.FC<AffiliatesModuleProps> = ({
                   </div>
 
                   {/* Year-1 Configurable Rate Calibrator */}
-                  <div className="rounded-xl border border-[#9403AC]/25 bg-[#FAF5FF] p-3.5 space-y-2.5">
+                  <div className="rounded-xl border border-[#0149C5]/25 bg-[#F1F6FF] p-3.5 space-y-2.5">
                     <div className="flex items-center justify-between">
-                      <span className="font-bold text-[#310264]">Year-1 Commission Rate (0.25% – 1.00%)</span>
-                      <span className="font-mono-num text-sm font-extrabold text-[#9403AC]">
+                      <span className="font-bold text-[#162E6E]">Year-1 Commission Rate (0.25% – 1.00%)</span>
+                      <span className="font-mono-num text-sm font-extrabold text-[#0149C5]">
                         {(activeRateBps / 100).toFixed(2)}% ({activeRateBps} bps)
                       </span>
                     </div>
@@ -753,7 +753,7 @@ export const AffiliatesModule: React.FC<AffiliatesModuleProps> = ({
                       disabled={!canEdit}
                       value={activeRateBps}
                       onChange={(e) => setRateDraftBps(Number(e.target.value))}
-                      className="w-full accent-[#9403AC]"
+                      className="w-full accent-[#0149C5]"
                     />
                     <div className="flex items-center justify-between gap-1.5">
                       <div className="flex gap-1">
@@ -764,7 +764,7 @@ export const AffiliatesModule: React.FC<AffiliatesModuleProps> = ({
                             disabled={!canEdit}
                             onClick={() => setRateDraftBps(bps)}
                             className={`rounded-lg border px-2 py-1 font-mono-num text-[10px] font-bold disabled:opacity-50 ${
-                              activeRateBps === bps ? 'border-[#9403AC] bg-[#9403AC] text-white' : 'border-[#E6E0F0] bg-white text-[#5B4D72]'
+                              activeRateBps === bps ? 'border-[#0149C5] bg-[#0149C5] text-white' : 'border-[#DCE4F2] bg-white text-[#4A5878]'
                             }`}
                           >
                             {(bps / 100).toFixed(2)}%
@@ -776,7 +776,7 @@ export const AffiliatesModule: React.FC<AffiliatesModuleProps> = ({
                           type="button"
                           disabled={busyId === `rate-${selectedPartner.id}` || activeRateBps === Number(selectedPartner.commission_rate_bps)}
                           onClick={handleQuickSaveRate}
-                          className="rounded-lg bg-[#310264] px-3 py-1 font-bold text-white hover:bg-[#4A0580] disabled:opacity-40"
+                          className="rounded-lg bg-[#162E6E] px-3 py-1 font-bold text-white hover:bg-[#1E3F96] disabled:opacity-40"
                         >
                           Save Rate
                         </button>
@@ -785,68 +785,68 @@ export const AffiliatesModule: React.FC<AffiliatesModuleProps> = ({
                   </div>
 
                   {/* Interactive Partner Earnings Estimator */}
-                  <div className="rounded-xl border border-[#087F8C]/25 bg-[#F0FDFA] p-3.5 space-y-2">
+                  <div className="rounded-xl border border-[#17803A]/25 bg-[#F3FDF4] p-3.5 space-y-2">
                     <div className="flex items-center justify-between">
-                      <span className="inline-flex items-center gap-1.5 font-bold text-[#06636D]">
+                      <span className="inline-flex items-center gap-1.5 font-bold text-[#126430]">
                         <Calculator className="h-3.5 w-3.5" /> Yr-1 Earnings Estimator
                       </span>
-                      <span className="font-mono-num text-sm font-extrabold text-[#087F8C]">
+                      <span className="font-mono-num text-sm font-extrabold text-[#17803A]">
                         {formatKes(simEstimateCents)} / mo
                       </span>
                     </div>
                     <div className="flex items-center justify-between gap-2 text-[11px]">
-                      <span className="text-[#5B4D72]">Referred Monthly Payroll/SA Volume:</span>
+                      <span className="text-[#4A5878]">Referred Monthly Payroll/SA Volume:</span>
                       <NumberField
                         type="number"
                         aria-label="Eligible monthly volume (KES)" min={0}
                         step="0.01"
                         value={simVolumeKes}
                         onChange={(e) => setSimVolumeKes(Math.max(0, Number(e.target.value)))}
-                        className="w-32 rounded-lg border border-[#E6E0F0] bg-white px-2 py-1 text-right font-mono-num font-bold text-[#310264]"
+                        className="w-32 rounded-lg border border-[#DCE4F2] bg-white px-2 py-1 text-right font-mono-num font-bold text-[#162E6E]"
                       />
                     </div>
                   </div>
 
                   {/* Payout & Retainer Summary */}
-                  <div className="grid grid-cols-2 gap-2.5 rounded-xl border border-[#E6E0F0] p-3 text-[11px]">
+                  <div className="grid grid-cols-2 gap-2.5 rounded-xl border border-[#DCE4F2] p-3 text-[11px]">
                     <div>
-                      <div className="text-[10px] uppercase text-[#5B4D72]">Payout Channel</div>
-                      <div className="font-bold text-[#310264]">{selectedPartner.payout_channel}</div>
+                      <div className="text-[10px] uppercase text-[#4A5878]">Payout Channel</div>
+                      <div className="font-bold text-[#162E6E]">{selectedPartner.payout_channel}</div>
                     </div>
                     <div>
-                      <div className="text-[10px] uppercase text-[#5B4D72]">Account / M-Pesa</div>
-                      <div className="font-mono-num font-semibold text-[#1A0D2E]">{selectedPartner.payout_account}</div>
+                      <div className="text-[10px] uppercase text-[#4A5878]">Account / M-Pesa</div>
+                      <div className="font-mono-num font-semibold text-[#0F1B3D]">{selectedPartner.payout_account}</div>
                     </div>
                     <div>
-                      <div className="text-[10px] uppercase text-[#5B4D72]">Monthly Retainer</div>
-                      <div className="font-mono-num font-bold text-[#087F8C]">{formatKes(selectedPartner.retainer_monthly_cents || 0)}</div>
+                      <div className="text-[10px] uppercase text-[#4A5878]">Monthly Retainer</div>
+                      <div className="font-mono-num font-bold text-[#17803A]">{formatKes(selectedPartner.retainer_monthly_cents || 0)}</div>
                     </div>
                     <div>
-                      <div className="text-[10px] uppercase text-[#5B4D72]">Total Earned</div>
-                      <div className="font-mono-num font-bold text-[#9403AC]">{formatKes(selectedPartner.totalEarnedCents || 0)}</div>
+                      <div className="text-[10px] uppercase text-[#4A5878]">Total Earned</div>
+                      <div className="font-mono-num font-bold text-[#0149C5]">{formatKes(selectedPartner.totalEarnedCents || 0)}</div>
                     </div>
                   </div>
 
                   {/* Shareable Referral Kit */}
-                  <div className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-3.5 space-y-2.5">
-                    <div className="flex items-center gap-1.5 font-bold text-[#310264]">
-                      <Share2 className="h-3.5 w-3.5 text-[#087F8C]" /> Partner Referral Kit
+                  <div className="rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-3.5 space-y-2.5">
+                    <div className="flex items-center gap-1.5 font-bold text-[#162E6E]">
+                      <Share2 className="h-3.5 w-3.5 text-[#17803A]" /> Partner Referral Kit
                     </div>
-                    <div className="select-all break-all rounded-lg border border-[#E6E0F0] bg-white px-2.5 py-1.5 font-mono-num text-[11px] text-[#5B4D72]">
+                    <div className="select-all break-all rounded-lg border border-[#DCE4F2] bg-white px-2.5 py-1.5 font-mono-num text-[11px] text-[#4A5878]">
                       {referralContactLink(selectedPartner) || 'Add a partner email to share the referral contact link.'}
                     </div>
                     <div className="grid grid-cols-2 gap-2">
                       <button
                         type="button"
                         disabled={!referralContactLink(selectedPartner)} onClick={() => copyReferralKit(selectedPartner)}
-                        className="inline-flex items-center justify-center gap-1 rounded-xl border border-[#E6E0F0] bg-white px-3 py-1.5 font-semibold text-[#310264] hover:border-[#9403AC]"
+                        className="inline-flex items-center justify-center gap-1 rounded-xl border border-[#DCE4F2] bg-white px-3 py-1.5 font-semibold text-[#162E6E] hover:border-[#0149C5]"
                       >
                         <Copy className="h-3.5 w-3.5" /> Copy Contact Link
                       </button>
                       <button
                         type="button"
                         disabled={!referralContactLink(selectedPartner) || !selectedPartner.phone?.trim()} onClick={() => openWhatsAppKit(selectedPartner)}
-                        className="inline-flex items-center justify-center gap-1 rounded-xl bg-[#087F8C] px-3 py-1.5 font-semibold text-white hover:bg-[#06636D]"
+                        className="inline-flex items-center justify-center gap-1 rounded-xl bg-[#17803A] px-3 py-1.5 font-semibold text-white hover:bg-[#126430]"
                       >
                         <MessageCircle className="h-3.5 w-3.5" /> WhatsApp Kit
                       </button>
@@ -854,7 +854,7 @@ export const AffiliatesModule: React.FC<AffiliatesModuleProps> = ({
                   </div>
                 </div>
               ) : (
-                <div className="rounded-2xl border border-[#E6E0F0] bg-white p-8 text-center text-xs text-[#5B4D72]">
+                <div className="rounded-2xl border border-[#DCE4F2] bg-white p-8 text-center text-xs text-[#4A5878]">
                   Select a partner to manage Year-1 rates, payout channels, and referral kits.
                 </div>
               )}
@@ -868,7 +868,7 @@ export const AffiliatesModule: React.FC<AffiliatesModuleProps> = ({
       {/* ===================================================================== */}
       {sub === 'referrals' && (
         <div className="space-y-5">
-          <div className="rounded-2xl bg-gradient-to-r from-[#F86805] via-[#d85704] to-[#310264] p-5 text-white shadow-sm">
+          <div className="rounded-2xl bg-gradient-to-r from-[#126430] via-[#126430] to-[#162E6E] p-5 text-white shadow-sm">
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div>
                 <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-widest text-white/90">
@@ -890,7 +890,7 @@ export const AffiliatesModule: React.FC<AffiliatesModuleProps> = ({
                       setRefForm({ ...refForm, affiliateId: selectedPartner?.status === 'ACTIVE' ? selectedPartner.id : affiliates.find(a => a.status === 'ACTIVE')?.id || '' });
                       setNewRefOpen(true);
                     }}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3.5 py-2 text-xs font-extrabold text-[#310264] shadow-xs transition hover:bg-[#FAF5FF]"
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3.5 py-2 text-xs font-extrabold text-[#162E6E] shadow-xs transition hover:bg-[#F1F6FF]"
                   >
                     <Plus className="h-3.5 w-3.5" /> Log Referral
                   </button>
@@ -915,39 +915,39 @@ export const AffiliatesModule: React.FC<AffiliatesModuleProps> = ({
 
           {/* Attribution-Only 4-Card KPI Strip */}
           <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
-            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-2xs">
-              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">Pending Attribution Review</div>
+            <div className="rounded-2xl border border-[#DCE4F2] bg-white p-4 shadow-2xs">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#4A5878]">Pending Attribution Review</div>
               <div className="mt-1 flex items-baseline justify-between">
-                <span className="font-mono-num text-xl font-extrabold text-[#F86805]">{summary?.pendingAttributionsCount || 0}</span>
+                <span className="font-mono-num text-xl font-extrabold text-[#0149C5]">{summary?.pendingAttributionsCount || 0}</span>
                 <Badge tone={(summary?.pendingAttributionsCount || 0) > 0 ? 'orange' : 'teal'}>Queue</Badge>
               </div>
-              <div className="mt-1 text-[11px] text-[#5B4D72]">Awaiting SME link &amp; approval</div>
+              <div className="mt-1 text-[11px] text-[#4A5878]">Awaiting SME link &amp; approval</div>
             </div>
 
-            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-2xs">
-              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">Approved Attributed SMEs</div>
-              <div className="mt-1 font-mono-num text-xl font-extrabold text-[#087F8C]">{summary?.approvedAttributionsCount || 0}</div>
-              <div className="mt-1 text-[11px] text-[#5B4D72]">Active eligible portfolio: {formatKes(summary?.totalEligiblePortfolioCents || 0)}</div>
+            <div className="rounded-2xl border border-[#DCE4F2] bg-white p-4 shadow-2xs">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#4A5878]">Approved Attributed SMEs</div>
+              <div className="mt-1 font-mono-num text-xl font-extrabold text-[#17803A]">{summary?.approvedAttributionsCount || 0}</div>
+              <div className="mt-1 text-[11px] text-[#4A5878]">Active eligible portfolio: {formatKes(summary?.totalEligiblePortfolioCents || 0)}</div>
             </div>
 
-            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-2xs">
-              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">Active Year-1 Windows</div>
-              <div className="mt-1 font-mono-num text-xl font-extrabold text-[#310264]">{metrics.activeYr1}</div>
-              <div className="mt-1 text-[11px] text-[#5B4D72]">Within first 365 days of activation</div>
+            <div className="rounded-2xl border border-[#DCE4F2] bg-white p-4 shadow-2xs">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#4A5878]">Active Year-1 Windows</div>
+              <div className="mt-1 font-mono-num text-xl font-extrabold text-[#162E6E]">{metrics.activeYr1}</div>
+              <div className="mt-1 text-[11px] text-[#4A5878]">Within first 365 days of activation</div>
             </div>
 
-            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-2xs">
-              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">Disputed / Yr-2+ Expired</div>
+            <div className="rounded-2xl border border-[#DCE4F2] bg-white p-4 shadow-2xs">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#4A5878]">Disputed / Yr-2+ Expired</div>
               <div className="mt-1 flex items-baseline gap-2">
-                <span className="font-mono-num text-xl font-extrabold text-[#A30653]">{summary?.disputedAttributionsCount || 0}</span>
-                <span className="text-xs text-[#5B4D72]">disputed · {metrics.expiredYr1} expired</span>
+                <span className="font-mono-num text-xl font-extrabold text-[#B42318]">{summary?.disputedAttributionsCount || 0}</span>
+                <span className="text-xs text-[#4A5878]">disputed · {metrics.expiredYr1} expired</span>
               </div>
-              <div className="mt-1 text-[11px] text-[#5B4D72]">0% commission in Year 2+</div>
+              <div className="mt-1 text-[11px] text-[#4A5878]">0% commission in Year 2+</div>
             </div>
           </div>
 
           {/* Pipeline Filter & Search */}
-          <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5 space-y-4">
+          <div className="rounded-2xl border border-[#DCE4F2] bg-white p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-wrap gap-1.5">
                 {['ALL', 'PENDING', 'APPROVED', 'DISPUTED', 'REJECTED'].map((st) => (
@@ -956,7 +956,7 @@ export const AffiliatesModule: React.FC<AffiliatesModuleProps> = ({
                     type="button"
                     onClick={() => setRefStatusFilter(st)}
                     className={`rounded-full border px-3 py-1 text-xs font-semibold transition ${
-                      refStatusFilter === st ? 'border-[#310264] bg-[#310264] text-white' : 'border-[#E6E0F0] bg-[#FAF8FD] text-[#5B4D72]'
+                      refStatusFilter === st ? 'border-[#162E6E] bg-[#162E6E] text-white' : 'border-[#DCE4F2] bg-[#F7F9FE] text-[#4A5878]'
                     }`}
                   >
                     {st}
@@ -964,19 +964,19 @@ export const AffiliatesModule: React.FC<AffiliatesModuleProps> = ({
                 ))}
               </div>
               <div className="relative min-w-[230px]">
-                <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-[#5B4D72]" />
+                <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-[#4A5878]" />
                 <input
                   value={refSearch}
                   onChange={(e) => setRefSearch(e.target.value)}
                   placeholder="Search SME, business, partner code..."
-                  className="w-full rounded-xl border border-[#E6E0F0] py-1.5 pl-8 pr-3 text-xs focus:border-[#F86805] focus:outline-none"
+                  className="w-full rounded-xl border border-[#DCE4F2] py-1.5 pl-8 pr-3 text-xs focus:border-[#1F9D45] focus:outline-none"
                 />
               </div>
             </div>
 
             <div className="space-y-3">
               {filteredReferrals.length === 0 ? (
-                <div className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-8 text-center text-xs text-[#5B4D72]">
+                <div className="rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-8 text-center text-xs text-[#4A5878]">
                   No referrals match your current attribution filter.
                 </div>
               ) : (
@@ -987,24 +987,24 @@ export const AffiliatesModule: React.FC<AffiliatesModuleProps> = ({
                       ? Math.max(0, Math.min(100, Math.floor((Number(r.year1_days_elapsed) / 365) * 100)))
                       : 0;
                   return (
-                    <div key={r.id} className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-4 text-xs space-y-2.5">
+                    <div key={r.id} className="rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-4 text-xs space-y-2.5">
                       <div className="flex flex-wrap items-start justify-between gap-3">
                         <div>
                           <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="text-sm font-extrabold text-[#310264]">{r.business_name}</span>
+                            <span className="text-sm font-extrabold text-[#162E6E]">{r.business_name}</span>
                             <Badge tone={r.attribution_status === 'APPROVED' ? 'teal' : r.attribution_status === 'PENDING' ? 'orange' : 'magenta'}>
                               {r.attribution_status}
                             </Badge>
                             {r.sme_name && <Badge tone="purple">Linked SME: {r.sme_name}</Badge>}
                           </div>
-                          <div className="mt-0.5 text-[11px] text-[#5B4D72]">
+                          <div className="mt-0.5 text-[11px] text-[#4A5878]">
                             Referral {r.id} · {r.sme_id && <>SME {r.sme_id} · </>}Affiliate: <strong>{r.affiliate_name}</strong> ({r.affiliate_code}) · Contact: {r.contact_person} ({r.contact_phone})
                           </div>
                         </div>
                         <div className="flex flex-wrap items-center gap-2">
                           <div className="text-right font-mono-num">
-                            <div className="text-[10px] text-[#5B4D72]">Eligible Payroll/SA Vol</div>
-                            <div className="font-bold text-[#087F8C]">{formatKes(r.eligible_volume_cents || 0)}</div>
+                            <div className="text-[10px] text-[#4A5878]">Eligible Payroll/SA Vol</div>
+                            <div className="font-bold text-[#17803A]">{formatKes(r.eligible_volume_cents || 0)}</div>
                           </div>
                           {canApprove && (
                             <button
@@ -1017,7 +1017,7 @@ export const AffiliatesModule: React.FC<AffiliatesModuleProps> = ({
                                   activationDate: r.activation_date || r.sme_activation_date || '',
                                 });
                               }}
-                              className="rounded-xl bg-[#310264] px-3 py-1.5 font-semibold text-white hover:bg-[#4A0580]"
+                              className="rounded-xl bg-[#162E6E] px-3 py-1.5 font-semibold text-white hover:bg-[#1E3F96]"
                             >
                               {r.attribution_status === 'PENDING' ? 'Review & Link SME' : 'Edit Attribution'}
                             </button>
@@ -1026,22 +1026,22 @@ export const AffiliatesModule: React.FC<AffiliatesModuleProps> = ({
                       </div>
 
                       {r.attribution_status === 'APPROVED' && (
-                        <div className="rounded-lg border border-[#E6E0F0] bg-white p-2.5 space-y-1">
+                        <div className="rounded-lg border border-[#DCE4F2] bg-white p-2.5 space-y-1">
                           <div className="flex items-center justify-between text-[11px]">
-                            <span className="inline-flex items-center gap-1 font-semibold text-[#310264]">
-                              <Clock className="h-3 w-3 text-[#9403AC]" /> Year-1 Window (Activated {r.activation_date || 'Pending'})
+                            <span className="inline-flex items-center gap-1 font-semibold text-[#162E6E]">
+                              <Clock className="h-3 w-3 text-[#0149C5]" /> Year-1 Window (Activated {r.activation_date || 'Pending'})
                             </span>
                             {r.year1_eligible && daysRem > 0 ? (
-                              <span className="font-mono-num font-bold text-[#087F8C]">{daysRem} {daysRem === 1 ? 'day' : 'days'} remaining in Year 1</span>
+                              <span className="font-mono-num font-bold text-[#17803A]">{daysRem} {daysRem === 1 ? 'day' : 'days'} remaining in Year 1</span>
                             ) : daysRem === 0 ? (
-                              <span className="font-bold text-[#A30653]">Year-1 Commission Window Expired (0% in Year 2+)</span>
+                              <span className="font-bold text-[#B42318]">Year-1 Commission Window Expired (0% in Year 2+)</span>
                             ) : (
-                              <span className="text-[#5B4D72]">{!r.activation_date ? 'Awaiting first eligible disbursement' : r.year1_days_elapsed < 0 ? 'Activation has not started' : 'Commission eligibility inactive'}</span>
+                              <span className="text-[#4A5878]">{!r.activation_date ? 'Awaiting first eligible disbursement' : r.year1_days_elapsed < 0 ? 'Activation has not started' : 'Commission eligibility inactive'}</span>
                             )}
                           </div>
-                          <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#E6E0F0]">
+                          <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#DCE4F2]">
                             <div
-                              className={`h-full rounded-full ${pctElapsed >= 100 ? 'bg-[#A30653]' : pctElapsed >= 80 ? 'bg-[#F86805]' : 'bg-[#087F8C]'}`}
+                              className={`h-full rounded-full ${pctElapsed >= 100 ? 'bg-[#B42318]' : pctElapsed >= 80 ? 'bg-[#F59E0B]' : 'bg-[#17803A]'}`}
                               style={{ width: `${pctElapsed}%` }}
                             />
                           </div>
@@ -1061,10 +1061,10 @@ export const AffiliatesModule: React.FC<AffiliatesModuleProps> = ({
       {/* ===================================================================== */}
       {sub === 'commissions' && (
         <div className="space-y-5">
-          <div className="rounded-2xl bg-gradient-to-r from-[#087F8C] via-[#06636e] to-[#310264] p-5 text-white shadow-sm">
+          <div className="rounded-2xl bg-gradient-to-r from-[#126430] via-[#126430] to-[#162E6E] p-5 text-white shadow-sm">
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div>
-                <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-widest text-[#FE9A02]">
+                <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-widest text-[#7BE495]">
                   <ShieldCheck className="h-3.5 w-3.5" />
                   Year-1 Accrual Engine (AFF-01) &amp; GL 2110 Commission Settlement
                 </div>
@@ -1081,7 +1081,7 @@ export const AffiliatesModule: React.FC<AffiliatesModuleProps> = ({
                     type="button"
                     disabled={busyId === 'run-accrual'}
                     onClick={handleRunPortfolioAccrual}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#FE9A02] px-3.5 py-2 text-xs font-extrabold text-[#310264] shadow-xs transition hover:bg-white disabled:opacity-50"
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#7BE495] px-3.5 py-2 text-xs font-extrabold text-[#162E6E] shadow-xs transition hover:bg-white disabled:opacity-50"
                   >
                     <Play className="h-3.5 w-3.5" /> Run Incremental Year-1 Accrual
                   </button>
@@ -1099,37 +1099,37 @@ export const AffiliatesModule: React.FC<AffiliatesModuleProps> = ({
 
           {/* Commission-Only 4-Card KPI Strip */}
           <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
-            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-2xs">
-              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">Unsettled Payable (GL 2110)</div>
-              <div className="mt-1 font-mono-num text-xl font-extrabold text-[#9403AC]">
+            <div className="rounded-2xl border border-[#DCE4F2] bg-white p-4 shadow-2xs">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#4A5878]">Unsettled Payable (GL 2110)</div>
+              <div className="mt-1 font-mono-num text-xl font-extrabold text-[#0149C5]">
                 {formatKes(summary?.accruedPayableCents || 0)}
               </div>
-              <div className="mt-1 text-[11px] text-[#5B4D72]">Accrued, approved and held commissions</div>
+              <div className="mt-1 text-[11px] text-[#4A5878]">Accrued, approved and held commissions</div>
             </div>
 
-            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-2xs">
-              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">Total Settled / Paid Out</div>
+            <div className="rounded-2xl border border-[#DCE4F2] bg-white p-4 shadow-2xs">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#4A5878]">Total Settled / Paid Out</div>
               <div className="mt-1 font-mono-num text-xl font-extrabold text-emerald-700">
                 {formatKes(summary?.paidOutCents || 0)}
               </div>
-              <div className="mt-1 text-[11px] text-[#5B4D72]">Disbursed via M-Pesa / Bank EFT</div>
+              <div className="mt-1 text-[11px] text-[#4A5878]">Disbursed via M-Pesa / Bank EFT</div>
             </div>
 
-            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-2xs">
-              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">Payroll Overdraft Commissions</div>
-              <div className="mt-1 font-mono-num text-xl font-extrabold text-[#310264]">{formatKes(metrics.payrollCommCents)}</div>
-              <div className="mt-1 text-[11px] text-[#5B4D72]">Eligible product (Year-1 0.25%–1.00%)</div>
+            <div className="rounded-2xl border border-[#DCE4F2] bg-white p-4 shadow-2xs">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#4A5878]">Payroll Overdraft Commissions</div>
+              <div className="mt-1 font-mono-num text-xl font-extrabold text-[#162E6E]">{formatKes(metrics.payrollCommCents)}</div>
+              <div className="mt-1 text-[11px] text-[#4A5878]">Eligible product (Year-1 0.25%–1.00%)</div>
             </div>
 
-            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-2xs">
-              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">Salary Advance Commissions</div>
-              <div className="mt-1 font-mono-num text-xl font-extrabold text-[#087F8C]">{formatKes(metrics.saCommCents)}</div>
-              <div className="mt-1 text-[11px] text-[#5B4D72]">Eligible product (Year-1 0.25%–1.00%)</div>
+            <div className="rounded-2xl border border-[#DCE4F2] bg-white p-4 shadow-2xs">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#4A5878]">Salary Advance Commissions</div>
+              <div className="mt-1 font-mono-num text-xl font-extrabold text-[#17803A]">{formatKes(metrics.saCommCents)}</div>
+              <div className="mt-1 text-[11px] text-[#4A5878]">Eligible product (Year-1 0.25%–1.00%)</div>
             </div>
           </div>
 
           {/* Policy Guard Strip */}
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#087F8C]/25 bg-[#F0FDFA] px-4 py-3 text-xs text-[#06636D]">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#17803A]/25 bg-[#F3FDF4] px-4 py-3 text-xs text-[#126430]">
             <span>
               <strong>AFF-01 &amp; AFF-02 Guardrails Active:</strong> Commissions accrue strictly on <strong>Payroll Overdraft</strong> &amp; <strong>Employee Salary Advances</strong> within 365 days of SME activation. General SME loans &amp; Year-2+ renewals automatically yield 0%.
             </span>
@@ -1137,15 +1137,15 @@ export const AffiliatesModule: React.FC<AffiliatesModuleProps> = ({
           </div>
 
           {/* Commission Ledger */}
-          <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5 space-y-4">
+          <div className="rounded-2xl border border-[#DCE4F2] bg-white p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-wrap items-center gap-2">
-                <select value={comProdFilter} onChange={(e) => setComProdFilter(e.target.value)} className="rounded-xl border border-[#E6E0F0] px-3 py-1.5 text-xs">
+                <select value={comProdFilter} onChange={(e) => setComProdFilter(e.target.value)} className="rounded-xl border border-[#DCE4F2] px-3 py-1.5 text-xs">
                   <option value="ALL">All Eligible Products</option>
                   <option value="PAYROLL_FINANCING">Payroll Overdraft</option>
                   <option value="SALARY_ADVANCE">Salary Advance</option>
                 </select>
-                <select value={comStatusFilter} onChange={(e) => setComStatusFilter(e.target.value)} className="rounded-xl border border-[#E6E0F0] px-3 py-1.5 text-xs">
+                <select value={comStatusFilter} onChange={(e) => setComStatusFilter(e.target.value)} className="rounded-xl border border-[#DCE4F2] px-3 py-1.5 text-xs">
                   <option value="ALL">All Statuses</option>
                   <option value="REVERSED">Reversed</option>
                   <option value="ACCRUED">Accrued</option>
@@ -1155,12 +1155,12 @@ export const AffiliatesModule: React.FC<AffiliatesModuleProps> = ({
                 </select>
               </div>
               <div className="relative min-w-[220px]">
-                <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-[#5B4D72]" />
+                <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-[#4A5878]" />
                 <input
                   value={comSearch}
                   onChange={(e) => setComSearch(e.target.value)}
                   placeholder="Search partner, SME or transaction reference..."
-                  className="w-full rounded-xl border border-[#E6E0F0] py-1.5 pl-8 pr-3 text-xs focus:border-[#087F8C] focus:outline-none"
+                  className="w-full rounded-xl border border-[#DCE4F2] py-1.5 pl-8 pr-3 text-xs focus:border-[#17803A] focus:outline-none"
                 />
               </div>
             </div>
@@ -1168,7 +1168,7 @@ export const AffiliatesModule: React.FC<AffiliatesModuleProps> = ({
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead>
-                  <tr className="border-b border-[#E6E0F0] bg-[#FAF8FD] text-[10px] uppercase text-[#5B4D72]">
+                  <tr className="border-b border-[#DCE4F2] bg-[#F7F9FE] text-[10px] uppercase text-[#4A5878]">
                     <th className="px-3 py-2.5">Affiliate</th>
                     <th className="px-3 py-2.5">Referred SME</th>
                     <th className="px-3 py-2.5">Product (Yr 1)</th>
@@ -1179,35 +1179,35 @@ export const AffiliatesModule: React.FC<AffiliatesModuleProps> = ({
                     <th className="px-3 py-2.5 text-right">Actions</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#E6E0F0]">
+                <tbody className="divide-y divide-[#DCE4F2]">
                   {filteredCommissions.length === 0 ? (
                     <tr>
-                      <td colSpan={8} className="px-4 py-8 text-center text-[#5B4D72]">
+                      <td colSpan={8} className="px-4 py-8 text-center text-[#4A5878]">
                         No commission entries match this filter.
                       </td>
                     </tr>
                   ) : (
                     filteredCommissions.map((c) => (
-                      <tr key={c.id} className="hover:bg-[#FAF8FD]">
+                      <tr key={c.id} className="hover:bg-[#F7F9FE]">
                         <td className="px-3 py-2.5">
-                          <div className="font-bold text-[#310264]">{c.affiliate_name}</div>
-                          <div className="font-mono-num text-[10px] text-[#5B4D72]">{c.affiliate_code}</div>
-                          <div className="text-[10px] text-[#5B4D72]">{c.payout_channel} · {c.payout_account}</div>
+                          <div className="font-bold text-[#162E6E]">{c.affiliate_name}</div>
+                          <div className="font-mono-num text-[10px] text-[#4A5878]">{c.affiliate_code}</div>
+                          <div className="text-[10px] text-[#4A5878]">{c.payout_channel} · {c.payout_account}</div>
                         </td>
                         <td className="px-3 py-2.5">
                           <div className="font-semibold">{c.business_name}</div>
                           <div className="text-[10px]">{c.source_ref ? c.source_ref : 'Legacy record · '+c.facility_id} · {c.referral_id}</div>
                           {c.payout_ref && <div className="text-[10px]">{c.payout_ref}</div>}
-                          <div className="font-mono-num text-[10px] text-[#5B4D72]">{c.disbursement_date}</div>
+                          <div className="font-mono-num text-[10px] text-[#4A5878]">{c.disbursement_date}</div>
                         </td>
                         <td className="px-3 py-2.5">
                           <Badge tone="purple">{String(c.product_family || 'PAYROLL_FINANCING').replace(/_/g, ' ')}</Badge>
                         </td>
-                        <td className="px-3 py-2.5 text-right font-mono-num font-bold text-[#9403AC]">
+                        <td className="px-3 py-2.5 text-right font-mono-num font-bold text-[#0149C5]">
                           {(Number(c.rate_bps || 0) / 100).toFixed(2)}%
                         </td>
                         <td className="px-3 py-2.5 text-right font-mono-num">{formatKes(c.commission_base_cents)}</td>
-                        <td className="px-3 py-2.5 text-right font-mono-num font-extrabold text-[#310264]">
+                        <td className="px-3 py-2.5 text-right font-mono-num font-extrabold text-[#162E6E]">
                           {formatKes(c.commission_amount_cents)}
                         </td>
                         <td className="px-3 py-2.5"><Badge>{c.status}</Badge></td>
@@ -1217,7 +1217,7 @@ export const AffiliatesModule: React.FC<AffiliatesModuleProps> = ({
                               type="button"
                               disabled={busyId === c.id}
                               onClick={() => handleCommissionStatus(c, 'APPROVED')}
-                              className="rounded-lg bg-[#310264] px-2.5 py-1 text-[10px] font-bold text-white hover:bg-[#4A0580]"
+                              className="rounded-lg bg-[#162E6E] px-2.5 py-1 text-[10px] font-bold text-white hover:bg-[#1E3F96]"
                             >
                               Approve
                             </button>
@@ -1227,7 +1227,7 @@ export const AffiliatesModule: React.FC<AffiliatesModuleProps> = ({
                               type="button"
                               disabled={busyId === c.id}
                               onClick={() => handleCommissionStatus(c, 'HELD')}
-                              className="rounded-lg border border-[#E6E0F0] bg-white px-2 py-1 text-[10px] font-semibold text-[#5B4D72]"
+                              className="rounded-lg border border-[#DCE4F2] bg-white px-2 py-1 text-[10px] font-semibold text-[#4A5878]"
                             >
                               Hold
                             </button>
@@ -1237,7 +1237,7 @@ export const AffiliatesModule: React.FC<AffiliatesModuleProps> = ({
                               type="button"
                               disabled={busyId === c.id}
                               onClick={() => handleCommissionStatus(c, 'PAID')}
-                              className="rounded-lg bg-[#087F8C] px-2.5 py-1 text-[10px] font-bold text-white hover:bg-[#06636D]"
+                              className="rounded-lg bg-[#17803A] px-2.5 py-1 text-[10px] font-bold text-white hover:bg-[#126430]"
                             >
                               Record payout
                             </button>
@@ -1247,7 +1247,7 @@ export const AffiliatesModule: React.FC<AffiliatesModuleProps> = ({
                               type="button"
                               disabled={busyId === c.id}
                               onClick={() => handleCommissionStatus(c, 'REVERSED')}
-                              className="rounded-lg border border-[#A30653]/35 px-2 py-1 text-[10px] font-semibold text-[#A30653] hover:bg-[#FDF2F8]"
+                              className="rounded-lg border border-[#B42318]/35 px-2 py-1 text-[10px] font-semibold text-[#B42318] hover:bg-[#FEF3F2]"
                             >
                               Reverse
                             </button>
@@ -1265,23 +1265,23 @@ export const AffiliatesModule: React.FC<AffiliatesModuleProps> = ({
 
       {/* MODAL 1: ONBOARD / EDIT PARTNER */}
       {partnerModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1A0D2E]/50 p-4 backdrop-blur-xs">
-          <div className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-[#E6E0F0] bg-white p-6 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-[#E6E0F0] pb-3">
-              <h3 className="font-display text-base font-extrabold text-[#310264]">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1B3D]/50 p-4 backdrop-blur-xs">
+          <div className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-[#DCE4F2] bg-white p-6 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-[#DCE4F2] pb-3">
+              <h3 className="font-display text-base font-extrabold text-[#162E6E]">
                 {editingPartner ? `Edit Partner — ${editingPartner.affiliate_code}` : 'Onboard Affiliate Partner'}
               </h3>
-              <button type="button" onClick={() => setPartnerModalOpen(false)} aria-label="Close partner form" className="text-[#5B4D72]"><X className="h-4 w-4" /></button>
+              <button type="button" onClick={() => setPartnerModalOpen(false)} aria-label="Close partner form" className="text-[#4A5878]"><X className="h-4 w-4" /></button>
             </div>
             <form onSubmit={handleSavePartner} className="mt-4 space-y-3 text-xs">
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="mb-1 block font-bold text-[#310264]">Full Name</label>
-                  <input required aria-label="fullName" value={partnerForm.fullName} onChange={(e) => setPartnerForm({ ...partnerForm, fullName: e.target.value })} className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2" />
+                  <label className="mb-1 block font-bold text-[#162E6E]">Full Name</label>
+                  <input required aria-label="fullName" value={partnerForm.fullName} onChange={(e) => setPartnerForm({ ...partnerForm, fullName: e.target.value })} className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2" />
                 </div>
                 <div>
-                  <label className="mb-1 block font-bold text-[#310264]">Category</label>
-                  <select aria-label="category" value={partnerForm.category} onChange={(e) => setPartnerForm({ ...partnerForm, category: e.target.value as any })} className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2">
+                  <label className="mb-1 block font-bold text-[#162E6E]">Category</label>
+                  <select aria-label="category" value={partnerForm.category} onChange={(e) => setPartnerForm({ ...partnerForm, category: e.target.value as any })} className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2">
                     <option value="INDEPENDENT_AFFILIATE">Independent Affiliate</option>
                     <option value="BD_STAFF">BD Staff</option>
                   </select>
@@ -1289,17 +1289,17 @@ export const AffiliatesModule: React.FC<AffiliatesModuleProps> = ({
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="mb-1 block font-bold text-[#310264]">Phone</label>
-                  <input required aria-label="phone" value={partnerForm.phone} onChange={(e) => setPartnerForm({ ...partnerForm, phone: e.target.value })} className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2" />
+                  <label className="mb-1 block font-bold text-[#162E6E]">Phone</label>
+                  <input required aria-label="phone" value={partnerForm.phone} onChange={(e) => setPartnerForm({ ...partnerForm, phone: e.target.value })} className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2" />
                 </div>
                 <div>
-                  <label className="mb-1 block font-bold text-[#310264]">Email</label>
-                  <input required type="email" aria-label="email" value={partnerForm.email} onChange={(e) => setPartnerForm({ ...partnerForm, email: e.target.value })} className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2" />
+                  <label className="mb-1 block font-bold text-[#162E6E]">Email</label>
+                  <input required type="email" aria-label="email" value={partnerForm.email} onChange={(e) => setPartnerForm({ ...partnerForm, email: e.target.value })} className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2" />
                 </div>
               </div>
               <div className="grid grid-cols-3 gap-3">
                 <div>
-                  <label className="mb-1 block font-bold text-[#310264]">Yr-1 Rate (25–100 bps)</label>
+                  <label className="mb-1 block font-bold text-[#162E6E]">Yr-1 Rate (25–100 bps)</label>
                   <NumberField
                     type="number"
                     min={25}
@@ -1307,23 +1307,23 @@ export const AffiliatesModule: React.FC<AffiliatesModuleProps> = ({
                     required
                     aria-label="commissionRateBps" value={partnerForm.commissionRateBps}
                     onChange={(e) => setPartnerForm({ ...partnerForm, commissionRateBps: Number(e.target.value) })}
-                    className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num"
+                    className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2 font-mono-num"
                   />
-                  <div className="mt-0.5 text-[10px] text-[#9403AC]">{(Number(partnerForm.commissionRateBps || 0) / 100).toFixed(2)}%</div>
+                  <div className="mt-0.5 text-[10px] text-[#0149C5]">{(Number(partnerForm.commissionRateBps || 0) / 100).toFixed(2)}%</div>
                 </div>
                 <div>
-                  <label className="mb-1 block font-bold text-[#310264]">Retainer (KES/mo)</label>
+                  <label className="mb-1 block font-bold text-[#162E6E]">Retainer (KES/mo)</label>
                   <NumberField
                     type="number"
                     min={0}
                     step="0.01" aria-label="retainerMonthlyKes" value={partnerForm.retainerMonthlyKes}
                     onChange={(e) => setPartnerForm({ ...partnerForm, retainerMonthlyKes: Number(e.target.value) })}
-                    className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num"
+                    className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2 font-mono-num"
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block font-bold text-[#310264]">Status</label>
-                  <select aria-label="status" value={partnerForm.status} onChange={(e) => setPartnerForm({ ...partnerForm, status: e.target.value as any })} className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2">
+                  <label className="mb-1 block font-bold text-[#162E6E]">Status</label>
+                  <select aria-label="status" value={partnerForm.status} onChange={(e) => setPartnerForm({ ...partnerForm, status: e.target.value as any })} className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2">
                     <option value="ACTIVE">ACTIVE</option>
                     <option value="PAUSED">PAUSED</option>
                     <option value="TERMINATED">TERMINATED</option>
@@ -1332,20 +1332,20 @@ export const AffiliatesModule: React.FC<AffiliatesModuleProps> = ({
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="mb-1 block font-bold text-[#310264]">Payout Channel</label>
-                  <select aria-label="payoutChannel" value={partnerForm.payoutChannel} onChange={(e) => setPartnerForm({ ...partnerForm, payoutChannel: e.target.value })} className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2">
+                  <label className="mb-1 block font-bold text-[#162E6E]">Payout Channel</label>
+                  <select aria-label="payoutChannel" value={partnerForm.payoutChannel} onChange={(e) => setPartnerForm({ ...partnerForm, payoutChannel: e.target.value })} className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2">
                     <option value="MPESA">MPESA</option>
                     <option value="BANK">BANK</option>
                     {editingPartner && !['MPESA', 'BANK'].includes(editingPartner.payout_channel) && <option value={editingPartner.payout_channel}>{editingPartner.payout_channel}</option>}
                   </select>
                 </div>
                 <div>
-                  <label className="mb-1 block font-bold text-[#310264]">Payout Account / Phone</label>
-                  <input required aria-label="payoutAccount" value={partnerForm.payoutAccount} onChange={(e) => setPartnerForm({ ...partnerForm, payoutAccount: e.target.value })} className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num" />
+                  <label className="mb-1 block font-bold text-[#162E6E]">Payout Account / Phone</label>
+                  <input required aria-label="payoutAccount" value={partnerForm.payoutAccount} onChange={(e) => setPartnerForm({ ...partnerForm, payoutAccount: e.target.value })} className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2 font-mono-num" />
                 </div>
               </div>
               <div className="flex justify-end gap-2 pt-2">
-                <button type="button" onClick={() => setPartnerModalOpen(false)} className="rounded-xl border border-[#E6E0F0] px-4 py-2 font-semibold text-[#5B4D72]">Cancel</button>
+                <button type="button" onClick={() => setPartnerModalOpen(false)} className="rounded-xl border border-[#DCE4F2] px-4 py-2 font-semibold text-[#4A5878]">Cancel</button>
                 <button type="submit" disabled={busyId === 'save-partner'} className="rc-btn-primary rounded-xl px-4 py-2 font-bold">
                   {editingPartner ? 'Save Changes' : 'Onboard Partner'}
                 </button>
@@ -1357,16 +1357,16 @@ export const AffiliatesModule: React.FC<AffiliatesModuleProps> = ({
 
       {/* MODAL 2: LOG NEW REFERRAL */}
       {newRefOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1A0D2E]/50 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-md rounded-2xl border border-[#E6E0F0] bg-white p-6 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-[#E6E0F0] pb-3">
-              <h3 className="font-display text-base font-extrabold text-[#310264]">Log Affiliate Business Referral</h3>
-              <button type="button" aria-label="Close referral form" onClick={() => setNewRefOpen(false)} className="text-[#5B4D72]"><X className="h-4 w-4" /></button>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1B3D]/50 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-md rounded-2xl border border-[#DCE4F2] bg-white p-6 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-[#DCE4F2] pb-3">
+              <h3 className="font-display text-base font-extrabold text-[#162E6E]">Log Affiliate Business Referral</h3>
+              <button type="button" aria-label="Close referral form" onClick={() => setNewRefOpen(false)} className="text-[#4A5878]"><X className="h-4 w-4" /></button>
             </div>
             <form onSubmit={handleCreateReferral} className="mt-4 space-y-3 text-xs">
               <div>
-                <label className="mb-1 block font-bold text-[#310264]">Referring Partner</label>
-                <select required aria-label="Referring partner" value={refForm.affiliateId} onChange={(e) => setRefForm({ ...refForm, affiliateId: e.target.value })} className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2">
+                <label className="mb-1 block font-bold text-[#162E6E]">Referring Partner</label>
+                <select required aria-label="Referring partner" value={refForm.affiliateId} onChange={(e) => setRefForm({ ...refForm, affiliateId: e.target.value })} className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2">
                   <option value="">Select an active partner</option>
                   {affiliates.filter(a => a.status === 'ACTIVE').map((a) => (
                     <option key={a.id} value={a.id}>{a.affiliate_code} — {a.full_name}</option>
@@ -1374,21 +1374,21 @@ export const AffiliatesModule: React.FC<AffiliatesModuleProps> = ({
                 </select>
               </div>
               <div>
-                <label className="mb-1 block font-bold text-[#310264]">Referred SME / Business Name</label>
-                <input required value={refForm.businessName} onChange={(e) => setRefForm({ ...refForm, businessName: e.target.value })} placeholder="e.g., Mombasa Freight & Cold Chain Ltd" className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2" />
+                <label className="mb-1 block font-bold text-[#162E6E]">Referred SME / Business Name</label>
+                <input required value={refForm.businessName} onChange={(e) => setRefForm({ ...refForm, businessName: e.target.value })} placeholder="e.g., Mombasa Freight & Cold Chain Ltd" className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2" />
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="mb-1 block font-bold text-[#310264]">Contact Person</label>
-                  <input required value={refForm.contactPerson} onChange={(e) => setRefForm({ ...refForm, contactPerson: e.target.value })} className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2" />
+                  <label className="mb-1 block font-bold text-[#162E6E]">Contact Person</label>
+                  <input required value={refForm.contactPerson} onChange={(e) => setRefForm({ ...refForm, contactPerson: e.target.value })} className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2" />
                 </div>
                 <div>
-                  <label className="mb-1 block font-bold text-[#310264]">Contact Phone</label>
-                  <input required value={refForm.contactPhone} onChange={(e) => setRefForm({ ...refForm, contactPhone: e.target.value })} className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2" />
+                  <label className="mb-1 block font-bold text-[#162E6E]">Contact Phone</label>
+                  <input required value={refForm.contactPhone} onChange={(e) => setRefForm({ ...refForm, contactPhone: e.target.value })} className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2" />
                 </div>
               </div>
               <div className="flex justify-end gap-2">
-                <button type="button" onClick={() => setNewRefOpen(false)} className="rounded-xl border border-[#E6E0F0] px-4 py-2 font-semibold text-[#5B4D72]">Cancel</button>
+                <button type="button" onClick={() => setNewRefOpen(false)} className="rounded-xl border border-[#DCE4F2] px-4 py-2 font-semibold text-[#4A5878]">Cancel</button>
                 <button type="submit" disabled={busyId === 'new-ref'} className="rc-btn-primary rounded-xl px-4 py-2 font-bold">Submit Referral</button>
               </div>
             </form>
@@ -1398,23 +1398,23 @@ export const AffiliatesModule: React.FC<AffiliatesModuleProps> = ({
 
       {/* MODAL 3: REVIEW & LINK SME ATTRIBUTION */}
       {reviewRefModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1A0D2E]/50 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-md rounded-2xl border border-[#E6E0F0] bg-white p-6 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-[#E6E0F0] pb-3">
-              <h3 className="font-display text-base font-extrabold text-[#310264]">Review Attribution &amp; Link SME</h3>
-              <button type="button" aria-label="Close attribution review" onClick={() => setReviewRefModal(null)} className="text-[#5B4D72]"><X className="h-4 w-4" /></button>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1B3D]/50 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-md rounded-2xl border border-[#DCE4F2] bg-white p-6 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-[#DCE4F2] pb-3">
+              <h3 className="font-display text-base font-extrabold text-[#162E6E]">Review Attribution &amp; Link SME</h3>
+              <button type="button" aria-label="Close attribution review" onClick={() => setReviewRefModal(null)} className="text-[#4A5878]"><X className="h-4 w-4" /></button>
             </div>
             <form onSubmit={handleReviewReferral} className="mt-4 space-y-3 text-xs">
-              <div className="rounded-xl bg-[#FAF8FD] p-3">
-                <div className="font-bold text-[#310264]">{reviewRefModal.business_name}</div>
-                <div className="text-[11px] text-[#5B4D72]">Referred by {reviewRefModal.affiliate_name} ({reviewRefModal.affiliate_code})</div>
+              <div className="rounded-xl bg-[#F7F9FE] p-3">
+                <div className="font-bold text-[#162E6E]">{reviewRefModal.business_name}</div>
+                <div className="text-[11px] text-[#4A5878]">Referred by {reviewRefModal.affiliate_name} ({reviewRefModal.affiliate_code})</div>
               </div>
               <div>
-                <label className="mb-1 block font-bold text-[#310264]">Decision</label>
+                <label className="mb-1 block font-bold text-[#162E6E]">Decision</label>
                 <select
                   value={reviewRefForm.attributionStatus}
                   onChange={(e) => setReviewRefForm({ ...reviewRefForm, attributionStatus: e.target.value as any })}
-                  className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+                  className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
                 >
                   <option value="APPROVED">APPROVED (Eligible for Year-1 Payroll/SA Commission)</option>
                   <option value="DISPUTED">DISPUTED (Hold Attribution Pending Review)</option>
@@ -1424,11 +1424,11 @@ export const AffiliatesModule: React.FC<AffiliatesModuleProps> = ({
               {reviewRefForm.attributionStatus === 'APPROVED' && (
                 <>
                   <div>
-                    <label className="mb-1 block font-bold text-[#310264]">Link Registered SME Account</label>
+                    <label className="mb-1 block font-bold text-[#162E6E]">Link Registered SME Account</label>
                     <select
                       required aria-label="Registered SME" value={reviewRefForm.smeId}
                       onChange={(e) => setReviewRefForm({ ...reviewRefForm, smeId: e.target.value, activationDate: smes.find(s => s.id === e.target.value)?.activation_date || (reviewRefModal.sme_id === e.target.value ? reviewRefModal.activation_date : '') || '' })}
-                      className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+                      className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
                     >
                       <option value="">Select a registered SME</option>
                       {smes.map((s) => (
@@ -1437,20 +1437,20 @@ export const AffiliatesModule: React.FC<AffiliatesModuleProps> = ({
                     </select>
                   </div>
                   <div>
-                    <label className="mb-1 block font-bold text-[#310264]">Year-1 Activation Start Date</label>
+                    <label className="mb-1 block font-bold text-[#162E6E]">Year-1 Activation Start Date</label>
                     <input
                       type="date"
                       aria-label="Activation date" readOnly={Boolean(smes.find(s => s.id === reviewRefForm.smeId)?.activation_date || (reviewRefForm.smeId === reviewRefModal.sme_id && reviewRefModal.activation_date))}
                       value={reviewRefForm.activationDate}
                       onChange={(e) => setReviewRefForm({ ...reviewRefForm, activationDate: e.target.value })}
-                      className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+                      className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
                     />
                   </div>
                 </>
               )}
               <div className="flex justify-end gap-2">
-                <button type="button" onClick={() => setReviewRefModal(null)} className="rounded-xl border border-[#E6E0F0] px-4 py-2 font-semibold text-[#5B4D72]">Cancel</button>
-                <button type="submit" disabled={busyId === reviewRefModal.id} className="rounded-xl bg-[#087F8C] px-4 py-2 font-bold text-white hover:bg-[#06636D]">
+                <button type="button" onClick={() => setReviewRefModal(null)} className="rounded-xl border border-[#DCE4F2] px-4 py-2 font-semibold text-[#4A5878]">Cancel</button>
+                <button type="submit" disabled={busyId === reviewRefModal.id} className="rounded-xl bg-[#17803A] px-4 py-2 font-bold text-white hover:bg-[#126430]">
                   <CheckCircle2 className="mr-1 inline h-3.5 w-3.5" /> Save Attribution
                 </button>
               </div>

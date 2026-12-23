@@ -16,11 +16,11 @@ const fields=[
   ['name','Full name'],['idNo','National ID'],['phone','M-Pesa number'],['salary','Net salary (KES)'],['email','Email (optional)']
 ] as const;
 const blank=():Member=>({id:'',name:'',idNo:'',phone:'',salary:'',email:'',status:'',channel:'MPESA',account:'',bank:''});
-const input='mt-1 block min-h-11 w-full min-w-0 rounded-lg border border-[#d8cce4] bg-white p-2 text-base font-normal text-[#29143f] disabled:bg-slate-50';
+const input='mt-1 block min-h-11 w-full min-w-0 rounded-lg border border-[#C6D2EA] bg-white p-2 text-base font-normal text-[#13254F] disabled:bg-slate-50';
 const endpoint='/sme/roster/monthly';
 const limit=20;
-const button='flex w-full min-w-0 min-h-12 items-center justify-center gap-2 rounded-xl border px-4 py-3 text-sm font-bold shadow-sm transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-purple-700 disabled:cursor-wait disabled:opacity-70';
-const secondary=button+' border-[#bba7d6] bg-white text-[#500684] hover:bg-[#f7f1ff]';
+const button='flex w-full min-w-0 min-h-12 items-center justify-center gap-2 rounded-xl border px-4 py-3 text-sm font-bold shadow-sm transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700 disabled:cursor-wait disabled:opacity-70';
+const secondary=button+' border-[#9BB2DF] bg-white text-[#052A95] hover:bg-[#EFF4FF]';
 const primary=button+' rc-btn-primary border-transparent text-white';
 type Action='DRAFT'|'SUBMITTED'|'RETURNED'|'APPROVED';
 
@@ -112,13 +112,13 @@ export function MonthlyRoster({scope,focus,onReload,initialReview}:{scope?:strin
     }catch(e){fail((e as Error).message);wait(false);}
     finally{setPending(undefined);}
   }
-  return <fieldset disabled={busy} className="min-w-0 space-y-4 text-sm text-[#29143f]">
+  return <fieldset disabled={busy} className="min-w-0 space-y-4 text-sm text-[#13254F]">
     <header className="pay-card pay-roll">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-lg font-bold">Monthly roll call &middot; {period}</h2>
         <span className="rounded-full bg-white/15 px-3 py-1 text-xs font-bold">{state} {dirty?' / UNSAVED':''}</span>
       </div>
-      {review.lateAvailable&&<button type="button" className="mt-3 min-h-11 rounded-xl bg-white px-4 py-2 font-semibold text-purple-950" onClick={()=>{
+      {review.lateAvailable&&<button type="button" className="mt-3 min-h-11 rounded-xl bg-white px-4 py-2 font-semibold text-blue-950" onClick={()=>{
         if(dirty&&!confirm('Discard unsaved changes before switching months?'))return;
         setReview(undefined);setLate(!review.late);notify('');refresh(n=>n+1);
       }}>{review.late?'Prepare next month':'Late payroll for '+review.current}</button>}
@@ -134,9 +134,9 @@ export function MonthlyRoster({scope,focus,onReload,initialReview}:{scope?:strin
       <p className="mt-2 break-words">Submission note &middot; {timeline[0]?.note||'None'}</p>
     </section>}
     <div id="roll-file-panel" className="space-y-3 rounded-2xl border bg-white p-4">
-      {assist&&<p className="rounded-xl bg-purple-50 p-3 font-semibold">{review.assisted?'Additions only. Existing rows are protected. Employer HR must review and submit this draft before another MKASH user approves.':state==='SUBMITTED'?'This roster is awaiting review. HR can add staff once the roster is returned.':'This roster is read-only. Check the payroll period and your permissions.'}</p>}
+      {assist&&<p className="rounded-xl bg-blue-50 p-3 font-semibold">{review.assisted?'Additions only. Existing rows are protected. Employer HR must review and submit this draft before another MKASH user approves.':state==='SUBMITTED'?'This roster is awaiting review. HR can add staff once the roster is returned.':'This roster is read-only. Check the payroll period and your permissions.'}</p>}
       <div className="flex flex-wrap gap-3 font-semibold">
-        <span>{rows.length} staff</span><span className="text-teal-800">{active.length} active</span>
+        <span>{rows.length} staff</span><span className="text-emerald-800">{active.length} active</span>
         <span>{rows.length-active.length-unmarked} inactive</span><span className="text-amber-800">{unmarked} unmarked</span>
         <span>Net KES {total.toLocaleString('en-KE',{maximumFractionDigits:2})}</span>
       </div>
@@ -157,7 +157,7 @@ export function MonthlyRoster({scope,focus,onReload,initialReview}:{scope?:strin
           <RefreshCw aria-hidden="true" size={17}/>Reload
         </button>
       </div>
-      {fileNotice&&<p role={fileNotice.error?'alert':'status'} className={'rounded-lg p-3 text-sm font-semibold '+(fileNotice.error?'bg-red-50 text-red-800':'bg-teal-50 text-teal-900')}>{fileNotice.text}</p>}
+      {fileNotice&&<p role={fileNotice.error?'alert':'status'} className={'rounded-lg p-3 text-sm font-semibold '+(fileNotice.error?'bg-red-50 text-red-800':'bg-emerald-50 text-emerald-900')}>{fileNotice.text}</p>}
       {!rows.length&&review.lateAvailable&&!review.late&&<p className="text-amber-800">This month has no entries. For {review.current}, select “Late payroll for {review.current}” above before downloading.</p>}
       {canEdit&&<p className="text-xs leading-5 text-slate-600">Use the template for {period} (.xlsx or .csv, up to 5 MB). Keep the column headings and existing employee references. Leave the reference blank for new staff. Mark staff ACTIVE or LEFT. Omitted employees stay on the list.</p>}
       {timeline[0]?.note&&state!=='DRAFT'&&<p className="break-words rounded-lg bg-amber-50 p-3">{timeline[0].actor} &middot; {timeline[0].note}</p>}
@@ -221,7 +221,7 @@ export function MonthlyRoster({scope,focus,onReload,initialReview}:{scope?:strin
         {review.late ? needsReason ? reasonHelp+' ('+note.trim().length+'/10)' : 'Reason ready.' : reasonHelp}
       </p>
     </div>}
-    {message&&<p role="status" className="rounded-lg border border-teal-200 bg-teal-50 p-3 font-semibold text-teal-900">{message}</p>}
+    {message&&<p role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 font-semibold text-emerald-900">{message}</p>}
     {error&&<p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 font-semibold text-red-800">{error}</p>}
     {canEdit&&!!unmarked&&<p className="text-amber-900">{unmarked} unmarked. Choose a status for everyone before submitting.</p>}
     {(canEdit||canReview)?<div role="group" aria-label="Payroll actions" aria-busy={busy}

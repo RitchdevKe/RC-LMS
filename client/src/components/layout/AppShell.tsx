@@ -204,7 +204,7 @@ export const AppShell: React.FC<{
 
   const SidebarBody = (isMobile: boolean) => (
     <div
-      className={`flex h-full flex-col bg-[#310264] text-white select-none overflow-hidden shadow-xl border-2 border-[#F86805] ${
+      className={`flex h-full flex-col bg-[#162E6E] text-white select-none overflow-hidden shadow-xl border-2 border-[#1F9D45] ${
         isMobile ? 'rounded-r-2xl border-l-0' : 'rounded-2xl'
       }`}
     >
@@ -246,7 +246,7 @@ export const AppShell: React.FC<{
                 title={sidebarCollapsed && !isMobile ? mod.label : undefined}
                 className={`${directNavigation ? "min-h-11" : ""} flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-left text-xs font-semibold transition-all ${
                   isParentActive
-                    ? 'bg-gradient-to-r from-[#9403AC] via-[#A30653] to-[#F86805] text-white shadow-md'
+                    ? 'bg-gradient-to-r from-[#0149C5] via-[#0149C5] to-[#126430] text-white shadow-md'
                     : 'text-white/80 hover:bg-white/10 hover:text-white'
                 }`}
               >
@@ -259,7 +259,7 @@ export const AppShell: React.FC<{
                 {!directNavigation && (!sidebarCollapsed || isMobile) && (
                   <span className="flex items-center gap-1.5 shrink-0">
                     {mod.badge && (
-                      <span className="rounded bg-[#FE9A02] px-1.5 py-0.5 text-[9px] font-bold text-[#310264]">
+                      <span className="rounded bg-[#7BE495] px-1.5 py-0.5 text-[9px] font-bold text-[#162E6E]">
                         {mod.badge}
                       </span>
                     )}
@@ -287,13 +287,13 @@ export const AppShell: React.FC<{
                         }}
                         className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[12px] transition-colors ${
                           isChildActive
-                            ? 'bg-white/15 font-semibold text-[#FE9A02]'
+                            ? 'bg-white/15 font-semibold text-[#BDF1C5]'
                             : 'text-white/70 hover:bg-white/8 hover:text-white'
                         }`}
                       >
                         <span
                           className={`h-1.5 w-1.5 rounded-full shrink-0 ${
-                            isChildActive ? 'bg-[#FE9A02]' : 'bg-white/30'
+                            isChildActive ? 'bg-[#7BE495]' : 'bg-white/30'
                           }`}
                         />
                         <span className="truncate">{child.label}</span>
@@ -308,10 +308,10 @@ export const AppShell: React.FC<{
       </nav>
 
       {/* Docked User Strip at Bottom (Preserved UI Section 4.2) */}
-      <div className="border-t border-white/10 bg-[#25014D] p-3 shrink-0">
+      <div className="border-t border-white/10 bg-[#041A5D] p-3 shrink-0">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#F86805] to-[#FE9A02] text-xs font-bold text-white shadow">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#126430] to-[#126430] text-xs font-bold text-white shadow">
               {initials}
             </div>
             {(!sidebarCollapsed || isMobile) && (
@@ -326,7 +326,7 @@ export const AppShell: React.FC<{
               type="button"
               onClick={onLogout}
               title="Sign Out"
-              className="rounded-lg p-1.5 text-white/75 hover:bg-white/10 hover:text-[#FE9A02]"
+              className="rounded-lg p-1.5 text-white/75 hover:bg-white/10 hover:text-[#BDF1C5]"
             >
               <LogOut className="h-4 w-4" />
             </button>
@@ -337,9 +337,9 @@ export const AppShell: React.FC<{
   );
 
   return (
-    <div data-portal={user.portal} className="rc-shell flex h-dvh w-full flex-col gap-2.5 overflow-clip bg-[#F6F4FA] p-2.5">
+    <div data-portal={user.portal} className="rc-shell flex h-dvh w-full flex-col gap-2.5 overflow-clip bg-[#F3F6FC] p-2.5">
       {/* Preserved Global Top Header — End-to-End above Sidebar & Content, Curved Corners, Uniform Primary Colour & Secondary Border */}
-      <header className="relative z-40 flex h-16 w-full shrink-0 items-center justify-between rounded-2xl border-2 border-[#FE9A02] bg-[#310264] px-4 lg:px-6 text-white shadow-lg">
+      <header className="relative z-40 flex h-16 w-full shrink-0 items-center justify-between rounded-2xl border-2 border-[#7BE495] bg-[#162E6E] px-4 lg:px-6 text-white shadow-lg">
         {/* Left: Sidebar Toggle & Brand */}
         <div className="flex items-center gap-3">
           <button
@@ -363,7 +363,7 @@ export const AppShell: React.FC<{
               alt="MKASH"
               className="h-9 w-auto shrink-0 object-contain"
             />
-            <span className="hidden sm:inline-block rounded-full bg-[#FE9A02] px-2 py-0.5 text-[10px] font-extrabold text-[#310264]">
+            <span className="hidden sm:inline-block rounded-full bg-[#7BE495] px-2 py-0.5 text-[10px] font-extrabold text-[#162E6E]">
               KES • v1.0
             </span>
           </div>
@@ -371,7 +371,7 @@ export const AppShell: React.FC<{
 
         {/* Center: Application Identity / Watermark */}
         <div className="hidden lg:flex items-center gap-2 rounded-full border border-white/25 bg-white/12 px-4 py-1 backdrop-blur-xs">
-          <span className="h-2 w-2 rounded-full bg-[#FE9A02]" />
+          <span className="h-2 w-2 rounded-full bg-[#7BE495]" />
           <span className="text-[11px] font-bold tracking-widest text-white">
             {portalLabel}
           </span>
@@ -380,7 +380,7 @@ export const AppShell: React.FC<{
         {/* Right: Nairobi Time, Messages, Notifications, Profile Menu */}
         <div className="flex items-center gap-2 sm:gap-2.5">
           <div className="hidden xl:flex items-center gap-1.5 rounded-xl border border-white/20 bg-white/12 px-3 py-1.5 text-[11px] font-medium text-white">
-            <span className="font-bold text-[#FE9A02]">EAT</span>
+            <span className="font-bold text-[#7BE495]">EAT</span>
             <span className="font-mono-num">{nairobiTime}</span>
           </div>
 
@@ -395,18 +395,18 @@ export const AppShell: React.FC<{
               <MessageSquare className="h-4 w-4" />
             </button>
             {openPopover === 'MSG' && (
-              <div className="rc-header-popup absolute right-0 mt-2 w-80 rounded-xl border border-[#E6E0F0] bg-white p-4 text-[#1A0D2E] shadow-xl z-50">
-                <div className="flex items-center justify-between border-b border-[#E6E0F0] pb-2 mb-2">
-                  <span className="text-xs font-bold text-[#310264]">Secure Portal Messages</span>
+              <div className="rc-header-popup absolute right-0 mt-2 w-80 rounded-xl border border-[#DCE4F2] bg-white p-4 text-[#0F1B3D] shadow-xl z-50">
+                <div className="flex items-center justify-between border-b border-[#DCE4F2] pb-2 mb-2">
+                  <span className="text-xs font-bold text-[#162E6E]">Secure Portal Messages</span>
                   {supportNav && <button type="button" onClick={() => {
                     onSelectNav(supportNav.id);
                     setOpenPopover(null);
-                  }} className="text-xs font-semibold text-purple-800">View support desk</button>}
+                  }} className="text-xs font-semibold text-blue-800">View support desk</button>}
                 </div>
                 <div className="space-y-2 text-xs">
                   {!supportNav ? 'Support inbox unavailable for this role.' : messageError ? 'Could not load support cases.' :
                     messages === null ? 'Loading support cases…' : messages.length === 0 ? 'No support cases.' :
-                    messages.map(item => <div key={item.id} className="rounded-lg bg-[#F6F4FA] p-2.5">
+                    messages.map(item => <div key={item.id} className="rounded-lg bg-[#F3F6FC] p-2.5">
                       <strong>{item.subject}</strong>
                       <p className="mt-1">{item.case_no} · {item.status}</p>
                     </div>)}
@@ -425,51 +425,51 @@ export const AppShell: React.FC<{
             >
               <Bell className="h-4 w-4" />
               {unreadCount > 0 && (
-                <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#FE9A02] px-1 text-[10px] font-extrabold text-[#310264]">
+                <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#7BE495] px-1 text-[10px] font-extrabold text-[#162E6E]">
                   {unreadCount}
                 </span>
               )}
             </button>
             {openPopover === 'NOTIF' && (
-              <div className="rc-header-popup absolute right-0 mt-2 w-80 rounded-xl border border-[#E6E0F0] bg-white p-4 text-[#1A0D2E] shadow-xl z-50">
-                <div className="flex items-center justify-between border-b border-[#E6E0F0] pb-2 mb-2">
-                  <span className="text-xs font-bold text-[#310264]">
+              <div className="rc-header-popup absolute right-0 mt-2 w-80 rounded-xl border border-[#DCE4F2] bg-white p-4 text-[#0F1B3D] shadow-xl z-50">
+                <div className="flex items-center justify-between border-b border-[#DCE4F2] pb-2 mb-2">
+                  <span className="text-xs font-bold text-[#162E6E]">
                     Notifications ({unreadCount} unread)
                   </span>
                   {approvalTaskCount > 0 && (
-                    <span className="rounded-full bg-[#FE9A02]/20 px-2 py-0.5 text-[10px] font-bold text-[#7A4A00]">
+                    <span className="rounded-full bg-[#7BE495]/20 px-2 py-0.5 text-[10px] font-bold text-[#7A4A00]">
                       {approvalTaskCount} to approve
                     </span>
                   )}
                 </div>
                 <div className="max-h-72 space-y-2 overflow-y-auto">
                   {notifications.length === 0 ? (
-                    <p className="py-4 text-center text-xs text-[#5B4D72]">No notifications</p>
+                    <p className="py-4 text-center text-xs text-[#4A5878]">No notifications</p>
                   ) : (
                     notifications.map((n) => n.kind === 'APPROVAL_TASK' ? (
                       <button
                         key={n.id}
                         type="button"
                         onClick={() => openApprovalTask(n)}
-                        className="block w-full rounded-lg border border-[#FE9A02]/50 bg-[#FFF7EA] p-2.5 text-left text-xs transition hover:bg-[#FFEFD3]"
+                        className="block w-full rounded-lg border border-[#F59E0B]/50 bg-[#FFF7EA] p-2.5 text-left text-xs transition hover:bg-[#FFEFD3]"
                       >
-                        <span className="block font-bold text-[#310264]">{n.title}</span>
-                        {n.message && <span className="mt-1 block text-[#5B4D72]">{n.message}</span>}
-                        <span className="mt-1.5 block font-semibold text-[#9403AC]">Open to review →</span>
+                        <span className="block font-bold text-[#162E6E]">{n.title}</span>
+                        {n.message && <span className="mt-1 block text-[#4A5878]">{n.message}</span>}
+                        <span className="mt-1.5 block font-semibold text-[#0149C5]">Open to review →</span>
                       </button>
                     ) : (
                       <div
                         key={n.id}
                         onClick={() => markNotifRead(n.id)}
                         className={`cursor-pointer rounded-lg border p-2.5 text-xs transition ${
-                          n.is_read ? 'border-[#E6E0F0] bg-white opacity-75' : 'border-[#9403AC]/30 bg-[#FAF5FD]'
+                          n.is_read ? 'border-[#DCE4F2] bg-white opacity-75' : 'border-[#0149C5]/30 bg-[#F1F6FF]'
                         }`}
                       >
                         <div className="flex items-center justify-between gap-2">
-                          <span className="font-bold text-[#310264]">{n.title}</span>
+                          <span className="font-bold text-[#162E6E]">{n.title}</span>
                           <Badge>{n.severity}</Badge>
                         </div>
-                        <p className="mt-1 text-[#5B4D72]">{n.message}</p>
+                        <p className="mt-1 text-[#4A5878]">{n.message}</p>
                       </div>
                     ))
                   )}
@@ -486,7 +486,7 @@ export const AppShell: React.FC<{
               onClick={() => setOpenPopover(openPopover === 'PROFILE' ? null : 'PROFILE')}
               className="flex items-center gap-2 rounded-xl border border-white/25 bg-white/15 px-2.5 py-1.5 text-white transition hover:bg-white/25"
             >
-              <div className="flex h-7 w-7 items-center justify-center rounded-full bg-[#FE9A02] text-[11px] font-extrabold text-[#310264]">
+              <div className="flex h-7 w-7 items-center justify-center rounded-full bg-[#7BE495] text-[11px] font-extrabold text-[#162E6E]">
                 {initials}
               </div>
               <div className="hidden sm:block text-left">
@@ -497,10 +497,10 @@ export const AppShell: React.FC<{
             </button>
 
             {openPopover === 'PROFILE' && (
-              <div className="rc-header-popup absolute right-0 mt-2 w-80 rounded-xl border border-[#E6E0F0] bg-white p-4 text-[#1A0D2E] shadow-xl z-50">
-                <div className="border-b border-[#E6E0F0] pb-3">
-                  <div className="text-sm font-bold text-[#310264]">{user.fullName}</div>
-                  <div className="text-xs text-[#5B4D72]">{user.email}</div>
+              <div className="rc-header-popup absolute right-0 mt-2 w-80 rounded-xl border border-[#DCE4F2] bg-white p-4 text-[#0F1B3D] shadow-xl z-50">
+                <div className="border-b border-[#DCE4F2] pb-3">
+                  <div className="text-sm font-bold text-[#162E6E]">{user.fullName}</div>
+                  <div className="text-xs text-[#4A5878]">{user.email}</div>
                   <div className="mt-2 flex flex-wrap gap-1.5">
                     <Badge tone="purple">{user.portal}</Badge>
                     <Badge tone="orange">{user.role}</Badge>
@@ -509,7 +509,7 @@ export const AppShell: React.FC<{
                 </div>
 
                 {!user.isPreview && user.portal === 'ADMIN' && user.access?.allowedSubmodules.includes('testing-dashboard:preview') && (
-                  <button type="button" className="mt-3 flex w-full items-center gap-2 text-sm font-semibold text-[#310264]"
+                  <button type="button" className="mt-3 flex w-full items-center gap-2 text-sm font-semibold text-[#162E6E]"
                     onClick={() => { setOpenPopover(null); onSelectNav('testing-dashboard:preview'); }}>
                     <UserCheck className="h-4 w-4" /> Open Portal Preview
                   </button>
@@ -559,7 +559,7 @@ export const AppShell: React.FC<{
         <main data-module={activeNav} ref={workspace} className="rc-workspace min-w-0 flex-1 overflow-y-auto rounded-2xl px-2 py-1 lg:px-4">
           <div className="mx-auto max-w-[1440px]">
             {user.isPreview && (
-              <div className="sticky top-0 z-20 mb-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#9403AC]/30 bg-[#FAF5FD] px-4 py-2 text-sm text-[#310264]">
+              <div className="sticky top-0 z-20 mb-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#0149C5]/30 bg-[#F1F6FF] px-4 py-2 text-sm text-[#162E6E]">
                 <strong>Read-only preview · {user.fullName} · {user.portal}</strong>
                 <button type="button" className="rc-btn-primary rounded-lg px-3 py-1.5 text-xs font-bold" disabled={returning}
                   onClick={async () => {
@@ -574,14 +574,14 @@ export const AppShell: React.FC<{
             )}
             {features && features.children.length > 1 && (
               <nav aria-label={features.label + ' features'}
-                className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#e4ddec] bg-white p-2 shadow-sm sm:pl-5">
-                <h2 className="px-2 py-1 text-base font-bold text-[#310264] sm:px-0">{features.label}</h2>
-                <div className="flex w-full min-w-0 flex-wrap gap-1 rounded-xl bg-[#f5f1fa] p-1 sm:w-auto">
+                className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#D9E1EF] bg-white p-2 shadow-sm sm:pl-5">
+                <h2 className="px-2 py-1 text-base font-bold text-[#162E6E] sm:px-0">{features.label}</h2>
+                <div className="flex w-full min-w-0 flex-wrap gap-1 rounded-xl bg-[#EFF3FC] p-1 sm:w-auto">
                   {features.children.map(feature => (
                     <button key={feature.id} type="button" aria-current={isActiveChild(feature) ? 'page' : undefined}
                       onClick={() => onSelectNav(feature.id)}
-                      className={`min-h-11 grow rounded-lg px-3 py-2 text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-purple-700 ${
-                        isActiveChild(feature) ? 'bg-[#410572] text-white shadow-sm' : 'text-[#56466a] hover:bg-white hover:text-[#310264]'
+                      className={`min-h-11 grow rounded-lg px-3 py-2 text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700 ${
+                        isActiveChild(feature) ? 'bg-[#03227F] text-white shadow-sm' : 'text-[#3D4E71] hover:bg-white hover:text-[#162E6E]'
                       }`}>
                       {feature.label}
                     </button>

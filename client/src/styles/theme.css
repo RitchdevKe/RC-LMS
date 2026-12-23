@@ -1,28 +1,52 @@
 @import "tailwindcss";
 
+/* Tailwind's green and blue, tuned to the brand green and blue. */
+@theme {
+  --color-emerald-50: #F1FCF2;
+  --color-emerald-100: #DBF8DE;
+  --color-emerald-200: #BDF1C5;
+  --color-emerald-300: #8BE29B;
+  --color-emerald-400: #58C973;
+  --color-emerald-500: #2AAD53;
+  --color-emerald-600: #10883C;
+  --color-emerald-700: #107734;
+  --color-emerald-800: #09642A;
+  --color-emerald-900: #0B5022;
+  --color-emerald-950: #052F12;
+  --color-blue-50: #F5F9FE;
+  --color-blue-100: #E6EFFE;
+  --color-blue-200: #D2E2FE;
+  --color-blue-300: #AFCBFF;
+  --color-blue-400: #81ADFF;
+  --color-blue-500: #528DFF;
+  --color-blue-600: #2E69DD;
+  --color-blue-700: #285CC2;
+  --color-blue-800: #204CA4;
+  --color-blue-900: #1A3E84;
+  --color-blue-950: #0D2350;
+}
+
 :root {
-  /* Ritch Capital Official Brand Colours */
-  --rc-royal-purple: #310264;      /* RGB: 49, 2, 100 */
-  --rc-vibrant-purple: #9403AC;    /* RGB: 148, 3, 172 */
-  --rc-deep-magenta: #A30653;      /* RGB: 163, 6, 83 */
-  /* Primary colour 2 – Orange */
-  --rc-rich-orange: #F86805;       /* RGB: 248, 104, 5 */
-  --rc-golden-orange: #FE9A02;     /* RGB: 254, 154, 2 */
+  /* MKASH brand colours, matching the logo */
+  --rc-navy: #162E6E;
+  --rc-blue: #0149C5;
+  --rc-green: #1F9D45;
+  --rc-green-deep: #17803A;   /* Green behind white text: the brand green is too light for it */
+  --rc-green-light: #7BE495;  /* Green on navy */
+  --rc-bright-blue: #0B6FE0;  /* Supporting blue, from the logo */
 
-  /* Tertiary colour – Deep Teal */
-  --rc-deep-teal: #087F8C;         /* RGB: 8, 127, 140 */
+  /* Meaning only: waiting, and overdue or destructive */
+  --rc-amber: #F59E0B;
+  --rc-red: #B42318;
 
-  /* Signature Brand Gradients */
-  --rc-spectrum-gradient: linear-gradient(135deg, #310264 0%, #9403AC 35%, #A30653 65%, #F86805 85%, #FE9A02 100%);
-  --rc-purple-magenta: linear-gradient(135deg, #310264 0%, #9403AC 55%, #A30653 100%);
-  --rc-magenta-orange: linear-gradient(135deg, #A30653 0%, #F86805 60%, #FE9A02 100%);
+  --rc-spectrum-gradient: linear-gradient(90deg, #162E6E 0%, #0149C5 40%, #0B6FE0 65%, #1F9D45 100%);
 
   /* Neutrals */
-  --rc-bg-canvas: #F6F4FA;
+  --rc-bg-canvas: #F3F6FC;
   --rc-bg-surface: #FFFFFF;
-  --rc-border: #E6E0F0;
-  --rc-text-primary: #1A0D2E;
-  --rc-text-secondary: #5B4D72;
+  --rc-border: #DCE4F2;
+  --rc-text-primary: #0F1B3D;
+  --rc-text-secondary: #4A5878;
 }
 
 body {
@@ -45,29 +69,29 @@ h1, h2, h3, .font-display {
 }
 
 .rc-btn-primary {
-  background: linear-gradient(135deg, #310264 0%, #9403AC 55%, #A30653 100%);
+  background: linear-gradient(135deg, #162E6E 0%, #0149C5 60%, #0B6FE0 100%);
   color: #FFFFFF;
   transition: transform 0.15s ease, box-shadow 0.15s ease, filter 0.15s ease;
 }
 .rc-btn-primary:hover {
   filter: brightness(1.08);
-  box-shadow: 0 6px 18px -4px rgba(148, 3, 172, 0.45);
+  box-shadow: 0 6px 18px -4px rgba(1,73,197, 0.45);
 }
 
 .rc-btn-orange {
-  background: linear-gradient(135deg, #F86805 0%, #FE9A02 100%);
+  background: linear-gradient(135deg, #126430 0%, #17803A 100%);
   color: #FFFFFF;
   transition: transform 0.15s ease, box-shadow 0.15s ease, filter 0.15s ease;
 }
 .rc-btn-orange:hover {
   filter: brightness(1.05);
-  box-shadow: 0 6px 18px -4px rgba(248, 104, 5, 0.45);
+  box-shadow: 0 6px 18px -4px rgba(31,157,69, 0.45);
 }
 
-/* Bold scrollbar for Deep Royal Purple sidebar */
+/* Sidebar scrollbar */
 .rc-sidebar-scroll {
   scrollbar-width: auto;
-  scrollbar-color: #FE9A02 rgba(255, 255, 255, 0.1);
+  scrollbar-color: #7BE495 rgba(255, 255, 255, 0.1);
 }
 .rc-sidebar-scroll::-webkit-scrollbar {
   width: 9px;
@@ -78,12 +102,12 @@ h1, h2, h3, .font-display {
   margin: 6px 0;
 }
 .rc-sidebar-scroll::-webkit-scrollbar-thumb {
-  background: linear-gradient(180deg, #FE9A02 0%, #F86805 100%);
+  background: linear-gradient(180deg, #7BE495 0%, #1F9D45 100%);
   border-radius: 9999px;
-  border: 2px solid #310264;
+  border: 2px solid #162E6E;
 }
 .rc-sidebar-scroll::-webkit-scrollbar-thumb:hover {
-  background: linear-gradient(180deg, #FFB533 0%, #FF7A1F 100%);
+  background: #7BE495;
 }
 
 @media print {
@@ -222,8 +246,8 @@ h1, h2, h3, .font-display {
     & .truncate { white-space: normal; overflow-wrap: anywhere; }
     & .tracking-wider { letter-spacing: .025em; }
     & :is(.grid, .flex) > :is(div, section, button, form) { min-width: 0; }
-    & :is(button, summary):focus-visible, & [tabindex="0"]:focus-visible { outline: 3px solid #8746c3; outline-offset: 2px; }
-    & [aria-pressed="true"].rounded-2xl { box-shadow: inset 4px 0 #481479; }
+    & :is(button, summary):focus-visible, & [tabindex="0"]:focus-visible { outline: 3px solid #3263D9; outline-offset: 2px; }
+    & [aria-pressed="true"].rounded-2xl { box-shadow: inset 4px 0 #0A2B87; }
     & .overflow-x-auto { max-width: 100%; overscroll-behavior-inline: contain; }
     & table { overflow-wrap: normal; }
     & th { font-size: .8125rem; text-transform: none; letter-spacing: normal; }
@@ -233,24 +257,24 @@ h1, h2, h3, .font-display {
     & :is(.employee-lines, .ledger-lines) { position: relative; container-type: inline-size; }
     & .employee-lines td { vertical-align: top; font-variant-numeric: tabular-nums; }
     & .employee-lines td:first-child > div:first-child,
-    & .employee-lines td:nth-child(5) { font-weight: 700; color: #28084d; font-size: .9375rem; }
+    & .employee-lines td:nth-child(5) { font-weight: 700; color: #081F5D; font-size: .9375rem; }
     & .employee-lines td:nth-child(4) { color: #8c3700; }
-    & .employee-lines td:nth-child(2) { font-weight: 500; color: #312442; }
+    & .employee-lines td:nth-child(2) { font-weight: 500; color: #24324F; }
     & .employee-lines :is(td, th):is(:nth-child(3),:nth-child(4),:nth-child(5)) { text-align: right; }
     & .employee-lines small { white-space: normal; }
     & .text-white\/75, & .text-white\/80, & .text-white\/70 { color: white; }
-    & .bg-gradient-to-r .text-\[\#FE9A02\] { color: #ffdc91; }
-    & .text-\[\#F86805\] { color: #973b06; }
-    & .text-\[\#087F8C\] { color: #086371; }
-    & .text-\[\#5B4D72\] { color: #514462; }
+    & .bg-gradient-to-r .text-\[\#7BE495\] { color: #BDF1C5; }
+    & .text-\[\#0149C5\] { color: #013DA6; }
+    & .text-\[\#17803A\] { color: #2F653B; }
+    & .text-\[\#4A5878\] { color: #3D4B67; }
     & .text-\[\#9C5C00\] { color: #744300; }
     & .portfolio-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     & .portfolio-cards .metric-title { align-items: start; flex-direction: column; gap: .375rem; }
-    & .portfolio-cards .metric-title .font-mono-num { font-size: .8125rem; color: #402652; }
+    & .portfolio-cards .metric-title .font-mono-num { font-size: .8125rem; color: #1E315C; }
     & .portfolio-cards .font-mono-num.text-lg { font-size: 1.125rem; }
     & .portfolio-cards .truncate { overflow-wrap: normal; }
-    & .portfolio-overview .rc-btn-orange { background: #9b3902; }
-    & .portfolio-overview input::placeholder { color: #62536f; }
+    & .portfolio-overview .rc-btn-orange { background: #126430; }
+    & .portfolio-overview input::placeholder { color: #4C5A76; }
     & .portfolio-overview :is(.text-xs, [class*="text-[10"]) { line-height: 1.45; }
     & [aria-label="Payroll financing breakdown"] strong, & .tabular-nums.font-bold { font-size: .9375rem; font-variant-numeric: tabular-nums; }
     & .payout-summary .font-mono-num { font-size: 1.0625rem; }
@@ -267,13 +291,13 @@ h1, h2, h3, .font-display {
   @container (max-width: 60rem) {
     .rc-workspace :is(.employee-lines, .ledger-lines) table, .rc-workspace :is(.employee-lines, .ledger-lines) tbody { display: block; }
     :is(.employee-lines, .ledger-lines) thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-    :is(.employee-lines, .ledger-lines) tr { display: block; padding: .5rem .875rem; margin-block: .75rem; border: 1px solid #dfd7ed; border-radius: .875rem; }
+    :is(.employee-lines, .ledger-lines) tr { display: block; padding: .5rem .875rem; margin-block: .75rem; border: 1px solid #D1DCF1; border-radius: .875rem; }
     .rc-workspace[data-module] :is(.employee-lines, .ledger-lines) td[data-label] {
       display: grid; grid-template-columns: minmax(6rem, 34%) minmax(0, 1fr); gap: .125rem .625rem;
       text-align: left; padding: .6rem 0; white-space: normal; overflow-wrap: anywhere;
     }
-    :is(.employee-lines, .ledger-lines) td[data-label] + td { border-top: 1px solid #eee9f5; }
-    :is(.employee-lines, .ledger-lines) td[data-label]::before { content: attr(data-label); grid-column: 1; color: #514462; font-size: .8125rem; font-weight: 600; }
+    :is(.employee-lines, .ledger-lines) td[data-label] + td { border-top: 1px solid #E6ECF7; }
+    :is(.employee-lines, .ledger-lines) td[data-label]::before { content: attr(data-label); grid-column: 1; color: #3D4B67; font-size: .8125rem; font-weight: 600; }
     :is(.employee-lines, .ledger-lines) td[data-label] > * { grid-column: 2; justify-self: start; max-width: 100%; min-width: 0; }
     :is(.employee-lines, .ledger-lines) td[data-label] > span { white-space: normal; }
   }
@@ -298,18 +322,18 @@ h1, h2, h3, .font-display {
       & .tracking-wider { letter-spacing: .025em; }
       & .metric-title { flex-wrap: wrap; gap: .375rem; }
       & .metric-title .truncate { font-size: .875rem; white-space: normal; letter-spacing: normal; text-transform: none; }
-      & .metric-title .rounded-full { color: #412153; font-size: .8125rem; }
+      & .metric-title .rounded-full { color: #192F60; font-size: .8125rem; }
       & .metric-title + div .text-lg { font-size: 1.1875rem; }
       & .metric-title + div .truncate { white-space: normal; }
       & :is(.grid,.flex) > :is(div,article,section,form,fieldset,label,button) { min-width: 0; }
-      & .text-\[\#5B4D72\] { color: #504260; }
-      & .text-\[\#087F8C\] { color: #06606a; }
-      & .text-\[\#F86805\] { color: #953905; }
+      & .text-\[\#4A5878\] { color: #3B4966; }
+      & .text-\[\#17803A\] { color: #2E6239; }
+      & .text-\[\#0149C5\] { color: #013DA6; }
       & .text-\[\#9C5C00\] { color: #754100; }
-      & :is(.rc-btn-orange, button.bg-\[\#F86805\].text-white) { background: #993700; color: white; }
-      & :is(.rc-btn-orange, button.bg-\[\#F86805\].text-white):hover { background: #7c3004; }
+      & .rc-btn-orange { background: #126430; color: white; }
+      & .rc-btn-orange:hover { background: #0D4F25; }
       & .text-white :is(.text-white\/70, .text-white\/75, .text-white\/80) { color: white; }
-      & input::placeholder, & textarea::placeholder { color: #695974; }
+      & input::placeholder, & textarea::placeholder { color: #53607B; }
       & :is(th,td) { padding-block: .8125rem; }
       & th { font-size: .8125rem; text-transform: none; letter-spacing: normal; }
       & table { overflow-wrap: normal; font-variant-numeric: tabular-nums; }
@@ -319,7 +343,7 @@ h1, h2, h3, .font-display {
       & .batch-status { min-width: 0; white-space: normal; }
       & .batch-status > span { flex-wrap: nowrap; }
       & :is(summary, button, [tabindex="0"], .overflow-x-auto):focus-visible {
-        outline: 3px solid #63089b; outline-offset: 2px; box-shadow: 0 0 0 3px white;
+        outline: 3px solid #0934B2; outline-offset: 2px; box-shadow: 0 0 0 3px white;
       }
     }
   }

@@ -47,9 +47,9 @@ function nextStep(batch: Batch, user?: AuthUser) {
 }
 
 export function BatchStatus({batch, user}: {batch: Batch; user?: AuthUser}) {
-  return <span className="batch-status block rounded-xl border border-[#ddd5eb] bg-[#f8f6fc] p-3 text-left">
-    <strong className="block text-sm text-[#310264]">{batchLabel(batch.status)}</strong>
-    <span className="mt-1 flex gap-1.5 text-[13px] font-medium text-[#413453]">
+  return <span className="batch-status block rounded-xl border border-[#CFDAEF] bg-[#F4F7FD] p-3 text-left">
+    <strong className="block text-sm text-[#162E6E]">{batchLabel(batch.status)}</strong>
+    <span className="mt-1 flex gap-1.5 text-[13px] font-medium text-[#2C3B58]">
       <ArrowRight aria-hidden="true" size={15} className="mt-0.5 shrink-0" />
       <span>{nextStep(batch,user)}</span>
     </span>

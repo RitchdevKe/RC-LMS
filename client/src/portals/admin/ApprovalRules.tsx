@@ -10,7 +10,7 @@ type Config={people:{id:string;name:string;department:string;queue:boolean;payro
   controls?:Control[];maxApprovers?:number};
 type Control={key:string;label:string;module:string;approvers:number;allowInitiator:boolean;changedBy:string|null;changedAt:string|null};
 const endpoint='/approval-rules';
-const field='w-full min-w-0 rounded-xl border border-purple-200 bg-white p-3 text-sm text-purple-950';
+const field='w-full min-w-0 rounded-xl border border-blue-200 bg-white p-3 text-sm text-blue-950';
 
 export function ApprovalRules(){
   const [config,set]=useState<Config>();
@@ -38,14 +38,14 @@ export function ApprovalRules(){
     }catch(e){fail((e as Error).message);}
     finally{wait(false);}
   }
-  return <fieldset disabled={busy} className="min-w-0 space-y-4 text-sm text-[#29143f]">
-    <header className="rounded-2xl bg-gradient-to-r from-[#300458] to-[#790775] p-5 text-white">
+  return <fieldset disabled={busy} className="min-w-0 space-y-4 text-sm text-[#13254F]">
+    <header className="rounded-2xl bg-gradient-to-r from-[#07216B] to-[#123BA7] p-5 text-white">
       <h1 className="flex items-center gap-2 text-xl font-bold"><ShieldCheck/> Approval Rules</h1>
       <p className="mt-2 max-w-3xl">Choose who signs and in what order for payroll and the Operations inbox, and set how many approvers every other action needs.</p>
     </header>
     <div className="grid gap-2 sm:grid-cols-3">
       {scopes.map(s=><button type="button" key={s} aria-pressed={s===scope}
-        className={'min-w-0 rounded-xl border p-4 text-left '+(scope===s?'border-purple-700 bg-purple-50':'bg-white')}
+        className={'min-w-0 rounded-xl border p-4 text-left '+(scope===s?'border-blue-700 bg-blue-50':'bg-white')}
         onClick={()=>{
           if(scope===s)return;
           if(JSON.stringify(steps)!==JSON.stringify(config.rules[scope].steps)&&!confirm('Discard your unsaved changes?'))return;
@@ -60,7 +60,7 @@ export function ApprovalRules(){
       <p>{scope==='LATE'?'One late approval per employer from the 15th through the 20th. Each approver must explain the exception.':
         scope==='MONTHLY'?'HR submits the roll call. Main reviews it on the 1st through the 14th.':
         'Applies to payroll releases, cheque clearance, credit approvals, referral and commission approvals, KYB and risk evidence verification.'}</p>
-      {steps.map((value,i)=><div key={i} className="grid min-w-0 gap-2 rounded-xl bg-[#faf8fc] p-3 sm:grid-cols-[6rem_1fr_auto] sm:items-center">
+      {steps.map((value,i)=><div key={i} className="grid min-w-0 gap-2 rounded-xl bg-[#F7F9FE] p-3 sm:grid-cols-[6rem_1fr_auto] sm:items-center">
         <label className="font-bold" htmlFor={'step-'+i}>Step {i+1}</label>
         <select id={'step-'+i} className={field} value={value} onChange={e=>change(steps.map((s,j)=>i===j?e.target.value:s))}>
           <option value="any">Any eligible approver</option>
@@ -74,7 +74,7 @@ export function ApprovalRules(){
       <label className="flex items-start gap-2"><input type="checkbox" className="mt-1" checked={all} onChange={e=>{applyAll(e.target.checked);notify('');}}/>Apply these steps to all three workflows</label>
       <p className="text-xs text-slate-600">For one approver across all workflows, choose one named employee and tick the box above. Eligible users need approval permission and access to the relevant module. Changes restart unfinished approvals.</p>
       {error&&<p role="alert" className="text-red-700">{error}</p>}
-      {message&&<p role="status" className="font-semibold text-teal-800">{message}</p>}
+      {message&&<p role="status" className="font-semibold text-emerald-800">{message}</p>}
       <div className="flex flex-wrap gap-2"><button className="rc-btn-primary" onClick={save}>Save approval rules</button>
       <button className="rc-btn-soft" onClick={()=>{applyAll(false);change(config.rules[scope].steps);}}>Discard changes</button></div>
     </section>
@@ -110,7 +110,7 @@ function ApprovalControls({controls,max,onSaved}:{controls:Control[];max:number;
         <tbody>{controls.map(c=>{const v=value(c);return <tr key={c.key} className="border-b last:border-0">
           <td className="py-2 pr-3"><div className="font-semibold">{c.label}</div>{c.changedBy&&<div className="text-[11px] text-slate-500">Changed by {c.changedBy}</div>}</td>
           <td className="py-2 pr-3 text-slate-600">{c.module}</td>
-          <td className="py-2 pr-3"><select aria-label={'Approvers needed for '+c.label} className="rounded-lg border border-purple-200 p-1.5" value={v.approvers}
+          <td className="py-2 pr-3"><select aria-label={'Approvers needed for '+c.label} className="rounded-lg border border-blue-200 p-1.5" value={v.approvers}
             onChange={e=>edit(c,{approvers:Number(e.target.value),allowInitiator:v.allowInitiator})}>
             {Array.from({length:max},(_,i)=>i+1).map(n=><option key={n} value={n}>{n}</option>)}</select></td>
           <td className="py-2"><label className="inline-flex items-center gap-2"><input type="checkbox" aria-label={'Initiator may approve '+c.label} disabled={v.approvers!==1}
@@ -120,7 +120,7 @@ function ApprovalControls({controls,max,onSaved}:{controls:Control[];max:number;
       </table>
     </div>
     {error&&<p role="alert" className="text-red-700">{error}</p>}
-    {message&&<p role="status" className="font-semibold text-teal-800">{message}</p>}
+    {message&&<p role="status" className="font-semibold text-emerald-800">{message}</p>}
     <div className="flex flex-wrap gap-2"><button type="button" className="rc-btn-primary" disabled={busy||!changed.length} onClick={save}>Save what needs approval</button>
       <button type="button" className="rc-btn-soft" disabled={busy||!changed.length} onClick={()=>{setDraft({});fail('');notify('');}}>Discard changes</button></div>
   </section>;

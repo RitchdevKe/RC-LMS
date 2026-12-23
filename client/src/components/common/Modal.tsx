@@ -22,23 +22,23 @@ export const Modal: React.FC<{
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#1A0D2E]/55 p-4 backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1B3D]/55 p-4 backdrop-blur-[2px]"
       onClick={onClose}
     >
       <div
-        className={`relative w-full ${maxWidthClass} max-h-[90vh] overflow-hidden rounded-2xl border border-[#E6E0F0] bg-white shadow-2xl flex flex-col`}
+        className={`relative w-full ${maxWidthClass} max-h-[90vh] overflow-hidden rounded-2xl border border-[#DCE4F2] bg-white shadow-2xl flex flex-col`}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="h-1.5 w-full rc-spectrum-bar shrink-0" />
-        <div className="flex items-start justify-between border-b border-[#E6E0F0] px-6 py-4 shrink-0">
+        <div className="flex items-start justify-between border-b border-[#DCE4F2] px-6 py-4 shrink-0">
           <div>
-            <h3 className="text-lg font-bold text-[#310264]">{title}</h3>
-            {subtitle && <p className="mt-0.5 text-xs text-[#5B4D72]">{subtitle}</p>}
+            <h3 className="text-lg font-bold text-[#162E6E]">{title}</h3>
+            {subtitle && <p className="mt-0.5 text-xs text-[#4A5878]">{subtitle}</p>}
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-1.5 text-[#5B4D72] hover:bg-[#F6F4FA] hover:text-[#310264]"
+            className="rounded-lg p-1.5 text-[#4A5878] hover:bg-[#F3F6FC] hover:text-[#162E6E]"
             aria-label="Close modal"
           >
             <X className="h-5 w-5" />

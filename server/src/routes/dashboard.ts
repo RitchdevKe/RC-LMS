@@ -342,10 +342,10 @@ dashboardRouter.get('/overview', requireSubmodule('dashboard:overview', 'dashboa
   });
 
   const productDiversity = [
-    { name: 'Digital Infrastructure', valueCents: facilityTotals.di_exposure_cents, color: '#087F8C' },
-    { name: 'Working Capital', valueCents: facilityTotals.wc_exposure_cents, color: '#9403AC' },
-    { name: 'Payroll Financing', valueCents: facilityTotals.pf_exposure_cents, color: '#A30653' },
-    { name: 'Salary Advance', valueCents: saExposure.sa_outstanding_cents, color: '#F86805' },
+    { name: 'Digital Infrastructure', valueCents: facilityTotals.di_exposure_cents, color: '#1F9D45' },
+    { name: 'Working Capital', valueCents: facilityTotals.wc_exposure_cents, color: '#0149C5' },
+    { name: 'Payroll Financing', valueCents: facilityTotals.pf_exposure_cents, color: '#162E6E' },
+    { name: 'Salary Advance', valueCents: saExposure.sa_outstanding_cents, color: '#0B8BE8' },
   ];
 
   // Tier 3: Diagnostic Triad (Exact DB Counts — Zero Synthetic Offsets)
@@ -466,10 +466,10 @@ dashboardRouter.get('/overview', requireSubmodule('dashboard:overview', 'dashboa
     originationFunnel: widget('wgt_par_funnel') ? originationFunnel : [],
     quickStats: can('dashboard:quick-stats') ? quickStats : undefined,
     parAgeing: widget('wgt_par_funnel') ? [
-      { bucket: 'Current (0 DPD)', amountCents: parBuckets.current_cents + saExposure.sa_outstanding_cents, color: '#087F8C' },
-      { bucket: 'PAR 1–30', amountCents: parBuckets.dpd_1_30_cents, color: '#9403AC' },
-      { bucket: 'PAR 31–60', amountCents: parBuckets.dpd_31_60_cents, color: '#F86805' },
-      { bucket: 'PAR 61–90', amountCents: parBuckets.dpd_61_90_cents, color: '#A30653' },
+      { bucket: 'Current (0 DPD)', amountCents: parBuckets.current_cents + saExposure.sa_outstanding_cents, color: '#1F9D45' },
+      { bucket: 'PAR 1–30', amountCents: parBuckets.dpd_1_30_cents, color: '#F5B70B' },
+      { bucket: 'PAR 31–60', amountCents: parBuckets.dpd_31_60_cents, color: '#EA7317' },
+      { bucket: 'PAR 61–90', amountCents: parBuckets.dpd_61_90_cents, color: '#D92D20' },
       { bucket: 'PAR 90+', amountCents: parBuckets.dpd_90_plus_cents, color: '#7F1D1D' },
     ] : [],
     priorityActions: widget('wgt_4eyes_approvals') && can('operations:queues') ? priorityActions : [],

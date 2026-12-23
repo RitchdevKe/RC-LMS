@@ -490,10 +490,10 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
   };
 
   const documentFiles = (asset: any) => (asset.documents || []).map((doc: any) => (
-    <div key={doc.id} className="rounded-lg border border-[#E6E0F0] bg-white px-3 py-2 text-[11px]">
+    <div key={doc.id} className="rounded-lg border border-[#DCE4F2] bg-white px-3 py-2 text-[11px]">
       <strong>{doc.title}</strong> · {doc.status}
       <div>{doc.file_name} · {doc.sha256 ? doc.file_bytes + ' bytes' : 'Filename record only'}</div>
-      {doc.sha256 && <button type="button" className="font-semibold text-[#087F8C]"
+      {doc.sha256 && <button type="button" className="font-semibold text-[#17803A]"
         onClick={() => runAction(doc.id, async () => {
           await downloadCollateralEvidence(asset.id, doc.id);
         })}>Download evidence</button>}
@@ -621,7 +621,7 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
         <div className="space-y-5">
           {revaluationRequests.length > 0 && (
             <section className="rounded-2xl border border-amber-200 bg-amber-50 p-4 shadow-sm" aria-label="Collateral revaluations awaiting approval">
-              <h2 className="text-sm font-bold text-[#310264]">Collateral revaluations awaiting approval</h2>
+              <h2 className="text-sm font-bold text-[#162E6E]">Collateral revaluations awaiting approval</h2>
               <p className="mt-0.5 text-xs text-slate-600">The asset keeps its current value until an approver applies the revaluation.</p>
               <div className="mt-3 space-y-3">
                 {revaluationRequests.map((r) => {
@@ -630,15 +630,15 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
                   const mine = r.requested_by === user?.userId && !revalSelfOk;
                   return (
                     <div key={r.id} className="rounded-xl border border-amber-200 bg-white p-3">
-                      <div className="font-semibold text-[#1A0D2E]">{v.title}</div>
+                      <div className="font-semibold text-[#0F1B3D]">{v.title}</div>
                       <div className="text-xs text-slate-500">Requested by <span className="font-semibold text-slate-700">{r.requested_by_name}</span> · {String(r.requested_at).slice(0, 16).replace('T', ' ')} · Valuer: {v.valuer}{r.reason ? ` · ${r.reason}` : ''}</div>
-                      <div className="mt-1 text-sm">Value: KES {Number(v.fromKes ?? 0).toLocaleString()} → <span className="font-semibold text-[#6B0488]">KES {Number(v.toKes ?? 0).toLocaleString()}</span> · Haircut: {v.fromHaircut}% → {v.toHaircut}%</div>
+                      <div className="mt-1 text-sm">Value: KES {Number(v.fromKes ?? 0).toLocaleString()} → <span className="font-semibold text-[#0B35A9]">KES {Number(v.toKes ?? 0).toLocaleString()}</span> · Haircut: {v.fromHaircut}% → {v.toHaircut}%</div>
                       <div className="mt-2 flex flex-wrap gap-2">
                         {mine ? (
                           <span className="text-xs font-semibold text-amber-700">Waiting for another approver</span>
                         ) : canApprove ? (
                           <>
-                            <button type="button" disabled={busyId === 'reval-' + r.id} onClick={() => decideRevaluation(r.id, 'APPROVE')} className="rounded-lg bg-[#310264] px-3 py-1.5 text-xs font-bold text-white disabled:opacity-50">Approve</button>
+                            <button type="button" disabled={busyId === 'reval-' + r.id} onClick={() => decideRevaluation(r.id, 'APPROVE')} className="rounded-lg bg-[#162E6E] px-3 py-1.5 text-xs font-bold text-white disabled:opacity-50">Approve</button>
                             <button type="button" disabled={busyId === 'reval-' + r.id} onClick={() => decideRevaluation(r.id, 'REJECT')} className="rounded-lg border border-rose-300 px-3 py-1.5 text-xs font-bold text-rose-700 disabled:opacity-50">Reject</button>
                           </>
                         ) : (
@@ -652,10 +652,10 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
             </section>
           )}
           {/* Register Dedicated Header */}
-          <div className="rounded-2xl bg-gradient-to-r from-[#310264] via-[#4A0580] to-[#9403AC] p-5 text-white shadow-sm">
+          <div className="rounded-2xl bg-gradient-to-r from-[#162E6E] via-[#1E3F96] to-[#0149C5] p-5 text-white shadow-sm">
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div>
-                <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-widest text-[#FE9A02]">
+                <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-widest text-[#7BE495]">
                   <Server className="h-3.5 w-3.5" />
                   Collateral Register &amp; Valuation Workbench
                 </div>
@@ -671,7 +671,7 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
                   <button
                     type="button"
                     onClick={() => openRegisterForFacility()}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#F86805] px-3.5 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-[#E05C00]"
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#17803A] px-3.5 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-[#126430]"
                   >
                     <Plus className="h-3.5 w-3.5" /> Register Collateral / Right
                   </button>
@@ -696,56 +696,56 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
 
           {/* Register-Only 4-Card KPI Strip */}
           <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
-            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-2xs">
-              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">Appraised OMV (Active)</div>
-              <div className="mt-1 font-mono-num text-xl font-extrabold text-[#310264]">
+            <div className="rounded-2xl border border-[#DCE4F2] bg-white p-4 shadow-2xs">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#4A5878]">Appraised OMV (Active)</div>
+              <div className="mt-1 font-mono-num text-xl font-extrabold text-[#162E6E]">
                 {formatKes(summary?.totalAppraisedOmvCents || 0)}
               </div>
-              <div className="mt-1 text-[11px] text-[#5B4D72]">{summary?.activeAssets || 0} active pledged items</div>
+              <div className="mt-1 text-[11px] text-[#4A5878]">{summary?.activeAssets || 0} active pledged items</div>
             </div>
 
-            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-2xs">
-              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">Eligible Liquidation FSV</div>
-              <div className="mt-1 font-mono-num text-xl font-extrabold text-[#087F8C]">
+            <div className="rounded-2xl border border-[#DCE4F2] bg-white p-4 shadow-2xs">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#4A5878]">Eligible Liquidation FSV</div>
+              <div className="mt-1 font-mono-num text-xl font-extrabold text-[#17803A]">
                 {formatKes(summary?.perfectedFsvCents || 0)}
               </div>
-              <div className="mt-1 text-[11px] text-[#5B4D72]">
+              <div className="mt-1 text-[11px] text-[#4A5878]">
                 {summary?.totalAppraisedOmvCents
                   ? `${Math.round(((summary?.perfectedFsvCents || 0) / summary.totalAppraisedOmvCents) * 100)}% weighted realization`
                   : 'Haircutted perfected security'}
               </div>
             </div>
 
-            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-2xs">
-              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">Assignability &amp; Covenants</div>
+            <div className="rounded-2xl border border-[#DCE4F2] bg-white p-4 shadow-2xs">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#4A5878]">Assignability &amp; Covenants</div>
               <div className="mt-1 flex items-baseline gap-2">
-                <span className="font-mono-num text-xl font-extrabold text-[#9403AC]">
+                <span className="font-mono-num text-xl font-extrabold text-[#0149C5]">
                   {(summary?.activeAssets || 0) - (summary?.nonAssignableCount || 0)}
                 </span>
-                <span className="text-xs font-semibold text-[#5B4D72]">pledgeable</span>
+                <span className="text-xs font-semibold text-[#4A5878]">pledgeable</span>
               </div>
-              <div className="mt-1 text-[11px] text-[#A30653] font-medium">
+              <div className="mt-1 text-[11px] text-[#B42318] font-medium">
                 {summary?.nonAssignableCount || 0} non-assignable rights (0% FSV)
               </div>
             </div>
 
-            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-2xs">
-              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">Released &amp; Discharged</div>
-              <div className="mt-1 font-mono-num text-xl font-extrabold text-[#5B4D72]">
+            <div className="rounded-2xl border border-[#DCE4F2] bg-white p-4 shadow-2xs">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#4A5878]">Released &amp; Discharged</div>
+              <div className="mt-1 font-mono-num text-xl font-extrabold text-[#4A5878]">
                 {summary?.releasedAssets || 0}
               </div>
-              <div className="mt-1 text-[11px] text-[#5B4D72]">Settled &amp; formally discharged</div>
+              <div className="mt-1 text-[11px] text-[#4A5878]">Settled &amp; formally discharged</div>
             </div>
           </div>
 
           {/* Interactive 8-Category Haircut & Valuation Tiles */}
-          <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4">
+          <div className="rounded-2xl border border-[#DCE4F2] bg-white p-4">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h2 className="text-xs font-extrabold uppercase tracking-wide text-[#310264]">
+                <h2 className="text-xs font-extrabold uppercase tracking-wide text-[#162E6E]">
                   Asset Class Mix &amp; Standard FSV Haircut Policies
                 </h2>
-                <p className="text-[11px] text-[#5B4D72]">
+                <p className="text-[11px] text-[#4A5878]">
                   Click any asset class tile to filter the register below. Regulatory licences &amp; ASNs carry 100% haircut (0% FSV).
                 </p>
               </div>
@@ -753,7 +753,7 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
                 <button
                   type="button"
                   onClick={() => setCategoryFilter('ALL')}
-                  className="rounded-lg border border-[#E6E0F0] px-2.5 py-1 text-[11px] font-semibold text-[#310264] hover:border-[#9403AC]"
+                  className="rounded-lg border border-[#DCE4F2] px-2.5 py-1 text-[11px] font-semibold text-[#162E6E] hover:border-[#0149C5]"
                 >
                   Clear Class Filter
                 </button>
@@ -769,17 +769,17 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
                     onClick={() => setCategoryFilter(isSelected ? 'ALL' : cat.value)}
                     className={`rounded-xl border p-3 text-left transition ${
                       isSelected
-                        ? 'border-[#9403AC] bg-[#FAF5FF] ring-1 ring-[#9403AC]/30'
-                        : 'border-[#E6E0F0] bg-[#FAF8FD] hover:border-[#9403AC]/60'
+                        ? 'border-[#0149C5] bg-[#F1F6FF] ring-1 ring-[#0149C5]/30'
+                        : 'border-[#DCE4F2] bg-[#F7F9FE] hover:border-[#0149C5]/60'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-1">
-                      <span className="text-xs font-bold text-[#310264]">{cat.shortLabel}</span>
+                      <span className="text-xs font-bold text-[#162E6E]">{cat.shortLabel}</span>
                       <Badge tone={cat.assignable ? 'purple' : 'magenta'}>{cat.defaultHaircut}% HC</Badge>
                     </div>
                     <div className="mt-1.5 flex items-baseline justify-between font-mono-num text-[11px]">
-                      <span className="font-bold text-[#1A0D2E]">{formatKes(cat.fsvCents)}</span>
-                      <span className="text-[#5B4D72]">{cat.count} item(s)</span>
+                      <span className="font-bold text-[#0F1B3D]">{formatKes(cat.fsvCents)}</span>
+                      <span className="text-[#4A5878]">{cat.count} item(s)</span>
                     </div>
                   </button>
                 );
@@ -788,20 +788,20 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
           </div>
 
           {/* Search & Status Filters */}
-          <div className="flex flex-wrap items-center gap-2.5 rounded-2xl border border-[#E6E0F0] bg-white p-3.5 text-xs">
+          <div className="flex flex-wrap items-center gap-2.5 rounded-2xl border border-[#DCE4F2] bg-white p-3.5 text-xs">
             <div className="relative flex-1 min-w-[220px]">
-              <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-[#5B4D72]" />
+              <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-[#4A5878]" />
               <input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search title, serial, MPSR no, SME, facility, location..."
-                className="w-full rounded-xl border border-[#E6E0F0] py-2 pl-8 pr-3 text-xs focus:border-[#9403AC] focus:outline-none"
+                className="w-full rounded-xl border border-[#DCE4F2] py-2 pl-8 pr-3 text-xs focus:border-[#0149C5] focus:outline-none"
               />
             </div>
             <select
               value={legalFilter}
               onChange={(e) => setLegalFilter(e.target.value)}
-              className="rounded-xl border border-[#E6E0F0] px-3 py-2 text-xs"
+              className="rounded-xl border border-[#DCE4F2] px-3 py-2 text-xs"
             >
               <option value="ALL">All Legal Statuses</option>
               <option value="PLEDGEABLE_PERFECTED">Perfected Pledgeable</option>
@@ -811,7 +811,7 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
             <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
-              className="rounded-xl border border-[#E6E0F0] px-3 py-2 text-xs"
+              className="rounded-xl border border-[#DCE4F2] px-3 py-2 text-xs"
             >
               <option value="ACTIVE">Active Security</option>
               <option value="RELEASED">Released / Discharged</option>
@@ -825,7 +825,7 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
             {/* Left 7 Cols */}
             <div className="lg:col-span-7 space-y-2.5">
               {filteredAssets.length === 0 ? (
-                <div className="rounded-2xl border border-[#E6E0F0] bg-white p-10 text-center text-xs text-[#5B4D72]">
+                <div className="rounded-2xl border border-[#DCE4F2] bg-white p-10 text-center text-xs text-[#4A5878]">
                   No collateral items match your filters. Click <strong>+ Register Collateral / Right</strong> to add one.
                 </div>
               ) : (
@@ -838,8 +838,8 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
                       onClick={() => setSelectedId(a.id)}
                       className={`w-full text-left cursor-pointer rounded-2xl border p-4 text-xs transition ${
                         isSel
-                          ? 'border-[#9403AC] bg-[#FAF5FF] shadow-xs ring-1 ring-[#9403AC]/30'
-                          : 'border-[#E6E0F0] bg-white hover:border-[#9403AC]/50'
+                          ? 'border-[#0149C5] bg-[#F1F6FF] shadow-xs ring-1 ring-[#0149C5]/30'
+                          : 'border-[#DCE4F2] bg-white hover:border-[#0149C5]/50'
                       }`}
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -860,36 +860,36 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
                           {a.status === 'RELEASED' && <Badge tone="slate">RELEASED</Badge>}
                         </div>
                         {a.facility_no ? (
-                          <span className="font-mono-num text-[11px] font-bold text-[#310264]">{a.facility_no}</span>
+                          <span className="font-mono-num text-[11px] font-bold text-[#162E6E]">{a.facility_no}</span>
                         ) : (
-                          <span className="text-[11px] text-[#5B4D72]">Unlinked Pool</span>
+                          <span className="text-[11px] text-[#4A5878]">Unlinked Pool</span>
                         )}
                       </div>
 
-                      <div className="mt-2 text-sm font-bold text-[#1A0D2E]">{a.title}</div>
-                      <div className="mt-0.5 flex flex-wrap items-center gap-3 text-[11px] text-[#5B4D72]">
+                      <div className="mt-2 text-sm font-bold text-[#0F1B3D]">{a.title}</div>
+                      <div className="mt-0.5 flex flex-wrap items-center gap-3 text-[11px] text-[#4A5878]">
                         <span className="inline-flex items-center gap-1">
-                          <Building2 className="h-3 w-3" /> <strong className="text-[#310264]">{a.sme_name}</strong>
+                          <Building2 className="h-3 w-3" /> <strong className="text-[#162E6E]">{a.sme_name}</strong>
                         </span>
                         <span className="font-mono-num">Serial/ID: {a.identifier_or_serial}</span>
-                        {a.mpsr_reg_no && <span className="font-mono-num font-semibold text-[#087F8C]">MPSR: {a.mpsr_reg_no}</span>}
+                        {a.mpsr_reg_no && <span className="font-mono-num font-semibold text-[#17803A]">MPSR: {a.mpsr_reg_no}</span>}
                       </div>
 
-                      <div className="mt-3 grid grid-cols-3 gap-2 rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-2.5 text-[11px]">
+                      <div className="mt-3 grid grid-cols-3 gap-2 rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-2.5 text-[11px]">
                         <div>
-                          <div className="text-[10px] text-[#5B4D72]">Appraised OMV</div>
-                          <div className="font-mono-num font-bold text-[#310264]">{formatKes(a.valuation_cents)}</div>
+                          <div className="text-[10px] text-[#4A5878]">Appraised OMV</div>
+                          <div className="font-mono-num font-bold text-[#162E6E]">{formatKes(a.valuation_cents)}</div>
                         </div>
                         <div>
-                          <div className="text-[10px] text-[#5B4D72]">
+                          <div className="text-[10px] text-[#4A5878]">
                             {isNonAssignable ? 'Liquidation Value' : `FSV (${a.haircut_pct ?? 25}% haircut)`}
                           </div>
-                          <div className={`font-mono-num font-bold ${isNonAssignable ? 'text-[#A30653]' : 'text-[#087F8C]'}`}>
+                          <div className={`font-mono-num font-bold ${isNonAssignable ? 'text-[#B42318]' : 'text-[#17803A]'}`}>
                             {isNonAssignable ? 'KES 0 (Covenant)' : formatKes(a.fsv_cents)}
                           </div>
                         </div>
                         <div className="text-right">
-                          <div className="text-[10px] text-[#5B4D72]">Insurance / Inspection</div>
+                          <div className="text-[10px] text-[#4A5878]">Insurance / Inspection</div>
                           <div className="mt-0.5 flex justify-end gap-1">
                             {a.insurance_state !== 'N/A' && (
                               <Badge tone={a.insurance_state === 'VALID' ? 'teal' : a.insurance_state === 'EXPIRING_SOON' ? 'gold' : 'red'}>
@@ -911,14 +911,14 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
             {/* Right 5 Cols: Sticky 360° Security Dossier Inspector */}
             <div className="lg:col-span-5">
               {selectedAsset ? (
-                <div className="sticky top-4 space-y-4 rounded-2xl border border-[#E6E0F0] bg-white p-5 text-xs shadow-xs">
+                <div className="sticky top-4 space-y-4 rounded-2xl border border-[#DCE4F2] bg-white p-5 text-xs shadow-xs">
                   <div>
                     <div className="flex flex-wrap items-center gap-1.5">
                       <Badge tone="purple">{selectedAsset.asset_category.replace(/_/g, ' ')}</Badge>
                       <Badge tone={selectedAsset.status === 'ACTIVE' ? 'green' : 'slate'}>{selectedAsset.status}</Badge>
                     </div>
-                    <h2 className="mt-1.5 text-sm font-extrabold text-[#310264]">{selectedAsset.title}</h2>
-                    <div className="text-[11px] text-[#5B4D72]">
+                    <h2 className="mt-1.5 text-sm font-extrabold text-[#162E6E]">{selectedAsset.title}</h2>
+                    <div className="text-[11px] text-[#4A5878]">
                       {selectedAsset.sme_name} ({selectedAsset.sme_id}) · <span className="font-mono-num">{selectedAsset.identifier_or_serial}</span>
                       {selectedAsset.facility_no && <span className="block">Linked facility {selectedAsset.facility_no}</span>}
                       {selectedAsset.registered_by_user_id && <span className="block">Registered by {selectedAsset.registered_by_user_id}</span>}
@@ -926,10 +926,10 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
                   </div>
 
                   {/* OMV -> Haircut -> FSV Realization Bar */}
-                  <div className="rounded-xl border border-[#087F8C]/25 bg-[#F0FDFA] p-3">
+                  <div className="rounded-xl border border-[#17803A]/25 bg-[#F3FDF4] p-3">
                     <div className="flex items-center justify-between text-[11px]">
-                      <span className="font-semibold text-[#06636D]">FSV Realization vs. Appraised OMV</span>
-                      <span className="font-mono-num font-bold text-[#087F8C]">
+                      <span className="font-semibold text-[#126430]">FSV Realization vs. Appraised OMV</span>
+                      <span className="font-mono-num font-bold text-[#17803A]">
                         {selectedAsset.pledgeable_legal_status === 'NON_ASSIGNABLE_CONTRACTUAL_RIGHT'
                           ? '0% (Non-Assignable)'
                           : `${Math.max(0, 100 - Number(selectedAsset.haircut_pct ?? 25))}% (${selectedAsset.haircut_pct ?? 25}% haircut)`}
@@ -937,7 +937,7 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
                     </div>
                     <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-white/80">
                       <div
-                        className="h-full rounded-full bg-gradient-to-r from-[#087F8C] to-[#9403AC]"
+                        className="h-full rounded-full bg-gradient-to-r from-[#126430] to-[#0149C5]"
                         style={{
                           width: `${
                             selectedAsset.pledgeable_legal_status === 'NON_ASSIGNABLE_CONTRACTUAL_RIGHT'
@@ -948,36 +948,36 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
                       />
                     </div>
                     <div className="mt-2 flex items-center justify-between font-mono-num text-[11px]">
-                      <span className="text-[#5B4D72]">OMV: {formatKes(selectedAsset.valuation_cents)}</span>
-                      <span className="font-bold text-[#087F8C]">FSV: {formatKes(selectedAsset.fsv_cents)}</span>
+                      <span className="text-[#4A5878]">OMV: {formatKes(selectedAsset.valuation_cents)}</span>
+                      <span className="font-bold text-[#17803A]">FSV: {formatKes(selectedAsset.fsv_cents)}</span>
                     </div>
                   </div>
 
                   {/* Metadata Grid */}
-                  <div className="grid grid-cols-2 gap-2.5 rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-3 text-[11px]">
+                  <div className="grid grid-cols-2 gap-2.5 rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-3 text-[11px]">
                     <div>
-                      <div className="text-[10px] uppercase text-[#5B4D72]">MPSR / Lien Ref</div>
-                      <div className="font-mono-num font-bold text-[#310264]">{selectedAsset.mpsr_reg_no || 'Not Registered'}</div>
+                      <div className="text-[10px] uppercase text-[#4A5878]">MPSR / Lien Ref</div>
+                      <div className="font-mono-num font-bold text-[#162E6E]">{selectedAsset.mpsr_reg_no || 'Not Registered'}</div>
                     </div>
                     <div>
-                      <div className="text-[10px] uppercase text-[#5B4D72]">Issuer / Counterparty</div>
-                      <div className="font-semibold text-[#1A0D2E]">{selectedAsset.counterparty_or_issuer || 'N/A'}</div>
+                      <div className="text-[10px] uppercase text-[#4A5878]">Issuer / Counterparty</div>
+                      <div className="font-semibold text-[#0F1B3D]">{selectedAsset.counterparty_or_issuer || 'N/A'}</div>
                     </div>
                     <div>
-                      <div className="text-[10px] uppercase text-[#5B4D72]">Insurance Policy</div>
-                      <div className="font-mono-num font-semibold text-[#1A0D2E]">
+                      <div className="text-[10px] uppercase text-[#4A5878]">Insurance Policy</div>
+                      <div className="font-mono-num font-semibold text-[#0F1B3D]">
                         {selectedAsset.insurance_policy || 'None'} {selectedAsset.insurance_expiry_date ? `(Exp ${selectedAsset.insurance_expiry_date})` : ''}
                       </div>
                     </div>
                     <div>
-                      <div className="text-[10px] uppercase text-[#5B4D72]">Asset / Licence Expiry</div>
-                      <div className="font-mono-num font-semibold text-[#1A0D2E]">{selectedAsset.expiry_date || 'Perpetual / N/A'}</div>
+                      <div className="text-[10px] uppercase text-[#4A5878]">Asset / Licence Expiry</div>
+                      <div className="font-mono-num font-semibold text-[#0F1B3D]">{selectedAsset.expiry_date || 'Perpetual / N/A'}</div>
                     </div>
                     <div className="col-span-2">
-                      <div className="inline-flex items-center gap-1 text-[10px] uppercase text-[#5B4D72]">
+                      <div className="inline-flex items-center gap-1 text-[10px] uppercase text-[#4A5878]">
                         <MapPin className="h-3 w-3" /> Location &amp; Last Inspection
                       </div>
-                      <div className="font-medium text-[#1A0D2E]">
+                      <div className="font-medium text-[#0F1B3D]">
                         {selectedAsset.location || 'Not captured'} · Last inspected: {selectedAsset.last_inspected_at || 'Never'} ({selectedAsset.inspection_status})
                       </div>
                     </div>
@@ -985,7 +985,7 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
 
                   {/* Linked Facility Selector */}
                   <div>
-                    <label className="mb-1 block text-[10px] font-bold uppercase text-[#5B4D72]">Linked Secured Facility</label>
+                    <label className="mb-1 block text-[10px] font-bold uppercase text-[#4A5878]">Linked Secured Facility</label>
                     <select
                       aria-label="Linked secured facility"
                       value={selectedAsset.facility_id || ''}
@@ -1000,7 +1000,7 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
                           onReload();
                         })
                       }
-                      className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 text-xs"
+                      className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2 text-xs"
                     >
                       <option value="">Unlinked (General SME Pool)</option>
                       {facilities
@@ -1015,7 +1015,7 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
 
                   {/* Action Buttons */}
                   {canEdit && selectedAsset.status !== 'RELEASED' && (
-                    <div className="grid grid-cols-2 gap-2 border-y border-[#E6E0F0] py-3">
+                    <div className="grid grid-cols-2 gap-2 border-y border-[#DCE4F2] py-3">
                       <button
                         type="button"
                         onClick={() => {
@@ -1027,14 +1027,14 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
                             notes: '',
                           });
                         }}
-                        className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#9403AC] px-3 py-2 font-semibold text-white hover:bg-[#7A028F]"
+                        className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#0149C5] px-3 py-2 font-semibold text-white hover:bg-[#013A9E]"
                       >
                         <TrendingUp className="h-3.5 w-3.5" /> Revalue (OMV/FSV)
                       </button>
                       <button
                         type="button"
                         onClick={() => openEvidence(selectedAsset, 'VALUATION_REPORT')}
-                        className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#310264] px-3 py-2 font-semibold text-white hover:bg-[#4A0580]"
+                        className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#162E6E] px-3 py-2 font-semibold text-white hover:bg-[#1E3F96]"
                       >
                         <FilePlus2 className="h-3.5 w-3.5" /> Attach Document
                       </button>
@@ -1051,7 +1051,7 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
                             notes: '',
                           });
                         }}
-                        className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] px-3 py-2 font-semibold text-[#310264] hover:border-[#9403AC]"
+                        className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] px-3 py-2 font-semibold text-[#162E6E] hover:border-[#0149C5]"
                       >
                         <ShieldCheck className="h-3.5 w-3.5" /> MPSR / Legal
                       </button>
@@ -1070,9 +1070,9 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
 
                   {/* Attached Documents */}
                   <div className="space-y-1.5">
-                    <div className="font-bold text-[#310264]">Security Documents ({(selectedAsset.documents || []).length})</div>
+                    <div className="font-bold text-[#162E6E]">Security Documents ({(selectedAsset.documents || []).length})</div>
                     {(selectedAsset.documents || []).length === 0 ? (
-                      <p className="text-[11px] text-[#5B4D72]">No valuation, MPSR, or insurance certificates attached yet.</p>
+                      <p className="text-[11px] text-[#4A5878]">No valuation, MPSR, or insurance certificates attached yet.</p>
                     ) : (
                       <div className="space-y-1.5">
                         {documentFiles(selectedAsset)}
@@ -1082,24 +1082,24 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
 
                   {/* Lifecycle Audit Timeline */}
                   <div className="space-y-1.5">
-                    <div className="font-bold text-[#310264]">Audited Lifecycle History ({(selectedAsset.events || []).length})</div>
+                    <div className="font-bold text-[#162E6E]">Audited Lifecycle History ({(selectedAsset.events || []).length})</div>
                     <div className="max-h-48 space-y-2 overflow-y-auto pr-1">
                       {(selectedAsset.events || []).length === 0 ? (
-                        <p className="text-[11px] text-[#5B4D72]">No lifecycle events recorded yet.</p>
+                        <p className="text-[11px] text-[#4A5878]">No lifecycle events recorded yet.</p>
                       ) : (
                         selectedAsset.events.map((ev: any) => (
-                          <div key={ev.id} className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-2.5">
+                          <div key={ev.id} className="rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-2.5">
                             <div className="flex items-center justify-between gap-2 text-[10px]">
                               <Badge tone={ev.event_type === 'RELEASED' ? 'magenta' : ev.event_type === 'LEGAL_PERFECTION' ? 'teal' : 'purple'}>
                                 {ev.event_type.replace(/_/g, ' ')}
                               </Badge>
-                              <span className="font-mono-num text-[#5B4D72]">{String(ev.created_at || '').replace('T', ' ').slice(0, 16)}</span>
+                              <span className="font-mono-num text-[#4A5878]">{String(ev.created_at || '').replace('T', ' ').slice(0, 16)}</span>
                             </div>
                             {ev.new_value && (
-                              <div className="mt-1 font-mono-num text-[11px] font-bold text-[#310264]">{ev.new_value}</div>
+                              <div className="mt-1 font-mono-num text-[11px] font-bold text-[#162E6E]">{ev.new_value}</div>
                             )}
-                            <p className="mt-0.5 text-[11px] text-[#1A0D2E]">{ev.notes}</p>
-                            <div className="mt-0.5 text-[10px] text-[#5B4D72]">By {ev.actor_name}</div>
+                            <p className="mt-0.5 text-[11px] text-[#0F1B3D]">{ev.notes}</p>
+                            <div className="mt-0.5 text-[10px] text-[#4A5878]">By {ev.actor_name}</div>
                           </div>
                         ))
                       )}
@@ -1107,7 +1107,7 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
                   </div>
                 </div>
               ) : (
-                <div className="rounded-2xl border border-[#E6E0F0] bg-white p-8 text-center text-xs text-[#5B4D72]">
+                <div className="rounded-2xl border border-[#DCE4F2] bg-white p-8 text-center text-xs text-[#4A5878]">
                   Select a collateral item on the left to inspect valuations, attached instruments, and lifecycle history.
                 </div>
               )}
@@ -1122,10 +1122,10 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
       {sub === 'coverage' && (
         <div className="space-y-5">
           {/* Coverage Dedicated Header */}
-          <div className="rounded-2xl bg-gradient-to-r from-[#087F8C] via-[#06636e] to-[#310264] p-5 text-white shadow-sm">
+          <div className="rounded-2xl bg-gradient-to-r from-[#126430] via-[#126430] to-[#162E6E] p-5 text-white shadow-sm">
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div>
-                <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-widest text-[#FE9A02]">
+                <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-widest text-[#7BE495]">
                   <Activity className="h-3.5 w-3.5" />
                   Facility Security Coverage &amp; LTV Stress Workbench
                 </div>
@@ -1141,7 +1141,7 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
                   <button
                     type="button"
                     onClick={() => openRegisterForFacility()}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#F86805] px-3.5 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-[#E05C00]"
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#17803A] px-3.5 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-[#126430]"
                   >
                     <Plus className="h-3.5 w-3.5" /> Pledge Collateral to Facility
                   </button>
@@ -1159,68 +1159,68 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
 
           {/* Coverage-Only 4-Card KPI Strip (updates live with Stress Simulator) */}
           <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
-            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-2xs">
-              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">
+            <div className="rounded-2xl border border-[#DCE4F2] bg-white p-4 shadow-2xs">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#4A5878]">
                 {stressShockPct > 0 ? `Stressed LTV (-${stressShockPct}% Shock)` : 'Portfolio Weighted LTV (vs FSV)'}
               </div>
               <div
                 className={`mt-1 font-mono-num text-xl font-extrabold ${
-                  (stressedCoverage.portfolioStressedLtv || 0) > 80 ? 'text-[#A30653]' : 'text-[#087F8C]'
+                  (stressedCoverage.portfolioStressedLtv || 0) > 80 ? 'text-[#B42318]' : 'text-[#17803A]'
                 }`}
               >
                 {stressedCoverage.portfolioStressedLtv !== null ? `${stressedCoverage.portfolioStressedLtv}%` : 'N/A'}
               </div>
-              <div className="mt-1 text-[11px] text-[#5B4D72]">Covenant target threshold &lt;= 80.0% LTV</div>
+              <div className="mt-1 text-[11px] text-[#4A5878]">Covenant target threshold &lt;= 80.0% LTV</div>
             </div>
 
-            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-2xs">
-              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">Total Secured Facility Book</div>
-              <div className="mt-1 font-mono-num text-xl font-extrabold text-[#310264]">
+            <div className="rounded-2xl border border-[#DCE4F2] bg-white p-4 shadow-2xs">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#4A5878]">Total Secured Facility Book</div>
+              <div className="mt-1 font-mono-num text-xl font-extrabold text-[#162E6E]">
                 {formatKes(stressedCoverage.totalExposureCents)}
               </div>
-              <div className="mt-1 text-[11px] text-[#5B4D72]">{stressedCoverage.allRowsCount} active / overdue facilities</div>
+              <div className="mt-1 text-[11px] text-[#4A5878]">{stressedCoverage.allRowsCount} active / overdue facilities</div>
             </div>
 
-            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-2xs">
-              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">Net FSV Security Buffer</div>
+            <div className="rounded-2xl border border-[#DCE4F2] bg-white p-4 shadow-2xs">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#4A5878]">Net FSV Security Buffer</div>
               <div
                 className={`mt-1 font-mono-num text-xl font-extrabold ${
-                  stressedCoverage.netBufferCents >= 0 ? 'text-[#087F8C]' : 'text-[#A30653]'
+                  stressedCoverage.netBufferCents >= 0 ? 'text-[#17803A]' : 'text-[#B42318]'
                 }`}
               >
                 {stressedCoverage.netBufferCents >= 0 ? '+' : '-'}
                 {formatKes(Math.abs(stressedCoverage.netBufferCents))}
               </div>
-              <div className="mt-1 text-[11px] text-[#5B4D72]">
+              <div className="mt-1 text-[11px] text-[#4A5878]">
                 Perfected FSV: {formatKes(stressedCoverage.totalStressedFsvCents)}
               </div>
             </div>
 
-            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-2xs">
-              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">Under-Secured / Top-Up Needed</div>
+            <div className="rounded-2xl border border-[#DCE4F2] bg-white p-4 shadow-2xs">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#4A5878]">Under-Secured / Top-Up Needed</div>
               <div className="mt-1 flex items-baseline gap-2">
-                <span className="font-mono-num text-xl font-extrabold text-[#F86805]">
+                <span className="font-mono-num text-xl font-extrabold text-[#0149C5]">
                   {stressedCoverage.underSecuredCount}
                 </span>
                 <Badge tone={stressedCoverage.covenantBreachCount > 0 ? 'red' : 'teal'}>
                   {stressedCoverage.covenantBreachCount} &gt;80% LTV
                 </Badge>
               </div>
-              <div className="mt-1 font-mono-num text-[11px] font-semibold text-[#A30653]">
+              <div className="mt-1 font-mono-num text-[11px] font-semibold text-[#B42318]">
                 Shortfall: {formatKes(stressedCoverage.totalTopUpRequiredCents)}
               </div>
             </div>
           </div>
 
           {/* Interactive Haircut & Valuation Stress Simulator */}
-          <div className="rounded-2xl border border-[#087F8C]/30 bg-gradient-to-br from-[#F0FDFA] to-white p-4">
+          <div className="rounded-2xl border border-[#17803A]/30 bg-gradient-to-br from-[#F3FDF4] to-white p-4">
             <div className="flex flex-wrap items-center justify-between gap-4">
               <div>
-                <div className="flex items-center gap-2 text-xs font-extrabold text-[#310264]">
-                  <Sliders className="h-4 w-4 text-[#087F8C]" />
+                <div className="flex items-center gap-2 text-xs font-extrabold text-[#162E6E]">
+                  <Sliders className="h-4 w-4 text-[#17803A]" />
                   Interactive Market Valuation &amp; Liquidation Stress Simulator
                 </div>
-                <p className="mt-0.5 text-[11px] text-[#5B4D72]">
+                <p className="mt-0.5 text-[11px] text-[#4A5878]">
                   Apply a portfolio-wide valuation shock on top of existing asset haircuts to preview LTV migration without mutating saved valuations.
                 </p>
               </div>
@@ -1232,8 +1232,8 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
                     onClick={() => setStressShockPct(p.shock)}
                     className={`rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
                       stressShockPct === p.shock
-                        ? 'border-[#087F8C] bg-[#087F8C] text-white'
-                        : 'border-[#E6E0F0] bg-white text-[#310264] hover:border-[#087F8C]'
+                        ? 'border-[#17803A] bg-[#17803A] text-white'
+                        : 'border-[#DCE4F2] bg-white text-[#162E6E] hover:border-[#17803A]'
                     }`}
                   >
                     {p.label}
@@ -1244,9 +1244,9 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
 
             <div className="mt-4 flex flex-wrap items-center gap-4">
               <div className="flex-1 min-w-[240px]">
-                <div className="mb-1 flex items-center justify-between text-[11px] font-bold text-[#310264]">
+                <div className="mb-1 flex items-center justify-between text-[11px] font-bold text-[#162E6E]">
                   <span>Custom FSV Stress Haircut Shock</span>
-                  <span className="font-mono-num text-[#A30653]">-{stressShockPct}% Additional FSV Drop</span>
+                  <span className="font-mono-num text-[#B42318]">-{stressShockPct}% Additional FSV Drop</span>
                 </div>
                 <input
                   type="range"
@@ -1256,17 +1256,17 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
                   step={5}
                   value={stressShockPct}
                   onChange={(e) => setStressShockPct(Number(e.target.value))}
-                  className="w-full accent-[#087F8C]"
+                  className="w-full accent-[#17803A]"
                 />
               </div>
               <div className="flex flex-wrap gap-3 text-[11px]">
-                <div className="rounded-xl border border-[#E6E0F0] bg-white px-3 py-2">
-                  <div className="text-[#5B4D72]">Covenant Breaches (&gt;80%)</div>
-                  <div className="font-mono-num text-sm font-extrabold text-[#A30653]">{stressedCoverage.covenantBreachCount} facilities</div>
+                <div className="rounded-xl border border-[#DCE4F2] bg-white px-3 py-2">
+                  <div className="text-[#4A5878]">Covenant Breaches (&gt;80%)</div>
+                  <div className="font-mono-num text-sm font-extrabold text-[#B42318]">{stressedCoverage.covenantBreachCount} facilities</div>
                 </div>
-                <div className="rounded-xl border border-[#E6E0F0] bg-white px-3 py-2">
-                  <div className="text-[#5B4D72]">FSV top-up for 80% LTV</div>
-                  <div className="font-mono-num text-sm font-extrabold text-[#F86805]">
+                <div className="rounded-xl border border-[#DCE4F2] bg-white px-3 py-2">
+                  <div className="text-[#4A5878]">FSV top-up for 80% LTV</div>
+                  <div className="font-mono-num text-sm font-extrabold text-[#0149C5]">
                     {formatKes(stressedCoverage.covenantTopUpCents)}
                   </div>
                 </div>
@@ -1275,7 +1275,7 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
           </div>
 
           {/* Filter & Search Bar for Facility Matrix */}
-          <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5 space-y-4">
+          <div className="rounded-2xl border border-[#DCE4F2] bg-white p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-wrap items-center gap-1.5">
                 {(['ALL', 'UNDER_SECURED', 'UNSECURED', 'ADEQUATE'] as const).map((st) => (
@@ -1285,8 +1285,8 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
                     onClick={() => setCoverageFilter(st)}
                     className={`rounded-full border px-3 py-1 text-xs font-semibold transition ${
                       coverageFilter === st
-                        ? 'border-[#310264] bg-[#310264] text-white'
-                        : 'border-[#E6E0F0] bg-[#FAF8FD] text-[#5B4D72] hover:border-[#9403AC]'
+                        ? 'border-[#162E6E] bg-[#162E6E] text-white'
+                        : 'border-[#DCE4F2] bg-[#F7F9FE] text-[#4A5878] hover:border-[#0149C5]'
                     }`}
                   >
                     {st === 'ALL' ? 'All Facilities' : st.replace('_', ' ')}
@@ -1294,12 +1294,12 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
                 ))}
               </div>
               <div className="relative min-w-[230px]">
-                <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-[#5B4D72]" />
+                <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-[#4A5878]" />
                 <input
                   value={coverageSearch}
                   onChange={(e) => setCoverageSearch(e.target.value)}
                   placeholder="Search facility no, obligor, product..."
-                  className="w-full rounded-xl border border-[#E6E0F0] py-1.5 pl-8 pr-3 text-xs focus:border-[#087F8C] focus:outline-none"
+                  className="w-full rounded-xl border border-[#DCE4F2] py-1.5 pl-8 pr-3 text-xs focus:border-[#17803A] focus:outline-none"
                 />
               </div>
             </div>
@@ -1307,7 +1307,7 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead>
-                  <tr className="border-b border-[#E6E0F0] bg-[#FAF8FD] text-[10px] uppercase text-[#5B4D72]">
+                  <tr className="border-b border-[#DCE4F2] bg-[#F7F9FE] text-[10px] uppercase text-[#4A5878]">
                     <th className="px-3 py-2.5">Facility / Obligor</th>
                     <th className="px-3 py-2.5">Pledged Security</th>
                     <th className="px-3 py-2.5 text-right">Exposure</th>
@@ -1319,10 +1319,10 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
                     <th className="px-3 py-2.5 text-right">Action</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#E6E0F0]">
+                <tbody className="divide-y divide-[#DCE4F2]">
                   {stressedCoverage.rows.length === 0 ? (
                     <tr>
-                      <td colSpan={7} className="px-4 py-8 text-center text-xs text-[#5B4D72]">
+                      <td colSpan={7} className="px-4 py-8 text-center text-xs text-[#4A5878]">
                         No facilities match this coverage filter.
                       </td>
                     </tr>
@@ -1331,15 +1331,15 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
                       const gaugePct = Math.min(100, Math.round(f.stressedLtvPct ?? (f.outstanding_principal_cents > 0 ? 100 : 0)));
                       const barColor =
                         f.isCovenantBreach
-                          ? 'bg-[#A30653]'
+                          ? 'bg-[#B42318]'
                           : Number(f.stressedLtvPct) > 60
-                            ? 'bg-[#F86805]'
-                            : 'bg-[#087F8C]';
+                            ? 'bg-[#F59E0B]'
+                            : 'bg-[#17803A]';
                       return (
-                        <tr key={f.id} className="hover:bg-[#FAF8FD]/60">
+                        <tr key={f.id} className="hover:bg-[#F7F9FE]/60">
                           <td className="px-3 py-3">
-                            <div className="font-mono-num font-bold text-[#310264]">{f.facility_no}</div>
-                            <div className="text-[11px] text-[#5B4D72]">{f.obligor_name}</div>
+                            <div className="font-mono-num font-bold text-[#162E6E]">{f.facility_no}</div>
+                            <div className="text-[11px] text-[#4A5878]">{f.obligor_name}</div>
                             <div className="mt-1">
                               <Badge tone="purple">{f.product_family.replace(/_/g, ' ')}</Badge>
                             </div>
@@ -1347,12 +1347,12 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
                           <td className="px-3 py-3">
                             <div className="flex flex-wrap gap-1 max-w-[220px]">
                               {f.linkedAssets.length === 0 ? (
-                                <span className="text-[11px] text-[#5B4D72]">No pledged assets</span>
+                                <span className="text-[11px] text-[#4A5878]">No pledged assets</span>
                               ) : (
                                 f.linkedAssets.map((a: any) => (
                                   <span
                                     key={a.id}
-                                    className="rounded-lg border border-[#E6E0F0] bg-[#FAF8FD] px-2 py-0.5 text-[10px] font-semibold text-[#310264]"
+                                    className="rounded-lg border border-[#DCE4F2] bg-[#F7F9FE] px-2 py-0.5 text-[10px] font-semibold text-[#162E6E]"
                                     title={`${a.title} · ${a.identifier_or_serial} (${a.pledgeable_legal_status.replace(/_/g, ' ')})`}
                                   >
                                     {a.asset_category.replace(/_/g, ' ')}
@@ -1361,38 +1361,38 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
                               )}
                             </div>
                             {f.pendingPerfectionCount > 0 && (
-                              <div className="mt-1 text-[10px] font-medium text-[#F86805]">
+                              <div className="mt-1 text-[10px] font-medium text-[#0149C5]">
                                 +{f.pendingPerfectionCount} awaiting perfection ({formatKes(f.pendingFsvCents)})
                               </div>
                             )}
                           </td>
-                          <td className="px-3 py-3 text-right font-mono-num font-bold text-[#1A0D2E]">
+                          <td className="px-3 py-3 text-right font-mono-num font-bold text-[#0F1B3D]">
                             {formatKes(f.outstanding_principal_cents)}
                           </td>
                           <td className="px-3 py-3 text-right font-mono-num">
-                            <div className="font-bold text-[#087F8C]">{formatKes(f.stressedFsvCents)}</div>
+                            <div className="font-bold text-[#17803A]">{formatKes(f.stressedFsvCents)}</div>
                             {stressShockPct > 0 && (
-                              <div className="text-[10px] text-[#5B4D72]">Base: {formatKes(f.perfectedFsvCents)}</div>
+                              <div className="text-[10px] text-[#4A5878]">Base: {formatKes(f.perfectedFsvCents)}</div>
                             )}
                           </td>
                           <td className="px-3 py-3 min-w-[160px]">
                             <div className="flex items-center justify-between font-mono-num text-[11px]">
-                              <span className="font-bold text-[#310264]">
+                              <span className="font-bold text-[#162E6E]">
                                 {f.stressedLtvPct !== null ? `${f.stressedLtvPct}% LTV` : f.outstanding_principal_cents > 0 ? 'UNSECURED' : 'N/A'}
                               </span>
-                              <span className="text-[10px] text-[#5B4D72]">
+                              <span className="text-[10px] text-[#4A5878]">
                                 {f.stressedRatio !== null ? `${f.stressedRatio.toFixed(2)}×` : 'N/A'}
                               </span>
                             </div>
-                            <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-[#E6E0F0]">
+                            <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-[#DCE4F2]">
                               <div className={`h-full rounded-full transition-all ${barColor}`} style={{ width: `${gaugePct}%` }} />
                             </div>
                             {f.stressedShortfallCents > 0 ? (
-                              <div className="mt-1 font-mono-num text-[10px] font-semibold text-[#A30653]">
+                              <div className="mt-1 font-mono-num text-[10px] font-semibold text-[#B42318]">
                                 Shortfall: {formatKes(f.stressedShortfallCents)}
                               </div>
                             ) : (
-                              <div className="mt-1 font-mono-num text-[10px] text-[#087F8C]">
+                              <div className="mt-1 font-mono-num text-[10px] text-[#17803A]">
                                 Buffer: +{formatKes(f.stressedBufferCents)}
                               </div>
                             )}
@@ -1415,12 +1415,12 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
                               <button
                                 type="button"
                                 onClick={() => openRegisterForFacility(f.obligor_id, f.id)}
-                                className="rounded-lg bg-[#9403AC] px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-[#7A028F]"
+                                className="rounded-lg bg-[#0149C5] px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-[#013A9E]"
                               >
                                 + Pledge Collateral
                               </button>
                             ) : (
-                              <span className="text-[10px] text-[#5B4D72]">Individual PG</span>
+                              <span className="text-[10px] text-[#4A5878]">Individual PG</span>
                             )}
                           </td>
                         </tr>
@@ -1440,10 +1440,10 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
       {sub === 'compliance' && (
         <div className="space-y-5">
           {/* Perfection & Compliance Dedicated Header */}
-          <div className="rounded-2xl bg-gradient-to-r from-[#A30653] via-[#7c0440] to-[#310264] p-5 text-white shadow-sm">
+          <div className="rounded-2xl bg-gradient-to-r from-[#162E6E] via-[#0B3FA8] to-[#0149C5] p-5 text-white shadow-sm">
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div>
-                <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-widest text-[#FE9A02]">
+                <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-widest text-[#7BE495]">
                   <Scale className="h-3.5 w-3.5" />
                   Legal Perfection, Kenya eCitizen MPSR &amp; Physical Safeguards
                 </div>
@@ -1458,7 +1458,7 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
                 <button
                   type="button"
                   onClick={exportComplianceCsv}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#F86805] px-3.5 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-[#E05C00]"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#17803A] px-3.5 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-[#126430]"
                 >
                   <Download className="h-3.5 w-3.5" /> Export Exceptions CSV
                 </button>
@@ -1475,51 +1475,51 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
 
           {/* Compliance-Only 4-Card KPI Strip */}
           <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
-            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-2xs">
-              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">eCitizen MPSR Perfected Liens</div>
-              <div className="mt-1 font-mono-num text-xl font-extrabold text-[#087F8C]">{mpsrPerfectedCount}</div>
-              <div className="mt-1 text-[11px] text-[#5B4D72]">Active liens registered under MPSR Act</div>
+            <div className="rounded-2xl border border-[#DCE4F2] bg-white p-4 shadow-2xs">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#4A5878]">eCitizen MPSR Perfected Liens</div>
+              <div className="mt-1 font-mono-num text-xl font-extrabold text-[#17803A]">{mpsrPerfectedCount}</div>
+              <div className="mt-1 text-[11px] text-[#4A5878]">Active liens registered under MPSR Act</div>
             </div>
 
-            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-2xs">
-              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">Pending Perfection / Missing MPSR</div>
+            <div className="rounded-2xl border border-[#DCE4F2] bg-white p-4 shadow-2xs">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#4A5878]">Pending Perfection / Missing MPSR</div>
               <div className="mt-1 flex items-baseline gap-2">
-                <span className="font-mono-num text-xl font-extrabold text-[#F86805]">
+                <span className="font-mono-num text-xl font-extrabold text-[#0149C5]">
                   {complianceItems.pendingPerfection.length}
                 </span>
                 <Badge tone={(summary?.missingMpsrCount || 0) > 0 ? 'red' : 'teal'}>
                   {summary?.missingMpsrCount || 0} No MPSR
                 </Badge>
               </div>
-              <div className="mt-1 text-[11px] text-[#5B4D72]">Requires legal notice filing</div>
+              <div className="mt-1 text-[11px] text-[#4A5878]">Requires legal notice filing</div>
             </div>
 
-            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-2xs">
-              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">Insurance Cover Alerts</div>
-              <div className="mt-1 font-mono-num text-xl font-extrabold text-[#A30653]">
+            <div className="rounded-2xl border border-[#DCE4F2] bg-white p-4 shadow-2xs">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#4A5878]">Insurance Cover Alerts</div>
+              <div className="mt-1 font-mono-num text-xl font-extrabold text-[#B42318]">
                 {summary?.insuranceAlertCount || 0}
               </div>
-              <div className="mt-1 text-[11px] text-[#5B4D72]">Missing, expired, or expiring &le;60 days</div>
+              <div className="mt-1 text-[11px] text-[#4A5878]">Missing, expired, or expiring &le;60 days</div>
             </div>
 
-            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-2xs">
-              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">Site Inspections Pending / Deficient</div>
+            <div className="rounded-2xl border border-[#DCE4F2] bg-white p-4 shadow-2xs">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#4A5878]">Site Inspections Pending / Deficient</div>
               <div className="mt-1 flex items-baseline gap-2">
-                <span className="font-mono-num text-xl font-extrabold text-[#310264]">
+                <span className="font-mono-num text-xl font-extrabold text-[#162E6E]">
                   {summary?.pendingInspectionCount || 0}
                 </span>
                 {(summary?.deficientInspectionCount || 0) > 0 && (
                   <Badge tone="red">{summary?.deficientInspectionCount} Deficient</Badge>
                 )}
               </div>
-              <div className="mt-1 text-[11px] text-[#5B4D72]">
+              <div className="mt-1 text-[11px] text-[#4A5878]">
                 {summary?.verifiedInspectionCount ?? 0} verified site serials
               </div>
             </div>
           </div>
 
           {/* Focused Compliance Filter & Search */}
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#E6E0F0] bg-white p-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#DCE4F2] bg-white p-3.5">
             <div className="flex flex-wrap items-center gap-1.5">
               {[
                 { id: 'ALL', label: 'All Exceptions' },
@@ -1533,8 +1533,8 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
                   onClick={() => setComplianceQueue(q.id as any)}
                   className={`rounded-full border px-3 py-1 text-xs font-semibold transition ${
                     complianceQueue === q.id
-                      ? 'border-[#A30653] bg-[#A30653] text-white'
-                      : 'border-[#E6E0F0] bg-[#FAF8FD] text-[#5B4D72] hover:border-[#A30653]'
+                      ? 'border-[#B42318] bg-[#B42318] text-white'
+                      : 'border-[#DCE4F2] bg-[#F7F9FE] text-[#4A5878] hover:border-[#B42318]'
                   }`}
                 >
                   {q.label}
@@ -1542,23 +1542,23 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
               ))}
             </div>
             <div className="relative min-w-[230px]">
-              <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-[#5B4D72]" />
+              <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-[#4A5878]" />
               <input
                 value={complianceSearch}
                 onChange={(e) => setComplianceSearch(e.target.value)}
                 placeholder="Filter alerts by SME, MPSR, policy, site..."
-                className="w-full rounded-xl border border-[#E6E0F0] py-1.5 pl-8 pr-3 text-xs focus:border-[#A30653] focus:outline-none"
+                className="w-full rounded-xl border border-[#DCE4F2] py-1.5 pl-8 pr-3 text-xs focus:border-[#B42318] focus:outline-none"
               />
             </div>
           </div>
 
           {/* Queue 1: Legal Perfection & Missing MPSR */}
           {(complianceQueue === 'ALL' || complianceQueue === 'MPSR') && (
-            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5 space-y-3">
+            <div className="rounded-2xl border border-[#DCE4F2] bg-white p-5 space-y-3">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
-                  <Scale className="h-4 w-4 text-[#F86805]" />
-                  <h2 className="text-sm font-extrabold text-[#310264]">
+                  <Scale className="h-4 w-4 text-[#0149C5]" />
+                  <h2 className="text-sm font-extrabold text-[#162E6E]">
                     Pending Legal Perfection &amp; Kenya eCitizen MPSR Filings ({complianceItems.pendingPerfection.length})
                   </h2>
                 </div>
@@ -1571,15 +1571,15 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
               ) : (
                 <div className="space-y-2.5">
                   {complianceItems.pendingPerfection.map((a) => (
-                    <div key={a.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#F86805]/40 bg-[#FFF7ED] p-4 text-xs">
+                    <div key={a.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#F59E0B]/40 bg-[#FFF7ED] p-4 text-xs">
                       <div>
                         <div className="flex flex-wrap items-center gap-1.5">
                           <Badge tone="orange">{a.pledgeable_legal_status.replace(/_/g, ' ')}</Badge>
                           {a.mpsr_missing && <Badge tone="red">MPSR Number Missing</Badge>}
                           {a.facility_no && <Badge tone="purple">{a.facility_no}</Badge>}
                         </div>
-                        <div className="mt-1 font-bold text-[#1A0D2E]">{a.title} ({a.sme_name})</div>
-                        <div className="text-[11px] text-[#5B4D72]">
+                        <div className="mt-1 font-bold text-[#0F1B3D]">{a.title} ({a.sme_name})</div>
+                        <div className="text-[11px] text-[#4A5878]">
                           Serial: <span className="font-mono-num">{a.identifier_or_serial}</span> · OMV {formatKes(a.valuation_cents)} · Potential FSV {formatKes(a.fsv_cents)}
                         </div>
                         {a.documents?.length > 0 && <details className="mt-2"><summary className="cursor-pointer font-semibold">Security documents ({a.documents.length})</summary>{documentFiles(a)}</details>}
@@ -1589,7 +1589,7 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
                           <button
                             type="button"
                             onClick={() => openEvidence(a, 'MPSR_CERTIFICATE')}
-                            className="rounded-xl border border-[#E6E0F0] bg-white px-3 py-2 font-semibold text-[#310264] hover:border-[#9403AC]"
+                            className="rounded-xl border border-[#DCE4F2] bg-white px-3 py-2 font-semibold text-[#162E6E] hover:border-[#0149C5]"
                           >
                             Attach Cert
                           </button>
@@ -1603,7 +1603,7 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
                                 notes: '',
                               });
                             }}
-                            className="rounded-xl bg-[#310264] px-3.5 py-2 font-bold text-white hover:bg-[#4A0580]"
+                            className="rounded-xl bg-[#162E6E] px-3.5 py-2 font-bold text-white hover:bg-[#1E3F96]"
                           >
                             Perfect &amp; Record MPSR
                           </button>
@@ -1618,11 +1618,11 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
 
           {/* Queue 2: Insurance Gaps & Expiring Cover */}
           {(complianceQueue === 'ALL' || complianceQueue === 'INSURANCE') && (
-            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5 space-y-3">
+            <div className="rounded-2xl border border-[#DCE4F2] bg-white p-5 space-y-3">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
-                  <AlertTriangle className="h-4 w-4 text-[#A30653]" />
-                  <h2 className="text-sm font-extrabold text-[#310264]">
+                  <AlertTriangle className="h-4 w-4 text-[#B42318]" />
+                  <h2 className="text-sm font-extrabold text-[#162E6E]">
                     Insurance Cover Gaps &amp; Upcoming Renewals ({complianceItems.insuranceAlerts.length})
                   </h2>
                 </div>
@@ -1641,10 +1641,10 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
                           <Badge tone={a.insurance_state === 'EXPIRING_SOON' ? 'gold' : 'red'}>
                             INSURANCE {a.insurance_state.replace('_', ' ')}
                           </Badge>
-                          <span className="font-mono-num font-bold text-[#310264]">{a.insurance_policy || 'No Policy On File'}</span>
+                          <span className="font-mono-num font-bold text-[#162E6E]">{a.insurance_policy || 'No Policy On File'}</span>
                         </div>
-                        <div className="mt-1 font-bold text-[#1A0D2E]">{a.title} ({a.sme_name})</div>
-                        <div className="text-[11px] text-[#5B4D72]">
+                        <div className="mt-1 font-bold text-[#0F1B3D]">{a.title} ({a.sme_name})</div>
+                        <div className="text-[11px] text-[#4A5878]">
                           Policy Expiry: {a.insurance_expiry_date || 'N/A'} · Insured Asset OMV: {formatKes(a.valuation_cents)}
                         </div>
                         {a.documents?.length > 0 && <details className="mt-2"><summary className="cursor-pointer font-semibold">Security documents ({a.documents.length})</summary>{documentFiles(a)}</details>}
@@ -1662,7 +1662,7 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
                               notes: '',
                             });
                           }}
-                          className="rounded-xl bg-[#9403AC] px-3.5 py-2 font-bold text-white hover:bg-[#7A028F]"
+                          className="rounded-xl bg-[#0149C5] px-3.5 py-2 font-bold text-white hover:bg-[#013A9E]"
                         >
                           Update Insurance Cover
                         </button></div>
@@ -1676,11 +1676,11 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
 
           {/* Queue 3: Physical Site Inspections & Regulatory Covenants */}
           {(complianceQueue === 'ALL' || complianceQueue === 'INSPECTIONS') && (
-            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5 space-y-3">
+            <div className="rounded-2xl border border-[#DCE4F2] bg-white p-5 space-y-3">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
-                  <ClipboardCheck className="h-4 w-4 text-[#087F8C]" />
-                  <h2 className="text-sm font-extrabold text-[#310264]">
+                  <ClipboardCheck className="h-4 w-4 text-[#17803A]" />
+                  <h2 className="text-sm font-extrabold text-[#162E6E]">
                     Physical Site Inspections &amp; Non-Assignable Regulatory Covenants ({complianceItems.inspectionsAndRights.length})
                   </h2>
                 </div>
@@ -1693,7 +1693,7 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
               ) : (
                 <div className="space-y-2.5">
                   {complianceItems.inspectionsAndRights.map((a) => (
-                    <div key={a.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-4 text-xs">
+                    <div key={a.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-4 text-xs">
                       <div>
                         <div className="flex flex-wrap items-center gap-1.5">
                           <Badge tone="purple">{a.asset_category.replace(/_/g, ' ')}</Badge>
@@ -1704,8 +1704,8 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
                             Inspection: {a.inspection_status}
                           </Badge>
                         </div>
-                        <div className="mt-1 font-bold text-[#1A0D2E]">{a.title} ({a.sme_name})</div>
-                        <div className="text-[11px] text-[#5B4D72]">
+                        <div className="mt-1 font-bold text-[#0F1B3D]">{a.title} ({a.sme_name})</div>
+                        <div className="text-[11px] text-[#4A5878]">
                           Expiry: {a.expiry_date || 'N/A'} · Location: {a.location || 'Not captured'}
                         </div>
                         {a.documents?.length > 0 && <details className="mt-2"><summary className="cursor-pointer font-semibold">Security documents ({a.documents.length})</summary>{documentFiles(a)}</details>}
@@ -1721,7 +1721,7 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
                               notes: '',
                             });
                           }}
-                          className="rounded-xl bg-[#087F8C] px-3.5 py-2 font-semibold text-white hover:bg-[#06636D]"
+                          className="rounded-xl bg-[#17803A] px-3.5 py-2 font-semibold text-white hover:bg-[#126430]"
                         >
                           Log Inspection
                         </button>
@@ -1739,24 +1739,24 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
       {/* MODAL 1: REGISTER COLLATERAL                                          */}
       {/* ===================================================================== */}
       {registerOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1A0D2E]/50 p-4 backdrop-blur-xs">
-          <div className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-[#E6E0F0] bg-white p-6 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-[#E6E0F0] pb-3">
-              <h3 className="font-display text-base font-extrabold text-[#310264]">Register Collateral / Infrastructure Right</h3>
-              <button type="button" aria-label="Close modal" onClick={() => setRegisterOpen(false)} className="text-[#5B4D72] hover:text-[#310264]">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1B3D]/50 p-4 backdrop-blur-xs">
+          <div className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-[#DCE4F2] bg-white p-6 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-[#DCE4F2] pb-3">
+              <h3 className="font-display text-base font-extrabold text-[#162E6E]">Register Collateral / Infrastructure Right</h3>
+              <button type="button" aria-label="Close modal" onClick={() => setRegisterOpen(false)} className="text-[#4A5878] hover:text-[#162E6E]">
                 <X className="h-4 w-4" />
               </button>
             </div>
             <form onSubmit={handleRegisterSubmit} className="mt-4 space-y-3 text-xs">
               <div className="grid gap-3 sm:grid-cols-2">
                 <div>
-                  <label className="mb-1 block font-bold text-[#310264]">SME / Borrower</label>
+                  <label className="mb-1 block font-bold text-[#162E6E]">SME / Borrower</label>
                   <select
                     required
                     aria-label="SME borrower"
                     value={regForm.smeId}
                     onChange={(e) => setRegForm({ ...regForm, smeId: e.target.value, facilityId: '' })}
-                    className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+                    className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
                   >
                     <option value="">Select borrower</option>
                     {smes.map((s) => (
@@ -1765,12 +1765,12 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
                   </select>
                 </div>
                 <div>
-                  <label className="mb-1 block font-bold text-[#310264]">{sub === 'coverage' ? 'Linked Facility' : 'Linked Facility (Optional)'}</label>
+                  <label className="mb-1 block font-bold text-[#162E6E]">{sub === 'coverage' ? 'Linked Facility' : 'Linked Facility (Optional)'}</label>
                   <select
                     required={sub === 'coverage'}
                     value={regForm.facilityId}
                     onChange={(e) => setRegForm({ ...regForm, facilityId: e.target.value })}
-                    className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+                    className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
                   >
                     <option value="">{sub === 'coverage' ? 'Select a facility' : 'General SME Security Pool (Unlinked)'}</option>
                     {smeFacilitiesForReg.map((f) => (
@@ -1784,7 +1784,7 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
 
               <div className="grid gap-3 sm:grid-cols-2">
                 <div>
-                  <label className="mb-1 block font-bold text-[#310264]">Asset Category</label>
+                  <label className="mb-1 block font-bold text-[#162E6E]">Asset Category</label>
                   <select
                     value={regForm.assetCategory}
                     onChange={(e) => {
@@ -1797,7 +1797,7 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
                         pledgeableLegalStatus: isReg ? 'NON_ASSIGNABLE_CONTRACTUAL_RIGHT' : 'LEGAL_REVIEW_PENDING',
                       });
                     }}
-                    className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+                    className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
                   >
                     {ASSET_CATEGORIES.map((c) => (
                       <option key={c.value} value={c.value}>{c.label}</option>
@@ -1805,12 +1805,12 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
                   </select>
                 </div>
                 <div>
-                  <label className="mb-1 block font-bold text-[#310264]">Legal Perfection Status</label>
+                  <label className="mb-1 block font-bold text-[#162E6E]">Legal Perfection Status</label>
                   <select
                     disabled={regForm.assetCategory === 'ISP_LICENCE' || regForm.assetCategory === 'ASN_NUMBER'}
                     value={regForm.pledgeableLegalStatus}
                     onChange={(e) => setRegForm({ ...regForm, pledgeableLegalStatus: e.target.value })}
-                    className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+                    className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
                   >
                     <option value="PLEDGEABLE_PERFECTED">Pledgeable — Perfected</option>
                     <option value="LEGAL_REVIEW_PENDING">Legal Review / MPSR Pending</option>
@@ -1821,53 +1821,53 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
 
               <div className="grid gap-3 sm:grid-cols-2">
                 <div>
-                  <label className="mb-1 block font-bold text-[#310264]">Asset / Right Title</label>
+                  <label className="mb-1 block font-bold text-[#162E6E]">Asset / Right Title</label>
                   <input
                     required
                     value={regForm.title}
                     onChange={(e) => setRegForm({ ...regForm, title: e.target.value })}
                     placeholder="e.g., 8x Huawei Core DWDM Optical Switches"
-                    className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+                    className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block font-bold text-[#310264]">Serial / Title / Licence No.</label>
+                  <label className="mb-1 block font-bold text-[#162E6E]">Serial / Title / Licence No.</label>
                   <input
                     required
                     value={regForm.identifierOrSerial}
                     onChange={(e) => setRegForm({ ...regForm, identifierOrSerial: e.target.value })}
                     placeholder="e.g., HW-DWDM-99012"
-                    className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+                    className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
                   />
                 </div>
               </div>
 
               <div className="grid gap-3 sm:grid-cols-3">
                 <div>
-                  <label className="mb-1 block font-bold text-[#310264]">Appraised OMV (KES)</label>
+                  <label className="mb-1 block font-bold text-[#162E6E]">Appraised OMV (KES)</label>
                   <input
                     type="number"
                     min="0.01" step="0.01"
                     required
                     value={regForm.valuationKes}
                     onChange={(e) => setRegForm({ ...regForm, valuationKes: e.target.value })}
-                    className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+                    className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block font-bold text-[#310264]">FSV Haircut (%)</label>
+                  <label className="mb-1 block font-bold text-[#162E6E]">FSV Haircut (%)</label>
                   <NumberField
                     type="number"
                     min={0}
                     max={100} step="any" required
                     value={regForm.haircutPct}
                     onChange={(e) => setRegForm({ ...regForm, haircutPct: Number(e.target.value) })}
-                    className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+                    className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
                   />
                 </div>
-                <div className="rounded-xl border border-[#087F8C]/30 bg-[#F0FDFA] px-3 py-2">
-                  <div className="text-[10px] font-bold uppercase text-[#06636D]">Computed FSV</div>
-                  <div className="mt-0.5 font-mono-num text-sm font-extrabold text-[#087F8C]">
+                <div className="rounded-xl border border-[#17803A]/30 bg-[#F3FDF4] px-3 py-2">
+                  <div className="text-[10px] font-bold uppercase text-[#126430]">Computed FSV</div>
+                  <div className="mt-0.5 font-mono-num text-sm font-extrabold text-[#17803A]">
                     KES {regFsvPreview.toLocaleString()}
                   </div>
                 </div>
@@ -1875,77 +1875,77 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
 
               <div className="grid gap-3 sm:grid-cols-3">
                 <div>
-                  <label className="mb-1 block font-bold text-[#310264]">eCitizen MPSR Reg No.</label>
+                  <label className="mb-1 block font-bold text-[#162E6E]">eCitizen MPSR Reg No.</label>
                   <input
                     value={regForm.mpsrRegNo}
                     onChange={(e) => setRegForm({ ...regForm, mpsrRegNo: e.target.value })}
                     placeholder="MPSR-KE-2026-..."
-                    className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+                    className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block font-bold text-[#310264]">Insurance Policy No.</label>
+                  <label className="mb-1 block font-bold text-[#162E6E]">Insurance Policy No.</label>
                   <input
                     value={regForm.insurancePolicy}
                     onChange={(e) => setRegForm({ ...regForm, insurancePolicy: e.target.value })}
                     placeholder="e.g., JUB-ALLRISK-8821"
-                    className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+                    className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block font-bold text-[#310264]">Insurance Expiry</label>
+                  <label className="mb-1 block font-bold text-[#162E6E]">Insurance Expiry</label>
                   <input
                     type="date"
                     value={regForm.insuranceExpiryDate}
                     onChange={(e) => setRegForm({ ...regForm, insuranceExpiryDate: e.target.value })}
-                    className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+                    className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
                   />
                 </div>
               </div>
 
               <div className="grid gap-3 sm:grid-cols-3">
                 <div>
-                  <label className="mb-1 block font-bold text-[#310264]">Issuer / Custodian</label>
+                  <label className="mb-1 block font-bold text-[#162E6E]">Issuer / Custodian</label>
                   <input
                     value={regForm.counterpartyOrIssuer}
                     onChange={(e) => setRegForm({ ...regForm, counterpartyOrIssuer: e.target.value })}
                     placeholder="e.g., iColo / CAK"
-                    className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+                    className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block font-bold text-[#310264]">Physical Location</label>
+                  <label className="mb-1 block font-bold text-[#162E6E]">Physical Location</label>
                   <input
                     value={regForm.location}
                     onChange={(e) => setRegForm({ ...regForm, location: e.target.value })}
                     placeholder="Nairobi / Mombasa Rd"
-                    className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+                    className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block font-bold text-[#310264]">Asset / Licence Expiry</label>
+                  <label className="mb-1 block font-bold text-[#162E6E]">Asset / Licence Expiry</label>
                   <input
                     type="date"
                     value={regForm.expiryDate}
                     onChange={(e) => setRegForm({ ...regForm, expiryDate: e.target.value })}
-                    className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+                    className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="mb-1 block font-bold text-[#310264]">Legal / Technical Notes</label>
+                <label className="mb-1 block font-bold text-[#162E6E]">Legal / Technical Notes</label>
                 <textarea
                   rows={2}
                   value={regForm.notes}
                   onChange={(e) => setRegForm({ ...regForm, notes: e.target.value })}
                   placeholder="Chattel mortgage conditions, custodian confirmation, or valuation basis..."
-                  className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+                  className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
                 />
               </div>
 
               <div className="flex justify-end gap-2 pt-2">
-                <button type="button" onClick={() => setRegisterOpen(false)} className="rounded-xl border border-[#E6E0F0] px-4 py-2 font-semibold text-[#5B4D72]">
+                <button type="button" onClick={() => setRegisterOpen(false)} className="rounded-xl border border-[#DCE4F2] px-4 py-2 font-semibold text-[#4A5878]">
                   Cancel
                 </button>
                 <button type="submit" disabled={busyId === 'register'} className="rc-btn-primary rounded-xl px-4 py-2 font-bold">
@@ -1959,20 +1959,20 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
 
       {/* MODAL 2: PERFECT LIEN & RECORD MPSR */}
       {perfectModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1A0D2E]/50 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-md rounded-2xl border border-[#E6E0F0] bg-white p-6 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-[#E6E0F0] pb-3">
-              <h3 className="font-display text-base font-extrabold text-[#310264]">Legal Perfection &amp; MPSR Filing</h3>
-              <button type="button" aria-label="Close perfect dialog" onClick={() => setPerfectModal(null)} className="text-[#5B4D72]"><X className="h-4 w-4" /></button>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1B3D]/50 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-md rounded-2xl border border-[#DCE4F2] bg-white p-6 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-[#DCE4F2] pb-3">
+              <h3 className="font-display text-base font-extrabold text-[#162E6E]">Legal Perfection &amp; MPSR Filing</h3>
+              <button type="button" aria-label="Close perfect dialog" onClick={() => setPerfectModal(null)} className="text-[#4A5878]"><X className="h-4 w-4" /></button>
             </div>
             <form onSubmit={handlePerfectSubmit} className="mt-4 space-y-3 text-xs">
-              <div className="rounded-xl bg-[#FAF8FD] p-3 font-bold text-[#310264]">{perfectModal.title}</div>
+              <div className="rounded-xl bg-[#F7F9FE] p-3 font-bold text-[#162E6E]">{perfectModal.title}</div>
               <div>
-                <label className="mb-1 block font-bold text-[#310264]">Legal Perfection Status</label>
+                <label className="mb-1 block font-bold text-[#162E6E]">Legal Perfection Status</label>
                 <select
                   value={perfectForm.pledgeableLegalStatus}
                   onChange={(e) => setPerfectForm({ ...perfectForm, pledgeableLegalStatus: e.target.value as any })}
-                  className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+                  className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
                 >
                   <option value="PLEDGEABLE_PERFECTED">PLEDGEABLE PERFECTED (Counts in FSV/LTV)</option>
                   <option value="LEGAL_REVIEW_PENDING">LEGAL REVIEW PENDING</option>
@@ -1980,27 +1980,27 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
                 </select>
               </div>
               <div>
-                <label className="mb-1 block font-bold text-[#310264]">Kenya eCitizen MPSR / Charge Registration No.</label>
+                <label className="mb-1 block font-bold text-[#162E6E]">Kenya eCitizen MPSR / Charge Registration No.</label>
                 <input
                   value={perfectForm.mpsrRegNo}
                   onChange={(e) => setPerfectForm({ ...perfectForm, mpsrRegNo: e.target.value })}
                   placeholder="e.g., MPSR-KE-2026-10942"
-                  className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+                  className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
                 />
               </div>
               <div>
-                <label className="mb-1 block font-bold text-[#310264]">Legal Counsel Verification Notes</label>
+                <label className="mb-1 block font-bold text-[#162E6E]">Legal Counsel Verification Notes</label>
                 <textarea
                   rows={2}
                   value={perfectForm.notes}
                   onChange={(e) => setPerfectForm({ ...perfectForm, notes: e.target.value })}
                   placeholder="e.g., MPSR initial notice registered; priority search confirmed no competing liens."
-                  className="w-full rounded-xl border border-[#E6E0F0] p-2.5"
+                  className="w-full rounded-xl border border-[#DCE4F2] p-2.5"
                 />
               </div>
               <div className="flex justify-end gap-2">
-                <button type="button" onClick={() => setPerfectModal(null)} className="rounded-xl border border-[#E6E0F0] px-4 py-2 font-semibold text-[#5B4D72]">Cancel</button>
-                <button type="submit" disabled={busyId === perfectModal.id} className="rounded-xl bg-[#310264] px-4 py-2 font-bold text-white hover:bg-[#4A0580]">
+                <button type="button" onClick={() => setPerfectModal(null)} className="rounded-xl border border-[#DCE4F2] px-4 py-2 font-semibold text-[#4A5878]">Cancel</button>
+                <button type="submit" disabled={busyId === perfectModal.id} className="rounded-xl bg-[#162E6E] px-4 py-2 font-bold text-white hover:bg-[#1E3F96]">
                   Save Perfection
                 </button>
               </div>
@@ -2011,39 +2011,39 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
 
       {/* MODAL 3: REVALUATION (OMV & FSV HAIRCUT) */}
       {revalueModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1A0D2E]/50 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-md rounded-2xl border border-[#E6E0F0] bg-white p-6 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-[#E6E0F0] pb-3">
-              <h3 className="font-display text-base font-extrabold text-[#310264]">Log Collateral Revaluation</h3>
-              <button type="button" aria-label="Close modal" onClick={() => setRevalueModal(null)} className="text-[#5B4D72]"><X className="h-4 w-4" /></button>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1B3D]/50 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-md rounded-2xl border border-[#DCE4F2] bg-white p-6 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-[#DCE4F2] pb-3">
+              <h3 className="font-display text-base font-extrabold text-[#162E6E]">Log Collateral Revaluation</h3>
+              <button type="button" aria-label="Close modal" onClick={() => setRevalueModal(null)} className="text-[#4A5878]"><X className="h-4 w-4" /></button>
             </div>
             <form onSubmit={handleRevalueSubmit} className="mt-4 space-y-3 text-xs">
-              <div className="rounded-xl bg-[#FAF8FD] p-3 font-bold text-[#310264]">{revalueModal.title}</div>
+              <div className="rounded-xl bg-[#F7F9FE] p-3 font-bold text-[#162E6E]">{revalueModal.title}</div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="mb-1 block font-bold text-[#310264]">New Appraised OMV (KES)</label>
+                  <label className="mb-1 block font-bold text-[#162E6E]">New Appraised OMV (KES)</label>
                   <NumberField
                     type="number"
                     min="0.01" step="0.01"
                     required
                     value={revalueForm.valuationKes}
                     onChange={(e) => setRevalueForm({ ...revalueForm, valuationKes: Number(e.target.value) })}
-                    className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+                    className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block font-bold text-[#310264]">Haircut (%)</label>
+                  <label className="mb-1 block font-bold text-[#162E6E]">Haircut (%)</label>
                   <NumberField
                     type="number"
                     min={0}
                     max={100} step="any" required
                     value={revalueForm.haircutPct}
                     onChange={(e) => setRevalueForm({ ...revalueForm, haircutPct: Number(e.target.value) })}
-                    className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+                    className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
                   />
                 </div>
               </div>
-              <div className="rounded-xl border border-[#087F8C]/30 bg-[#F0FDFA] p-2.5 font-mono-num text-[#06636D]">
+              <div className="rounded-xl border border-[#17803A]/30 bg-[#F3FDF4] p-2.5 font-mono-num text-[#126430]">
                 New Computed FSV:{' '}
                 <strong>
                   KES{' '}
@@ -2054,28 +2054,28 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
                 </strong>
               </div>
               <div>
-                <label className="mb-1 block font-bold text-[#310264]">Accredited Valuer Firm</label>
+                <label className="mb-1 block font-bold text-[#162E6E]">Accredited Valuer Firm</label>
                 <input
                   required
                   value={revalueForm.valuerName}
                   onChange={(e) => setRevalueForm({ ...revalueForm, valuerName: e.target.value })}
                   placeholder="e.g., Knight Frank Kenya / Regent Valuers"
-                  className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+                  className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
                 />
               </div>
               <div>
-                <label className="mb-1 block font-bold text-[#310264]">Valuation Notes</label>
+                <label className="mb-1 block font-bold text-[#162E6E]">Valuation Notes</label>
                 <textarea
                   rows={2}
                   value={revalueForm.notes}
                   onChange={(e) => setRevalueForm({ ...revalueForm, notes: e.target.value })}
                   placeholder="Report ref & depreciation commentary..."
-                  className="w-full rounded-xl border border-[#E6E0F0] p-2.5"
+                  className="w-full rounded-xl border border-[#DCE4F2] p-2.5"
                 />
               </div>
               <div className="flex justify-end gap-2">
-                <button type="button" onClick={() => setRevalueModal(null)} className="rounded-xl border border-[#E6E0F0] px-4 py-2 font-semibold text-[#5B4D72]">Cancel</button>
-                <button type="submit" disabled={busyId === revalueModal.id} className="rounded-xl bg-[#9403AC] px-4 py-2 font-bold text-white hover:bg-[#7A028F]">
+                <button type="button" onClick={() => setRevalueModal(null)} className="rounded-xl border border-[#DCE4F2] px-4 py-2 font-semibold text-[#4A5878]">Cancel</button>
+                <button type="submit" disabled={busyId === revalueModal.id} className="rounded-xl bg-[#0149C5] px-4 py-2 font-bold text-white hover:bg-[#013A9E]">
                   Update Valuation
                 </button>
               </div>
@@ -2086,47 +2086,47 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
 
       {/* MODAL 4: PHYSICAL SITE INSPECTION */}
       {inspectModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1A0D2E]/50 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-md rounded-2xl border border-[#E6E0F0] bg-white p-6 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-[#E6E0F0] pb-3">
-              <h3 className="font-display text-base font-extrabold text-[#310264]">Log Physical Site Inspection</h3>
-              <button type="button" aria-label="Close inspect dialog" onClick={() => setInspectModal(null)} className="text-[#5B4D72]"><X className="h-4 w-4" /></button>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1B3D]/50 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-md rounded-2xl border border-[#DCE4F2] bg-white p-6 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-[#DCE4F2] pb-3">
+              <h3 className="font-display text-base font-extrabold text-[#162E6E]">Log Physical Site Inspection</h3>
+              <button type="button" aria-label="Close inspect dialog" onClick={() => setInspectModal(null)} className="text-[#4A5878]"><X className="h-4 w-4" /></button>
             </div>
             <form onSubmit={handleInspectSubmit} className="mt-4 space-y-3 text-xs">
-              <div className="rounded-xl bg-[#FAF8FD] p-3 font-bold text-[#310264]">{inspectModal.title}</div>
+              <div className="rounded-xl bg-[#F7F9FE] p-3 font-bold text-[#162E6E]">{inspectModal.title}</div>
               <div>
-                <label className="mb-1 block font-bold text-[#310264]">Inspection Outcome</label>
+                <label className="mb-1 block font-bold text-[#162E6E]">Inspection Outcome</label>
                 <select
                   value={inspectForm.inspectionStatus}
                   onChange={(e) => setInspectForm({ ...inspectForm, inspectionStatus: e.target.value as any })}
-                  className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+                  className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
                 >
                   <option value="VERIFIED">VERIFIED (Intact, Serial Confirmed, Good Condition)</option>
                   <option value="DEFICIENT">DEFICIENT (Damaged, Missing Serial, or Relocated)</option>
                 </select>
               </div>
               <div>
-                <label className="mb-1 block font-bold text-[#310264]">Confirmed Site Location</label>
+                <label className="mb-1 block font-bold text-[#162E6E]">Confirmed Site Location</label>
                 <input
                   value={inspectForm.location}
                   onChange={(e) => setInspectForm({ ...inspectForm, location: e.target.value })}
-                  className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+                  className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
                 />
               </div>
               <div>
-                <label className="mb-1 block font-bold text-[#310264]">Inspection Observations</label>
+                <label className="mb-1 block font-bold text-[#162E6E]">Inspection Observations</label>
                 <textarea
                   required
                   rows={3}
                   value={inspectForm.notes}
                   onChange={(e) => setInspectForm({ ...inspectForm, notes: e.target.value })}
                   placeholder="Confirm serial plates sighted, operational condition, custodian sign-off..."
-                  className="w-full rounded-xl border border-[#E6E0F0] p-2.5"
+                  className="w-full rounded-xl border border-[#DCE4F2] p-2.5"
                 />
               </div>
               <div className="flex justify-end gap-2">
-                <button type="button" onClick={() => setInspectModal(null)} className="rounded-xl border border-[#E6E0F0] px-4 py-2 font-semibold text-[#5B4D72]">Cancel</button>
-                <button type="submit" disabled={busyId === inspectModal.id} className="rounded-xl bg-[#087F8C] px-4 py-2 font-bold text-white hover:bg-[#06636D]">
+                <button type="button" onClick={() => setInspectModal(null)} className="rounded-xl border border-[#DCE4F2] px-4 py-2 font-semibold text-[#4A5878]">Cancel</button>
+                <button type="submit" disabled={busyId === inspectModal.id} className="rounded-xl bg-[#17803A] px-4 py-2 font-bold text-white hover:bg-[#126430]">
                   Save Inspection
                 </button>
               </div>
@@ -2137,55 +2137,55 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
 
       {/* MODAL 5: UPDATE INSURANCE & EXPIRY */}
       {insuranceModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1A0D2E]/50 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-md rounded-2xl border border-[#E6E0F0] bg-white p-6 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-[#E6E0F0] pb-3">
-              <h3 className="font-display text-base font-extrabold text-[#310264]">Update Insurance &amp; Expiry</h3>
-              <button type="button" aria-label="Close insurance dialog" onClick={() => setInsuranceModal(null)} className="text-[#5B4D72]"><X className="h-4 w-4" /></button>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1B3D]/50 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-md rounded-2xl border border-[#DCE4F2] bg-white p-6 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-[#DCE4F2] pb-3">
+              <h3 className="font-display text-base font-extrabold text-[#162E6E]">Update Insurance &amp; Expiry</h3>
+              <button type="button" aria-label="Close insurance dialog" onClick={() => setInsuranceModal(null)} className="text-[#4A5878]"><X className="h-4 w-4" /></button>
             </div>
             <form onSubmit={handleInsuranceSubmit} className="mt-4 space-y-3 text-xs">
-              <div className="rounded-xl bg-[#FAF8FD] p-3 font-bold text-[#310264]">{insuranceModal.title}</div>
+              <div className="rounded-xl bg-[#F7F9FE] p-3 font-bold text-[#162E6E]">{insuranceModal.title}</div>
               <div>
-                <label className="mb-1 block font-bold text-[#310264]">Insurance Policy No. (MKASH Loss Payee)</label>
+                <label className="mb-1 block font-bold text-[#162E6E]">Insurance Policy No. (MKASH Loss Payee)</label>
                 <input
                   value={insuranceForm.insurancePolicy}
                   onChange={(e) => setInsuranceForm({ ...insuranceForm, insurancePolicy: e.target.value })}
                   placeholder="e.g., JUB-DC-99281"
-                  className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+                  className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
                 />
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="mb-1 block font-bold text-[#310264]">Insurance Expiry</label>
+                  <label className="mb-1 block font-bold text-[#162E6E]">Insurance Expiry</label>
                   <input
                     type="date"
                     value={insuranceForm.insuranceExpiryDate}
                     onChange={(e) => setInsuranceForm({ ...insuranceForm, insuranceExpiryDate: e.target.value })}
-                    className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+                    className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block font-bold text-[#310264]">Asset / Licence Expiry</label>
+                  <label className="mb-1 block font-bold text-[#162E6E]">Asset / Licence Expiry</label>
                   <input
                     type="date"
                     value={insuranceForm.expiryDate}
                     onChange={(e) => setInsuranceForm({ ...insuranceForm, expiryDate: e.target.value })}
-                    className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+                    className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
                   />
                 </div>
               </div>
               <div>
-                <label className="mb-1 block font-bold text-[#310264]">Renewal Notes</label>
+                <label className="mb-1 block font-bold text-[#162E6E]">Renewal Notes</label>
                 <input
                   value={insuranceForm.notes}
                   onChange={(e) => setInsuranceForm({ ...insuranceForm, notes: e.target.value })}
                   placeholder="Insurer endorsement confirmed..."
-                  className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+                  className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
                 />
               </div>
               <div className="flex justify-end gap-2">
-                <button type="button" onClick={() => setInsuranceModal(null)} className="rounded-xl border border-[#E6E0F0] px-4 py-2 font-semibold text-[#5B4D72]">Cancel</button>
-                <button type="submit" disabled={busyId === insuranceModal.id} className="rounded-xl bg-[#9403AC] px-4 py-2 font-bold text-white hover:bg-[#7A028F]">
+                <button type="button" onClick={() => setInsuranceModal(null)} className="rounded-xl border border-[#DCE4F2] px-4 py-2 font-semibold text-[#4A5878]">Cancel</button>
+                <button type="submit" disabled={busyId === insuranceModal.id} className="rounded-xl bg-[#0149C5] px-4 py-2 font-bold text-white hover:bg-[#013A9E]">
                   Save Insurance
                 </button>
               </div>
@@ -2196,20 +2196,20 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
 
       {/* MODAL 6: ATTACH COLLATERAL DOCUMENT */}
       {docModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1A0D2E]/50 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-md rounded-2xl border border-[#E6E0F0] bg-white p-6 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-[#E6E0F0] pb-3">
-              <h3 className="font-display text-base font-extrabold text-[#310264]">Attach Security Evidence Document</h3>
-              <button type="button" aria-label="Close doc dialog" onClick={() => setDocModal(null)} className="text-[#5B4D72]"><X className="h-4 w-4" /></button>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1B3D]/50 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-md rounded-2xl border border-[#DCE4F2] bg-white p-6 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-[#DCE4F2] pb-3">
+              <h3 className="font-display text-base font-extrabold text-[#162E6E]">Attach Security Evidence Document</h3>
+              <button type="button" aria-label="Close doc dialog" onClick={() => setDocModal(null)} className="text-[#4A5878]"><X className="h-4 w-4" /></button>
             </div>
             <form onSubmit={handleDocSubmit} className="mt-4 space-y-3 text-xs">
-              <div className="rounded-xl bg-[#FAF8FD] p-3 font-bold text-[#310264]">{docModal.title}</div>
+              <div className="rounded-xl bg-[#F7F9FE] p-3 font-bold text-[#162E6E]">{docModal.title}</div>
               <div>
-                <label className="mb-1 block font-bold text-[#310264]">Document Type</label>
+                <label className="mb-1 block font-bold text-[#162E6E]">Document Type</label>
                 <select
                   value={docForm.docType}
                   onChange={(e) => setDocForm({ ...docForm, docType: e.target.value })}
-                  className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+                  className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
                 >
                   <option value="MPSR_CERTIFICATE">eCitizen MPSR Registration Certificate</option>
                   <option value="VALUATION_REPORT">Independent Valuation Report</option>
@@ -2220,34 +2220,34 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
                 </select>
               </div>
               <div>
-                <label className="mb-1 block font-bold text-[#310264]">Document Title</label>
+                <label className="mb-1 block font-bold text-[#162E6E]">Document Title</label>
                 <input
                   required
                   value={docForm.title}
                   onChange={(e) => setDocForm({ ...docForm, title: e.target.value })}
                   placeholder="e.g., MPSR Registration Certificate 2026"
-                  className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+                  className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
                 />
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="mb-1 block font-bold text-[#310264]">Evidence file</label>
+                  <label className="mb-1 block font-bold text-[#162E6E]">Evidence file</label>
                   <input required type="file" name="evidence" aria-label="Evidence file"
-                    className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+                    className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block font-bold text-[#310264]">Expiry Date</label>
+                  <label className="mb-1 block font-bold text-[#162E6E]">Expiry Date</label>
                   <input
                     type="date"
                     value={docForm.expiryDate}
                     onChange={(e) => setDocForm({ ...docForm, expiryDate: e.target.value })}
-                    className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+                    className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
                   />
                 </div>
               </div>
               <div className="flex justify-end gap-2">
-                <button type="button" onClick={() => setDocModal(null)} className="rounded-xl border border-[#E6E0F0] px-4 py-2 font-semibold text-[#5B4D72]">Cancel</button>
+                <button type="button" onClick={() => setDocModal(null)} className="rounded-xl border border-[#DCE4F2] px-4 py-2 font-semibold text-[#4A5878]">Cancel</button>
                 <button type="submit" disabled={busyId === docModal.id} className="rc-btn-primary rounded-xl px-4 py-2 font-bold">
                   Attach Document
                 </button>
@@ -2259,31 +2259,31 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
 
       {/* MODAL 7: RELEASE / DISCHARGE COLLATERAL */}
       {releaseModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1A0D2E]/50 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-md rounded-2xl border border-[#E6E0F0] bg-white p-6 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-[#E6E0F0] pb-3">
-              <h3 className="font-display text-base font-extrabold text-[#A30653]">Release &amp; Discharge Collateral</h3>
-              <button type="button" aria-label="Close modal" onClick={() => setReleaseModal(null)} className="text-[#5B4D72]"><X className="h-4 w-4" /></button>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1B3D]/50 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-md rounded-2xl border border-[#DCE4F2] bg-white p-6 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-[#DCE4F2] pb-3">
+              <h3 className="font-display text-base font-extrabold text-[#B42318]">Release &amp; Discharge Collateral</h3>
+              <button type="button" aria-label="Close modal" onClick={() => setReleaseModal(null)} className="text-[#4A5878]"><X className="h-4 w-4" /></button>
             </div>
             <form onSubmit={handleReleaseSubmit} className="mt-4 space-y-3 text-xs">
-              <div className="rounded-xl bg-[#FAF8FD] p-3">
-                <div className="font-bold text-[#310264]">{releaseModal.title}</div>
+              <div className="rounded-xl bg-[#F7F9FE] p-3">
+                <div className="font-bold text-[#162E6E]">{releaseModal.title}</div>
                 {releaseModal.facility_no && (
-                  <div className="mt-0.5 text-[11px] text-[#5B4D72]">
+                  <div className="mt-0.5 text-[11px] text-[#4A5878]">
                     Linked Facility: <strong>{releaseModal.facility_no}</strong> · Outstanding:{' '}
-                    <strong className="font-mono-num text-[#A30653]">{formatKes(releaseModal.facility_outstanding_cents || 0)}</strong>
+                    <strong className="font-mono-num text-[#B42318]">{formatKes(releaseModal.facility_outstanding_cents || 0)}</strong>
                   </div>
                 )}
               </div>
               <div>
-                <label className="mb-1 block font-bold text-[#310264]">Discharge / MPSR Cancellation Reason</label>
+                <label className="mb-1 block font-bold text-[#162E6E]">Discharge / MPSR Cancellation Reason</label>
                 <textarea
                   required
                   rows={2}
                   value={releaseForm.reason}
                   onChange={(e) => setReleaseForm({ ...releaseForm, reason: e.target.value })}
                   placeholder="e.g., Facility fully settled / collateral substitution approved by Credit Committee"
-                  className="w-full rounded-xl border border-[#E6E0F0] p-2.5"
+                  className="w-full rounded-xl border border-[#DCE4F2] p-2.5"
                 />
               </div>
               {canApprove && Number(releaseModal.facility_outstanding_cents || 0) > 0 && (
@@ -2292,7 +2292,7 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
                     type="checkbox"
                     checked={releaseForm.forceOverride}
                     onChange={(e) => setReleaseForm({ ...releaseForm, forceOverride: e.target.checked })}
-                    className="mt-0.5 h-4 w-4 accent-[#A30653]"
+                    className="mt-0.5 h-4 w-4 accent-[#B42318]"
                   />
                   <span>
                     <strong>Credit Committee Early-Discharge Override:</strong> Linked facility still carries an outstanding balance. The first approver requests the release; a different approver must confirm it here before the collateral is released.
@@ -2300,8 +2300,8 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
                 </label>
               )}
               <div className="flex justify-end gap-2">
-                <button type="button" onClick={() => setReleaseModal(null)} className="rounded-xl border border-[#E6E0F0] px-4 py-2 font-semibold text-[#5B4D72]">Cancel</button>
-                <button type="submit" disabled={busyId === releaseModal.id} className="rounded-xl bg-[#A30653] px-4 py-2 font-bold text-white hover:bg-[#820442]">
+                <button type="button" onClick={() => setReleaseModal(null)} className="rounded-xl border border-[#DCE4F2] px-4 py-2 font-semibold text-[#4A5878]">Cancel</button>
+                <button type="submit" disabled={busyId === releaseModal.id} className="rounded-xl bg-[#B42318] px-4 py-2 font-bold text-white hover:bg-[#8F1A12]">
                   <CheckCircle2 className="mr-1 inline h-3.5 w-3.5" /> Confirm Discharge
                 </button>
               </div>

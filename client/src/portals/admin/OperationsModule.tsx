@@ -534,10 +534,10 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
       {sub === 'queues' && (
         <div className="space-y-5">
           {/* Queues Header */}
-          <div className="rounded-2xl bg-gradient-to-r from-[#310264] via-[#4A0580] to-[#9403AC] p-5 text-white shadow-sm">
+          <div className="rounded-2xl bg-gradient-to-r from-[#162E6E] via-[#1E3F96] to-[#0149C5] p-5 text-white shadow-sm">
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div>
-                <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-widest text-[#FE9A02]">
+                <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-widest text-[#7BE495]">
                   <GitBranch className="h-3.5 w-3.5" />
                   Operations &rsaquo; Work Queues
                 </div>
@@ -553,7 +553,7 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
                   <button
                     type="button"
                     onClick={() => setNewTaskOpen(true)}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#F86805] px-3.5 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-[#E05C00]"
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#17803A] px-3.5 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-[#126430]"
                   >
                     <Plus className="h-3.5 w-3.5" /> New Operational Task
                   </button>
@@ -593,12 +593,12 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
                 setStatusFilter((prev) => (prev === 'OPEN' ? 'ALL' : 'OPEN'));
               }}
               className={`rounded-2xl border p-4 text-left transition ${
-                statusFilter === 'OPEN' && !slaAtRiskOnly ? 'border-[#310264] bg-[#FAF5FF] shadow-xs' : 'border-[#E6E0F0] bg-white hover:border-[#9403AC]/60'
+                statusFilter === 'OPEN' && !slaAtRiskOnly ? 'border-[#162E6E] bg-[#F1F6FF] shadow-xs' : 'border-[#DCE4F2] bg-white hover:border-[#0149C5]/60'
               }`}
             >
-              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">Open Queue Tasks</div>
-              <div className="mt-1 font-mono-num text-2xl font-extrabold text-[#310264]">{summary?.openTasks || 0}</div>
-              <div className="mt-1 text-[11px] text-[#5B4D72]">Awaiting officer claim</div>
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#4A5878]">Open Queue Tasks</div>
+              <div className="mt-1 font-mono-num text-2xl font-extrabold text-[#162E6E]">{summary?.openTasks || 0}</div>
+              <div className="mt-1 text-[11px] text-[#4A5878]">Awaiting officer claim</div>
             </button>
 
             <button
@@ -608,12 +608,12 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
                 setStatusFilter((prev) => (prev === 'IN_PROGRESS' ? 'ALL' : 'IN_PROGRESS'));
               }}
               className={`rounded-2xl border p-4 text-left transition ${
-                statusFilter === 'IN_PROGRESS' && !slaAtRiskOnly ? 'border-[#FE9A02] bg-[#FFFBF2] shadow-xs' : 'border-[#E6E0F0] bg-white hover:border-[#FE9A02]/60'
+                statusFilter === 'IN_PROGRESS' && !slaAtRiskOnly ? 'border-[#F59E0B] bg-[#FFFBF2] shadow-xs' : 'border-[#DCE4F2] bg-white hover:border-[#F59E0B]/60'
               }`}
             >
-              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">In Progress</div>
-              <div className="mt-1 font-mono-num text-2xl font-extrabold text-[#9403AC]">{summary?.inProgressTasks || 0}</div>
-              <div className="mt-1 text-[11px] text-[#5B4D72]">Actively under execution</div>
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#4A5878]">In Progress</div>
+              <div className="mt-1 font-mono-num text-2xl font-extrabold text-[#0149C5]">{summary?.inProgressTasks || 0}</div>
+              <div className="mt-1 text-[11px] text-[#4A5878]">Actively under execution</div>
             </button>
 
             <button
@@ -623,19 +623,19 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
                 setSlaAtRiskOnly((prev) => !prev);
               }}
               className={`rounded-2xl border p-4 text-left transition ${
-                slaAtRiskOnly ? 'border-[#A30653] bg-rose-50/70 shadow-xs' : 'border-[#E6E0F0] bg-white hover:border-[#A30653]/60'
+                slaAtRiskOnly ? 'border-[#B42318] bg-rose-50/70 shadow-xs' : 'border-[#DCE4F2] bg-white hover:border-[#B42318]/60'
               }`}
             >
-              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">Escalated or At Risk</div>
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#4A5878]">Escalated or At Risk</div>
               <div className="mt-1 flex items-baseline justify-between">
-                <span className="font-mono-num text-2xl font-extrabold text-[#A30653]">
+                <span className="font-mono-num text-2xl font-extrabold text-[#B42318]">
                   {workItems.filter((w) => w.status === 'ESCALATED' || w.sla_state === 'BREACHED' || w.sla_state === 'DUE_SOON').length}
                 </span>
                 <Badge tone={(summary?.slaBreached || 0) > 0 ? 'red' : 'teal'}>
                   {summary?.slaDueSoon || 0} due &lt;24h
                 </Badge>
               </div>
-              <div className="mt-1 text-[11px] text-[#5B4D72]">{summary?.slaBreached || 0} breached · {summary?.escalatedTasks || 0} escalated</div>
+              <div className="mt-1 text-[11px] text-[#4A5878]">{summary?.slaBreached || 0} breached · {summary?.escalatedTasks || 0} escalated</div>
             </button>
 
             <button
@@ -645,28 +645,28 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
                 setStatusFilter((prev) => (prev === 'RESOLVED' ? 'ALL' : 'RESOLVED'));
               }}
               className={`rounded-2xl border p-4 text-left transition ${
-                statusFilter === 'RESOLVED' && !slaAtRiskOnly ? 'border-[#087F8C] bg-[#F0FDFA] shadow-xs' : 'border-[#E6E0F0] bg-white hover:border-[#087F8C]/60'
+                statusFilter === 'RESOLVED' && !slaAtRiskOnly ? 'border-[#17803A] bg-[#F3FDF4] shadow-xs' : 'border-[#DCE4F2] bg-white hover:border-[#17803A]/60'
               }`}
             >
-              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">Resolved Closed</div>
-              <div className="mt-1 font-mono-num text-2xl font-extrabold text-[#087F8C]">{summary?.resolvedTasks || 0}</div>
-              <div className="mt-1 text-[11px] text-[#5B4D72]">Completed with audit evidence</div>
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#4A5878]">Resolved Closed</div>
+              <div className="mt-1 font-mono-num text-2xl font-extrabold text-[#17803A]">{summary?.resolvedTasks || 0}</div>
+              <div className="mt-1 text-[11px] text-[#4A5878]">Completed with audit evidence</div>
             </button>
           </div>
 
           {/* Officer Workload Balancing Bar */}
           {officerWorkload.length > 0 && (
-            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-xs text-xs space-y-2.5">
+            <div className="rounded-2xl border border-[#DCE4F2] bg-white p-4 shadow-xs text-xs space-y-2.5">
               <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2 font-extrabold text-[#310264]">
-                  <Users className="h-4 w-4 text-[#9403AC]" />
+                <div className="flex items-center gap-2 font-extrabold text-[#162E6E]">
+                  <Users className="h-4 w-4 text-[#0149C5]" />
                   Officer Workload Balancing (Open &amp; Active SLA Caseload)
                 </div>
                 {officerFilter !== 'ALL' && (
                   <button
                     type="button"
                     onClick={() => setOfficerFilter('ALL')}
-                    className="font-bold text-[#9403AC] hover:underline"
+                    className="font-bold text-[#0149C5] hover:underline"
                   >
                     Show All Officers
                   </button>
@@ -682,16 +682,16 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
                       onClick={() => setOfficerFilter((prev) => (prev === ow.officer ? 'ALL' : ow.officer))}
                       className={`inline-flex items-center gap-2 rounded-xl border px-3 py-1.5 transition ${
                         active
-                          ? 'border-[#9403AC] bg-[#FAF5FF] ring-1 ring-[#9403AC]/30'
-                          : 'border-[#E6E0F0] bg-[#FAF8FD] hover:border-[#9403AC]/50'
+                          ? 'border-[#0149C5] bg-[#F1F6FF] ring-1 ring-[#0149C5]/30'
+                          : 'border-[#DCE4F2] bg-[#F7F9FE] hover:border-[#0149C5]/50'
                       }`}
                     >
-                      <span className="font-bold text-[#1A0D2E]">{ow.officer}</span>
-                      <span className="rounded-full bg-[#310264] px-2 py-0.5 font-mono-num text-[10px] font-bold text-white">
+                      <span className="font-bold text-[#0F1B3D]">{ow.officer}</span>
+                      <span className="rounded-full bg-[#162E6E] px-2 py-0.5 font-mono-num text-[10px] font-bold text-white">
                         {ow.activeCount} active
                       </span>
                       {ow.breachedCount > 0 && (
-                        <span className="rounded-full bg-[#A30653] px-2 py-0.5 font-mono-num text-[10px] font-bold text-white">
+                        <span className="rounded-full bg-[#B42318] px-2 py-0.5 font-mono-num text-[10px] font-bold text-white">
                           {ow.breachedCount} breached
                         </span>
                       )}
@@ -709,8 +709,8 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
               onClick={() => setQueueFilter('ALL')}
               className={`rounded-full border px-3 py-1 text-xs font-semibold transition ${
                 queueFilter === 'ALL'
-                  ? 'border-[#310264] bg-[#310264] text-white'
-                  : 'border-[#E6E0F0] bg-white text-[#5B4D72] hover:border-[#9403AC]'
+                  ? 'border-[#162E6E] bg-[#162E6E] text-white'
+                  : 'border-[#DCE4F2] bg-white text-[#4A5878] hover:border-[#0149C5]'
               }`}
             >
               All Queues ({workItems.length})
@@ -722,8 +722,8 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
                 onClick={() => setQueueFilter(qt)}
                 className={`rounded-full border px-3 py-1 text-xs font-semibold transition ${
                   queueFilter === qt
-                    ? 'border-[#9403AC] bg-[#9403AC] text-white'
-                    : 'border-[#E6E0F0] bg-white text-[#5B4D72] hover:border-[#9403AC]'
+                    ? 'border-[#0149C5] bg-[#0149C5] text-white'
+                    : 'border-[#DCE4F2] bg-white text-[#4A5878] hover:border-[#0149C5]'
                 }`}
               >
                 {qt.replace(/_/g, ' ')} {queueCounts[qt] ? `(${queueCounts[qt]})` : ''}
@@ -732,21 +732,21 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
           </div>
 
           {/* Search & Filters Bar */}
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#E6E0F0] bg-white p-3.5 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#DCE4F2] bg-white p-3.5 text-xs">
             <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[240px]">
               <div className="relative flex-1 min-w-[200px]">
-                <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-[#5B4D72]" />
+                <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-[#4A5878]" />
                 <input
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   placeholder="Search tasks, owners, entity IDs..."
-                  className="w-full rounded-xl border border-[#E6E0F0] py-2 pl-8 pr-3 text-xs focus:border-[#9403AC] focus:outline-none"
+                  className="w-full rounded-xl border border-[#DCE4F2] py-2 pl-8 pr-3 text-xs focus:border-[#0149C5] focus:outline-none"
                 />
               </div>
               <select
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value)}
-                className="rounded-xl border border-[#E6E0F0] px-3 py-2 text-xs"
+                className="rounded-xl border border-[#DCE4F2] px-3 py-2 text-xs"
               >
                 <option value="ALL">All Statuses</option>
                 <option value="OPEN">Open</option>
@@ -757,7 +757,7 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
               <select
                 value={priorityFilter}
                 onChange={(e) => setPriorityFilter(e.target.value)}
-                className="rounded-xl border border-[#E6E0F0] px-3 py-2 text-xs"
+                className="rounded-xl border border-[#DCE4F2] px-3 py-2 text-xs"
               >
                 <option value="ALL">All Priorities</option>
                 <option value="CRITICAL">Critical</option>
@@ -766,7 +766,7 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
                 <option value="LOW">Low</option>
               </select>
             </div>
-            <span className="font-mono-num text-[#5B4D72]">
+            <span className="font-mono-num text-[#4A5878]">
               Showing {filteredWorkItems.length} of {workItems.length} item(s)
             </span>
           </div>
@@ -775,7 +775,7 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
             <div className="grid gap-5 lg:grid-cols-12">
               <div className="lg:col-span-7 space-y-2.5">
                 {filteredWorkItems.length === 0 ? (
-                  <div className="rounded-2xl border border-[#E6E0F0] bg-white p-10 text-center text-xs text-[#5B4D72]">
+                  <div className="rounded-2xl border border-[#DCE4F2] bg-white p-10 text-center text-xs text-[#4A5878]">
                     No work items match your current filter. Click <strong>+ New Operational Task</strong> to create one.
                   </div>
                 ) : (
@@ -788,8 +788,8 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
                         onClick={() => setSelectedId(w.id)}
                         className={`w-full cursor-pointer text-left rounded-2xl border p-4 text-xs transition ${
                           isSel
-                            ? 'border-[#9403AC] bg-[#FAF5FF] shadow-xs ring-1 ring-[#9403AC]/30'
-                            : 'border-[#E6E0F0] bg-white hover:border-[#9403AC]/50'
+                            ? 'border-[#0149C5] bg-[#F1F6FF] shadow-xs ring-1 ring-[#0149C5]/30'
+                            : 'border-[#DCE4F2] bg-white hover:border-[#0149C5]/50'
                         }`}
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -806,11 +806,11 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
                             {w.status}
                           </Badge>
                         </div>
-                        <div className="mt-2 text-sm font-bold text-[#1A0D2E]">{w.title}</div>
-                        {w.description && <p className="mt-1 line-clamp-2 text-[11px] text-[#5B4D72]">{w.description}</p>}
-                        <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-[#E6E0F0]/80 pt-2 text-[11px] text-[#5B4D72]">
+                        <div className="mt-2 text-sm font-bold text-[#0F1B3D]">{w.title}</div>
+                        {w.description && <p className="mt-1 line-clamp-2 text-[11px] text-[#4A5878]">{w.description}</p>}
+                        <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-[#DCE4F2]/80 pt-2 text-[11px] text-[#4A5878]">
                           <span>
-                            Owner: <strong className="text-[#310264]">{w.assigned_to || 'Unassigned'}</strong> ({w.assigned_role})
+                            Owner: <strong className="text-[#162E6E]">{w.assigned_to || 'Unassigned'}</strong> ({w.assigned_role})
                           </span>
                           <span className="font-mono-num">
                             {w.entity_type}: {w.entity_id} &middot; {(w.notes || []).length} note(s)
@@ -824,22 +824,22 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
 
               <div className="lg:col-span-5">
                 {selectedItem ? (
-                  <div className="sticky top-4 rounded-2xl border border-[#E6E0F0] bg-white p-5 space-y-4 text-xs shadow-xs">
+                  <div className="sticky top-4 rounded-2xl border border-[#DCE4F2] bg-white p-5 space-y-4 text-xs shadow-xs">
                     <div className="flex items-start justify-between gap-2">
                       <div>
                         <div className="flex flex-wrap items-center gap-1.5">
                           <Badge tone="purple">{selectedItem.queue_type.replace(/_/g, ' ')}</Badge>
                           <Badge tone={formatSlaLabel(selectedItem).tone}>{formatSlaLabel(selectedItem).text}</Badge>
                         </div>
-                        <h2 className="mt-2 text-sm font-extrabold text-[#310264]">{selectedItem.title}</h2>
+                        <h2 className="mt-2 text-sm font-extrabold text-[#162E6E]">{selectedItem.title}</h2>
                       </div>
-                      <span className="shrink-0 rounded-lg border border-[#E6E0F0] bg-[#FAF8FD] px-2 py-1 font-mono-num text-[10px] font-semibold text-[#5B4D72]">
+                      <span className="shrink-0 rounded-lg border border-[#DCE4F2] bg-[#F7F9FE] px-2 py-1 font-mono-num text-[10px] font-semibold text-[#4A5878]">
                         {selectedItem.entity_type}:{selectedItem.entity_id}
                       </span>
                     </div>
 
                     {selectedItem.description && (
-                      <div className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-3 text-[#310264]">
+                      <div className="rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-3 text-[#162E6E]">
                         {selectedItem.description}
                       </div>
                     )}
@@ -847,14 +847,14 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
                     {/* Owner & Priority Controls */}
                     <div className="grid grid-cols-2 gap-2.5">
                       <div>
-                        <label htmlFor="queue-owner" className="mb-1 block text-[10px] font-bold uppercase text-[#5B4D72]">Assigned Owner</label>
+                        <label htmlFor="queue-owner" className="mb-1 block text-[10px] font-bold uppercase text-[#4A5878]">Assigned Owner</label>
                         <select id="queue-owner"
                           value={selectedItem.assigned_to || ''}
                           disabled={!canEdit || selectedItem.status === 'RESOLVED' || busyId === selectedItem.id}
                           onChange={(e) =>
                             handlePatchTask(selectedItem.id, { assignedTo: e.target.value }, `Reassigned task to ${e.target.value || 'Unassigned'}.`)
                           }
-                          className="w-full rounded-xl border border-[#E6E0F0] px-2.5 py-1.5 text-xs disabled:opacity-60"
+                          className="w-full rounded-xl border border-[#DCE4F2] px-2.5 py-1.5 text-xs disabled:opacity-60"
                         >
                           <option value="">Unassigned</option>
                           {selectedItem.assigned_to &&
@@ -869,14 +869,14 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
                         </select>
                       </div>
                       <div>
-                        <label htmlFor="queue-priority" className="mb-1 block text-[10px] font-bold uppercase text-[#5B4D72]">Priority</label>
+                        <label htmlFor="queue-priority" className="mb-1 block text-[10px] font-bold uppercase text-[#4A5878]">Priority</label>
                         <select id="queue-priority"
                           value={selectedItem.priority}
                           disabled={!canEdit || selectedItem.status === 'RESOLVED' || busyId === selectedItem.id}
                           onChange={(e) =>
                             handlePatchTask(selectedItem.id, { priority: e.target.value }, `Priority changed to ${e.target.value}.`)
                           }
-                          className="w-full rounded-xl border border-[#E6E0F0] px-2.5 py-1.5 text-xs disabled:opacity-60"
+                          className="w-full rounded-xl border border-[#DCE4F2] px-2.5 py-1.5 text-xs disabled:opacity-60"
                         >
                           <option value="LOW">LOW</option>
                           <option value="MEDIUM">MEDIUM</option>
@@ -887,13 +887,13 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
                     </div>
 
                     {/* Lifecycle & SLA Extension Actions */}
-                    <div className="flex flex-wrap gap-2 border-y border-[#E6E0F0] py-3">
+                    <div className="flex flex-wrap gap-2 border-y border-[#DCE4F2] py-3">
                       {canEdit && selectedItem.status === 'OPEN' && (
                         <button
                           type="button"
                           disabled={busyId === selectedItem.id}
                           onClick={() => handlePatchTask(selectedItem.id, { status: 'IN_PROGRESS', claim: true }, 'Task moved to IN PROGRESS.')}
-                          className="rounded-xl bg-[#310264] px-3 py-1.5 font-semibold text-white hover:bg-[#4A0580] disabled:opacity-50"
+                          className="rounded-xl bg-[#162E6E] px-3 py-1.5 font-semibold text-white hover:bg-[#1E3F96] disabled:opacity-50"
                         >
                           Claim &amp; Start
                         </button>
@@ -909,7 +909,7 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
                               'Task escalated to CRITICAL.'
                             )
                           }
-                          className="rounded-xl bg-[#A30653] px-3 py-1.5 font-semibold text-white hover:bg-[#820442] disabled:opacity-50"
+                          className="rounded-xl bg-[#B42318] px-3 py-1.5 font-semibold text-white hover:bg-[#8F1A12] disabled:opacity-50"
                         >
                           Escalate
                         </button>
@@ -922,17 +922,17 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
                                 type="button"
                                 disabled={busyId === selectedItem.id}
                                 onClick={() => extendDeadline(selectedItem.id, 12)}
-                                className="inline-flex items-center gap-1 rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] px-2.5 py-1.5 font-bold text-[#310264] hover:border-[#9403AC] disabled:opacity-50"
+                                className="inline-flex items-center gap-1 rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] px-2.5 py-1.5 font-bold text-[#162E6E] hover:border-[#0149C5] disabled:opacity-50"
                               >
-                                <Clock className="h-3 w-3 text-[#9403AC]" /> +12h SLA
+                                <Clock className="h-3 w-3 text-[#0149C5]" /> +12h SLA
                               </button>
                               <button
                                 type="button"
                                 disabled={busyId === selectedItem.id}
                                 onClick={() => extendDeadline(selectedItem.id, 24)}
-                                className="inline-flex items-center gap-1 rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] px-2.5 py-1.5 font-bold text-[#310264] hover:border-[#9403AC] disabled:opacity-50"
+                                className="inline-flex items-center gap-1 rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] px-2.5 py-1.5 font-bold text-[#162E6E] hover:border-[#0149C5] disabled:opacity-50"
                               >
-                                <Clock className="h-3 w-3 text-[#F86805]" /> +24h SLA
+                                <Clock className="h-3 w-3 text-[#0149C5]" /> +24h SLA
                               </button>
                             </>
                           )}
@@ -944,7 +944,7 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
                                 setResolveModal(selectedItem);
                                 setResolveNotes('');
                               }}
-                              className="rounded-xl bg-[#087F8C] px-3 py-1.5 font-semibold text-white hover:bg-[#06636D] disabled:opacity-50"
+                              className="rounded-xl bg-[#17803A] px-3 py-1.5 font-semibold text-white hover:bg-[#126430] disabled:opacity-50"
                             >
                               Resolve Task
                             </button>
@@ -958,7 +958,7 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
                           onClick={() =>
                             handlePatchTask(selectedItem.id, { status: 'OPEN', comment: 'Task reopened from Operations Work Queues.' }, 'Task reopened.')
                           }
-                          className="inline-flex items-center gap-1 rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] px-3 py-1.5 font-semibold text-[#310264] hover:bg-[#EFE9F7] disabled:opacity-50"
+                          className="inline-flex items-center gap-1 rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] px-3 py-1.5 font-semibold text-[#162E6E] hover:bg-[#E5ECFA] disabled:opacity-50"
                         >
                           <RotateCcw className="h-3 w-3" /> Reopen
                         </button>
@@ -974,19 +974,19 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
 
                     {/* Activity & Comments Timeline */}
                     <div className="space-y-2.5">
-                      <div className="font-bold text-[#310264]">Activity &amp; Audit Notes ({(selectedItem.notes || []).length})</div>
+                      <div className="font-bold text-[#162E6E]">Activity &amp; Audit Notes ({(selectedItem.notes || []).length})</div>
                       {canEdit && (
                         <form onSubmit={handleAddNote} className="flex gap-2">
                           <input
                             value={newComment}
                             onChange={(e) => setNewComment(e.target.value)}
                             placeholder="Add investigation note or handoff update..."
-                            className="flex-1 rounded-xl border border-[#E6E0F0] px-3 py-1.5 text-xs focus:border-[#9403AC] focus:outline-none"
+                            className="flex-1 rounded-xl border border-[#DCE4F2] px-3 py-1.5 text-xs focus:border-[#0149C5] focus:outline-none"
                           />
                           <button
                             type="submit"
                             disabled={!newComment.trim() || busyId === `note-${selectedItem.id}`}
-                            className="inline-flex items-center gap-1 rounded-xl bg-[#9403AC] px-3 py-1.5 font-semibold text-white hover:bg-[#7A028F] disabled:opacity-50"
+                            className="inline-flex items-center gap-1 rounded-xl bg-[#0149C5] px-3 py-1.5 font-semibold text-white hover:bg-[#013A9E] disabled:opacity-50"
                           >
                             <MessageSquarePlus className="h-3.5 w-3.5" /> Log
                           </button>
@@ -994,18 +994,18 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
                       )}
                       <div className="max-h-56 space-y-2 overflow-y-auto pr-1">
                         {(selectedItem.notes || []).length === 0 ? (
-                          <p className="text-[11px] text-[#5B4D72]">No activity notes recorded yet.</p>
+                          <p className="text-[11px] text-[#4A5878]">No activity notes recorded yet.</p>
                         ) : (
                           selectedItem.notes.map((n: any) => (
-                            <div key={n.id} className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-2.5">
+                            <div key={n.id} className="rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-2.5">
                               <div className="flex items-center justify-between gap-2 text-[10px]">
-                                <span className="font-bold text-[#310264]">{n.author_name}</span>
+                                <span className="font-bold text-[#162E6E]">{n.author_name}</span>
                                 <Badge tone={n.note_type === 'ESCALATION' ? 'magenta' : n.note_type === 'RESOLUTION' ? 'teal' : 'slate'}>
                                   {n.note_type}
                                 </Badge>
                               </div>
-                              <p className="mt-1 text-[11px] text-[#1A0D2E]">{n.body}</p>
-                              <div className="mt-1 font-mono-num text-[10px] text-[#5B4D72]">
+                              <p className="mt-1 text-[11px] text-[#0F1B3D]">{n.body}</p>
+                              <div className="mt-1 font-mono-num text-[10px] text-[#4A5878]">
                                 {String(n.created_at || '').replace('T', ' ').slice(0, 16)}
                               </div>
                             </div>
@@ -1015,7 +1015,7 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
                     </div>
                   </div>
                 ) : (
-                  <div className="rounded-2xl border border-[#E6E0F0] bg-white p-8 text-center text-xs text-[#5B4D72]">
+                  <div className="rounded-2xl border border-[#DCE4F2] bg-white p-8 text-center text-xs text-[#4A5878]">
                     Select a work item to inspect SLA timers, extend deadlines, reassign, or log activity notes.
                   </div>
                 )}
@@ -1026,9 +1026,9 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
               {(['OPEN', 'IN_PROGRESS', 'ESCALATED', 'RESOLVED'] as const).map((col) => {
                 const colItems = filteredWorkItems.filter((w) => w.status === col);
                 return (
-                  <div key={col} className="rounded-2xl border border-[#E6E0F0] bg-[#FAF8FD] p-3 space-y-2.5">
+                  <div key={col} className="rounded-2xl border border-[#DCE4F2] bg-[#F7F9FE] p-3 space-y-2.5">
                     <div className="flex items-center justify-between px-1">
-                      <span className="text-xs font-extrabold uppercase tracking-wide text-[#310264]">{col.replace('_', ' ')}</span>
+                      <span className="text-xs font-extrabold uppercase tracking-wide text-[#162E6E]">{col.replace('_', ' ')}</span>
                       <Badge tone={col === 'ESCALATED' ? 'magenta' : col === 'RESOLVED' ? 'teal' : col === 'IN_PROGRESS' ? 'gold' : 'purple'}>
                         {colItems.length}
                       </Badge>
@@ -1037,20 +1037,20 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
                       {colItems.map((w) => {
                         const sla = formatSlaLabel(w);
                         return (
-                          <div key={w.id} className="rounded-xl border border-[#E6E0F0] bg-white p-3 text-xs shadow-2xs space-y-2">
+                          <div key={w.id} className="rounded-xl border border-[#DCE4F2] bg-white p-3 text-xs shadow-2xs space-y-2">
                             <div className="flex items-center justify-between gap-1">
                               <Badge tone={w.priority === 'CRITICAL' ? 'red' : w.priority === 'HIGH' ? 'orange' : 'gold'}>{w.priority}</Badge>
-                              <span className="text-[10px] font-semibold text-[#5B4D72]">{sla.text}</span>
+                              <span className="text-[10px] font-semibold text-[#4A5878]">{sla.text}</span>
                             </div>
-                            <div className="font-bold text-[#1A0D2E]">{w.title}</div>
-                            <div className="text-[10px] text-[#5B4D72]">{w.assigned_to || w.assigned_role}</div>
-                            <div className="flex flex-wrap gap-1 pt-1 border-t border-[#E6E0F0]">
+                            <div className="font-bold text-[#0F1B3D]">{w.title}</div>
+                            <div className="text-[10px] text-[#4A5878]">{w.assigned_to || w.assigned_role}</div>
+                            <div className="flex flex-wrap gap-1 pt-1 border-t border-[#DCE4F2]">
                               {canEdit && col !== 'IN_PROGRESS' && col !== 'RESOLVED' && (
                                 <button
                                   type="button"
                                   disabled={busyId === w.id}
                                   onClick={() => handlePatchTask(w.id, { status: 'IN_PROGRESS' }, 'Moved to In Progress.')}
-                                  className="rounded-md bg-[#310264]/10 px-2 py-0.5 text-[10px] font-bold text-[#310264] hover:bg-[#310264] hover:text-white disabled:opacity-50"
+                                  className="rounded-md bg-[#162E6E]/10 px-2 py-0.5 text-[10px] font-bold text-[#162E6E] hover:bg-[#162E6E] hover:text-white disabled:opacity-50"
                                 >
                                   Start
                                 </button>
@@ -1063,7 +1063,7 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
                                     setResolveModal(w);
                                     setResolveNotes('');
                                   }}
-                                  className="rounded-md bg-[#087F8C]/10 px-2 py-0.5 text-[10px] font-bold text-[#087F8C] hover:bg-[#087F8C] hover:text-white disabled:opacity-50"
+                                  className="rounded-md bg-[#17803A]/10 px-2 py-0.5 text-[10px] font-bold text-[#126430] hover:bg-[#17803A] hover:text-white disabled:opacity-50"
                                 >
                                   Resolve
                                 </button>
@@ -1074,7 +1074,7 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
                                   setSelectedId(w.id);
                                   setViewMode('LIST');
                                 }}
-                                className="rounded-md border border-[#E6E0F0] px-2 py-0.5 text-[10px] font-semibold text-[#5B4D72] hover:border-[#9403AC]"
+                                className="rounded-md border border-[#DCE4F2] px-2 py-0.5 text-[10px] font-semibold text-[#4A5878] hover:border-[#0149C5]"
                               >
                                 Inspect
                               </button>
@@ -1083,7 +1083,7 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
                         );
                       })}
                       {colItems.length === 0 && (
-                        <div className="rounded-xl border border-dashed border-[#E6E0F0] p-4 text-center text-[11px] text-[#5B4D72]">Empty</div>
+                        <div className="rounded-xl border border-dashed border-[#DCE4F2] p-4 text-center text-[11px] text-[#4A5878]">Empty</div>
                       )}
                     </div>
                   </div>
@@ -1099,10 +1099,10 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
       {/* ================================================================= */}
       {sub === 'approvals' && (
         <div className="space-y-5">
-          <div className="rounded-2xl bg-gradient-to-r from-[#310264] via-[#5E048A] to-[#A30653] p-5 text-white shadow-sm">
+          <div className="rounded-2xl bg-gradient-to-r from-[#162E6E] via-[#0830A2] to-[#0149C5] p-5 text-white shadow-sm">
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div>
-                <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-widest text-[#FE9A02]">
+                <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-widest text-[#7BE495]">
                   <UserCheck className="h-3.5 w-3.5" />
                   Operations &rsaquo; Approvals
                 </div>
@@ -1132,8 +1132,8 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
             </div>
           </div>
 
-          {!!opsData.approvalProgress?.length&&<section className="rounded-xl border border-purple-200 bg-white p-4 text-sm">
-            <h2 className="font-bold text-purple-950">Awaiting further signatures</h2>
+          {!!opsData.approvalProgress?.length&&<section className="rounded-xl border border-blue-200 bg-white p-4 text-sm">
+            <h2 className="font-bold text-blue-950">Awaiting further signatures</h2>
             {opsData.approvalProgress.map(p=><div key={p.kind+p.id} className="mt-2 break-words border-t py-2">
               <strong>{p.label}</strong> &middot; {p.votes.length} of {p.total} signed by {p.votes.map(v=>v.name).join(', ')}
               <p>Next approver &middot; {p.next}</p>
@@ -1143,27 +1143,27 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
           </section>}
           {/* 4 Approval-Only KPI Cards */}
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-xs">
-              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">Total Awaiting Checker</div>
-              <div className="mt-1 font-mono-num text-2xl font-extrabold text-[#310264]">{summary?.pendingApprovalsCount || 0}</div>
-              <div className="mt-1 text-[11px] text-[#5B4D72]">Across 6 maker-checker queues</div>
+            <div className="rounded-2xl border border-[#DCE4F2] bg-white p-4 shadow-xs">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#4A5878]">Total Awaiting Checker</div>
+              <div className="mt-1 font-mono-num text-2xl font-extrabold text-[#162E6E]">{summary?.pendingApprovalsCount || 0}</div>
+              <div className="mt-1 text-[11px] text-[#4A5878]">Across 6 maker-checker queues</div>
             </div>
-            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-xs">
-              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">Value Pending Approval</div>
-              <div className="mt-1 font-mono-num text-xl font-extrabold text-[#9403AC]">{formatKes(approvalsTotalValueCents)}</div>
-              <div className="mt-1 text-[11px] text-[#5B4D72]">Batches, cheques, credit &amp; commissions</div>
+            <div className="rounded-2xl border border-[#DCE4F2] bg-white p-4 shadow-xs">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#4A5878]">Value Pending Approval</div>
+              <div className="mt-1 font-mono-num text-xl font-extrabold text-[#0149C5]">{formatKes(approvalsTotalValueCents)}</div>
+              <div className="mt-1 text-[11px] text-[#4A5878]">Batches, cheques, credit &amp; commissions</div>
             </div>
-            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-xs">
-              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">Uncleared Cheques (GL 2200)</div>
-              <div className="mt-1 font-mono-num text-2xl font-extrabold text-[#F86805]">{approvals.pendingCheques.length}</div>
-              <div className="mt-1 text-[11px] text-[#5B4D72]">Pending clearing verification (PF-06)</div>
+            <div className="rounded-2xl border border-[#DCE4F2] bg-white p-4 shadow-xs">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#4A5878]">Uncleared Cheques (GL 2200)</div>
+              <div className="mt-1 font-mono-num text-2xl font-extrabold text-[#0149C5]">{approvals.pendingCheques.length}</div>
+              <div className="mt-1 text-[11px] text-[#4A5878]">Pending clearing verification (PF-06)</div>
             </div>
-            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-xs">
-              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">Credit &amp; Payroll Releases</div>
-              <div className="mt-1 font-mono-num text-2xl font-extrabold text-[#087F8C]">
+            <div className="rounded-2xl border border-[#DCE4F2] bg-white p-4 shadow-xs">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#4A5878]">Credit &amp; Payroll Releases</div>
+              <div className="mt-1 font-mono-num text-2xl font-extrabold text-[#17803A]">
                 {approvals.creditApplications.length + approvals.payrollBatches.length}
               </div>
-              <div className="mt-1 text-[11px] text-[#5B4D72]">
+              <div className="mt-1 text-[11px] text-[#4A5878]">
                 {approvals.creditApplications.length} credit &middot; {approvals.payrollBatches.length} payroll
               </div>
             </div>
@@ -1184,8 +1184,8 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
                 onClick={() => setApprovalCat(c.id as any)}
                 className={`rounded-full border px-3.5 py-1.5 text-xs font-semibold transition ${
                   approvalCat === c.id
-                    ? 'border-[#310264] bg-[#310264] text-white'
-                    : 'border-[#E6E0F0] bg-white text-[#5B4D72] hover:border-[#9403AC]'
+                    ? 'border-[#162E6E] bg-[#162E6E] text-white'
+                    : 'border-[#DCE4F2] bg-white text-[#4A5878] hover:border-[#0149C5]'
                 }`}
               >
                 {c.label}
@@ -1194,26 +1194,26 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
           </div>
 
           {(approvalCat === 'ALL' || approvalCat === 'PAYROLL') && (
-            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5 space-y-3">
+            <div className="rounded-2xl border border-[#DCE4F2] bg-white p-5 space-y-3">
               <div className="flex items-center justify-between">
-                <h2 className="text-sm font-extrabold text-[#310264]">External Payroll Batches Awaiting Checker Release ({approvals.payrollBatches.length})</h2>
-                <span className="text-[11px] font-semibold text-[#5B4D72]">4-Eyes Payroll Checker Queue</span>
+                <h2 className="text-sm font-extrabold text-[#162E6E]">External Payroll Batches Awaiting Checker Release ({approvals.payrollBatches.length})</h2>
+                <span className="text-[11px] font-semibold text-[#4A5878]">4-Eyes Payroll Checker Queue</span>
               </div>
               {approvals.payrollBatches.length === 0 ? (
-                <p className="rounded-xl bg-[#FAF8FD] p-3.5 text-xs text-[#5B4D72]">All submitted SME payroll batches have been released.</p>
+                <p className="rounded-xl bg-[#F7F9FE] p-3.5 text-xs text-[#4A5878]">All submitted SME payroll batches have been released.</p>
               ) : (
                 <div className="space-y-2.5">
                   {approvals.payrollBatches.map((b) => (
-                    <div key={b.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-4 text-xs">
+                    <div key={b.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-4 text-xs">
                       <div>
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="font-mono-num font-bold text-[#310264]">{b.batch_no}</span>
+                          <span className="font-mono-num font-bold text-[#162E6E]">{b.batch_no}</span>
                           <Badge>{b.status}</Badge>
                           <Badge tone="purple">NO AUTO-DEBIT</Badge>
                         </div>
-                        <div className="mt-1 font-bold text-[#1A0D2E]">{b.sme_name} — Period {b.period_label} ({b.total_employees} employees)</div>
-                        <div className="mt-0.5 text-[11px] text-[#5B4D72]">
-                          Net Payout: <strong className="font-mono-num text-[#310264]">{formatKes(b.total_payout_cents)}</strong> &middot; SA Netted: <strong className="font-mono-num">{formatKes(b.total_sa_deduction_cents)}</strong> &middot; Maker: {b.prepared_by}
+                        <div className="mt-1 font-bold text-[#0F1B3D]">{b.sme_name} — Period {b.period_label} ({b.total_employees} employees)</div>
+                        <div className="mt-0.5 text-[11px] text-[#4A5878]">
+                          Net Payout: <strong className="font-mono-num text-[#162E6E]">{formatKes(b.total_payout_cents)}</strong> &middot; SA Netted: <strong className="font-mono-num">{formatKes(b.total_sa_deduction_cents)}</strong> &middot; Maker: {b.prepared_by}
                         </div>
                       </div>
                       {canApprove && (
@@ -1229,7 +1229,7 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
                                   onReload();
                                 })
                               }
-                              className="rounded-xl bg-[#087F8C] px-3.5 py-2 font-bold text-white hover:bg-[#06636D] disabled:opacity-50"
+                              className="rounded-xl bg-[#17803A] px-3.5 py-2 font-bold text-white hover:bg-[#126430] disabled:opacity-50"
                             >
                               Approve &amp; Release
                             </button>
@@ -1246,28 +1246,28 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
           )}
 
           {(approvalCat === 'ALL' || approvalCat === 'CHEQUES') && (
-            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5 space-y-3">
+            <div className="rounded-2xl border border-[#DCE4F2] bg-white p-5 space-y-3">
               <div className="flex items-center justify-between">
-                <h2 className="text-sm font-extrabold text-[#310264]">Pending Clearing Cheques — GL 1030 / 2200 Control ({approvals.pendingCheques.length})</h2>
-                <span className="text-[11px] font-semibold text-[#5B4D72]">Cheque Suspense Clearing</span>
+                <h2 className="text-sm font-extrabold text-[#162E6E]">Pending Clearing Cheques — GL 1030 / 2200 Control ({approvals.pendingCheques.length})</h2>
+                <span className="text-[11px] font-semibold text-[#4A5878]">Cheque Suspense Clearing</span>
               </div>
               {approvals.pendingCheques.length === 0 ? (
-                <p className="rounded-xl bg-[#FAF8FD] p-3.5 text-xs text-[#5B4D72]">Zero cheques pending clearing confirmation.</p>
+                <p className="rounded-xl bg-[#F7F9FE] p-3.5 text-xs text-[#4A5878]">Zero cheques pending clearing confirmation.</p>
               ) : (
                 <div className="space-y-2.5">
                   {approvals.pendingCheques.map((r) => (
-                    <div key={r.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#FE9A02]/40 bg-[#FFFBF2] p-4 text-xs">
+                    <div key={r.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#F59E0B]/40 bg-[#FFFBF2] p-4 text-xs">
                       <div>
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="font-mono-num font-bold text-[#310264]">{r.receipt_no}</span>
+                          <span className="font-mono-num font-bold text-[#162E6E]">{r.receipt_no}</span>
                           <Badge tone="gold">PENDING CLEARING (PF-06)</Badge>
                           <Badge tone="purple">{r.facility_no}</Badge>
                         </div>
-                        <div className="mt-1 font-bold text-[#1A0D2E]">
+                        <div className="mt-1 font-bold text-[#0F1B3D]">
                           {r.obligor_name} — Cheque Ref <span className="font-mono-num">{r.external_ref}</span>
                         </div>
-                        <div className="mt-0.5 text-[11px] text-[#5B4D72]">
-                          Amount: <strong className="font-mono-num text-[#310264]">{formatKes(r.amount_cents)}</strong> &middot; Value Date: {r.value_date} &middot; Recorded by: {r.recorded_by}
+                        <div className="mt-0.5 text-[11px] text-[#4A5878]">
+                          Amount: <strong className="font-mono-num text-[#162E6E]">{formatKes(r.amount_cents)}</strong> &middot; Value Date: {r.value_date} &middot; Recorded by: {r.recorded_by}
                         </div>
                       </div>
                       {canApprove && (
@@ -1285,7 +1285,7 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
                                 onReload();
                               })
                             }
-                            className="rounded-xl bg-[#087F8C] px-3.5 py-2 font-bold text-white hover:bg-[#06636D] disabled:opacity-50"
+                            className="rounded-xl bg-[#17803A] px-3.5 py-2 font-bold text-white hover:bg-[#126430] disabled:opacity-50"
                           >
                             Confirm Cleared &amp; Allocate
                           </button>
@@ -1319,20 +1319,20 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
           )}
 
           {(approvalCat === 'ALL' || approvalCat === 'CREDIT') && (
-            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5 space-y-3">
+            <div className="rounded-2xl border border-[#DCE4F2] bg-white p-5 space-y-3">
               <div className="flex items-center justify-between">
-                <h2 className="text-sm font-extrabold text-[#310264]">Credit Committee Pipeline ({approvals.creditApplications.length})</h2>
-                <span className="text-[11px] font-semibold text-[#5B4D72]">4-Eyes Underwriting Sign-Off</span>
+                <h2 className="text-sm font-extrabold text-[#162E6E]">Credit Committee Pipeline ({approvals.creditApplications.length})</h2>
+                <span className="text-[11px] font-semibold text-[#4A5878]">4-Eyes Underwriting Sign-Off</span>
               </div>
               {approvals.creditApplications.length === 0 ? (
-                <p className="rounded-xl bg-[#FAF8FD] p-3.5 text-xs text-[#5B4D72]">No credit applications awaiting underwriting or committee decision.</p>
+                <p className="rounded-xl bg-[#F7F9FE] p-3.5 text-xs text-[#4A5878]">No credit applications awaiting underwriting or committee decision.</p>
               ) : (
                 <div className="space-y-2.5">
                   {approvals.creditApplications.map((a) => (
-                    <div key={a.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-4 text-xs">
+                    <div key={a.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-4 text-xs">
                       <div>
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="font-mono-num font-bold text-[#310264]">{a.application_no}</span>
+                          <span className="font-mono-num font-bold text-[#162E6E]">{a.application_no}</span>
                           <Badge>{a.status}</Badge>
                           <Badge tone="purple">{a.product_family.replace(/_/g, ' ')}</Badge>
                           <Badge tone="teal">
@@ -1341,7 +1341,7 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
                               : `Policy Status: ${a.risk_grade || 'EXEMPT'}`}
                           </Badge>
                         </div>
-                        <div className="mt-1 font-bold text-[#1A0D2E]">
+                        <div className="mt-1 font-bold text-[#0F1B3D]">
                           {a.borrower_name} — <span className="font-mono-num">{formatKes(a.requested_amount_cents)}</span> ({a.tenor_days} days)
                         </div>
                       </div>
@@ -1354,7 +1354,7 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
                               setCreditDecisionForm(opsData.approvalProgress?.find(p=>p.kind==='credit'&&p.id===a.id)?.proposal ??
                                 { decision: 'APPROVE', rationale: '', disburseImmediately: a.product_family==='INDIVIDUAL_LOAN', statementRef: '' });
                             }}
-                            className="rounded-xl bg-[#087F8C] px-3 py-1.5 font-bold text-white hover:bg-[#06636D]"
+                            className="rounded-xl bg-[#17803A] px-3 py-1.5 font-bold text-white hover:bg-[#126430]"
                           >
                             Decide Now
                           </button>
@@ -1368,26 +1368,26 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
           )}
 
           {(approvalCat === 'ALL' || approvalCat === 'AFFILIATES') && (
-            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5 space-y-3">
+            <div className="rounded-2xl border border-[#DCE4F2] bg-white p-5 space-y-3">
               <div className="flex items-center justify-between">
-                <h2 className="text-sm font-extrabold text-[#310264]">
+                <h2 className="text-sm font-extrabold text-[#162E6E]">
                   Affiliate Attributions ({approvals.affiliateReferrals.length}) &amp; Year-1 Accrued Commissions ({approvals.accruedCommissions.length})
                 </h2>
-                <span className="text-[11px] font-semibold text-[#5B4D72]">Referral &amp; Commission Approval</span>
+                <span className="text-[11px] font-semibold text-[#4A5878]">Referral &amp; Commission Approval</span>
               </div>
               {approvals.affiliateReferrals.length === 0 && approvals.accruedCommissions.length === 0 ? (
-                <p className="rounded-xl bg-[#FAF8FD] p-3.5 text-xs text-[#5B4D72]">Zero pending affiliate referrals or accrued commissions.</p>
+                <p className="rounded-xl bg-[#F7F9FE] p-3.5 text-xs text-[#4A5878]">Zero pending affiliate referrals or accrued commissions.</p>
               ) : (
                 <div className="space-y-2.5">
                   {approvals.affiliateReferrals.map((r) => (
-                    <div key={r.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-4 text-xs">
+                    <div key={r.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-4 text-xs">
                       <div>
                         <div className="flex items-center gap-1.5">
                           <Badge tone="gold">REFERRAL ATTRIBUTION</Badge>
-                          <span className="font-mono-num font-bold text-[#310264]">{r.affiliate_code}</span>
+                          <span className="font-mono-num font-bold text-[#162E6E]">{r.affiliate_code}</span>
                         </div>
-                        <div className="mt-1 font-bold text-[#1A0D2E]">{r.business_name} — Referred by {r.affiliate_name}</div>
-                        <div className="text-[11px] text-[#5B4D72]">Contact: {r.contact_person} ({r.contact_phone})</div>
+                        <div className="mt-1 font-bold text-[#0F1B3D]">{r.business_name} — Referred by {r.affiliate_name}</div>
+                        <div className="text-[11px] text-[#4A5878]">Contact: {r.contact_person} ({r.contact_phone})</div>
                       </div>
                       {canApprove && (
                         <div className="flex items-center gap-2">
@@ -1408,7 +1408,7 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
                                 onReload();
                               })
                             }
-                            className="rounded-xl bg-[#087F8C] px-3 py-1.5 font-semibold text-white hover:bg-[#06636D] disabled:opacity-50"
+                            className="rounded-xl bg-[#17803A] px-3 py-1.5 font-semibold text-white hover:bg-[#126430] disabled:opacity-50"
                           >
                             Approve Attribution
                           </button>
@@ -1434,17 +1434,17 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
                     </div>
                   ))}
                   {approvals.accruedCommissions.map((c) => (
-                    <div key={c.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-4 text-xs">
+                    <div key={c.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-4 text-xs">
                       <div>
                         <div className="flex flex-wrap items-center gap-1.5">
                           <Badge tone="purple">YEAR-{c.activation_year} COMMISSION</Badge>
                           <Badge tone="teal">{String(c.product_family || '').replace(/_/g, ' ')}</Badge>
-                          <span className="font-mono-num text-[11px] font-bold text-[#310264]">{(Number(c.rate_bps || 0) / 100).toFixed(2)}%</span>
+                          <span className="font-mono-num text-[11px] font-bold text-[#162E6E]">{(Number(c.rate_bps || 0) / 100).toFixed(2)}%</span>
                         </div>
-                        <div className="mt-1 font-bold text-[#1A0D2E]">
+                        <div className="mt-1 font-bold text-[#0F1B3D]">
                           {c.affiliate_name} ({c.affiliate_code}) — <span className="font-mono-num">{formatKes(c.commission_amount_cents)}</span>
                         </div>
-                        <div className="text-[11px] text-[#5B4D72]">
+                        <div className="text-[11px] text-[#4A5878]">
                           SME: {c.sme_name || c.sme_id} &middot; Base: {formatKes(c.commission_base_cents)} &middot; Facility: {c.facility_id}
                         </div>
                       </div>
@@ -1463,7 +1463,7 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
                                 onReload();
                               })
                             }
-                            className="rounded-xl bg-[#087F8C] px-3 py-1.5 font-semibold text-white hover:bg-[#06636D] disabled:opacity-50"
+                            className="rounded-xl bg-[#17803A] px-3 py-1.5 font-semibold text-white hover:bg-[#126430] disabled:opacity-50"
                           >
                             Approve Commission
                           </button>
@@ -1480,7 +1480,7 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
                                 onReload();
                               })
                             }
-                            className="rounded-xl border border-[#E6E0F0] bg-white px-3 py-1.5 font-semibold text-[#5B4D72] hover:border-[#A30653] disabled:opacity-50"
+                            className="rounded-xl border border-[#DCE4F2] bg-white px-3 py-1.5 font-semibold text-[#4A5878] hover:border-[#B42318] disabled:opacity-50"
                           >
                             Hold
                           </button>
@@ -1494,27 +1494,27 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
           )}
 
           {(approvalCat === 'ALL' || approvalCat === 'DOCS') && (
-            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5 space-y-3">
+            <div className="rounded-2xl border border-[#DCE4F2] bg-white p-5 space-y-3">
               <div className="flex items-center justify-between">
-                <h2 className="text-sm font-extrabold text-[#310264]">Pending KYC &amp; Risk Evidence Documents ({approvals.pendingDocuments.length})</h2>
-                <span className="text-[11px] font-semibold text-[#5B4D72]">4-Eyes Compliance Verification</span>
+                <h2 className="text-sm font-extrabold text-[#162E6E]">Pending KYC &amp; Risk Evidence Documents ({approvals.pendingDocuments.length})</h2>
+                <span className="text-[11px] font-semibold text-[#4A5878]">4-Eyes Compliance Verification</span>
               </div>
               {approvals.pendingDocuments.length === 0 ? (
-                <p className="rounded-xl bg-[#FAF8FD] p-3.5 text-xs text-[#5B4D72]">All uploaded KYC and underwriting evidence documents have been reviewed.</p>
+                <p className="rounded-xl bg-[#F7F9FE] p-3.5 text-xs text-[#4A5878]">All uploaded KYC and underwriting evidence documents have been reviewed.</p>
               ) : (
                 <div className="space-y-2.5">
                   {approvals.pendingDocuments.map((d) => (
-                    <div key={d.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-4 text-xs">
+                    <div key={d.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-4 text-xs">
                       <div>
                         <div className="flex items-center gap-1.5">
                           <Badge tone={d.doc_source === 'RISK_DOC' ? 'purple' : 'teal'}>{d.doc_source === 'RISK_DOC' ? 'RISK EVIDENCE' : 'KYC / KYB'}</Badge>
                           <Badge tone="gold">{d.doc_category || d.doc_type}</Badge>
                         </div>
-                        <div className="mt-1 font-bold text-[#1A0D2E]">{d.title} ({d.file_name})</div>
+                        <div className="mt-1 font-bold text-[#0F1B3D]">{d.title} ({d.file_name})</div>
                         {d.subject_type === 'COLLATERAL' && (d.has_evidence_file
-                          ? <button type="button" className="font-semibold text-[#087F8C]" onClick={() => runAction(d.id, () => downloadCollateralEvidence(d.subject_id, d.id))}>Download evidence</button>
+                          ? <button type="button" className="font-semibold text-[#17803A]" onClick={() => runAction(d.id, () => downloadCollateralEvidence(d.subject_id, d.id))}>Download evidence</button>
                           : <span className="text-xs">Filename record only</span>)}
-                        <div className="text-[11px] text-[#5B4D72]">
+                        <div className="text-[11px] text-[#4A5878]">
                           {d.doc_source === 'RISK_DOC' ? `Application ${d.application_no} (${d.borrower_name})` : `${d.subject_type} · ${d.subject_id}`}
                         </div>
                       </div>
@@ -1540,7 +1540,7 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
                                 onReload();
                               })
                             }
-                            className="rounded-xl bg-[#087F8C] px-3 py-1.5 font-semibold text-white hover:bg-[#06636D] disabled:opacity-50"
+                            className="rounded-xl bg-[#17803A] px-3 py-1.5 font-semibold text-white hover:bg-[#126430] disabled:opacity-50"
                           >
                             Verify Document
                           </button>
@@ -1578,23 +1578,23 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
           )}
 
           {/* Recent Checker Decisions Audit Trail */}
-          <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5 space-y-3 text-xs">
+          <div className="rounded-2xl border border-[#DCE4F2] bg-white p-5 space-y-3 text-xs">
             <div className="flex items-center gap-2">
-              <History className="h-4 w-4 text-[#9403AC]" />
-              <h2 className="text-sm font-extrabold text-[#310264]">Recent Checker Decisions Trail ({recentCheckerDecisions.length})</h2>
+              <History className="h-4 w-4 text-[#0149C5]" />
+              <h2 className="text-sm font-extrabold text-[#162E6E]">Recent Checker Decisions Trail ({recentCheckerDecisions.length})</h2>
             </div>
             {recentCheckerDecisions.length === 0 ? (
-              <p className="rounded-xl bg-[#FAF8FD] p-3.5 text-[#5B4D72]">No maker-checker approval events logged yet.</p>
+              <p className="rounded-xl bg-[#F7F9FE] p-3.5 text-[#4A5878]">No maker-checker approval events logged yet.</p>
             ) : (
               <div className="space-y-1.5 max-h-60 overflow-y-auto pr-1">
                 {recentCheckerDecisions.map((ev) => (
-                  <div key={ev.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] px-3.5 py-2.5">
+                  <div key={ev.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] px-3.5 py-2.5">
                     <div>
                       <Badge tone="teal">{ev.action}</Badge>
-                      <span className="ml-2 font-bold text-[#1A0D2E]">{ev.entity_type} ({ev.entity_id})</span>
-                      {ev.reason && <span className="ml-2 text-[#5B4D72]">&mdash; {ev.reason}</span>}
+                      <span className="ml-2 font-bold text-[#0F1B3D]">{ev.entity_type} ({ev.entity_id})</span>
+                      {ev.reason && <span className="ml-2 text-[#4A5878]">&mdash; {ev.reason}</span>}
                     </div>
-                    <span className="font-mono-num text-[10px] text-[#5B4D72]">
+                    <span className="font-mono-num text-[10px] text-[#4A5878]">
                       {ev.actor_role} &middot; {String(ev.created_at || '').replace('T', ' ').slice(0, 16)}
                     </span>
                   </div>
@@ -1610,10 +1610,10 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
       {/* ================================================================= */}
       {sub === 'exceptions' && (
         <div className="space-y-5">
-          <div className="rounded-2xl bg-gradient-to-r from-[#4B082B] via-[#A30653] to-[#F86805] p-5 text-white shadow-sm">
+          <div className="rounded-2xl bg-gradient-to-r from-[#162E6E] via-[#0149C5] to-[#126430] p-5 text-white shadow-sm">
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div>
-                <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-widest text-[#FE9A02]">
+                <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-widest text-[#7BE495]">
                   <AlertOctagon className="h-3.5 w-3.5" />
                   Operations &rsaquo; Exceptions
                 </div>
@@ -1645,36 +1645,36 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
 
           {/* 4 Exception-Only KPI Cards */}
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-xs">
-              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">Failed / Returned Payouts</div>
-              <div className="mt-1 font-mono-num text-2xl font-extrabold text-[#A30653]">
+            <div className="rounded-2xl border border-[#DCE4F2] bg-white p-4 shadow-xs">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#4A5878]">Failed / Returned Payouts</div>
+              <div className="mt-1 font-mono-num text-2xl font-extrabold text-[#B42318]">
                 {exceptions.failedPayrollLines.length + exceptions.failedInstructions.length}
               </div>
-              <div className="mt-1 text-[11px] text-[#5B4D72]">Idempotent retry ready (SA-07 / PF-03)</div>
+              <div className="mt-1 text-[11px] text-[#4A5878]">Idempotent retry ready (SA-07 / PF-03)</div>
             </div>
-            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-xs">
-              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">Recon Suspense Exposure</div>
-              <div className="mt-1 font-mono-num text-xl font-extrabold text-[#F86805]">{formatKes(reconSuspenseCents)}</div>
-              <div className="mt-1 text-[11px] text-[#5B4D72]">{exceptions.reconciliationBreaks.length} unmatched/variance break(s)</div>
+            <div className="rounded-2xl border border-[#DCE4F2] bg-white p-4 shadow-xs">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#4A5878]">Recon Suspense Exposure</div>
+              <div className="mt-1 font-mono-num text-xl font-extrabold text-[#0149C5]">{formatKes(reconSuspenseCents)}</div>
+              <div className="mt-1 text-[11px] text-[#4A5878]">{exceptions.reconciliationBreaks.length} unmatched/variance break(s)</div>
             </div>
-            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-xs">
-              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">Departed Staff Obligors</div>
-              <div className="mt-1 font-mono-num text-2xl font-extrabold text-[#310264]">{exceptions.employerObligorAlerts.length}</div>
-              <div className="mt-1 text-[11px] text-[#5B4D72]">Employer recovery invoicing required</div>
+            <div className="rounded-2xl border border-[#DCE4F2] bg-white p-4 shadow-xs">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#4A5878]">Departed Staff Obligors</div>
+              <div className="mt-1 font-mono-num text-2xl font-extrabold text-[#162E6E]">{exceptions.employerObligorAlerts.length}</div>
+              <div className="mt-1 text-[11px] text-[#4A5878]">Employer recovery invoicing required</div>
             </div>
-            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-xs">
-              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">180-Day Expiry Watchlist</div>
-              <div className="mt-1 font-mono-num text-2xl font-extrabold text-[#9403AC]">{exceptions.expiryWatchlist.length}</div>
-              <div className="mt-1 text-[11px] text-[#5B4D72]">Collateral perfection &amp; KYC renewals</div>
+            <div className="rounded-2xl border border-[#DCE4F2] bg-white p-4 shadow-xs">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#4A5878]">180-Day Expiry Watchlist</div>
+              <div className="mt-1 font-mono-num text-2xl font-extrabold text-[#0149C5]">{exceptions.expiryWatchlist.length}</div>
+              <div className="mt-1 text-[11px] text-[#4A5878]">Collateral perfection &amp; KYC renewals</div>
             </div>
           </div>
 
           {/* 1. Failed Payouts */}
-          <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5 space-y-3">
+          <div className="rounded-2xl border border-[#DCE4F2] bg-white p-5 space-y-3">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <AlertOctagon className="h-4 w-4 text-[#A30653]" />
-                <h2 className="text-sm font-extrabold text-[#310264]">
+                <AlertOctagon className="h-4 w-4 text-[#B42318]" />
+                <h2 className="text-sm font-extrabold text-[#162E6E]">
                   Failed / Returned Payouts — Idempotent Retry Console ({exceptions.failedPayrollLines.length + exceptions.failedInstructions.length})
                 </h2>
               </div>
@@ -1691,10 +1691,10 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
                     <div>
                       <div className="flex items-center gap-1.5">
                         <Badge tone="red">{pl.payout_status}</Badge>
-                        <span className="font-mono-num font-bold text-[#310264]">{pl.batch_no}</span>
-                        <span className="text-[#5B4D72]">{pl.sme_name}</span>
+                        <span className="font-mono-num font-bold text-[#162E6E]">{pl.batch_no}</span>
+                        <span className="text-[#4A5878]">{pl.sme_name}</span>
                       </div>
-                      <div className="mt-1 font-bold text-[#1A0D2E]">
+                      <div className="mt-1 font-bold text-[#0F1B3D]">
                         {pl.employee_name} — <span className="font-mono-num">{formatKes(pl.net_payout_cents)}</span> ({pl.payout_channel}: {pl.payout_account})
                       </div>
                       <div className="text-[11px] text-rose-700">Reason: {pl.failure_reason || 'Provider returned payout failure'}</div>
@@ -1710,7 +1710,7 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
                             onReload();
                           })
                         }
-                        className="rounded-xl bg-[#9403AC] px-3.5 py-2 font-bold text-white hover:bg-[#7A028F] disabled:opacity-50"
+                        className="rounded-xl bg-[#0149C5] px-3.5 py-2 font-bold text-white hover:bg-[#013A9E] disabled:opacity-50"
                       >
                         Idempotent Retry Batch
                       </button>
@@ -1723,9 +1723,9 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
                       <div className="flex items-center gap-1.5">
                         <Badge tone="red">{pi.status}</Badge>
                         <Badge tone="purple">{pi.channel}</Badge>
-                        <span className="font-mono-num font-bold text-[#310264]">{pi.source_type}</span>
+                        <span className="font-mono-num font-bold text-[#162E6E]">{pi.source_type}</span>
                       </div>
-                      <div className="mt-1 font-bold text-[#1A0D2E]">
+                      <div className="mt-1 font-bold text-[#0F1B3D]">
                         {pi.counterparty_name} — <span className="font-mono-num">{formatKes(pi.amount_cents)}</span> ({pi.account_ref})
                       </div>
                     </div>
@@ -1742,7 +1742,7 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
                             onReload();
                           })
                         }
-                        className="rounded-xl bg-[#9403AC] px-3.5 py-2 font-bold text-white hover:bg-[#7A028F] disabled:opacity-50"
+                        className="rounded-xl bg-[#0149C5] px-3.5 py-2 font-bold text-white hover:bg-[#013A9E] disabled:opacity-50"
                       >
                         Confirm external settlement
                       </button>
@@ -1754,32 +1754,32 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
           </div>
 
           {/* 2. Reconciliation Suspense Breaks (In-Place Modal) */}
-          <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5 space-y-3">
+          <div className="rounded-2xl border border-[#DCE4F2] bg-white p-5 space-y-3">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <AlertTriangle className="h-4 w-4 text-[#F86805]" />
-                <h2 className="text-sm font-extrabold text-[#310264]">
+                <AlertTriangle className="h-4 w-4 text-[#0149C5]" />
+                <h2 className="text-sm font-extrabold text-[#162E6E]">
                   Reconciliation Suspense &amp; Variance Breaks ({exceptions.reconciliationBreaks.length})
                 </h2>
               </div>
-              <span className="text-[11px] font-semibold text-[#5B4D72]">GL 2200 Suspense Clearance</span>
+              <span className="text-[11px] font-semibold text-[#4A5878]">GL 2200 Suspense Clearance</span>
             </div>
             {exceptions.reconciliationBreaks.length === 0 ? (
-              <p className="rounded-xl bg-[#FAF8FD] p-3.5 text-xs text-[#5B4D72]">Zero unmatched bank/M-Pesa suspense entries.</p>
+              <p className="rounded-xl bg-[#F7F9FE] p-3.5 text-xs text-[#4A5878]">Zero unmatched bank/M-Pesa suspense entries.</p>
             ) : (
               <div className="space-y-2.5">
                 {exceptions.reconciliationBreaks.map((r) => (
-                  <div key={r.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#FE9A02]/40 bg-[#FFFBF2] p-4 text-xs">
+                  <div key={r.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#F59E0B]/40 bg-[#FFFBF2] p-4 text-xs">
                     <div>
                       <div className="flex items-center gap-1.5">
                         <Badge tone={r.match_status === 'UNMATCHED' ? 'orange' : 'gold'}>{r.match_status}</Badge>
                         <Badge tone="purple">{r.channel}</Badge>
-                        <span className="font-mono-num font-bold text-[#310264]">{r.statement_ref}</span>
+                        <span className="font-mono-num font-bold text-[#162E6E]">{r.statement_ref}</span>
                       </div>
-                      <div className="mt-1 font-bold text-[#1A0D2E]">
+                      <div className="mt-1 font-bold text-[#0F1B3D]">
                         {r.counterparty} — <span className="font-mono-num">{formatKes(r.amount_cents)}</span> (Value Date: {r.value_date})
                       </div>
-                      <div className="text-[11px] text-[#5B4D72]">{r.notes}</div>
+                      <div className="text-[11px] text-[#4A5878]">{r.notes}</div>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
                       {canAdd && (
@@ -1797,7 +1797,7 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
                               assignedRole: 'FINANCE_TREASURY',
                             })
                           }
-                          className="rounded-xl border border-[#310264]/20 bg-white px-3 py-1.5 font-semibold text-[#310264] hover:border-[#9403AC] disabled:opacity-50"
+                          className="rounded-xl border border-[#162E6E]/20 bg-white px-3 py-1.5 font-semibold text-[#162E6E] hover:border-[#0149C5] disabled:opacity-50"
                         >
                           + Raise SLA Task
                         </button>
@@ -1810,7 +1810,7 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
                             setReconMatchedRef(r.matched_ref || r.statement_ref);
                             setReconNotes('');
                           }}
-                          className="rounded-xl bg-[#087F8C] px-3 py-1.5 font-semibold text-white hover:bg-[#06636D]"
+                          className="rounded-xl bg-[#17803A] px-3 py-1.5 font-semibold text-white hover:bg-[#126430]"
                         >
                           Resolve / Match Variance
                         </button>
@@ -1824,24 +1824,24 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
 
           {/* 3. Departed Staff Employer Obligor Alerts + Recovery Invoice */}
           {exceptions.employerObligorAlerts.length > 0 && (
-            <div className="rounded-2xl border border-[#F86805]/40 bg-[#FFF7ED] p-5 space-y-3">
+            <div className="rounded-2xl border border-[#F59E0B]/40 bg-[#FFF7ED] p-5 space-y-3">
               <div className="flex items-center justify-between">
-                <h2 className="text-sm font-extrabold text-[#310264]">
+                <h2 className="text-sm font-extrabold text-[#162E6E]">
                   Employer Obligor Alerts — Departed Staff Salary Advances ({exceptions.employerObligorAlerts.length})
                 </h2>
-                <span className="text-[11px] font-semibold text-[#5B4D72]">SA-04/SA-05 Indemnity Recovery</span>
+                <span className="text-[11px] font-semibold text-[#4A5878]">SA-04/SA-05 Indemnity Recovery</span>
               </div>
               {exceptions.employerObligorAlerts.map((sa) => (
-                <div key={sa.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#F86805]/30 bg-white p-3.5 text-xs">
+                <div key={sa.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#1F9D45]/30 bg-white p-3.5 text-xs">
                   <div>
-                    <span className="font-mono-num font-bold text-[#310264]">{sa.advance_no}</span> &middot;{' '}
+                    <span className="font-mono-num font-bold text-[#162E6E]">{sa.advance_no}</span> &middot;{' '}
                     <strong>{sa.sme_name}</strong> (Employer Obligor) &middot; Employee: {sa.employee_name} ({sa.employee_status}) &middot;{' '}
                     <strong className="font-mono-num">{formatKes(sa.recovery_balance_cents)}</strong>
                   </div>
                   {canAdd && (
                     <div className="flex flex-wrap items-center gap-2">
                       {sa.recovery_token ? (
-                        <a href={`/invoice/${sa.recovery_token}`} target="_blank" rel="noopener noreferrer" className="rounded-lg border border-[#310264]/25 px-3 py-1.5 font-semibold text-[#310264]">View {sa.recovery_invoice_no}</a>
+                        <a href={`/invoice/${sa.recovery_token}`} target="_blank" rel="noopener noreferrer" className="rounded-lg border border-[#162E6E]/25 px-3 py-1.5 font-semibold text-[#162E6E]">View {sa.recovery_invoice_no}</a>
                       ) : hasSourceAccess('collections:employer-followups','payments:invoices') && <button
                         type="button"
                         disabled={busyId === `inv-${sa.id}`}
@@ -1855,7 +1855,7 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
                             onReload();
                           })
                         }
-                        className="inline-flex items-center gap-1 rounded-lg bg-[#310264] px-3 py-1.5 font-semibold text-white hover:bg-[#4A0580] disabled:opacity-50"
+                        className="inline-flex items-center gap-1 rounded-lg bg-[#162E6E] px-3 py-1.5 font-semibold text-white hover:bg-[#1E3F96] disabled:opacity-50"
                       >
                         <Receipt className="h-3 w-3" /> Generate Recovery Invoice
                       </button>}
@@ -1873,7 +1873,7 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
                             assignedRole: 'COLLECTIONS_OFFICER',
                           })
                         }
-                        className="rounded-lg bg-[#F86805] px-3 py-1.5 font-semibold text-white hover:bg-[#E05C00] disabled:opacity-50"
+                        className="rounded-lg bg-[#17803A] px-3 py-1.5 font-semibold text-white hover:bg-[#126430] disabled:opacity-50"
                       >
                         + Raise Critical Task
                       </button>
@@ -1885,23 +1885,23 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
           )}
 
           {/* 4. Collateral, CAK Licence & KYC Expiry Watchlist */}
-          <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5 space-y-3">
+          <div className="rounded-2xl border border-[#DCE4F2] bg-white p-5 space-y-3">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <ShieldAlert className="h-4 w-4 text-[#9403AC]" />
-                <h2 className="text-sm font-extrabold text-[#310264]">
+                <ShieldAlert className="h-4 w-4 text-[#0149C5]" />
+                <h2 className="text-sm font-extrabold text-[#162E6E]">
                   Collateral Perfection, CAK Licence &amp; Compliance Watchlist ({exceptions.expiryWatchlist.length})
                 </h2>
               </div>
-              <span className="text-[11px] font-semibold text-[#5B4D72]">Perfection &amp; Expiry Monitoring</span>
+              <span className="text-[11px] font-semibold text-[#4A5878]">Perfection &amp; Expiry Monitoring</span>
             </div>
             {exceptions.expiryWatchlist.length === 0 ? (
-              <p className="rounded-xl bg-[#FAF8FD] p-3.5 text-xs text-[#5B4D72]">All registered collateral and KYC documents are perfected and within validity windows.</p>
+              <p className="rounded-xl bg-[#F7F9FE] p-3.5 text-xs text-[#4A5878]">All registered collateral and KYC documents are perfected and within validity windows.</p>
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[1040px] text-left text-xs">
                   <thead>
-                    <tr className="border-b border-[#E6E0F0] bg-[#FAF8FD] text-[10px] uppercase text-[#5B4D72]">
+                    <tr className="border-b border-[#DCE4F2] bg-[#F7F9FE] text-[10px] uppercase text-[#4A5878]">
                       <th className="px-3 py-2">Type</th>
                       <th className="px-3 py-2 min-w-[220px]">Asset / Document</th>
                       <th className="px-3 py-2 min-w-[150px]">Counterparty</th>
@@ -1910,15 +1910,15 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
                       <th className="px-3 py-2 text-right">Action</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[#E6E0F0]">
+                  <tbody className="divide-y divide-[#DCE4F2]">
                     {exceptions.expiryWatchlist.map((w) => {
                       const cd = daysUntil(w.expiry_date);
                       return (
                         <tr key={`${w.kind}-${w.id}`}>
                           <td className="px-3 py-2.5 whitespace-nowrap"><Badge tone="purple">{w.category.replace(/_/g, ' ')}</Badge></td>
                           <td className="px-3 py-2.5">
-                            <div className="font-bold text-[#1A0D2E]">{w.title}</div>
-                            <div className="font-mono-num text-[10px] text-[#5B4D72]">{w.identifier}</div>
+                            <div className="font-bold text-[#0F1B3D]">{w.title}</div>
+                            <div className="font-mono-num text-[10px] text-[#4A5878]">{w.identifier}</div>
                           </td>
                           <td className="px-3 py-2.5 font-medium">{w.counterparty}</td>
                           <td className="px-3 py-2.5"><Badge>{w.status}</Badge></td>
@@ -1942,7 +1942,7 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
                                     assignedRole: 'COMPLIANCE_OFFICER',
                                   })
                                 }
-                                className="rounded-lg border border-[#E6E0F0] bg-[#FAF8FD] px-2.5 py-1 text-[11px] font-semibold text-[#310264] hover:border-[#9403AC] disabled:opacity-50"
+                                className="rounded-lg border border-[#DCE4F2] bg-[#F7F9FE] px-2.5 py-1 text-[11px] font-semibold text-[#162E6E] hover:border-[#0149C5] disabled:opacity-50"
                               >
                                 + Raise Task
                               </button>
@@ -1964,10 +1964,10 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
       {/* ================================================================= */}
       {sub === 'controls' && (
         <div className="space-y-5">
-          <div className="rounded-2xl bg-gradient-to-r from-[#1E083E] via-[#310264] to-[#087F8C] p-5 text-white shadow-sm">
+          <div className="rounded-2xl bg-gradient-to-r from-[#071A4C] via-[#162E6E] to-[#126430] p-5 text-white shadow-sm">
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div>
-                <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-widest text-[#FE9A02]">
+                <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-widest text-[#7BE495]">
                   <ShieldCheck className="h-3.5 w-3.5" />
                   Operations &rsaquo; End of Day
                 </div>
@@ -1983,7 +1983,7 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
                   <button
                     type="button"
                     onClick={() => setPrintRunbook(runbookRuns[0])}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#F86805] px-3.5 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-[#E05C00]"
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#17803A] px-3.5 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-[#126430]"
                   >
                     <Printer className="h-3.5 w-3.5" /> Print Latest EOD Certificate
                   </button>
@@ -2008,44 +2008,44 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
 
           {/* 4 Governance-Only KPI Cards */}
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-xs">
-              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">Live Controls Passing</div>
-              <div className="mt-1 font-mono-num text-2xl font-extrabold text-[#087F8C]">
+            <div className="rounded-2xl border border-[#DCE4F2] bg-white p-4 shadow-xs">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#4A5878]">Live Controls Passing</div>
+              <div className="mt-1 font-mono-num text-2xl font-extrabold text-[#17803A]">
                 {summary?.controlsPassCount || 0} / {summary?.controlsTotalCount || 0}
               </div>
-              <div className="mt-1 text-[11px] text-[#5B4D72]">Evaluated live from SQLite</div>
+              <div className="mt-1 text-[11px] text-[#4A5878]">Evaluated live from SQLite</div>
             </div>
-            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-xs">
-              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">Today&apos;s 16:00 EAT Cut-Off</div>
+            <div className="rounded-2xl border border-[#DCE4F2] bg-white p-4 shadow-xs">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#4A5878]">Today&apos;s 16:00 EAT Cut-Off</div>
               <div className="mt-1 flex items-baseline justify-between">
-                <span className="font-mono-num text-lg font-extrabold text-[#310264]">{summary?.todayDate}</span>
+                <span className="font-mono-num text-lg font-extrabold text-[#162E6E]">{summary?.todayDate}</span>
                 <Badge tone={summary?.signedOffToday ? 'green' : 'gold'}>
                   {summary?.signedOffToday ? 'EOD Signed' : 'EOD Pending'}
                 </Badge>
               </div>
-              <div className="mt-1 text-[11px] text-[#5B4D72]">Nairobi daily close attestation</div>
+              <div className="mt-1 text-[11px] text-[#4A5878]">Nairobi daily close attestation</div>
             </div>
-            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-xs">
-              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">GL Trial Balance (DR = CR)</div>
+            <div className="rounded-2xl border border-[#DCE4F2] bg-white p-4 shadow-xs">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#4A5878]">GL Trial Balance (DR = CR)</div>
               <div className="mt-1 flex items-baseline justify-between">
-                <span className="font-mono-num text-lg font-extrabold text-[#310264]">{glControl?.status || 'PASS'}</span>
+                <span className="font-mono-num text-lg font-extrabold text-[#162E6E]">{glControl?.status || 'PASS'}</span>
                 <Badge tone={glControl?.status === 'PASS' ? 'teal' : 'red'}>{glControl?.status || 'PASS'}</Badge>
               </div>
-              <div className="mt-1 text-[11px] text-[#5B4D72]">{glControl?.metric || 'Balanced'}</div>
+              <div className="mt-1 text-[11px] text-[#4A5878]">{glControl?.metric || 'Balanced'}</div>
             </div>
-            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-xs">
-              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">Archived EOD Packs</div>
-              <div className="mt-1 font-mono-num text-2xl font-extrabold text-[#9403AC]">{runbookRuns.length}</div>
-              <div className="mt-1 text-[11px] text-[#5B4D72]">Signed audit runbook history</div>
+            <div className="rounded-2xl border border-[#DCE4F2] bg-white p-4 shadow-xs">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#4A5878]">Archived EOD Packs</div>
+              <div className="mt-1 font-mono-num text-2xl font-extrabold text-[#0149C5]">{runbookRuns.length}</div>
+              <div className="mt-1 text-[11px] text-[#4A5878]">Signed audit runbook history</div>
             </div>
           </div>
 
           {/* 7 Automated Live Control Checks */}
-          <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5 space-y-4">
+          <div className="rounded-2xl border border-[#DCE4F2] bg-white p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h2 className="text-sm font-extrabold text-[#310264]">Automated Live Operational &amp; Regulatory Control Checks</h2>
-                <p className="text-xs text-[#5B4D72]">Evaluated live against SQLite General Ledger, Payroll Engine, Treasury &amp; CBK Collections rules</p>
+                <h2 className="text-sm font-extrabold text-[#162E6E]">Automated Live Operational &amp; Regulatory Control Checks</h2>
+                <p className="text-xs text-[#4A5878]">Evaluated live against SQLite General Ledger, Payroll Engine, Treasury &amp; CBK Collections rules</p>
               </div>
               <Badge tone={summary?.controlsPassCount === summary?.controlsTotalCount ? 'teal' : 'gold'}>
                 <ShieldCheck className="h-3.5 w-3.5" /> {summary?.controlsPassCount} / {summary?.controlsTotalCount} Passing
@@ -2059,14 +2059,14 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
                     c.status === 'PASS'
                       ? 'border-emerald-200 bg-emerald-50/40'
                       : c.status === 'WARN'
-                        ? 'border-[#FE9A02]/50 bg-[#FFFBF2]'
+                        ? 'border-[#F59E0B]/50 bg-[#FFFBF2]'
                         : 'border-rose-300 bg-rose-50/70'
                   }`}
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div>
-                      <div className="text-[10px] font-bold uppercase tracking-wider text-[#5B4D72]">{c.category}</div>
-                      <div className="mt-0.5 font-bold text-[#1A0D2E]">{c.label}</div>
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-[#4A5878]">{c.category}</div>
+                      <div className="mt-0.5 font-bold text-[#0F1B3D]">{c.label}</div>
                     </div>
                     <div className="shrink-0 whitespace-nowrap">
                       <Badge tone={c.status === 'PASS' ? 'teal' : c.status === 'WARN' ? 'orange' : 'red'}>
@@ -2074,10 +2074,10 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
                       </Badge>
                     </div>
                   </div>
-                  <div className="mt-2 font-mono-num text-sm font-extrabold text-[#310264]">{c.metric}</div>
-                  <p className="mt-1 text-[11px] text-[#5B4D72]">{c.detail}</p>
+                  <div className="mt-2 font-mono-num text-sm font-extrabold text-[#162E6E]">{c.metric}</div>
+                  <p className="mt-1 text-[11px] text-[#4A5878]">{c.detail}</p>
                   <div className="mt-2.5 flex flex-wrap items-center gap-3">
-                    <span className="font-mono-num text-[10px] font-semibold text-[#5B4D72]">Control Key: {c.key}</span>
+                    <span className="font-mono-num text-[10px] font-semibold text-[#4A5878]">Control Key: {c.key}</span>
                     {canAdd && c.status !== 'PASS' && (
                       <button
                         type="button"
@@ -2093,7 +2093,7 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
                             assignedRole: 'OPERATIONS',
                           })
                         }
-                        className="inline-flex items-center gap-1 rounded-lg border border-[#F86805]/40 bg-white px-2.5 py-1 text-[10px] font-bold text-[#C84E00] hover:bg-[#F86805] hover:text-white transition disabled:opacity-50"
+                        className="inline-flex items-center gap-1 rounded-lg border border-[#1F9D45]/40 bg-white px-2.5 py-1 text-[10px] font-bold text-[#B54708] hover:bg-[#17803A] hover:text-white transition disabled:opacity-50"
                       >
                         + Raise Remediation Task
                       </button>
@@ -2106,11 +2106,11 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
 
           {/* Interactive EOD Runbook Sign-Off + History */}
           <div className="grid gap-5 lg:grid-cols-12">
-            <form onSubmit={handleEodSignOff} className="lg:col-span-6 rounded-2xl border border-[#E6E0F0] bg-white p-5 space-y-4 text-xs">
+            <form onSubmit={handleEodSignOff} className="lg:col-span-6 rounded-2xl border border-[#DCE4F2] bg-white p-5 space-y-4 text-xs">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
-                  <ClipboardCheck className="h-4 w-4 text-[#087F8C]" />
-                  <h2 className="text-sm font-extrabold text-[#310264]">Daily EOD Control Pack Sign-Off ({summary?.todayDate})</h2>
+                  <ClipboardCheck className="h-4 w-4 text-[#17803A]" />
+                  <h2 className="text-sm font-extrabold text-[#162E6E]">Daily EOD Control Pack Sign-Off ({summary?.todayDate})</h2>
                 </div>
                 {summary?.signedOffToday && <Badge tone="green">Signed Off Today</Badge>}
               </div>
@@ -2119,7 +2119,7 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
                 {eodChecks.map((item, idx) => (
                   <label
                     key={idx}
-                    className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-3 hover:border-[#9403AC]"
+                    className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-3 hover:border-[#0149C5]"
                   >
                     <input
                       type="checkbox"
@@ -2127,21 +2127,21 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
                       onChange={(e) => {
                         setReviewed(e.target.checked ? [...reviewed, item.label] : reviewed.filter(label => label !== item.label));
                       }}
-                      className="mt-0.5 h-4 w-4 accent-[#310264]"
+                      className="mt-0.5 h-4 w-4 accent-[#162E6E]"
                     />
-                    <span className="text-[#1A0D2E]">{item.label}</span>
+                    <span className="text-[#0F1B3D]">{item.label}</span>
                   </label>
                 ))}
               </div>
 
               <div>
-                <label className="mb-1 block text-[11px] font-bold text-[#310264]">Operations Manager Variance Remarks</label>
+                <label className="mb-1 block text-[11px] font-bold text-[#162E6E]">Operations Manager Variance Remarks</label>
                 <textarea
                   rows={2}
                   value={eodRemarks}
                   onChange={(e) => setEodRemarks(e.target.value)}
                   placeholder="Note any carried-forward pending cheques, suspense items, or escalations..."
-                  className="w-full rounded-xl border border-[#E6E0F0] p-2.5 text-xs focus:border-[#9403AC] focus:outline-none"
+                  className="w-full rounded-xl border border-[#DCE4F2] p-2.5 text-xs focus:border-[#0149C5] focus:outline-none"
                 />
               </div>
 
@@ -2155,14 +2155,14 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
               </button>
             </form>
 
-            <div className="lg:col-span-6 rounded-2xl border border-[#E6E0F0] bg-white p-5 space-y-3 text-xs">
-              <h2 className="text-sm font-extrabold text-[#310264]">Signed-Off EOD Runbook History ({runbookRuns.length})</h2>
+            <div className="lg:col-span-6 rounded-2xl border border-[#DCE4F2] bg-white p-5 space-y-3 text-xs">
+              <h2 className="text-sm font-extrabold text-[#162E6E]">Signed-Off EOD Runbook History ({runbookRuns.length})</h2>
               <div className="max-h-96 space-y-2.5 overflow-y-auto pr-1">
                 {runbookRuns.map((rb) => (
-                  <div key={rb.id} className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-3.5 space-y-1.5">
+                  <div key={rb.id} className="rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-3.5 space-y-1.5">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-2">
-                        <span className="font-mono-num font-extrabold text-[#310264]">{rb.run_no}</span>
+                        <span className="font-mono-num font-extrabold text-[#162E6E]">{rb.run_no}</span>
                         <Badge tone={rb.overall_status === 'PASS' ? 'teal' : rb.overall_status === 'PASS_WITH_EXCEPTIONS' ? 'gold' : 'red'}>
                           {String(rb.overall_status || '').replace(/_/g, ' ')}
                         </Badge>
@@ -2170,13 +2170,13 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
                       <button
                         type="button"
                         onClick={() => setPrintRunbook(rb)}
-                        className="inline-flex items-center gap-1 rounded-lg border border-[#E6E0F0] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#310264] hover:border-[#9403AC]"
+                        className="inline-flex items-center gap-1 rounded-lg border border-[#DCE4F2] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#162E6E] hover:border-[#0149C5]"
                       >
                         <Printer className="h-3 w-3" /> Certificate
                       </button>
                     </div>
-                    <p className="text-[#1A0D2E]">{rb.remarks}</p>
-                    <div className="text-[10px] text-[#5B4D72]">
+                    <p className="text-[#0F1B3D]">{rb.remarks}</p>
+                    <div className="text-[10px] text-[#4A5878]">
                       Signed by <strong>{rb.signed_off_by}</strong> ({rb.signed_off_role}) &middot;{' '}
                       <span className="font-mono-num">{String(rb.created_at || '').replace('T', ' ').slice(0, 16)}</span>
                     </div>
@@ -2192,22 +2192,22 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
       {/* MODAL 1: NEW OPERATIONAL TASK                                     */}
       {/* ================================================================= */}
       {newTaskOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1A0D2E]/50 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-lg rounded-2xl border border-[#E6E0F0] bg-white p-6 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-[#E6E0F0] pb-3">
-              <h3 className="font-display text-base font-extrabold text-[#310264]">Create Operational Work Item</h3>
-              <button type="button" aria-label="Close modal" onClick={() => setNewTaskOpen(false)} className="text-[#5B4D72] hover:text-[#310264]">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1B3D]/50 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-lg rounded-2xl border border-[#DCE4F2] bg-white p-6 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-[#DCE4F2] pb-3">
+              <h3 className="font-display text-base font-extrabold text-[#162E6E]">Create Operational Work Item</h3>
+              <button type="button" aria-label="Close modal" onClick={() => setNewTaskOpen(false)} className="text-[#4A5878] hover:text-[#162E6E]">
                 <X className="h-4 w-4" />
               </button>
             </div>
             <form onSubmit={handleCreateTask} className="mt-4 space-y-3 text-xs">
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="mb-1 block font-bold text-[#310264]">Queue</label>
+                  <label className="mb-1 block font-bold text-[#162E6E]">Queue</label>
                   <select
                     value={taskForm.queueType}
                     onChange={(e) => setTaskForm({ ...taskForm, queueType: e.target.value })}
-                    className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+                    className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
                   >
                     {QUEUE_TYPES.map((qt) => (
                       <option key={qt} value={qt}>{qt.replace(/_/g, ' ')}</option>
@@ -2215,11 +2215,11 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
                   </select>
                 </div>
                 <div>
-                  <label className="mb-1 block font-bold text-[#310264]">Priority</label>
+                  <label className="mb-1 block font-bold text-[#162E6E]">Priority</label>
                   <select
                     value={taskForm.priority}
                     onChange={(e) => setTaskForm({ ...taskForm, priority: e.target.value as any })}
-                    className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+                    className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
                   >
                     <option value="LOW">LOW</option>
                     <option value="MEDIUM">MEDIUM</option>
@@ -2230,30 +2230,30 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
               </div>
 
               <div>
-                <label className="mb-1 block font-bold text-[#310264]">Task Title</label>
+                <label className="mb-1 block font-bold text-[#162E6E]">Task Title</label>
                 <input
                   required
                   value={taskForm.title}
                   onChange={(e) => setTaskForm({ ...taskForm, title: e.target.value })}
                   placeholder="Describe the work to be done"
-                  className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+                  className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
                 />
               </div>
 
               <div>
-                <label className="mb-1 block font-bold text-[#310264]">Instructions / Context</label>
+                <label className="mb-1 block font-bold text-[#162E6E]">Instructions / Context</label>
                 <textarea
                   rows={2}
                   value={taskForm.description}
                   onChange={(e) => setTaskForm({ ...taskForm, description: e.target.value })}
                   placeholder="Include required verification evidence or policy guardrail..."
-                  className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+                  className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
                 />
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="mb-1 block font-bold text-[#310264]">Link Type</label>
+                  <label className="mb-1 block font-bold text-[#162E6E]">Link Type</label>
                   <select
                     value={taskForm.entityType}
                     onChange={(e) => {
@@ -2266,7 +2266,7 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
                             : 'N/A';
                       setTaskForm({ ...taskForm, entityType: et, entityId: defaultId });
                     }}
-                    className="w-full rounded-xl border border-[#E6E0F0] px-2.5 py-2"
+                    className="w-full rounded-xl border border-[#DCE4F2] px-2.5 py-2"
                   >
                     <option value="GENERAL">General Operations</option>
                     <option value="SME">SME / Employer</option>
@@ -2274,12 +2274,12 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
                   </select>
                 </div>
                 <div>
-                  <label className="mb-1 block font-bold text-[#310264]">Linked Record</label>
+                  <label className="mb-1 block font-bold text-[#162E6E]">Linked Record</label>
                   {taskForm.entityType === 'SME' ? (
                     <select
                       value={taskForm.entityId}
                       onChange={(e) => setTaskForm({ ...taskForm, entityId: e.target.value })}
-                      className="w-full rounded-xl border border-[#E6E0F0] px-2.5 py-2"
+                      className="w-full rounded-xl border border-[#DCE4F2] px-2.5 py-2"
                     >
                       {smesList.map((s) => (
                         <option key={s.id} value={s.id}>{s.trading_name}</option>
@@ -2289,7 +2289,7 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
                     <select
                       value={taskForm.entityId}
                       onChange={(e) => setTaskForm({ ...taskForm, entityId: e.target.value })}
-                      className="w-full rounded-xl border border-[#E6E0F0] px-2.5 py-2"
+                      className="w-full rounded-xl border border-[#DCE4F2] px-2.5 py-2"
                     >
                       {facilitiesList.map((f) => (
                         <option key={f.id} value={f.id}>{f.facility_no} — {f.obligor_name}</option>
@@ -2300,7 +2300,7 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
                       value={taskForm.entityId}
                       onChange={(e) => setTaskForm({ ...taskForm, entityId: e.target.value })}
                       placeholder="Ref ID (optional)"
-                      className="w-full rounded-xl border border-[#E6E0F0] px-2.5 py-2"
+                      className="w-full rounded-xl border border-[#DCE4F2] px-2.5 py-2"
                     />
                   )}
                 </div>
@@ -2308,11 +2308,11 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
 
               <div className="grid grid-cols-3 gap-2.5">
                 <div>
-                  <label className="mb-1 block font-bold text-[#310264]">Role</label>
+                  <label className="mb-1 block font-bold text-[#162E6E]">Role</label>
                   <select
                     value={taskForm.assignedRole}
                     onChange={(e) => setTaskForm({ ...taskForm, assignedRole: e.target.value })}
-                    className="w-full rounded-xl border border-[#E6E0F0] px-2.5 py-2"
+                    className="w-full rounded-xl border border-[#DCE4F2] px-2.5 py-2"
                   >
                     {ROLES.map((r) => (
                       <option key={r} value={r}>{r}</option>
@@ -2320,11 +2320,11 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
                   </select>
                 </div>
                 <div>
-                  <label className="mb-1 block font-bold text-[#310264]">Assignee</label>
+                  <label className="mb-1 block font-bold text-[#162E6E]">Assignee</label>
                   <select
                     value={taskForm.assignedTo}
                     onChange={(e) => setTaskForm({ ...taskForm, assignedTo: e.target.value })}
-                    className="w-full rounded-xl border border-[#E6E0F0] px-2.5 py-2"
+                    className="w-full rounded-xl border border-[#DCE4F2] px-2.5 py-2"
                   >
                     <option value="">Unassigned</option>
                     {staffDirectory.map((s) => (
@@ -2333,20 +2333,20 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
                   </select>
                 </div>
                 <div>
-                  <label className="mb-1 block font-bold text-[#310264]">SLA (Hours)</label>
+                  <label className="mb-1 block font-bold text-[#162E6E]">SLA (Hours)</label>
                   <NumberField
                     type="number"
                     min={1}
                     max={720}
                     value={taskForm.slaHours}
                     onChange={(e) => setTaskForm({ ...taskForm, slaHours: Number(e.target.value) })}
-                    className="w-full rounded-xl border border-[#E6E0F0] px-2.5 py-2"
+                    className="w-full rounded-xl border border-[#DCE4F2] px-2.5 py-2"
                   />
                 </div>
               </div>
 
               <div className="flex justify-end gap-2 pt-2">
-                <button type="button" onClick={() => setNewTaskOpen(false)} className="rounded-xl border border-[#E6E0F0] px-4 py-2 font-semibold text-[#5B4D72]">
+                <button type="button" onClick={() => setNewTaskOpen(false)} className="rounded-xl border border-[#DCE4F2] px-4 py-2 font-semibold text-[#4A5878]">
                   Cancel
                 </button>
                 <button type="submit" disabled={busyId === 'new-task'} className="rc-btn-primary rounded-xl px-4 py-2 font-bold">
@@ -2362,32 +2362,32 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
       {/* MODAL 2: RESOLVE WORK ITEM                                        */}
       {/* ================================================================= */}
       {resolveModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1A0D2E]/50 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-md rounded-2xl border border-[#E6E0F0] bg-white p-6 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-[#E6E0F0] pb-3">
-              <h3 className="font-display text-base font-extrabold text-[#310264]">Resolve Operational Task</h3>
-              <button type="button" aria-label="Close modal" onClick={() => setResolveModal(null)} className="text-[#5B4D72] hover:text-[#310264]">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1B3D]/50 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-md rounded-2xl border border-[#DCE4F2] bg-white p-6 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-[#DCE4F2] pb-3">
+              <h3 className="font-display text-base font-extrabold text-[#162E6E]">Resolve Operational Task</h3>
+              <button type="button" aria-label="Close modal" onClick={() => setResolveModal(null)} className="text-[#4A5878] hover:text-[#162E6E]">
                 <X className="h-4 w-4" />
               </button>
             </div>
             <form onSubmit={handleResolveSubmit} className="mt-4 space-y-3 text-xs">
-              <div className="rounded-xl bg-[#FAF8FD] p-3 font-bold text-[#310264]">{resolveModal.title}</div>
+              <div className="rounded-xl bg-[#F7F9FE] p-3 font-bold text-[#162E6E]">{resolveModal.title}</div>
               <div>
-                <label className="mb-1 block font-bold text-[#310264]">Resolution Evidence &amp; Notes (Audited)</label>
+                <label className="mb-1 block font-bold text-[#162E6E]">Resolution Evidence &amp; Notes (Audited)</label>
                 <textarea
                   required
                   rows={3}
                   value={resolveNotes}
                   onChange={(e) => setResolveNotes(e.target.value)}
                   placeholder="Describe verification completed, reference numbers, or approval decision..."
-                  className="w-full rounded-xl border border-[#E6E0F0] p-2.5"
+                  className="w-full rounded-xl border border-[#DCE4F2] p-2.5"
                 />
               </div>
               <div className="flex justify-end gap-2">
-                <button type="button" onClick={() => setResolveModal(null)} className="rounded-xl border border-[#E6E0F0] px-4 py-2 font-semibold text-[#5B4D72]">
+                <button type="button" onClick={() => setResolveModal(null)} className="rounded-xl border border-[#DCE4F2] px-4 py-2 font-semibold text-[#4A5878]">
                   Cancel
                 </button>
-                <button type="submit" disabled={busyId === resolveModal.id} className="rounded-xl bg-[#087F8C] px-4 py-2 font-bold text-white hover:bg-[#06636D]">
+                <button type="submit" disabled={busyId === resolveModal.id} className="rounded-xl bg-[#17803A] px-4 py-2 font-bold text-white hover:bg-[#126430]">
                   <CheckCircle2 className="mr-1 inline h-3.5 w-3.5" /> Confirm Resolution
                 </button>
               </div>
@@ -2400,48 +2400,48 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
       {/* MODAL 3: IN-PLACE RECON VARIANCE RESOLUTION                       */}
       {/* ================================================================= */}
       {reconResolveModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1A0D2E]/50 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-md rounded-2xl border border-[#E6E0F0] bg-white p-6 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-[#E6E0F0] pb-3">
-              <h3 className="font-display text-base font-extrabold text-[#310264]">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1B3D]/50 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-md rounded-2xl border border-[#DCE4F2] bg-white p-6 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-[#DCE4F2] pb-3">
+              <h3 className="font-display text-base font-extrabold text-[#162E6E]">
                 Resolve Reconciliation Break — {reconResolveModal.statement_ref}
               </h3>
-              <button type="button" aria-label="Close modal" onClick={() => setReconResolveModal(null)} className="text-[#5B4D72]">
+              <button type="button" aria-label="Close modal" onClick={() => setReconResolveModal(null)} className="text-[#4A5878]">
                 <X className="h-4 w-4" />
               </button>
             </div>
             <form onSubmit={handleResolveReconSubmit} className="mt-4 space-y-3 text-xs">
-              <div className="rounded-xl bg-[#FFFBF2] border border-[#FE9A02]/30 p-3">
-                <div className="font-bold text-[#310264]">{reconResolveModal.counterparty}</div>
-                <div className="mt-0.5 font-mono-num text-[11px] text-[#5B4D72]">
+              <div className="rounded-xl bg-[#FFFBF2] border border-[#F59E0B]/30 p-3">
+                <div className="font-bold text-[#162E6E]">{reconResolveModal.counterparty}</div>
+                <div className="mt-0.5 font-mono-num text-[11px] text-[#4A5878]">
                   {reconResolveModal.channel} &middot; {formatKes(reconResolveModal.amount_cents)} &middot; Value Date {reconResolveModal.value_date}
                 </div>
               </div>
               <div>
-                <label className="mb-1 block font-bold text-[#310264]">Matched Facility / Receipt / GL Ref</label>
+                <label className="mb-1 block font-bold text-[#162E6E]">Matched Facility / Receipt / GL Ref</label>
                 <input
                   value={reconMatchedRef}
                   onChange={(e) => setReconMatchedRef(e.target.value)}
                   placeholder="e.g., RCP-2026-004 or FAC-WC-2026-002"
-                  className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num"
+                  className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2 font-mono-num"
                 />
               </div>
               <div>
-                <label className="mb-1 block font-bold text-[#310264]">Mandatory Variance Resolution Notes</label>
+                <label className="mb-1 block font-bold text-[#162E6E]">Mandatory Variance Resolution Notes</label>
                 <textarea
                   required
                   rows={3}
                   value={reconNotes}
                   onChange={(e) => setReconNotes(e.target.value)}
                   placeholder="Confirm sender bank/Paybill trace and suspense clearance rationale..."
-                  className="w-full rounded-xl border border-[#E6E0F0] p-2.5"
+                  className="w-full rounded-xl border border-[#DCE4F2] p-2.5"
                 />
               </div>
               <div className="flex justify-end gap-2">
-                <button type="button" onClick={() => setReconResolveModal(null)} className="rounded-xl border border-[#E6E0F0] px-4 py-2 font-semibold text-[#5B4D72]">
+                <button type="button" onClick={() => setReconResolveModal(null)} className="rounded-xl border border-[#DCE4F2] px-4 py-2 font-semibold text-[#4A5878]">
                   Cancel
                 </button>
-                <button type="submit" disabled={busyId === `recon-${reconResolveModal.id}`} className="rounded-xl bg-[#087F8C] px-4 py-2 font-bold text-white hover:bg-[#06636D]">
+                <button type="submit" disabled={busyId === `recon-${reconResolveModal.id}`} className="rounded-xl bg-[#17803A] px-4 py-2 font-bold text-white hover:bg-[#126430]">
                   <CheckCircle2 className="mr-1 inline h-3.5 w-3.5" /> Confirm Match &amp; Resolve
                 </button>
               </div>
@@ -2454,13 +2454,13 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
       {/* MODAL 4: PRINTABLE EOD CONTROL PACK CERTIFICATE                   */}
       {/* ================================================================= */}
       {printRunbook && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1A0D2E]/50 p-4 backdrop-blur-xs">
-          <div className="print-document max-h-[90vh] print:max-h-none w-full max-w-2xl overflow-y-auto print:overflow-visible rounded-2xl border border-[#E6E0F0] bg-white p-6 shadow-2xl text-xs space-y-4">
-            <div className="flex items-start justify-between border-b-2 border-[#310264] pb-3">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1B3D]/50 p-4 backdrop-blur-xs">
+          <div className="print-document max-h-[90vh] print:max-h-none w-full max-w-2xl overflow-y-auto print:overflow-visible rounded-2xl border border-[#DCE4F2] bg-white p-6 shadow-2xl text-xs space-y-4">
+            <div className="flex items-start justify-between border-b-2 border-[#162E6E] pb-3">
               <div>
-                <div className="text-[10px] font-bold uppercase tracking-widest text-[#9403AC]">MKASH Limited &middot; Operations Control Pack</div>
-                <h3 className="font-display text-lg font-extrabold text-[#310264]">{printRunbook.run_no} — EOD Audit Certificate</h3>
-                <div className="text-[11px] text-[#5B4D72]">
+                <div className="text-[10px] font-bold uppercase tracking-widest text-[#0149C5]">MKASH Limited &middot; Operations Control Pack</div>
+                <h3 className="font-display text-lg font-extrabold text-[#162E6E]">{printRunbook.run_no} — EOD Audit Certificate</h3>
+                <div className="text-[11px] text-[#4A5878]">
                   Date: {printRunbook.run_date} (Africa/Nairobi) &middot; Signed By: {printRunbook.signed_off_by} ({printRunbook.signed_off_role})
                 </div>
               </div>
@@ -2468,23 +2468,23 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
                 <button
                   type="button"
                   onClick={() => window.print()}
-                  className="inline-flex items-center gap-1 rounded-xl bg-[#310264] px-3 py-1.5 font-semibold text-white hover:bg-[#4A0580]"
+                  className="inline-flex items-center gap-1 rounded-xl bg-[#162E6E] px-3 py-1.5 font-semibold text-white hover:bg-[#1E3F96]"
                 >
                   <Printer className="h-3.5 w-3.5" /> Print / PDF
                 </button>
-                <button type="button" aria-label="Close EOD certificate" onClick={() => setPrintRunbook(null)} className="text-[#5B4D72] hover:text-[#310264]">
+                <button type="button" aria-label="Close EOD certificate" onClick={() => setPrintRunbook(null)} className="text-[#4A5878] hover:text-[#162E6E]">
                   <X className="h-4 w-4" />
                 </button>
               </div>
             </div>
 
             <div className="space-y-2">
-              <div className="font-bold text-[#310264]">Automated Control Checks Snapshot</div>
+              <div className="font-bold text-[#162E6E]">Automated Control Checks Snapshot</div>
               {(printRunbook.checks || []).map((c: any, i: number) => (
-                <div key={i} className="flex items-center justify-between rounded-lg border border-[#E6E0F0] px-3 py-2">
+                <div key={i} className="flex items-center justify-between rounded-lg border border-[#DCE4F2] px-3 py-2">
                   <span>{c.label}</span>
                   <div className="flex items-center gap-2">
-                    {c.metric && <span className="font-mono-num text-[11px] text-[#5B4D72]">{c.metric}</span>}
+                    {c.metric && <span className="font-mono-num text-[11px] text-[#4A5878]">{c.metric}</span>}
                     <Badge tone={c.status === 'PASS' ? 'teal' : c.status === 'WARN' ? 'orange' : 'red'}>{c.status}</Badge>
                   </div>
                 </div>
@@ -2492,18 +2492,18 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
             </div>
 
             <div className="space-y-2">
-              <div className="font-bold text-[#310264]">Operations Manager Manual Checklist</div>
+              <div className="font-bold text-[#162E6E]">Operations Manager Manual Checklist</div>
               {(printRunbook.manual_checklist || []).map((m: any, i: number) => (
-                <div key={i} className="flex items-center gap-2 rounded-lg bg-[#FAF8FD] px-3 py-2">
-                  <FileCheck2 className={`h-3.5 w-3.5 ${m.checked ? 'text-[#087F8C]' : 'text-[#A30653]'}`} />
+                <div key={i} className="flex items-center gap-2 rounded-lg bg-[#F7F9FE] px-3 py-2">
+                  <FileCheck2 className={`h-3.5 w-3.5 ${m.checked ? 'text-[#17803A]' : 'text-[#B42318]'}`} />
                   <span>{m.label}</span>
                 </div>
               ))}
             </div>
 
-            <div className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-3">
-              <div className="font-bold text-[#310264]">Sign-Off Remarks</div>
-              <p className="mt-1 text-[#1A0D2E]">{printRunbook.remarks}</p>
+            <div className="rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-3">
+              <div className="font-bold text-[#162E6E]">Sign-Off Remarks</div>
+              <p className="mt-1 text-[#0F1B3D]">{printRunbook.remarks}</p>
             </div>
           </div>
         </div>
@@ -2513,20 +2513,20 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
       {/* MODAL 5: INLINE CREDIT COMMITTEE DECISION                         */}
       {/* ================================================================= */}
       {creditDecisionModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1A0D2E]/50 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-md rounded-2xl border border-[#E6E0F0] bg-white p-6 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-[#E6E0F0] pb-3">
-              <h3 className="font-display text-base font-extrabold text-[#310264]">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1B3D]/50 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-md rounded-2xl border border-[#DCE4F2] bg-white p-6 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-[#DCE4F2] pb-3">
+              <h3 className="font-display text-base font-extrabold text-[#162E6E]">
                 Credit Decision — {creditDecisionModal.application_no}
               </h3>
-              <button type="button" aria-label="Close credit decision modal" onClick={() => setCreditDecisionModal(null)} className="text-[#5B4D72] hover:text-[#310264]">
+              <button type="button" aria-label="Close credit decision modal" onClick={() => setCreditDecisionModal(null)} className="text-[#4A5878] hover:text-[#162E6E]">
                 <X className="h-4 w-4" />
               </button>
             </div>
             <form onSubmit={handleCreditDecision} className="mt-4 space-y-3 text-xs">
-              <div className="rounded-xl bg-[#FAF8FD] p-3">
-                <div className="font-bold text-[#310264]">{creditDecisionModal.borrower_name}</div>
-                <div className="mt-0.5 text-[11px] text-[#5B4D72]">
+              <div className="rounded-xl bg-[#F7F9FE] p-3">
+                <div className="font-bold text-[#162E6E]">{creditDecisionModal.borrower_name}</div>
+                <div className="mt-0.5 text-[11px] text-[#4A5878]">
                   {creditDecisionModal.product_family.replace(/_/g, ' ')} &middot;{' '}
                   <strong className="font-mono-num">{formatKes(creditDecisionModal.requested_amount_cents)}</strong> &middot;{' '}
                   <strong>
@@ -2538,11 +2538,11 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
               </div>
 
               <div>
-                <label className="mb-1 block font-bold text-[#310264]">Committee Decision</label>
+                <label className="mb-1 block font-bold text-[#162E6E]">Committee Decision</label>
                 <select
                   value={creditDecisionForm.decision}
                   onChange={(e) => setCreditDecisionForm({ ...creditDecisionForm, decision: e.target.value as any })}
-                  className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+                  className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
                 >
                   <option value="APPROVE">APPROVE (Create Active Facility)</option>
                   <option value="CONDITIONALLY_APPROVE">CONDITIONALLY APPROVE</option>
@@ -2552,13 +2552,13 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
 
               {creditDecisionModal.product_family==='INDIVIDUAL_LOAN'&&<IndividualQuote amount={creditDecisionModal.requested_amount_cents} days={creditDecisionModal.tenor_days} rate={creditDecisionModal.submission_interest_bps}/>}
               {creditDecisionForm.decision === 'APPROVE' && creditDecisionModal.product_family !== 'PAYROLL_FINANCING' && (
-                <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-2.5">
+                <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-2.5">
                   <input
                     type="checkbox"
                     disabled={creditDecisionModal.product_family==='INDIVIDUAL_LOAN'&&creditDecisionForm.disburseImmediately}
                     checked={creditDecisionForm.disburseImmediately}
                     onChange={(e) => setCreditDecisionForm({ ...creditDecisionForm, disburseImmediately: e.target.checked })}
-                    className="h-4 w-4 accent-[#310264]"
+                    className="h-4 w-4 accent-[#162E6E]"
                   />
                   <span>Disburse immediately upon approval (posts balanced GL &amp; outbound instruction)</span>
                 </label>
@@ -2567,18 +2567,18 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
               {creditDecisionForm.decision === 'APPROVE' && creditDecisionForm.disburseImmediately && (
                 <label className="block">Outbound bank statement reference
                   <input required value={creditDecisionForm.statementRef} onChange={(e) => setCreditDecisionForm({ ...creditDecisionForm, statementRef: e.target.value })}
-                    className="mt-1 w-full rounded-xl border border-[#E6E0F0] px-3 py-2" />
+                    className="mt-1 w-full rounded-xl border border-[#DCE4F2] px-3 py-2" />
                 </label>
               )}
               <div>
-                <label className="mb-1 block font-bold text-[#310264]">Mandatory Decision Rationale (Audited)</label>
+                <label className="mb-1 block font-bold text-[#162E6E]">Mandatory Decision Rationale (Audited)</label>
                 <textarea
                   required
                   rows={3}
                   value={creditDecisionForm.rationale}
                   onChange={(e) => setCreditDecisionForm({ ...creditDecisionForm, rationale: e.target.value })}
                   placeholder="Enter underwriting rationale, collateral/cashflow comfort, or conditions precedent..."
-                  className="w-full rounded-xl border border-[#E6E0F0] p-2.5"
+                  className="w-full rounded-xl border border-[#DCE4F2] p-2.5"
                 />
               </div>
 
@@ -2586,7 +2586,7 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
                 <button
                   type="button"
                   onClick={() => setCreditDecisionModal(null)}
-                  className="rounded-xl border border-[#E6E0F0] px-4 py-2 font-semibold text-[#5B4D72]"
+                  className="rounded-xl border border-[#DCE4F2] px-4 py-2 font-semibold text-[#4A5878]"
                 >
                   Cancel
                 </button>
@@ -2595,8 +2595,8 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
                   disabled={busyId === `decide-${creditDecisionModal.id}`}
                   className={`rounded-xl px-4 py-2 font-bold text-white ${
                     creditDecisionForm.decision === 'DECLINE'
-                      ? 'bg-[#A30653] hover:bg-[#820442]'
-                      : 'bg-[#087F8C] hover:bg-[#06636D]'
+                      ? 'bg-[#B42318] hover:bg-[#8F1A12]'
+                      : 'bg-[#17803A] hover:bg-[#126430]'
                   }`}
                 >
                   Confirm {creditDecisionForm.decision.replace(/_/g, ' ')}

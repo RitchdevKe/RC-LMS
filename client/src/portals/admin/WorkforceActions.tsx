@@ -8,7 +8,7 @@ import {MonthlyRoster} from '../sme/MonthlyRoster';
 import {downloadRollCall,type Member} from '../sme/rollCallFile';
 import {EmployerCreditLimits} from './EmployerCreditLimits';
 
-const button='inline-flex min-h-11 max-w-full items-center justify-center gap-2 rounded-xl border border-[#ded2ec] bg-white px-3 py-2 text-sm font-semibold text-[#500684] shadow-sm hover:bg-purple-50';
+const button='inline-flex min-h-11 max-w-full items-center justify-center gap-2 rounded-xl border border-[#CBD8F2] bg-white px-3 py-2 text-sm font-semibold text-[#052A95] shadow-sm hover:bg-blue-50';
 export function WorkforceActions({company,user,reload}:{company:string;user?:AuthUser;reload:()=>void}){
  const [panel,open]=useState('');
  const [error,fail]=useState('');
@@ -41,9 +41,9 @@ export function WorkforceActions({company,user,reload}:{company:string;user?:Aut
     {!user?.isPreview&&mayDo(user,'canView','loans:salary-advance')&&<SalaryStatement smeId={company}/>}
    </div>
    {error&&<p role="alert" className="text-sm text-rose-800">{error}</p>}
-   {panel&&<div className="pay-workspace min-w-0 space-y-3 rounded-2xl border border-purple-100 bg-[#f6f4fa] p-3">
+   {panel&&<div className="pay-workspace min-w-0 space-y-3 rounded-2xl border border-blue-100 bg-[#F3F6FC] p-3">
     <div className="flex flex-wrap items-center justify-between gap-2">
-     <h3 className="font-bold text-[#310264]">{{new:'Add employee',upload:'Upload new employees',monthly:'Monthly roll call',limits:'Credit limits'}[panel]}</h3>
+     <h3 className="font-bold text-[#162E6E]">{{new:'Add employee',upload:'Upload new employees',monthly:'Monthly roll call',limits:'Credit limits'}[panel]}</h3>
      <button className={button} onClick={()=>show('')}><X size={16}/>Close</button>
     </div>
     {panel==='limits'?<EmployerCreditLimits employerId={company} changed={reload}/>:<MonthlyRoster key={panel} scope={company} focus={panel==='monthly'?'':panel} onReload={reload}/>}

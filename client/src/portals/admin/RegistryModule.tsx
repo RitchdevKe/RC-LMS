@@ -285,7 +285,7 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
     return [...team.values()];
   }, [custData.smes]);
 
-  const smallButton = 'min-h-11 rounded-lg border border-[#E6E0F0] bg-white px-3 text-xs font-semibold text-[#310264] hover:bg-[#FAF5FD]';
+  const smallButton = 'min-h-11 rounded-lg border border-[#DCE4F2] bg-white px-3 text-xs font-semibold text-[#162E6E] hover:bg-[#F1F6FF]';
   const companyActions = (s: any) => (
     <div className="flex flex-wrap gap-2" role="group" aria-label={'Actions for ' + s.legal_name}>
       {canEdit && <button type="button" onClick={() => openEditSme(s)} className={smallButton}>Programme & Payroll</button>}
@@ -367,10 +367,10 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
         <>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h1 className="font-display text-xl font-extrabold text-[#310264]">
+              <h1 className="font-display text-xl font-extrabold text-[#162E6E]">
                 SMEs & Employers
               </h1>
-              <p className="text-xs text-[#5B4D72]">
+              <p className="text-xs text-[#4A5878]">
                 Register companies, keep their details and documents, and open their full record
               </p>
             </div>
@@ -409,21 +409,21 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
           </div>
 
           {/* Search & Programme Filters */}
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#E6E0F0] bg-white px-4 py-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#DCE4F2] bg-white px-4 py-2.5">
             <div className="relative">
-              <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-[#5B4D72]" />
+              <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-[#4A5878]" />
               <input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 aria-label="Search companies" placeholder="Search company, contact, phone, reg no..."
-                className="w-64 rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] py-1.5 pl-8 pr-3 text-xs text-[#310264] focus:border-[#9403AC] focus:outline-none"
+                className="w-64 rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] py-1.5 pl-8 pr-3 text-xs text-[#162E6E] focus:border-[#0149C5] focus:outline-none"
               />
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <select
                 value={sectorFilter}
                 onChange={(e) => setSectorFilter(e.target.value)}
-                className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] px-2.5 py-1.5 text-xs font-medium text-[#310264]"
+                className="rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] px-2.5 py-1.5 text-xs font-medium text-[#162E6E]"
               >
                 <option value="ALL">All Sectors</option>
                 {sectors.map((sec) => (
@@ -435,7 +435,7 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
               <select
                 value={kybFilter}
                 onChange={(e) => setKybFilter(e.target.value)}
-                className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] px-2.5 py-1.5 text-xs font-medium text-[#310264]"
+                className="rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] px-2.5 py-1.5 text-xs font-medium text-[#162E6E]"
               >
                 <option value="ALL">All statuses</option>
                 <option value="VERIFIED">Approved</option>
@@ -448,19 +448,19 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
               <select
                 value={programmeFilter}
                 onChange={(e) => setProgrammeFilter(e.target.value)}
-                className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] px-2.5 py-1.5 text-xs font-medium text-[#310264]"
+                className="rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] px-2.5 py-1.5 text-xs font-medium text-[#162E6E]"
               >
                 <option value="ALL">All Programmes</option>
                 <option value="SA">Salary Advance</option>
                 <option value="PF">Payroll Financing</option>
                 <option value="INFRA">ISP / Infra</option>
               </select>
-              <div className="flex rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-0.5">
+              <div className="flex rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-0.5">
                 <button
                   type="button"
                   onClick={() => setViewMode('cards')}
                   className={`rounded-lg p-1.5 ${
-                    viewMode === 'cards' ? 'bg-[#310264] text-white' : 'text-[#5B4D72]'
+                    viewMode === 'cards' ? 'bg-[#162E6E] text-white' : 'text-[#4A5878]'
                   }`}
                   title="Card View"
                 >
@@ -470,7 +470,7 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
                   type="button"
                   onClick={() => setViewMode('table')}
                   className={`rounded-lg p-1.5 ${
-                    viewMode === 'table' ? 'bg-[#310264] text-white' : 'text-[#5B4D72]'
+                    viewMode === 'table' ? 'bg-[#162E6E] text-white' : 'text-[#4A5878]'
                   }`}
                   title="Table View"
                 >
@@ -485,28 +485,28 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
               {filteredSmes.map((s) => (
                 <div
                   key={s.id}
-                  className="flex flex-col justify-between rounded-2xl border border-[#E6E0F0] bg-white p-5 transition hover:border-[#9403AC]/50 hover:shadow-md"
+                  className="flex flex-col justify-between rounded-2xl border border-[#DCE4F2] bg-white p-5 transition hover:border-[#0149C5]/50 hover:shadow-md"
                 >
                   <div>
                     <div className="flex items-start justify-between gap-3">
                       <div className="flex items-center gap-3">
                         <div
                           className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-sm font-extrabold text-white ${
-                            s.is_isp_telecom ? 'bg-[#087F8C]' : 'bg-[#310264]'
+                            s.is_isp_telecom ? 'bg-[#17803A]' : 'bg-[#162E6E]'
                           }`}
                         >
                           {initials(s.legal_name)}
                         </div>
                         <div>
                           <div className="flex flex-wrap items-center gap-1.5">
-                            <h3 className="text-sm font-extrabold text-[#310264]">{s.legal_name}</h3>
+                            <h3 className="text-sm font-extrabold text-[#162E6E]">{s.legal_name}</h3>
                             {!!s.is_isp_telecom && (
-                              <span className="inline-flex items-center gap-1 rounded-full bg-[#087F8C]/10 px-2 py-0.5 text-[10px] font-bold text-[#087F8C]">
+                              <span className="inline-flex items-center gap-1 rounded-full bg-[#17803A]/10 px-2 py-0.5 text-[10px] font-bold text-[#126430]">
                                 <Wifi className="h-2.5 w-2.5" /> ISP / Infra
                               </span>
                             )}
                           </div>
-                          <div className="mt-0.5 text-[11px] text-[#5B4D72]">
+                          <div className="mt-0.5 text-[11px] text-[#4A5878]">
                             {s.sector} • {s.county} • Reg:{' '}
                             <span className="font-mono-num">{s.registration_number}</span>
                           </div>
@@ -514,42 +514,42 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
                       </div>
                       <div className="flex flex-col items-end gap-1">
                         <Badge tone={kycTone(['CLOSED', 'SUSPENDED'].includes(s.status) ? 'SUSPENDED' : s.kyb_status)}>{state(s)}</Badge>
-                        <span className="rounded-md bg-[#FAF5FD] px-2 py-0.5 text-[10px] font-bold text-[#310264]">
+                        <span className="rounded-md bg-[#F1F6FF] px-2 py-0.5 text-[10px] font-bold text-[#162E6E]">
                           Grade {s.risk_grade}
                         </span>
                       </div>
                     </div>
 
-                    <div className="mt-4 grid grid-cols-4 gap-2 rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-3 text-xs">
+                    <div className="mt-4 grid grid-cols-4 gap-2 rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-3 text-xs">
                       <div>
-                        <div className="text-[10px] text-[#5B4D72]">Exposure</div>
-                        <div className="font-mono-num font-bold text-[#310264]">
+                        <div className="text-[10px] text-[#4A5878]">Exposure</div>
+                        <div className="font-mono-num font-bold text-[#162E6E]">
                           {formatKes(s.outstanding_principal_cents || 0)}
                         </div>
                       </div>
                       <div>
-                        <div className="text-[10px] text-[#5B4D72]">Facilities</div>
-                        <div className="font-bold text-[#310264]">{s.facility_count || 0} active</div>
+                        <div className="text-[10px] text-[#4A5878]">Facilities</div>
+                        <div className="font-bold text-[#162E6E]">{s.facility_count || 0} active</div>
                       </div>
                       <div>
-                        <div className="text-[10px] text-[#5B4D72]">Roster</div>
-                        <div className="font-bold text-[#310264]">{s.employee_count || 0} staff</div>
+                        <div className="text-[10px] text-[#4A5878]">Roster</div>
+                        <div className="font-bold text-[#162E6E]">{s.employee_count || 0} staff</div>
                       </div>
                       <div>
-                        <div className="text-[10px] text-[#5B4D72]">Next Payroll</div>
-                        <div className="font-mono-num font-bold text-[#F86805]">{s.next_payroll_date}</div>
+                        <div className="text-[10px] text-[#4A5878]">Next Payroll</div>
+                        <div className="font-mono-num font-bold text-[#0149C5]">{s.next_payroll_date}</div>
                       </div>
                     </div>
 
-                    <p className="mt-3 text-xs text-[#5B4D72] [overflow-wrap:anywhere]">
-                      <strong className="text-[#310264]">{s.primary_contact_name}</strong> • {s.primary_contact_phone} • {s.primary_contact_email} • Joined {date(s.created_at)}
+                    <p className="mt-3 text-xs text-[#4A5878] [overflow-wrap:anywhere]">
+                      <strong className="text-[#162E6E]">{s.primary_contact_name}</strong> • {s.primary_contact_phone} • {s.primary_contact_email} • Joined {date(s.created_at)}
                     </p>
                     <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[11px]">
                       <div className="flex flex-wrap gap-1.5">
                         <span
                           className={`rounded-full px-2 py-0.5 font-semibold ${
                             s.salary_advance_enabled
-                              ? 'bg-[#087F8C]/12 text-[#06636D]'
+                              ? 'bg-[#17803A]/12 text-[#126430]'
                               : 'bg-gray-100 text-gray-500'
                           }`}
                         >
@@ -558,19 +558,19 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
                         <span
                           className={`rounded-full px-2 py-0.5 font-semibold ${
                             s.payroll_financing_enabled
-                              ? 'bg-[#9403AC]/12 text-[#310264]'
+                              ? 'bg-[#0149C5]/12 text-[#162E6E]'
                               : 'bg-gray-100 text-gray-500'
                           }`}
                         >
                           Payroll Fin: {s.payroll_financing_enabled ? 'ON' : 'OFF'}
                         </span>
                       </div>
-                      <span className="text-[#5B4D72]">RM: {s.relationship_manager || 'Unassigned'}</span>
+                      <span className="text-[#4A5878]">RM: {s.relationship_manager || 'Unassigned'}</span>
                     </div>
                   </div>
 
                   {shortcuts(s)}
-                  <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[#E6E0F0] pt-3">
+                  <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[#DCE4F2] pt-3">
                     {companyActions(s)}
                     <button type="button" onClick={() => setCompanyId(s.id)} className="rc-btn-primary min-h-11 rounded-lg px-4 text-xs font-semibold">
                       View company
@@ -580,9 +580,9 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
               ))}
             </div>
           ) : (
-            <div className="overflow-x-auto rounded-2xl border border-[#E6E0F0] bg-white">
+            <div className="overflow-x-auto rounded-2xl border border-[#DCE4F2] bg-white">
               <table className="w-full text-left text-xs">
-                <thead className="border-b border-[#E6E0F0] bg-[#FAF8FD] text-[11px] font-bold uppercase text-[#5B4D72]">
+                <thead className="border-b border-[#DCE4F2] bg-[#F7F9FE] text-[11px] font-bold uppercase text-[#4A5878]">
                   <tr>
                     <th className="px-2.5 py-3">Company</th>
                     <th className="px-2.5 py-3">Contact</th>
@@ -596,41 +596,41 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
                     <th className="px-2.5 py-3 text-right">Actions</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#E6E0F0]">
+                <tbody className="divide-y divide-[#DCE4F2]">
                   {filteredSmes.map((s) => (
-                    <tr key={s.id} className="hover:bg-[#FAF8FD]">
+                    <tr key={s.id} className="hover:bg-[#F7F9FE]">
                       <td className="px-2.5 py-3">
-                        <button type="button" onClick={() => setCompanyId(s.id)} className="min-h-11 text-left font-bold text-[#310264] underline-offset-2 hover:underline">{s.legal_name}</button>
+                        <button type="button" onClick={() => setCompanyId(s.id)} className="min-h-11 text-left font-bold text-[#162E6E] underline-offset-2 hover:underline">{s.legal_name}</button>
                       </td>
-                      <td className="px-2.5 py-3 text-[#5B4D72]">
+                      <td className="px-2.5 py-3 text-[#4A5878]">
                         {s.primary_contact_name}
                         <div className="text-[11px]">{s.primary_contact_phone}</div>
                         <div className="text-[11px]">{s.primary_contact_email}</div>
                       </td>
-                      <td className="px-2.5 py-3 font-mono-num text-[#5B4D72]">
+                      <td className="px-2.5 py-3 font-mono-num text-[#4A5878]">
                         {s.registration_number}
                         <div className="text-[10px]">{s.kra_pin}</div>
                       </td>
-                      <td className="px-2.5 py-3 text-[#5B4D72]">
+                      <td className="px-2.5 py-3 text-[#4A5878]">
                         {s.sector}
                         <div className="text-[10px]">{s.county}</div>
                       </td>
                       <td className="px-2.5 py-3">
                         <Badge tone={kycTone(['CLOSED', 'SUSPENDED'].includes(s.status) ? 'SUSPENDED' : s.kyb_status)}>{state(s)}</Badge>
-                        <span className="ml-1.5 text-[11px] font-bold text-[#310264]">{s.risk_grade}</span>
+                        <span className="ml-1.5 text-[11px] font-bold text-[#162E6E]">{s.risk_grade}</span>
                       </td>
-                      <td className="px-2.5 py-3 font-mono-num font-bold text-[#310264]">
+                      <td className="px-2.5 py-3 font-mono-num font-bold text-[#162E6E]">
                         {formatKes(s.outstanding_principal_cents || 0)}
                       </td>
                       <td className="px-2.5 py-3">{s.employee_count || 0} staff</td>
-                      <td className="px-2.5 py-3 font-mono-num text-[#F86805]">{s.next_payroll_date}</td>
-                      <td className="px-2.5 py-3 text-[#5B4D72]">{date(s.created_at)}</td>
+                      <td className="px-2.5 py-3 font-mono-num text-[#0149C5]">{s.next_payroll_date}</td>
+                      <td className="px-2.5 py-3 text-[#4A5878]">{date(s.created_at)}</td>
                       <td className="px-2.5 py-3 text-right">
                         <button
                           type="button"
                           onClick={() => setCompanyId(s.id)}
                           aria-label={'View ' + s.legal_name}
-                          className="min-h-11 whitespace-nowrap rounded-lg bg-[#310264] px-3 text-xs font-semibold text-white hover:bg-[#9403AC]"
+                          className="min-h-11 whitespace-nowrap rounded-lg bg-[#162E6E] px-3 text-xs font-semibold text-white hover:bg-[#0149C5]"
                         >
                           View
                         </button>
@@ -641,10 +641,10 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
               </table>
             </div>
           )}
-          {!filteredSmes.length && <p className="rounded-2xl border border-[#E6E0F0] bg-white p-6 text-center text-sm text-[#5B4D72]">No company matches.</p>}
+          {!filteredSmes.length && <p className="rounded-2xl border border-[#DCE4F2] bg-white p-6 text-center text-sm text-[#4A5878]">No company matches.</p>}
 
-          <details className="rounded-2xl border border-[#E6E0F0] bg-white p-4">
-            <summary className="cursor-pointer text-sm font-bold text-[#310264]">Sales team · companies brought in</summary>
+          <details className="rounded-2xl border border-[#DCE4F2] bg-white p-4">
+            <summary className="cursor-pointer text-sm font-bold text-[#162E6E]">Sales team · companies brought in</summary>
             <div className="employer-desk mt-3 !min-h-0 !p-0">
               <Grid name="Sales team" rows={salesTeam} cols={[
                 ['Sales person', (r) => r.name], ['Companies', (r) => r.count], ['Active employees', (r) => r.employees], ['Loan disbursed', (r) => money(r.amount)],
@@ -659,10 +659,10 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
         <>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h1 className="font-display text-xl font-extrabold text-[#310264]">
+              <h1 className="font-display text-xl font-extrabold text-[#162E6E]">
                 Individual & Sole-Proprietor Borrowers
               </h1>
-              <p className="text-xs text-[#5B4D72]">
+              <p className="text-xs text-[#4A5878]">
                 Retail & sole-proprietor borrower ledger with National ID privacy masking & KYC controls
               </p>
             </div>
@@ -695,20 +695,20 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
             />
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#E6E0F0] bg-white px-4 py-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#DCE4F2] bg-white px-4 py-2.5">
             <div className="relative">
-              <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-[#5B4D72]" />
+              <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-[#4A5878]" />
               <input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search name, National ID, phone, KRA PIN..."
-                className="w-64 rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] py-1.5 pl-8 pr-3 text-xs text-[#310264] focus:border-[#9403AC] focus:outline-none"
+                className="w-64 rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] py-1.5 pl-8 pr-3 text-xs text-[#162E6E] focus:border-[#0149C5] focus:outline-none"
               />
             </div>
             <select
               value={kybFilter}
               onChange={(e) => setKybFilter(e.target.value)}
-              className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] px-3 py-1.5 text-xs font-medium text-[#310264]"
+              className="rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] px-3 py-1.5 text-xs font-medium text-[#162E6E]"
             >
               <option value="ALL">All KYC Status</option>
               <option value="VERIFIED">Verified</option>
@@ -717,9 +717,9 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
             </select>
           </div>
 
-          <div className="overflow-x-auto rounded-2xl border border-[#E6E0F0] bg-white">
+          <div className="overflow-x-auto rounded-2xl border border-[#DCE4F2] bg-white">
             <table className="w-full text-left text-xs">
-              <thead className="border-b border-[#E6E0F0] bg-[#FAF8FD] text-[11px] font-bold uppercase text-[#5B4D72]">
+              <thead className="border-b border-[#DCE4F2] bg-[#F7F9FE] text-[11px] font-bold uppercase text-[#4A5878]">
                 <tr>
                   <th className="px-4 py-3">Borrower</th>
                   <th className="px-4 py-3">National ID</th>
@@ -730,44 +730,44 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
                   <th className="px-4 py-3 text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#E6E0F0]">
+              <tbody className="divide-y divide-[#DCE4F2]">
                 {filteredIndividuals.map((ind) => {
                   const isRevealed = !!revealedIds[ind.id];
                   return (
-                    <tr key={ind.id} className="hover:bg-[#FAF8FD]">
+                    <tr key={ind.id} className="hover:bg-[#F7F9FE]">
                       <td className="px-4 py-3">
                         <div className="flex items-center gap-2.5">
-                          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#F86805] text-[11px] font-extrabold text-white">
+                          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#17803A] text-[11px] font-extrabold text-white">
                             {initials(ind.full_name)}
                           </div>
                           <div>
-                            <div className="font-bold text-[#310264]">{ind.full_name}</div>
-                            <div className="text-[11px] text-[#5B4D72]">{ind.business_activity || 'Activity not recorded'}</div>
+                            <div className="font-bold text-[#162E6E]">{ind.full_name}</div>
+                            <div className="text-[11px] text-[#4A5878]">{ind.business_activity || 'Activity not recorded'}</div>
                           </div>
                         </div>
                       </td>
                       <td className="px-4 py-3">
-                        <span className="inline-flex items-center gap-1.5 font-mono-num font-semibold text-[#310264]">
+                        <span className="inline-flex items-center gap-1.5 font-mono-num font-semibold text-[#162E6E]">
                           {revealedIds[ind.id] || maskId(ind.national_id, false)}
                           <button
                             type="button"
                             onClick={() => void toggleReveal('individual', ind.id)}
-                            className="text-[#5B4D72] hover:text-[#310264]"
+                            className="text-[#4A5878] hover:text-[#162E6E]"
                             title={isRevealed ? 'Mask ID' : 'Reveal ID'}
                           >
                             {isRevealed ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
                           </button>
                         </span>
                       </td>
-                      <td className="px-4 py-3 font-mono-num text-[#5B4D72]">
+                      <td className="px-4 py-3 font-mono-num text-[#4A5878]">
                         <div>{ind.phone}</div>
                         <div className="text-[10px]">{ind.kra_pin || 'KRA Pending'}</div>
                       </td>
                       <td className="px-4 py-3">
-                        <div className="font-bold text-[#310264]">{ind.risk_rating}</div>
-                        <div className="text-[10px] text-[#5B4D72]">{ind.relationship_manager || 'Unassigned'}</div>
+                        <div className="font-bold text-[#162E6E]">{ind.risk_rating}</div>
+                        <div className="text-[10px] text-[#4A5878]">{ind.relationship_manager || 'Unassigned'}</div>
                       </td>
-                      <td className="px-4 py-3 font-mono-num font-bold text-[#F86805]">
+                      <td className="px-4 py-3 font-mono-num font-bold text-[#0149C5]">
                         {formatKes(ind.outstanding_principal_cents || 0)}
                       </td>
                       <td className="px-4 py-3">
@@ -790,7 +790,7 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
                                   onError(ex instanceof Error ? ex.message : 'Failed to verify KYC');
                                 }
                               }}
-                              className="rounded-lg bg-[#087F8C] px-2.5 py-1 text-[11px] font-semibold text-white"
+                              className="rounded-lg bg-[#17803A] px-2.5 py-1 text-[11px] font-semibold text-white"
                             >
                               Verify
                             </button>
@@ -798,7 +798,7 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
                           <button
                             type="button"
                             onClick={() => open360('INDIVIDUAL', ind.id)}
-                            className="rounded-lg bg-[#310264] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#9403AC]"
+                            className="rounded-lg bg-[#162E6E] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#0149C5]"
                           >
                             360° →
                           </button>
@@ -818,10 +818,10 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
         <>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h1 className="font-display text-xl font-extrabold text-[#310264]">
+              <h1 className="font-display text-xl font-extrabold text-[#162E6E]">
                 Operating Sites & CR12 Governance
               </h1>
-              <p className="text-xs text-[#5B4D72]">
+              <p className="text-xs text-[#4A5878]">
                 Physical SME branches, ISP NOCs, data-centre halls & beneficial ownership mandates
               </p>
             </div>
@@ -846,50 +846,50 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
           </div>
 
           {/* Search bar */}
-          <div className="flex items-center justify-between rounded-2xl border border-[#E6E0F0] bg-white px-4 py-2.5">
+          <div className="flex items-center justify-between rounded-2xl border border-[#DCE4F2] bg-white px-4 py-2.5">
             <div className="relative">
-              <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-[#5B4D72]" />
+              <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-[#4A5878]" />
               <input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Filter by site, county, SME, or director name..."
-                className="w-72 rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] py-1.5 pl-8 pr-3 text-xs text-[#310264] focus:border-[#9403AC] focus:outline-none"
+                className="w-72 rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] py-1.5 pl-8 pr-3 text-xs text-[#162E6E] focus:border-[#0149C5] focus:outline-none"
               />
             </div>
-            <div className="flex gap-3 text-xs font-semibold text-[#5B4D72]">
-              <span>Sites: <strong className="text-[#310264]">{filteredBranches.length}</strong></span>
-              <span>Directors & UBOs: <strong className="text-[#310264]">{filteredDirectors.length}</strong></span>
+            <div className="flex gap-3 text-xs font-semibold text-[#4A5878]">
+              <span>Sites: <strong className="text-[#162E6E]">{filteredBranches.length}</strong></span>
+              <span>Directors & UBOs: <strong className="text-[#162E6E]">{filteredDirectors.length}</strong></span>
             </div>
           </div>
 
           <div className="grid gap-5 lg:grid-cols-12">
             {/* Branches & Data-Centre Sites (5 cols) */}
             <div className="space-y-3 lg:col-span-5">
-              <h2 className="text-sm font-extrabold text-[#310264]">
+              <h2 className="text-sm font-extrabold text-[#162E6E]">
                 Physical Branches, NOCs & Data-Centre Sites
               </h2>
               {filteredBranches.map((b) => (
                 <div
                   key={b.id}
-                  className="rounded-2xl border border-[#E6E0F0] bg-white p-4 text-xs transition hover:border-[#087F8C]/50"
+                  className="rounded-2xl border border-[#DCE4F2] bg-white p-4 text-xs transition hover:border-[#17803A]/50"
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex items-start gap-2.5">
-                      <div className="mt-0.5 rounded-xl bg-[#FAF5FD] p-2 text-[#310264]">
+                      <div className="mt-0.5 rounded-xl bg-[#F1F6FF] p-2 text-[#162E6E]">
                         {b.branch_type === 'DATA_CENTRE' || b.branch_type === 'NOC' ? (
-                          <Server className="h-4 w-4 text-[#087F8C]" />
+                          <Server className="h-4 w-4 text-[#17803A]" />
                         ) : (
                           <MapPin className="h-4 w-4" />
                         )}
                       </div>
                       <div>
-                        <div className="font-bold text-[#310264]">{b.branch_name}</div>
-                        <div className="text-[11px] font-semibold text-[#9403AC]">{b.sme_name}</div>
-                        <div className="mt-1 text-[11px] text-[#5B4D72]">
+                        <div className="font-bold text-[#162E6E]">{b.branch_name}</div>
+                        <div className="text-[11px] font-semibold text-[#0149C5]">{b.sme_name}</div>
+                        <div className="mt-1 text-[11px] text-[#4A5878]">
                           {b.county} • {b.address}
                         </div>
                         {b.gps_coords && (
-                          <div className="mt-0.5 font-mono-num text-[10px] text-[#087F8C]">
+                          <div className="mt-0.5 font-mono-num text-[10px] text-[#17803A]">
                             GPS: {b.gps_coords}
                           </div>
                         )}
@@ -923,12 +923,12 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
 
             {/* CR12 Directors & Shareholding Table (7 cols) */}
             <div className="space-y-3 lg:col-span-7">
-              <h2 className="text-sm font-extrabold text-[#310264]">
+              <h2 className="text-sm font-extrabold text-[#162E6E]">
                 CR12 Directors, Beneficial Owners & Signatories
               </h2>
-              <div className="overflow-x-auto rounded-2xl border border-[#E6E0F0] bg-white">
+              <div className="overflow-x-auto rounded-2xl border border-[#DCE4F2] bg-white">
                 <table className="w-full text-left text-xs">
-                  <thead className="border-b border-[#E6E0F0] bg-[#FAF8FD] text-[11px] font-bold uppercase text-[#5B4D72]">
+                  <thead className="border-b border-[#DCE4F2] bg-[#F7F9FE] text-[11px] font-bold uppercase text-[#4A5878]">
                     <tr>
                       <th className="px-4 py-3">Director / Signatory</th>
                       <th className="px-4 py-3">SME</th>
@@ -938,32 +938,32 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
                       <th className="px-3 py-3 text-right">Actions</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[#E6E0F0]">
+                  <tbody className="divide-y divide-[#DCE4F2]">
                     {filteredDirectors.map((d) => (
-                      <tr key={d.id} className="hover:bg-[#FAF8FD]">
+                      <tr key={d.id} className="hover:bg-[#F7F9FE]">
                         <td className="px-4 py-3">
-                          <div className="font-bold text-[#310264]">{d.full_name}</div>
-                          <div className="flex items-center gap-1 font-mono-num text-[10px] text-[#5B4D72]">
+                          <div className="font-bold text-[#162E6E]">{d.full_name}</div>
+                          <div className="flex items-center gap-1 font-mono-num text-[10px] text-[#4A5878]">
                             ID: {revealedIds[d.id] || d.national_id}
                             <button type="button" onClick={() => void toggleReveal('director', d.id)}
-                              className="hover:text-[#310264]" title={revealedIds[d.id] ? 'Mask ID' : 'Reveal ID'}>
+                              className="hover:text-[#162E6E]" title={revealedIds[d.id] ? 'Mask ID' : 'Reveal ID'}>
                               {revealedIds[d.id] ? <EyeOff className="h-3 w-3" /> : <Eye className="h-3 w-3" />}
                             </button>
                           </div>
                         </td>
-                        <td className="px-4 py-3 font-medium text-[#9403AC]">{d.sme_name}</td>
+                        <td className="px-4 py-3 font-medium text-[#0149C5]">{d.sme_name}</td>
                         <td className="px-4 py-3">
                           <Badge tone="purple">{d.capacity}</Badge>
                         </td>
                         <td className="px-4 py-3 w-36">
                           <div className="flex items-center gap-2">
-                            <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-[#E6E0F0]">
+                            <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-[#DCE4F2]">
                               <div
-                                className="h-full rounded-full bg-gradient-to-r from-[#310264] to-[#F86805]"
+                                className="h-full rounded-full bg-gradient-to-r from-[#162E6E] to-[#126430]"
                                 style={{ width: `${Math.min(100, Number(d.ownership_pct || 0))}%` }}
                               />
                             </div>
-                            <span className="font-mono-num font-bold text-[#310264]">
+                            <span className="font-mono-num font-bold text-[#162E6E]">
                               {Number(d.ownership_pct || 0)}%
                             </span>
                           </div>
@@ -992,7 +992,7 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
                                     onError(err instanceof Error ? err.message : 'Failed to update director');
                                   }
                                 }}
-                                className="rounded-lg border border-[#E6E0F0] bg-white px-2 py-1 text-[10px] font-bold text-[#310264] hover:bg-purple-50"
+                                className="rounded-lg border border-[#DCE4F2] bg-white px-2 py-1 text-[10px] font-bold text-[#162E6E] hover:bg-blue-50"
                               >
                                 {d.verified ? 'Unverify' : 'Verify'}
                               </button>
@@ -1031,10 +1031,10 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
       {sub === 'customer360' && (
         <div className="space-y-4">
           {/* Direct Entity Switcher Header */}
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#E6E0F0] bg-white px-4 py-3">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#DCE4F2] bg-white px-4 py-3">
             <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2.5 text-xs">
-              <span className="inline-flex items-center gap-1.5 font-extrabold text-[#310264]">
-                <ShieldCheck className="h-4 w-4 text-[#FE9A02]" /> Customer 360°
+              <span className="inline-flex items-center gap-1.5 font-extrabold text-[#162E6E]">
+                <ShieldCheck className="h-4 w-4 text-[#7BE495]" /> Customer 360°
               </span>
               <select
                 value={target360 ? `${target360.type}:${target360.id}` : ''}
@@ -1045,7 +1045,7 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
                     setTab360('overview');
                   }
                 }}
-                className="min-w-0 max-w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] px-3 py-1.5 text-xs font-semibold text-[#310264]" aria-label="Customer 360 account"
+                className="min-w-0 max-w-full rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] px-3 py-1.5 text-xs font-semibold text-[#162E6E]" aria-label="Customer 360 account"
               >
                 <optgroup label="SMEs & Employers">
                   {custData.smes.map((s) => (
@@ -1070,7 +1070,7 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
                   <button
                     type="button"
                     onClick={() => openEditSme(profile360.sme)}
-                    className="rounded-xl border border-[#310264]/20 px-3 py-1.5 text-xs font-semibold text-[#310264] hover:bg-[#FAF5FD]"
+                    className="rounded-xl border border-[#162E6E]/20 px-3 py-1.5 text-xs font-semibold text-[#162E6E] hover:bg-[#F1F6FF]"
                   >
                     Edit Payroll & Status
                   </button>
@@ -1080,14 +1080,14 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
                     <button
                       type="button"
                       onClick={() => setBranchModalSme(profile360.sme)}
-                      className="rounded-xl border border-[#E6E0F0] px-3 py-1.5 text-xs font-semibold text-[#5B4D72] hover:bg-[#FAF5FD]"
+                      className="rounded-xl border border-[#DCE4F2] px-3 py-1.5 text-xs font-semibold text-[#4A5878] hover:bg-[#F1F6FF]"
                     >
                       + Add Branch
                     </button>
                     <button
                       type="button"
                       onClick={() => setDirectorModalSme(profile360.sme)}
-                      className="rounded-xl border border-[#E6E0F0] px-3 py-1.5 text-xs font-semibold text-[#5B4D72] hover:bg-[#FAF5FD]"
+                      className="rounded-xl border border-[#DCE4F2] px-3 py-1.5 text-xs font-semibold text-[#4A5878] hover:bg-[#F1F6FF]"
                     >
                       + Add Director
                     </button>
@@ -1098,7 +1098,7 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
           </div>
 
           {loading360 && (
-            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-8 text-center text-xs text-[#5B4D72]">
+            <div className="rounded-2xl border border-[#DCE4F2] bg-white p-8 text-center text-xs text-[#4A5878]">
               Loading Customer 360° profile...
             </div>
           )}
@@ -1119,11 +1119,11 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
                 const verifiedDocs = docs.filter((d) => d.status === 'VERIFIED').length;
 
                 return (
-                  <div className="overflow-hidden rounded-2xl border-2 border-[#FE9A02]/60 bg-white shadow-sm">
-                    <div className="bg-gradient-to-r from-[#310264] via-[#4D078E] to-[#9403AC] p-5 text-white">
+                  <div className="overflow-hidden rounded-2xl border-2 border-[#7BE495]/60 bg-white shadow-sm">
+                    <div className="bg-gradient-to-r from-[#162E6E] via-[#042A9C] to-[#0149C5] p-5 text-white">
                       <div className="flex flex-wrap items-center justify-between gap-4">
                         <div className="flex min-w-0 max-w-full items-center gap-3.5 [overflow-wrap:anywhere]">
-                          <div className="flex h-14 w-14 items-center justify-center rounded-2xl border-2 border-[#FE9A02] bg-white text-lg font-extrabold text-[#310264]">
+                          <div className="flex h-14 w-14 items-center justify-center rounded-2xl border-2 border-[#7BE495] bg-white text-lg font-extrabold text-[#162E6E]">
                             {initials(isSme ? entity.legal_name : entity.full_name)}
                           </div>
                           <div>
@@ -1131,7 +1131,7 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
                               <h2 className="font-display text-lg font-extrabold">
                                 {isSme ? entity.legal_name : entity.full_name}
                               </h2>
-                              <span className="rounded-full bg-[#FE9A02] px-2.5 py-0.5 text-[10px] font-extrabold text-[#310264]">
+                              <span className="rounded-full bg-[#7BE495] px-2.5 py-0.5 text-[10px] font-extrabold text-[#162E6E]">
                                 {isSme ? 'SME / EMPLOYER' : 'INDIVIDUAL BORROWER'}
                               </span>
                               <span className="rounded-full bg-white/15 px-2.5 py-0.5 text-[10px] font-bold">
@@ -1149,7 +1149,7 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
                         <div className="flex items-center gap-3 text-right">
                           <div className="rounded-xl bg-white/10 px-3.5 py-2 backdrop-blur-sm">
                             <div className="text-[10px] uppercase tracking-wider text-white/75">Risk Grade</div>
-                            <div className="text-base font-extrabold text-[#FE9A02]">
+                            <div className="text-base font-extrabold text-[#BDF1C5]">
                               {isSme ? entity.risk_grade : entity.risk_rating}
                             </div>
                           </div>
@@ -1161,36 +1161,36 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
                       </div>
                     </div>
 
-                    <div className="grid gap-3 border-b border-[#E6E0F0] bg-[#FAF8FD] p-4 sm:grid-cols-2 lg:grid-cols-4">
-                      <div className="rounded-xl border border-[#E6E0F0] bg-white p-3">
-                        <div className="text-[11px] font-semibold text-[#5B4D72]">Approved Limits</div>
-                        <div className="mt-1 font-mono-num text-base font-extrabold text-[#310264]">
+                    <div className="grid gap-3 border-b border-[#DCE4F2] bg-[#F7F9FE] p-4 sm:grid-cols-2 lg:grid-cols-4">
+                      <div className="rounded-xl border border-[#DCE4F2] bg-white p-3">
+                        <div className="text-[11px] font-semibold text-[#4A5878]">Approved Limits</div>
+                        <div className="mt-1 font-mono-num text-base font-extrabold text-[#162E6E]">
                           {formatKes(totalLimit)}
                         </div>
                       </div>
-                      <div className="rounded-xl border border-[#E6E0F0] bg-white p-3">
-                        <div className="text-[11px] font-semibold text-[#5B4D72]">Principal Outstanding</div>
-                        <div className="mt-1 font-mono-num text-base font-extrabold text-[#F86805]">
+                      <div className="rounded-xl border border-[#DCE4F2] bg-white p-3">
+                        <div className="text-[11px] font-semibold text-[#4A5878]">Principal Outstanding</div>
+                        <div className="mt-1 font-mono-num text-base font-extrabold text-[#0149C5]">
                           {formatKes(totalOut)}
                         </div>
                       </div>
-                      <div className="rounded-xl border border-[#E6E0F0] bg-white p-3">
-                        <div className="text-[11px] font-semibold text-[#5B4D72]">
+                      <div className="rounded-xl border border-[#DCE4F2] bg-white p-3">
+                        <div className="text-[11px] font-semibold text-[#4A5878]">
                           {isSme ? 'Employer SA Obligor' : 'Active Applications'}
                         </div>
-                        <div className="mt-1 font-mono-num text-base font-extrabold text-[#087F8C]">
+                        <div className="mt-1 font-mono-num text-base font-extrabold text-[#17803A]">
                           {isSme ? formatKes(saExposure) : `${(profile360.applications || []).length} apps`}
                         </div>
                       </div>
-                      <div className="rounded-xl border border-[#E6E0F0] bg-white p-3">
-                        <div className="text-[11px] font-semibold text-[#5B4D72]">Documents Verified</div>
-                        <div className="mt-1 text-base font-extrabold text-[#310264]">
+                      <div className="rounded-xl border border-[#DCE4F2] bg-white p-3">
+                        <div className="text-[11px] font-semibold text-[#4A5878]">Documents Verified</div>
+                        <div className="mt-1 text-base font-extrabold text-[#162E6E]">
                           {verifiedDocs} / {docs.length} docs
                         </div>
                       </div>
                     </div>
 
-                    <div className="flex flex-wrap gap-1 border-b border-[#E6E0F0] bg-white px-4 py-2">
+                    <div className="flex flex-wrap gap-1 border-b border-[#DCE4F2] bg-white px-4 py-2">
                       {(
                         [
                           { id: 'overview', label: 'Overview & Governance', icon: Building2 },
@@ -1216,8 +1216,8 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
                             onClick={() => setTab360(t.id)}
                             className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
                               tab360 === t.id
-                                ? 'bg-[#310264] text-white'
-                                : 'text-[#5B4D72] hover:bg-[#FAF5FD]'
+                                ? 'bg-[#162E6E] text-white'
+                                : 'text-[#4A5878] hover:bg-[#F1F6FF]'
                             }`}
                           >
                             <Icon className="h-3.5 w-3.5" /> {t.label}
@@ -1229,8 +1229,8 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
                     <div className="p-5 text-xs">
                       {tab360 === 'overview' && (
                         <div className="grid gap-4 lg:grid-cols-2">
-                          <div className="space-y-3 rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-4">
-                            <h3 className="font-bold text-[#310264]">
+                          <div className="space-y-3 rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-4">
+                            <h3 className="font-bold text-[#162E6E]">
                               {isSme ? 'Employer Profile & Payroll Calendar' : 'Borrower Profile'}
                             </h3>
                             {isSme ? (
@@ -1240,7 +1240,7 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
                                 <div>Contact: <strong>{entity.primary_contact_name}</strong></div>
                                 <div>Phone: <strong>{entity.primary_contact_phone}</strong></div>
                                 <div>Payroll Day: <strong>Day {entity.payroll_day_of_month}</strong></div>
-                                <div>Next Payroll: <strong className="text-[#F86805]">{entity.next_payroll_date}</strong></div>
+                                <div>Next Payroll: <strong className="text-[#0149C5]">{entity.next_payroll_date}</strong></div>
                                 <div>Salary Advance: <strong>{entity.salary_advance_enabled ? 'Enabled' : 'Disabled'}</strong></div>
                                 <div>Payroll Financing: <strong>{entity.payroll_financing_enabled ? 'Enabled' : 'Disabled'}</strong></div>
                               </div>
@@ -1255,28 +1255,28 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
                           </div>
 
                           {isSme ? (
-                            <div className="space-y-2 rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-4">
-                              <h3 className="font-bold text-[#310264]">
+                            <div className="space-y-2 rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-4">
+                              <h3 className="font-bold text-[#162E6E]">
                                 Directors & Signatories ({(profile360.directors || []).length})
                               </h3>
                               {(profile360.directors || []).map((d: any) => (
-                                <div key={d.id} className="flex items-center justify-between rounded-lg border border-[#E6E0F0] bg-white p-2.5">
+                                <div key={d.id} className="flex items-center justify-between rounded-lg border border-[#DCE4F2] bg-white p-2.5">
                                   <span>
                                     <strong>{d.full_name}</strong> ({d.capacity})
                                   </span>
-                                  <span className="font-mono-num font-bold text-[#310264]">
+                                  <span className="font-mono-num font-bold text-[#162E6E]">
                                     {d.ownership_pct}%
                                   </span>
                                 </div>
                               ))}
-                                  <h4 className="pt-2 font-bold text-[#310264]">
+                                  <h4 className="pt-2 font-bold text-[#162E6E]">
                                     Linked Portal Users ({(profile360.portalUsers || []).length})
                                   </h4>
                                   {(profile360.portalUsers || []).length === 0 ? (
-                                    <p className="text-[11px] text-[#5B4D72]">No portal user logins provisioned yet.</p>
+                                    <p className="text-[11px] text-[#4A5878]">No portal user logins provisioned yet.</p>
                                   ) : (
                                     (profile360.portalUsers || []).map((pu: any) => (
-                                      <div key={pu.id} className="flex items-center justify-between rounded-lg border border-[#E6E0F0] bg-white p-2">
+                                      <div key={pu.id} className="flex items-center justify-between rounded-lg border border-[#DCE4F2] bg-white p-2">
                                         <span><strong>{pu.full_name}</strong> ({pu.email}) · {pu.status}
                                           {pu.created_by_user_id && <small className="block">Created by {pu.created_by_user_id} · {pu.created_by_portal}</small>}
                                         </span>
@@ -1284,11 +1284,11 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
                                       </div>
                                     ))
                                   )}
-                                  <h4 className="pt-2 font-bold text-[#310264]">
+                                  <h4 className="pt-2 font-bold text-[#162E6E]">
                                     Branches & Sites ({(profile360.branches || []).length})
                                   </h4>
                               {(profile360.branches || []).map((b: any) => (
-                                <div key={b.id} className="flex items-center justify-between rounded-lg border border-[#E6E0F0] bg-white p-2.5">
+                                <div key={b.id} className="flex items-center justify-between rounded-lg border border-[#DCE4F2] bg-white p-2.5">
                                   <span>{b.branch_name} ({b.county})
                                     {b.created_by_user_id && <small className="block">Registered by {b.created_by_user_id} · {b.created_by_portal}</small>}
                                   </span>
@@ -1297,8 +1297,8 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
                               ))}
                             </div>
                           ) : (
-                            <div className="space-y-2 rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-4">
-                              <h3 className="font-bold text-[#310264]">Quick KYC & Risk Controls</h3>
+                            <div className="space-y-2 rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-4">
+                              <h3 className="font-bold text-[#162E6E]">Quick KYC & Risk Controls</h3>
                               <div className="flex flex-wrap gap-2">
                                 {canApprove ? (
                                   (['VERIFIED', 'PENDING', 'REJECTED'] as const).map((st) => (
@@ -1320,8 +1320,8 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
                                       }}
                                       className={`rounded-lg px-3 py-1.5 text-[11px] font-semibold ${
                                         entity.kyc_status === st
-                                          ? 'bg-[#310264] text-white'
-                                          : 'border border-[#E6E0F0] bg-white text-[#310264]'
+                                          ? 'bg-[#162E6E] text-white'
+                                          : 'border border-[#DCE4F2] bg-white text-[#162E6E]'
                                       }`}
                                     >
                                       Mark {st}
@@ -1339,26 +1339,26 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
                       {tab360 === 'facilities' && (
                         <div className="space-y-3">
                           {facilities.length === 0 && (
-                            <p className="text-[#5B4D72]">No active facilities yet for this customer.</p>
+                            <p className="text-[#4A5878]">No active facilities yet for this customer.</p>
                           )}
                           {facilities.map((f: any) => (
                             <div
                               key={f.id}
-                              className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-3.5"
+                              className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-3.5"
                             >
                               <div>
-                                <div className="font-bold text-[#310264]">
+                                <div className="font-bold text-[#162E6E]">
                                   {f.facility_no} • {f.product_family}
                                 </div>
-                                <div className="text-[11px] text-[#5B4D72]">
+                                <div className="text-[11px] text-[#4A5878]">
                                   Maturity: {f.maturity_date} • Status: {f.status}
                                 </div>
                               </div>
                               <div className="text-right font-mono-num">
-                                <div className="font-bold text-[#310264]">
+                                <div className="font-bold text-[#162E6E]">
                                   Limit: {formatKes(f.approved_limit_cents)}
                                 </div>
-                                <div className="font-bold text-[#F86805]">
+                                <div className="font-bold text-[#0149C5]">
                                   Outstanding: {formatKes(f.outstanding_principal_cents)}
                                 </div>
                               </div>
@@ -1377,21 +1377,21 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
                                 ? { ...e, branch_id: branch?.id ?? null, branch_name: branch?.branch_name ?? null } : e),
                             }))} />
                           <div className="space-y-2">
-                            <h3 id="company-advances" tabIndex={-1} className="font-bold text-[#310264]">
+                            <h3 id="company-advances" tabIndex={-1} className="font-bold text-[#162E6E]">
                               Salary Advances (Employer Obligor) ({(profile360.salaryAdvances || []).length})
                             </h3>
                             {(profile360.salaryAdvances || []).map((sa: any) => (
                               <div
                                 key={sa.id}
-                                className="flex flex-wrap items-center justify-between gap-2 [overflow-wrap:anywhere] rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-3"
+                                className="flex flex-wrap items-center justify-between gap-2 [overflow-wrap:anywhere] rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-3"
                               >
                                 <div>
-                                  <div className="font-bold text-[#310264]">{sa.employee_name}</div>
-                                  <div className="text-[11px] text-[#5B4D72]">
+                                  <div className="font-bold text-[#162E6E]">{sa.employee_name}</div>
+                                  <div className="text-[11px] text-[#4A5878]">
                                     {sa.advance_no} • {sa.status}
                                   </div>
                                 </div>
-                                <div className="font-mono-num font-bold text-[#F86805]">
+                                <div className="font-mono-num font-bold text-[#0149C5]">
                                   {formatKes(sa.requested_amount_cents)}
                                 </div>
                               </div>
@@ -1403,15 +1403,15 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
                       {tab360 === 'kyc' && (
                         <div className="grid gap-4 lg:grid-cols-2">
                           <div className="space-y-2">
-                            <h3 className="font-bold text-[#310264]">Submitted Documents ({docs.length})</h3>
+                            <h3 className="font-bold text-[#162E6E]">Submitted Documents ({docs.length})</h3>
                             {docs.map((d: any) => (
                               <div
                                 key={d.id}
-                                className="flex items-center justify-between rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-3"
+                                className="flex items-center justify-between rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-3"
                               >
                                 <div>
-                                  <div className="font-bold text-[#310264]">{d.title}</div>
-                                  <div className="text-[11px] text-[#5B4D72]">
+                                  <div className="font-bold text-[#162E6E]">{d.title}</div>
+                                  <div className="text-[11px] text-[#4A5878]">
                                     {d.doc_type} • {d.file_name}
                                   </div>
                                 </div>
@@ -1433,7 +1433,7 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
                                           onError(ex instanceof Error ? ex.message : 'Failed to verify document');
                                         }
                                       }}
-                                      className="rounded-lg bg-[#087F8C] px-2 py-1 text-[10px] font-bold text-white"
+                                      className="rounded-lg bg-[#17803A] px-2 py-1 text-[10px] font-bold text-white"
                                     >
                                       Verify
                                     </button>
@@ -1443,17 +1443,17 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
                             ))}
                           </div>
                           <div className="space-y-2">
-                            <h3 className="font-bold text-[#310264]">
+                            <h3 className="font-bold text-[#162E6E]">
                               External Registry Checks ({(profile360.checks || []).length})
                             </h3>
                             {(profile360.checks || []).map((c: any) => (
                               <div
                                 key={c.id}
-                                className="flex items-center justify-between rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-3"
+                                className="flex items-center justify-between rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-3"
                               >
                                 <div>
-                                  <div className="font-bold text-[#310264]">{c.provider}</div>
-                                  <div className="text-[11px] text-[#5B4D72]">{c.summary}</div>
+                                  <div className="font-bold text-[#162E6E]">{c.provider}</div>
+                                  <div className="text-[11px] text-[#4A5878]">{c.summary}</div>
                                 </div>
                                 <Badge tone="teal">{c.result_status}</Badge>
                               </div>
@@ -1465,61 +1465,61 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
                       {tab360 === 'collateral' && (
                         <div className="grid gap-4 lg:grid-cols-2">
                           <div className="space-y-2">
-                            <h3 className="font-bold text-[#310264]">
+                            <h3 className="font-bold text-[#162E6E]">
                               Pledged Assets & Infrastructure ({(profile360.assets || []).length})
                             </h3>
                             {(profile360.assets || []).length === 0 && (
-                              <p className="text-[#5B4D72]">No registered collateral items.</p>
+                              <p className="text-[#4A5878]">No registered collateral items.</p>
                             )}
                             {(profile360.assets || []).map((a: any) => (
                               <div
                                 key={a.id}
-                                className="flex items-center justify-between rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-3"
+                                className="flex items-center justify-between rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-3"
                               >
                                 <div>
-                                  <div className="font-bold text-[#310264]">{a.title}</div>
-                                  <div className="text-[11px] text-[#5B4D72]">
+                                  <div className="font-bold text-[#162E6E]">{a.title}</div>
+                                  <div className="text-[11px] text-[#4A5878]">
                                     {a.asset_category} • {a.pledgeable_legal_status}
                                   </div>
                                 </div>
-                                <div className="font-mono-num font-bold text-[#310264]">
+                                <div className="font-mono-num font-bold text-[#162E6E]">
                                   {formatKes(a.valuation_cents)}
                                 </div>
                               </div>
                             ))}
                           </div>
                           <div className="space-y-2">
-                            <h3 className="font-bold text-[#310264]">
+                            <h3 className="font-bold text-[#162E6E]">
                               Relationship Timeline & Cases ({(profile360.activities || []).length + (profile360.cases || []).length})
                             </h3>
                             {(profile360.cases || []).map((cs: any) => (
-                              <div key={cs.id} className="rounded-xl border border-[#F86805]/30 bg-[#FFF7ED] p-3">
-                                <div className="font-bold text-[#C84E00]">{cs.case_no} — {cs.subject}</div>
-                                <div className="text-[11px] text-[#5B4D72]">{cs.status} • {cs.priority}</div>
+                              <div key={cs.id} className="rounded-xl border border-[#F59E0B]/30 bg-[#FFF7ED] p-3">
+                                <div className="font-bold text-[#B54708]">{cs.case_no} — {cs.subject}</div>
+                                <div className="text-[11px] text-[#4A5878]">{cs.status} • {cs.priority}</div>
                               </div>
                             ))}
                             {(profile360.activities || []).map((act: any) => (
-                              <div key={act.id} className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-3">
-                                <div className="font-bold text-[#310264]">{act.subject}</div>
-                                <div className="text-[11px] text-[#5B4D72]">{act.summary}</div>
+                              <div key={act.id} className="rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-3">
+                                <div className="font-bold text-[#162E6E]">{act.subject}</div>
+                                <div className="text-[11px] text-[#4A5878]">{act.summary}</div>
                               </div>
                             ))}
                             {(profile360.receipts || []).map((rcp: any) => (
-                              <div key={rcp.id} className="flex items-center justify-between rounded-xl border border-[#087F8C]/25 bg-[#F0FDFA] p-3">
+                              <div key={rcp.id} className="flex items-center justify-between rounded-xl border border-[#17803A]/25 bg-[#F3FDF4] p-3">
                                 <div>
-                                  <div className="font-bold text-[#06636D]">{rcp.receipt_no} • {rcp.channel}</div>
-                                  <div className="text-[11px] text-[#5B4D72]">{rcp.facility_no} • {rcp.value_date}</div>
+                                  <div className="font-bold text-[#126430]">{rcp.receipt_no} • {rcp.channel}</div>
+                                  <div className="text-[11px] text-[#4A5878]">{rcp.facility_no} • {rcp.value_date}</div>
                                 </div>
-                                <div className="font-mono-num font-bold text-[#06636D]">{formatKes(rcp.amount_cents)}</div>
+                                <div className="font-mono-num font-bold text-[#126430]">{formatKes(rcp.amount_cents)}</div>
                               </div>
                             ))}
                             {(profile360.auditTrail || []).slice(0, 6).map((ev: any) => (
-                              <div key={ev.id} className="rounded-xl border border-[#E6E0F0] bg-white p-2.5">
-                                <div className="flex items-center justify-between text-[11px] font-bold text-[#310264]">
+                              <div key={ev.id} className="rounded-xl border border-[#DCE4F2] bg-white p-2.5">
+                                <div className="flex items-center justify-between text-[11px] font-bold text-[#162E6E]">
                                   <span>{ev.action}</span>
-                                  <span className="font-mono-num text-[10px] text-[#5B4D72]">{String(ev.created_at || '').slice(0, 16).replace('T', ' ')}</span>
+                                  <span className="font-mono-num text-[10px] text-[#4A5878]">{String(ev.created_at || '').slice(0, 16).replace('T', ' ')}</span>
                                 </div>
-                                <div className="text-[11px] text-[#5B4D72]">{ev.reason || ev.entity_type}</div>
+                                <div className="text-[11px] text-[#4A5878]">{ev.reason || ev.entity_type}</div>
                               </div>
                             ))}
                           </div>
@@ -1563,7 +1563,7 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
           >
             <div className="grid grid-cols-2 gap-2">
               <div>
-                <label className="mb-1 block font-bold text-[#310264]">Payroll Day</label>
+                <label className="mb-1 block font-bold text-[#162E6E]">Payroll Day</label>
                 <NumberField
                   type="number"
                   min={1}
@@ -1572,26 +1572,26 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
                   onChange={(e) =>
                     setEditSmeForm({ ...editSmeForm, payrollDayOfMonth: Number(e.target.value) })
                   }
-                  className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+                  className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
                 />
               </div>
               <div>
-                <label className="mb-1 block font-bold text-[#310264]">Next Payroll Date</label>
+                <label className="mb-1 block font-bold text-[#162E6E]">Next Payroll Date</label>
                 <input
                   type="date"
                   value={editSmeForm.nextPayrollDate}
                   onChange={(e) => setEditSmeForm({ ...editSmeForm, nextPayrollDate: e.target.value })}
-                  className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+                  className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
                 />
               </div>
             </div>
             <div className="grid grid-cols-3 gap-2">
               <div>
-                <label className="mb-1 block font-bold text-[#310264]">KYB Status</label>
+                <label className="mb-1 block font-bold text-[#162E6E]">KYB Status</label>
                 <select
                   value={editSmeForm.kybStatus}
                   onChange={(e) => setEditSmeForm({ ...editSmeForm, kybStatus: e.target.value })}
-                  className="w-full rounded-xl border border-[#E6E0F0] px-2.5 py-2"
+                  className="w-full rounded-xl border border-[#DCE4F2] px-2.5 py-2"
                 >
                   <option value="VERIFIED">VERIFIED</option>
                   <option value="PENDING">PENDING</option>
@@ -1600,11 +1600,11 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
                 </select>
               </div>
               <div>
-                <label className="mb-1 block font-bold text-[#310264]">Risk Grade</label>
+                <label className="mb-1 block font-bold text-[#162E6E]">Risk Grade</label>
                 <select
                   value={editSmeForm.riskGrade}
                   onChange={(e) => setEditSmeForm({ ...editSmeForm, riskGrade: e.target.value })}
-                  className="w-full rounded-xl border border-[#E6E0F0] px-2.5 py-2"
+                  className="w-full rounded-xl border border-[#DCE4F2] px-2.5 py-2"
                 >
                   <option value="A">A</option>
                   <option value="A-">A-</option>
@@ -1614,11 +1614,11 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
                 </select>
               </div>
               <div>
-                <label className="mb-1 block font-bold text-[#310264]">Lifecycle</label>
+                <label className="mb-1 block font-bold text-[#162E6E]">Lifecycle</label>
                 <select
                   value={editSmeForm.status}
                   onChange={(e) => setEditSmeForm({ ...editSmeForm, status: e.target.value })}
-                  className="w-full rounded-xl border border-[#E6E0F0] px-2.5 py-2"
+                  className="w-full rounded-xl border border-[#DCE4F2] px-2.5 py-2"
                 >
                   <option value="ACTIVE">ACTIVE</option>
                   <option value="ONBOARDING">ONBOARDING</option>
@@ -1628,11 +1628,11 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
               </div>
             </div>
             <div>
-              <label className="mb-1 block font-bold text-[#310264]">Relationship Manager</label>
+              <label className="mb-1 block font-bold text-[#162E6E]">Relationship Manager</label>
               <input
                 value={editSmeForm.relationshipManager}
                 onChange={(e) => setEditSmeForm({ ...editSmeForm, relationshipManager: e.target.value })}
-                className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+                className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
               />
             </div>
             <label className="block font-bold">Borrower Type
@@ -1641,8 +1641,8 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
                 <option value="SME">SME</option><option value="EMPLOYER">Employer</option><option value="BOTH">SME/Employer</option>
               </select>
             </label>
-            <div className="flex flex-wrap gap-4 rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-3">
-              <label className="flex items-center gap-2 font-semibold text-[#310264]">
+            <div className="flex flex-wrap gap-4 rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-3">
+              <label className="flex items-center gap-2 font-semibold text-[#162E6E]">
                 <input
                   type="checkbox"
                   checked={editSmeForm.salaryAdvanceEnabled}
@@ -1652,7 +1652,7 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
                 />
                 Salary Advance Enabled
               </label>
-              <label className="flex items-center gap-2 font-semibold text-[#310264]">
+              <label className="flex items-center gap-2 font-semibold text-[#162E6E]">
                 <input
                   type="checkbox"
                   checked={editSmeForm.payrollFinancingEnabled}
@@ -1708,14 +1708,14 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
           >
             {custData.smes.length > 1 && (
               <div>
-                <label className="mb-1 block font-bold text-[#310264]">Target SME Entity</label>
+                <label className="mb-1 block font-bold text-[#162E6E]">Target SME Entity</label>
                 <select
                   value={branchModalSme.id}
                   onChange={(e) => {
                     const found = custData.smes.find((s) => s.id === e.target.value);
                     if (found) setBranchModalSme(found);
                   }}
-                  className="w-full rounded-xl border border-[#E6E0F0] bg-white px-3 py-2 font-semibold text-[#310264]"
+                  className="w-full rounded-xl border border-[#DCE4F2] bg-white px-3 py-2 font-semibold text-[#162E6E]"
                 >
                   {custData.smes.map((s) => (
                     <option key={s.id} value={s.id}>{s.legal_name} ({s.county})</option>
@@ -1728,13 +1728,13 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
               placeholder="Branch / Site Name (e.g. Mombasa Road NOC)"
               value={branchForm.branchName}
               onChange={(e) => setBranchForm({ ...branchForm, branchName: e.target.value })}
-              className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+              className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
             />
             <div className="grid grid-cols-2 gap-2">
               <select
                 value={branchForm.branchType}
                 onChange={(e) => setBranchForm({ ...branchForm, branchType: e.target.value })}
-                className="rounded-xl border border-[#E6E0F0] px-3 py-2"
+                className="rounded-xl border border-[#DCE4F2] px-3 py-2"
               >
                 <option value="BRANCH">Regional Branch</option>
                 <option value="HEAD_OFFICE">Head Office</option>
@@ -1746,7 +1746,7 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
                 placeholder="County"
                 value={branchForm.county}
                 onChange={(e) => setBranchForm({ ...branchForm, county: e.target.value })}
-                className="rounded-xl border border-[#E6E0F0] px-3 py-2"
+                className="rounded-xl border border-[#DCE4F2] px-3 py-2"
               />
             </div>
             <input
@@ -1754,20 +1754,20 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
               placeholder="Physical Address / Building"
               value={branchForm.address}
               onChange={(e) => setBranchForm({ ...branchForm, address: e.target.value })}
-              className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+              className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
             />
             <div className="grid grid-cols-2 gap-2">
               <input
                 placeholder="GPS Coordinates (optional)"
                 value={branchForm.gpsCoords}
                 onChange={(e) => setBranchForm({ ...branchForm, gpsCoords: e.target.value })}
-                className="rounded-xl border border-[#E6E0F0] px-3 py-2"
+                className="rounded-xl border border-[#DCE4F2] px-3 py-2"
               />
               <input
                 placeholder="Site Contact Person"
                 value={branchForm.contactPerson}
                 onChange={(e) => setBranchForm({ ...branchForm, contactPerson: e.target.value })}
-                className="rounded-xl border border-[#E6E0F0] px-3 py-2"
+                className="rounded-xl border border-[#DCE4F2] px-3 py-2"
               />
             </div>
             <div className="grid grid-cols-2 gap-2">
@@ -1775,14 +1775,14 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
                 placeholder="Site Phone (optional)"
                 value={branchForm.phone}
                 onChange={(e) => setBranchForm({ ...branchForm, phone: e.target.value })}
-                className="rounded-xl border border-[#E6E0F0] px-3 py-2"
+                className="rounded-xl border border-[#DCE4F2] px-3 py-2"
               />
               <input
                 type="email"
                 placeholder="Site Email (optional)"
                 value={branchForm.email}
                 onChange={(e) => setBranchForm({ ...branchForm, email: e.target.value })}
-                className="rounded-xl border border-[#E6E0F0] px-3 py-2"
+                className="rounded-xl border border-[#DCE4F2] px-3 py-2"
               />
             </div>
             <button type="submit" className="rc-btn-primary w-full rounded-xl py-2.5 font-semibold">
@@ -1829,14 +1829,14 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
           >
             {custData.smes.length > 1 && (
               <div>
-                <label className="mb-1 block font-bold text-[#310264]">Target SME Entity</label>
+                <label className="mb-1 block font-bold text-[#162E6E]">Target SME Entity</label>
                 <select
                   value={directorModalSme.id}
                   onChange={(e) => {
                     const found = custData.smes.find((s) => s.id === e.target.value);
                     if (found) setDirectorModalSme(found);
                   }}
-                  className="w-full rounded-xl border border-[#E6E0F0] bg-white px-3 py-2 font-semibold text-[#310264]"
+                  className="w-full rounded-xl border border-[#DCE4F2] bg-white px-3 py-2 font-semibold text-[#162E6E]"
                 >
                   {custData.smes.map((s) => (
                     <option key={s.id} value={s.id}>{s.legal_name} ({s.county})</option>
@@ -1849,7 +1849,7 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
               placeholder="Full Name"
               value={directorForm.fullName}
               onChange={(e) => setDirectorForm({ ...directorForm, fullName: e.target.value })}
-              className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+              className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
             />
             <div className="grid grid-cols-2 gap-2">
               <input
@@ -1857,12 +1857,12 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
                 placeholder="National ID / Passport"
                 value={directorForm.nationalId}
                 onChange={(e) => setDirectorForm({ ...directorForm, nationalId: e.target.value })}
-                className="rounded-xl border border-[#E6E0F0] px-3 py-2"
+                className="rounded-xl border border-[#DCE4F2] px-3 py-2"
               />
               <select
                 value={directorForm.capacity}
                 onChange={(e) => setDirectorForm({ ...directorForm, capacity: e.target.value as any })}
-                className="rounded-xl border border-[#E6E0F0] px-3 py-2"
+                className="rounded-xl border border-[#DCE4F2] px-3 py-2"
               >
                 <option value="DIRECTOR">DIRECTOR</option>
                 <option value="BENEFICIAL_OWNER">BENEFICIAL_OWNER</option>
@@ -1875,14 +1875,14 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
                 placeholder="Phone (optional)"
                 value={directorForm.phone}
                 onChange={(e) => setDirectorForm({ ...directorForm, phone: e.target.value })}
-                className="rounded-xl border border-[#E6E0F0] px-3 py-2"
+                className="rounded-xl border border-[#DCE4F2] px-3 py-2"
               />
               <input
                 type="email"
                 placeholder="Email (optional)"
                 value={directorForm.email}
                 onChange={(e) => setDirectorForm({ ...directorForm, email: e.target.value })}
-                className="rounded-xl border border-[#E6E0F0] px-3 py-2"
+                className="rounded-xl border border-[#DCE4F2] px-3 py-2"
               />
             </div>
             <div className="grid grid-cols-2 items-center gap-2">
@@ -1893,9 +1893,9 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
                 placeholder="Ownership %"
                 value={directorForm.ownershipPct}
                 onChange={(e) => setDirectorForm({ ...directorForm, ownershipPct: Number(e.target.value) })}
-                className="rounded-xl border border-[#E6E0F0] px-3 py-2"
+                className="rounded-xl border border-[#DCE4F2] px-3 py-2"
               />
-              <label className="flex items-center gap-2 font-semibold text-[#310264]">
+              <label className="flex items-center gap-2 font-semibold text-[#162E6E]">
                 <input
                   type="checkbox"
                   checked={directorForm.verified}
@@ -1922,25 +1922,25 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
         }
       >
         {loading360 || !profile360 ? (
-          <div className="p-6 text-center text-xs text-[#5B4D72]">Loading unified 360 record...</div>
+          <div className="p-6 text-center text-xs text-[#4A5878]">Loading unified 360 record...</div>
         ) : (
           <div className="space-y-4 text-xs">
             <div className="grid grid-cols-2 gap-2.5">
-              <div className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-3">
-                <div className="text-[10px] font-bold uppercase text-[#5B4D72]">Facilities</div>
-                <div className="mt-1 font-mono-num text-sm font-extrabold text-[#310264]">
+              <div className="rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-3">
+                <div className="text-[10px] font-bold uppercase text-[#4A5878]">Facilities</div>
+                <div className="mt-1 font-mono-num text-sm font-extrabold text-[#162E6E]">
                   {(profile360.facilities || []).length} active
                 </div>
               </div>
-              <div className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-3">
-                <div className="text-[10px] font-bold uppercase text-[#5B4D72]">Portal Logins</div>
-                <div className="mt-1 font-mono-num text-sm font-extrabold text-[#087F8C]">
+              <div className="rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-3">
+                <div className="text-[10px] font-bold uppercase text-[#4A5878]">Portal Logins</div>
+                <div className="mt-1 font-mono-num text-sm font-extrabold text-[#17803A]">
                   {(profile360.portalUsers || []).length} provisioned
                 </div>
               </div>
             </div>
-            {profile360.type === 'SME' && <details className="rounded-xl border border-[#E6E0F0] p-3">
-              <summary className="cursor-pointer py-2 font-bold text-[#310264]">Workforce ({profile360.employees?.length || 0})</summary>
+            {profile360.type === 'SME' && <details className="rounded-xl border border-[#DCE4F2] p-3">
+              <summary className="cursor-pointer py-2 font-bold text-[#162E6E]">Workforce ({profile360.employees?.length || 0})</summary>
               <Workforce360 key={profile360.sme.id} employees={profile360.employees || []} branches={profile360.branches || []} preview={user?.isPreview}/>
             </details>}
             {profile360.assessments && <details className="rounded-xl border p-3 text-xs">
@@ -1955,9 +1955,9 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
             </details>}
             {(profile360.portalUsers || []).length > 0 && (
               <div className="space-y-1.5">
-                <div className="font-bold text-[#310264]">Linked Portal Accounts</div>
+                <div className="font-bold text-[#162E6E]">Linked Portal Accounts</div>
                 {(profile360.portalUsers || []).map((u: any) => (
-                  <div key={u.id} className="flex items-center justify-between rounded-lg border border-[#E6E0F0] bg-[#FAF8FD] px-3 py-2">
+                  <div key={u.id} className="flex items-center justify-between rounded-lg border border-[#DCE4F2] bg-[#F7F9FE] px-3 py-2">
                     <span><strong>{u.full_name}</strong> • {u.email}</span>
                     <Badge tone="purple">{u.role}</Badge>
                   </div>
@@ -1966,11 +1966,11 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
             )}
             {(profile360.facilities || []).length > 0 && (
               <div className="space-y-1.5">
-                <div className="font-bold text-[#310264]">Facilities</div>
+                <div className="font-bold text-[#162E6E]">Facilities</div>
                 {(profile360.facilities || []).map((f: any) => (
-                  <div key={f.id} className="flex items-center justify-between rounded-lg border border-[#E6E0F0] bg-[#FAF8FD] px-3 py-2">
+                  <div key={f.id} className="flex items-center justify-between rounded-lg border border-[#DCE4F2] bg-[#F7F9FE] px-3 py-2">
                     <span><strong>{f.facility_no}</strong> ({f.product_family})</span>
-                    <span className="font-mono-num font-bold text-[#F86805]">{formatKes(f.outstanding_principal_cents)}</span>
+                    <span className="font-mono-num font-bold text-[#0149C5]">{formatKes(f.outstanding_principal_cents)}</span>
                   </div>
                 ))}
               </div>

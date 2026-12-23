@@ -1,8 +1,8 @@
 /* Employee portal only. Use the workspace width, including at browser zoom. */
 .staff-workspace {
-  --ink: #281143;
-  --muted: #605371;
-  --stroke: #e3dcec;
+  --ink: #0F2353;
+  --muted: #4C5A77;
+  --stroke: #D8E0EF;
   color: var(--ink);
   container-type: inline-size;
   overflow-wrap: anywhere;
@@ -26,11 +26,11 @@ main[data-module="employee:dashboard"] .staff-workspace { padding-top:0; }
   position:relative; isolation:isolate; overflow:hidden;
   padding:20px; border-radius:21px; color:white;
   display:flex; flex-direction:column; justify-content:space-between; gap:10px;
-  font-size:14px; box-shadow:0 6px 14px #34124914;
+  font-size:14px; box-shadow:0 6px 14px #12295E14;
 }
-.staff-limit { background:linear-gradient(115deg,#38066b 3%,#71088b 56%,#a30a59); }
-.staff-salary { background:linear-gradient(122deg,#005758,#006b6b 70%,#085367); }
-.staff-recovery { background:linear-gradient(122deg,#251939,#4b225c 75%,#64225c); }
+.staff-limit { background:linear-gradient(115deg,#08287F 3%,#0E39AF 56%,#0B5BD3); }
+.staff-salary { background:linear-gradient(122deg,#275732,#326B3F 70%,#255730); }
+.staff-recovery { background:linear-gradient(122deg,#182745,#1A336D 75%,#1E3C80); }
 .staff-card::before,.staff-card::after {
   content:''; position:absolute; pointer-events:none; z-index:-1;
 }
@@ -55,45 +55,45 @@ main[data-module="employee:dashboard"] .staff-workspace { padding-top:0; }
 .staff-eye:hover { background:#ffffff30; }
 .staff-sum { font-size:clamp(22px,3cqi,30px); font-weight:800; letter-spacing:-.035em; line-height:1.18; }
 .staff-limit .staff-sum { font-size:clamp(30px,4cqi,42px); }
-.staff-tag { display:inline-block; background:#10051c42; border:1px solid #ffffff5e; padding:3px 10px; border-radius:18px; font-weight:650; font-size:13px; }
+.staff-tag { display:inline-block; background:#06102842; border:1px solid #ffffff5e; padding:3px 10px; border-radius:18px; font-weight:650; font-size:13px; }
 .staff-actions { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:10px; }
 .staff-actions button, .staff-panel, .staff-record {
-  background:white; border:1px solid var(--stroke); border-radius:17px; box-shadow:0 3px 8px #38074a06;
+  background:white; border:1px solid var(--stroke); border-radius:17px; box-shadow:0 3px 8px #0C256406;
 }
 .staff-actions button {
   color:var(--ink); display:flex; align-items:center; justify-content:center; flex-direction:column;
   gap:8px; font-weight:650; padding:14px 6px;
 }
-.staff-actions button span { background:#f1e7fb; color:#660ca0; width:42px; height:42px; }
-.staff-actions button:nth-child(2) span { background:#ddf6f1; color:#06635d; }
+.staff-actions button span { background:#E3ECFE; color:#0A37B7; width:42px; height:42px; }
+.staff-actions button:nth-child(2) span { background:#E2F6E5; color:#2D6339; }
 .staff-actions button:nth-child(3) span { background:#fff0dd; color:#953905; }
-.staff-actions button:nth-child(4) span { background:#fce8f1; color:#a30653; }
+.staff-actions button:nth-child(4) span { background:#E6EEFD; color:#0149C5; }
 .staff-actions button:nth-child(5) span { background:#e6edfc; color:#2f4596; }
-.staff-actions button:hover, .staff-latest:hover, .staff-record:hover { border-color:#9d66b4; background:#fdfaff; }
+.staff-actions button:hover, .staff-latest:hover, .staff-record:hover { border-color:#587DCD; background:#F9FBFF; }
 .staff-panel { padding:18px; }
 .staff-panel h2, .staff-checks summary, .staff-records h3 { font-size:18px; font-weight:750; }
 .staff-panel :is(h2,summary) + p, .staff-sim p { color:var(--muted); font-size:14px; }
 .staff-primary, .staff-link {
-  display:inline-flex; align-items:center; justify-content:center; gap:6px; font-weight:700; color:#590783;
+  display:inline-flex; align-items:center; justify-content:center; gap:6px; font-weight:700; color:#082E9A;
 }
-.staff-primary { background:#52097d; border-radius:12px; padding:10px 16px; color:white; }
-.staff-primary:hover { background:#35024f; }
+.staff-primary { background:#072B91; border-radius:12px; padding:10px 16px; color:white; }
+.staff-primary:hover { background:#072267; }
 .staff-link:hover { text-decoration:underline; }
 .staff-checks summary { padding:9px 0; }
 .staff-checks { padding-block:9px; }
 .staff-check-grid { display:grid; gap:6px; margin-block:14px; }
-.staff-check-grid > div { background:#f8f6fb; border-radius:10px; padding:10px 12px; font-size:14px; }
+.staff-check-grid > div { background:#F5F7FC; border-radius:10px; padding:10px 12px; font-size:14px; }
 .staff-check-grid b { color:#932e04; }
-.staff-check-grid b[data-pass="true"] { color:#046254; }
+.staff-check-grid b[data-pass="true"] { color:#296236; }
 .staff-latest { width:100%; justify-content:flex-start; text-align:left; font-weight:650; }
 .staff-latest svg:last-child { margin-left:auto; }
 .staff-advance { align-items:start; }
 .staff-sim { display:grid; gap:14px; }
 .staff-sim h2 { display:flex; align-items:center; gap:8px; }
 .staff-sim label { font-weight:600; font-size:14px; }
-.staff-sim input { width:100%; border:1px solid #9585ac; padding:10px; border-radius:10px; margin-top:6px; display:block; }
-.staff-advance :is(input,select) { font-size:16px; border-color:#9585ac; }
-.staff-sim dl, .staff-record-body dl { font-size:14px; background:#f8f6fb; border-radius:12px; padding:10px 14px; }
+.staff-sim input { width:100%; border:1px solid #7B8EB3; padding:10px; border-radius:10px; margin-top:6px; display:block; }
+.staff-advance :is(input,select) { font-size:16px; border-color:#7B8EB3; }
+.staff-sim dl, .staff-record-body dl { font-size:14px; background:#F5F7FC; border-radius:12px; padding:10px 14px; }
 .staff-sim dl div, .staff-record-body dl div { padding-block:6px; }
 .staff-sim dd, .staff-record-body dd { font-weight:700; }
 .staff-records h3 { margin-bottom:8px; }
@@ -162,7 +162,7 @@ body:has(.staff-workspace) > .fixed:has(article[aria-label^="Loan statement "]) 
 }
 
 .staff-private { display:inline-flex; align-items:center; gap:8px; max-width:100%; flex-wrap:wrap; }
-.staff-private .staff-eye { border-color:#dacde5; background:white; color:#4d0972; }
+.staff-private .staff-eye { border-color:#C7D3EB; background:white; color:#072886; }
 .staff-salary::after { display:none; }
 .staff-history { display:grid; gap:16px; grid-template-columns:minmax(0,1fr); }
 .staff-history-heading, .staff-tools, .staff-month {
@@ -173,31 +173,31 @@ body:has(.staff-workspace) > .fixed:has(article[aria-label^="Loan statement "]) 
 .staff-tools > div { padding-block:0; background:transparent; }
 .staff-history .staff-tools button { min-height:44px; white-space:normal; }
 .staff-tools .staff-link { padding:0 8px; }
-.staff-history .staff-tools button:last-child:not(.staff-link) { background:#500875; color:white; }
-.staff-history > article { border-radius:18px; box-shadow:0 6px 24px #250a4b08; }
-.staff-history > article > header { background:linear-gradient(114deg,#310264,#810c91); }
+.staff-history .staff-tools button:last-child:not(.staff-link) { background:#07298A; color:white; }
+.staff-history > article { border-radius:18px; box-shadow:0 6px 24px #081F5A08; }
+.staff-history > article > header { background:linear-gradient(114deg,#162E6E,#1342BE); }
 .staff-history > article > header > div:first-child { flex:1; }
 .staff-history .staff-paid h2 { font-size:19px; font-weight:750; }
 .staff-history .staff-records { margin-top:14px; }
-.staff-month { padding:10px 14px; background:#f5effc; color:#490574; border-radius:10px; gap:6px; }
+.staff-month { padding:10px 14px; background:#ECF2FF; color:#052585; border-radius:10px; gap:6px; }
 .staff-month h3 { font-size:15px; font-weight:700; margin:0; }
 .staff-month span { font-size:13px; }
 .staff-record > summary { display:grid; grid-template-columns:1.4fr 1fr 1fr 1fr auto; align-items:center; gap:12px; list-style:none; }
 .staff-record > summary::-webkit-details-marker { display:none; }
-.staff-record > summary small { display:block; color:#655571; font-weight:500; }
+.staff-record > summary small { display:block; color:#4F5C78; font-weight:500; }
 .staff-record > summary b { display:block; font-size:15px; }
 .staff-record > summary > span:nth-child(n+3) { text-align:right; }
 .staff-record[open] > summary > svg { transform:rotate(180deg); }
-.staff-entry-id { display:flex; gap:10px; align-items:center; color:#41096b; }
+.staff-entry-id { display:flex; gap:10px; align-items:center; color:#052379; }
 .staff-entry-status { justify-self:start; font-size:13px; font-weight:650; border-radius:12px; padding:4px 10px; color:#773a0d; background:#fff0d7; }
-.staff-entry-status:is([data-status^="SETTLED"],[data-status="DISBURSED"]) { background:#daf7ee; color:#065c4e; }
-.staff-entry-status:is([data-status="FAILED"],[data-status="EMPLOYER_OVERDUE"]) { background:#ffe6e9; color:#9b1034; }
+.staff-entry-status:is([data-status^="SETTLED"],[data-status="DISBURSED"]) { background:#DFF7E2; color:#265C33; }
+.staff-entry-status:is([data-status="FAILED"],[data-status="EMPLOYER_OVERDUE"]) { background:#ffe6e9; color:#9C1513; }
 .staff-record-body > dl { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr)); gap:4px 22px; }
 .staff-record-body > dl > div { flex-direction:column; align-items:flex-start; gap:2px; }
-.staff-record-body dt { color:#625476; }
-.staff-empty { padding:clamp(18px,4cqi,40px); color:white; background:linear-gradient(125deg,#300061,#820d89); border-radius:18px; border-bottom:4px solid #ff8703; }
+.staff-record-body dt { color:#4B5B7C; }
+.staff-empty { padding:clamp(18px,4cqi,40px); color:white; background:linear-gradient(125deg,#042073,#1542BA); border-radius:18px; border-bottom:4px solid #ff8703; }
 .staff-empty h2 { font-size:20px; font-weight:750; margin:14px 0 6px; }
-.staff-empty button { margin-top:20px; border-radius:12px; padding:8px 16px; background:white; color:#490574; font-weight:700; }
+.staff-empty button { margin-top:20px; border-radius:12px; padding:8px 16px; background:white; color:#052585; font-weight:700; }
 @container (max-width:760px) {
   .staff-record > summary { grid-template-columns:minmax(0,1fr) minmax(0,1fr) 20px; gap:10px; }
   .staff-record > summary > svg { grid-column:3; grid-row:1; }

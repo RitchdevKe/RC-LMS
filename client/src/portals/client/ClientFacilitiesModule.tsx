@@ -579,8 +579,8 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
       {isFacilitiesView ? (
         <>
           {/* ACTIVE LOANS EXECUTIVE HERO */}
-          <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#230347] via-[#310264] to-[#56117e] p-6 sm:p-7 text-white shadow-xl">
-            <div className="absolute -right-12 -top-12 h-56 w-56 rounded-full bg-[#FE9A02]/20 blur-3xl pointer-events-none" />
+          <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#051A57] via-[#162E6E] to-[#0B3093] p-6 sm:p-7 text-white shadow-xl">
+            <div className="absolute -right-12 -top-12 h-56 w-56 rounded-full bg-[#7BE495]/20 blur-3xl pointer-events-none" />
             <div className="relative flex flex-col lg:flex-row lg:items-center lg:justify-between gap-5">
               <div className="space-y-2 max-w-2xl">
                 <div className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3 py-1 text-xs font-semibold uppercase tracking-wider text-amber-200">
@@ -590,7 +590,7 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
                 <h2 className="text-2xl sm:text-3xl font-bold tracking-tight">
                   Active Loans, Payoff Quotes &amp; Facility Statements
                 </h2>
-                <p className="text-sm text-purple-100/90 leading-relaxed">
+                <p className="text-sm text-blue-100/90 leading-relaxed">
                   Monitor principal amortization, inspect full loan ledgers, generate instant early settlement quotes,
                   or trigger manual and Paybill split repayments.
                 </p>
@@ -598,7 +598,7 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
 
               <div className="flex flex-wrap items-center gap-3 shrink-0">
                 <div className="rounded-2xl bg-white/10 border border-white/15 px-4 py-3 backdrop-blur-md">
-                  <p className="text-[11px] uppercase tracking-wider text-purple-200 font-semibold">
+                  <p className="text-[11px] uppercase tracking-wider text-blue-200 font-semibold">
                     Portfolio Health
                   </p>
                   <p className="mt-0.5 text-base font-bold flex items-center gap-1.5">
@@ -627,7 +627,7 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
                     type="button"
                     onClick={onReload}
                     disabled={loadingSchedules}
-                    className="inline-flex items-center justify-center gap-2 rounded-xl bg-white text-[#310264] hover:bg-purple-50 px-4 py-2 text-xs font-bold shadow-xs"
+                    className="inline-flex items-center justify-center gap-2 rounded-xl bg-white text-[#162E6E] hover:bg-blue-50 px-4 py-2 text-xs font-bold shadow-xs"
                   >
                     <RefreshCw className={`w-3.5 h-3.5 ${loadingSchedules ? 'animate-spin' : ''}`} />
                     Refresh Portfolio
@@ -639,19 +639,19 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
 
           {/* 4-CARD PORTFOLIO KPI STRIP */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5 shadow-xs">
-              <p className="text-xs font-semibold text-[#5B4D72]">Total Approved Limits</p>
-              <p className="mt-1.5 text-2xl font-bold font-mono text-[#0f172a]">
+            <div className="rounded-2xl border border-[#DCE4F2] bg-white p-5 shadow-xs">
+              <p className="text-xs font-semibold text-[#4A5878]">Total Approved Limits</p>
+              <p className="mt-1.5 text-2xl font-bold font-mono text-[#0F1B3D]">
                 {formatKes(portfolioStats.totalApprovedCents)}
               </p>
-              <p className="mt-1 text-[11px] text-[#5B4D72]">{facilities.length} facility line(s)</p>
+              <p className="mt-1 text-[11px] text-[#4A5878]">{facilities.length} facility line(s)</p>
             </div>
-            <div className="rounded-2xl border border-purple-200 bg-purple-50/40 p-5 shadow-xs">
-              <p className="text-xs font-semibold text-purple-800">Total Disbursed Principal</p>
-              <p className="mt-1.5 text-2xl font-bold font-mono text-purple-950">
+            <div className="rounded-2xl border border-blue-200 bg-blue-50/40 p-5 shadow-xs">
+              <p className="text-xs font-semibold text-blue-800">Total Disbursed Principal</p>
+              <p className="mt-1.5 text-2xl font-bold font-mono text-blue-950">
                 {formatKes(portfolioStats.totalDisbursedCents)}
               </p>
-              <p className="mt-1 text-[11px] text-purple-700">
+              <p className="mt-1 text-[11px] text-blue-700">
                 Principal repaid: {formatKes(portfolioStats.totalRepaidPrincipalCents)}
               </p>
             </div>
@@ -677,7 +677,7 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
           </div>
 
           {/* SEARCH & STATUS FILTER BAR */}
-          <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-xs flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 text-xs">
+          <div className="rounded-2xl border border-[#DCE4F2] bg-white p-4 shadow-xs flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 text-xs">
             <div className="relative flex-1 max-w-md">
               <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
@@ -685,7 +685,7 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Search by facility no., product family, or agreement ref..."
-                className="w-full rounded-xl border border-[#E6E0F0] pl-9 pr-3 py-2 focus:outline-none focus:ring-2 focus:ring-[#310264]"
+                className="w-full rounded-xl border border-[#DCE4F2] pl-9 pr-3 py-2 focus:outline-none focus:ring-2 focus:ring-[#162E6E]"
               />
             </div>
             <div className="flex flex-wrap items-center gap-1.5">
@@ -697,8 +697,8 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
                   onClick={() => setStatusFilter(st)}
                   className={`rounded-xl px-3 py-1.5 font-semibold transition-colors ${
                     statusFilter === st
-                      ? 'bg-[#310264] text-white'
-                      : 'bg-[#FAF8FD] text-[#5B4D72] hover:bg-purple-50'
+                      ? 'bg-[#162E6E] text-white'
+                      : 'bg-[#F7F9FE] text-[#4A5878] hover:bg-blue-50'
                   }`}
                 >
                   {st}
@@ -709,10 +709,10 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
 
           {/* UPGRADED FACILITY CARDS */}
           {filteredFacilities.length === 0 ? (
-            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-10 text-center space-y-3">
+            <div className="rounded-2xl border border-[#DCE4F2] bg-white p-10 text-center space-y-3">
               <Wallet className="w-8 h-8 text-slate-300 mx-auto" />
-              <p className="text-sm font-semibold text-[#0f172a]">No matching loan facilities found</p>
-              <p className="text-xs text-[#5B4D72]">
+              <p className="text-sm font-semibold text-[#0F1B3D]">No matching loan facilities found</p>
+              <p className="text-xs text-[#4A5878]">
                 Adjust your search filters or apply for working capital / digital infrastructure financing in Products.
               </p>
             </div>
@@ -736,22 +736,22 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
                 return (
                   <div
                     key={f.id}
-                    className="rounded-2xl border border-[#E6E0F0] bg-white shadow-sm overflow-hidden text-xs"
+                    className="rounded-2xl border border-[#DCE4F2] bg-white shadow-sm overflow-hidden text-xs"
                   >
                     <div
                       className={`h-1.5 w-full ${
                         f.status === 'OVERDUE'
                           ? 'bg-rose-600'
                           : f.status === 'SETTLED'
-                          ? 'bg-[#087F8C]'
-                          : 'bg-gradient-to-r from-[#310264] via-[#A30653] to-[#F86805]'
+                          ? 'bg-[#17803A]'
+                          : 'bg-gradient-to-r from-[#162E6E] via-[#0149C5] to-[#126430]'
                       }`}
                     />
                     <div className="p-6 space-y-5">
                       <div className="flex flex-col md:flex-row md:items-start md:justify-between gap-3">
                         <div className="space-y-1.5">
                           <div className="flex flex-wrap items-center gap-2">
-                            <span className="font-mono font-bold text-base text-[#310264]">{f.facility_no} {(f as any).account_no&&' · Loan account '+(f as any).account_no}</span>
+                            <span className="font-mono font-bold text-base text-[#162E6E]">{f.facility_no} {(f as any).account_no&&' · Loan account '+(f as any).account_no}</span>
                             <Badge tone="purple">{f.product_family.replace(/_/g, ' ')}</Badge>
                             <Badge tone="slate">{f.structure}</Badge>
                             <Badge tone={facilityBadgeTone(f.status)}>{f.status}</Badge>
@@ -760,7 +760,7 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
                               <Badge tone="teal">Split Paybill Active ({splitMandate?.company_paybill_no})</Badge>
                             )}
                           </div>
-                          <p className="text-[#5B4D72]">
+                          <p className="text-[#4A5878]">
                             Obligor: <strong>{f.obligor_name}</strong> • Rate:{' '}
                             <strong className="font-mono">{(f.interest_rate_bps / 100).toFixed(2)}% / mo</strong> •
                             Agreement: <span className="font-mono">{f.agreement_ref || 'Standard'}</span>
@@ -768,13 +768,13 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
                         </div>
 
                         <div className="text-left md:text-right shrink-0">
-                          <p className="text-[11px] uppercase tracking-wider text-[#5B4D72] font-semibold">
+                          <p className="text-[11px] uppercase tracking-wider text-[#4A5878] font-semibold">
                             Maturity Date
                           </p>
-                          <p className="font-mono font-bold text-sm text-[#0f172a]">
+                          <p className="font-mono font-bold text-sm text-[#0F1B3D]">
                             {f.maturity_date || '—'}
                             {daysToMaturity !== null && (
-                              <span className="ml-1.5 text-[11px] font-normal text-[#5B4D72]">
+                              <span className="ml-1.5 text-[11px] font-normal text-[#4A5878]">
                                 ({daysToMaturity >= 0 ? `${daysToMaturity}d left` : `${Math.abs(daysToMaturity)}d past`})
                               </span>
                             )}
@@ -784,15 +784,15 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
 
                       {/* Repayment Progress Bar */}
                       <div className="space-y-1.5">
-                        <div className="flex justify-between font-semibold text-[#5B4D72]">
+                        <div className="flex justify-between font-semibold text-[#4A5878]">
                           <span>Principal Amortization Progress</span>
-                          <span className="font-mono text-[#310264]">
+                          <span className="font-mono text-[#162E6E]">
                             {formatKes(repaid)} repaid ({progressPct}%)
                           </span>
                         </div>
                         <div className="h-3 w-full rounded-full bg-slate-100 border border-slate-200 overflow-hidden">
                           <div
-                            className="h-full rounded-full bg-gradient-to-r from-[#310264] to-[#087F8C] transition-all duration-500"
+                            className="h-full rounded-full bg-gradient-to-r from-[#162E6E] to-[#126430] transition-all duration-500"
                             style={{ width: `${progressPct}%` }}
                           />
                         </div>
@@ -800,30 +800,30 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
 
                       {/* 4-Metric Balance Grid */}
                       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-                        <div className="rounded-xl bg-[#FAF8FD] border border-[#E6E0F0] p-3">
-                          <p className="text-[11px] text-[#5B4D72]">Approved Limit</p>
-                          <p className="mt-0.5 font-mono font-bold text-sm text-[#0f172a]">
+                        <div className="rounded-xl bg-[#F7F9FE] border border-[#DCE4F2] p-3">
+                          <p className="text-[11px] text-[#4A5878]">Approved Limit</p>
+                          <p className="mt-0.5 font-mono font-bold text-sm text-[#0F1B3D]">
                             {formatKes(f.approved_limit_cents)}
                           </p>
                         </div>
-                        <div className="rounded-xl bg-[#FAF8FD] border border-[#E6E0F0] p-3">
-                          <p className="text-[11px] text-[#5B4D72]">Disbursed Principal</p>
-                          <p className="mt-0.5 font-mono font-bold text-sm text-[#0f172a]">
+                        <div className="rounded-xl bg-[#F7F9FE] border border-[#DCE4F2] p-3">
+                          <p className="text-[11px] text-[#4A5878]">Disbursed Principal</p>
+                          <p className="mt-0.5 font-mono font-bold text-sm text-[#0F1B3D]">
                             {formatKes(disbursed)}
                           </p>
                         </div>
                         <div className="rounded-xl bg-amber-50/50 border border-amber-200 p-3">
                           <p className="text-[11px] text-amber-900">Outstanding Principal</p>
-                          <p className="mt-0.5 font-mono font-bold text-sm text-[#F86805]">
+                          <p className="mt-0.5 font-mono font-bold text-sm text-[#0149C5]">
                             {formatKes(outstanding)}
                           </p>
                         </div>
-                        <div className="rounded-xl bg-teal-50/50 border border-teal-200 p-3">
-                          <p className="text-[11px] text-teal-800">Accrued &amp; Next Due</p>
-                          <p className="mt-0.5 font-mono font-bold text-sm text-teal-950">
+                        <div className="rounded-xl bg-emerald-50/50 border border-emerald-200 p-3">
+                          <p className="text-[11px] text-emerald-800">Accrued &amp; Next Due</p>
+                          <p className="mt-0.5 font-mono font-bold text-sm text-emerald-950">
                             {formatKes(f.accrued_interest_fees_cents)}
                           </p>
-                          <p className="text-[10px] text-teal-700">Due: {f.next_due_date || '—'}</p>
+                          <p className="text-[10px] text-emerald-700">Due: {f.next_due_date || '—'}</p>
                         </div>
                       </div>
 
@@ -873,7 +873,7 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
 
                       {/* Action Footer */}
                       <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
-                        <div className="text-[11px] text-[#5B4D72]">
+                        <div className="text-[11px] text-[#4A5878]">
                           Mode: <strong>{f.repayment_mode.replace(/_/g, ' ')}</strong> • Cleared Receipts:{' '}
                           <strong>{receipts.filter((r) => r.facility_id === f.id && r.clearing_status === 'CLEARED').length}</strong>
                         </div>
@@ -881,7 +881,7 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
                           <button
                             type="button"
                             onClick={() => openStatementDrawer(f.id)}
-                            className="inline-flex items-center gap-1.5 rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] hover:bg-purple-50 px-3 py-1.5 font-semibold text-[#310264]"
+                            className="inline-flex items-center gap-1.5 rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] hover:bg-blue-50 px-3 py-1.5 font-semibold text-[#162E6E]"
                           >
                             <FileText className="w-3.5 h-3.5" />
                             Statement &amp; Ledger
@@ -897,7 +897,7 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
                           <button
                             type="button"
                             onClick={() => setScheduleDrawerFacId(f.id)}
-                            className="inline-flex items-center gap-1.5 rounded-xl border border-[#E6E0F0] bg-white hover:bg-slate-50 px-3 py-1.5 font-semibold text-slate-700"
+                            className="inline-flex items-center gap-1.5 rounded-xl border border-[#DCE4F2] bg-white hover:bg-slate-50 px-3 py-1.5 font-semibold text-slate-700"
                           >
                             <Calendar className="w-3.5 h-3.5" />
                             View Schedule
@@ -908,7 +908,7 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
                               onClick={() =>
                                 openInPlacePayModal(f.id, suggestedPayKes, 'Instalment Repayment')
                               }
-                              className="inline-flex items-center gap-1.5 rounded-xl bg-[#F86805] hover:bg-[#e05b00] px-3.5 py-1.5 font-bold text-white"
+                              className="inline-flex items-center gap-1.5 rounded-xl bg-[#17803A] hover:bg-[#126430] px-3.5 py-1.5 font-bold text-white"
                             >
                               Pay Now
                               <ArrowRight className="w-3.5 h-3.5" />
@@ -926,17 +926,17 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
       ) : (
         <>
           {/* SCHEDULES — DEEP TEAL HERO */}
-          <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#064e56] via-[#087F8C] to-[#0d9488] p-6 sm:p-7 text-white shadow-xl">
+          <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#254F2E] via-[#126430] to-[#126430] p-6 sm:p-7 text-white shadow-xl">
             <div className="relative flex flex-col lg:flex-row lg:items-center lg:justify-between gap-5">
               <div className="space-y-2 max-w-2xl">
-                <div className="inline-flex items-center gap-2 rounded-full bg-white/15 px-3 py-1 text-xs font-semibold uppercase tracking-wider text-teal-50">
+                <div className="inline-flex items-center gap-2 rounded-full bg-white/15 px-3 py-1 text-xs font-semibold uppercase tracking-wider text-emerald-50">
                   <Calendar className="w-3.5 h-3.5" />
                   Amortization Calendar &amp; Prepayment Planner
                 </div>
                 <h2 className="text-2xl sm:text-3xl font-bold tracking-tight">
                   Repayment Schedules &amp; Daily Split Equivalents
                 </h2>
-                <p className="text-sm text-teal-50/90">
+                <p className="text-sm text-emerald-50/90">
                   Inspect itemized principal and interest instalments, test lump-sum prepayments, or export due dates directly to your calendar.
                 </p>
               </div>
@@ -944,7 +944,7 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
                 <select
                   value={selectedFacilityId}
                   onChange={(e) => setSelectedFacilityId(e.target.value)}
-                  className="rounded-xl bg-white text-[#064e56] px-3.5 py-2 text-xs font-bold shadow-xs focus:outline-none"
+                  className="rounded-xl bg-white text-[#254F2E] px-3.5 py-2 text-xs font-bold shadow-xs focus:outline-none"
                 >
                   <option value="ALL">All Facilities ({facilities.length})</option>
                   {facilities.map((f) => (
@@ -966,7 +966,7 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
                   type="button"
                   onClick={exportCalendarIcs}
                   disabled={scheduleRowsCombined.length === 0}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-white text-[#064e56] hover:bg-teal-50 px-3.5 py-2 text-xs font-bold shadow-xs disabled:opacity-40"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-white text-[#254F2E] hover:bg-emerald-50 px-3.5 py-2 text-xs font-bold shadow-xs disabled:opacity-40"
                 >
                   <CalendarPlus className="w-3.5 h-3.5" />
                   Add to Calendar (.ics)
@@ -977,21 +977,21 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
 
           {/* 4-CARD SCHEDULE KPI STRIP */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5 shadow-xs">
-              <p className="text-xs font-semibold text-[#5B4D72]">Next Instalment Due</p>
-              <p className="mt-1.5 text-2xl font-bold font-mono text-[#0f172a]">
+            <div className="rounded-2xl border border-[#DCE4F2] bg-white p-5 shadow-xs">
+              <p className="text-xs font-semibold text-[#4A5878]">Next Instalment Due</p>
+              <p className="mt-1.5 text-2xl font-bold font-mono text-[#0F1B3D]">
                 {formatKes(scheduleKpis.nextDueAmountCents)}
               </p>
-              <p className="mt-1 text-[11px] text-[#5B4D72]">
+              <p className="mt-1 text-[11px] text-[#4A5878]">
                 Due date: <strong>{scheduleKpis.nextDueDate || 'All Settled'}</strong>
               </p>
             </div>
-            <div className="rounded-2xl border border-teal-200 bg-teal-50/40 p-5 shadow-xs">
-              <p className="text-xs font-semibold text-teal-800">Instalments Completed</p>
-              <p className="mt-1.5 text-2xl font-bold font-mono text-teal-950">
+            <div className="rounded-2xl border border-emerald-200 bg-emerald-50/40 p-5 shadow-xs">
+              <p className="text-xs font-semibold text-emerald-800">Instalments Completed</p>
+              <p className="mt-1.5 text-2xl font-bold font-mono text-emerald-950">
                 {scheduleKpis.paidCount} / {scheduleKpis.paidCount + scheduleKpis.remainingCount}
               </p>
-              <p className="mt-1 text-[11px] text-teal-700">{scheduleKpis.remainingCount} remaining</p>
+              <p className="mt-1 text-[11px] text-emerald-700">{scheduleKpis.remainingCount} remaining</p>
             </div>
             <div className="rounded-2xl border border-emerald-200 bg-emerald-50/40 p-5 shadow-xs">
               <p className="text-xs font-semibold text-emerald-800">Early Payoff Today</p>
@@ -1000,26 +1000,26 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
               </p>
               <p className="mt-1 text-[11px] text-emerald-700">Principal + accrued to {todayIso}</p>
             </div>
-            <div className="rounded-2xl border border-purple-200 bg-purple-50/40 p-5 shadow-xs">
-              <p className="text-xs font-semibold text-purple-800">Est. Daily Split Target</p>
-              <p className="mt-1.5 text-2xl font-bold font-mono text-purple-950">
+            <div className="rounded-2xl border border-blue-200 bg-blue-50/40 p-5 shadow-xs">
+              <p className="text-xs font-semibold text-blue-800">Est. Daily Split Target</p>
+              <p className="mt-1.5 text-2xl font-bold font-mono text-blue-950">
                 {formatKes(scheduleKpis.totalDailyTargetCents)}
               </p>
-              <p className="mt-1 text-[11px] text-purple-700">
+              <p className="mt-1 text-[11px] text-blue-700">
                 +{formatKes(scheduleKpis.totalDailyFeeCents)} M-Pesa B2B tariff
               </p>
             </div>
           </div>
 
           {/* INTERACTIVE WHAT-IF PREPAYMENT SIMULATOR + MODE TOGGLE */}
-          <div className="rounded-2xl border border-[#E6E0F0] bg-white p-6 shadow-xs space-y-4 text-xs">
+          <div className="rounded-2xl border border-[#DCE4F2] bg-white p-6 shadow-xs space-y-4 text-xs">
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
               <div>
-                <h3 className="text-base font-bold text-[#0f172a] flex items-center gap-2">
-                  <Sliders className="w-4 h-4 text-[#087F8C]" />
+                <h3 className="text-base font-bold text-[#0F1B3D] flex items-center gap-2">
+                  <Sliders className="w-4 h-4 text-[#17803A]" />
                   &ldquo;What-If&rdquo; Extra Prepayment Simulator
                 </h3>
-                <p className="text-[#5B4D72] mt-0.5">
+                <p className="text-[#4A5878] mt-0.5">
                   Simulate an extra lump-sum payment today to estimate interest saved and months reduced.
                 </p>
               </div>
@@ -1028,7 +1028,7 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
                   type="button"
                   onClick={() => setScheduleMode('MONTHLY')}
                   className={`rounded-lg px-3 py-1.5 font-semibold ${
-                    scheduleMode === 'MONTHLY' ? 'bg-white text-[#310264] shadow-xs' : 'text-slate-600'
+                    scheduleMode === 'MONTHLY' ? 'bg-white text-[#162E6E] shadow-xs' : 'text-slate-600'
                   }`}
                 >
                   Monthly Amortization
@@ -1037,7 +1037,7 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
                   type="button"
                   onClick={() => setScheduleMode('DAILY_SPLIT')}
                   className={`rounded-lg px-3 py-1.5 font-semibold ${
-                    scheduleMode === 'DAILY_SPLIT' ? 'bg-white text-[#087F8C] shadow-xs' : 'text-slate-600'
+                    scheduleMode === 'DAILY_SPLIT' ? 'bg-white text-[#17803A] shadow-xs' : 'text-slate-600'
                   }`}
                 >
                   Daily Split-Paybill View
@@ -1046,11 +1046,11 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
             </div>
 
             {whatIfImpact.outKes > 0 && (
-              <div className="grid gap-4 lg:grid-cols-12 items-center rounded-2xl bg-[#FAF8FD] border border-[#E6E0F0] p-4">
+              <div className="grid gap-4 lg:grid-cols-12 items-center rounded-2xl bg-[#F7F9FE] border border-[#DCE4F2] p-4">
                 <div className="lg:col-span-5 space-y-2">
                   <div className="flex justify-between font-semibold">
                     <span className="text-slate-600">Extra Lump-Sum Today</span>
-                    <span className="font-mono font-bold text-[#310264]">
+                    <span className="font-mono font-bold text-[#162E6E]">
                       {formatKes(whatIfImpact.clampedPrepay * 100)}
                     </span>
                   </div>
@@ -1061,13 +1061,13 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
                     step={0.01}
                     value={whatIfImpact.clampedPrepay}
                     onChange={(e) => setWhatIfPrepayKes(Number(e.target.value))}
-                    className="w-full accent-[#087F8C]"
+                    className="w-full accent-[#17803A]"
                   />
                 </div>
                 <div className="lg:col-span-5 grid grid-cols-3 gap-2">
                   <div className="rounded-xl bg-white p-2.5 border border-slate-200">
                     <span className="text-[10px] text-slate-500 block">New Balance</span>
-                    <span className="font-mono font-bold text-[#0f172a]">
+                    <span className="font-mono font-bold text-[#0F1B3D]">
                       {formatKes(whatIfImpact.newRemainingKes * 100)}
                     </span>
                   </div>
@@ -1077,9 +1077,9 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
                       {formatKes(whatIfImpact.interestSavedKes * 100)}
                     </span>
                   </div>
-                  <div className="rounded-xl bg-white p-2.5 border border-purple-200">
-                    <span className="text-[10px] text-purple-700 block">Tenor Saved</span>
-                    <span className="font-mono font-bold text-[#310264]">~{whatIfImpact.monthsSaved} mo</span>
+                  <div className="rounded-xl bg-white p-2.5 border border-blue-200">
+                    <span className="text-[10px] text-blue-700 block">Tenor Saved</span>
+                    <span className="font-mono font-bold text-[#162E6E]">~{whatIfImpact.monthsSaved} mo</span>
                   </div>
                 </div>
                 <div className="lg:col-span-2 flex justify-end">
@@ -1094,7 +1094,7 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
                         'Extra Prepayment'
                       )
                     }
-                    className="w-full rounded-xl bg-[#087F8C] hover:bg-[#06636D] py-2.5 px-3 font-bold text-white disabled:opacity-40"
+                    className="w-full rounded-xl bg-[#17803A] hover:bg-[#126430] py-2.5 px-3 font-bold text-white disabled:opacity-40"
                   >
                     Make Payment
                   </button>
@@ -1104,15 +1104,15 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
           </div>
 
           {/* AMORTIZATION OR DAILY SPLIT TABLE */}
-          <div className="rounded-2xl border border-[#E6E0F0] bg-white shadow-sm overflow-hidden">
-            <div className="px-6 py-4 border-b border-[#E6E0F0] flex flex-wrap items-center justify-between gap-2">
+          <div className="rounded-2xl border border-[#DCE4F2] bg-white shadow-sm overflow-hidden">
+            <div className="px-6 py-4 border-b border-[#DCE4F2] flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h3 className="text-sm font-bold text-[#0f172a]">
+                <h3 className="text-sm font-bold text-[#0F1B3D]">
                   {scheduleMode === 'MONTHLY'
                     ? 'Itemized Principal & Interest Schedule'
                     : 'Daily Split-Paybill Collection Equivalents'}
                 </h3>
-                <p className="text-xs text-[#5B4D72]">
+                <p className="text-xs text-[#4A5878]">
                   {scheduleMode === 'MONTHLY'
                     ? 'Click Pay on any pending instalment to settle directly inside this schedule.'
                     : 'Monthly instalments broken into automated 30-day Paybill slices (11:00 PM EAT sweep cutoff).'}
@@ -1122,7 +1122,7 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
                 type="button"
                 onClick={onReload}
                 disabled={loadingSchedules}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-[#E6E0F0] px-3 py-1.5 text-xs font-semibold text-[#310264] hover:bg-purple-50"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[#DCE4F2] px-3 py-1.5 text-xs font-semibold text-[#162E6E] hover:bg-blue-50"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${loadingSchedules ? 'animate-spin' : ''}`} />
                 Refresh
@@ -1131,7 +1131,7 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
             <div className="overflow-x-auto">
               <table data-instalments className="w-full text-left border-collapse text-xs">
                 <thead>
-                  <tr className="bg-[#FAF8FD] border-b border-[#E6E0F0] text-[#5B4D72] uppercase tracking-wider">
+                  <tr className="bg-[#F7F9FE] border-b border-[#DCE4F2] text-[#4A5878] uppercase tracking-wider">
                     <th className="py-3 px-4 font-semibold">#</th>
                     <th className="py-3 px-4 font-semibold">Facility</th>
                     <th className="py-3 px-4 font-semibold">Due Date</th>
@@ -1154,10 +1154,10 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
                     <th className="py-3 px-4 font-semibold text-right">Action</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#E6E0F0]/70">
+                <tbody className="divide-y divide-[#DCE4F2]/70">
                   {scheduleRowsCombined.length === 0 ? (
                     <tr>
-                      <td colSpan={9} className="py-10 text-center text-[#5B4D72]">
+                      <td colSpan={9} className="py-10 text-center text-[#4A5878]">
                         {loadingSchedules ? 'Loading repayment schedule...' : 'No schedule instalments available.'}
                       </td>
                     </tr>
@@ -1167,16 +1167,16 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
                       const dailyFee = dailySlice <= 50000 ? 1500 : dailySlice <= 250000 ? 3500 : 7500;
                       return (
                         <tr key={`${r.facilityId}-${r.instalmentNo}`} className="hover:bg-slate-50/70">
-                          <td data-label="Instalment" className="py-3 px-4 font-mono font-bold text-[#310264]">#{r.instalmentNo}</td>
+                          <td data-label="Instalment" className="py-3 px-4 font-mono font-bold text-[#162E6E]">#{r.instalmentNo}</td>
                           <td data-label="Facility" className="py-3 px-4 font-mono font-semibold">{r.facilityNo}</td>
                           <td data-label="Due date" className="py-3 px-4 font-mono">{r.dueDate}</td>
                           {scheduleMode === 'MONTHLY' ? (
                             <>
                               <td data-label="Principal" className="py-3 px-4 text-right font-mono">{formatKes(r.principalCents)}</td>
-                              <td data-label="Interest" className="py-3 px-4 text-right font-mono text-[#5B4D72]">
+                              <td data-label="Interest" className="py-3 px-4 text-right font-mono text-[#4A5878]">
                                 {formatKes(r.interestCents)}
                               </td>
-                              <td data-label="Total due" className="py-3 px-4 text-right font-mono font-bold text-[#0f172a]">
+                              <td data-label="Total due" className="py-3 px-4 text-right font-mono font-bold text-[#0F1B3D]">
                                 {formatKes(r.totalDueCents)}
                               </td>
                               <td data-label="Ending balance" className="py-3 px-4 text-right font-mono text-slate-600">
@@ -1186,11 +1186,11 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
                           ) : (
                             <>
                               <td data-label="Monthly total" className="py-3 px-4 text-right font-mono">{formatKes(r.totalDueCents)}</td>
-                              <td data-label="Daily target (÷30)" className="py-3 px-4 text-right font-mono font-bold text-[#087F8C]">
+                              <td data-label="Daily target (÷30)" className="py-3 px-4 text-right font-mono font-bold text-[#17803A]">
                                 {formatKes(dailySlice)}
                               </td>
                               <td data-label="Est. M-Pesa fee" className="py-3 px-4 text-right font-mono text-slate-500">{formatKes(dailyFee)}</td>
-                              <td data-label="Daily trigger" className="py-3 px-4 text-right font-mono font-bold text-[#310264]">
+                              <td data-label="Daily trigger" className="py-3 px-4 text-right font-mono font-bold text-[#162E6E]">
                                 {formatKes(dailySlice + dailyFee)}
                               </td>
                             </>
@@ -1209,7 +1209,7 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
                                     `Instalment #${r.instalmentNo}`
                                   )
                                 }
-                                className="inline-flex items-center gap-1 rounded-lg bg-[#310264] hover:bg-[#46078d] px-2.5 py-1 text-[11px] font-semibold text-white"
+                                className="inline-flex items-center gap-1 rounded-lg bg-[#162E6E] hover:bg-[#032798] px-2.5 py-1 text-[11px] font-semibold text-white"
                               >
                                 Pay
                                 <ArrowRight className="w-3 h-3" />
@@ -1230,8 +1230,8 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
             </div>
           </div>
 
-          <div className="rounded-2xl border border-teal-200 bg-teal-50/50 p-4 flex items-center gap-2.5 text-xs text-teal-950">
-            <Clock className="w-4 h-4 text-[#087F8C] shrink-0" />
+          <div className="rounded-2xl border border-emerald-200 bg-emerald-50/50 p-4 flex items-center gap-2.5 text-xs text-emerald-950">
+            <Clock className="w-4 h-4 text-[#17803A] shrink-0" />
             <span>
               Daily Split auto-collection is supported on all active facilities — manage Paybill settings anytime under{' '}
               <strong>Split Payments</strong> in the sidebar.
@@ -1243,11 +1243,11 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
       {/* SLIDE-OVER FACILITY STATEMENT DRAWER */}
       {(statementData || loadingStatement) && (
         <div className="fixed inset-0 z-50 flex justify-end bg-slate-900/45 backdrop-blur-xs">
-          <div className="w-full max-w-4xl bg-white h-full shadow-2xl border-l border-[#E6E0F0] p-4 sm:p-6 overflow-y-auto flex flex-col justify-between space-y-6 text-xs">
+          <div className="w-full max-w-4xl bg-white h-full shadow-2xl border-l border-[#DCE4F2] p-4 sm:p-6 overflow-y-auto flex flex-col justify-between space-y-6 text-xs">
             {loadingStatement || !statementData ? (
               <div className="py-20 text-center space-y-2">
-                <RefreshCw className="w-6 h-6 animate-spin text-[#310264] mx-auto" />
-                <p className="font-semibold text-[#310264]">Generating Facility Statement...</p>
+                <RefreshCw className="w-6 h-6 animate-spin text-[#162E6E] mx-auto" />
+                <p className="font-semibold text-[#162E6E]">Generating Facility Statement...</p>
               </div>
             ) : (
               <>
@@ -1255,14 +1255,14 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
                   <div className="flex flex-nowrap items-start justify-between gap-3 border-b border-slate-100 pb-4">
                     <div>
                       <div className="flex items-center gap-2">
-                        <span className="font-mono font-bold text-base text-[#310264]">
+                        <span className="font-mono font-bold text-base text-[#162E6E]">
                           {statementData.facility.facility_no} — Statement
                         </span>
                         <Badge tone={facilityBadgeTone(statementData.facility.status)}>
                           {statementData.facility.status}
                         </Badge>
                       </div>
-                      <p className="text-[#5B4D72] mt-1">
+                      <p className="text-[#4A5878] mt-1">
                         {statementData.facility.obligor_name} • {statementData.facility.product_family.replace(/_/g, ' ')}
                       </p>
                     </div>
@@ -1279,13 +1279,13 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
                   <LoanStatement data={statementData.statement}/>
 
                   <div>
-                    <h4 className="font-bold text-[#310264] uppercase tracking-wider mb-2">
+                    <h4 className="font-bold text-[#162E6E] uppercase tracking-wider mb-2">
                       Disbursements &amp; Drawdowns ({statementData.drawdowns.length})
                     </h4>
                     {statementData.drawdowns.length === 0 ? (
                       <p className="rounded-xl border border-slate-200 p-3 text-slate-500">
                         Single term disbursement on origination ({statementData.facility.created_at.slice(0, 10)}):{' '}
-                        <strong className="font-mono text-[#0f172a]">
+                        <strong className="font-mono text-[#0F1B3D]">
                           {formatKes(statementData.facility.disbursed_principal_cents)}
                         </strong>
                       </p>
@@ -1297,11 +1297,11 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
                             className="flex items-center justify-between rounded-xl border border-slate-200 p-3"
                           >
                             <div>
-                              <p className="font-mono font-bold text-[#0f172a]">{d.drawdown_no}</p>
+                              <p className="font-mono font-bold text-[#0F1B3D]">{d.drawdown_no}</p>
                               <p className="text-[11px] text-slate-500">Disbursed {d.disbursement_date}</p>
                               <p className="text-xs">{[d.outbound_statement_refs,d.journal_no].filter(Boolean).join(' · ')}</p>
                             </div>
-                            <span className="font-mono font-bold text-[#310264]">{formatKes(d.principal_cents)}</span>
+                            <span className="font-mono font-bold text-[#162E6E]">{formatKes(d.principal_cents)}</span>
                           </div>
                         ))}
                       </div>
@@ -1309,8 +1309,8 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
                   </div>
 
                   <div>
-                    <h4 className="font-bold text-[#310264] uppercase tracking-wider mb-2 flex items-center gap-1.5">
-                      <ShieldCheck className="w-3.5 h-3.5 text-[#087F8C]" />
+                    <h4 className="font-bold text-[#162E6E] uppercase tracking-wider mb-2 flex items-center gap-1.5">
+                      <ShieldCheck className="w-3.5 h-3.5 text-[#17803A]" />
                       Repayment Receipts ({statementData.receipts.length})
                     </h4>
                     {statementData.receipts.length === 0 ? (
@@ -1325,7 +1325,7 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
                             className="flex items-center justify-between rounded-xl border border-slate-200 p-3"
                           >
                             <div>
-                              <p className="font-mono font-bold text-[#0f172a]">
+                              <p className="font-mono font-bold text-[#0F1B3D]">
                                 {r.receipt_no} • {r.channel}
                               </p>
                               <p className="text-[11px] text-slate-500">
@@ -1350,7 +1350,7 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
                     <button
                       type="button"
                       onClick={exportStatementCsv}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#310264] hover:bg-[#46078d] px-3.5 py-2 font-semibold text-white"
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#162E6E] hover:bg-[#032798] px-3.5 py-2 font-semibold text-white"
                     >
                       <Download className="w-3.5 h-3.5" />
                       Export CSV
@@ -1373,14 +1373,14 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
       {/* IN-PLACE SCHEDULE PREVIEW DRAWER (ACTIVE LOANS) */}
       {scheduleDrawerFacId && (
         <div className="fixed inset-0 z-50 flex justify-end bg-slate-900/45 backdrop-blur-xs">
-          <div className="w-full max-w-2xl bg-white h-full shadow-2xl border-l border-[#E6E0F0] p-6 overflow-y-auto flex flex-col justify-between space-y-5 text-xs">
+          <div className="w-full max-w-2xl bg-white h-full shadow-2xl border-l border-[#DCE4F2] p-6 overflow-y-auto flex flex-col justify-between space-y-5 text-xs">
             {(() => {
               const drawerSched = schedulesByFac[scheduleDrawerFacId];
               const drawerFac = facilities.find((f) => f.id === scheduleDrawerFacId);
               if (!drawerSched) {
                 return (
                   <div className="py-20 text-center space-y-3">
-                    <p className="font-semibold text-[#310264]">
+                    <p className="font-semibold text-[#162E6E]">
                       Schedule data is loading or unavailable for {drawerFac?.facility_no || 'this facility'}.
                     </p>
                     <button
@@ -1399,14 +1399,14 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
                     <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-4">
                       <div>
                         <div className="flex items-center gap-2">
-                          <span className="font-mono font-bold text-base text-[#310264]">
+                          <span className="font-mono font-bold text-base text-[#162E6E]">
                             {drawerSched.facility.facility_no} — Repayment Schedule
                           </span>
                           <Badge tone={facilityBadgeTone(drawerSched.facility.status)}>
                             {drawerSched.facility.status}
                           </Badge>
                         </div>
-                        <p className="text-[#5B4D72] mt-0.5">
+                        <p className="text-[#4A5878] mt-0.5">
                           {drawerSched.summary.paidInstalments} of {drawerSched.summary.totalInstalments} instalments completed
                         </p>
                       </div>
@@ -1419,10 +1419,10 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
                       </button>
                     </div>
 
-                    <div className="overflow-x-auto rounded-xl border border-[#E6E0F0]">
+                    <div className="overflow-x-auto rounded-xl border border-[#DCE4F2]">
                       <table data-instalments className="w-full text-left border-collapse text-xs">
                         <thead>
-                          <tr className="bg-[#FAF8FD] border-b border-[#E6E0F0] text-[#5B4D72] uppercase">
+                          <tr className="bg-[#F7F9FE] border-b border-[#DCE4F2] text-[#4A5878] uppercase">
                             <th className="py-2.5 px-3 font-semibold">#</th>
                             <th className="py-2.5 px-3 font-semibold">Due Date</th>
                             <th className="py-2.5 px-3 font-semibold text-right">Principal</th>
@@ -1432,13 +1432,13 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
                             <th className="py-2.5 px-3 font-semibold text-right">Action</th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-[#E6E0F0]/70">
+                        <tbody className="divide-y divide-[#DCE4F2]/70">
                           {drawerSched.instalments.map((inst) => (
                             <tr key={inst.instalmentNo} className="hover:bg-slate-50/70">
-                              <td data-label="Instalment" className="py-2.5 px-3 font-mono font-bold text-[#310264]">#{inst.instalmentNo}</td>
+                              <td data-label="Instalment" className="py-2.5 px-3 font-mono font-bold text-[#162E6E]">#{inst.instalmentNo}</td>
                               <td data-label="Due date" className="py-2.5 px-3 font-mono">{inst.dueDate}</td>
                               <td data-label="Principal" className="py-2.5 px-3 text-right font-mono">{formatKes(inst.principalCents)}</td>
-                              <td data-label="Interest" className="py-2.5 px-3 text-right font-mono text-[#5B4D72]">
+                              <td data-label="Interest" className="py-2.5 px-3 text-right font-mono text-[#4A5878]">
                                 {formatKes(inst.interestCents)}
                               </td>
                               <td data-label="Total due" className="py-2.5 px-3 text-right font-mono font-bold">
@@ -1458,7 +1458,7 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
                                         `Instalment #${inst.instalmentNo}`
                                       )
                                     }
-                                    className="rounded-lg bg-[#F86805] hover:bg-[#e05b00] px-2.5 py-1 text-[11px] font-bold text-white"
+                                    className="rounded-lg bg-[#17803A] hover:bg-[#126430] px-2.5 py-1 text-[11px] font-bold text-white"
                                   >
                                     Pay
                                   </button>
@@ -1494,14 +1494,14 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
           <form
             onSubmit={handleSubmitInPlacePayment}
-            className="w-full max-w-md rounded-2xl bg-white shadow-2xl border border-[#E6E0F0] p-6 space-y-4 text-xs"
+            className="w-full max-w-md rounded-2xl bg-white shadow-2xl border border-[#DCE4F2] p-6 space-y-4 text-xs"
           >
             <div className="flex items-start justify-between gap-2 border-b border-slate-100 pb-3">
               <div>
-                <h3 className="text-base font-bold text-[#310264]">
+                <h3 className="text-base font-bold text-[#162E6E]">
                   Pay {payModal.facilityNo} ({payModal.label})
                 </h3>
-                <p className="text-[#5B4D72]">Record repayment immediately without leaving this view.</p>
+                <p className="text-[#4A5878]">Record repayment immediately without leaving this view.</p>
               </div>
               <button
                 type="button"
@@ -1531,7 +1531,7 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
                     channel: e.target.value as 'MPESA' | 'BANK_TRANSFER' | 'CHEQUE',
                   })
                 }
-                className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-semibold"
+                className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2 font-semibold"
               >
                 {stkAvailable && <option value="MPESA">M-Pesa STK Push</option>}
                 <option value="BANK_TRANSFER">Bank Transfer</option>
@@ -1548,7 +1548,7 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
                 required
                 value={payModal.amountKes}
                 onChange={(e) => setPayModal({ ...payModal, amountKes: Number(e.target.value) })}
-                className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono font-bold"
+                className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2 font-mono font-bold"
               />
             </div>
             {payModal.channel === 'MPESA' ? (
@@ -1561,7 +1561,7 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
                   value={payModal.phone}
                   onChange={(e) => setPayModal({ ...payModal, phone: e.target.value })}
                   placeholder="0712345678 or +254712345678"
-                  className="w-full rounded-xl border border-emerald-300 bg-emerald-50/40 px-3 py-2 font-mono font-semibold text-[#065f46]"
+                  className="w-full rounded-xl border border-emerald-300 bg-emerald-50/40 px-3 py-2 font-mono font-semibold text-[#1F5F30]"
                 />
               </div>
             ) : (
@@ -1571,7 +1571,7 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
                   required
                   value={payModal.externalRef}
                   onChange={(e) => setPayModal({ ...payModal, externalRef: e.target.value })}
-                  className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono"
+                  className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2 font-mono"
                 />
               </div>
             )}
@@ -1588,8 +1588,8 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
                 disabled={payingInPlace}
                 className={`rounded-xl px-5 py-2 font-bold text-white disabled:opacity-50 ${
                   payModal.channel === 'MPESA'
-                    ? 'bg-[#047857] hover:bg-[#065f46]'
-                    : 'bg-[#F86805] hover:bg-[#e05b00]'
+                    ? 'bg-[#047857] hover:bg-[#1F5F30]'
+                    : 'bg-[#17803A] hover:bg-[#126430]'
                 }`}
               >
                 {payModal.channel === 'MPESA'

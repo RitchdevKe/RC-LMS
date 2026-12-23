@@ -494,7 +494,7 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
           <div className="pay-section">
             <div className="relative flex flex-wrap items-start justify-between gap-4">
               <div className="space-y-2">
-                <div className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-purple-100">
+                <div className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-blue-100">
                   <Sparkles className="h-3.5 w-3.5 text-amber-300" />
                   Payroll Composer &bull; Auto Salary Advance Netting
                 </div>
@@ -505,20 +505,20 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
               <div className="flex flex-wrap items-center gap-2.5">
                 <label className="flex items-center gap-2 rounded-xl border border-white/25 bg-white/10 px-3 py-1.5 text-xs backdrop-blur-sm">
                   <CalendarClock className="h-3.5 w-3.5 text-amber-300" />
-                  <span className="text-[11px] font-medium text-purple-100">Period</span>
+                  <span className="text-[11px] font-medium text-blue-100">Period</span>
                   <input
                     type="month"
                     value={periodLabel}
                     onChange={(e) => { setPeriodLabel(e.target.value); setSalaryOverridesKes({}); }}
-                    className="rounded-md bg-white px-2 py-0.5 text-xs font-bold text-[#310264] focus:outline-none"
+                    className="rounded-md bg-white px-2 py-0.5 text-xs font-bold text-[#162E6E] focus:outline-none"
                   />
                 </label>
 
-                <div className="rounded-xl border border-white/20 bg-white/10 px-3 py-2 text-xs">
-                  <span className="text-[10px] uppercase tracking-wider text-purple-200">PF Facility</span>
-                  <div className="font-bold text-white">
+                <div className="rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] px-3 py-2 text-xs">
+                  <span className="text-[10px] uppercase tracking-wider text-[#4A5878]">PF Facility</span>
+                  <div className="font-bold text-[#162E6E]">
                     {activeFacilities.length > 1 ? (
-                      <select aria-label="Payroll financing facility" value={pfFacility.id} className="rounded bg-white px-2 py-1 text-[#310264]" onChange={event => setFacilityId(event.target.value)}>
+                      <select aria-label="Payroll financing facility" value={pfFacility.id} className="rounded bg-white px-2 py-1 text-[#162E6E]" onChange={event => setFacilityId(event.target.value)}>
                         {activeFacilities.map(f => <option key={f.id} value={f.id}>{f.facility_no} · {f.payroll_kind==='LOAN'?'Loan request':'Limit'} · {formatKes(f.available_limit_cents ?? 0)}</option>)}
                       </select>
                     ) : pfFacility?.facility_no || 'Not Provisioned'}
@@ -537,7 +537,7 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
                     <button
                       type="button"
                       onClick={() => onNavigate('sme:payroll')}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3.5 py-2 text-xs font-bold text-[#310264] shadow-sm transition hover:bg-purple-50"
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3.5 py-2 text-xs font-bold text-[#162E6E] shadow-sm transition hover:bg-blue-50"
                     >
                       View Batches <ArrowRight className="h-3.5 w-3.5" />
                     </button>
@@ -556,31 +556,31 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
 
           {/* 1B. NEW BATCH KPI STRIP */}
           <div className="pay-metrics">
-            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-sm">
-              <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[#5B4D72]">
+            <div className="rounded-2xl border border-[#DCE4F2] bg-white p-4 shadow-sm">
+              <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[#4A5878]">
                 <span>Selected Staff</span>
-                <Users className="h-4 w-4 text-[#5B06B8]" />
+                <Users className="h-4 w-4 text-[#0B3FA8]" />
               </div>
-              <div className="mt-2 font-display text-2xl font-extrabold tabular-nums text-[#310264]">
+              <div className="mt-2 font-display text-2xl font-extrabold tabular-nums text-[#162E6E]">
                 {composerSummary.selectedCount}{' '}
-                <span className="text-sm font-semibold text-[#5B4D72]">
+                <span className="text-sm font-semibold text-[#4A5878]">
                   / {activeEmployees.length}
                 </span>
               </div>
-              <div className="mt-1 text-[11px] text-[#5B4D72]">
+              <div className="mt-1 text-[11px] text-[#4A5878]">
                 {composerSummary.mpesaCount} M-Pesa &bull; {composerSummary.bankCount} Bank · {composerSummary.airtelCount} Airtel Money
               </div>
             </div>
 
-            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-sm">
-              <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[#5B4D72]">
+            <div className="rounded-2xl border border-[#DCE4F2] bg-white p-4 shadow-sm">
+              <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[#4A5878]">
                 <span>Gross Net Salaries</span>
-                <Wallet className="h-4 w-4 text-[#310264]" />
+                <Wallet className="h-4 w-4 text-[#162E6E]" />
               </div>
-              <div className="mt-2 font-display text-2xl font-extrabold tabular-nums text-[#310264]">
+              <div className="mt-2 font-display text-2xl font-extrabold tabular-nums text-[#162E6E]">
                 {formatKes(composerSummary.grossSalaryCents)}
               </div>
-              <div className="mt-1 text-[11px] text-[#5B4D72]">
+              <div className="mt-1 text-[11px] text-[#4A5878]">
                 {composerSummary.overrideCount > 0
                   ? `${composerSummary.overrideCount} manual salary override(s)`
                   : 'Using verified roster net salaries'}
@@ -622,13 +622,13 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
           {/* 1C. COMPOSER WORKBENCH (EMPLOYEE MATRIX + STICKY WATERFALL) */}
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
             {/* Employee Inclusion Matrix */}
-            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5 shadow-sm lg:col-span-8">
+            <div className="rounded-2xl border border-[#DCE4F2] bg-white p-5 shadow-sm lg:col-span-8">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <h2 className="font-display text-base font-extrabold text-[#310264]">
+                  <h2 className="font-display text-base font-extrabold text-[#162E6E]">
                     Active Workforce Inclusion Matrix
                   </h2>
-                  <p className="text-xs text-[#5B4D72]">
+                  <p className="text-xs text-[#4A5878]">
                     Toggle staff in this run or adjust net pay overrides; SA deductions recalculate
                     automatically.
                   </p>
@@ -637,14 +637,14 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
                   <button
                     type="button"
                     onClick={() => selectAllFiltered(true)}
-                    className="rounded-lg border border-[#E6E0F0] bg-[#F6F2FB] px-3 py-1.5 text-xs font-semibold text-[#310264] hover:bg-[#EDE4F8]"
+                    className="rounded-lg border border-[#DCE4F2] bg-[#EEF3FD] px-3 py-1.5 text-xs font-semibold text-[#162E6E] hover:bg-[#DFE9FC]"
                   >
                     Select All ({filteredComposerRows.length})
                   </button>
                   <button
                     type="button"
                     onClick={() => selectAllFiltered(false)}
-                    className="rounded-lg border border-[#E6E0F0] bg-white px-3 py-1.5 text-xs font-semibold text-[#5B4D72] hover:bg-slate-50"
+                    className="rounded-lg border border-[#DCE4F2] bg-white px-3 py-1.5 text-xs font-semibold text-[#4A5878] hover:bg-slate-50"
                   >
                     Clear
                   </button>
@@ -654,13 +654,13 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
               {/* Filter & Search Toolbar */}
               <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
                 <div className="relative min-w-[220px] flex-1">
-                  <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-[#5B4D72]" />
+                  <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-[#4A5878]" />
                   <input
                     type="text"
                     value={composerSearch}
                     onChange={(e) => setComposerSearch(e.target.value)}
                     placeholder="Search name, code, department or payout account..."
-                    className="w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FC] py-2 pl-9 pr-3 text-xs text-[#310264] placeholder:text-[#5B4D72]/70 focus:border-[#5B06B8] focus:bg-white focus:outline-none"
+                    className="w-full rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] py-2 pl-9 pr-3 text-xs text-[#162E6E] placeholder:text-[#4A5878]/70 focus:border-[#0B3FA8] focus:bg-white focus:outline-none"
                   />
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5">
@@ -678,8 +678,8 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
                       onClick={() => setChannelFilter(key)}
                       className={`rounded-lg px-2.5 py-1.5 text-xs font-semibold transition ${
                         channelFilter === key
-                          ? 'bg-[#310264] text-white'
-                          : 'border border-[#E6E0F0] bg-white text-[#5B4D72] hover:bg-[#F6F2FB]'
+                          ? 'bg-[#162E6E] text-white'
+                          : 'border border-[#DCE4F2] bg-white text-[#4A5878] hover:bg-[#EEF3FD]'
                       }`}
                     >
                       {label}
@@ -692,7 +692,7 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
               <div className="mt-4 overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead>
-                    <tr className="border-b border-[#E6E0F0] text-[10px] font-bold uppercase tracking-wider text-[#5B4D72]">
+                    <tr className="border-b border-[#DCE4F2] text-[10px] font-bold uppercase tracking-wider text-[#4A5878]">
                       <th className="py-2.5 pr-2">Run</th>
                       <th className="py-2.5 pr-3">Employee</th>
                       <th className="py-2.5 pr-3">Channel &amp; Account</th>
@@ -704,7 +704,7 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
                   <tbody>
                     {filteredComposerRows.length === 0 ? (
                       <tr>
-                        <td colSpan={6} className="py-8 text-center text-xs text-[#5B4D72]">
+                        <td colSpan={6} className="py-8 text-center text-xs text-[#4A5878]">
                           No active employees match your search or filter.
                         </td>
                       </tr>
@@ -712,7 +712,7 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
                       filteredComposerRows.map((row) => (
                         <tr
                           key={row.emp.id}
-                          className={`border-b border-[#E6E0F0]/70 transition ${
+                          className={`border-b border-[#DCE4F2]/70 transition ${
                             row.selected ? 'bg-white' : 'bg-slate-50/70 opacity-60'
                           }`}
                         >
@@ -727,27 +727,27 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
                                   [row.emp.id]: ev.target.checked,
                                 }))
                               }
-                              className="h-4 w-4 rounded border-[#310264]/30 accent-[#5B06B8]"
+                              className="h-4 w-4 rounded border-[#162E6E]/30 accent-[#0B3FA8]"
                             />
                           </td>
                           <td className="py-2.5 pr-3">
-                            <div className="font-semibold text-[#310264]">{row.emp.full_name}</div>
-                            <div className="text-[11px] text-[#5B4D72]">
+                            <div className="font-semibold text-[#162E6E]">{row.emp.full_name}</div>
+                            <div className="text-[11px] text-[#4A5878]">
                               {row.emp.employee_code}
                               {row.source && <div>Roster {row.source.period_label}</div>}
                               {row.emp.department ? ` • ${row.emp.department}` : ''}
                             </div>
                           </td>
                           <td className="py-2.5 pr-3">
-                            <div className="inline-flex items-center gap-1 font-medium text-[#310264]">
+                            <div className="inline-flex items-center gap-1 font-medium text-[#162E6E]">
                               {row.emp.payout_channel !== 'BANK' ? (
                                 <Smartphone className="h-3.5 w-3.5 text-emerald-600" />
                               ) : (
-                                <Building2 className="h-3.5 w-3.5 text-[#5B06B8]" />
+                                <Building2 className="h-3.5 w-3.5 text-[#0B3FA8]" />
                               )}
                               {salaryMethod(row.emp.payout_channel)} {row.emp.bank_name}
                             </div>
-                            <div className="text-[11px] tabular-nums text-[#5B4D72]">
+                            <div className="text-[11px] tabular-nums text-[#4A5878]">
                               {row.emp.payout_account}
                             </div>
                           </td>
@@ -771,8 +771,8 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
                                 }
                                 className={`w-28 rounded-lg border px-2 py-1 text-right text-xs font-semibold tabular-nums focus:outline-none ${
                                   row.isOverridden
-                                    ? 'border-[#5B06B8] bg-purple-50 text-[#310264]'
-                                    : 'border-[#E6E0F0] bg-white text-[#310264]'
+                                    ? 'border-[#0B3FA8] bg-blue-50 text-[#162E6E]'
+                                    : 'border-[#DCE4F2] bg-white text-[#162E6E]'
                                 }`}
                               />
                               {row.isOverridden && (
@@ -780,7 +780,7 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
                                   type="button"
                                   title="Reset to roster salary"
                                   onClick={() => resetSalaryOverride(row.emp.id)}
-                                  className="text-[10px] font-semibold text-[#5B06B8] hover:underline"
+                                  className="text-[10px] font-semibold text-[#0B3FA8] hover:underline"
                                 >
                                   Reset
                                 </button>
@@ -800,7 +800,7 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
                                 </div>
                               </div>
                             ) : (
-                              <span className="text-[#5B4D72]">KES 0</span>
+                              <span className="text-[#4A5878]">KES 0</span>
                             )}
                           </td>
                           <td className="py-2.5 text-right font-bold tabular-nums text-emerald-700">
@@ -818,20 +818,20 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
             <div className="space-y-4 lg:col-span-4">
               <div className="sticky top-4 space-y-4">
                 {/* Funding Waterfall */}
-                <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5 shadow-sm">
+                <div className="rounded-2xl border border-[#DCE4F2] bg-white p-5 shadow-sm">
                   <div className="flex items-center justify-between">
-                    <h3 className="font-display text-sm font-extrabold text-[#310264]">
+                    <h3 className="font-display text-sm font-extrabold text-[#162E6E]">
                       Payroll Funding Waterfall
                     </h3>
                     <Badge tone="purple">{periodLabel}</Badge>
                   </div>
 
                   <div className="mt-4 space-y-2.5 text-xs">
-                    <div className="flex items-center justify-between rounded-xl bg-[#FAF8FC] px-3 py-2">
-                      <span className="text-[#5B4D72]">
+                    <div className="flex items-center justify-between rounded-xl bg-[#F7F9FE] px-3 py-2">
+                      <span className="text-[#4A5878]">
                         1. Gross Net Salaries ({composerSummary.selectedCount} staff)
                       </span>
-                      <span className="font-bold tabular-nums text-[#310264]">
+                      <span className="font-bold tabular-nums text-[#162E6E]">
                         {formatKes(composerSummary.grossSalaryCents)}
                       </span>
                     </div>
@@ -852,10 +852,10 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
                   </div>
 
                   {/* PF Headroom Guard */}
-                  <div className="mt-5 border-t border-[#E6E0F0] pt-4">
+                  <div className="mt-5 border-t border-[#DCE4F2] pt-4">
                     <div className="flex items-center justify-between text-xs">
-                      <span className="font-bold text-[#310264]">PF Headroom Guard</span>
-                      <span className="tabular-nums text-[#5B4D72]">
+                      <span className="font-bold text-[#162E6E]">PF Headroom Guard</span>
+                      <span className="tabular-nums text-[#4A5878]">
                         {pfFacility
                           ? `${formatKes(composerSummary.availableLimitCents)} free`
                           : 'No PF facility'}
@@ -863,15 +863,15 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
                     </div>
                     {pfFacility && (
                       <>
-                        <div className="mt-2 h-2.5 w-full overflow-hidden rounded-full bg-[#E6E0F0]">
+                        <div className="mt-2 h-2.5 w-full overflow-hidden rounded-full bg-[#DCE4F2]">
                           <div
                             className={`h-full rounded-full transition-all ${
-                              composerSummary.exceedsHeadroom ? 'bg-rose-600' : 'bg-[#5B06B8]'
+                              composerSummary.exceedsHeadroom ? 'bg-rose-600' : 'bg-[#0B3FA8]'
                             }`}
                             style={{ width: `${composerSummary.headroomUtilPct}%` }}
                           />
                         </div>
-                        <div className="mt-1.5 flex items-center justify-between text-[11px] text-[#5B4D72]">
+                        <div className="mt-1.5 flex items-center justify-between text-[11px] text-[#4A5878]">
                           <span>Facility: {pfFacility.facility_no}</span>
                           <span className="tabular-nums">
                             {composerSummary.headroomUtilPct}% of available limit
@@ -891,20 +891,20 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
                   </div>
 
                   {/* 3-Constraint Maturity Preview */}
-                  <div className="mt-5 border-t border-[#E6E0F0] pt-4">
-                    <div className="flex items-center gap-1.5 text-xs font-bold text-[#310264]">
-                      <Layers className="h-3.5 w-3.5 text-[#5B06B8]" />
+                  <div className="mt-5 border-t border-[#DCE4F2] pt-4">
+                    <div className="flex items-center gap-1.5 text-xs font-bold text-[#162E6E]">
+                      <Layers className="h-3.5 w-3.5 text-[#0B3FA8]" />
                       Payroll repayment</div>
-                    <p className="mt-1 text-xs text-[#5B4D72]">The processing fee is withheld on release. The employer repays principal and interest after 30 days.</p>
+                    <p className="mt-1 text-xs text-[#4A5878]">The processing fee is withheld on release. The employer repays principal and interest after 30 days.</p>
                   </div>
 
                   {/* Maker-Checker Policy Notice */}
-                  <div className="mt-4 rounded-xl border border-purple-200 bg-[#F6F2FB] p-3 text-[11px] text-[#310264]">
+                  <div className="mt-4 rounded-xl border border-blue-200 bg-[#EEF3FD] p-3 text-[11px] text-[#162E6E]">
                     <div className="flex items-center gap-1.5 font-bold">
-                      <ShieldCheck className="h-3.5 w-3.5 text-[#5B06B8]" />
+                      <ShieldCheck className="h-3.5 w-3.5 text-[#0B3FA8]" />
                       Maker-Checker Governance
                     </div>
-                    <p className="mt-1 text-[#5B4D72]">
+                    <p className="mt-1 text-[#4A5878]">
                       {isBlockedAccountOfficer
                         ? 'Your role (ACCOUNTS_OFFICER) is view-only for batch preparation. Ask HR Manager or Payroll Preparer.'
                         : 'Preparing this batch assigns you as Maker. A separate SME Approver must approve & lock before MKASH release.'}
@@ -923,7 +923,7 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
                       isBlockedAccountOfficer
                     }
                     onClick={handlePrepareBatch}
-                    className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#310264] px-4 py-3 text-xs font-bold text-white shadow-sm transition hover:bg-[#45078A] disabled:cursor-not-allowed disabled:opacity-50"
+                    className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#162E6E] px-4 py-3 text-xs font-bold text-white shadow-sm transition hover:bg-[#032695] disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     <Send className="h-3.5 w-3.5" />
                     {submittingBatch
@@ -941,7 +941,7 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
           <div className="pay-section">
             <div className="relative flex flex-wrap items-start justify-between gap-4">
               <div className="space-y-2">
-                <div className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-teal-100">
+                <div className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-emerald-100">
                   <ShieldCheck className="h-3.5 w-3.5 text-emerald-300" />
                   Employer approval
                 </div>
@@ -954,7 +954,7 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
                   <button
                     type="button"
                     onClick={() => onNavigate('sme:payroll-prepare')}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3.5 py-2 text-xs font-bold text-[#0B5C5F] shadow-sm transition hover:bg-teal-50"
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3.5 py-2 text-xs font-bold text-[#14692F] shadow-sm transition hover:bg-emerald-50"
                   >
                     + Prepare New Batch
                   </button>
@@ -996,16 +996,16 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
               </div>
             </div>
 
-            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-sm">
-              <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[#5B4D72]">
+            <div className="rounded-2xl border border-[#DCE4F2] bg-white p-4 shadow-sm">
+              <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[#4A5878]">
                 <span>Employer approved</span>
-                <Lock className="h-4 w-4 text-[#5B06B8]" />
+                <Lock className="h-4 w-4 text-[#0B3FA8]" />
               </div>
-              <div className="mt-2 font-display text-2xl font-extrabold tabular-nums text-[#310264]">
+              <div className="mt-2 font-display text-2xl font-extrabold tabular-nums text-[#162E6E]">
                 {batchMetrics.smeApprovedCount}{' '}
-                <span className="text-xs font-semibold text-[#5B4D72]">ready</span>
+                <span className="text-xs font-semibold text-[#4A5878]">ready</span>
               </div>
-              <div className="mt-1 text-[11px] tabular-nums text-[#5B4D72]">
+              <div className="mt-1 text-[11px] tabular-nums text-[#4A5878]">
                 {formatKes(batchMetrics.smeApprovedPayoutCents)} awaiting MKASH release
               </div>
             </div>
@@ -1024,15 +1024,15 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
               </div>
             </div>
 
-            <div className="rounded-2xl border border-teal-200 bg-teal-50/40 p-4 shadow-sm">
-              <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-teal-800">
+            <div className="rounded-2xl border border-emerald-200 bg-emerald-50/40 p-4 shadow-sm">
+              <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-emerald-800">
                 <span>SA Recovered via Payroll</span>
-                <Sparkles className="h-4 w-4 text-teal-700" />
+                <Sparkles className="h-4 w-4 text-emerald-700" />
               </div>
-              <div className="mt-2 font-display text-2xl font-extrabold tabular-nums text-[#0B5C5F]">
+              <div className="mt-2 font-display text-2xl font-extrabold tabular-nums text-[#14692F]">
                 {formatKes(batchMetrics.totalSaRecoveredCents)}
               </div>
-              <div className="mt-1 text-[11px] text-teal-800/90">
+              <div className="mt-1 text-[11px] text-emerald-800/90">
                 Recovery from paid employee lines
               </div>
             </div>
@@ -1042,15 +1042,15 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
           <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
             {/* Left Pane: Batch Filter Pills, Search & Cards */}
             <div className="min-w-0 space-y-3 xl:col-span-5">
-              <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-sm">
+              <div className="rounded-2xl border border-[#DCE4F2] bg-white p-4 shadow-sm">
                 <div className="relative">
-                  <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-[#5B4D72]" />
+                  <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-[#4A5878]" />
                   <input
                     type="text"
                     value={batchSearch}
                     onChange={(e) => setBatchSearch(e.target.value)}
                     placeholder="Filter by batch number or YYYY-MM period..."
-                    className="w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FC] py-2 pl-9 pr-3 text-xs text-[#310264] placeholder:text-[#5B4D72]/70 focus:border-[#0B5C5F] focus:bg-white focus:outline-none"
+                    className="w-full rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] py-2 pl-9 pr-3 text-xs text-[#162E6E] placeholder:text-[#4A5878]/70 focus:border-[#14692F] focus:bg-white focus:outline-none"
                   />
                 </div>
                 <div className="mt-3 flex flex-wrap gap-1.5">
@@ -1069,8 +1069,8 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
                       onClick={() => setBatchFilter(key)}
                       className={`rounded-lg px-2.5 py-1.5 text-xs font-semibold transition ${
                         batchFilter === key
-                          ? 'bg-[#0B5C5F] text-white'
-                          : 'border border-[#E6E0F0] bg-white text-[#5B4D72] hover:bg-teal-50'
+                          ? 'bg-[#14692F] text-white'
+                          : 'border border-[#DCE4F2] bg-white text-[#4A5878] hover:bg-emerald-50'
                       }`}
                     >
                       {label}
@@ -1080,7 +1080,7 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
               </div>
 
               {filteredBatches.length === 0 ? (
-                <div className="rounded-2xl border border-[#E6E0F0] bg-white p-8 text-center text-xs text-[#5B4D72]">
+                <div className="rounded-2xl border border-[#DCE4F2] bg-white p-8 text-center text-xs text-[#4A5878]">
                   {sortedBatches.length ? 'No payroll batches match the selected filter.' : 'No payroll batches have been prepared yet.'}
                 </div>
               ) : (
@@ -1095,16 +1095,16 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
                         onClick={() => setSelectedBatchId(b.id)}
                         className={`w-full rounded-2xl border p-4 text-left transition ${
                           isSelected
-                            ? 'border-[#0B5C5F] bg-teal-50/40 ring-2 ring-[#0B5C5F]/15'
-                            : 'border-[#E6E0F0] bg-white hover:border-[#0B5C5F]/40'
+                            ? 'border-[#14692F] bg-emerald-50/40 ring-2 ring-[#14692F]/15'
+                            : 'border-[#DCE4F2] bg-white hover:border-[#14692F]/40'
                         }`}
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div>
-                            <div className="font-display text-sm font-extrabold text-[#310264]">
+                            <div className="font-display text-sm font-extrabold text-[#162E6E]">
                               {b.batch_no}
                             </div>
-                            <div className="text-[11px] text-[#5B4D72]">
+                            <div className="text-[11px] text-[#4A5878]">
                               Period: <strong>{b.period_label}</strong> &bull; {b.total_employees}{' '}
                               staff
                             </div>
@@ -1112,22 +1112,22 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
                         </div>
                         <div className="mt-3"><BatchStatus batch={b} user={user}/></div>
 
-                        <div className="mt-3 grid grid-cols-3 gap-2 rounded-xl bg-[#FAF8FC] p-2.5 text-[11px]">
+                        <div className="mt-3 grid grid-cols-3 gap-2 rounded-xl bg-[#F7F9FE] p-2.5 text-[11px]">
                           <div>
-                            <div className="text-[#5B4D72]">Net Payout</div>
-                            <div className="font-bold tabular-nums text-[#310264]">
+                            <div className="text-[#4A5878]">Net Payout</div>
+                            <div className="font-bold tabular-nums text-[#162E6E]">
                               {formatKes(b.total_payout_cents)}
                             </div>
                           </div>
                           <div>
-                            <div className="text-[#5B4D72]">Advances deducted</div>
+                            <div className="text-[#4A5878]">Advances deducted</div>
                             <div className="font-bold tabular-nums text-amber-700">
                               {formatKes(b.total_sa_deduction_cents)}
                             </div>
                           </div>
                           <div>
-                            <div className="text-[#5B4D72]">Maturity</div>
-                            <div className="font-semibold tabular-nums text-[#310264]">
+                            <div className="text-[#4A5878]">Maturity</div>
+                            <div className="font-semibold tabular-nums text-[#162E6E]">
                               {b.effective_maturity_date || 'TBD'}
                             </div>
                           </div>
@@ -1142,30 +1142,30 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
 
             {/* Right Sticky Pane: Batch Line Dossier */}
             <div className="min-w-0 xl:col-span-7">
-              <div className="sticky top-4 rounded-2xl border border-[#E6E0F0] bg-white p-5 shadow-sm">
+              <div className="sticky top-4 rounded-2xl border border-[#DCE4F2] bg-white p-5 shadow-sm">
                 {loadingDetail && !activeBatch ? (
-                  <div role="status" className="py-12 text-center text-xs text-[#5B4D72]">
+                  <div role="status" className="py-12 text-center text-xs text-[#4A5878]">
                     Loading employee payouts…
                   </div>
                 ) : !activeBatch ? (
-                  <div className="py-12 text-center text-xs text-[#5B4D72]">
+                  <div className="py-12 text-center text-xs text-[#4A5878]">
                     {filteredBatches.length ? 'Select a batch to review employee payouts and deductions.' : 'No employee payouts to display.'}
                   </div>
                 ) : (
                   <div className="print-document space-y-4">
                     {/* Dossier Header */}
-                    <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#E6E0F0] pb-4">
+                    <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#DCE4F2] pb-4">
                       <div>
                         <div className="flex items-center gap-2">
-                          <h2 className="font-display text-lg font-extrabold text-[#310264]">
+                          <h2 className="font-display text-lg font-extrabold text-[#162E6E]">
                             {activeBatch.batch_no} · v{activeBatch.version}
                           </h2>
 
                           {loadingDetail && (
-                            <span className="text-[11px] text-[#5B4D72]">Syncing...</span>
+                            <span className="text-[11px] text-[#4A5878]">Syncing...</span>
                           )}
                         </div>
-                        <p className="mt-1 text-xs text-[#5B4D72]">
+                        <p className="mt-1 text-xs text-[#4A5878]">
                           Period <strong>{activeBatch.period_label}</strong> &bull; Facility{' '}
                           <strong>{activeBatch.facility_id}</strong> &bull; Effective Maturity{' '}
                           <strong>{activeBatch.effective_maturity_date || 'N/A'}</strong>
@@ -1176,14 +1176,14 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
                         <button
                           type="button"
                           onClick={handleExportLineOutcomesCsv}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-[#E6E0F0] bg-[#FAF8FC] px-3 py-1.5 text-xs font-semibold text-[#310264] hover:bg-[#F6F2FB]"
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-[#DCE4F2] bg-[#F7F9FE] px-3 py-1.5 text-xs font-semibold text-[#162E6E] hover:bg-[#EEF3FD]"
                         >
                           <Download className="h-3.5 w-3.5" /> Export Lines CSV
                         </button>
                         <button
                           type="button"
                           onClick={() => window.print()}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-[#E6E0F0] bg-white px-3 py-1.5 text-xs font-semibold text-[#5B4D72] hover:bg-slate-50"
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-[#DCE4F2] bg-white px-3 py-1.5 text-xs font-semibold text-[#4A5878] hover:bg-slate-50"
                         >
                           <Printer className="h-3.5 w-3.5" /> Print Schedule
                         </button>
@@ -1192,19 +1192,19 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
 
                     {/* Totals Summary */}
                     <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                      <div className="rounded-xl bg-[#FAF8FC] p-3">
-                        <div className="text-[10px] font-semibold uppercase tracking-wider text-[#5B4D72]">
+                      <div className="rounded-xl bg-[#F7F9FE] p-3">
+                        <div className="text-[10px] font-semibold uppercase tracking-wider text-[#4A5878]">
                           Staff Lines
                         </div>
-                        <div className="mt-1 font-display text-base font-extrabold tabular-nums text-[#310264]">
+                        <div className="mt-1 font-display text-base font-extrabold tabular-nums text-[#162E6E]">
                           {activeBatch.total_employees}
                         </div>
                       </div>
-                      <div className="rounded-xl bg-[#FAF8FC] p-3">
-                        <div className="text-[10px] font-semibold uppercase tracking-wider text-[#5B4D72]">
+                      <div className="rounded-xl bg-[#F7F9FE] p-3">
+                        <div className="text-[10px] font-semibold uppercase tracking-wider text-[#4A5878]">
                           Net Salaries
                         </div>
-                        <div className="mt-1 font-display text-base font-extrabold tabular-nums text-[#310264]">
+                        <div className="mt-1 font-display text-base font-extrabold tabular-nums text-[#162E6E]">
                           {formatKes(activeBatch.total_net_salary_cents)}
                         </div>
                       </div>
@@ -1261,7 +1261,7 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
                               approvingBatchId === activeBatch.id
                             }
                             onClick={() => handleApproveBatch(activeBatch.id)}
-                            className="inline-flex items-center gap-1.5 rounded-xl bg-[#0B5C5F] px-4 py-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-[#0F766E] disabled:cursor-not-allowed disabled:opacity-50"
+                            className="inline-flex items-center gap-1.5 rounded-xl bg-[#14692F] px-4 py-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-[#387646] disabled:cursor-not-allowed disabled:opacity-50"
                           >
                             <CheckCircle2 className="h-3.5 w-3.5" />
                             {approvingBatchId === activeBatch.id
@@ -1293,7 +1293,7 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
                     <div role="region" aria-label="Employee payouts" tabIndex={0} className="employee-lines overflow-x-auto">
                       <table className="w-full text-left text-xs">
                         <thead>
-                          <tr className="border-b border-[#E6E0F0] text-[10px] font-bold uppercase tracking-wider text-[#5B4D72]">
+                          <tr className="border-b border-[#DCE4F2] text-[10px] font-bold uppercase tracking-wider text-[#4A5878]">
                             <th className="py-2 pr-3">Employee</th>
                             <th className="py-2 pr-3">Channel &amp; Account</th>
                             <th className="py-2 pr-3 text-right">Net Salary</th>
@@ -1305,16 +1305,16 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
                         <tbody>
                           {!activeLines.length && <tr><td colSpan={6} className="p-3">No employee payouts recorded for this batch.</td></tr>}
                           {activeLines.map((l) => (
-                            <tr key={l.id} className="border-b border-[#E6E0F0]/70">
+                            <tr key={l.id} className="border-b border-[#DCE4F2]/70">
                               <td data-label="Employee" className="py-2.5 pr-3">
-                                <div className="font-semibold text-[#310264]">{l.employee_name}</div>
-                                <div className="text-[10px] text-[#5B4D72]">{l.employee_id}</div>
-                                <div className="text-[10px] text-[#5B4D72]">{l.roster_period ? 'Roster '+l.roster_period+' · '+formatKes(l.roster_salary_cents) : 'Historical roster source unavailable'}</div>
+                                <div className="font-semibold text-[#162E6E]">{l.employee_name}</div>
+                                <div className="text-[10px] text-[#4A5878]">{l.employee_id}</div>
+                                <div className="text-[10px] text-[#4A5878]">{l.roster_period ? 'Roster '+l.roster_period+' · '+formatKes(l.roster_salary_cents) : 'Historical roster source unavailable'}</div>
                               </td>
                               <td data-label="Payment account" className="py-2.5 pr-3">
                                 <BatchPay batch={activeBatch} line={l} editable={isMakerSameAsChecker&&!user.isPreview&&!!user.access?.capabilities.canEdit} onSaved={m=>{onNotify(m);onReload()}}/>
                               </td>
-                              <td data-label="Net salary" className="py-2.5 pr-3 text-right tabular-nums text-[#310264]">
+                              <td data-label="Net salary" className="py-2.5 pr-3 text-right tabular-nums text-[#162E6E]">
                                 {formatKes(l.net_salary_cents)}
                               </td>
                               <td data-label="Advance deduction" className="py-2.5 pr-3 text-right font-semibold tabular-nums text-amber-700">
@@ -1326,7 +1326,7 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
                               <td data-label="Payment status" className="py-2.5">
                                 <Badge>{l.payout_status}</Badge>
                                 {l.provider_ref && (
-                                  <div className="mt-0.5 text-[10px] text-[#5B4D72]">
+                                  <div className="mt-0.5 text-[10px] text-[#4A5878]">
                                     Ref: {l.provider_ref}
                                   </div>
                                 )}

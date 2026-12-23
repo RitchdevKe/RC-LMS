@@ -49,15 +49,15 @@ export function EmployerWorkforce({ employer, user, initialReview, close, reload
   }, [employer.id, revision]);
   return <section aria-label="Employer workforce" className="space-y-4">
     <div className="flex flex-wrap items-center gap-3">
-      <button type="button" className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-[#cfc0e4] bg-white px-4 py-2 text-sm font-semibold text-[#500684] shadow-sm hover:bg-[#f7f1ff]" onClick={close}>
+      <button type="button" className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-[#B7C8EB] bg-white px-4 py-2 text-sm font-semibold text-[#052A95] shadow-sm hover:bg-[#EFF4FF]" onClick={close}>
         <ArrowLeft size={17} aria-hidden="true"/>Back to employers
       </button>
-      <h2 ref={heading} tabIndex={-1} className="min-w-0 break-words text-lg font-bold text-[#310264] outline-none">{employer.trading_name} · Workforce</h2>
+      <h2 ref={heading} tabIndex={-1} className="min-w-0 break-words text-lg font-bold text-[#162E6E] outline-none">{employer.trading_name} · Workforce</h2>
     </div>
     <nav aria-label="Workforce features" className="flex flex-wrap gap-2.5">
       {tabs.map(({id,label,Icon})=>
         <button key={id} type="button" aria-pressed={current===id}
-          className={`inline-flex min-h-11 grow items-center justify-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-bold shadow-sm transition-colors sm:grow-0 ${current===id?'rc-btn-primary border-transparent':'border-[#cfc0e4] bg-white text-[#500684] hover:bg-[#f7f1ff]'}`}
+          className={`inline-flex min-h-11 grow items-center justify-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-bold shadow-sm transition-colors sm:grow-0 ${current===id?'rc-btn-primary border-transparent':'border-[#B7C8EB] bg-white text-[#052A95] hover:bg-[#EFF4FF]'}`}
           onClick={() => { if(section!==id){setReview(undefined);setSection(id);} }}>
           <Icon size={17} aria-hidden="true"/>{label}
         </button>)}

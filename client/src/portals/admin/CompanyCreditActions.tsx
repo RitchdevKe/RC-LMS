@@ -16,7 +16,7 @@ export function CompanyCreditActions({ user, company, apply }: Props) {
   const payroll = !!company.payroll_financing_enabled;
   const showLimits = payroll || !!company.salary_advance_enabled;
   const canApply = apply && !user?.isPreview && mayDo(user, 'canAdd', 'credit:applications') && company.status !== 'CLOSED';
-  const button = 'rounded-lg border border-[#d7c6e7] px-3 py-2 text-xs font-semibold text-[#500684]';
+  const button = 'rounded-lg border border-[#BECEEF] px-3 py-2 text-xs font-semibold text-[#052A95]';
   return (
     <div className="company-credit-actions mt-2 flex min-w-0 flex-wrap gap-2" role="group"
       aria-label={'Credit actions for ' + company.legal_name}>
@@ -26,7 +26,7 @@ export function CompanyCreditActions({ user, company, apply }: Props) {
         </button>
       )}
       {canApply && !!company.working_capital_enabled && (
-        <button type="button" className="rounded-lg bg-[#087F8C] px-3 py-2 text-xs font-semibold text-white"
+        <button type="button" className="rounded-lg bg-[#17803A] px-3 py-2 text-xs font-semibold text-white"
           onClick={() => apply(company.id, 'WORKING_CAPITAL')}>Apply for working capital</button>
       )}
       {canApply && payroll && (

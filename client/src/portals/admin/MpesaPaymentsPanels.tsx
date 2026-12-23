@@ -193,12 +193,12 @@ export const MpesaOutboundB2cPanel: React.FC<{
   };
 
   return (
-    <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5 space-y-4">
+    <div className="rounded-2xl border border-[#DCE4F2] bg-white p-5 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <div className="flex flex-wrap items-center gap-2">
-            <h2 className="font-display text-sm font-extrabold text-[#310264] inline-flex items-center gap-2">
-              <Smartphone className="h-4 w-4 text-[#F86805]" /> M-Pesa B2C Disbursements
+            <h2 className="font-display text-sm font-extrabold text-[#162E6E] inline-flex items-center gap-2">
+              <Smartphone className="h-4 w-4 text-[#0149C5]" /> M-Pesa B2C Disbursements
             </h2>
             <Badge tone={statusInfo?.isB2cLiveConfigured ? 'teal' : 'orange'}>
               {statusInfo?.isB2cLiveConfigured
@@ -206,7 +206,7 @@ export const MpesaOutboundB2cPanel: React.FC<{
                 : statusInfo?.simulationEnabled ? 'SANDBOX SIMULATION' : 'B2C UNAVAILABLE'}
             </Badge>
           </div>
-          <p className="mt-0.5 text-xs text-[#5B4D72]">
+          <p className="mt-0.5 text-xs text-[#4A5878]">
             Send direct B2C payouts to M-Pesa recipients with automatic GL posting and reconciliation logging.
           </p>
         </div>
@@ -214,7 +214,7 @@ export const MpesaOutboundB2cPanel: React.FC<{
           <button
             type="button"
             onClick={loadB2c}
-            className="inline-flex items-center gap-1 rounded-xl border border-[#E6E0F0] px-3 py-1.5 text-xs font-semibold text-[#310264] hover:bg-[#FAF8FD]"
+            className="inline-flex items-center gap-1 rounded-xl border border-[#DCE4F2] px-3 py-1.5 text-xs font-semibold text-[#162E6E] hover:bg-[#F7F9FE]"
           >
             <RefreshCw className="h-3.5 w-3.5" /> Refresh B2C
           </button>
@@ -245,15 +245,15 @@ export const MpesaOutboundB2cPanel: React.FC<{
       {queue.length>0 && <section className="space-y-2 text-sm">
         <h3 className="font-bold">Approved salary advances</h3>
         {!salaryEnabled && <p>Live salary payouts are paused.</p>}
-        {queue.map(a=><div key={a.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-violet-50 p-3">
+        {queue.map(a=><div key={a.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-blue-50 p-3">
           <span className="break-all">{a.advance_no} · {a.counterparty_name} · {a.account_ref} · {formatKes(a.amount_cents)}</span>
           {canPay && salaryEnabled && (statusInfo?.simulationEnabled || statusInfo?.isB2cLiveConfigured) &&
             <button className="rc-btn-orange" type="button" disabled={!!busyKey} onClick={()=>payAdvance(a)}>Review salary payout</button>}
         </div>)}
       </section>}
-      <div className="overflow-x-auto rounded-xl border border-[#E6E0F0]">
+      <div className="overflow-x-auto rounded-xl border border-[#DCE4F2]">
         <table className="w-full text-left text-xs">
-          <thead className="border-b border-[#E6E0F0] bg-[#FAF8FD] text-[10px] font-bold uppercase text-[#5B4D72]">
+          <thead className="border-b border-[#DCE4F2] bg-[#F7F9FE] text-[10px] font-bold uppercase text-[#4A5878]">
             <tr>
               <th className="px-3 py-2">Conversation ID</th>
               <th className="px-3 py-2">Recipient / MSISDN</th>
@@ -264,29 +264,29 @@ export const MpesaOutboundB2cPanel: React.FC<{
               <th className="px-3 py-2 text-right">Action</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-[#E6E0F0]">
+          <tbody className="divide-y divide-[#DCE4F2]">
             {b2cRows.length === 0 ? (
               <tr>
-                <td colSpan={7} className="px-4 py-6 text-center text-[#5B4D72]">
+                <td colSpan={7} className="px-4 py-6 text-center text-[#4A5878]">
                   No M-Pesa B2C disbursements recorded yet. Click &ldquo;Send via M-Pesa B2C&rdquo; to initiate a payout.
                 </td>
               </tr>
             ) : (
               b2cRows.map((row) => (
-                <tr key={row.id} className="hover:bg-[#FAF8FD]">
-                  <td className="px-3 py-2.5 font-mono-num font-bold text-[#310264]">{row.conversation_id}</td>
+                <tr key={row.id} className="hover:bg-[#F7F9FE]">
+                  <td className="px-3 py-2.5 font-mono-num font-bold text-[#162E6E]">{row.conversation_id}</td>
                   <td className="px-3 py-2.5">
-                    <div className="font-semibold text-[#1A0D2E]">{row.recipient_name || 'Recipient'}</div>
-                    <div className="font-mono-num text-[11px] text-[#5B4D72]">+{row.phone_msisdn}</div>
+                    <div className="font-semibold text-[#0F1B3D]">{row.recipient_name || 'Recipient'}</div>
+                    <div className="font-mono-num text-[11px] text-[#4A5878]">+{row.phone_msisdn}</div>
                   </td>
                   <td className="px-3 py-2.5">
                     <div>{row.command_id}</div>
-                    <div className="text-[10px] text-[#5B4D72]">{row.daraja_mode}</div>
+                    <div className="text-[10px] text-[#4A5878]">{row.daraja_mode}</div>
                   </td>
-                  <td className="px-3 py-2.5 text-right font-mono-num font-bold text-[#310264]">
+                  <td className="px-3 py-2.5 text-right font-mono-num font-bold text-[#162E6E]">
                     {formatKes(row.amount_cents)}
                   </td>
-                  <td className="px-3 py-2.5 font-mono-num text-[#087F8C]">{row.mpesa_receipt_no || '—'}</td>
+                  <td className="px-3 py-2.5 font-mono-num text-[#17803A]">{row.mpesa_receipt_no || '—'}</td>
                   <td className="px-3 py-2.5">
                     <Badge tone={mpesaBadgeTone(row.status)}>{row.status}</Badge>
                   </td>
@@ -297,7 +297,7 @@ export const MpesaOutboundB2cPanel: React.FC<{
                           type="button"
                           disabled={busyKey === `sim-${row.id}`}
                           onClick={() => simulateB2c(row.id, 'SUCCESS')}
-                          className="rounded-lg bg-[#087F8C] px-2.5 py-1 text-[11px] font-bold text-white hover:bg-[#06636D] disabled:opacity-50"
+                          className="rounded-lg bg-[#17803A] px-2.5 py-1 text-[11px] font-bold text-white hover:bg-[#126430] disabled:opacity-50"
                         >
                           Simulate Settle
                         </button>
@@ -311,7 +311,7 @@ export const MpesaOutboundB2cPanel: React.FC<{
                         </button>
                       </div>
                     ) : (
-                      <span className="text-[11px] text-[#5B4D72]">{row.status === 'PENDING'
+                      <span className="text-[11px] text-[#4A5878]">{row.status === 'PENDING'
                         ? 'Awaiting confirmation' : row.status === 'FAILED' ? row.result_code + ' · ' + row.result_desc
                         : row.result_desc || row.status}</span>
                     )}
@@ -330,7 +330,7 @@ export const MpesaOutboundB2cPanel: React.FC<{
         subtitle="Disburses via /mpesa/b2c/v3/paymentrequest and updates GL & reconciliations on settlement."
       >
         <form onSubmit={submitB2c} className="space-y-3 text-xs">
-          <label className="block rounded-xl bg-amber-50 p-3 text-[#310264]">
+          <label className="block rounded-xl bg-amber-50 p-3 text-[#162E6E]">
             <input type="checkbox" className="mr-2" checked={testExpense || !directAllowed} disabled={!directAllowed} onChange={e=>{
               setTestExpense(e.target.checked);
               setForm({...form,commandId:'BusinessPayment',occasion:e.target.checked?'B2C TEST':'PAYOUT'});
@@ -340,45 +340,45 @@ export const MpesaOutboundB2cPanel: React.FC<{
           </label>
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
-              <label className="mb-1 block font-bold text-[#310264]">Recipient Name</label>
+              <label className="mb-1 block font-bold text-[#162E6E]">Recipient Name</label>
               <input
                 required
                 value={form.recipientName}
                 onChange={(e) => setForm({ ...form, recipientName: e.target.value })}
                 placeholder="e.g., Kevin Otieno"
-                className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+                className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
               />
             </div>
             <div>
-              <label className="mb-1 block font-bold text-[#310264]">M-Pesa Phone (Safaricom)</label>
+              <label className="mb-1 block font-bold text-[#162E6E]">M-Pesa Phone (Safaricom)</label>
               <input
                 required
                 value={form.phone}
                 onChange={(e) => setForm({ ...form, phone: e.target.value })}
                 placeholder="0712345678 or +254712345678"
-                className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num"
+                className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2 font-mono-num"
               />
             </div>
           </div>
           <div className="grid gap-3 sm:grid-cols-3">
             <div>
-              <label className="mb-1 block font-bold text-[#310264]">Amount (KES, min 10)</label>
+              <label className="mb-1 block font-bold text-[#162E6E]">Amount (KES, min 10)</label>
               <input
                 required
                 type="number"
                 min={10}
                 value={form.amountKes}
                 onChange={(e) => setForm({ ...form, amountKes: e.target.value })}
-                className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num font-bold"
+                className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2 font-mono-num font-bold"
               />
             </div>
             <div>
-              <label className="mb-1 block font-bold text-[#310264]">Daraja CommandID</label>
+              <label className="mb-1 block font-bold text-[#162E6E]">Daraja CommandID</label>
               <select
                 disabled={testExpense || !directAllowed}
                 value={form.commandId}
                 onChange={(e) => setForm({ ...form, commandId: e.target.value as any })}
-                className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+                className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
               >
                 <option value="BusinessPayment">BusinessPayment</option>
                 <option value="SalaryPayment">SalaryPayment</option>
@@ -386,28 +386,28 @@ export const MpesaOutboundB2cPanel: React.FC<{
               </select>
             </div>
             <div>
-              <label className="mb-1 block font-bold text-[#310264]">Occasion</label>
+              <label className="mb-1 block font-bold text-[#162E6E]">Occasion</label>
               <input
                 value={form.occasion}
                 onChange={(e) => setForm({ ...form, occasion: e.target.value })}
-                className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+                className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
               />
             </div>
           </div>
           <div>
-            <label className="mb-1 block font-bold text-[#310264]">Remarks</label>
+            <label className="mb-1 block font-bold text-[#162E6E]">Remarks</label>
             <input
               value={form.remarks}
               onChange={(e) => setForm({ ...form, remarks: e.target.value })}
               placeholder="Disbursement reference / narration..."
-              className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+              className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
             />
           </div>
           <div className="flex justify-end gap-2 pt-2">
             <button
               type="button"
               onClick={() => setOpenModal(false)}
-              className="rounded-xl border border-[#E6E0F0] px-4 py-2 font-semibold text-[#5B4D72]"
+              className="rounded-xl border border-[#DCE4F2] px-4 py-2 font-semibold text-[#4A5878]"
             >
               Cancel
             </button>
@@ -569,18 +569,18 @@ export const MpesaInboundPanel: React.FC<{
   return (
     <div className="space-y-5">
       {/* STK Push Card */}
-      <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5 space-y-3">
+      <div className="rounded-2xl border border-[#DCE4F2] bg-white p-5 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <div className="flex items-center gap-2">
-              <h2 className="font-display text-sm font-extrabold text-[#310264] inline-flex items-center gap-2">
-                <Smartphone className="h-4 w-4 text-[#9403AC]" /> Lipa Na M-Pesa STK Push &amp; Query
+              <h2 className="font-display text-sm font-extrabold text-[#162E6E] inline-flex items-center gap-2">
+                <Smartphone className="h-4 w-4 text-[#0149C5]" /> Lipa Na M-Pesa STK Push &amp; Query
               </h2>
               <Badge tone={statusInfo?.isStkLiveConfigured ? 'teal' : 'orange'}>
                 {statusInfo?.isStkLiveConfigured ? 'LIVE DARAJA STK' : statusInfo?.simulationEnabled ? 'SANDBOX STK' : 'STK UNAVAILABLE'}
               </Badge>
             </div>
-            <p className="mt-0.5 text-xs text-[#5B4D72]">
+            <p className="mt-0.5 text-xs text-[#4A5878]">
               Prompt customer M-Pesa PINs from Admin and query pending checkout statuses directly via Daraja.
             </p>
           </div>
@@ -588,7 +588,7 @@ export const MpesaInboundPanel: React.FC<{
             <button
               type="button"
               onClick={loadInbound}
-              className="inline-flex items-center gap-1 rounded-xl border border-[#E6E0F0] px-3 py-1.5 text-xs font-semibold text-[#310264]"
+              className="inline-flex items-center gap-1 rounded-xl border border-[#DCE4F2] px-3 py-1.5 text-xs font-semibold text-[#162E6E]"
             >
               <RefreshCw className="h-3.5 w-3.5" /> Refresh
             </button>
@@ -611,9 +611,9 @@ export const MpesaInboundPanel: React.FC<{
           </div>
         </div>
 
-        <div className="overflow-x-auto rounded-xl border border-[#E6E0F0]">
+        <div className="overflow-x-auto rounded-xl border border-[#DCE4F2]">
           <table className="w-full text-left text-xs">
-            <thead className="border-b border-[#E6E0F0] bg-[#FAF8FD] text-[10px] font-bold uppercase text-[#5B4D72]">
+            <thead className="border-b border-[#DCE4F2] bg-[#F7F9FE] text-[10px] font-bold uppercase text-[#4A5878]">
               <tr>
                 <th className="px-3 py-2">Checkout Ref</th>
                 <th className="px-3 py-2">Obligor / Phone</th>
@@ -624,17 +624,17 @@ export const MpesaInboundPanel: React.FC<{
                 <th className="px-3 py-2 text-right">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#E6E0F0]">
+            <tbody className="divide-y divide-[#DCE4F2]">
               {stkRows.slice(0, 10).map((r) => (
-                <tr key={r.id} className="hover:bg-[#FAF8FD]">
-                  <td className="px-3 py-2 font-mono-num font-semibold text-[#310264]">{r.checkout_request_id}</td>
+                <tr key={r.id} className="hover:bg-[#F7F9FE]">
+                  <td className="px-3 py-2 font-mono-num font-semibold text-[#162E6E]">{r.checkout_request_id}</td>
                   <td className="px-3 py-2">
-                    <div className="font-semibold text-[#1A0D2E]">{r.obligor_name}</div>
-                    <div className="font-mono-num text-[11px] text-[#5B4D72]">+{r.phone_msisdn}</div>
+                    <div className="font-semibold text-[#0F1B3D]">{r.obligor_name}</div>
+                    <div className="font-mono-num text-[11px] text-[#4A5878]">+{r.phone_msisdn}</div>
                   </td>
                   <td className="px-3 py-2 font-mono-num">{r.account_reference}</td>
-                  <td className="px-3 py-2 text-right font-mono-num font-bold text-[#310264]">{formatKes(r.amount_cents)}</td>
-                  <td className="px-3 py-2 font-mono-num text-[#087F8C]">{r.mpesa_receipt_no || '—'}</td>
+                  <td className="px-3 py-2 text-right font-mono-num font-bold text-[#162E6E]">{formatKes(r.amount_cents)}</td>
+                  <td className="px-3 py-2 font-mono-num text-[#17803A]">{r.mpesa_receipt_no || '—'}</td>
                   <td className="px-3 py-2"><Badge tone={mpesaBadgeTone(r.status)}>{r.status}</Badge></td>
                   <td className="px-3 py-2 text-right whitespace-nowrap">
                     {r.status === 'PENDING' ? (
@@ -643,7 +643,7 @@ export const MpesaInboundPanel: React.FC<{
                           type="button"
                           disabled={busyKey === `stk-q-${r.id}`}
                           onClick={() => queryStk(r.id)}
-                          className="rounded-lg border border-[#E6E0F0] px-2 py-1 text-[11px] font-semibold text-[#310264] hover:border-[#9403AC]"
+                          className="rounded-lg border border-[#DCE4F2] px-2 py-1 text-[11px] font-semibold text-[#162E6E] hover:border-[#0149C5]"
                         >
                           Query Status
                         </button>
@@ -652,21 +652,21 @@ export const MpesaInboundPanel: React.FC<{
                             type="button"
                             disabled={busyKey === `stk-sim-${r.id}`}
                             onClick={() => simulateStk(r.id)}
-                            className="rounded-lg bg-[#087F8C] px-2 py-1 text-[11px] font-bold text-white"
+                            className="rounded-lg bg-[#17803A] px-2 py-1 text-[11px] font-bold text-white"
                           >
                             Confirm Sandbox
                           </button>
                         )}
                       </div>
                     ) : (
-                      <span className="text-[11px] text-[#5B4D72]">{r.daraja_mode}</span>
+                      <span className="text-[11px] text-[#4A5878]">{r.daraja_mode}</span>
                     )}
                   </td>
                 </tr>
               ))}
               {stkRows.length === 0 && (
                 <tr>
-                  <td colSpan={7} className="px-4 py-5 text-center text-[#5B4D72]">No STK Push requests recorded yet.</td>
+                  <td colSpan={7} className="px-4 py-5 text-center text-[#4A5878]">No STK Push requests recorded yet.</td>
                 </tr>
               )}
             </tbody>
@@ -675,18 +675,18 @@ export const MpesaInboundPanel: React.FC<{
       </div>
 
       {/* C2B Paybill Stream */}
-      <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5 space-y-3">
+      <div className="rounded-2xl border border-[#DCE4F2] bg-white p-5 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <div className="flex items-center gap-2">
-              <h2 className="font-display text-sm font-extrabold text-[#310264] inline-flex items-center gap-2">
-                <ArrowDownLeft className="h-4 w-4 text-[#087F8C]" /> M-Pesa C2B Paybill {statusInfo?.shortcode}
+              <h2 className="font-display text-sm font-extrabold text-[#162E6E] inline-flex items-center gap-2">
+                <ArrowDownLeft className="h-4 w-4 text-[#17803A]" /> M-Pesa C2B Paybill {statusInfo?.shortcode}
               </h2>
               <Badge tone={statusInfo?.isC2bLiveConfigured ? 'teal' : 'orange'}>
                 {statusInfo?.isC2bLiveConfigured ? (statusInfo.c2bRegistered ? 'URLS REGISTERED' : 'REGISTRATION UNVERIFIED') : statusInfo?.simulationEnabled ? 'SANDBOX C2B' : 'C2B UNAVAILABLE'}
               </Badge>
             </div>
-            <p className="mt-0.5 text-xs text-[#5B4D72]">
+            <p className="mt-0.5 text-xs text-[#4A5878]">
               Working Capital paybill payments match by loan account. Check pending payments against the original receipt and submit a match for independent approval.
             </p>
           </div>
@@ -696,7 +696,7 @@ export const MpesaInboundPanel: React.FC<{
                 type="button"
                 disabled={busyKey === 'c2b-reg'}
                 onClick={registerC2bUrls}
-                className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] px-3 py-1.5 text-xs font-semibold text-[#310264] hover:border-[#9403AC] disabled:opacity-50"
+                className="rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] px-3 py-1.5 text-xs font-semibold text-[#162E6E] hover:border-[#0149C5] disabled:opacity-50"
               >
                 Register C2B URLs
               </button>
@@ -713,9 +713,9 @@ export const MpesaInboundPanel: React.FC<{
           </div>
         </div>
 
-        <div className="overflow-x-auto rounded-xl border border-[#E6E0F0]">
+        <div className="overflow-x-auto rounded-xl border border-[#DCE4F2]">
           <table className="w-full text-left text-xs">
-            <thead className="border-b border-[#E6E0F0] bg-[#FAF8FD] text-[10px] font-bold uppercase text-[#5B4D72]">
+            <thead className="border-b border-[#DCE4F2] bg-[#F7F9FE] text-[10px] font-bold uppercase text-[#4A5878]">
               <tr>
                 <th className="px-3 py-2">TransID</th>
                 <th className="px-3 py-2">Payer &amp; MSISDN</th>
@@ -726,31 +726,31 @@ export const MpesaInboundPanel: React.FC<{
                 <th className="px-3 py-2 text-right">Action</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#E6E0F0]">
+            <tbody className="divide-y divide-[#DCE4F2]">
               {c2bRows.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="px-4 py-6 text-center text-[#5B4D72]">
+                  <td colSpan={7} className="px-4 py-6 text-center text-[#4A5878]">
                     No C2B Paybill webhook or Pull API records captured yet.
                   </td>
                 </tr>
               ) : (
                 c2bRows.map((c) => (
-                  <tr key={c.id} className="hover:bg-[#FAF8FD]">
-                    <td className="px-3 py-2.5 font-mono-num font-bold text-[#310264]">{c.trans_id}</td>
+                  <tr key={c.id} className="hover:bg-[#F7F9FE]">
+                    <td className="px-3 py-2.5 font-mono-num font-bold text-[#162E6E]">{c.trans_id}</td>
                     <td className="px-3 py-2.5">
-                      <div className="font-semibold text-[#1A0D2E]">{c.payer_name || 'M-Pesa Payer'}</div>
-                      <div className="font-mono-num text-[11px] text-[#5B4D72]">+{c.msisdn}</div>
+                      <div className="font-semibold text-[#0F1B3D]">{c.payer_name || 'M-Pesa Payer'}</div>
+                      <div className="font-mono-num text-[11px] text-[#4A5878]">+{c.msisdn}</div>
                     </td>
                     <td className="px-3 py-2.5">
-                      <div className="font-mono-num font-semibold text-[#310264]">{c.bill_ref_number}</div>
-                      <div className="text-[10px] text-[#5B4D72]">{c.source_channel}</div>
+                      <div className="font-mono-num font-semibold text-[#162E6E]">{c.bill_ref_number}</div>
+                      <div className="text-[10px] text-[#4A5878]">{c.source_channel}</div>
                     </td>
-                    <td className="px-3 py-2.5 text-right font-mono-num font-bold text-[#310264]">{formatKes(c.amount_cents)}</td>
+                    <td className="px-3 py-2.5 text-right font-mono-num font-bold text-[#162E6E]">{formatKes(c.amount_cents)}</td>
                     <td className="px-3 py-2.5 font-mono-num text-[11px]">
                       {c.facility_no ? (
-                        <span className="text-[#087F8C] font-bold">{c.facility_no} · {c.receipt_no}</span>
+                        <span className="text-[#17803A] font-bold">{c.facility_no} · {c.receipt_no}</span>
                       ) : (
-                        <span className="text-[#A30653]">GL 2200 Suspense</span>
+                        <span className="text-[#B42318]">GL 2200 Suspense</span>
                       )}
                     </td>
                     <td className="px-3 py-2.5"><Badge tone={mpesaBadgeTone(c.allocation_status)}>{c.allocation_status}</Badge></td>
@@ -759,12 +759,12 @@ export const MpesaInboundPanel: React.FC<{
                         <button
                           type="button"
                           onClick={() => setAllocTarget(c)}
-                          className="rounded-lg bg-[#310264] px-2.5 py-1 text-[11px] font-bold text-white hover:bg-[#9403AC]"
+                          className="rounded-lg bg-[#162E6E] px-2.5 py-1 text-[11px] font-bold text-white hover:bg-[#0149C5]"
                         >
                           Match
                         </button>
                       ) : (
-                        <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#087F8C]">
+                        <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#17803A]">
                           {c.allocation_status === 'ALLOCATED' ? <><CheckCircle2 className="h-3.5 w-3.5" /> Allocated</> : 'Awaiting allocation'}
                         </span>
                       )}
@@ -786,12 +786,12 @@ export const MpesaInboundPanel: React.FC<{
       >
         <form onSubmit={submitAdminStk} className="space-y-3 text-xs">
           <div>
-            <label className="mb-1 block font-bold text-[#310264]">Target Facility</label>
+            <label className="mb-1 block font-bold text-[#162E6E]">Target Facility</label>
             <select
               required
               value={stkForm.facilityId}
               onChange={(e) => setStkForm({ ...stkForm, facilityId: e.target.value })}
-              className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+              className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
             >
               {activeFacilities.map((f) => (
                 <option key={f.id} value={f.id}>
@@ -802,29 +802,29 @@ export const MpesaInboundPanel: React.FC<{
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
-              <label className="mb-1 block font-bold text-[#310264]">Payer Phone</label>
+              <label className="mb-1 block font-bold text-[#162E6E]">Payer Phone</label>
               <input
                 required
                 value={stkForm.phone}
                 onChange={(e) => setStkForm({ ...stkForm, phone: e.target.value })}
                 placeholder="0712345678"
-                className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num"
+                className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2 font-mono-num"
               />
             </div>
             <div>
-              <label className="mb-1 block font-bold text-[#310264]">Amount (KES)</label>
+              <label className="mb-1 block font-bold text-[#162E6E]">Amount (KES)</label>
               <input
                 required
                 type="number"
                 min={1}
                 value={stkForm.amountKes}
                 onChange={(e) => setStkForm({ ...stkForm, amountKes: e.target.value })}
-                className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num font-bold"
+                className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2 font-mono-num font-bold"
               />
             </div>
           </div>
           <div className="flex justify-end gap-2 pt-2">
-            <button type="button" onClick={() => setStkModalOpen(false)} className="rounded-xl border border-[#E6E0F0] px-4 py-2 font-semibold">
+            <button type="button" onClick={() => setStkModalOpen(false)} className="rounded-xl border border-[#DCE4F2] px-4 py-2 font-semibold">
               Cancel
             </button>
             <button type="submit" disabled={busyKey === 'stk-push'} className="rc-btn-primary rounded-xl px-4 py-2 font-bold disabled:opacity-50">
@@ -844,49 +844,49 @@ export const MpesaInboundPanel: React.FC<{
         <form onSubmit={submitSimC2b} className="space-y-3 text-xs">
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
-              <label className="mb-1 block font-bold text-[#310264]">BillRefNumber (loan account)</label>
+              <label className="mb-1 block font-bold text-[#162E6E]">BillRefNumber (loan account)</label>
               <input
                 required
                 value={simC2bForm.billRefNumber}
                 onChange={(e) => setSimC2bForm({ ...simC2bForm, billRefNumber: e.target.value })}
                 placeholder="e.g., RC-WC-2026-002 or UNKNOWN-REF"
-                className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num"
+                className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2 font-mono-num"
               />
             </div>
             <div>
-              <label className="mb-1 block font-bold text-[#310264]">Amount (KES)</label>
+              <label className="mb-1 block font-bold text-[#162E6E]">Amount (KES)</label>
               <input
                 required
                 type="number"
                 min={1}
                 value={simC2bForm.amountKes}
                 onChange={(e) => setSimC2bForm({ ...simC2bForm, amountKes: e.target.value })}
-                className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num font-bold"
+                className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2 font-mono-num font-bold"
               />
             </div>
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
-              <label className="mb-1 block font-bold text-[#310264]">Payer Phone</label>
+              <label className="mb-1 block font-bold text-[#162E6E]">Payer Phone</label>
               <input
                 required
                 value={simC2bForm.phone}
                 onChange={(e) => setSimC2bForm({ ...simC2bForm, phone: e.target.value })}
-                className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num"
+                className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2 font-mono-num"
               />
             </div>
             <div>
-              <label className="mb-1 block font-bold text-[#310264]">Payer Name</label>
+              <label className="mb-1 block font-bold text-[#162E6E]">Payer Name</label>
               <input
                 value={simC2bForm.payerName}
                 onChange={(e) => setSimC2bForm({ ...simC2bForm, payerName: e.target.value })}
                 placeholder="Optional payer full name"
-                className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+                className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
               />
             </div>
           </div>
           <div className="flex justify-end gap-2 pt-2">
-            <button type="button" onClick={() => setSimC2bOpen(false)} className="rounded-xl border border-[#E6E0F0] px-4 py-2 font-semibold">
+            <button type="button" onClick={() => setSimC2bOpen(false)} className="rounded-xl border border-[#DCE4F2] px-4 py-2 font-semibold">
               Cancel
             </button>
             <button type="submit" disabled={busyKey === 'c2b-sim'} className="rc-btn-orange rounded-xl px-4 py-2 font-bold disabled:opacity-50">
@@ -993,18 +993,18 @@ export const MpesaReconcilePullPanel: React.FC<{
   };
 
   return (
-    <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5 space-y-4">
+    <div className="rounded-2xl border border-[#DCE4F2] bg-white p-5 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <div className="flex items-center gap-2">
-            <h2 className="font-display text-sm font-extrabold text-[#310264] inline-flex items-center gap-2">
-              <ShieldCheck className="h-4 w-4 text-[#087F8C]" /> M-Pesa Pull Recovery &amp; Auto-Reconcile
+            <h2 className="font-display text-sm font-extrabold text-[#162E6E] inline-flex items-center gap-2">
+              <ShieldCheck className="h-4 w-4 text-[#17803A]" /> M-Pesa Pull Recovery &amp; Auto-Reconcile
             </h2>
             <Badge tone={statusInfo?.isPullLiveConfigured ? 'teal' : 'orange'}>
               {statusInfo?.isPullLiveConfigured ? 'LIVE PULL API' : statusInfo?.simulationEnabled ? 'SANDBOX PULL' : 'PULL UNAVAILABLE'}
             </Badge>
           </div>
-          <p className="mt-0.5 text-xs text-[#5B4D72]">
+          <p className="mt-0.5 text-xs text-[#4A5878]">
             Recover missed Paybill inflows up to 48 hours via Daraja Pull API, and auto-reconcile statements.
           </p>
         </div>
@@ -1016,14 +1016,14 @@ export const MpesaReconcilePullPanel: React.FC<{
                 type="button"
                 disabled={busyKey === 'pull-reg' || !(statusInfo?.isPullLiveConfigured || statusInfo?.simulationEnabled)}
                 onClick={registerPull}
-                className="rounded-xl border border-[#E6E0F0] px-3 py-1.5 text-xs font-semibold text-[#310264] hover:border-[#9403AC] disabled:opacity-50"
+                className="rounded-xl border border-[#DCE4F2] px-3 py-1.5 text-xs font-semibold text-[#162E6E] hover:border-[#0149C5] disabled:opacity-50"
               >
                 Register Pull API
               </button>
               <button
                 type="button"
                 disabled={!(statusInfo?.isPullLiveConfigured || statusInfo?.simulationEnabled)} onClick={() => setPullOpen(true)}
-                className="rounded-xl bg-[#310264] px-3.5 py-1.5 text-xs font-bold text-white hover:bg-[#9403AC]"
+                className="rounded-xl bg-[#162E6E] px-3.5 py-1.5 text-xs font-bold text-white hover:bg-[#0149C5]"
               >
                 Pull Missing Payments (48h)
               </button>
@@ -1042,9 +1042,9 @@ export const MpesaReconcilePullPanel: React.FC<{
         </div>
       </div>
 
-      <div className="overflow-x-auto rounded-xl border border-[#E6E0F0]">
+      <div className="overflow-x-auto rounded-xl border border-[#DCE4F2]">
         <table className="w-full text-left text-xs">
-          <thead className="border-b border-[#E6E0F0] bg-[#FAF8FD] text-[10px] font-bold uppercase text-[#5B4D72]">
+          <thead className="border-b border-[#DCE4F2] bg-[#F7F9FE] text-[10px] font-bold uppercase text-[#4A5878]">
             <tr>
               <th className="px-3 py-2">Operation</th>
               <th className="px-3 py-2">Query Ref / Window</th>
@@ -1054,22 +1054,22 @@ export const MpesaReconcilePullPanel: React.FC<{
               <th className="px-3 py-2">Status</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-[#E6E0F0]">
+          <tbody className="divide-y divide-[#DCE4F2]">
             {logs.slice(0, 8).map((l) => (
-              <tr key={l.id} className="hover:bg-[#FAF8FD]">
-                <td className="px-3 py-2 font-bold text-[#310264]">{l.pull_type}</td>
-                <td className="px-3 py-2 font-mono-num text-[11px] text-[#5B4D72]">
+              <tr key={l.id} className="hover:bg-[#F7F9FE]">
+                <td className="px-3 py-2 font-bold text-[#162E6E]">{l.pull_type}</td>
+                <td className="px-3 py-2 font-mono-num text-[11px] text-[#4A5878]">
                   {l.query_ref} {l.start_date ? `(${l.start_date.slice(0, 10)} → ${(l.end_date || '').slice(0, 10)})` : ''}
                 </td>
                 <td className="px-3 py-2 text-right font-mono-num">{l.transactions_found}</td>
-                <td className="px-3 py-2 text-right font-mono-num font-bold text-[#087F8C]">{l.newly_recorded}</td>
-                <td className="px-3 py-2 text-right font-mono-num text-[#5B4D72]">{l.already_recorded}</td>
+                <td className="px-3 py-2 text-right font-mono-num font-bold text-[#17803A]">{l.newly_recorded}</td>
+                <td className="px-3 py-2 text-right font-mono-num text-[#4A5878]">{l.already_recorded}</td>
                 <td className="px-3 py-2"><Badge tone={mpesaBadgeTone(l.status)}>{l.status}</Badge></td>
               </tr>
             ))}
             {logs.length === 0 && (
               <tr>
-                <td colSpan={6} className="px-4 py-5 text-center text-[#5B4D72]">
+                <td colSpan={6} className="px-4 py-5 text-center text-[#4A5878]">
                   No Pull API or Transaction Status verification runs recorded yet.
                 </td>
               </tr>
@@ -1088,26 +1088,26 @@ export const MpesaReconcilePullPanel: React.FC<{
         <form onSubmit={runPullQuery} className="space-y-3 text-xs">
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
-              <label className="mb-1 block font-bold text-[#310264]">Start Timestamp (Optional)</label>
+              <label className="mb-1 block font-bold text-[#162E6E]">Start Timestamp (Optional)</label>
               <input
                 value={pullRange.startDate}
                 onChange={(e) => setPullRange({ ...pullRange, startDate: e.target.value })}
                 placeholder="YYYY-MM-DD HH:mm:ss (defaults 48h ago)"
-                className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num"
+                className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2 font-mono-num"
               />
             </div>
             <div>
-              <label className="mb-1 block font-bold text-[#310264]">End Timestamp (Optional)</label>
+              <label className="mb-1 block font-bold text-[#162E6E]">End Timestamp (Optional)</label>
               <input
                 value={pullRange.endDate}
                 onChange={(e) => setPullRange({ ...pullRange, endDate: e.target.value })}
                 placeholder="YYYY-MM-DD HH:mm:ss (defaults now)"
-                className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num"
+                className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2 font-mono-num"
               />
             </div>
           </div>
           <div className="flex justify-end gap-2 pt-2">
-            <button type="button" onClick={() => setPullOpen(false)} className="rounded-xl border border-[#E6E0F0] px-4 py-2 font-semibold">
+            <button type="button" onClick={() => setPullOpen(false)} className="rounded-xl border border-[#DCE4F2] px-4 py-2 font-semibold">
               Cancel
             </button>
             <button type="submit" disabled={busyKey === 'pull-query'} className="rc-btn-primary rounded-xl px-4 py-2 font-bold">

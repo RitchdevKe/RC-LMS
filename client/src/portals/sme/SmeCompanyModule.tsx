@@ -490,7 +490,7 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
             <div className="relative flex flex-wrap items-start justify-between gap-4">
               <div className="space-y-2.5">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-white/25 bg-white/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-purple-100">
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-white/25 bg-white/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-blue-100">
                     <Users className="h-3.5 w-3.5 text-amber-300" />
                     Access Governance &amp; Roles
                   </span>
@@ -530,7 +530,7 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
                     )
                   }
                   disabled={filteredTeam.length === 0}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3.5 py-2 text-xs font-bold text-[#310264] shadow-sm transition hover:bg-purple-50 disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3.5 py-2 text-xs font-bold text-[#162E6E] shadow-sm transition hover:bg-blue-50 disabled:opacity-50"
                 >
                   <FileSpreadsheet className="h-3.5 w-3.5" /> Export Team CSV
                 </button>
@@ -556,18 +556,18 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
 
           {/* 1B. TEAM KPI STRIP */}
           <div className="pay-metrics">
-            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-sm">
-              <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[#5B4D72]">
+            <div className="rounded-2xl border border-[#DCE4F2] bg-white p-4 shadow-sm">
+              <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[#4A5878]">
                 <span>Active Portal Users</span>
-                <Users className="h-4 w-4 text-[#5B06B8]" />
+                <Users className="h-4 w-4 text-[#0B3FA8]" />
               </div>
-              <div className="mt-2 font-display text-2xl font-extrabold tabular-nums text-[#310264]">
+              <div className="mt-2 font-display text-2xl font-extrabold tabular-nums text-[#162E6E]">
                 {teamMetrics.activeCount}{' '}
-                <span className="text-sm font-semibold text-[#5B4D72]">
+                <span className="text-sm font-semibold text-[#4A5878]">
                   / {teamUsers.length}
                 </span>
               </div>
-              <div className="mt-1 text-[11px] text-[#5B4D72]">Provisioned SME workspace accounts</div>
+              <div className="mt-1 text-[11px] text-[#4A5878]">Provisioned SME workspace accounts</div>
             </div>
 
             <div className="rounded-2xl border border-emerald-200 bg-emerald-50/40 p-4 shadow-sm">
@@ -583,29 +583,29 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
               </div>
             </div>
 
-            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-sm">
-              <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[#5B4D72]">
+            <div className="rounded-2xl border border-[#DCE4F2] bg-white p-4 shadow-sm">
+              <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[#4A5878]">
                 <span>Preparers &amp; HR Ops</span>
-                <UserCheck className="h-4 w-4 text-[#5B06B8]" />
+                <UserCheck className="h-4 w-4 text-[#0B3FA8]" />
               </div>
-              <div className="mt-2 font-display text-2xl font-extrabold tabular-nums text-[#310264]">
+              <div className="mt-2 font-display text-2xl font-extrabold tabular-nums text-[#162E6E]">
                 {teamMetrics.preparersOpsCount}
               </div>
-              <div className="mt-1 text-[11px] text-[#5B4D72]">
+              <div className="mt-1 text-[11px] text-[#4A5878]">
                 HR, Finance, Preparer &amp; Accounts staff
               </div>
             </div>
 
-            <div className="rounded-2xl border border-teal-200 bg-teal-50/40 p-4 shadow-sm">
-              <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-teal-800">
+            <div className="rounded-2xl border border-emerald-200 bg-emerald-50/40 p-4 shadow-sm">
+              <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-emerald-800">
                 <span>MFA Enforcement</span>
-                <KeyRound className="h-4 w-4 text-[#0B5C5F]" />
+                <KeyRound className="h-4 w-4 text-[#14692F]" />
               </div>
-              <div className="mt-2 font-display text-2xl font-extrabold tabular-nums text-[#0B5C5F]">
+              <div className="mt-2 font-display text-2xl font-extrabold tabular-nums text-[#14692F]">
                 {teamMetrics.mfaEnabledCount}{' '}
                 <span className="text-xs font-semibold">/ {teamMetrics.activeCount} active</span>
               </div>
-              <div className="mt-1 text-[11px] text-teal-800/90">OTP &amp; session security</div>
+              <div className="mt-1 text-[11px] text-emerald-800/90">OTP &amp; session security</div>
             </div>
           </div>
 
@@ -613,32 +613,32 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
             {/* Left Pane: Team Directory & Permission Matrix */}
             <div className="space-y-5 lg:col-span-7">
-              <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5 shadow-sm space-y-4">
+              <div className="rounded-2xl border border-[#DCE4F2] bg-white p-5 shadow-sm space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <h2 className="font-display text-base font-extrabold text-[#310264]">
+                    <h2 className="font-display text-base font-extrabold text-[#162E6E]">
                       SME Portal Users &amp; Maker-Checker Controls
                     </h2>
-                    <p className="text-xs text-[#5B4D72]">
+                    <p className="text-xs text-[#4A5878]">
                       {canEditUser
                         ? 'Edit member roles inline or suspend/reactivate accounts.'
                         : 'View-only directory.'}
                     </p>
                   </div>
-                  <span className="rounded-full bg-[#F6F2FB] px-3 py-1 text-xs font-bold text-[#310264]">
+                  <span className="rounded-full bg-[#EEF3FD] px-3 py-1 text-xs font-bold text-[#162E6E]">
                     {filteredTeam.length} of {teamUsers.length}
                   </span>
                 </div>
 
                 <div className="space-y-2.5">
                   <div className="relative">
-                    <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-[#5B4D72]" />
+                    <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-[#4A5878]" />
                     <input
                       type="text"
                       value={teamSearch}
                       onChange={(e) => setTeamSearch(e.target.value)}
                       placeholder="Search user name, email, phone or role..."
-                      className="w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FC] py-2 pl-9 pr-3 text-xs text-[#310264] focus:border-[#5B06B8] focus:bg-white focus:outline-none"
+                      className="w-full rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] py-2 pl-9 pr-3 text-xs text-[#162E6E] focus:border-[#0B3FA8] focus:bg-white focus:outline-none"
                     />
                   </div>
                   <div className="flex flex-wrap gap-1.5">
@@ -656,8 +656,8 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
                         onClick={() => setTeamFilter(key)}
                         className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
                           teamFilter === key
-                            ? 'bg-[#310264] text-white'
-                            : 'border border-[#E6E0F0] bg-[#FAF8FC] text-[#5B4D72] hover:bg-[#EDE4F8]'
+                            ? 'bg-[#162E6E] text-white'
+                            : 'border border-[#DCE4F2] bg-[#F7F9FE] text-[#4A5878] hover:bg-[#DFE9FC]'
                         }`}
                       >
                         {label}
@@ -668,7 +668,7 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
 
                 <div className="space-y-2.5">
                   {filteredTeam.length === 0 ? (
-                    <div className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FC] p-6 text-center text-xs text-[#5B4D72]">
+                    <div className="rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-6 text-center text-xs text-[#4A5878]">
                       No team users match your filter.
                     </div>
                   ) : (
@@ -682,29 +682,29 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
                           className={`rounded-2xl border p-3.5 text-xs transition ${
                             isSuspended
                               ? 'border-rose-200 bg-rose-50/30 opacity-80'
-                              : 'border-[#E6E0F0] bg-[#FAF8FC]'
+                              : 'border-[#DCE4F2] bg-[#F7F9FE]'
                           }`}
                         >
                           <div className="flex flex-wrap items-center justify-between gap-3">
                             <div className="flex items-center gap-3">
-                              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#310264] font-display text-xs font-extrabold text-white">
+                              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#162E6E] font-display text-xs font-extrabold text-white">
                                 {initialsOf(u.full_name)}
                               </div>
                               <div>
-                                <div className="flex flex-wrap items-center gap-1.5 font-bold text-[#310264]">
+                                <div className="flex flex-wrap items-center gap-1.5 font-bold text-[#162E6E]">
                                   <span>{u.full_name}</span>
-                                  {u.created_by_user_id && <span className="text-[10px] font-normal text-[#5B4D72]">Provisioned by {u.created_by_user_id} · {u.created_by_portal}</span>}
+                                  {u.created_by_user_id && <span className="text-[10px] font-normal text-[#4A5878]">Provisioned by {u.created_by_user_id} · {u.created_by_portal}</span>}
                                   {isSelf && <Badge tone="teal">You</Badge>}
                                   <Badge tone={u.status === 'ACTIVE' ? 'green' : 'red'}>
                                     {u.status}
                                   </Badge>
                                   {Boolean(u.mfa_enabled) && (
-                                    <span className="rounded bg-purple-100 px-1.5 py-0.5 text-[10px] font-semibold text-[#310264]">
+                                    <span className="rounded bg-blue-100 px-1.5 py-0.5 text-[10px] font-semibold text-[#162E6E]">
                                       MFA
                                     </span>
                                   )}
                                 </div>
-                                <div className="mt-0.5 flex flex-wrap items-center gap-3 text-[11px] text-[#5B4D72]">
+                                <div className="mt-0.5 flex flex-wrap items-center gap-3 text-[11px] text-[#4A5878]">
                                   <span className="inline-flex items-center gap-1">
                                     <Mail className="h-3 w-3" /> {u.email}
                                   </span>
@@ -727,7 +727,7 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
                                     onChange={(e) =>
                                       handleUpdateTeamMember(u.id, { role: e.target.value })
                                     }
-                                    className="rounded-lg border border-[#E6E0F0] bg-white px-2.5 py-1.5 text-[11px] font-semibold text-[#310264]"
+                                    className="rounded-lg border border-[#DCE4F2] bg-white px-2.5 py-1.5 text-[11px] font-semibold text-[#162E6E]"
                                   >
                                     {ROLE_OPTIONS.map((opt) => (
                                       <option key={opt.value} value={opt.value} disabled={!mayManageRole(opt.value)}>
@@ -742,7 +742,7 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
                                       setPwModalUser(u);
                                       setPwResetValue('');
                                     }}
-                                    className="inline-flex items-center gap-1 rounded-lg border border-[#E6E0F0] bg-white px-2.5 py-1.5 text-[11px] font-semibold text-[#310264] hover:bg-purple-50"
+                                    className="inline-flex items-center gap-1 rounded-lg border border-[#DCE4F2] bg-white px-2.5 py-1.5 text-[11px] font-semibold text-[#162E6E] hover:bg-blue-50"
                                   >
                                     <KeyRound className="h-3 w-3" /> Password
                                   </button>
@@ -785,14 +785,14 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
               </div>
 
               {/* Role Permission Matrix */}
-              <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5 shadow-sm">
-                <h3 className="mb-3 font-display text-sm font-extrabold text-[#310264]">
+              <div className="rounded-2xl border border-[#DCE4F2] bg-white p-5 shadow-sm">
+                <h3 className="mb-3 font-display text-sm font-extrabold text-[#162E6E]">
                   4-Eyes Maker-Checker Role Permission Matrix
                 </h3>
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-[11px]">
                     <thead>
-                      <tr className="border-b border-[#E6E0F0] text-[10px] font-bold uppercase tracking-wider text-[#5B4D72]">
+                      <tr className="border-b border-[#DCE4F2] text-[10px] font-bold uppercase tracking-wider text-[#4A5878]">
                         <th className="py-2 pr-3">Role</th>
                         <th className="py-2 px-2 text-center">Prepare Payroll</th>
                         <th className="py-2 px-2 text-center">Approve &amp; Lock</th>
@@ -802,8 +802,8 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
                     </thead>
                     <tbody>
                       {roleMatrix.map((r) => (
-                        <tr key={r.value} className="border-b border-[#E6E0F0]/70">
-                          <td className="py-2 pr-3 font-semibold text-[#310264]">{r.label}</td>
+                        <tr key={r.value} className="border-b border-[#DCE4F2]/70">
+                          <td className="py-2 pr-3 font-semibold text-[#162E6E]">{r.label}</td>
                           {[r.preparePayroll, r.approvePayroll, r.manageRoster, r.manageTeam].map(
                             (allowed, idx) => (
                               <td key={idx} className="py-2 px-2 text-center">
@@ -829,13 +829,13 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
 
             {/* Right Sticky Pane: Create SME Portal User */}
             <div className="lg:col-span-5">
-              <div className="sticky top-4 rounded-2xl border border-[#E6E0F0] bg-white p-5 shadow-sm space-y-4">
+              <div className="sticky top-4 rounded-2xl border border-[#DCE4F2] bg-white p-5 shadow-sm space-y-4">
                 <div>
-                  <h2 className="flex items-center gap-1.5 font-display text-base font-extrabold text-[#310264]">
-                    <UserPlus className="h-4 w-4 text-[#5B06B8]" />
+                  <h2 className="flex items-center gap-1.5 font-display text-base font-extrabold text-[#162E6E]">
+                    <UserPlus className="h-4 w-4 text-[#0B3FA8]" />
                     Provision SME Portal User
                   </h2>
-                  <p className="text-[11px] text-[#5B4D72]">
+                  <p className="text-[11px] text-[#4A5878]">
                     Signed in as <strong>{user.fullName}</strong> ({user.role})
                   </p>
                 </div>
@@ -852,42 +852,42 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
                 <form onSubmit={handleCreateTeamUser} className="text-xs">
                   <fieldset disabled={!canCreateUser || creatingUser} className="space-y-3">
                   <div>
-                    <label className="mb-1 block font-bold text-[#310264]">Full Name</label>
+                    <label className="mb-1 block font-bold text-[#162E6E]">Full Name</label>
                     <input
                       required
                       placeholder="e.g. Grace Wambui"
                       value={teamForm.fullName}
                       onChange={(e) => setTeamForm({ ...teamForm, fullName: e.target.value })}
-                      className="w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FC] px-3 py-2 text-[#310264]"
+                      className="w-full rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] px-3 py-2 text-[#162E6E]"
                     />
                   </div>
                   <div>
-                    <label className="mb-1 block font-bold text-[#310264]">Work Email</label>
+                    <label className="mb-1 block font-bold text-[#162E6E]">Work Email</label>
                     <input
                       required
                       type="email"
                       placeholder="grace@company.co.ke"
                       value={teamForm.email}
                       onChange={(e) => setTeamForm({ ...teamForm, email: e.target.value })}
-                      className="w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FC] px-3 py-2 text-[#310264]"
+                      className="w-full rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] px-3 py-2 text-[#162E6E]"
                     />
                   </div>
                   <div>
-                    <label className="mb-1 block font-bold text-[#310264]">Mobile Phone</label>
+                    <label className="mb-1 block font-bold text-[#162E6E]">Mobile Phone</label>
                     <input
                       required
                       placeholder="+254722000444"
                       value={teamForm.phone}
                       onChange={(e) => setTeamForm({ ...teamForm, phone: e.target.value })}
-                      className="w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FC] px-3 py-2 text-[#310264]"
+                      className="w-full rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] px-3 py-2 text-[#162E6E]"
                     />
                   </div>
                   <div>
-                    <label className="mb-1 block font-bold text-[#310264]">Assigned Role</label>
+                    <label className="mb-1 block font-bold text-[#162E6E]">Assigned Role</label>
                     <select
                       value={teamForm.role}
                       onChange={(e) => setTeamForm({ ...teamForm, role: e.target.value })}
-                      className="w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FC] px-3 py-2 font-semibold text-[#310264]"
+                      className="w-full rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] px-3 py-2 font-semibold text-[#162E6E]"
                     >
                       {ROLE_OPTIONS.map((r) => (
                         <option key={r.value} value={r.value} disabled={!mayManageRole(r.value)}>
@@ -897,7 +897,7 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
                     </select>
                   </div>
                   <div>
-                    <label className="mb-1 block font-bold text-[#310264]">Login Password</label>
+                    <label className="mb-1 block font-bold text-[#162E6E]">Login Password</label>
                     <div className="relative">
                       <input
                         required
@@ -906,12 +906,12 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
                         placeholder="Minimum 6 characters"
                         value={teamForm.password}
                         onChange={(e) => setTeamForm({ ...teamForm, password: e.target.value })}
-                        className="w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FC] py-2 pl-3 pr-9 text-[#310264]"
+                        className="w-full rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] py-2 pl-3 pr-9 text-[#162E6E]"
                       />
                       <button
                         type="button"
                         onClick={() => setShowNewUserPw((v) => !v)}
-                        className="absolute right-2.5 top-2 text-[#5B4D72] hover:text-[#310264]"
+                        className="absolute right-2.5 top-2 text-[#4A5878] hover:text-[#162E6E]"
                         aria-label="Toggle password visibility"
                       >
                         {showNewUserPw ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
@@ -920,17 +920,17 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
                   </div>
 
                   {/* Live Role Capability Preview */}
-                  <div className="rounded-xl border border-purple-200 bg-[#F6F2FB] p-3 text-[11px]">
-                    <div className="font-bold text-[#310264]">
+                  <div className="rounded-xl border border-blue-200 bg-[#EEF3FD] p-3 text-[11px]">
+                    <div className="font-bold text-[#162E6E]">
                       Role Preview: {selectedRolePreview.label}
                     </div>
-                    <p className="mt-1 text-[#5B4D72]">{previewActions.length ? previewActions.join(' · ') : 'View only for the actions in this matrix.'}</p>
+                    <p className="mt-1 text-[#4A5878]">{previewActions.length ? previewActions.join(' · ') : 'View only for the actions in this matrix.'}</p>
                   </div>
 
                   <button
                     type="submit"
                     disabled={!canCreateUser || creatingUser || !mayManageRole(teamForm.role)}
-                    className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#310264] px-4 py-3 text-xs font-bold text-white shadow-sm transition hover:bg-[#45078A] disabled:cursor-not-allowed disabled:opacity-50"
+                    className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#162E6E] px-4 py-3 text-xs font-bold text-white shadow-sm transition hover:bg-[#032695] disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     <UserPlus className="h-3.5 w-3.5" />
                     {creatingUser ? 'Creating User...' : 'Create SME User'}
@@ -952,7 +952,7 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
           >
             <form onSubmit={handleResetUserPassword} className="space-y-4 text-xs">
               <div>
-                <label className="mb-1 block font-bold text-[#310264]">New Password</label>
+                <label className="mb-1 block font-bold text-[#162E6E]">New Password</label>
                 <input
                   required
                   minLength={6}
@@ -960,7 +960,7 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
                   placeholder="Enter new password (min 6 chars)"
                   value={pwResetValue}
                   onChange={(e) => setPwResetValue(e.target.value)}
-                  className="w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FC] px-3 py-2.5 text-[#310264]"
+                  className="w-full rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] px-3 py-2.5 text-[#162E6E]"
                 />
               </div>
               <div className="flex justify-end gap-2">
@@ -970,7 +970,7 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
                     setPwModalUser(null);
                     setPwResetValue('');
                   }}
-                  className="rounded-xl border border-[#E6E0F0] px-4 py-2 font-semibold text-[#5B4D72]"
+                  className="rounded-xl border border-[#DCE4F2] px-4 py-2 font-semibold text-[#4A5878]"
                 >
                   Cancel
                 </button>
@@ -994,11 +994,11 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
             <div className="relative flex flex-wrap items-start justify-between gap-4">
               <div className="space-y-2.5">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-white/25 bg-white/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-teal-100">
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-white/25 bg-white/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-emerald-100">
                     <Building2 className="h-3.5 w-3.5 text-emerald-300" />
                     Corporate Footprint &amp; Governance
                   </span>
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-3 py-1 text-[11px] font-semibold text-teal-100">
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-3 py-1 text-[11px] font-semibold text-emerald-100">
                     Reg: {sme?.registration_number || '—'} &bull; KRA: {sme?.kra_pin || '—'}
                   </span>
                   <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-300/30 bg-emerald-400/20 px-3 py-1 text-[11px] font-bold text-emerald-200">
@@ -1014,7 +1014,7 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
                   type="button"
                   disabled={!canRegisterSite}
                   onClick={() => setBranchModalOpen(true)}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3.5 py-2 text-xs font-bold text-[#0B5C5F] shadow-sm transition hover:bg-teal-50"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3.5 py-2 text-xs font-bold text-[#14692F] shadow-sm transition hover:bg-emerald-50"
                 >
                   <Plus className="h-3.5 w-3.5" /> Register Operating Site
                 </button>
@@ -1062,37 +1062,37 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
 
           {/* 2B. BRANCHES KPI STRIP */}
           <div className="pay-metrics">
-            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-sm">
-              <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[#5B4D72]">
+            <div className="rounded-2xl border border-[#DCE4F2] bg-white p-4 shadow-sm">
+              <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[#4A5878]">
                 <span>Operating Sites</span>
-                <MapPin className="h-4 w-4 text-[#0B5C5F]" />
+                <MapPin className="h-4 w-4 text-[#14692F]" />
               </div>
-              <div className="mt-2 font-display text-2xl font-extrabold tabular-nums text-[#310264]">
+              <div className="mt-2 font-display text-2xl font-extrabold tabular-nums text-[#162E6E]">
                 {branchMetrics.sitesCount}
               </div>
-              <div className="mt-1 text-[11px] text-[#5B4D72]">Branches, PoPs &amp; Data Centres</div>
+              <div className="mt-1 text-[11px] text-[#4A5878]">Branches, PoPs &amp; Data Centres</div>
             </div>
 
-            <div className="rounded-2xl border border-teal-200 bg-teal-50/40 p-4 shadow-sm">
-              <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-teal-800">
+            <div className="rounded-2xl border border-emerald-200 bg-emerald-50/40 p-4 shadow-sm">
+              <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-emerald-800">
                 <span>Counties Covered</span>
-                <Building2 className="h-4 w-4 text-[#0B5C5F]" />
+                <Building2 className="h-4 w-4 text-[#14692F]" />
               </div>
-              <div className="mt-2 font-display text-2xl font-extrabold tabular-nums text-[#0B5C5F]">
+              <div className="mt-2 font-display text-2xl font-extrabold tabular-nums text-[#14692F]">
                 {branchMetrics.countiesCount}
               </div>
-              <div className="mt-1 text-[11px] text-teal-800/90">Geographic operating footprint</div>
+              <div className="mt-1 text-[11px] text-emerald-800/90">Geographic operating footprint</div>
             </div>
 
-            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-sm">
-              <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[#5B4D72]">
+            <div className="rounded-2xl border border-[#DCE4F2] bg-white p-4 shadow-sm">
+              <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[#4A5878]">
                 <span>Directors &amp; Signatories</span>
-                <UserCheck className="h-4 w-4 text-[#5B06B8]" />
+                <UserCheck className="h-4 w-4 text-[#0B3FA8]" />
               </div>
-              <div className="mt-2 font-display text-2xl font-extrabold tabular-nums text-[#310264]">
+              <div className="mt-2 font-display text-2xl font-extrabold tabular-nums text-[#162E6E]">
                 {branchMetrics.directorsCount}
               </div>
-              <div className="mt-1 text-[11px] text-[#5B4D72]">Verified CR12 / mandate officers</div>
+              <div className="mt-1 text-[11px] text-[#4A5878]">Verified CR12 / mandate officers</div>
             </div>
 
             <div className="rounded-2xl border border-emerald-200 bg-emerald-50/40 p-4 shadow-sm">
@@ -1110,34 +1110,34 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
           {/* 2C. TWO-COLUMN ORGANIZATION FOOTPRINT */}
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
             {/* Left Pane: Searchable Operating Sites */}
-            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5 shadow-sm space-y-4 lg:col-span-7">
+            <div className="rounded-2xl border border-[#DCE4F2] bg-white p-5 shadow-sm space-y-4 lg:col-span-7">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <h2 className="font-display text-base font-extrabold text-[#310264]">
+                  <h2 className="font-display text-base font-extrabold text-[#162E6E]">
                     Operating Sites, PoPs &amp; Data Centres
                   </h2>
-                  <p className="text-xs text-[#5B4D72]">
+                  <p className="text-xs text-[#4A5878]">
                     Physical premises and infrastructure nodes registered on your SME profile.
                   </p>
                 </div>
-                <span className="rounded-full bg-teal-50 px-3 py-1 text-xs font-bold text-[#0B5C5F]">
+                <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-[#14692F]">
                   {filteredBranches.length} site{filteredBranches.length === 1 ? '' : 's'}
                 </span>
               </div>
 
               <div className="relative">
-                <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-[#5B4D72]" />
+                <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-[#4A5878]" />
                 <input
                   type="text"
                   value={branchSearch}
                   onChange={(e) => setBranchSearch(e.target.value)}
                   placeholder="Search site name, type, county, address or contact..."
-                  className="w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FC] py-2 pl-9 pr-3 text-xs text-[#310264] focus:border-[#0B5C5F] focus:bg-white focus:outline-none"
+                  className="w-full rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] py-2 pl-9 pr-3 text-xs text-[#162E6E] focus:border-[#14692F] focus:bg-white focus:outline-none"
                 />
               </div>
 
               {filteredBranches.length === 0 ? (
-                <div className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FC] p-6 text-center text-xs text-[#5B4D72]">
+                <div className="rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-6 text-center text-xs text-[#4A5878]">
                   No operating sites match your search.
                 </div>
               ) : (
@@ -1145,18 +1145,18 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
                   {filteredBranches.map((b) => (
                     <div
                       key={b.id}
-                      className="rounded-2xl border border-[#E6E0F0] bg-[#FAF8FC] p-4 text-xs"
+                      className="rounded-2xl border border-[#DCE4F2] bg-[#F7F9FE] p-4 text-xs"
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="font-display text-sm font-extrabold text-[#310264]">
+                        <div className="font-display text-sm font-extrabold text-[#162E6E]">
                           {b.branch_name}
                         </div>
                         <Badge tone="teal">{String(b.branch_type || 'BRANCH').replace(/_/g, ' ')}</Badge>
                       </div>
-                      <div className="mt-1 text-[#310264]">
+                      <div className="mt-1 text-[#162E6E]">
                         {b.address}, <strong>{b.county}</strong>
                       </div>
-                      <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#5B4D72]">
+                      <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#4A5878]">
                         <span>GPS: {b.gps_coords || 'Not recorded'}</span>
                         <span>Site Lead: {b.contact_person || '—'}</span>
                         {b.created_by_user_id && <span>Registered by {b.created_by_user_id} · {b.created_by_portal}</span>}
@@ -1171,34 +1171,34 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
             <div className="space-y-4 lg:col-span-5">
               <div className="sticky top-4 space-y-4">
                 {/* Corporate Profile Card */}
-                <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5 shadow-sm space-y-3 text-xs">
-                  <h2 className="font-display text-sm font-extrabold text-[#310264]">
+                <div className="rounded-2xl border border-[#DCE4F2] bg-white p-5 shadow-sm space-y-3 text-xs">
+                  <h2 className="font-display text-sm font-extrabold text-[#162E6E]">
                     Corporate Profile &amp; RM Desk
                   </h2>
                   <div className="grid grid-cols-2 gap-2.5 text-[11px]">
-                    <div className="rounded-xl bg-[#FAF8FC] p-2.5">
-                      <div className="text-[#5B4D72]">Legal Name</div>
-                      <div className="mt-0.5 font-bold text-[#310264]">{sme?.legal_name || '—'}</div>
+                    <div className="rounded-xl bg-[#F7F9FE] p-2.5">
+                      <div className="text-[#4A5878]">Legal Name</div>
+                      <div className="mt-0.5 font-bold text-[#162E6E]">{sme?.legal_name || '—'}</div>
                     </div>
-                    <div className="rounded-xl bg-[#FAF8FC] p-2.5">
-                      <div className="text-[#5B4D72]">Sector</div>
-                      <div className="mt-0.5 font-bold text-[#310264]">{sme?.sector || '—'}</div>
+                    <div className="rounded-xl bg-[#F7F9FE] p-2.5">
+                      <div className="text-[#4A5878]">Sector</div>
+                      <div className="mt-0.5 font-bold text-[#162E6E]">{sme?.sector || '—'}</div>
                     </div>
-                    <div className="rounded-xl bg-[#FAF8FC] p-2.5">
-                      <div className="text-[#5B4D72]">Registration / KRA</div>
-                      <div className="mt-0.5 font-semibold text-[#310264]">
+                    <div className="rounded-xl bg-[#F7F9FE] p-2.5">
+                      <div className="text-[#4A5878]">Registration / KRA</div>
+                      <div className="mt-0.5 font-semibold text-[#162E6E]">
                         {sme?.registration_number || '—'} &bull; {sme?.kra_pin || '—'}
                       </div>
                     </div>
-                    <div className="rounded-xl bg-[#FAF8FC] p-2.5">
-                      <div className="text-[#5B4D72]">Next Payroll Cycle</div>
-                      <div className="mt-0.5 font-semibold text-[#310264]">
+                    <div className="rounded-xl bg-[#F7F9FE] p-2.5">
+                      <div className="text-[#4A5878]">Next Payroll Cycle</div>
+                      <div className="mt-0.5 font-semibold text-[#162E6E]">
                         {sme?.next_payroll_date || '—'}
                       </div>
                     </div>
-                    <div className="rounded-xl bg-teal-50/60 p-2.5 col-span-2">
-                      <div className="text-[#0B5C5F]">Relationship Manager &amp; Primary Contact</div>
-                      <div className="mt-0.5 font-bold text-[#0B5C5F]">
+                    <div className="rounded-xl bg-emerald-50/60 p-2.5 col-span-2">
+                      <div className="text-[#14692F]">Relationship Manager &amp; Primary Contact</div>
+                      <div className="mt-0.5 font-bold text-[#14692F]">
                         RM: {sme?.relationship_manager || 'Assigned Credit Desk'} &bull;{' '}
                         {sme?.primary_contact_name || ''} ({sme?.primary_contact_email || ''})
                       </div>
@@ -1207,12 +1207,12 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
                 </div>
 
                 {/* Directors & Beneficial Ownership Cap-Table */}
-                <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5 shadow-sm space-y-3 text-xs">
+                <div className="rounded-2xl border border-[#DCE4F2] bg-white p-5 shadow-sm space-y-3 text-xs">
                   <div className="flex items-center justify-between">
-                    <h2 className="font-display text-sm font-extrabold text-[#310264]">
+                    <h2 className="font-display text-sm font-extrabold text-[#162E6E]">
                       Directors &amp; Ownership Cap-Table
                     </h2>
-                    <span className="text-[11px] font-bold text-[#0B5C5F]">
+                    <span className="text-[11px] font-bold text-[#14692F]">
                       {branchMetrics.ownershipTotal}% Mapped
                     </span>
                   </div>
@@ -1222,12 +1222,12 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
                       return (
                         <div
                           key={d.id}
-                          className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FC] p-3 space-y-1.5"
+                          className="rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-3 space-y-1.5"
                         >
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <div>
-                              <div className="font-bold text-[#310264]">{d.full_name}</div>
-                              <div className="text-[11px] text-[#5B4D72]">
+                              <div className="font-bold text-[#162E6E]">{d.full_name}</div>
+                              <div className="text-[11px] text-[#4A5878]">
                                 {d.capacity} &bull; ID: {maskNationalId(d.national_id)}
                               </div>
                             </div>
@@ -1236,13 +1236,13 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
                             </Badge>
                           </div>
                           <div>
-                            <div className="flex justify-between text-[10px] text-[#5B4D72]">
+                            <div className="flex justify-between text-[10px] text-[#4A5878]">
                               <span>Ownership Stake</span>
-                              <span className="font-bold tabular-nums text-[#310264]">{pct}%</span>
+                              <span className="font-bold tabular-nums text-[#162E6E]">{pct}%</span>
                             </div>
-                            <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-[#E6E0F0]">
+                            <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-[#DCE4F2]">
                               <div
-                                className="h-full rounded-full bg-[#0B5C5F]"
+                                className="h-full rounded-full bg-[#14692F]"
                                 style={{ width: `${pct}%` }}
                               />
                             </div>
@@ -1265,11 +1265,11 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
             <div className="relative flex flex-wrap items-start justify-between gap-4">
               <div className="space-y-2.5">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-white/25 bg-white/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-indigo-100">
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-white/25 bg-white/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-blue-100">
                     <Headphones className="h-3.5 w-3.5 text-amber-300" />
                     MKASH Employer Support Desk
                   </span>
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-3 py-1 text-[11px] font-semibold text-indigo-100">
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-3 py-1 text-[11px] font-semibold text-blue-100">
                     Dedicated RM: {sme?.relationship_manager || 'Operations Desk'}
                   </span>
                 </div>
@@ -1296,7 +1296,7 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
                     )
                   }
                   disabled={filteredCases.length === 0}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3.5 py-2 text-xs font-bold text-[#312E81] shadow-sm transition hover:bg-indigo-50 disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3.5 py-2 text-xs font-bold text-[#312E81] shadow-sm transition hover:bg-blue-50 disabled:opacity-50"
                 >
                   <FileSpreadsheet className="h-3.5 w-3.5" /> Export Cases CSV
                 </button>
@@ -1313,22 +1313,22 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
 
           {/* 3B. SUPPORT KPI STRIP */}
           <div className="pay-metrics">
-            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-sm">
-              <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[#5B4D72]">
+            <div className="rounded-2xl border border-[#DCE4F2] bg-white p-4 shadow-sm">
+              <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[#4A5878]">
                 <span>Open / Active Cases</span>
-                <MessageSquare className="h-4 w-4 text-[#4338CA]" />
+                <MessageSquare className="h-4 w-4 text-[#0149C5]" />
               </div>
-              <div className="mt-2 font-display text-2xl font-extrabold tabular-nums text-[#310264]">
+              <div className="mt-2 font-display text-2xl font-extrabold tabular-nums text-[#162E6E]">
                 {supportMetrics.openCount}
               </div>
-              <div className="mt-1 text-[11px] text-[#5B4D72]">Open, In Progress or Escalated</div>
+              <div className="mt-1 text-[11px] text-[#4A5878]">Open, In Progress or Escalated</div>
             </div>
 
             <div
               className={`rounded-2xl border p-4 shadow-sm ${
                 supportMetrics.urgentCount > 0
                   ? 'border-rose-200 bg-rose-50/40'
-                  : 'border-[#E6E0F0] bg-white'
+                  : 'border-[#DCE4F2] bg-white'
               }`}
             >
               <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-rose-800">
@@ -1352,15 +1352,15 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
               <div className="mt-1 text-[11px] text-emerald-800/90">Completed resolutions</div>
             </div>
 
-            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-sm">
-              <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[#5B4D72]">
+            <div className="rounded-2xl border border-[#DCE4F2] bg-white p-4 shadow-sm">
+              <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[#4A5878]">
                 <span>Total Cases Logged</span>
                 <Headphones className="h-4 w-4 text-[#312E81]" />
               </div>
-              <div className="mt-2 font-display text-2xl font-extrabold tabular-nums text-[#310264]">
+              <div className="mt-2 font-display text-2xl font-extrabold tabular-nums text-[#162E6E]">
                 {supportMetrics.totalCount}
               </div>
-              <div className="mt-1 text-[11px] text-[#5B4D72]">Full organisation ticket log</div>
+              <div className="mt-1 text-[11px] text-[#4A5878]">Full organisation ticket log</div>
             </div>
           </div>
 
@@ -1371,26 +1371,26 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
               {/* Open Case Form */}
               <form
                 onSubmit={handleCreateCase}
-                className="rounded-2xl border border-[#E6E0F0] bg-white p-5 shadow-sm space-y-3.5 text-xs"
+                className="rounded-2xl border border-[#DCE4F2] bg-white p-5 shadow-sm space-y-3.5 text-xs"
               >
                 <div className="flex items-center justify-between">
-                  <h2 className="font-display text-base font-extrabold text-[#310264]">
+                  <h2 className="font-display text-base font-extrabold text-[#162E6E]">
                     Open SME Support Case
                   </h2>
-                  <span className="text-[11px] text-[#5B4D72]">
+                  <span className="text-[11px] text-[#4A5878]">
                     Requester: <strong>{user.fullName}</strong>
                   </span>
                 </div>
 
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div>
-                    <label className="mb-1 block font-bold text-[#310264]" htmlFor="sme-support-category">Category</label>
+                    <label className="mb-1 block font-bold text-[#162E6E]" htmlFor="sme-support-category">Category</label>
                     <select
                       id="sme-support-category"
                       disabled={!canCreateCase || creatingCase}
                       value={caseForm.category}
                       onChange={(e) => setCaseForm({ ...caseForm, category: e.target.value })}
-                      className="w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FC] px-3 py-2 font-semibold text-[#310264]"
+                      className="w-full rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] px-3 py-2 font-semibold text-[#162E6E]"
                     >
                       {SUPPORT_CATEGORIES.map((c) => (
                         <option key={c.value} value={c.value}>
@@ -1400,7 +1400,7 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
                     </select>
                   </div>
                   <div>
-                    <label className="mb-1 block font-bold text-[#310264]">Priority</label>
+                    <label className="mb-1 block font-bold text-[#162E6E]">Priority</label>
                     <div className="grid grid-cols-4 gap-1">
                       {SUPPORT_PRIORITIES.map((p) => (
                         <button
@@ -1414,7 +1414,7 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
                               ? p === 'CRITICAL' || p === 'HIGH'
                                 ? 'border-rose-600 bg-rose-600 text-white'
                                 : 'border-[#312E81] bg-[#312E81] text-white'
-                              : 'border-[#E6E0F0] bg-white text-[#5B4D72] hover:bg-indigo-50'
+                              : 'border-[#DCE4F2] bg-white text-[#4A5878] hover:bg-blue-50'
                           }`}
                         >
                           {p}
@@ -1425,7 +1425,7 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
                 </div>
 
                 <div>
-                  <label className="mb-1 block font-bold text-[#310264]" htmlFor="sme-support-subject">Subject</label>
+                  <label className="mb-1 block font-bold text-[#162E6E]" htmlFor="sme-support-subject">Subject</label>
                   <input
                     required
                     placeholder="Concise summary of the issue or request"
@@ -1433,12 +1433,12 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
                       disabled={!canCreateCase || creatingCase}
                       value={caseForm.subject}
                     onChange={(e) => setCaseForm({ ...caseForm, subject: e.target.value })}
-                    className="w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FC] px-3 py-2 text-[#310264]"
+                    className="w-full rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] px-3 py-2 text-[#162E6E]"
                   />
                 </div>
 
                 <div>
-                  <label className="mb-1 block font-bold text-[#310264]" htmlFor="sme-support-description">Details</label>
+                  <label className="mb-1 block font-bold text-[#162E6E]" htmlFor="sme-support-description">Details</label>
                   <textarea
                     required
                     rows={3}
@@ -1447,14 +1447,14 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
                       disabled={!canCreateCase || creatingCase}
                       value={caseForm.description}
                     onChange={(e) => setCaseForm({ ...caseForm, description: e.target.value })}
-                    className="w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FC] p-3 text-[#310264]"
+                    className="w-full rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-3 text-[#162E6E]"
                   />
                 </div>
 
                 <button
                   type="submit"
                   disabled={!canCreateCase || creatingCase || !caseForm.subject.trim() || !caseForm.description.trim()}
-                  className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#312E81] px-4 py-3 text-xs font-bold text-white shadow-sm transition hover:bg-[#4338CA] disabled:opacity-50"
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#312E81] px-4 py-3 text-xs font-bold text-white shadow-sm transition hover:bg-[#0149C5] disabled:opacity-50"
                 >
                   <Send className="h-3.5 w-3.5" />
                   {creatingCase ? 'Submitting Ticket...' : 'Submit Support Case'}
@@ -1462,9 +1462,9 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
               </form>
 
               {/* Organisation Tickets Queue */}
-              <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5 shadow-sm space-y-3">
+              <div className="rounded-2xl border border-[#DCE4F2] bg-white p-5 shadow-sm space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h2 className="font-display text-base font-extrabold text-[#310264]">
+                  <h2 className="font-display text-base font-extrabold text-[#162E6E]">
                     Organisation Support Tickets ({filteredCases.length})
                   </h2>
                   <div className="flex gap-1.5">
@@ -1482,7 +1482,7 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
                         className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
                           caseFilter === key
                             ? 'bg-[#312E81] text-white'
-                            : 'border border-[#E6E0F0] bg-[#FAF8FC] text-[#5B4D72] hover:bg-indigo-50'
+                            : 'border border-[#DCE4F2] bg-[#F7F9FE] text-[#4A5878] hover:bg-blue-50'
                         }`}
                       >
                         {label}
@@ -1492,18 +1492,18 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
                 </div>
 
                 <div className="relative">
-                  <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-[#5B4D72]" />
+                  <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-[#4A5878]" />
                   <input
                     type="text"
                     value={caseSearch}
                     onChange={(e) => setCaseSearch(e.target.value)}
                     placeholder="Search case no, subject or category..."
-                    className="w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FC] py-2 pl-9 pr-3 text-xs text-[#310264] focus:border-[#4338CA] focus:bg-white focus:outline-none"
+                    className="w-full rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] py-2 pl-9 pr-3 text-xs text-[#162E6E] focus:border-[#0149C5] focus:bg-white focus:outline-none"
                   />
                 </div>
 
                 {filteredCases.length === 0 ? (
-                  <div className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FC] p-6 text-center text-xs text-[#5B4D72]">
+                  <div className="rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-6 text-center text-xs text-[#4A5878]">
                     No support cases match your filter.
                   </div>
                 ) : (
@@ -1518,12 +1518,12 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
                           onClick={() => setSelectedCaseId(c.id)}
                           className={`w-full rounded-2xl border p-3.5 text-left text-xs transition ${
                             isSelected
-                              ? 'border-[#4338CA] bg-indigo-50/40 ring-2 ring-[#4338CA]/15'
-                              : 'border-[#E6E0F0] bg-[#FAF8FC] hover:border-[#4338CA]/40'
+                              ? 'border-[#0149C5] bg-blue-50/40 ring-2 ring-[#0149C5]/15'
+                              : 'border-[#DCE4F2] bg-[#F7F9FE] hover:border-[#0149C5]/40'
                           }`}
                         >
                           <div className="flex flex-wrap items-center justify-between gap-2">
-                            <span className="font-mono-num font-extrabold text-[#310264]">
+                            <span className="font-mono-num font-extrabold text-[#162E6E]">
                               {c.case_no}
                             </span>
                             <div className="flex items-center gap-1.5">
@@ -1539,8 +1539,8 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
                               <Badge>{c.status}</Badge>
                             </div>
                           </div>
-                          <div className="mt-1 font-bold text-[#310264]">{c.subject}</div>
-                          <div className="mt-1 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#5B4D72]">
+                          <div className="mt-1 font-bold text-[#162E6E]">{c.subject}</div>
+                          <div className="mt-1 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#4A5878]">
                             <span>
                               {String(c.category || '').replace(/_/g, ' ')} &bull; Desk:{' '}
                               {c.assigned_to || 'Support Desk'}
@@ -1560,16 +1560,16 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
 
             {/* Right Sticky Pane: Live Case Dossier & Conversation Thread */}
             <div className="lg:col-span-6">
-              <div className="sticky top-4 rounded-2xl border border-[#E6E0F0] bg-white p-5 shadow-sm">
+              <div className="sticky top-4 rounded-2xl border border-[#DCE4F2] bg-white p-5 shadow-sm">
                 {!selectedCase ? (
-                  <div className="py-12 text-center text-xs text-[#5B4D72]">
+                  <div className="py-12 text-center text-xs text-[#4A5878]">
                     Select a support ticket from the queue to view SLA tracking and post replies.
                   </div>
                 ) : (
                   <div className="space-y-4 text-xs">
-                    <div className="border-b border-[#E6E0F0] pb-3">
+                    <div className="border-b border-[#DCE4F2] pb-3">
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="font-mono-num text-sm font-extrabold text-[#310264]">
+                        <span className="font-mono-num text-sm font-extrabold text-[#162E6E]">
                           {selectedCase.case_no}
                         </span>
                         <div className="flex items-center gap-1.5">
@@ -1586,10 +1586,10 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
                           <Badge>{selectedCase.status}</Badge>
                         </div>
                       </div>
-                      <h3 className="mt-1 font-display text-base font-extrabold text-[#310264]">
+                      <h3 className="mt-1 font-display text-base font-extrabold text-[#162E6E]">
                         {selectedCase.subject}
                       </h3>
-                      <div className="mt-1 flex flex-wrap items-center gap-3 text-[11px] text-[#5B4D72]">
+                      <div className="mt-1 flex flex-wrap items-center gap-3 text-[11px] text-[#4A5878]">
                         <span>Category: {String(selectedCase.category || '').replace(/_/g, ' ')}</span>
                         <span>Employer: {selectedCase.requester_id}</span>
                         {selectedCase.created_by_user_id && <span>Opened by: {selectedCase.created_by_user_id}</span>}
@@ -1601,8 +1601,8 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
                       </div>
                     </div>
 
-                    <div className="rounded-xl bg-[#FAF8FC] p-3.5 text-xs text-[#310264]">
-                      <div className="mb-1 text-[10px] font-bold uppercase tracking-wider text-[#5B4D72]">
+                    <div className="rounded-xl bg-[#F7F9FE] p-3.5 text-xs text-[#162E6E]">
+                      <div className="mb-1 text-[10px] font-bold uppercase tracking-wider text-[#4A5878]">
                         Initial Case Description
                       </div>
                       <p className="leading-relaxed">{selectedCase.description}</p>
@@ -1620,11 +1620,11 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
 
                     {/* Conversation Thread */}
                     <div className="space-y-2">
-                      <div className="text-[11px] font-bold uppercase tracking-wider text-[#5B4D72]">
+                      <div className="text-[11px] font-bold uppercase tracking-wider text-[#4A5878]">
                         Case Conversation Thread ({selectedCaseMessages.length})
                       </div>
                       {selectedCaseMessages.length === 0 ? (
-                        <div className="rounded-xl border border-dashed border-[#E6E0F0] p-4 text-center text-[11px] text-[#5B4D72]">
+                        <div className="rounded-xl border border-dashed border-[#DCE4F2] p-4 text-center text-[11px] text-[#4A5878]">
                           No follow-up messages yet. Post a reply below to notify the MKASH
                           Support Desk.
                         </div>
@@ -1637,22 +1637,22 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
                                 key={m.id}
                                 className={`rounded-xl border p-3 text-[11px] ${
                                   isFromSme
-                                    ? 'border-indigo-200 bg-indigo-50/40'
-                                    : 'border-[#E6E0F0] bg-[#FAF8FC]'
+                                    ? 'border-blue-200 bg-blue-50/40'
+                                    : 'border-[#DCE4F2] bg-[#F7F9FE]'
                                 }`}
                               >
                                 <div className="flex items-center justify-between gap-2">
-                                  <span className="font-bold text-[#310264]">
+                                  <span className="font-bold text-[#162E6E]">
                                     {m.sender_name}{' '}
-                                    <span className="font-normal text-[#5B4D72]">
+                                    <span className="font-normal text-[#4A5878]">
                                       ({m.sender_role}{m.sender_user_id ? ' · ' + m.sender_user_id : ''})
                                     </span>
                                   </span>
-                                  <span className="tabular-nums text-[10px] text-[#5B4D72]">
+                                  <span className="tabular-nums text-[10px] text-[#4A5878]">
                                     {formatDateShort(m.created_at)}
                                   </span>
                                 </div>
-                                <p className="mt-1 text-[#310264]">{m.body}</p>
+                                <p className="mt-1 text-[#162E6E]">{m.body}</p>
                               </div>
                             );
                           })}
@@ -1662,7 +1662,7 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
 
                     {selectedCase.status === 'CLOSED' && <p className="text-xs">This case is closed.</p>}
                     {/* Inline Reply Box */}
-                    <form onSubmit={handleSendReply} className="space-y-2 border-t border-[#E6E0F0] pt-3">
+                    <form onSubmit={handleSendReply} className="space-y-2 border-t border-[#DCE4F2] pt-3">
                       <textarea
                         required
                         rows={2}
@@ -1671,12 +1671,12 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
                         aria-label="Follow-up message"
                         onChange={e => setReplyDrafts({ ...replyDrafts, [selectedCase.id]: e.target.value })}
                         placeholder="Write a follow-up update or question for Operations Support..."
-                        className="w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FC] p-2.5 text-xs text-[#310264] focus:border-[#4338CA] focus:bg-white focus:outline-none"
+                        className="w-full rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-2.5 text-xs text-[#162E6E] focus:border-[#0149C5] focus:bg-white focus:outline-none"
                       />
                       <button
                         type="submit"
                         disabled={!canReplyToCase || sendingReply || !replyBody.trim()}
-                        className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#312E81] px-4 py-2.5 text-xs font-bold text-white hover:bg-[#4338CA] disabled:opacity-50"
+                        className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#312E81] px-4 py-2.5 text-xs font-bold text-white hover:bg-[#0149C5] disabled:opacity-50"
                       >
                         <Send className="h-3.5 w-3.5" />
                         {sendingReply ? 'Sending Reply...' : 'Send Follow-Up Reply'}
@@ -1699,21 +1699,21 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
         <form onSubmit={handleCreateBranch} className="space-y-3 text-xs">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
-              <label className="mb-1 block font-bold text-[#310264]">Site / Branch Name</label>
+              <label className="mb-1 block font-bold text-[#162E6E]">Site / Branch Name</label>
               <input
                 required
                 placeholder="e.g. Westlands PoP Hub #2"
                 value={branchForm.branchName}
                 onChange={(e) => setBranchForm({ ...branchForm, branchName: e.target.value })}
-                className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 text-[#310264]"
+                className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2 text-[#162E6E]"
               />
             </div>
             <div>
-              <label className="mb-1 block font-bold text-[#310264]">Site Type</label>
+              <label className="mb-1 block font-bold text-[#162E6E]">Site Type</label>
               <select
                 value={branchForm.branchType}
                 onChange={(e) => setBranchForm({ ...branchForm, branchType: e.target.value })}
-                className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-semibold text-[#310264]"
+                className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2 font-semibold text-[#162E6E]"
               >
                 {BRANCH_TYPES.map((t) => (
                   <option key={t.value} value={t.value}>
@@ -1726,44 +1726,44 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
-              <label className="mb-1 block font-bold text-[#310264]">County</label>
+              <label className="mb-1 block font-bold text-[#162E6E]">County</label>
               <input
                 required
                 placeholder="e.g. Nairobi"
                 value={branchForm.county}
                 onChange={(e) => setBranchForm({ ...branchForm, county: e.target.value })}
-                className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 text-[#310264]"
+                className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2 text-[#162E6E]"
               />
             </div>
             <div>
-              <label className="mb-1 block font-bold text-[#310264]">GPS Coordinates (Optional)</label>
+              <label className="mb-1 block font-bold text-[#162E6E]">GPS Coordinates (Optional)</label>
               <input
                 placeholder="-1.2647, 36.8019"
                 value={branchForm.gpsCoords}
                 onChange={(e) => setBranchForm({ ...branchForm, gpsCoords: e.target.value })}
-                className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 text-[#310264]"
+                className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2 text-[#162E6E]"
               />
             </div>
           </div>
 
           <div>
-            <label className="mb-1 block font-bold text-[#310264]">Physical Street Address</label>
+            <label className="mb-1 block font-bold text-[#162E6E]">Physical Street Address</label>
             <input
               required
               placeholder="e.g. 4th Floor, Woodvale Place, Westlands"
               value={branchForm.address}
               onChange={(e) => setBranchForm({ ...branchForm, address: e.target.value })}
-              className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 text-[#310264]"
+              className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2 text-[#162E6E]"
             />
           </div>
 
           <div>
-            <label className="mb-1 block font-bold text-[#310264]">Site Contact Person (Optional)</label>
+            <label className="mb-1 block font-bold text-[#162E6E]">Site Contact Person (Optional)</label>
             <input
               placeholder="e.g. Peter Kimani (+254711223344)"
               value={branchForm.contactPerson}
               onChange={(e) => setBranchForm({ ...branchForm, contactPerson: e.target.value })}
-              className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 text-[#310264]"
+              className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2 text-[#162E6E]"
             />
           </div>
 
@@ -1771,14 +1771,14 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
             <button
               type="button"
               onClick={() => setBranchModalOpen(false)}
-              className="rounded-xl border border-[#E6E0F0] px-4 py-2 font-semibold text-[#5B4D72]"
+              className="rounded-xl border border-[#DCE4F2] px-4 py-2 font-semibold text-[#4A5878]"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={!canRegisterSite || creatingBranch}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#0B5C5F] px-4 py-2 font-bold text-white hover:bg-[#0F766E] disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#14692F] px-4 py-2 font-bold text-white hover:bg-[#387646] disabled:opacity-50"
             >
               <Building2 className="h-3.5 w-3.5" />
               {creatingBranch ? 'Saving Site...' : 'Save Operating Site'}

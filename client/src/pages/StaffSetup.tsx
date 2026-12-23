@@ -16,7 +16,7 @@ export function SetupPassword({label,value,onChange}:{label:string;value:string;
         required minLength={12} maxLength={128} autoComplete="new-password" autoCapitalize="none"
         spellCheck={false} value={value} onChange={e=>onChange(e.target.value)}/>
       <button type="button" aria-controls={id} aria-label={(visible?'Hide ':'Show ')+label.toLowerCase()}
-        className="absolute inset-y-0 right-0 flex w-12 items-center justify-center rounded-xl text-[#415675] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-purple-700"
+        className="absolute inset-y-0 right-0 flex w-12 items-center justify-center rounded-xl text-[#415675] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-700"
         onMouseDown={e=>e.preventDefault()} onClick={()=>setVisible(v=>!v)}>
         <Icon aria-hidden="true" className="h-5 w-5"/>
       </button>
@@ -61,11 +61,11 @@ export function StaffSetup({token}:{token:string}) {
     finally {setBusy(false);}
   }
 
-  const button='w-full rounded-xl bg-gradient-to-r from-[#9604a4] to-[#e75010] px-3 py-3 font-bold text-white disabled:opacity-60';
-  return <main className="flex min-h-screen items-center justify-center bg-[#230249] px-4 py-6 text-white"
-    style={{backgroundImage:'linear-gradient(#17002977,#17002988),url(/images/mkash-login-bg.jpg)',backgroundSize:'cover',backgroundPosition:'center'}}>
-    <section className="w-full max-w-[360px] rounded-[28px] bg-gradient-to-br from-[#ffad00] to-[#af0070] p-[3px] shadow-2xl">
-      <div className="space-y-4 rounded-[25px] bg-[#2c083f] p-5 text-sm">
+  const button='w-full rounded-xl bg-gradient-to-r from-[#1C4ED2] to-[#126430] px-3 py-3 font-bold text-white disabled:opacity-60';
+  return <main className="flex min-h-screen items-center justify-center bg-[#0E1F4D] px-4 py-6 text-white"
+    style={{backgroundImage:'linear-gradient(#020F3977,#020F3988),url(/images/mkash-login-bg-blue.jpg)',backgroundSize:'cover',backgroundPosition:'center'}}>
+    <section className="w-full max-w-[360px] rounded-[28px] bg-gradient-to-br from-[#1F9D45] to-[#0B6FE0] p-[3px] shadow-2xl">
+      <div className="space-y-4 rounded-[25px] bg-[#0A2054] p-5 text-sm">
         <img alt="MKASH" src="/images/mkash-logo.png" className="mx-auto h-12 w-48 object-contain"/>
         <h1 className="text-center text-xl font-extrabold">{done?'Password set':invalid?'Open your invitation':'Set up Staff access'}</h1>
         {done?<p role="status">Your Staff account is active. Sign in with your email or mobile number and the password you just set.</p>

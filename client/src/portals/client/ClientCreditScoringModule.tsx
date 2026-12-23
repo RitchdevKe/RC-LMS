@@ -119,7 +119,7 @@ function effectiveNumericScore(run: any): number {
 function gradeStrokeColor(grade?: string | null): string {
   const g = (grade || 'B').toUpperCase();
   if (g.startsWith('A')) return '#10b981';
-  if (g.startsWith('B')) return '#087F8C';
+  if (g.startsWith('B')) return '#17803A';
   if (g.startsWith('C')) return '#F59E0B';
   return '#e11d48';
 }
@@ -493,24 +493,24 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
       {isAiView ? (
         <>
           {/* 1A. AI CREDIT STUDIO HERO BANNER */}
-          <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#230347] via-[#310264] to-[#5B06B8] p-6 sm:p-7 text-white shadow-xl">
+          <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#051A57] via-[#162E6E] to-[#0B3FA8] p-6 sm:p-7 text-white shadow-xl">
             <div className="pointer-events-none absolute -right-12 -top-12 h-52 w-52 rounded-full bg-white/10 blur-3xl" />
-            <div className="pointer-events-none absolute -bottom-16 left-1/3 h-44 w-44 rounded-full bg-[#F86805]/20 blur-3xl" />
+            <div className="pointer-events-none absolute -bottom-16 left-1/3 h-44 w-44 rounded-full bg-[#F59E0B]/20 blur-3xl" />
             <div className="relative flex flex-wrap items-start justify-between gap-4">
               <div className="space-y-2.5 max-w-2xl">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-white/25 bg-white/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-purple-100">
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-white/25 bg-white/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-blue-100">
                     <Bot className="h-3.5 w-3.5 text-amber-300" />
                     Autonomous AI Credit Studio &bull; Policy v1.0
                   </span>
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-3 py-1 text-[11px] font-semibold text-purple-100">
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-3 py-1 text-[11px] font-semibold text-blue-100">
                     {pillarProgress.count} / 4 Core Pillars ({pillarProgress.pct}%)
                   </span>
                 </div>
                 <h1 className="font-display text-2xl sm:text-3xl font-extrabold tracking-tight">
                   AI Credit Assessment &amp; Qualifying Limit — {user.fullName}
                 </h1>
-                <p className="text-xs sm:text-sm text-purple-100/90 leading-relaxed">
+                <p className="text-xs sm:text-sm text-blue-100/90 leading-relaxed">
                   Drop M-Pesa &amp; Bank CSV statements, CR12, KRA TCC, financials, and CRB reports into the pillar
                   vault. Review cash flow, missing evidence and an indicative borrowing limit before applying.
                 </p>
@@ -521,7 +521,7 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
                   type="button"
                   disabled={readOnly || failed || runningAssess || (scoringData.documents.length === 0 && !declaredMonthlyRevKes)}
                   onClick={handleRunAutonomousAiAssessment}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#F86805] hover:bg-[#e05b00] px-4 py-2.5 text-xs font-bold text-white shadow-md transition disabled:cursor-not-allowed disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#17803A] hover:bg-[#126430] px-4 py-2.5 text-xs font-bold text-white shadow-md transition disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   <Sparkles className="h-4 w-4" />
                   {runningAssess ? 'AI Analyzing...' : 'Run Autonomous AI Assessment'}
@@ -551,7 +551,7 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
                     <div
                       key={lbl}
                       className={`flex items-center gap-2 rounded-xl px-3 py-2 font-semibold transition-all ${
-                        i <= pipelineStageIdx ? 'bg-white text-[#310264]' : 'bg-white/10 text-purple-100'
+                        i <= pipelineStageIdx ? 'bg-white text-[#162E6E]' : 'bg-white/10 text-blue-100'
                       }`}
                     >
                       <RefreshCw className={`h-3.5 w-3.5 shrink-0 ${i === pipelineStageIdx ? 'animate-spin' : ''}`} />
@@ -567,7 +567,7 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
           {latest ? (
             <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
               {/* Left 5 cols: SVG Score Dial + Confidence Ring + Qualified Offer */}
-              <div className="rounded-2xl border-2 border-emerald-200 bg-gradient-to-br from-emerald-50/70 via-white to-teal-50/40 p-5 shadow-sm lg:col-span-5 flex flex-col justify-between space-y-4">
+              <div className="rounded-2xl border-2 border-emerald-200 bg-gradient-to-br from-emerald-50/70 via-white to-emerald-50/40 p-5 shadow-sm lg:col-span-5 flex flex-col justify-between space-y-4">
                 <div className="flex items-center justify-between gap-2">
                   <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-emerald-800">
                     <BadgeCheck className="h-4 w-4 text-emerald-600" />
@@ -587,7 +587,7 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
                       <path
                         d="M 20 90 A 70 70 0 0 1 160 90"
                         fill="none"
-                        stroke="#E6E0F0"
+                        stroke="#DCE4F2"
                         strokeWidth="12"
                         strokeLinecap="round"
                       />
@@ -600,48 +600,48 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
                         strokeDasharray="219.91"
                         strokeDashoffset={219.91 * (1 - Math.min(100, Math.max(0, latestNumeric)) / 100)}
                       />
-                      <text x="90" y="72" textAnchor="middle" className="fill-[#310264] font-bold text-2xl font-mono">
+                      <text x="90" y="72" textAnchor="middle" className="fill-[#162E6E] font-bold text-2xl font-mono">
                         {latestNumeric}
                       </text>
-                      <text x="90" y="90" textAnchor="middle" className="fill-[#5B4D72] text-[10px] font-semibold">
+                      <text x="90" y="90" textAnchor="middle" className="fill-[#4A5878] text-[10px] font-semibold">
                         {latest.is_provisional ? 'Points / ' + latest.assessed_max : 'Policy Score / 100'}
                       </text>
                     </svg>
                   </div>
                   <div className="col-span-4 flex flex-col items-center border-l border-slate-100 pl-2">
                     <svg viewBox="0 0 64 64" className="w-14 h-14">
-                      <circle cx="32" cy="32" r="24" fill="none" stroke="#E6E0F0" strokeWidth="6" />
+                      <circle cx="32" cy="32" r="24" fill="none" stroke="#DCE4F2" strokeWidth="6" />
                       <circle
                         cx="32"
                         cy="32"
                         r="24"
                         fill="none"
-                        stroke="#087F8C"
+                        stroke="#17803A"
                         strokeWidth="6"
                         strokeLinecap="round"
                         strokeDasharray="150.8"
                         strokeDashoffset={150.8 * (1 - Math.min(100, Number(latest.data_confidence || 0)) / 100)}
                         transform="rotate(-90 32 32)"
                       />
-                      <text x="32" y="36" textAnchor="middle" className="fill-[#087F8C] font-bold text-xs font-mono">
+                      <text x="32" y="36" textAnchor="middle" className="fill-[#17803A] font-bold text-xs font-mono">
                         {latest.data_confidence}%
                       </text>
                     </svg>
-                    <span className="mt-1 text-[10px] font-semibold text-[#5B4D72]">Confidence</span>
+                    <span className="mt-1 text-[10px] font-semibold text-[#4A5878]">Confidence</span>
                   </div>
                 </div>
 
                 <div>
-                  <div className="text-xs font-semibold text-[#5B4D72]">Maximum Qualifying Borrowing Limit</div>
-                  <div className="mt-0.5 font-display text-3xl font-extrabold tabular-nums text-[#0B5C5F]">
+                  <div className="text-xs font-semibold text-[#4A5878]">Maximum Qualifying Borrowing Limit</div>
+                  <div className="mt-0.5 font-display text-3xl font-extrabold tabular-nums text-[#14692F]">
                     {formatKes(latest.qualifying_limit_cents)}
                   </div>
 
                   {/* ARR vs DSCR vs Final Limit comparison bars */}
                   <div className="mt-3 space-y-1.5 text-[11px]">
                     {[
-                      { label: '70% ARR Policy Cap', val: Number(latest.arr_70_cap_cents || 0), color: 'bg-purple-500' },
-                      { label: '1.25x DSCR Cashflow Cap', val: Number(latest.dscr_cap_cents || 0), color: 'bg-[#087F8C]' },
+                      { label: '70% ARR Policy Cap', val: Number(latest.arr_70_cap_cents || 0), color: 'bg-blue-500' },
+                      { label: '1.25x DSCR Cashflow Cap', val: Number(latest.dscr_cap_cents || 0), color: 'bg-[#17803A]' },
                       { label: 'Indicative limit', val: Number(latest.qualifying_limit_cents || 0), color: 'bg-emerald-600' },
                     ].map((row) => {
                       const maxCap = Math.max(
@@ -655,7 +655,7 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
                         <div key={row.label} className="space-y-0.5">
                           <div className="flex justify-between font-medium text-slate-600">
                             <span>{row.label}</span>
-                            <span className="font-mono font-bold text-[#0f172a]">{formatKes(row.val)}</span>
+                            <span className="font-mono font-bold text-[#0F1B3D]">{formatKes(row.val)}</span>
                           </div>
                           <div className="h-1.5 w-full rounded-full bg-slate-200/70 overflow-hidden">
                             <div className={`h-full rounded-full ${row.color}`} style={{ width: `${pct}%` }} />
@@ -667,18 +667,18 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
 
                   <div className="mt-3 grid grid-cols-3 gap-2 text-[11px]">
                     <div className="rounded-xl bg-white p-2 border border-emerald-200/70">
-                      <div className="text-[#5B4D72]">Tenor</div>
-                      <div className="font-bold text-[#310264]">{latest.recommended_tenor_days} days</div>
+                      <div className="text-[#4A5878]">Tenor</div>
+                      <div className="font-bold text-[#162E6E]">{latest.recommended_tenor_days} days</div>
                     </div>
                     <div className="rounded-xl bg-white p-2 border border-emerald-200/70">
-                      <div className="text-[#5B4D72]">Est. Monthly</div>
-                      <div className="font-bold tabular-nums text-[#310264]">
+                      <div className="text-[#4A5878]">Est. Monthly</div>
+                      <div className="font-bold tabular-nums text-[#162E6E]">
                         {formatKes(latest.estimated_monthly_cents)}
                       </div>
                     </div>
                     <div className="rounded-xl bg-white p-2 border border-emerald-200/70">
-                      <div className="text-[#5B4D72]">Daily Split</div>
-                      <div className="font-bold tabular-nums text-[#0B5C5F]">
+                      <div className="text-[#4A5878]">Daily Split</div>
+                      <div className="font-bold tabular-nums text-[#14692F]">
                         {formatKes(latest.estimated_daily_split_cents)}/d
                       </div>
                     </div>
@@ -689,7 +689,7 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
                   <button
                     type="button"
                     onClick={() => setCertificateRun(latest)}
-                    className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#0B5C5F] px-3.5 py-2.5 text-xs font-bold text-white hover:bg-[#0F766E]"
+                    className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#14692F] px-3.5 py-2.5 text-xs font-bold text-white hover:bg-[#387646]"
                   >
                     <Award className="h-3.5 w-3.5" />
                     Assessment Summary
@@ -719,14 +719,14 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
               </div>
 
               {/* Right 7 cols: AI Executive Narrative + 5-Pillar Progress Breakdown */}
-              <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5 shadow-sm lg:col-span-7 flex flex-col justify-between space-y-4">
+              <div className="rounded-2xl border border-[#DCE4F2] bg-white p-5 shadow-sm lg:col-span-7 flex flex-col justify-between space-y-4">
                 <div className="space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
-                      <div className="text-[11px] font-bold uppercase tracking-wider text-[#5B06B8]">
+                      <div className="text-[11px] font-bold uppercase tracking-wider text-[#0B3FA8]">
                         Borrower explanation &bull; v{latest.version}
                       </div>
-                      <div className="mt-0.5 text-xs text-[#5B4D72]">
+                      <div className="mt-0.5 text-xs text-[#4A5878]">
                         Engine: <strong>{latest.ai_engine_mode}</strong> &bull; {latest.documents_used_count}{' '}
                         document(s) inspected &bull; {formatDateShort(latest.created_at)}
                       </div>
@@ -734,13 +734,13 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
                     <Badge tone={gradeBadgeTone(latest.risk_grade)}>{latest.decision_status}</Badge>
                   </div>
 
-                  <div className="rounded-xl border border-purple-200 bg-[#FAF8FC] p-4 text-xs leading-relaxed text-[#310264]">
+                  <div className="rounded-xl border border-blue-200 bg-[#F7F9FE] p-4 text-xs leading-relaxed text-[#162E6E]">
                     {latest.ai_narrative}
                   </div>
 
                   {/* 5-Pillar Visual Progress Bars */}
                   <div className="space-y-2.5">
-                    <div className="text-[11px] font-bold uppercase tracking-wider text-[#5B4D72]">
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-[#4A5878]">
                       Policy v1.0 Pillar Breakdown (100 Points)
                     </div>
                     {(latest.pillars || []).map((p: any) => {
@@ -750,15 +750,15 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
                       return (
                         <div key={p.category} className="space-y-1 text-xs">
                           <div className="flex items-center justify-between">
-                            <span className="font-semibold text-[#0f172a]">{p.label}</span>
-                            <span className="font-mono font-bold text-[#310264]">
+                            <span className="font-semibold text-[#0F1B3D]">{p.label}</span>
+                            <span className="font-mono font-bold text-[#162E6E]">
                               {pts} / {p.maxPoints} pts ({pct}%)
                             </span>
                           </div>
                           <div className="h-2.5 w-full rounded-full bg-slate-100 overflow-hidden">
                             <div
                               className={`h-full rounded-full transition-all ${
-                                pct >= 75 ? 'bg-emerald-500' : pct >= 50 ? 'bg-[#087F8C]' : 'bg-amber-500'
+                                pct >= 75 ? 'bg-emerald-500' : pct >= 50 ? 'bg-[#17803A]' : 'bg-amber-500'
                               }`}
                               style={{ width: `${pct}%` }}
                             />
@@ -793,10 +793,10 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
               </div>
             </div>
           ) : (
-            <div className="rounded-2xl border-2 border-dashed border-[#5B06B8]/35 bg-[#FAF8FC] p-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 text-xs text-[#310264]">
+            <div className="rounded-2xl border-2 border-dashed border-[#0B3FA8]/35 bg-[#F7F9FE] p-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 text-xs text-[#162E6E]">
               <div>
                 <p className="text-sm font-bold">Ready for Your Autonomous Credit Score &amp; Limit</p>
-                <p className="mt-1 text-[#5B4D72]">
+                <p className="mt-1 text-[#4A5878]">
                   Upload your bank or M-Pesa statement and supporting documents to start your assessment.
                 </p>
               </div>
@@ -813,15 +813,15 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
                 >
                   <div>
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-bold text-[#310264]">{item.pillarLabel}</span>
+                      <span className="font-bold text-[#162E6E]">{item.pillarLabel}</span>
                       <Badge tone="gold">{item.points}</Badge>
                     </div>
-                    <p className="mt-1.5 text-[11px] text-[#5B4D72] leading-relaxed">{item.hint}</p>
+                    <p className="mt-1.5 text-[11px] text-[#4A5878] leading-relaxed">{item.hint}</p>
                   </div>
                   <button
                     type="button"
                     onClick={() => focusUploadForCategory(item.category, item.defaultTitle)}
-                    className="inline-flex items-center justify-center gap-1 rounded-xl border border-[#310264]/20 bg-[#FAF8FD] hover:bg-purple-50 py-1.5 font-semibold text-[#310264]"
+                    className="inline-flex items-center justify-center gap-1 rounded-xl border border-[#162E6E]/20 bg-[#F7F9FE] hover:bg-blue-50 py-1.5 font-semibold text-[#162E6E]"
                   >
                     Upload to Unlock <ArrowRight className="w-3 h-3" />
                   </button>
@@ -837,14 +837,14 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
               <form
                 ref={uploadFormRef}
                 onSubmit={handleUploadQueuedDocs}
-                className="rounded-2xl border border-[#E6E0F0] bg-white p-5 shadow-sm space-y-4 text-xs"
+                className="rounded-2xl border border-[#DCE4F2] bg-white p-5 shadow-sm space-y-4 text-xs"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <h2 className="font-display text-base font-extrabold text-[#310264]">
+                    <h2 className="font-display text-base font-extrabold text-[#162E6E]">
                       1. Interactive 4-Pillar Evidence Vault
                     </h2>
-                    <p className="text-[11px] text-[#5B4D72]">
+                    <p className="text-[11px] text-[#4A5878]">
                       Click or drop files directly onto any pillar slot, or upload multiple evidence files at once.
                     </p>
                   </div>
@@ -900,8 +900,8 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
                           slot.ok
                             ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
                             : isSelected
-                            ? 'border-[#310264] bg-purple-50 text-[#310264] ring-1 ring-[#310264]/20'
-                            : 'border-[#E6E0F0] bg-[#FAF8FC] text-[#5B4D72] hover:border-[#5B06B8]/40'
+                            ? 'border-[#162E6E] bg-blue-50 text-[#162E6E] ring-1 ring-[#162E6E]/20'
+                            : 'border-[#DCE4F2] bg-[#F7F9FE] text-[#4A5878] hover:border-[#0B3FA8]/40'
                         }`}
                       >
                         <CheckCircle2
@@ -927,15 +927,15 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
                   }}
                   className={`flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed p-5 text-center transition ${
                     dragOver
-                      ? 'border-[#5B06B8] bg-[#F6F2FB]'
-                      : 'border-[#E6E0F0] bg-[#FAF8FC] hover:border-[#5B06B8]/50'
+                      ? 'border-[#0B3FA8] bg-[#EEF3FD]'
+                      : 'border-[#DCE4F2] bg-[#F7F9FE] hover:border-[#0B3FA8]/50'
                   }`}
                 >
-                  <Upload className="h-6 w-6 text-[#5B06B8]" />
-                  <div className="mt-1.5 font-bold text-[#310264]">
+                  <Upload className="h-6 w-6 text-[#0B3FA8]" />
+                  <div className="mt-1.5 font-bold text-[#162E6E]">
                     Drop documents here. Uploaded content is sent to Groq for extraction and integrity review.
                   </div>
-                  <div className="mt-0.5 text-[11px] text-[#5B4D72]">
+                  <div className="mt-0.5 text-[11px] text-[#4A5878]">
                     {queuedFiles.length > 0
                       ? `${queuedFiles.length} file(s) staged for SHA-256 verification & AI extraction`
                       : 'Max 12 MB per file • Supports multi-file batch upload'}
@@ -950,8 +950,8 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
                 </label>
 
                 {queuedFiles.length > 0 && (
-                  <div className="space-y-1.5 rounded-xl border border-purple-200 bg-purple-50/40 p-3">
-                    <div className="flex flex-wrap items-center justify-between text-[11px] font-bold text-[#310264]">
+                  <div className="space-y-1.5 rounded-xl border border-blue-200 bg-blue-50/40 p-3">
+                    <div className="flex flex-wrap items-center justify-between text-[11px] font-bold text-[#162E6E]">
                       <span>Staged Upload Queue ({queuedFiles.length})</span>
                       <button
                         type="button"
@@ -964,9 +964,9 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
                     {queuedFiles.map((qf) => (
                       <div
                         key={qf.id}
-                        className="flex items-center justify-between gap-2 rounded-lg bg-white border border-purple-100 px-2.5 py-1.5 text-[11px]"
+                        className="flex items-center justify-between gap-2 rounded-lg bg-white border border-blue-100 px-2.5 py-1.5 text-[11px]"
                       >
-                        <span className="truncate font-mono text-[#0f172a]">
+                        <span className="truncate font-mono text-[#0F1B3D]">
                           {qf.name} ({formatBytes(qf.size)}) &rarr; {qf.category}
                         </span>
                         <button
@@ -983,7 +983,7 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
 
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                   <div className="sm:col-span-2">
-                    <label className="mb-1 block font-bold text-[#310264]">Document Category</label>
+                    <label className="mb-1 block font-bold text-[#162E6E]">Document Category</label>
                     <select
                       value={docCategory}
                       onChange={(e) => {
@@ -992,7 +992,7 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
                         if (queuedFiles.length===1) setQueuedFiles(files=>files.map(file=>({...file,category:val})));
                         setTitle(docCategoryLabel(val));
                       }}
-                      className="w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FC] px-3 py-2 font-semibold text-[#310264]"
+                      className="w-full rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] px-3 py-2 font-semibold text-[#162E6E]"
                     >
                       {DOC_CATEGORIES.map((c) => (
                         <option key={c.value} value={c.value}>
@@ -1002,33 +1002,33 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
                     </select>
                   </div>
                   <div>
-                    <label className="mb-1 block font-bold text-[#310264]">Coverage (Mo)</label>
+                    <label className="mb-1 block font-bold text-[#162E6E]">Coverage (Mo)</label>
                     <input
                       type="number"
                       min={1}
                       max={36}
                       value={coverageMonths}
                       onChange={(e) => setCoverageMonths(Number(e.target.value) || 6)}
-                      className="w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FC] px-3 py-2 font-bold tabular-nums text-[#310264]"
+                      className="w-full rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] px-3 py-2 font-bold tabular-nums text-[#162E6E]"
                     />
                   </div>
                 </div>
 
                 <div>
-                  <label className="mb-1 block font-bold text-[#310264]">Document Title</label>
+                  <label className="mb-1 block font-bold text-[#162E6E]">Document Title</label>
                   <input
                     required={queuedFiles.length <= 1}
                     value={title}
                     onChange={(e) => setTitle(e.target.value)}
                     placeholder="e.g. 6-Month KCB Bank Statement"
-                    className="w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FC] px-3 py-2 text-[#310264]"
+                    className="w-full rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] px-3 py-2 text-[#162E6E]"
                   />
                 </div>
 
                 <button
                   type="submit"
                   disabled={readOnly || failed || uploadingDoc || queuedFiles.length === 0}
-                  className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#310264] px-4 py-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-[#45078A] disabled:opacity-50"
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#162E6E] px-4 py-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-[#032695] disabled:opacity-50"
                 >
                   <FileCheck2 className="h-3.5 w-3.5" />
                   {uploadingDoc
@@ -1040,16 +1040,16 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
               </form>
 
               {/* Uploaded Docs List with AI Extraction X-Ray */}
-              <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5 shadow-sm space-y-3">
-                <h3 className="font-display text-sm font-extrabold text-[#310264]">
+              <div className="rounded-2xl border border-[#DCE4F2] bg-white p-5 shadow-sm space-y-3">
+                <h3 className="font-display text-sm font-extrabold text-[#162E6E]">
                   Uploaded &amp; Parsed Scoring Documents ({scoringData.documents.length})
                 </h3>
                 {loading ? (
-                  <div className="py-6 text-center text-xs text-[#5B4D72]">
+                  <div className="py-6 text-center text-xs text-[#4A5878]">
                     Loading uploaded scoring documents...
                   </div>
                 ) : scoringData.documents.length === 0 ? (
-                  <div className="rounded-xl bg-[#FAF8FC] p-6 text-center text-xs text-[#5B4D72]">
+                  <div className="rounded-xl bg-[#F7F9FE] p-6 text-center text-xs text-[#4A5878]">
                     No documents uploaded to AI Credit Scoring yet.
                   </div>
                 ) : (
@@ -1057,18 +1057,18 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
                     {scoringData.documents.map((d) => (
                       <div
                         key={d.id}
-                        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E6E0F0] bg-[#FAF8FC] p-3 text-xs"
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-3 text-xs"
                       >
                         <div className="flex items-start gap-2.5 min-w-0 flex-1">
-                          <FileText className="mt-0.5 h-4 w-4 shrink-0 text-[#5B06B8]" />
+                          <FileText className="mt-0.5 h-4 w-4 shrink-0 text-[#0B3FA8]" />
                           <div className="min-w-0">
-                            <div className="font-bold text-[#310264] truncate">{d.title}</div>
-                            <div className="text-[11px] text-[#5B4D72]">
+                            <div className="font-bold text-[#162E6E] truncate">{d.title}</div>
+                            <div className="text-[11px] text-[#4A5878]">
                               <code>{d.file_name}</code> &bull; {d.policy_pillar} &bull; {d.coverage_months || 0} mo
                               &bull; SHA <code>{String(d.sha256_hash).slice(0, 8)}</code>
                             </div>
                             {d.extracted?.type === 'PARSED_STATEMENT_CSV' && (
-                              <div className="mt-1 text-[10px] font-semibold text-[#0B5C5F]">
+                              <div className="mt-1 text-[10px] font-semibold text-[#14692F]">
                                 Parsed CSV: {d.extracted.rowCount} rows &bull; Avg Monthly Rev KES{' '}
                                 {Number(d.extracted.avgMonthlyRevenueKes || 0).toLocaleString()}
                               </div>
@@ -1080,7 +1080,7 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
                           <button
                             type="button"
                             onClick={() => setInspectedDoc(d)}
-                            className="inline-flex items-center gap-1 rounded-lg border border-[#E6E0F0] bg-white px-2.5 py-1.5 text-[11px] font-semibold text-[#310264] hover:bg-purple-50"
+                            className="inline-flex items-center gap-1 rounded-lg border border-[#DCE4F2] bg-white px-2.5 py-1.5 text-[11px] font-semibold text-[#162E6E] hover:bg-blue-50"
                             title="Inspect AI Extraction"
                           >
                             <Eye className="h-3 w-3" />
@@ -1106,46 +1106,46 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
             {/* Right Sticky Pane: AI Run Controls + Six-Window Chart + Reason Codes */}
             <div className="space-y-4 lg:col-span-5">
               <div className="sticky top-4 space-y-4">
-                <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5 shadow-sm space-y-3.5 text-xs">
-                  <div className="flex items-center gap-1.5 font-display text-base font-extrabold text-[#310264]">
-                    <Scale className="h-4 w-4 text-[#5B06B8]" />
+                <div className="rounded-2xl border border-[#DCE4F2] bg-white p-5 shadow-sm space-y-3.5 text-xs">
+                  <div className="flex items-center gap-1.5 font-display text-base font-extrabold text-[#162E6E]">
+                    <Scale className="h-4 w-4 text-[#0B3FA8]" />
                     2. Run Autonomous AI Assessment
                   </div>
-                  <p className="text-[11px] text-[#5B4D72]">
+                  <p className="text-[11px] text-[#4A5878]">
                     If statements are PDFs without CSV rows, optionally enter monthly cashflow averages below so the
                     AI sizes your limit accurately.
                   </p>
 
                   <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
                     <div>
-                      <label className="mb-1 block font-bold text-[#310264]">Avg Rev (KES)</label>
+                      <label className="mb-1 block font-bold text-[#162E6E]">Avg Rev (KES)</label>
                       <input
                         type="number"
                         placeholder="Auto from CSV"
                         value={declaredMonthlyRevKes}
                         onChange={(e) => setDeclaredMonthlyRevKes(e.target.value)}
-                        className="w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FC] px-2.5 py-2 text-[#310264]"
+                        className="w-full rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] px-2.5 py-2 text-[#162E6E]"
                       />
                     </div>
                     <div>
-                      <label className="mb-1 block font-bold text-[#310264]">Avg Exp (KES)</label>
+                      <label className="mb-1 block font-bold text-[#162E6E]">Avg Exp (KES)</label>
                       <input
                         type="number"
                         placeholder="Auto from CSV"
                         value={declaredMonthlyExpKes}
                         onChange={(e) => setDeclaredMonthlyExpKes(e.target.value)}
-                        className="w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FC] px-2.5 py-2 text-[#310264]"
+                        className="w-full rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] px-2.5 py-2 text-[#162E6E]"
                       />
                     </div>
                     <div>
-                      <label className="mb-1 block font-bold text-[#310264]">Years operating (declared)</label>
+                      <label className="mb-1 block font-bold text-[#162E6E]">Years operating (declared)</label>
                       <input
                         type="number"
                         min={0}
                         max={50}
                         aria-label="Years operating" value={yearsOperating}
                         onChange={(e) => setYearsOperating(e.target.value)}
-                        className="w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FC] px-2.5 py-2 text-[#310264]"
+                        className="w-full rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] px-2.5 py-2 text-[#162E6E]"
                       />
                     </div>
                   </div>
@@ -1154,7 +1154,7 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
                     type="button"
                     disabled={readOnly || failed || runningAssess || (scoringData.documents.length === 0 && !declaredMonthlyRevKes)}
                     onClick={handleRunAutonomousAiAssessment}
-                    className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#0B5C5F] px-4 py-3 text-xs font-bold text-white shadow-sm transition hover:bg-[#0F766E] disabled:opacity-50"
+                    className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#14692F] px-4 py-3 text-xs font-bold text-white shadow-sm transition hover:bg-[#387646] disabled:opacity-50"
                   >
                     <Bot className="h-4 w-4" />
                     {runningAssess
@@ -1165,12 +1165,12 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
 
                 {/* Six-Window Timing Intelligence with Peak Highlight */}
                 {latest && (
-                  <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5 shadow-sm space-y-3 text-xs">
+                  <div className="rounded-2xl border border-[#DCE4F2] bg-white p-5 shadow-sm space-y-3 text-xs">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-display text-sm font-extrabold text-[#310264]">
+                      <span className="font-display text-sm font-extrabold text-[#162E6E]">
                         Six-Window Payment-Timing Intelligence
                       </span>
-                      <Layers className="w-4 h-4 text-[#087F8C]" />
+                      <Layers className="w-4 h-4 text-[#17803A]" />
                     </div>
                     {latest.timing?.windows && latest.timing.windows.length > 0 ? (
                       <div className="space-y-2.5">
@@ -1183,17 +1183,17 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
                             return (
                               <div key={w.windowId} className="space-y-1 text-[11px]">
                                 <div className="flex justify-between items-center">
-                                  <span className="font-semibold text-[#310264] flex items-center gap-1.5">
+                                  <span className="font-semibold text-[#162E6E] flex items-center gap-1.5">
                                     {w.label}
                                     {isPeak && <Badge tone="teal">Peak Window</Badge>}
                                   </span>
-                                  <span className="tabular-nums text-[#5B4D72]">
+                                  <span className="tabular-nums text-[#4A5878]">
                                     KES {Number(w.verifiedReceiptsKes || 0).toLocaleString()} ({w.sharePct ?? 0}%)
                                   </span>
                                 </div>
-                                <div className="h-2 w-full overflow-hidden rounded-full bg-[#E6E0F0]">
+                                <div className="h-2 w-full overflow-hidden rounded-full bg-[#DCE4F2]">
                                   <div
-                                    className={`h-full rounded-full ${isPeak ? 'bg-[#087F8C]' : 'bg-[#5B06B8]'}`}
+                                    className={`h-full rounded-full ${isPeak ? 'bg-[#17803A]' : 'bg-[#0B3FA8]'}`}
                                     style={{ width: `${Math.min(100, Number(w.sharePct || 0))}%` }}
                                   />
                                 </div>
@@ -1203,13 +1203,13 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
                         })()}
                       </div>
                     ) : (
-                      <div className="rounded-xl bg-[#FAF8FC] p-3 text-[11px] text-[#5B4D72]">
+                      <div className="rounded-xl bg-[#F7F9FE] p-3 text-[11px] text-[#4A5878]">
                         Upload an M-Pesa/Bank CSV to populate 6-window timing shares.
                       </div>
                     )}
 
                     {(latest.reasonCodes?.positive?.length > 0 || latest.reasonCodes?.negative?.length > 0) && (
-                      <div className="space-y-2 border-t border-[#E6E0F0] pt-3 text-[11px]">
+                      <div className="space-y-2 border-t border-[#DCE4F2] pt-3 text-[11px]">
                         {latest.reasonCodes.positive?.slice(0, 3).map((r: string, idx: number) => (
                           <div key={`pos_${idx}`} className="flex items-start gap-1.5 text-emerald-800">
                             <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" />
@@ -1233,18 +1233,18 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
       ) : (
         <>
           {/* 2A. SCORE HISTORY HERO BANNER */}
-          <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#064e56] via-[#0B5C5F] to-[#0d9488] p-6 text-white shadow-xl">
+          <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#254F2E] via-[#126430] to-[#126430] p-6 text-white shadow-xl">
             <div className="pointer-events-none absolute -right-10 -top-12 h-48 w-48 rounded-full bg-white/10 blur-2xl" />
             <div className="relative flex flex-wrap items-start justify-between gap-4">
               <div className="space-y-2">
-                <div className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-teal-100">
+                <div className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-emerald-100">
                   <History className="h-3.5 w-3.5 text-emerald-300" />
                   Immutable Versioned AI Assessment Ledger
                 </div>
                 <h1 className="font-display text-2xl font-extrabold tracking-tight">
                   Credit Score Progression &amp; Version Diffs — {user.fullName}
                 </h1>
-                <p className="max-w-2xl text-xs text-teal-50/90">
+                <p className="max-w-2xl text-xs text-emerald-50/90">
                   Track how score bands and borrowing limits evolve as you upload new financial &amp; compliance proof,
                   compare snapshots side-by-side, and export CBK/DPA compliant dossiers.
                 </p>
@@ -1256,7 +1256,7 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
                     onClick={() => setCompareMode((v) => !v)}
                     className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
                       compareMode
-                        ? 'bg-[#F86805] text-white shadow-sm'
+                        ? 'bg-[#17803A] text-white shadow-sm'
                         : 'border border-white/25 bg-white/15 text-white hover:bg-white/25'
                     }`}
                   >
@@ -1304,10 +1304,10 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
 
           {/* 4-CARD PROGRESSION KPI STRIP */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-xs">
-              <p className="text-xs font-semibold text-[#5B4D72]">Latest Policy Score</p>
+            <div className="rounded-2xl border border-[#DCE4F2] bg-white p-4 shadow-xs">
+              <p className="text-xs font-semibold text-[#4A5878]">Latest Policy Score</p>
               <div className="mt-1.5 flex items-baseline gap-2">
-                <span className="text-2xl font-bold font-mono text-[#310264]">{historyKpis.latestScore}/100</span>
+                <span className="text-2xl font-bold font-mono text-[#162E6E]">{historyKpis.latestScore}/100</span>
                 {historyKpis.scoreDelta !== null && (
                   <Badge tone={historyKpis.scoreDelta >= 0 ? 'green' : 'red'}>
                     {historyKpis.scoreDelta >= 0 ? `+${historyKpis.scoreDelta}` : historyKpis.scoreDelta} pts
@@ -1321,10 +1321,10 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
                 {formatKes(historyKpis.peakLimitCents)}
               </p>
             </div>
-            <div className="rounded-2xl border border-teal-200 bg-teal-50/40 p-4 shadow-xs">
-              <p className="text-xs font-semibold text-teal-800">Data Confidence</p>
+            <div className="rounded-2xl border border-emerald-200 bg-emerald-50/40 p-4 shadow-xs">
+              <p className="text-xs font-semibold text-emerald-800">Data Confidence</p>
               <div className="mt-1.5 flex items-baseline gap-2">
-                <span className="text-2xl font-bold font-mono text-teal-950">{historyKpis.latestConf}%</span>
+                <span className="text-2xl font-bold font-mono text-emerald-950">{historyKpis.latestConf}%</span>
                 {historyKpis.confDelta !== null && (
                   <Badge tone={historyKpis.confDelta >= 0 ? 'teal' : 'gold'}>
                     {historyKpis.confDelta >= 0 ? `+${historyKpis.confDelta}` : historyKpis.confDelta}%
@@ -1332,29 +1332,29 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
                 )}
               </div>
             </div>
-            <div className="rounded-2xl border border-purple-200 bg-purple-50/40 p-4 shadow-xs">
-              <p className="text-xs font-semibold text-purple-800">Saved Snapshots</p>
-              <p className="mt-1.5 text-2xl font-bold font-mono text-purple-950">{historyKpis.totalRuns}</p>
+            <div className="rounded-2xl border border-blue-200 bg-blue-50/40 p-4 shadow-xs">
+              <p className="text-xs font-semibold text-blue-800">Saved Snapshots</p>
+              <p className="mt-1.5 text-2xl font-bold font-mono text-blue-950">{historyKpis.totalRuns}</p>
             </div>
           </div>
 
           {/* ZERO-DEPENDENCY SVG PROGRESSION TREND CHART */}
           {chronologicalRuns.length > 0 && (
-            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5 shadow-xs space-y-3">
+            <div className="rounded-2xl border border-[#DCE4F2] bg-white p-5 shadow-xs space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                 <div>
-                  <h3 className="font-bold text-[#0f172a]">Score &amp; Qualifying Limit Progression</h3>
-                  <p className="text-[11px] text-[#5B4D72]">
+                  <h3 className="font-bold text-[#0F1B3D]">Score &amp; Qualifying Limit Progression</h3>
+                  <p className="text-[11px] text-[#4A5878]">
                     Bars represent Qualifying Limit (KES); line tracks assessed points. Click any point to
                     inspect.
                   </p>
                 </div>
                 <div className="flex items-center gap-3 text-[11px] text-slate-600">
                   <span className="inline-flex items-center gap-1">
-                    <span className="w-2.5 h-2.5 rounded-xs bg-[#087F8C]/30 inline-block" /> Qualifying Limit
+                    <span className="w-2.5 h-2.5 rounded-xs bg-[#17803A]/30 inline-block" /> Qualifying Limit
                   </span>
                   <span className="inline-flex items-center gap-1">
-                    <span className="w-2.5 h-2.5 rounded-full bg-[#310264] inline-block" /> Policy Score
+                    <span className="w-2.5 h-2.5 rounded-full bg-[#162E6E] inline-block" /> Policy Score
                   </span>
                 </div>
               </div>
@@ -1377,7 +1377,7 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
                     const poly = points.map((p) => `${p.cx},${p.cy}`).join(' ');
                     return (
                       <>
-                        <line x1="20" y1="125" x2="620" y2="125" stroke="#E6E0F0" strokeWidth="1" />
+                        <line x1="20" y1="125" x2="620" y2="125" stroke="#DCE4F2" strokeWidth="1" />
                         {points.map((p) => (
                           <rect
                             key={`bar_${p.r.id}`}
@@ -1386,11 +1386,11 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
                             width={Math.min(36, slotW * 0.5)}
                             height={p.barH}
                             rx="4"
-                            fill="rgba(8, 127, 140, 0.24)"
+                            fill="rgba(31,157,69, 0.24)"
                           />
                         ))}
                         {n > 1 && (
-                          <polyline fill="none" stroke="#310264" strokeWidth="2.5" points={poly} strokeLinejoin="round" />
+                          <polyline fill="none" stroke="#162E6E" strokeWidth="2.5" points={poly} strokeLinejoin="round" />
                         )}
                         {points.map((p) => (
                           <g
@@ -1407,7 +1407,7 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
                               cx={p.cx}
                               cy={p.cy}
                               r={p.r.id === selectedRunId ? 6 : 4.5}
-                              fill={p.r.id === selectedRunId ? '#F86805' : '#310264'}
+                              fill={p.r.id === selectedRunId ? '#1F9D45' : '#162E6E'}
                               stroke="#ffffff"
                               strokeWidth="2"
                             />
@@ -1415,7 +1415,7 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
                               x={p.cx}
                               y="144"
                               textAnchor="middle"
-                              className="fill-[#5B4D72] text-[10px] font-mono font-semibold"
+                              className="fill-[#4A5878] text-[10px] font-mono font-semibold"
                             >
                               v{p.r.version}
                             </text>
@@ -1431,17 +1431,17 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
 
           {/* SIDE-BY-SIDE VERSION COMPARISON PANEL */}
           {compareMode && comparePair.runA && comparePair.runB && (
-            <div className="rounded-2xl border-2 border-purple-200 bg-purple-50/40 p-5 space-y-4 text-xs">
+            <div className="rounded-2xl border-2 border-blue-200 bg-blue-50/40 p-5 space-y-4 text-xs">
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="font-bold text-sm text-[#310264] flex items-center gap-2">
-                  <GitCompare className="w-4 h-4 text-[#5B06B8]" />
+                <div className="font-bold text-sm text-[#162E6E] flex items-center gap-2">
+                  <GitCompare className="w-4 h-4 text-[#0B3FA8]" />
                   Side-by-Side Assessment Comparison
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   <select
                     value={comparePair.runA.id}
                     onChange={(e) => setCompareRunAId(e.target.value)}
-                    className="rounded-lg border border-purple-200 bg-white px-2.5 py-1.5 font-mono font-semibold"
+                    className="rounded-lg border border-blue-200 bg-white px-2.5 py-1.5 font-mono font-semibold"
                   >
                     {scoringData.runs.map((r) => (
                       <option key={r.id} value={r.id}>
@@ -1449,11 +1449,11 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
                       </option>
                     ))}
                   </select>
-                  <span className="font-bold text-[#5B4D72]">vs.</span>
+                  <span className="font-bold text-[#4A5878]">vs.</span>
                   <select
                     value={comparePair.runB.id}
                     onChange={(e) => setCompareRunBId(e.target.value)}
-                    className="rounded-lg border border-purple-200 bg-white px-2.5 py-1.5 font-mono font-semibold"
+                    className="rounded-lg border border-blue-200 bg-white px-2.5 py-1.5 font-mono font-semibold"
                   >
                     {scoringData.runs.map((r) => (
                       <option key={r.id} value={r.id}>
@@ -1475,22 +1475,22 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
                   Number(comparePair.runB.data_confidence || 0) - Number(comparePair.runA.data_confidence || 0);
                 return (
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    <div className="rounded-xl bg-white p-3 border border-purple-100">
-                      <span className="text-[11px] text-[#5B4D72]">Assessed points</span>
-                      <p className="font-mono font-bold text-base text-[#310264] mt-0.5">
+                    <div className="rounded-xl bg-white p-3 border border-blue-100">
+                      <span className="text-[11px] text-[#4A5878]">Assessed points</span>
+                      <p className="font-mono font-bold text-base text-[#162E6E] mt-0.5">
                         {aScore} &rarr; {bScore} ({diffScore >= 0 ? `+${diffScore}` : diffScore} pts)
                       </p>
                     </div>
-                    <div className="rounded-xl bg-white p-3 border border-purple-100">
-                      <span className="text-[11px] text-[#5B4D72]">Qualifying Limit Delta</span>
-                      <p className="font-mono font-bold text-base text-[#0B5C5F] mt-0.5">
+                    <div className="rounded-xl bg-white p-3 border border-blue-100">
+                      <span className="text-[11px] text-[#4A5878]">Qualifying Limit Delta</span>
+                      <p className="font-mono font-bold text-base text-[#14692F] mt-0.5">
                         {diffLimitCents >= 0 ? '+' : ''}
                         {formatKes(diffLimitCents)}
                       </p>
                     </div>
-                    <div className="rounded-xl bg-white p-3 border border-purple-100">
-                      <span className="text-[11px] text-[#5B4D72]">Data Confidence Delta</span>
-                      <p className="font-mono font-bold text-base text-[#310264] mt-0.5">
+                    <div className="rounded-xl bg-white p-3 border border-blue-100">
+                      <span className="text-[11px] text-[#4A5878]">Data Confidence Delta</span>
+                      <p className="font-mono font-bold text-base text-[#162E6E] mt-0.5">
                         {comparePair.runA.data_confidence}% &rarr; {comparePair.runB.data_confidence}% (
                         {diffConf >= 0 ? `+${diffConf}` : diffConf}%)
                       </p>
@@ -1502,7 +1502,7 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
           )}
 
           {/* SEARCH & GRADE FILTER TOOLBAR */}
-          <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-xs flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 text-xs">
+          <div className="rounded-2xl border border-[#DCE4F2] bg-white p-4 shadow-xs flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 text-xs">
             <div className="relative flex-1 max-w-md">
               <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
@@ -1510,7 +1510,7 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
                 value={historySearch}
                 onChange={(e) => setHistorySearch(e.target.value)}
                 placeholder="Search snapshots by Assessment No. or AI summary..."
-                className="w-full rounded-xl border border-[#E6E0F0] pl-9 pr-3 py-2 focus:outline-none focus:ring-2 focus:ring-[#087F8C]"
+                className="w-full rounded-xl border border-[#DCE4F2] pl-9 pr-3 py-2 focus:outline-none focus:ring-2 focus:ring-[#17803A]"
               />
             </div>
             <div className="flex flex-wrap items-center gap-1.5">
@@ -1528,8 +1528,8 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
                   onClick={() => setHistoryGradeFilter(tab.id)}
                   className={`rounded-xl px-3 py-1.5 font-semibold ${
                     historyGradeFilter === tab.id
-                      ? 'bg-[#087F8C] text-white'
-                      : 'bg-[#FAF8FD] text-[#5B4D72] hover:bg-teal-50'
+                      ? 'bg-[#17803A] text-white'
+                      : 'bg-[#F7F9FE] text-[#4A5878] hover:bg-emerald-50'
                   }`}
                 >
                   {tab.label}
@@ -1542,7 +1542,7 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
             <div className="space-y-3 lg:col-span-5">
               {filteredHistoryRuns.length === 0 ? (
-                <div className="rounded-2xl border border-[#E6E0F0] bg-white p-10 text-center text-xs text-[#5B4D72]">
+                <div className="rounded-2xl border border-[#DCE4F2] bg-white p-10 text-center text-xs text-[#4A5878]">
                   No AI assessment snapshots match your filter.
                 </div>
               ) : (
@@ -1553,14 +1553,14 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
                     onClick={() => setSelectedRunId(r.id)}
                     className={`w-full rounded-2xl border p-4 text-left text-xs transition ${
                       r.id === selectedRunId
-                        ? 'border-[#0B5C5F] bg-teal-50/40 ring-2 ring-[#0B5C5F]/15'
-                        : 'border-[#E6E0F0] bg-white hover:border-[#0B5C5F]/40'
+                        ? 'border-[#14692F] bg-emerald-50/40 ring-2 ring-[#14692F]/15'
+                        : 'border-[#DCE4F2] bg-white hover:border-[#14692F]/40'
                     }`}
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
-                        <span className="font-mono-num font-extrabold text-[#310264]">{r.assessment_no}</span>{' '}
-                        <span className="text-[#5B4D72]">&bull; v{r.version}</span>
+                        <span className="font-mono-num font-extrabold text-[#162E6E]">{r.assessment_no}</span>{' '}
+                        <span className="text-[#4A5878]">&bull; v{r.version}</span>
                       </div>
                       <div className="flex items-center gap-1.5">
                         <Badge tone={gradeBadgeTone(r.risk_grade)}>Grade {r.risk_grade}</Badge>
@@ -1569,20 +1569,20 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
                     </div>
                     <div className="mt-2 grid grid-cols-3 gap-2">
                       <div>
-                        <div className="text-[#5B4D72]">Qualifies For</div>
-                        <div className="font-bold tabular-nums text-[#0B5C5F]">
+                        <div className="text-[#4A5878]">Qualifies For</div>
+                        <div className="font-bold tabular-nums text-[#14692F]">
                           {formatKes(r.qualifying_limit_cents)}
                         </div>
                       </div>
                       <div>
-                        <div className="text-[#5B4D72]">Policy Score</div>
-                        <div className="font-bold text-[#310264]">
+                        <div className="text-[#4A5878]">Policy Score</div>
+                        <div className="font-bold text-[#162E6E]">
                           {r.policy_score !== null ? r.policy_score + '/100' : r.assessed_points + '/' + r.assessed_max}
                         </div>
                       </div>
                       <div>
-                        <div className="text-[#5B4D72]">Confidence</div>
-                        <div className="font-bold text-[#310264]">{r.data_confidence}/100</div>
+                        <div className="text-[#4A5878]">Confidence</div>
+                        <div className="font-bold text-[#162E6E]">{r.data_confidence}/100</div>
                       </div>
                     </div>
                   </button>
@@ -1591,19 +1591,19 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
             </div>
 
             <div className="lg:col-span-7">
-              <div className="sticky top-4 rounded-2xl border border-[#E6E0F0] bg-white p-5 shadow-sm">
+              <div className="sticky top-4 rounded-2xl border border-[#DCE4F2] bg-white p-5 shadow-sm">
                 {!selectedHistoryRun ? (
-                  <div className="py-12 text-center text-xs text-[#5B4D72]">
+                  <div className="py-12 text-center text-xs text-[#4A5878]">
                     Select a score assessment snapshot to inspect the full dossier.
                   </div>
                 ) : (
                   <div className="space-y-4 text-xs">
-                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E6E0F0] pb-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#DCE4F2] pb-3">
                       <div>
-                        <div className="font-mono-num text-base font-extrabold text-[#310264]">
+                        <div className="font-mono-num text-base font-extrabold text-[#162E6E]">
                           {selectedHistoryRun.assessment_no} (v{selectedHistoryRun.version})
                         </div>
-                        <div className="text-[11px] text-[#5B4D72]">
+                        <div className="text-[11px] text-[#4A5878]">
                           {selectedHistoryRun.ai_engine_mode} &bull; {selectedHistoryRun.documents_used_count} doc(s)
                           &bull; {formatDateShort(selectedHistoryRun.created_at)}
                         </div>
@@ -1613,32 +1613,32 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
                       </Badge>
                     </div>
 
-                    <div className="rounded-xl bg-[#FAF8FC] p-3.5 text-[#310264] leading-relaxed border border-purple-100">
+                    <div className="rounded-xl bg-[#F7F9FE] p-3.5 text-[#162E6E] leading-relaxed border border-blue-100">
                       {selectedHistoryRun.ai_narrative}
                     </div>
 
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-[11px]">
-                      <div className="rounded-xl bg-[#FAF8FC] p-2.5 border border-[#E6E0F0]/70">
-                        <div className="text-[#5B4D72]">70% ARR Cap</div>
-                        <div className="font-bold tabular-nums text-[#310264]">
+                      <div className="rounded-xl bg-[#F7F9FE] p-2.5 border border-[#DCE4F2]/70">
+                        <div className="text-[#4A5878]">70% ARR Cap</div>
+                        <div className="font-bold tabular-nums text-[#162E6E]">
                           {formatKes(selectedHistoryRun.arr_70_cap_cents)}
                         </div>
                       </div>
-                      <div className="rounded-xl bg-[#FAF8FC] p-2.5 border border-[#E6E0F0]/70">
-                        <div className="text-[#5B4D72]">1.25x DSCR Cap</div>
-                        <div className="font-bold tabular-nums text-[#310264]">
+                      <div className="rounded-xl bg-[#F7F9FE] p-2.5 border border-[#DCE4F2]/70">
+                        <div className="text-[#4A5878]">1.25x DSCR Cap</div>
+                        <div className="font-bold tabular-nums text-[#162E6E]">
                           {formatKes(selectedHistoryRun.dscr_cap_cents)}
                         </div>
                       </div>
-                      <div className="rounded-xl bg-[#FAF8FC] p-2.5 border border-[#E6E0F0]/70">
-                        <div className="text-[#5B4D72]">Rec. Monthly</div>
-                        <div className="font-bold tabular-nums text-[#310264]">
+                      <div className="rounded-xl bg-[#F7F9FE] p-2.5 border border-[#DCE4F2]/70">
+                        <div className="text-[#4A5878]">Rec. Monthly</div>
+                        <div className="font-bold tabular-nums text-[#162E6E]">
                           {formatKes(selectedHistoryRun.estimated_monthly_cents)}
                         </div>
                       </div>
-                      <div className="rounded-xl bg-[#FAF8FC] p-2.5 border border-[#E6E0F0]/70">
-                        <div className="text-[#5B4D72]">Daily Split</div>
-                        <div className="font-bold tabular-nums text-[#0B5C5F]">
+                      <div className="rounded-xl bg-[#F7F9FE] p-2.5 border border-[#DCE4F2]/70">
+                        <div className="text-[#4A5878]">Daily Split</div>
+                        <div className="font-bold tabular-nums text-[#14692F]">
                           {formatKes(selectedHistoryRun.estimated_daily_split_cents)}/d
                         </div>
                       </div>
@@ -1646,7 +1646,7 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
 
                     {/* 5-Pillar Progress in History Dossier */}
                     <div className="space-y-2 pt-1">
-                      <div className="text-[11px] font-bold uppercase tracking-wider text-[#5B4D72]">
+                      <div className="text-[11px] font-bold uppercase tracking-wider text-[#4A5878]">
                         Snapshot Pillar Scores
                       </div>
                       {(selectedHistoryRun.pillars || []).map((p: any) => {
@@ -1656,13 +1656,13 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
                         return (
                           <div key={p.category} className="space-y-1 text-[11px]">
                             <div className="flex justify-between">
-                              <span className="font-semibold text-[#0f172a]">{p.label}</span>
-                              <span className="font-mono font-bold text-[#310264]">
+                              <span className="font-semibold text-[#0F1B3D]">{p.label}</span>
+                              <span className="font-mono font-bold text-[#162E6E]">
                                 {pts}/{p.maxPoints}
                               </span>
                             </div>
                             <div className="h-1.5 w-full rounded-full bg-slate-100 overflow-hidden">
-                              <div className="h-full rounded-full bg-[#087F8C]" style={{ width: `${pct}%` }} />
+                              <div className="h-full rounded-full bg-[#17803A]" style={{ width: `${pct}%` }} />
                             </div>
                           </div>
                         );
@@ -1673,7 +1673,7 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
                       <button
                         type="button"
                         onClick={() => setCertificateRun(selectedHistoryRun)}
-                        className="inline-flex items-center gap-1.5 rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] hover:bg-purple-50 px-3.5 py-2 font-semibold text-[#310264]"
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] hover:bg-blue-50 px-3.5 py-2 font-semibold text-[#162E6E]"
                       >
                         <Award className="w-3.5 h-3.5" />
                         Assessment Summary
@@ -1690,15 +1690,15 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
       {/* SLIDE-OVER AI DOCUMENT X-RAY DRAWER */}
       {inspectedDoc && (
         <div className="fixed inset-0 z-50 flex justify-end bg-slate-900/45 backdrop-blur-xs">
-          <div className="w-full max-w-lg bg-white h-full shadow-2xl border-l border-[#E6E0F0] p-6 overflow-y-auto flex flex-col justify-between space-y-6 text-xs">
+          <div className="w-full max-w-lg bg-white h-full shadow-2xl border-l border-[#DCE4F2] p-6 overflow-y-auto flex flex-col justify-between space-y-6 text-xs">
             <div className="space-y-5">
               <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-4">
                 <div>
                   <div className="flex items-center gap-2">
-                    <span className="font-bold text-base text-[#310264]">AI Document Extraction X-Ray</span>
+                    <span className="font-bold text-base text-[#162E6E]">AI Document Extraction X-Ray</span>
                     <Badge tone="teal">{inspectedDoc.ai_status}</Badge>
                   </div>
-                  <p className="text-[#5B4D72] mt-1">{inspectedDoc.title}</p>
+                  <p className="text-[#4A5878] mt-1">{inspectedDoc.title}</p>
                 </div>
                 <button
                   type="button"
@@ -1709,23 +1709,23 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
                 </button>
               </div>
 
-              <div className="rounded-2xl bg-[#FAF8FD] border border-[#E6E0F0] p-4 space-y-2">
+              <div className="rounded-2xl bg-[#F7F9FE] border border-[#DCE4F2] p-4 space-y-2">
                 <div className="flex justify-between">
-                  <span className="text-[#5B4D72]">File Name</span>
-                  <span className="font-mono font-semibold text-[#0f172a]">{inspectedDoc.file_name}</span>
+                  <span className="text-[#4A5878]">File Name</span>
+                  <span className="font-mono font-semibold text-[#0F1B3D]">{inspectedDoc.file_name}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-[#5B4D72]">Policy v1.0 Pillar</span>
-                  <span className="font-semibold text-[#310264]">{inspectedDoc.policy_pillar}</span>
+                  <span className="text-[#4A5878]">Policy v1.0 Pillar</span>
+                  <span className="font-semibold text-[#162E6E]">{inspectedDoc.policy_pillar}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-[#5B4D72]">Coverage &amp; Size</span>
+                  <span className="text-[#4A5878]">Coverage &amp; Size</span>
                   <span className="font-mono">
                     {inspectedDoc.coverage_months} mo &bull; {formatBytes(inspectedDoc.file_size_bytes)}
                   </span>
                 </div>
                 <div>
-                  <span className="text-[#5B4D72] block">SHA-256 Digest</span>
+                  <span className="text-[#4A5878] block">SHA-256 Digest</span>
                   <code className="text-[11px] break-all text-slate-700">{inspectedDoc.sha256_hash}</code>
                 </div>
               </div>
@@ -1733,7 +1733,7 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
               <DocumentReview key={inspectedDoc.id} summary={inspectedDoc.extracted} reviewPath={`/client-smart/scoring/documents/${inspectedDoc.id}/page-review`} pdfPath={`/client-smart/scoring/documents/${inspectedDoc.id}/source`} />
               {inspectedDoc.extracted?.type === 'PARSED_STATEMENT_CSV' ? (
                 <div className="space-y-3">
-                  <h4 className="font-bold text-[#310264] uppercase tracking-wider">
+                  <h4 className="font-bold text-[#162E6E] uppercase tracking-wider">
                     Parsed Statement Cashflow Summary
                   </h4>
                   <div className="grid grid-cols-2 gap-3">
@@ -1751,7 +1751,7 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
                     </div>
                     <div className="rounded-xl border border-slate-200 p-3">
                       <span className="text-[11px] text-slate-500">Rows Parsed / Months</span>
-                      <p className="font-mono font-bold text-[#0f172a]">
+                      <p className="font-mono font-bold text-[#0F1B3D]">
                         {inspectedDoc.extracted.rowCount} rows ({inspectedDoc.extracted.monthsCovered}m) · {inspectedDoc.extracted.reconciliation?.status || 'Re-upload for balance verification'}
                         {inspectedDoc.extracted.reconciliation?.status === 'MISMATCH' &&
                           <> · Row {inspectedDoc.extracted.reconciliation.row}, difference KES {(inspectedDoc.extracted.reconciliation.differenceCents / 100).toFixed(2)}</>}
@@ -1761,7 +1761,7 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
                     </div>
                     <div className="rounded-xl border border-slate-200 p-3">
                       <span className="text-[11px] text-slate-500">Excluded Internal Transfers</span>
-                      <p className="font-mono font-bold text-[#0f172a]">
+                      <p className="font-mono font-bold text-[#0F1B3D]">
                         KES {Number(inspectedDoc.extracted.excludedTransfersKes || 0).toLocaleString()}
                       </p>
                     </div>
@@ -1769,10 +1769,10 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
                 </div>
               ) : (
                 <div className="space-y-3">
-                  <h4 className="font-bold text-[#310264] uppercase tracking-wider">
+                  <h4 className="font-bold text-[#162E6E] uppercase tracking-wider">
                     AI Compliance &amp; Document Signals
                   </h4>
-                  <p className="rounded-xl border border-slate-200 p-3 text-[#0f172a]">
+                  <p className="rounded-xl border border-slate-200 p-3 text-[#0F1B3D]">
                     {inspectedDoc.extracted?.summaryNote || 'Document verified and indexed for underwriting.'}
                   </p>
                   <div className="flex flex-wrap gap-1.5">
@@ -1806,16 +1806,16 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
       {/* PRE-QUALIFICATION CERTIFICATE MODAL */}
       {certificateRun && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
-          <div role="dialog" aria-label="Assessment summary" className="print-document max-h-[90dvh] overflow-y-auto overscroll-contain [overflow-wrap:anywhere] print:max-h-none print:overflow-visible w-full max-w-2xl rounded-3xl bg-white border-2 border-[#310264]/20 p-6 sm:p-8 shadow-2xl space-y-5 text-xs">
+          <div role="dialog" aria-label="Assessment summary" className="print-document max-h-[90dvh] overflow-y-auto overscroll-contain [overflow-wrap:anywhere] print:max-h-none print:overflow-visible w-full max-w-2xl rounded-3xl bg-white border-2 border-[#162E6E]/20 p-6 sm:p-8 shadow-2xl space-y-5 text-xs">
             <div className="flex items-start justify-between gap-4 border-b border-slate-200 pb-4">
               <div>
-                <p className="text-[11px] font-bold uppercase tracking-widest text-[#087F8C]">
+                <p className="text-[11px] font-bold uppercase tracking-widest text-[#17803A]">
                   MKASH Limited &bull; Assessment Summary
                 </p>
-                <h3 className="font-display text-xl font-extrabold text-[#310264] mt-1">
+                <h3 className="font-display text-xl font-extrabold text-[#162E6E] mt-1">
                   Autonomous AI Credit Assessment — {certificateRun.assessment_no}
                 </h3>
-                <p className="text-[#5B4D72] mt-0.5">
+                <p className="text-[#4A5878] mt-0.5">
                   Indicative only. Credit approval is separate. Borrower {certificateRun.owner_id} on {formatDateShort(certificateRun.created_at)}
                 </p>
               </div>
@@ -1828,56 +1828,56 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
               </button>
             </div>
 
-            <div className="rounded-2xl bg-gradient-to-br from-[#FAF8FD] to-emerald-50/40 border border-[#E6E0F0] p-5 grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div className="rounded-2xl bg-gradient-to-br from-[#F7F9FE] to-emerald-50/40 border border-[#DCE4F2] p-5 grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div>
-                <span className="text-[#5B4D72]">Qualified Limit</span>
-                <p className="font-display text-xl font-extrabold text-[#0B5C5F] mt-0.5">
+                <span className="text-[#4A5878]">Qualified Limit</span>
+                <p className="font-display text-xl font-extrabold text-[#14692F] mt-0.5">
                   {formatKes(certificateRun.qualifying_limit_cents)}
                 </p>
               </div>
               <div>
-                <span className="text-[#5B4D72]">Policy Score &amp; Grade</span>
-                <p className="font-mono font-bold text-base text-[#310264] mt-0.5">
+                <span className="text-[#4A5878]">Policy Score &amp; Grade</span>
+                <p className="font-mono font-bold text-base text-[#162E6E] mt-0.5">
                   {effectiveNumericScore(certificateRun)}/{certificateRun.assessed_max} ({certificateRun.is_provisional ? 'Provisional' : certificateRun.risk_grade})
                 </p>
               </div>
               <div>
-                <span className="text-[#5B4D72]">Data Confidence</span>
-                <p className="font-mono font-bold text-base text-[#087F8C] mt-0.5">
+                <span className="text-[#4A5878]">Data Confidence</span>
+                <p className="font-mono font-bold text-base text-[#17803A] mt-0.5">
                   {certificateRun.data_confidence}/100
                 </p>
               </div>
               <div>
-                <span className="text-[#5B4D72]">Recommended Tenor</span>
-                <p className="font-semibold text-[#0f172a] mt-0.5">{certificateRun.recommended_tenor_days} days</p>
+                <span className="text-[#4A5878]">Recommended Tenor</span>
+                <p className="font-semibold text-[#0F1B3D] mt-0.5">{certificateRun.recommended_tenor_days} days</p>
               </div>
               <div>
-                <span className="text-[#5B4D72]">Est. Monthly Instalment</span>
+                <span className="text-[#4A5878]">Est. Monthly Instalment</span>
                 <p className="font-mono font-semibold mt-0.5">
                   {formatKes(certificateRun.estimated_monthly_cents)}
                 </p>
               </div>
               <div>
-                <span className="text-[#5B4D72]">Est. Daily Split Target</span>
-                <p className="font-mono font-semibold text-[#0B5C5F] mt-0.5">
+                <span className="text-[#4A5878]">Est. Daily Split Target</span>
+                <p className="font-mono font-semibold text-[#14692F] mt-0.5">
                   {formatKes(certificateRun.estimated_daily_split_cents)}/day
                 </p>
               </div>
             </div>
 
-            <div className="rounded-xl border border-purple-100 bg-[#FAF8FC] p-4 text-[#310264] leading-relaxed">
+            <div className="rounded-xl border border-blue-100 bg-[#F7F9FE] p-4 text-[#162E6E] leading-relaxed">
               {certificateRun.ai_narrative}
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100">
-              <span className="text-[11px] text-[#5B4D72]">
+              <span className="text-[11px] text-[#4A5878]">
                 Policy v1.0 · Subject to evidence review, KYC and approval.
               </span>
               <div className="flex items-center gap-2">
                 <button
                   type="button"
                   onClick={() => window.print()}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#310264] hover:bg-[#45078A] px-4 py-2 font-bold text-white"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#162E6E] hover:bg-[#032695] px-4 py-2 font-bold text-white"
                 >
                   <Printer className="w-3.5 h-3.5" />
                   Print / Save PDF

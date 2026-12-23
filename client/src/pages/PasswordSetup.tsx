@@ -42,12 +42,12 @@ export function PasswordSetup({ token }: { token: string }) {
     finally { setBusy(false); }
   }
 
-  const button = 'w-full rounded-xl bg-gradient-to-r from-[#9604a4] to-[#e75010] px-3 py-3 font-bold text-white disabled:opacity-60';
+  const button = 'w-full rounded-xl bg-gradient-to-r from-[#1C4ED2] to-[#126430] px-3 py-3 font-bold text-white disabled:opacity-60';
   const portal = account?.portal || 'MKASH';
-  return <main className="flex min-h-screen items-center justify-center bg-[#230249] px-4 py-6 text-white"
-    style={{ backgroundImage: 'linear-gradient(#17002977,#17002988),url(/images/mkash-login-bg.jpg)', backgroundSize: 'cover', backgroundPosition: 'center' }}>
-    <section className="w-full max-w-[360px] rounded-[28px] bg-gradient-to-br from-[#ffad00] to-[#af0070] p-[3px] shadow-2xl">
-      <div className="space-y-4 rounded-[25px] bg-[#2c083f] p-5 text-sm">
+  return <main className="flex min-h-screen items-center justify-center bg-[#0E1F4D] px-4 py-6 text-white"
+    style={{ backgroundImage: 'linear-gradient(#020F3977,#020F3988),url(/images/mkash-login-bg-blue.jpg)', backgroundSize: 'cover', backgroundPosition: 'center' }}>
+    <section className="w-full max-w-[360px] rounded-[28px] bg-gradient-to-br from-[#1F9D45] to-[#0B6FE0] p-[3px] shadow-2xl">
+      <div className="space-y-4 rounded-[25px] bg-[#0A2054] p-5 text-sm">
         <img alt="MKASH" src="/images/mkash-logo.png" className="mx-auto h-12 w-48 object-contain" />
         <h1 className="text-center text-xl font-extrabold">{done ? 'Password set' : invalid ? 'Link unavailable' : 'Set your ' + portal + ' password'}</h1>
         {done ? <p role="status">Your password is saved. Sign in with <strong className="break-all">{account?.email}</strong>, your new password and the verification code we send you.</p>

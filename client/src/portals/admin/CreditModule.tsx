@@ -272,10 +272,10 @@ export const CreditModule: React.FC<CreditModuleProps> = ({
         <>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h1 className="font-display text-xl font-extrabold text-[#310264]">
+              <h1 className="font-display text-xl font-extrabold text-[#162E6E]">
                 Credit Assessments & Deal Queue
               </h1>
-              <p className="text-xs text-[#5B4D72]">
+              <p className="text-xs text-[#4A5878]">
                 Originate credit applications, triage underwriting packs & review collateral / technical diligence
               </p>
             </div>
@@ -314,21 +314,21 @@ export const CreditModule: React.FC<CreditModuleProps> = ({
           </div>
 
           {/* Filters */}
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#E6E0F0] bg-white px-4 py-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#DCE4F2] bg-white px-4 py-2.5">
             <div className="relative">
-              <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-[#5B4D72]" />
+              <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-[#4A5878]" />
               <input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search app no, borrower, purpose..."
-                className="w-64 rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] py-1.5 pl-8 pr-3 text-xs text-[#310264] focus:border-[#9403AC] focus:outline-none"
+                className="w-64 rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] py-1.5 pl-8 pr-3 text-xs text-[#162E6E] focus:border-[#0149C5] focus:outline-none"
               />
             </div>
             <div className="flex flex-wrap gap-2">
               <select
                 value={stageFilter}
                 onChange={(e) => setStageFilter(e.target.value)}
-                className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] px-2.5 py-1.5 text-xs font-medium text-[#310264]"
+                className="rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] px-2.5 py-1.5 text-xs font-medium text-[#162E6E]"
               >
                 <option value="ALL">All Stages</option>
                 <option value="SUBMITTED">Submitted</option>
@@ -341,7 +341,7 @@ export const CreditModule: React.FC<CreditModuleProps> = ({
               <select
                 value={productFilter}
                 onChange={(e) => setProductFilter(e.target.value)}
-                className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] px-2.5 py-1.5 text-xs font-medium text-[#310264]"
+                className="rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] px-2.5 py-1.5 text-xs font-medium text-[#162E6E]"
               >
                 <option value="ALL">All Product Families</option>
                 <option value="WORKING_CAPITAL">Working Capital</option>
@@ -364,24 +364,24 @@ export const CreditModule: React.FC<CreditModuleProps> = ({
                     onClick={() => setSelectedAppId(app.id)}
                     className={`w-full rounded-2xl border p-4 text-left transition ${
                       active
-                        ? 'border-[#310264] bg-[#FAF5FD] shadow-sm'
-                        : 'border-[#E6E0F0] bg-white hover:border-[#9403AC]/40'
+                        ? 'border-[#162E6E] bg-[#F1F6FF] shadow-sm'
+                        : 'border-[#DCE4F2] bg-white hover:border-[#0149C5]/40'
                     }`}
                   >
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="font-mono-num text-xs font-extrabold text-[#310264]">
+                          <span className="font-mono-num text-xs font-extrabold text-[#162E6E]">
                             {app.application_no}
                           </span>
                           <Badge tone="purple">{app.product_name||app.product_family}</Badge>
                           {app.payroll_kind && <Badge tone="teal">{app.payroll_kind==='LIMIT'?'Limit only':'Loan request'}</Badge>}
                         </div>
-                        <div className="mt-1 truncate text-sm font-bold text-[#1A0D2E]">{app.borrower_name}</div>
-                        <div className="mt-0.5 line-clamp-1 text-[11px] text-[#5B4D72]">{app.purpose}</div>
+                        <div className="mt-1 truncate text-sm font-bold text-[#0F1B3D]">{app.borrower_name}</div>
+                        <div className="mt-0.5 line-clamp-1 text-[11px] text-[#4A5878]">{app.purpose}</div>
                       </div>
                       <div className="shrink-0 text-right">
-                        <div className="font-mono-num text-sm font-extrabold text-[#310264]">
+                        <div className="font-mono-num text-sm font-extrabold text-[#162E6E]">
                           {formatKes(app.requested_amount_cents)}
                         </div>
                         <div className="mt-1 flex justify-end">
@@ -389,17 +389,17 @@ export const CreditModule: React.FC<CreditModuleProps> = ({
                         </div>
                       </div>
                     </div>
-                    <div className="mt-3 flex items-center justify-between border-t border-[#E6E0F0] pt-2 text-[11px] text-[#5B4D72]">
+                    <div className="mt-3 flex items-center justify-between border-t border-[#DCE4F2] pt-2 text-[11px] text-[#4A5878]">
                       {app.product_family==='INDIVIDUAL_LOAN'?<IndividualQuote amount={app.requested_amount_cents} days={app.tenor_days} rate={app.submission_interest_bps}/>:isScorecardApplicable(app.product_family) ? (
                         <>
                           <span>
-                            Score: <strong className="text-[#310264]">{scoreLabel(app)}</strong>
+                            Score: <strong className="text-[#162E6E]">{scoreLabel(app)}</strong>
                           </span>
                           <Badge tone={appTone(app.affordability_status)}>{app.affordability_status}</Badge>
                         </>
                       ) : (
                         <>
-                          <span className="font-semibold text-[#087F8C]">Fully Secured Facility</span>
+                          <span className="font-semibold text-[#17803A]">Fully Secured Facility</span>
                           <Badge tone="teal">SCORING EXEMPT</Badge>
                         </>
                       )}
@@ -411,18 +411,18 @@ export const CreditModule: React.FC<CreditModuleProps> = ({
 
             <div className="lg:col-span-7">
               {selectedApp ? (
-                <div className="overflow-hidden rounded-2xl border border-[#E6E0F0] bg-white shadow-xs">
-                  <div className="border-b border-[#E6E0F0] bg-gradient-to-r from-[#310264] to-[#4D078E] p-5 text-white">
+                <div className="overflow-hidden rounded-2xl border border-[#DCE4F2] bg-white shadow-xs">
+                  <div className="border-b border-[#DCE4F2] bg-gradient-to-r from-[#162E6E] to-[#042A9C] p-5 text-white">
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div>
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-mono-num text-xs font-bold text-[#FE9A02]">
+                          <span className="font-mono-num text-xs font-bold text-[#7BE495]">
                             {selectedApp.application_no}{selectedApp.payroll_kind && (selectedApp.payroll_kind==='LIMIT'?' · Payroll limit':' · Loan against '+selectedApp.payroll_limit_no)}
                           </span>
                           <span className="rounded-full bg-white/15 px-2.5 py-0.5 text-[10px] font-bold">
                             {selectedApp.structure} • {selectedApp.tenor_days} days
                           </span>
-                          <span className="rounded-full bg-[#FE9A02] px-2.5 py-0.5 text-[10px] font-extrabold text-[#310264]">
+                          <span className="rounded-full bg-[#7BE495] px-2.5 py-0.5 text-[10px] font-extrabold text-[#162E6E]">
                             {selectedApp.status}
                           </span>
                         </div>
@@ -431,7 +431,7 @@ export const CreditModule: React.FC<CreditModuleProps> = ({
                       </div>
                       <div className="text-right">
                         <div className="text-[10px] uppercase text-white/75">Requested Facility</div>
-                        <div className="font-mono-num text-xl font-extrabold text-[#FE9A02]">
+                        <div className="font-mono-num text-xl font-extrabold text-[#7BE495]">
                           {formatKes(selectedApp.requested_amount_cents)}
                         </div>
                       </div>
@@ -439,7 +439,7 @@ export const CreditModule: React.FC<CreditModuleProps> = ({
                   </div>
 
                   <div className="space-y-4 p-5 text-xs">
-                    <details className="rounded-xl border border-[#E6E0F0] p-3">
+                    <details className="rounded-xl border border-[#DCE4F2] p-3">
                       <summary className="cursor-pointer font-semibold">Submission sources</summary>
                       <p className="mt-2">Borrower: {selectedApp.borrower_type} · {selectedApp.borrower_id}</p>
                       {selectedApp.submission_product_id ? <>
@@ -451,22 +451,22 @@ export const CreditModule: React.FC<CreditModuleProps> = ({
                     </details>
                     {/* Deal Summary Grid */}
                     <div className="grid gap-3 sm:grid-cols-3">
-                      <div className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-3">
-                        <div className="text-[10px] font-bold uppercase text-[#5B4D72]">KYB / KYC Status</div>
+                      <div className="rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-3">
+                        <div className="text-[10px] font-bold uppercase text-[#4A5878]">KYB / KYC Status</div>
                         <div className="mt-1">
                           <Badge tone={appTone(selectedApp.kyb_kyc_status === 'VERIFIED' ? 'APPROVED' : 'SUBMITTED')}>
                             {selectedApp.kyb_kyc_status || 'PENDING'}
                           </Badge>
                         </div>
                       </div>
-                      <div className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-3">
-                        <div className="text-[10px] font-bold uppercase text-[#5B4D72]">Existing Exposure</div>
-                        <div className="mt-1 font-mono-num text-sm font-extrabold text-[#310264]">
+                      <div className="rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-3">
+                        <div className="text-[10px] font-bold uppercase text-[#4A5878]">Existing Exposure</div>
+                        <div className="mt-1 font-mono-num text-sm font-extrabold text-[#162E6E]">
                           {formatKes(selectedApp.existing_exposure_cents || 0)}
                         </div>
                       </div>
-                      <div className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-3">
-                        <div className="text-[10px] font-bold uppercase text-[#5B4D72]">Authority Tier</div>
+                      <div className="rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-3">
+                        <div className="text-[10px] font-bold uppercase text-[#4A5878]">Authority Tier</div>
                         <div className="mt-1">
                           <Badge tone={authorityTierFor(selectedApp.requested_amount_cents).tone}>
                             {authorityTierFor(selectedApp.requested_amount_cents).label}
@@ -477,35 +477,35 @@ export const CreditModule: React.FC<CreditModuleProps> = ({
 
                     {/* Financial & ISP ARR Snapshot (Working Capital & Digital Infrastructure only) */}
                     {selectedApp.product_family==='INDIVIDUAL_LOAN'?<IndividualQuote amount={selectedApp.requested_amount_cents} days={selectedApp.tenor_days} rate={selectedApp.submission_interest_bps}/>:isScorecardApplicable(selectedApp.product_family) ? (
-                      <div className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-4">
+                      <div className="rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-4">
                         <div className="mb-2 flex items-center justify-between gap-2">
-                          <span className="font-bold text-[#310264]">Financial & Recurring Revenue Snapshot</span>
-                          <span className="inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-0.5 text-[10px] font-bold text-[#9403AC] border border-[#E6E0F0]">
+                          <span className="font-bold text-[#162E6E]">Financial & Recurring Revenue Snapshot</span>
+                          <span className="inline-flex items-center gap-1 rounded-full bg-white px-2.5 py-0.5 text-[10px] font-bold text-[#0149C5] border border-[#DCE4F2]">
                             <Calculator className="h-3 w-3" /> Policy v1.0 Eligible
                           </span>
                         </div>
                         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
                           <div>Monthly Rev: <strong>{formatKes(selectedApp.monthly_revenue_cents || 0)}</strong></div>
                           <div>Monthly Exp: <strong>{formatKes(selectedApp.monthly_expense_cents || 0)}</strong></div>
-                          <div>Risk Grade: <strong className="text-[#310264]">{scoreLabel(selectedApp)}</strong></div>
+                          <div>Risk Grade: <strong className="text-[#162E6E]">{scoreLabel(selectedApp)}</strong></div>
                           {Number(selectedApp.arr_cents || 0) > 0 && (
                             <>
                               <div>DRR: <strong>{formatKes(selectedApp.drr_cents || 0)}</strong></div>
                               <div>MRR: <strong>{formatKes(selectedApp.mrr_cents || 0)}</strong></div>
-                              <div>70% ARR Cap: <strong className="text-[#087F8C]">{formatKes(Math.round(selectedApp.arr_cents * 0.7))}</strong></div>
+                              <div>70% ARR Cap: <strong className="text-[#17803A]">{formatKes(Math.round(selectedApp.arr_cents * 0.7))}</strong></div>
                             </>
                           )}
                         </div>
                       </div>
                     ) : (
-                      <div className="rounded-xl border border-[#087F8C]/35 bg-[#F0FAFB] p-4">
+                      <div className="rounded-xl border border-[#17803A]/35 bg-[#F2FAF3] p-4">
                         <div className="flex items-center justify-between">
-                          <span className="inline-flex items-center gap-1.5 font-bold text-[#06636D]">
-                            <ShieldCheck className="h-4 w-4 text-[#087F8C]" /> Fully Secured Facility — Risk Scoring Exempt
+                          <span className="inline-flex items-center gap-1.5 font-bold text-[#126430]">
+                            <ShieldCheck className="h-4 w-4 text-[#17803A]" /> Fully Secured Facility — Risk Scoring Exempt
                           </span>
                           <Badge tone="teal">NO SCORING REQUIRED</Badge>
                         </div>
-                        <p className="mt-1.5 text-[11px] text-[#310264]">
+                        <p className="mt-1.5 text-[11px] text-[#162E6E]">
                           {selectedApp.product_family === 'PAYROLL_FINANCING'
                             ? 'Payroll Financing is fully secured via employer payroll undertaking, maker-checker roster verification, and 3-constraint maturity controls.'
                             : 'Salary Advance is fully secured via employer obligor undertaking, fixed net pay bands, and automatic monthly payroll deduction netting.'}{' '}
@@ -516,34 +516,34 @@ export const CreditModule: React.FC<CreditModuleProps> = ({
 
                     {/* Collateral & Technical Diligence */}
                     <div className="grid gap-3 sm:grid-cols-2">
-                      <div className="rounded-xl border border-[#E6E0F0] p-3.5">
-                        <div className="font-bold text-[#310264]">Collateral & Undertakings</div>
-                        <p className="mt-1 text-[#5B4D72]">
+                      <div className="rounded-xl border border-[#DCE4F2] p-3.5">
+                        <div className="font-bold text-[#162E6E]">Collateral & Undertakings</div>
+                        <p className="mt-1 text-[#4A5878]">
                           {selectedApp.collateral_summary || 'No collateral summary recorded yet.'}
                         </p>
                       </div>
-                      <div className="rounded-xl border border-[#E6E0F0] p-3.5">
-                        <div className="font-bold text-[#310264]">Technical / Legal Diligence</div>
-                        <p className="mt-1 text-[#5B4D72]">
+                      <div className="rounded-xl border border-[#DCE4F2] p-3.5">
+                        <div className="font-bold text-[#162E6E]">Technical / Legal Diligence</div>
+                        <p className="mt-1 text-[#4A5878]">
                           {selectedApp.technical_notes || 'No technical or legal caveats recorded.'}
                         </p>
                       </div>
                     </div>
 
                     {selectedApp.decision_rationale && (
-                      <div className="rounded-xl border border-[#087F8C]/30 bg-[#F0FAFB] p-3.5">
-                        <div className="font-bold text-[#06636D]">Recorded Decision Rationale</div>
-                        <p className="mt-1 text-[#310264]">{selectedApp.decision_rationale}</p>
+                      <div className="rounded-xl border border-[#17803A]/30 bg-[#F2FAF3] p-3.5">
+                        <div className="font-bold text-[#126430]">Recorded Decision Rationale</div>
+                        <p className="mt-1 text-[#162E6E]">{selectedApp.decision_rationale}</p>
                       </div>
                     )}
 
                     {/* Deal Pack Actions */}
-                    <div className="flex flex-wrap justify-end gap-2 border-t border-[#E6E0F0] pt-3">
+                    <div className="flex flex-wrap justify-end gap-2 border-t border-[#DCE4F2] pt-3">
                       {canEdit && selectedApp.status === 'SUBMITTED' && (
                         <button
                           type="button"
                           onClick={handleMoveToUnderwriting}
-                          className="rounded-xl border border-[#310264]/25 px-3.5 py-2 text-xs font-semibold text-[#310264] hover:bg-[#FAF5FD]"
+                          className="rounded-xl border border-[#162E6E]/25 px-3.5 py-2 text-xs font-semibold text-[#162E6E] hover:bg-[#F1F6FF]"
                         >
                           Move to Underwriting
                         </button>
@@ -564,7 +564,7 @@ export const CreditModule: React.FC<CreditModuleProps> = ({
                   </div>
                 </div>
               ) : (
-                <div className="rounded-2xl border border-[#E6E0F0] bg-white p-8 text-center text-xs text-[#5B4D72]">
+                <div className="rounded-2xl border border-[#DCE4F2] bg-white p-8 text-center text-xs text-[#4A5878]">
                   Select an application to inspect its underwriting deal pack.
                 </div>
               )}
@@ -595,41 +595,41 @@ export const CreditModule: React.FC<CreditModuleProps> = ({
         <>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h1 className="font-display text-xl font-extrabold text-[#310264]">
+              <h1 className="font-display text-xl font-extrabold text-[#162E6E]">
                 Credit Committee, Authority Limits & Decision Register
               </h1>
-              <p className="text-xs text-[#5B4D72]">
+              <p className="text-xs text-[#4A5878]">
                 Approval authority matrix, conditions precedent governance & immutable decision audit trail
               </p>
             </div>
-            <div className="rounded-xl border border-[#E6E0F0] bg-white px-3.5 py-2 text-xs font-semibold text-[#310264]">
+            <div className="rounded-xl border border-[#DCE4F2] bg-white px-3.5 py-2 text-xs font-semibold text-[#162E6E]">
               Pending Committee Action: {apps.filter((a) => ['SUBMITTED', 'UNDERWRITING', 'CONDITIONALLY_APPROVED'].includes(a.status)).length}
             </div>
           </div>
 
           {/* Authority Matrix Reference Strip */}
           <div className="grid gap-3 sm:grid-cols-3">
-            <div className="rounded-2xl border-l-4 border-[#087F8C] bg-white p-4 shadow-xs">
-              <div className="text-[10px] font-bold uppercase text-[#087F8C]">Tier 1 — Credit Officer</div>
-              <div className="mt-1 font-mono-num text-sm font-extrabold text-[#310264]">Up to KES 2,000,000</div>
-              <div className="mt-0.5 text-[11px] text-[#5B4D72]">Standard passing score ≥ 70 • No policy exceptions</div>
+            <div className="rounded-2xl border-l-4 border-[#17803A] bg-white p-4 shadow-xs">
+              <div className="text-[10px] font-bold uppercase text-[#17803A]">Tier 1 — Credit Officer</div>
+              <div className="mt-1 font-mono-num text-sm font-extrabold text-[#162E6E]">Up to KES 2,000,000</div>
+              <div className="mt-0.5 text-[11px] text-[#4A5878]">Standard passing score ≥ 70 • No policy exceptions</div>
             </div>
-            <div className="rounded-2xl border-l-4 border-[#F86805] bg-white p-4 shadow-xs">
-              <div className="text-[10px] font-bold uppercase text-[#F86805]">Tier 2 — Head of Credit</div>
-              <div className="mt-1 font-mono-num text-sm font-extrabold text-[#310264]">KES 2,000,001 – 10,000,000</div>
-              <div className="mt-0.5 text-[11px] text-[#5B4D72]">SME Working Capital, Payroll Limits & minor conditions</div>
+            <div className="rounded-2xl border-l-4 border-[#1F9D45] bg-white p-4 shadow-xs">
+              <div className="text-[10px] font-bold uppercase text-[#0149C5]">Tier 2 — Head of Credit</div>
+              <div className="mt-1 font-mono-num text-sm font-extrabold text-[#162E6E]">KES 2,000,001 – 10,000,000</div>
+              <div className="mt-0.5 text-[11px] text-[#4A5878]">SME Working Capital, Payroll Limits & minor conditions</div>
             </div>
-            <div className="rounded-2xl border-l-4 border-[#310264] bg-white p-4 shadow-xs">
-              <div className="text-[10px] font-bold uppercase text-[#310264]">Tier 3 — Credit Committee</div>
-              <div className="mt-1 font-mono-num text-sm font-extrabold text-[#310264]">Above KES 10,000,000</div>
-              <div className="mt-0.5 text-[11px] text-[#5B4D72]">Digital Infrastructure, ISP ARR overrides & exceptions</div>
+            <div className="rounded-2xl border-l-4 border-[#162E6E] bg-white p-4 shadow-xs">
+              <div className="text-[10px] font-bold uppercase text-[#162E6E]">Tier 3 — Credit Committee</div>
+              <div className="mt-1 font-mono-num text-sm font-extrabold text-[#162E6E]">Above KES 10,000,000</div>
+              <div className="mt-0.5 text-[11px] text-[#4A5878]">Digital Infrastructure, ISP ARR overrides & exceptions</div>
             </div>
           </div>
 
           {/* Decision Register Table */}
-          <div className="overflow-x-auto rounded-2xl border border-[#E6E0F0] bg-white">
+          <div className="overflow-x-auto rounded-2xl border border-[#DCE4F2] bg-white">
             <table className="w-full text-left text-xs">
-              <thead className="border-b border-[#E6E0F0] bg-[#FAF8FD] text-[11px] font-bold uppercase text-[#5B4D72]">
+              <thead className="border-b border-[#DCE4F2] bg-[#F7F9FE] text-[11px] font-bold uppercase text-[#4A5878]">
                 <tr>
                   <th className="px-4 py-3">Application & Borrower</th>
                   <th className="px-4 py-3">Requested & Authority</th>
@@ -639,19 +639,19 @@ export const CreditModule: React.FC<CreditModuleProps> = ({
                   <th className="px-4 py-3 text-right">Action</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#E6E0F0]">
+              <tbody className="divide-y divide-[#DCE4F2]">
                 {apps.map((app) => {
                   const tier = authorityTierFor(app.requested_amount_cents);
                   const canDecide = ['SUBMITTED', 'UNDERWRITING', 'CONDITIONALLY_APPROVED'].includes(app.status);
                   return (
-                    <tr key={app.id} className="hover:bg-[#FAF8FD]">
+                    <tr key={app.id} className="hover:bg-[#F7F9FE]">
                       <td className="px-4 py-3">
-                        <div className="font-mono-num font-bold text-[#310264]">{app.application_no}</div>
-                        <div className="font-semibold text-[#1A0D2E]">{app.borrower_name}</div>
-                        <div className="text-[10px] text-[#9403AC]">{app.product_family}{app.payroll_kind && (app.payroll_kind==='LIMIT'?' · Limit only':' · Loan against '+app.payroll_limit_no)}</div>
+                        <div className="font-mono-num font-bold text-[#162E6E]">{app.application_no}</div>
+                        <div className="font-semibold text-[#0F1B3D]">{app.borrower_name}</div>
+                        <div className="text-[10px] text-[#0149C5]">{app.product_family}{app.payroll_kind && (app.payroll_kind==='LIMIT'?' · Limit only':' · Loan against '+app.payroll_limit_no)}</div>
                       </td>
                       <td className="px-4 py-3">
-                        <div className="font-mono-num font-bold text-[#310264]">
+                        <div className="font-mono-num font-bold text-[#162E6E]">
                           {formatKes(app.requested_amount_cents)}
                         </div>
                         <div className="mt-1">
@@ -661,7 +661,7 @@ export const CreditModule: React.FC<CreditModuleProps> = ({
                       <td className="px-4 py-3">
                         {app.product_family==='INDIVIDUAL_LOAN'?<IndividualQuote amount={app.requested_amount_cents} days={app.tenor_days} rate={app.submission_interest_bps}/>:isScorecardApplicable(app.product_family) ? (
                           <>
-                            <div className="font-bold text-[#310264]">
+                            <div className="font-bold text-[#162E6E]">
                               {scoreLabel(app)}
                             </div>
                             <div className="mt-1">
@@ -670,7 +670,7 @@ export const CreditModule: React.FC<CreditModuleProps> = ({
                           </>
                         ) : (
                           <>
-                            <div className="font-bold text-[#087F8C]">Fully Secured</div>
+                            <div className="font-bold text-[#17803A]">Fully Secured</div>
                             <div className="mt-1">
                               <Badge tone="teal">SCORING EXEMPT</Badge>
                             </div>
@@ -680,12 +680,12 @@ export const CreditModule: React.FC<CreditModuleProps> = ({
                       <td className="px-4 py-3">
                         <Badge tone={appTone(app.status)}>{app.status}</Badge>
                         {app.decided_at && (
-                          <div className="mt-1 text-[10px] text-[#5B4D72]">
+                          <div className="mt-1 text-[10px] text-[#4A5878]">
                             {String(app.decided_at).slice(0, 10)}
                           </div>
                         )}
                       </td>
-                      <td className="max-w-xs px-4 py-3 text-[11px] text-[#5B4D72]">
+                      <td className="max-w-xs px-4 py-3 text-[11px] text-[#4A5878]">
                         {app.decision_rationale || <span className="italic">Pending decision</span>}
                       </td>
                       <td className="px-4 py-3 text-right">
@@ -702,10 +702,10 @@ export const CreditModule: React.FC<CreditModuleProps> = ({
                               <Gavel className="h-3 w-3" /> Decide
                             </button>
                           ) : (
-                            <span className="text-[11px] font-medium text-[#5B4D72]">Approval Restricted</span>
+                            <span className="text-[11px] font-medium text-[#4A5878]">Approval Restricted</span>
                           )
                         ) : (
-                          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#087F8C]">
+                          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#17803A]">
                             <ShieldCheck className="h-3.5 w-3.5" /> Finalized
                           </span>
                         )}
@@ -742,21 +742,21 @@ export const CreditModule: React.FC<CreditModuleProps> = ({
         >
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             <div className="min-w-0">
-              <label className="mb-1 block font-bold text-[#310264]">Borrower Type</label>
+              <label className="mb-1 block font-bold text-[#162E6E]">Borrower Type</label>
               <select
                 aria-label="Borrower Type" value={group}
-                onChange={e=>choose(e.target.value)} className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2">
+                onChange={e=>choose(e.target.value)} className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2">
                 <option value="SME">SME</option><option value="EMPLOYER">Employer</option>
                 <option value="BOTH">SME/Employer</option><option value="INDIVIDUAL">Individual borrower</option>
               </select>
             </div>
             <div>
-              <label className="mb-1 block font-bold text-[#310264]">Select Borrower</label>
+              <label className="mb-1 block font-bold text-[#162E6E]">Select Borrower</label>
               <select
                 required
                 aria-label="Select Borrower" value={appForm.borrowerId}
                 onChange={(e) => choose(group,e.target.value)}
-                className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+                className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
               >
                 {!borrowers.length&&<option value="">No matching borrowers</option>}
                 {borrowers.map((b) => (
@@ -770,21 +770,21 @@ export const CreditModule: React.FC<CreditModuleProps> = ({
 
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             <div>
-              <label className="mb-1 block font-bold text-[#310264]">Product</label>
+              <label className="mb-1 block font-bold text-[#162E6E]">Product</label>
               <select
                 aria-label="Product" value={product?.id||''}
-                onChange={e=>{const p=products.find(x=>x.id===e.target.value);if(p)choose(group,appForm.borrowerId,p.family,p.id)}} className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2">
+                onChange={e=>{const p=products.find(x=>x.id===e.target.value);if(p)choose(group,appForm.borrowerId,p.family,p.id)}} className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2">
                 {!product&&<option value="">No product available</option>}
                 {[individual&&'INDIVIDUAL_LOAN',!!company?.working_capital_enabled&&'WORKING_CAPITAL',!!company?.payroll_financing_enabled&&'PAYROLL_FINANCING']
                   .flatMap(f=>f?offered(f):[]).map(p=><option key={p.id} value={p.id}>{p.name}</option>)}
               </select>
             </div>
             <div>
-              <label className="mb-1 block font-bold text-[#310264]">Facility Structure</label>
+              <label className="mb-1 block font-bold text-[#162E6E]">Facility Structure</label>
               <select
                 aria-label="Facility Structure" disabled={structures.length<2} value={structure}
                 onChange={(e) => setAppForm({ ...appForm, structure: e.target.value as any })}
-                className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+                className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
               >
                 {structures.includes('TERM')&&<option value="TERM">Term Facility</option>}
                 {structures.includes('REVOLVING')&&<option value="REVOLVING">{appForm.productFamily==='PAYROLL_FINANCING'?'Revolving':'Revolving Limit'}</option>}
@@ -792,7 +792,7 @@ export const CreditModule: React.FC<CreditModuleProps> = ({
             </div>
           </div>
 
-          {appForm.productFamily==='PAYROLL_FINANCING' && <label className="block font-semibold text-[#310264]">Payroll request type
+          {appForm.productFamily==='PAYROLL_FINANCING' && <label className="block font-semibold text-[#162E6E]">Payroll request type
             <select aria-label="Payroll request type" className="mt-1 w-full min-w-0 rounded-xl border px-3 py-2"
               value={payrollLimit} onChange={e=>{
                 const value=e.target.value;
@@ -807,7 +807,7 @@ export const CreditModule: React.FC<CreditModuleProps> = ({
           </label>}
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             <div>
-              <label className="mb-1 block font-bold text-[#310264]">{appForm.productFamily==='PAYROLL_FINANCING'&&!payrollLimit?'Requested limit (KES)':'Requested Amount (KES)'}</label>
+              <label className="mb-1 block font-bold text-[#162E6E]">{appForm.productFamily==='PAYROLL_FINANCING'&&!payrollLimit?'Requested limit (KES)':'Requested Amount (KES)'}</label>
               <NumberField
                 type="number"
                 required
@@ -815,14 +815,14 @@ export const CreditModule: React.FC<CreditModuleProps> = ({
                 max={maxKes}
                 aria-label="Requested Amount (KES)" value={appForm.requestedAmountKes||''}
                 onChange={(e) => setAppForm({ ...appForm, requestedAmountKes: Number(e.target.value) })}
-                className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num"
+                className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2 font-mono-num"
               />
             </div>
             <div>
-              {individual?<label className="block font-bold text-[#310264]">Term (months)
+              {individual?<label className="block font-bold text-[#162E6E]">Term (months)
                 <select className="mt-1 w-full rounded-xl border px-3 py-2" value={appForm.tenorDays} onChange={e=>setAppForm({...appForm,tenorDays:Number(e.target.value)})}>
                   {[1,2,3].map(n=><option key={n} value={30*n}>{n} month{n>1?'s':''}</option>)}
-                </select></label>:<label className="block font-bold text-[#310264]">Tenor (Days)
+                </select></label>:<label className="block font-bold text-[#162E6E]">Tenor (Days)
                 <NumberField required min={30} max={payrollLimit?30:3650} disabled={!!payrollLimit} value={appForm.tenorDays||''} onChange={e=>setAppForm({...appForm,tenorDays:Number(e.target.value)})} className="mt-1 w-full rounded-xl border px-3 py-2" />
               </label>}
             </div>
@@ -833,7 +833,7 @@ export const CreditModule: React.FC<CreditModuleProps> = ({
             placeholder="Financing Purpose (e.g. Rack colocation expansion at iColo Nairobi)"
             value={appForm.purpose}
             onChange={(e) => setAppForm({ ...appForm, purpose: e.target.value })}
-            className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+            className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
           />
 
           {!!company?.salary_advance_enabled&&<p>Employees can request salary advances through Staff or USSD after payroll approval.</p>}
@@ -842,7 +842,7 @@ export const CreditModule: React.FC<CreditModuleProps> = ({
           {payrollLimit && !maxKes && <p role="alert">No confirmed payroll or available credit. Review the roster and limit first.</p>}
           {!payrollLimit&&product&&!!maxKes&&<p>{(product.interest_rate_bps/100).toFixed(2)}% a month. Amounts from KES {minKes.toLocaleString()} to KES {maxKes.toLocaleString()}.</p>}
           {!individual&&!isScorecardApplicable(appForm.productFamily) && (
-            <div className="rounded-xl border border-[#087F8C]/35 bg-[#F0FAFB] px-3 py-2 text-[11px] text-[#06636D]">
+            <div className="rounded-xl border border-[#17803A]/35 bg-[#F2FAF3] px-3 py-2 text-[11px] text-[#126430]">
               <strong>Fully Secured Product:</strong> {appForm.productFamily.replace('_', ' ')} is exempt from Alternative-Data Risk Scoring (which applies only to Working Capital & Digital Infrastructure Financing).
             </div>
           )}
@@ -854,14 +854,14 @@ export const CreditModule: React.FC<CreditModuleProps> = ({
                 placeholder="Monthly Revenue (KES)"
                 value={appForm.monthlyRevenueKes||''}
                 onChange={(e) => setAppForm({ ...appForm, monthlyRevenueKes: Number(e.target.value) })}
-                className="rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num"
+                className="rounded-xl border border-[#DCE4F2] px-3 py-2 font-mono-num"
               />
               <NumberField
                 type="number"
                 placeholder="Monthly Expenses (KES)"
                 value={appForm.monthlyExpenseKes||''}
                 onChange={(e) => setAppForm({ ...appForm, monthlyExpenseKes: Number(e.target.value) })}
-                className="rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num"
+                className="rounded-xl border border-[#DCE4F2] px-3 py-2 font-mono-num"
               />
             </div>
           )}
@@ -879,10 +879,10 @@ export const CreditModule: React.FC<CreditModuleProps> = ({
       >
         {decisionModal && (
           <div className="space-y-4 text-xs">
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-3.5">
               <div>
-                <div className="font-bold text-[#310264]">{decisionModal.borrower_name}</div>
-                <div className="text-[11px] text-[#5B4D72]">
+                <div className="font-bold text-[#162E6E]">{decisionModal.borrower_name}</div>
+                <div className="text-[11px] text-[#4A5878]">
                   {decisionModal.product_name||decisionModal.product_family} • {formatKes(decisionModal.requested_amount_cents)}
                 </div>
               </div>
@@ -890,7 +890,7 @@ export const CreditModule: React.FC<CreditModuleProps> = ({
                 <Badge tone={authorityTierFor(decisionModal.requested_amount_cents).tone}>
                   {authorityTierFor(decisionModal.requested_amount_cents).label}
                 </Badge>
-                <div className="mt-1 text-[10px] font-bold text-[#310264]">
+                <div className="mt-1 text-[10px] font-bold text-[#162E6E]">
                   {decisionModal.product_family==='INDIVIDUAL_LOAN'?'Individual review':isScorecardApplicable(decisionModal.product_family)
                     ? `Score ${scoreLabel(decisionModal)} • ${decisionModal.affordability_status}`
                     : 'Fully Secured • Risk Scoring Exempt'}
@@ -902,7 +902,7 @@ export const CreditModule: React.FC<CreditModuleProps> = ({
             {(decisionModal.affordability_status === 'REVIEW_70PCT_ARR_CAP' ||
               decisionModal.affordability_status === 'FAIL' ||
               decisionModal.affordability_status === 'PROVISIONAL') && (
-              <div className="flex items-start gap-2 rounded-xl border border-[#A30653]/40 bg-[#FDF2F8] p-3 text-[#A30653]">
+              <div className="flex items-start gap-2 rounded-xl border border-[#B42318]/40 bg-[#FEF3F2] p-3 text-[#B42318]">
                 <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
                 <span>
                   <strong>
@@ -917,7 +917,7 @@ export const CreditModule: React.FC<CreditModuleProps> = ({
             )}
 
             <div>
-              <label className="mb-1.5 block font-bold text-[#310264]">
+              <label className="mb-1.5 block font-bold text-[#162E6E]">
                 Conditions Precedent (optional — attached to Conditional Approvals)
               </label>
               <div className="flex flex-wrap gap-1.5">
@@ -930,8 +930,8 @@ export const CreditModule: React.FC<CreditModuleProps> = ({
                       onClick={() => toggleCondition(cond)}
                       className={`rounded-full px-2.5 py-1 text-[10px] font-semibold transition ${
                         active
-                          ? 'bg-[#310264] text-white'
-                          : 'border border-[#E6E0F0] bg-[#FAF8FD] text-[#5B4D72] hover:border-[#9403AC]'
+                          ? 'bg-[#162E6E] text-white'
+                          : 'border border-[#DCE4F2] bg-[#F7F9FE] text-[#4A5878] hover:border-[#0149C5]'
                       }`}
                     >
                       {active ? '✓ ' : '+ '}
@@ -943,19 +943,19 @@ export const CreditModule: React.FC<CreditModuleProps> = ({
             </div>
 
             <div>
-              <label className="mb-1 block font-bold text-[#310264]">
+              <label className="mb-1 block font-bold text-[#162E6E]">
                 Mandatory Decision Rationale & Audit Trail
               </label>
               <textarea
                 rows={3}
                 value={rationale}
                 onChange={(e) => setRationale(e.target.value)}
-                className="w-full rounded-xl border border-[#E6E0F0] p-2.5"
+                className="w-full rounded-xl border border-[#DCE4F2] p-2.5"
               />
             </div>
 
             {decisionModal.product_family!=='INDIVIDUAL_LOAN' && decisionModal.product_family !== 'PAYROLL_FINANCING' && (
-              <label className="flex items-center gap-2 rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-3 font-semibold text-[#310264]">
+              <label className="flex items-center gap-2 rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-3 font-semibold text-[#162E6E]">
                 <input
                   type="checkbox"
                   checked={disburseImmediately}
@@ -966,45 +966,45 @@ export const CreditModule: React.FC<CreditModuleProps> = ({
             )}
             {decisionModal.product_family!=='INDIVIDUAL_LOAN' && decisionModal.product_family !== 'PAYROLL_FINANCING' && disburseImmediately && (
               <div>
-                <label className="mb-1 block font-bold text-[#310264]">Outbound bank statement reference</label>
+                <label className="mb-1 block font-bold text-[#162E6E]">Outbound bank statement reference</label>
                 <input
                   value={statementRef}
                   onChange={(e) => setStatementRef(e.target.value)}
                   placeholder="Reference of the imported bank line for this payout"
-                  className="w-full rounded-xl border border-[#E6E0F0] p-2.5"
+                  className="w-full rounded-xl border border-[#DCE4F2] p-2.5"
                 />
-                <p className="mt-1 text-[10px] text-[#5B4D72]">Import the bank statement in Payments first. The line must match this borrower and amount.</p>
+                <p className="mt-1 text-[10px] text-[#4A5878]">Import the bank statement in Payments first. The line must match this borrower and amount.</p>
               </div>
             )}
 
             <div className="grid grid-cols-2 gap-2">
               {decisionModal.product_family==='INDIVIDUAL_LOAN'?
-                user?.access?.allowedSubmodules.includes('operations:approvals')?<button type="button" className="rounded-xl bg-[#087F8C] p-3 font-bold text-white" onClick={openApprovals}>Open approvals for net payout</button>:<p>Final approval needs a matching net bank payout in Operations.</p>:
+                user?.access?.allowedSubmodules.includes('operations:approvals')?<button type="button" className="rounded-xl bg-[#17803A] p-3 font-bold text-white" onClick={openApprovals}>Open approvals for net payout</button>:<p>Final approval needs a matching net bank payout in Operations.</p>:
               <button
                 type="button"
                 onClick={() => handleDecide('APPROVE')}
-                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#087F8C] py-2.5 font-semibold text-white hover:bg-[#06636D]"
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#17803A] py-2.5 font-semibold text-white hover:bg-[#126430]"
               >
                 <CheckCircle2 className="h-4 w-4" /> Approve Facility
               </button>}
               <button
                 type="button"
                 onClick={() => handleDecide('CONDITIONALLY_APPROVE')}
-                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#F86805] py-2.5 font-semibold text-white hover:bg-[#D95900]"
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#17803A] py-2.5 font-semibold text-white hover:bg-[#126430]"
               >
                 <FileText className="h-4 w-4" /> Conditional Approval
               </button>
               <button
                 type="button"
                 onClick={() => handleDecide('RETURN_TO_UNDERWRITING')}
-                className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#310264]/25 bg-white py-2 font-semibold text-[#310264] hover:bg-[#FAF5FD]"
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#162E6E]/25 bg-white py-2 font-semibold text-[#162E6E] hover:bg-[#F1F6FF]"
               >
                 <RotateCcw className="h-3.5 w-3.5" /> Return to Underwriting
               </button>
               <button
                 type="button"
                 onClick={() => handleDecide('DECLINE')}
-                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#A30653] py-2 font-semibold text-white hover:bg-[#8A0445]"
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#B42318] py-2 font-semibold text-white hover:bg-[#8F1A12]"
               >
                 <XCircle className="h-3.5 w-3.5" /> Decline
               </button>

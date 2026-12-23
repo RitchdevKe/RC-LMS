@@ -39,24 +39,24 @@ const FAMILY_STYLES: Record<
   { border: string; badgeTone: 'teal' | 'purple' | 'orange' | 'magenta'; accentBg: string }
 > = {
   SALARY_ADVANCE: {
-    border: 'border-t-4 border-t-[#087F8C]',
+    border: 'border-t-4 border-t-[#17803A]',
     badgeTone: 'teal',
-    accentBg: 'bg-[#087F8C]',
+    accentBg: 'bg-[#17803A]',
   },
   PAYROLL_FINANCING: {
-    border: 'border-t-4 border-t-[#9403AC]',
+    border: 'border-t-4 border-t-[#0149C5]',
     badgeTone: 'purple',
-    accentBg: 'bg-[#9403AC]',
+    accentBg: 'bg-[#0149C5]',
   },
   WORKING_CAPITAL: {
-    border: 'border-t-4 border-t-[#310264]',
+    border: 'border-t-4 border-t-[#162E6E]',
     badgeTone: 'purple',
-    accentBg: 'bg-[#310264]',
+    accentBg: 'bg-[#162E6E]',
   },
   DIGITAL_INFRASTRUCTURE: {
-    border: 'border-t-4 border-t-[#F86805]',
+    border: 'border-t-4 border-t-[#1F9D45]',
     badgeTone: 'orange',
-    accentBg: 'bg-[#F86805]',
+    accentBg: 'bg-[#0B8BE8]',
   },
 };
 
@@ -189,10 +189,10 @@ export const ProductsSubmodule: React.FC<ProductsSubmoduleProps> = ({
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="font-display text-xl font-extrabold text-[#310264]">
+          <h1 className="font-display text-xl font-extrabold text-[#162E6E]">
             Loan Products
           </h1>
-          <p className="text-xs text-[#5B4D72]">
+          <p className="text-xs text-[#4A5878]">
             Register, price, pause and delete loan products. Changes take effect once approved.
           </p>
         </div>
@@ -246,7 +246,7 @@ export const ProductsSubmodule: React.FC<ProductsSubmoduleProps> = ({
           return (
             <div
               key={p.id}
-              className={`flex flex-col justify-between rounded-2xl border border-[#E6E0F0] bg-white p-5 shadow-xs transition hover:shadow-md ${style.border}`}
+              className={`flex flex-col justify-between rounded-2xl border border-[#DCE4F2] bg-white p-5 shadow-xs transition hover:shadow-md ${style.border}`}
             >
               <div>
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -264,44 +264,44 @@ export const ProductsSubmodule: React.FC<ProductsSubmoduleProps> = ({
                   </span>
                 </div>
 
-                <h3 className="mt-3 text-base font-extrabold text-[#310264]">{p.name}</h3>
-                <p className="mt-0.5 text-xs text-[#5B4D72]">
+                <h3 className="mt-3 text-base font-extrabold text-[#162E6E]">{p.name}</h3>
+                <p className="mt-0.5 text-xs text-[#4A5878]">
                   Audience: <strong>{p.audience}</strong> • Structure: <strong>{p.structure}</strong>
                 </p>
 
                 {/* Pricing & Limits Grid (Monthly Interest + Processing, Access & Maintenance Fees) */}
                 <div className="mt-3 grid grid-cols-2 gap-2 text-xs sm:grid-cols-3">
-                  <div className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-2.5">
-                    <div className="text-[10px] text-[#5B4D72]">Monthly Interest</div>
-                    <div className="font-mono-num font-extrabold text-[#087F8C]">
+                  <div className="rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-2.5">
+                    <div className="text-[10px] text-[#4A5878]">Monthly Interest</div>
+                    <div className="font-mono-num font-extrabold text-[#17803A]">
                       {(Number(p.interest_rate_bps || 0) / 100).toFixed(2)}% / mo
                     </div>
                   </div>
-                  <div className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-2.5">
-                    <div className="text-[10px] text-[#5B4D72]">Processing Fee</div>
-                    <div className="font-mono-num font-extrabold text-[#F86805]">
+                  <div className="rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-2.5">
+                    <div className="text-[10px] text-[#4A5878]">Processing Fee</div>
+                    <div className="font-mono-num font-extrabold text-[#0149C5]">
                       {(Number(p.fee_bps || 0) / 100).toFixed(2)}%
                     </div>
                   </div>
-                  <div className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-2.5">
-                    <div className="text-[10px] text-[#5B4D72]">Access Fee</div>
-                    <div className="font-mono-num font-bold text-[#310264]">
+                  <div className="rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-2.5">
+                    <div className="text-[10px] text-[#4A5878]">Access Fee</div>
+                    <div className="font-mono-num font-bold text-[#162E6E]">
                       {(Number(p.access_fee_bps || 0) / 100).toFixed(2)}%
                     </div>
                   </div>
-                  <div className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-2.5">
-                    <div className="text-[10px] text-[#5B4D72]">Maintenance Fee</div>
-                    <div className="font-mono-num font-bold text-[#310264]">
+                  <div className="rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-2.5">
+                    <div className="text-[10px] text-[#4A5878]">Maintenance Fee</div>
+                    <div className="font-mono-num font-bold text-[#162E6E]">
                       {(Number(p.maintenance_fee_bps || 0) / 100).toFixed(2)}% / mo
                     </div>
                   </div>
-                  <div className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-2.5">
-                    <div className="text-[10px] text-[#5B4D72]">Min Limit</div>
-                    <div className="font-mono-num font-bold text-[#310264]">{formatKes(p.min_amount_cents)}</div>
+                  <div className="rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-2.5">
+                    <div className="text-[10px] text-[#4A5878]">Min Limit</div>
+                    <div className="font-mono-num font-bold text-[#162E6E]">{formatKes(p.min_amount_cents)}</div>
                   </div>
-                  <div className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-2.5">
-                    <div className="text-[10px] text-[#5B4D72]">Max Limit</div>
-                    <div className="font-mono-num font-bold text-[#310264]">{formatKes(p.max_amount_cents)}</div>
+                  <div className="rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-2.5">
+                    <div className="text-[10px] text-[#4A5878]">Max Limit</div>
+                    <div className="font-mono-num font-bold text-[#162E6E]">{formatKes(p.max_amount_cents)}</div>
                   </div>
                 </div>
 
@@ -310,23 +310,23 @@ export const ProductsSubmodule: React.FC<ProductsSubmoduleProps> = ({
                   {chips.map((c) => (
                     <span
                       key={c}
-                      className="inline-flex items-center gap-1 rounded-full bg-[#FAF5FD] px-2.5 py-0.5 text-[10px] font-semibold text-[#310264] border border-[#E6E0F0]"
+                      className="inline-flex items-center gap-1 rounded-full bg-[#F1F6FF] px-2.5 py-0.5 text-[10px] font-semibold text-[#162E6E] border border-[#DCE4F2]"
                     >
-                      <ShieldCheck className="h-2.5 w-2.5 text-[#9403AC]" /> {c}
+                      <ShieldCheck className="h-2.5 w-2.5 text-[#0149C5]" /> {c}
                     </span>
                   ))}
                 </div>
               </div>
 
               {/* Adoption Footer + Action Bar */}
-              <div className="mt-4 space-y-3 border-t border-[#E6E0F0] pt-3">
-                <div className="flex items-center justify-between text-[11px] text-[#5B4D72]">
+              <div className="mt-4 space-y-3 border-t border-[#DCE4F2] pt-3">
+                <div className="flex items-center justify-between text-[11px] text-[#4A5878]">
                   <span>
-                    Live Facilities: <strong className="text-[#310264]">{p.active_facility_count || 0}</strong>
+                    Live Facilities: <strong className="text-[#162E6E]">{p.active_facility_count || 0}</strong>
                   </span>
                   <span>
                     Active Exposure:{' '}
-                    <strong className="font-mono-num text-[#310264]">
+                    <strong className="font-mono-num text-[#162E6E]">
                       {formatKes(p.active_exposure_cents || 0)}
                     </strong>
                   </span>
@@ -337,7 +337,7 @@ export const ProductsSubmodule: React.FC<ProductsSubmoduleProps> = ({
                     <button
                       type="button"
                       onClick={() => setEditProd(p)}
-                      className="inline-flex items-center justify-center gap-1 rounded-xl border border-[#E6E0F0] bg-white py-2 text-[11px] font-semibold text-[#310264] hover:bg-[#FAF5FD]"
+                      className="inline-flex items-center justify-center gap-1 rounded-xl border border-[#DCE4F2] bg-white py-2 text-[11px] font-semibold text-[#162E6E] hover:bg-[#F1F6FF]"
                     >
                       <Edit3 className="h-3.5 w-3.5" /> Edit
                     </button>
@@ -345,7 +345,7 @@ export const ProductsSubmodule: React.FC<ProductsSubmoduleProps> = ({
                   <button
                     type="button"
                     onClick={() => openQuote(p)}
-                    className="inline-flex items-center justify-center gap-1 rounded-xl border border-[#F86805]/40 bg-[#FFF7ED] py-2 text-[11px] font-semibold text-[#C84E00] hover:bg-[#F86805] hover:text-white transition"
+                    className="inline-flex items-center justify-center gap-1 rounded-xl border border-[#F59E0B]/40 bg-[#FFF7ED] py-2 text-[11px] font-semibold text-[#B54708] hover:bg-[#F59E0B] hover:text-white transition"
                   >
                     <Calculator className="h-3.5 w-3.5" /> Quote Cost
                   </button>
@@ -361,13 +361,13 @@ export const ProductsSubmodule: React.FC<ProductsSubmoduleProps> = ({
                       type="button"
                       disabled={Boolean(p.delete_blocker)}
                       onClick={() => deleteProduct(p)}
-                      className="inline-flex items-center justify-center gap-1 rounded-xl border border-[#A30653]/35 bg-white py-2 text-[11px] font-semibold text-[#A30653] hover:bg-[#FDF2F8] disabled:cursor-not-allowed disabled:opacity-50"
+                      className="inline-flex items-center justify-center gap-1 rounded-xl border border-[#B42318]/35 bg-white py-2 text-[11px] font-semibold text-[#B42318] hover:bg-[#FEF3F2] disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       <Trash2 className="h-3.5 w-3.5" /> Delete
                     </button>
                   )}
                 </div>
-                {canDelete && p.delete_blocker && <p className="text-[11px] text-[#5B4D72]">{p.delete_blocker}</p>}
+                {canDelete && p.delete_blocker && <p className="text-[11px] text-[#4A5878]">{p.delete_blocker}</p>}
               </div>
             </div>
           );
@@ -376,11 +376,11 @@ export const ProductsSubmodule: React.FC<ProductsSubmoduleProps> = ({
 
       {/* Pricing changes waiting for a second approver */}
       {pricingRequests.length > 0 && (
-        <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5">
-          <h2 className="mb-3 text-sm font-extrabold text-[#310264]">Product changes and approvals</h2>
+        <div className="rounded-2xl border border-[#DCE4F2] bg-white p-5">
+          <h2 className="mb-3 text-sm font-extrabold text-[#162E6E]">Product changes and approvals</h2>
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
-              <thead className="border-b border-[#E6E0F0] bg-[#FAF8FD] text-[11px] font-bold uppercase text-[#5B4D72]">
+              <thead className="border-b border-[#DCE4F2] bg-[#F7F9FE] text-[11px] font-bold uppercase text-[#4A5878]">
                 <tr>
                   <th className="px-3 py-2">Product</th>
                   <th className="px-3 py-2">Requested change</th>
@@ -390,7 +390,7 @@ export const ProductsSubmodule: React.FC<ProductsSubmoduleProps> = ({
                   <th className="px-3 py-2" />
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#E6E0F0]">
+              <tbody className="divide-y divide-[#DCE4F2]">
                 {pricingRequests.map((r) => {
                   let changes: Record<string, unknown> = {};
                   try { changes = JSON.parse(r.changes_json); } catch { changes = {}; }
@@ -412,27 +412,27 @@ export const ProductsSubmodule: React.FC<ProductsSubmoduleProps> = ({
                   const diff = fields.filter(([, , before, after]) => after !== null && String(after) !== String(before));
                   return (
                     <tr key={r.id}>
-                      <td className="px-3 py-2 font-mono-num font-bold text-[#310264]">{r.product_code}</td>
-                      <td className="px-3 py-2 font-mono-num text-[11px] text-[#5B4D72]">
+                      <td className="px-3 py-2 font-mono-num font-bold text-[#162E6E]">{r.product_code}</td>
+                      <td className="px-3 py-2 font-mono-num text-[11px] text-[#4A5878]">
                         {r.status === 'PENDING'
                           ? changes.action === 'DELETE' ? `Delete ${String(changes.name)}`
                             : changes.action === 'CREATE' ? `Register ${String(changes.name)} (${LOAN_TYPES[String(changes.family)]?.label}): ` + fields.filter(([label, , , after]) => after !== null && label !== 'Name').map(([label, , , after]) => `${label}: ${String(after)}`).join(' · ')
                             : diff.map(([label, , before, after]) => `${label}: ${String(before)} → ${String(after)}`).join(' · ') || 'No change from current terms'
                           : Object.entries(changes).filter(([, v]) => v !== undefined && v !== null).map(([k, v]) => `${k}: ${String(v)}`).join(' · ')}
                       </td>
-                      <td className="px-3 py-2 text-[#5B4D72]">{r.reason}</td>
-                      <td className="px-3 py-2 text-[#5B4D72]">{r.requested_by_name}</td>
+                      <td className="px-3 py-2 text-[#4A5878]">{r.reason}</td>
+                      <td className="px-3 py-2 text-[#4A5878]">{r.requested_by_name}</td>
                       <td className="px-3 py-2">
                         <Badge tone={r.status === 'PENDING' ? 'orange' : r.status === 'APPROVED' ? 'teal' : 'magenta'}>{r.status}</Badge>
                       </td>
                       <td className="px-3 py-2 text-right">
                         {r.status === 'PENDING' && canApprove && !own && (
                           <span className="inline-flex gap-1">
-                            <button type="button" onClick={() => decidePricing(r.id, 'APPROVE')} className="rounded-lg bg-[#087F8C] px-2 py-1 text-[10px] font-semibold text-white">Approve</button>
-                            <button type="button" onClick={() => decidePricing(r.id, 'REJECT')} className="rounded-lg border border-[#E6E0F0] px-2 py-1 text-[10px] font-semibold text-[#9403AC]">Reject</button>
+                            <button type="button" onClick={() => decidePricing(r.id, 'APPROVE')} className="rounded-lg bg-[#17803A] px-2 py-1 text-[10px] font-semibold text-white">Approve</button>
+                            <button type="button" onClick={() => decidePricing(r.id, 'REJECT')} className="rounded-lg border border-[#DCE4F2] px-2 py-1 text-[10px] font-semibold text-[#0149C5]">Reject</button>
                           </span>
                         )}
-                        {r.status === 'PENDING' && own && <span className="text-[10px] text-[#5B4D72]">Waiting for another approver</span>}
+                        {r.status === 'PENDING' && own && <span className="text-[10px] text-[#4A5878]">Waiting for another approver</span>}
                       </td>
                     </tr>
                   );
@@ -444,23 +444,23 @@ export const ProductsSubmodule: React.FC<ProductsSubmoduleProps> = ({
       )}
 
       {/* Prospective Pricing Version Audit Trail */}
-      <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5">
+      <div className="rounded-2xl border border-[#DCE4F2] bg-white p-5">
         <div className="mb-3 flex items-center justify-between">
-          <h2 className="inline-flex items-center gap-1.5 text-sm font-extrabold text-[#310264]">
-            <History className="h-4 w-4 text-[#9403AC]" /> Prospective Pricing Version Audit Log
+          <h2 className="inline-flex items-center gap-1.5 text-sm font-extrabold text-[#162E6E]">
+            <History className="h-4 w-4 text-[#0149C5]" /> Prospective Pricing Version Audit Log
           </h2>
-          <span className="text-[11px] text-[#5B4D72]">
+          <span className="text-[11px] text-[#4A5878]">
             Changes apply prospectively to new facilities only
           </span>
         </div>
         {pricingHistory.length === 0 ? (
-          <p className="text-xs text-[#5B4D72]">
+          <p className="text-xs text-[#4A5878]">
             All products are on initial v1 baselines. Use <strong>Edit</strong> on any product card to publish a prospective version update.
           </p>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
-              <thead className="border-b border-[#E6E0F0] bg-[#FAF8FD] text-[11px] font-bold uppercase text-[#5B4D72]">
+              <thead className="border-b border-[#DCE4F2] bg-[#F7F9FE] text-[11px] font-bold uppercase text-[#4A5878]">
                 <tr>
                   <th className="px-3 py-2">Product Code</th>
                   <th className="px-3 py-2">Before</th>
@@ -469,14 +469,14 @@ export const ProductsSubmodule: React.FC<ProductsSubmoduleProps> = ({
                   <th className="px-3 py-2">Timestamp</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#E6E0F0]">
+              <tbody className="divide-y divide-[#DCE4F2]">
                 {pricingHistory.map((h) => (
                   <tr key={h.id}>
-                    <td className="px-3 py-2 font-mono-num font-bold text-[#310264]">{h.correlation_id}</td>
-                    <td className="px-3 py-2 font-mono-num text-[11px] text-[#5B4D72]">{h.before_json}</td>
-                    <td className="px-3 py-2 font-mono-num text-[11px] font-semibold text-[#087F8C]">{h.after_json}</td>
-                    <td className="px-3 py-2 text-[#5B4D72]">{h.reason}</td>
-                    <td className="px-3 py-2 font-mono-num text-[11px] text-[#5B4D72]">
+                    <td className="px-3 py-2 font-mono-num font-bold text-[#162E6E]">{h.correlation_id}</td>
+                    <td className="px-3 py-2 font-mono-num text-[11px] text-[#4A5878]">{h.before_json}</td>
+                    <td className="px-3 py-2 font-mono-num text-[11px] font-semibold text-[#17803A]">{h.after_json}</td>
+                    <td className="px-3 py-2 text-[#4A5878]">{h.reason}</td>
+                    <td className="px-3 py-2 font-mono-num text-[11px] text-[#4A5878]">
                       {String(h.created_at || '').slice(0, 16).replace('T', ' ')}
                     </td>
                   </tr>
@@ -523,17 +523,17 @@ export const ProductsSubmodule: React.FC<ProductsSubmoduleProps> = ({
             <div className="space-y-4 text-xs">
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="mb-1 block font-bold text-[#310264]">Principal Amount (KES)</label>
+                  <label className="mb-1 block font-bold text-[#162E6E]">Principal Amount (KES)</label>
                   <NumberField
                     type="number"
                     min={1000}
                     value={quotePrincipalKes}
                     onChange={(e) => setQuotePrincipalKes(Number(e.target.value))}
-                    className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num"
+                    className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2 font-mono-num"
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block font-bold text-[#310264]">Tenor (Days — {months.toFixed(1)} mos)</label>
+                  <label className="mb-1 block font-bold text-[#162E6E]">Tenor (Days — {months.toFixed(1)} mos)</label>
                   <NumberField
                     type="number"
                     min={quoteProd.family==='INDIVIDUAL_LOAN'?30:1}
@@ -541,38 +541,38 @@ export const ProductsSubmodule: React.FC<ProductsSubmoduleProps> = ({
                     step={quoteProd.family==='INDIVIDUAL_LOAN'?30:1}
                     value={quoteTenorDays}
                     onChange={(e) => setQuoteTenorDays(Number(e.target.value))}
-                    className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num"
+                    className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2 font-mono-num"
                   />
                 </div>
               </div>
 
               {invalidTerm&&<p role="alert">Choose 30, 60 or 90 days for an individual loan quote.</p>}
-              <div hidden={invalidTerm} className="rounded-2xl border border-[#E6E0F0] bg-[#FAF8FD] p-4 space-y-2">
+              <div hidden={invalidTerm} className="rounded-2xl border border-[#DCE4F2] bg-[#F7F9FE] p-4 space-y-2">
                 <div className="flex justify-between">
-                  <span className="text-[#5B4D72]">Monthly Interest ({(Number(quoteProd.interest_rate_bps || 0) / 100).toFixed(2)}% p.m. × {months.toFixed(1)}m):</span>
-                  <strong className="font-mono-num text-[#310264]">KES {interestAmt.toLocaleString()}</strong>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-[#5B4D72]">Processing Fee ({(Number(quoteProd.fee_bps || 0) / 100).toFixed(2)}%):</span>
-                  <strong className="font-mono-num text-[#310264]">KES {feeAmt.toLocaleString()}</strong>
+                  <span className="text-[#4A5878]">Monthly Interest ({(Number(quoteProd.interest_rate_bps || 0) / 100).toFixed(2)}% p.m. × {months.toFixed(1)}m):</span>
+                  <strong className="font-mono-num text-[#162E6E]">KES {interestAmt.toLocaleString()}</strong>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-[#5B4D72]">Access Fee ({(Number(quoteProd.access_fee_bps || 0) / 100).toFixed(2)}%):</span>
-                  <strong className="font-mono-num text-[#310264]">KES {accessAmt.toLocaleString()}</strong>
+                  <span className="text-[#4A5878]">Processing Fee ({(Number(quoteProd.fee_bps || 0) / 100).toFixed(2)}%):</span>
+                  <strong className="font-mono-num text-[#162E6E]">KES {feeAmt.toLocaleString()}</strong>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-[#5B4D72]">Maintenance Fee ({(Number(quoteProd.maintenance_fee_bps || 0) / 100).toFixed(2)}% p.m.):</span>
-                  <strong className="font-mono-num text-[#310264]">KES {maintAmt.toLocaleString()}</strong>
-                </div>
-                <div className="flex justify-between border-t border-[#E6E0F0] pt-2">
-                  <span className="font-bold text-[#087F8C]">Net Customer Payout:</span>
-                  <strong className="font-mono-num text-[#087F8C]">KES {netDisbursed.toLocaleString()}</strong>
+                  <span className="text-[#4A5878]">Access Fee ({(Number(quoteProd.access_fee_bps || 0) / 100).toFixed(2)}%):</span>
+                  <strong className="font-mono-num text-[#162E6E]">KES {accessAmt.toLocaleString()}</strong>
                 </div>
                 <div className="flex justify-between">
-                  <span className="font-bold text-[#310264]">Total Repayment Due:</span>
-                  <strong className="font-mono-num text-sm text-[#F86805]">KES {totalRepay.toLocaleString()}</strong>
+                  <span className="text-[#4A5878]">Maintenance Fee ({(Number(quoteProd.maintenance_fee_bps || 0) / 100).toFixed(2)}% p.m.):</span>
+                  <strong className="font-mono-num text-[#162E6E]">KES {maintAmt.toLocaleString()}</strong>
                 </div>
-                <div className="flex justify-between text-[11px] text-[#5B4D72]">
+                <div className="flex justify-between border-t border-[#DCE4F2] pt-2">
+                  <span className="font-bold text-[#17803A]">Net Customer Payout:</span>
+                  <strong className="font-mono-num text-[#17803A]">KES {netDisbursed.toLocaleString()}</strong>
+                </div>
+                <div className="flex justify-between">
+                  <span className="font-bold text-[#162E6E]">Total Repayment Due:</span>
+                  <strong className="font-mono-num text-sm text-[#0149C5]">KES {totalRepay.toLocaleString()}</strong>
+                </div>
+                <div className="flex justify-between text-[11px] text-[#4A5878]">
                   <span>Total Cost of Credit (% of Principal):</span>
                   <strong className="font-mono-num">{totalCostPct}%</strong>
                 </div>
@@ -594,7 +594,7 @@ export const ProductsSubmodule: React.FC<ProductsSubmoduleProps> = ({
               <select
                 value={contractTemplate}
                 onChange={(e) => setContractTemplate(e.target.value as any)}
-                className="rounded-xl border border-[#E6E0F0] px-2.5 py-2 font-semibold text-[#310264]"
+                className="rounded-xl border border-[#DCE4F2] px-2.5 py-2 font-semibold text-[#162E6E]"
               >
                 <option value="OFFER_LETTER">Facility Offer Letter</option>
                 {contractProd.family!=='INDIVIDUAL_LOAN'&&<option value="EMPLOYER_MANDATE">Employer Payroll Mandate</option>}
@@ -603,7 +603,7 @@ export const ProductsSubmodule: React.FC<ProductsSubmoduleProps> = ({
               <select
                 value={selectedContractParty ? contractObligorKey : ''}
                 onChange={(e) => setContractObligorKey(e.target.value)}
-                className="rounded-xl border border-[#E6E0F0] px-2.5 py-2"
+                className="rounded-xl border border-[#DCE4F2] px-2.5 py-2"
               >
                 <option value="" disabled>Select a registered borrower</option>
                 <optgroup label="SMEs & Employers">
@@ -625,16 +625,16 @@ export const ProductsSubmodule: React.FC<ProductsSubmoduleProps> = ({
                 type="number"
                 value={contractAmountKes}
                 onChange={(e) => setContractAmountKes(Number(e.target.value))}
-                className="rounded-xl border border-[#E6E0F0] px-2.5 py-2 font-mono-num"
+                className="rounded-xl border border-[#DCE4F2] px-2.5 py-2 font-mono-num"
               />
             </div>
 
-            <div className="rounded-2xl border-2 border-[#310264]/20 bg-[#FAF8FD] p-4 space-y-2">
-              <div className="flex items-center justify-between border-b border-[#E6E0F0] pb-2">
-                <span className="font-display font-extrabold text-[#310264]">
+            <div className="rounded-2xl border-2 border-[#162E6E]/20 bg-[#F7F9FE] p-4 space-y-2">
+              <div className="flex items-center justify-between border-b border-[#DCE4F2] pb-2">
+                <span className="font-display font-extrabold text-[#162E6E]">
                   MKASH — {contractTemplate.replace(/_/g, ' ')}
                 </span>
-                <span className="font-mono-num text-[10px] font-bold text-[#9403AC]">
+                <span className="font-mono-num text-[10px] font-bold text-[#0149C5]">
                   {contractProd.code} v{contractProd.version}
                 </span>
               </div>
@@ -643,14 +643,14 @@ export const ProductsSubmodule: React.FC<ProductsSubmoduleProps> = ({
               <div><strong>Registration / ID:</strong> {selectedContractParty.reg}</div>
               <div><strong>Primary Contact:</strong> {selectedContractParty.contact}</div>
               </> : <p role="alert">Select a registered borrower to prepare this document.</p>}
-              <div><strong>Facility Limit:</strong> <span className="font-mono-num font-bold text-[#310264]">KES {contractAmountKes.toLocaleString()}</span></div>
+              <div><strong>Facility Limit:</strong> <span className="font-mono-num font-bold text-[#162E6E]">KES {contractAmountKes.toLocaleString()}</span></div>
               {contractProd.family==='INDIVIDUAL_LOAN'&&<>
                 <label>Term in months <select value={term} onChange={e=>setTerm(Number(e.target.value))}>{[1,2,3].map(n=><option key={n}>{n}</option>)}</select></label>
                 <IndividualQuote amount={Math.round(contractAmountKes*100)} rate={contractProd.interest_rate_bps} days={term*30}/>
               </>}
               <div><strong>Pricing Schedule:</strong> {(Number(contractProd.interest_rate_bps || 0) / 100).toFixed(2)}% p.m. (monthly) • Processing Fee {(Number(contractProd.fee_bps || 0) / 100).toFixed(2)}% • Access Fee {(Number(contractProd.access_fee_bps || 0) / 100).toFixed(2)}% • Maintenance Fee {(Number(contractProd.maintenance_fee_bps || 0) / 100).toFixed(2)}% p.m.</div>
               <div><strong>Governing Law & Currency:</strong> Republic of Kenya • Kenya Shillings (KES)</div>
-              <div className="pt-1 text-[11px] text-[#5B4D72]">
+              <div className="pt-1 text-[11px] text-[#4A5878]">
                 <strong>Policy Clauses:</strong> {parseRuleChips(contractProd.rules_json).join(' • ')}
               </div>
             </div>

@@ -4,7 +4,7 @@ import { apiFetch } from '../api/client';
 import { CompanyFields, EMPTY_COMPANY } from '../components/common/CompanyFields';
 import { PolicyButtons, type PolicyKey } from '../components/common/Policies';
 
-const primary = 'min-h-12 w-full rounded-xl bg-gradient-to-r from-[#9403AC] via-[#A30653] to-[#F86805] px-4 text-sm font-bold text-white shadow-lg transition hover:brightness-110 disabled:opacity-60';
+const primary = 'min-h-12 w-full rounded-xl bg-gradient-to-r from-[#0149C5] via-[#0149C5] to-[#126430] px-4 text-sm font-bold text-white shadow-lg transition hover:brightness-110 disabled:opacity-60';
 
 /** Self-registration on the SME and Payroll sites: accept the policies, send the company details, then wait for approval. */
 export function RegisterPage({ portal, onBack }: { portal: 'SME' | 'CLIENT'; onBack: () => void }) {
@@ -39,12 +39,12 @@ export function RegisterPage({ portal, onBack }: { portal: 'SME' | 'CLIENT'; onB
   };
 
   return (
-    <main className="relative flex min-h-screen w-full flex-col items-center justify-center bg-[#1A0436] px-4 py-6">
-      <img src="/images/mkash-login-bg.jpg" alt="" aria-hidden="true" className="pointer-events-none fixed inset-0 h-full w-full object-cover object-center" />
-      <div className="pointer-events-none fixed inset-0 bg-[#16022E]/45" />
-      <div className={'relative z-10 w-full rounded-[28px] bg-gradient-to-br from-[#FE9A02] via-[#F86805] to-[#A30653] p-[2.5px] shadow-[0_24px_60px_rgba(12,1,28,0.65)] ' + (step === 'details' ? 'max-w-xl' : 'max-w-[400px]')}>
-        <div className="space-y-4 rounded-[25.5px] bg-[#230249] px-5 py-5 text-white">
-          <div className="mx-auto flex h-14 w-52 items-center justify-center rounded-2xl bg-[#16022E]/75 px-3 py-2 ring-2 ring-[#FE9A02]/60">
+    <main className="relative flex min-h-screen w-full flex-col items-center justify-center bg-[#051544] px-4 py-6">
+      <img src="/images/mkash-login-bg-blue.jpg" alt="" aria-hidden="true" className="pointer-events-none fixed inset-0 h-full w-full object-cover object-center" />
+      <div className="pointer-events-none fixed inset-0 bg-[#0A1738]/45" />
+      <div className={'relative z-10 w-full rounded-[28px] bg-gradient-to-br from-[#126430] via-[#126430] to-[#0149C5] p-[2.5px] shadow-[0_24px_60px_rgba(5,14,38,0.65)] ' + (step === 'details' ? 'max-w-xl' : 'max-w-[400px]')}>
+        <div className="space-y-4 rounded-[25.5px] bg-[#0E1F4D] px-5 py-5 text-white">
+          <div className="mx-auto flex h-14 w-52 items-center justify-center rounded-2xl bg-[#0A1738]/75 px-3 py-2 ring-2 ring-[#7BE495]/60">
             <img src="/images/mkash-logo.png" alt="MKASH" className="h-full w-full object-contain" />
           </div>
           {step === 'done' ? (
@@ -74,13 +74,13 @@ export function RegisterPage({ portal, onBack }: { portal: 'SME' | 'CLIENT'; onB
                   <button type="submit" className={primary} disabled={busy}>{busy ? 'Sending...' : 'Send registration'}</button>
                 </form>
               )}
-              <button type="button" disabled={busy} className="inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-[#FFAC28]"
+              <button type="button" disabled={busy} className="inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-[#7BE495]"
                 onClick={() => (step === 'details' ? (setError(''), setStep('policies')) : onBack())}>
                 <ArrowLeft aria-hidden="true" size={16} />{step === 'details' ? 'Back to policies' : 'Back to sign in'}
               </button>
             </>
           )}
-          <p className="text-center text-xs text-white/80">Need help? <a className="font-semibold text-[#FFAC28] underline" href="tel:+254722592592">0722 592 592</a></p>
+          <p className="text-center text-xs text-white/80">Need help? <a className="font-semibold text-[#7BE495] underline" href="tel:+254722592592">0722 592 592</a></p>
         </div>
       </div>
     </main>

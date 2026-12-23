@@ -252,10 +252,10 @@ export const ClientTeamModule: React.FC<{
   return (
     <div className="space-y-5">
       {/* Hero */}
-      <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#310264] via-[#4A0580] to-[#9403AC] p-6 text-white shadow-lg">
+      <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#162E6E] via-[#1E3F96] to-[#0149C5] p-6 text-white shadow-lg">
         <div className="relative flex flex-wrap items-start justify-between gap-4">
           <div className="space-y-2">
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-white/25 bg-white/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-[#FE9A02]">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-white/25 bg-white/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-[#BDF1C5]">
               <Users className="h-3.5 w-3.5" /> Team &amp; Access Governance
             </span>
             <h1 className="font-display text-2xl font-extrabold tracking-tight">
@@ -278,16 +278,16 @@ export const ClientTeamModule: React.FC<{
 
       {/* KPI Strip */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-sm">
-          <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[#5B4D72]">
+        <div className="rounded-2xl border border-[#DCE4F2] bg-white p-4 shadow-sm">
+          <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[#4A5878]">
             <span>Active Portal Users</span>
-            <Users className="h-4 w-4 text-[#5B06B8]" />
+            <Users className="h-4 w-4 text-[#0B3FA8]" />
           </div>
-          <div className="mt-2 font-display text-2xl font-extrabold tabular-nums text-[#310264]">
+          <div className="mt-2 font-display text-2xl font-extrabold tabular-nums text-[#162E6E]">
             {metrics.activeCount}{' '}
-            <span className="text-sm font-semibold text-[#5B4D72]">/ {teamUsers.length}</span>
+            <span className="text-sm font-semibold text-[#4A5878]">/ {teamUsers.length}</span>
           </div>
-          <div className="mt-1 text-[11px] text-[#5B4D72]">Enabled SME portal accounts</div>
+          <div className="mt-1 text-[11px] text-[#4A5878]">Enabled SME portal accounts</div>
         </div>
 
         <div className="rounded-2xl border border-emerald-200 bg-emerald-50/40 p-4 shadow-sm">
@@ -301,15 +301,15 @@ export const ClientTeamModule: React.FC<{
           <div className="mt-1 text-[11px] text-emerald-800/90">Can provision users &amp; roles</div>
         </div>
 
-        <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-sm">
-          <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[#5B4D72]">
+        <div className="rounded-2xl border border-[#DCE4F2] bg-white p-4 shadow-sm">
+          <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[#4A5878]">
             <span>Finance &amp; Ops</span>
-            <UserCheck className="h-4 w-4 text-[#5B06B8]" />
+            <UserCheck className="h-4 w-4 text-[#0B3FA8]" />
           </div>
-          <div className="mt-2 font-display text-2xl font-extrabold tabular-nums text-[#310264]">
+          <div className="mt-2 font-display text-2xl font-extrabold tabular-nums text-[#162E6E]">
             {metrics.opsCount}
           </div>
-          <div className="mt-1 text-[11px] text-[#5B4D72]">Finance, Operations &amp; Viewers</div>
+          <div className="mt-1 text-[11px] text-[#4A5878]">Finance, Operations &amp; Viewers</div>
         </div>
 
         <div className="rounded-2xl border border-amber-200 bg-amber-50/40 p-4 shadow-sm">
@@ -328,32 +328,32 @@ export const ClientTeamModule: React.FC<{
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
         {/* Left Directory */}
         <div className="space-y-5 lg:col-span-7">
-          <div className="space-y-4 rounded-2xl border border-[#E6E0F0] bg-white p-5 shadow-sm">
+          <div className="space-y-4 rounded-2xl border border-[#DCE4F2] bg-white p-5 shadow-sm">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h2 className="font-display text-base font-extrabold text-[#310264]">
+                <h2 className="font-display text-base font-extrabold text-[#162E6E]">
                   SME Portal Team Directory
                 </h2>
-                <p className="text-xs text-[#5B4D72]">
+                <p className="text-xs text-[#4A5878]">
                   {canManageTeam
                     ? 'Update roles, reset passwords, suspend, or remove users directly.'
                     : 'View-only directory (Account Admin or Primary Owner required to edit).'}
                 </p>
               </div>
-              <span className="rounded-full bg-[#F6F2FB] px-3 py-1 text-xs font-bold text-[#310264]">
+              <span className="rounded-full bg-[#EEF3FD] px-3 py-1 text-xs font-bold text-[#162E6E]">
                 {filteredUsers.length} of {teamUsers.length}
               </span>
             </div>
 
             <div className="space-y-2.5">
               <div className="relative">
-                <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-[#5B4D72]" />
+                <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-[#4A5878]" />
                 <input
                   type="text"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   placeholder="Search user name, email, phone or role..."
-                  className="w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FC] py-2 pl-9 pr-3 text-xs text-[#310264] focus:border-[#5B06B8] focus:bg-white focus:outline-none"
+                  className="w-full rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] py-2 pl-9 pr-3 text-xs text-[#162E6E] focus:border-[#0B3FA8] focus:bg-white focus:outline-none"
                 />
               </div>
               <div className="flex flex-wrap gap-1.5">
@@ -371,8 +371,8 @@ export const ClientTeamModule: React.FC<{
                     onClick={() => setFilter(key)}
                     className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
                       filter === key
-                        ? 'bg-[#310264] text-white'
-                        : 'border border-[#E6E0F0] bg-[#FAF8FC] text-[#5B4D72] hover:bg-[#EDE4F8]'
+                        ? 'bg-[#162E6E] text-white'
+                        : 'border border-[#DCE4F2] bg-[#F7F9FE] text-[#4A5878] hover:bg-[#DFE9FC]'
                     }`}
                   >
                     {label}
@@ -382,11 +382,11 @@ export const ClientTeamModule: React.FC<{
             </div>
 
             {loading ? (
-              <div className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FC] p-6 text-center text-xs text-[#5B4D72]">
+              <div className="rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-6 text-center text-xs text-[#4A5878]">
                 Loading portal users...
               </div>
             ) : filteredUsers.length === 0 ? (
-              <div className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FC] p-6 text-center text-xs text-[#5B4D72]">
+              <div className="rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-6 text-center text-xs text-[#4A5878]">
                 No users match your current filter.
               </div>
             ) : (
@@ -400,21 +400,21 @@ export const ClientTeamModule: React.FC<{
                       className={`rounded-2xl border p-3.5 text-xs transition ${
                         isSuspended
                           ? 'border-rose-200 bg-rose-50/30 opacity-80'
-                          : 'border-[#E6E0F0] bg-[#FAF8FC]'
+                          : 'border-[#DCE4F2] bg-[#F7F9FE]'
                       }`}
                     >
                       <div className="flex flex-wrap items-center justify-between gap-3">
                         <div className="flex items-center gap-3">
-                          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#310264] font-display text-xs font-extrabold text-white">
+                          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#162E6E] font-display text-xs font-extrabold text-white">
                             {initialsOf(u.full_name)}
                           </div>
                           <div>
-                            <div className="flex flex-wrap items-center gap-1.5 font-bold text-[#310264]">
+                            <div className="flex flex-wrap items-center gap-1.5 font-bold text-[#162E6E]">
                               <span>{u.full_name}</span>
                               {isSelf && <Badge tone="teal">You</Badge>}
                               <Badge tone={u.status === 'ACTIVE' ? 'green' : 'red'}>{u.status}</Badge>
                             </div>
-                            <div className="mt-0.5 flex flex-wrap items-center gap-3 text-[11px] text-[#5B4D72]">
+                            <div className="mt-0.5 flex flex-wrap items-center gap-3 text-[11px] text-[#4A5878]">
                               <span className="inline-flex items-center gap-1">
                                 <Mail className="h-3 w-3" /> {u.email}
                               </span>
@@ -435,7 +435,7 @@ export const ClientTeamModule: React.FC<{
                                 disabled={isSelf || busyUserId === u.id}
                                 value={u.role}
                                 onChange={(e) => handleUpdateUser(u.id, { role: e.target.value })}
-                                className="rounded-lg border border-[#E6E0F0] bg-white px-2.5 py-1.5 text-[11px] font-semibold text-[#310264]"
+                                className="rounded-lg border border-[#DCE4F2] bg-white px-2.5 py-1.5 text-[11px] font-semibold text-[#162E6E]"
                               >
                                 {roleOptions.map((opt) => (
                                   <option key={opt.value} value={opt.value}>
@@ -450,7 +450,7 @@ export const ClientTeamModule: React.FC<{
                                   setPwModalUser(u);
                                   setPwResetValue('');
                                 }}
-                                className="inline-flex items-center gap-1 rounded-lg border border-[#E6E0F0] bg-white px-2.5 py-1.5 text-[11px] font-semibold text-[#310264] hover:bg-purple-50"
+                                className="inline-flex items-center gap-1 rounded-lg border border-[#DCE4F2] bg-white px-2.5 py-1.5 text-[11px] font-semibold text-[#162E6E] hover:bg-blue-50"
                               >
                                 <KeyRound className="h-3 w-3" /> Password
                               </button>
@@ -493,14 +493,14 @@ export const ClientTeamModule: React.FC<{
           </div>
 
           {/* Role Permission Matrix */}
-          <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5 shadow-sm">
-            <h3 className="mb-3 font-display text-sm font-extrabold text-[#310264]">
+          <div className="rounded-2xl border border-[#DCE4F2] bg-white p-5 shadow-sm">
+            <h3 className="mb-3 font-display text-sm font-extrabold text-[#162E6E]">
               SME Portal Role Permission Matrix
             </h3>
             <div className="overflow-x-auto">
               <table className="w-full text-left text-[11px]">
                 <thead>
-                  <tr className="border-b border-[#E6E0F0] text-[10px] font-bold uppercase tracking-wider text-[#5B4D72]">
+                  <tr className="border-b border-[#DCE4F2] text-[10px] font-bold uppercase tracking-wider text-[#4A5878]">
                     <th className="py-2 pr-3">Role</th>
                     <th className="py-2 px-2 text-center">Manage Users</th>
                     <th className="py-2 px-2 text-center">Apply Credit</th>
@@ -510,8 +510,8 @@ export const ClientTeamModule: React.FC<{
                 </thead>
                 <tbody>
                   {roleOptions.map((r) => (
-                    <tr key={r.value} className="border-b border-[#E6E0F0]/70">
-                      <td className="py-2 pr-3 font-semibold text-[#310264]">{r.label}</td>
+                    <tr key={r.value} className="border-b border-[#DCE4F2]/70">
+                      <td className="py-2 pr-3 font-semibold text-[#162E6E]">{r.label}</td>
                       {[r.manageUsers, r.applyLoans, r.makePayments, r.viewReports].map(
                         (allowed, idx) => (
                           <td key={idx} className="py-2 px-2 text-center">
@@ -537,13 +537,13 @@ export const ClientTeamModule: React.FC<{
 
         {/* Right Form: Add User */}
         <div className="lg:col-span-5">
-          <div className="sticky top-4 space-y-4 rounded-2xl border border-[#E6E0F0] bg-white p-5 shadow-sm">
+          <div className="sticky top-4 space-y-4 rounded-2xl border border-[#DCE4F2] bg-white p-5 shadow-sm">
             <div>
-              <h2 className="flex items-center gap-1.5 font-display text-base font-extrabold text-[#310264]">
-                <UserPlus className="h-4 w-4 text-[#5B06B8]" />
+              <h2 className="flex items-center gap-1.5 font-display text-base font-extrabold text-[#162E6E]">
+                <UserPlus className="h-4 w-4 text-[#0B3FA8]" />
                 Add SME Portal User
               </h2>
-              <p className="text-[11px] text-[#5B4D72]">
+              <p className="text-[11px] text-[#4A5878]">
                 Signed in as <strong>{user.fullName}</strong> ({user.role})
               </p>
             </div>
@@ -559,42 +559,42 @@ export const ClientTeamModule: React.FC<{
 
             {canManageTeam && <form onSubmit={handleCreateUser} className="space-y-3 text-xs">
               <div>
-                <label className="mb-1 block font-bold text-[#310264]">Full Name / Username</label>
+                <label className="mb-1 block font-bold text-[#162E6E]">Full Name / Username</label>
                 <input
                   required
                   placeholder="e.g. Mary Wanjiku"
                   value={form.fullName}
                   onChange={(e) => setForm({ ...form, fullName: e.target.value })}
-                  className="w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FC] px-3 py-2 text-[#310264]"
+                  className="w-full rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] px-3 py-2 text-[#162E6E]"
                 />
               </div>
               <div>
-                <label className="mb-1 block font-bold text-[#310264]">Login Email</label>
+                <label className="mb-1 block font-bold text-[#162E6E]">Login Email</label>
                 <input
                   required
                   type="email"
                   placeholder="mary@mkash.co.ke"
                   value={form.email}
                   onChange={(e) => setForm({ ...form, email: e.target.value })}
-                  className="w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FC] px-3 py-2 text-[#310264]"
+                  className="w-full rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] px-3 py-2 text-[#162E6E]"
                 />
               </div>
               <div>
-                <label className="mb-1 block font-bold text-[#310264]">Mobile Phone</label>
+                <label className="mb-1 block font-bold text-[#162E6E]">Mobile Phone</label>
                 <input
                   required
                   placeholder="+254722000111"
                   value={form.phone}
                   onChange={(e) => setForm({ ...form, phone: e.target.value })}
-                  className="w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FC] px-3 py-2 text-[#310264]"
+                  className="w-full rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] px-3 py-2 text-[#162E6E]"
                 />
               </div>
               <div>
-                <label className="mb-1 block font-bold text-[#310264]">Assigned Role</label>
+                <label className="mb-1 block font-bold text-[#162E6E]">Assigned Role</label>
                 <select
                   value={form.role}
                   onChange={(e) => setForm({ ...form, role: e.target.value })}
-                  className="w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FC] px-3 py-2 font-semibold text-[#310264]"
+                  className="w-full rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] px-3 py-2 font-semibold text-[#162E6E]"
                 >
                   {roleOptions.map((r) => (
                     <option key={r.value} value={r.value}>
@@ -604,7 +604,7 @@ export const ClientTeamModule: React.FC<{
                 </select>
               </div>
               <div>
-                <label className="mb-1 block font-bold text-[#310264]">Login Password</label>
+                <label className="mb-1 block font-bold text-[#162E6E]">Login Password</label>
                 <div className="relative">
                   <input
                     required
@@ -613,12 +613,12 @@ export const ClientTeamModule: React.FC<{
                     placeholder="Minimum 6 characters"
                     value={form.password}
                     onChange={(e) => setForm({ ...form, password: e.target.value })}
-                    className="w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FC] py-2 pl-3 pr-9 text-[#310264]"
+                    className="w-full rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] py-2 pl-3 pr-9 text-[#162E6E]"
                   />
                   <button
                     type="button"
                     onClick={() => setShowPassword((v) => !v)}
-                    className="absolute right-2.5 top-2 text-[#5B4D72] hover:text-[#310264]"
+                    className="absolute right-2.5 top-2 text-[#4A5878] hover:text-[#162E6E]"
                     aria-label="Toggle password visibility"
                   >
                     {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
@@ -626,17 +626,17 @@ export const ClientTeamModule: React.FC<{
                 </div>
               </div>
 
-              <div className="rounded-xl border border-purple-200 bg-[#F6F2FB] p-3 text-[11px]">
-                <div className="font-bold text-[#310264]">
+              <div className="rounded-xl border border-blue-200 bg-[#EEF3FD] p-3 text-[11px]">
+                <div className="font-bold text-[#162E6E]">
                   Role Preview: {selectedRolePreview.label}
                 </div>
-                <p className="mt-1 text-[#5B4D72]">{selectedRolePreview.summary}</p>
+                <p className="mt-1 text-[#4A5878]">{selectedRolePreview.summary}</p>
               </div>
 
               <button
                 type="submit"
                 disabled={!canManageTeam || creating}
-                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#310264] px-4 py-3 text-xs font-bold text-white shadow-sm transition hover:bg-[#45078A] disabled:cursor-not-allowed disabled:opacity-50"
+                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#162E6E] px-4 py-3 text-xs font-bold text-white shadow-sm transition hover:bg-[#032695] disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <UserPlus className="h-3.5 w-3.5" />
                 {creating ? 'Creating User...' : 'Create User'}
@@ -657,7 +657,7 @@ export const ClientTeamModule: React.FC<{
       >
         <form onSubmit={handleResetPassword} className="space-y-4 text-xs">
           <div>
-            <label className="mb-1 block font-bold text-[#310264]">New Password</label>
+            <label className="mb-1 block font-bold text-[#162E6E]">New Password</label>
             <input
               required
               minLength={6}
@@ -665,7 +665,7 @@ export const ClientTeamModule: React.FC<{
               placeholder="Enter new password (min 6 chars)"
               value={pwResetValue}
               onChange={(e) => setPwResetValue(e.target.value)}
-              className="w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FC] px-3 py-2.5 text-[#310264]"
+              className="w-full rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] px-3 py-2.5 text-[#162E6E]"
             />
           </div>
           <div className="flex justify-end gap-2">
@@ -675,7 +675,7 @@ export const ClientTeamModule: React.FC<{
                 setPwModalUser(null);
                 setPwResetValue('');
               }}
-              className="rounded-xl border border-[#E6E0F0] px-4 py-2 font-semibold text-[#5B4D72]"
+              className="rounded-xl border border-[#DCE4F2] px-4 py-2 font-semibold text-[#4A5878]"
             >
               Cancel
             </button>

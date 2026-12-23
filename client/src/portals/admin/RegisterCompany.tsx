@@ -9,9 +9,9 @@ import { COMPANY_DOCUMENTS, DOCUMENT_FILES, REQUIRED_DOCUMENTS, documentError, n
 
 const LISTED = [...REQUIRED_DOCUMENTS, 'KRA_PIN'];
 const EXTRA = Object.keys(COMPANY_DOCUMENTS).filter((k) => !LISTED.includes(k));
-const label = 'mb-1 block text-xs font-semibold text-[#5B4D72]';
-const input = 'min-h-11 w-full rounded-xl border border-[#D8CFE6] bg-white px-3 text-base text-[#1A0D2E] sm:text-sm';
-const fileInput = 'block min-h-11 w-full min-w-0 rounded-xl border border-[#D8CFE6] bg-white p-2 text-sm text-[#1A0D2E]';
+const label = 'mb-1 block text-xs font-semibold text-[#4A5878]';
+const input = 'min-h-11 w-full rounded-xl border border-[#C9D4EA] bg-white px-3 text-base text-[#0F1B3D] sm:text-sm';
+const fileInput = 'block min-h-11 w-full min-w-0 rounded-xl border border-[#C9D4EA] bg-white p-2 text-sm text-[#0F1B3D]';
 
 type Doc = CompanyDocument & { key: string; sent?: boolean; error?: string };
 
@@ -122,21 +122,21 @@ export function RegisterCompany({ user, affiliates, close, done }: {
   const attach = (doc: Doc) => {
     const extra = EXTRA.includes(doc.kind);
     return (
-      <li key={doc.key} className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-3">
+      <li key={doc.key} className="rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-3">
         <div className="mb-2 flex items-center justify-between gap-2">
           {extra ? (
             <select aria-label="Document type" className={input} value={doc.kind} onChange={(e) => change(doc.key, { kind: e.target.value })}>
               {EXTRA.map((k) => <option key={k} value={k}>{COMPANY_DOCUMENTS[k]}</option>)}
             </select>
           ) : (
-            <span className="text-sm font-semibold text-[#310264]">
+            <span className="text-sm font-semibold text-[#162E6E]">
               {COMPANY_DOCUMENTS[doc.kind]}
               {REQUIRED_DOCUMENTS.includes(doc.kind) && <span className="ml-2 text-xs font-medium text-[#9A4300]">Needed for approval</span>}
             </span>
           )}
           {extra && (
             <button type="button" aria-label="Remove this document" onClick={() => setDocs(docs.filter((d) => d.key !== doc.key))}
-              className="grid h-11 w-11 shrink-0 place-items-center rounded-xl text-[#5B4D72] hover:bg-purple-100"><Trash2 className="h-4 w-4" /></button>
+              className="grid h-11 w-11 shrink-0 place-items-center rounded-xl text-[#4A5878] hover:bg-blue-100"><Trash2 className="h-4 w-4" /></button>
           )}
         </div>
         <div className="grid gap-2 sm:grid-cols-2">
@@ -165,7 +165,7 @@ export function RegisterCompany({ user, affiliates, close, done }: {
     // Saved, but at least one document did not go through.
     return (
       <Modal open onClose={leave} title={company.legal_name + ' is registered'}>
-        <p className="text-sm text-[#1A0D2E]">The company is saved. Some documents were not uploaded:</p>
+        <p className="text-sm text-[#0F1B3D]">The company is saved. Some documents were not uploaded:</p>
         <ul className="my-4 space-y-2">
           {docs.filter((d) => d.file).map((d) => (
             <li key={d.key} className={'rounded-xl border p-3 text-sm ' + (d.sent ? 'border-emerald-200 bg-emerald-50 text-emerald-900' : 'border-rose-200 bg-rose-50 text-rose-900')}>
@@ -174,7 +174,7 @@ export function RegisterCompany({ user, affiliates, close, done }: {
           ))}
         </ul>
         <div className="flex flex-wrap justify-end gap-2">
-          <button type="button" onClick={leave} className="min-h-11 rounded-xl border border-[#D6C8E5] px-4 text-sm font-semibold text-[#500684]">Open company</button>
+          <button type="button" onClick={leave} className="min-h-11 rounded-xl border border-[#C1CFEB] px-4 text-sm font-semibold text-[#052A95]">Open company</button>
           <button type="button" onClick={() => void register()} className="rc-btn-primary min-h-11 rounded-xl px-5 text-sm font-bold">Try again</button>
         </div>
       </Modal>
@@ -195,14 +195,14 @@ export function RegisterCompany({ user, affiliates, close, done }: {
               {select('sector', 'Type of business', list(SECTORS))}
               {select('county', 'County', list(COUNTIES))}
               {form.borrowerCategory!=='SME' && field('nextPayrollDate', 'Next payroll date', { type: 'date' })}
-              {form.borrowerCategory!=='SME' && <div>{field('advanceFeePct','Salary advance fee (%)',{type:'number',min:0.01,max:50,step:0.01,inputMode:'decimal'})}<p className="mt-1 text-xs text-[#5B4D72]">Enter the agreed rate for approval in Rates &amp; Rules. Advances open after rate approval and payroll confirmation.</p></div>}
+              {form.borrowerCategory!=='SME' && <div>{field('advanceFeePct','Salary advance fee (%)',{type:'number',min:0.01,max:50,step:0.01,inputMode:'decimal'})}<p className="mt-1 text-xs text-[#4A5878]">Enter the agreed rate for approval in Rates &amp; Rules. Advances open after rate approval and payroll confirmation.</p></div>}
               {field('address', 'Physical address', { maxLength: 200, placeholder: 'Building, street, town' }, true)}
               {field('primaryContactName', 'Contact person', { maxLength: 120 })}
               {field('primaryContactPhone', 'Contact phone', { type: 'tel', pattern: '(\\+?254|0)[17][0-9]{8}', title: 'For example 0712345678', placeholder: '0712345678' })}
               {field('primaryContactEmail', 'Contact email', { type: 'email', maxLength: 254 })}
               {select('referredByAffiliateId', 'Sales person', [['', 'None · ' + (user?.fullName || 'Admin')], ...affiliates.map((a): [string, string] => [a.id, `${a.full_name} (${a.affiliate_code})`])], false)}
-              <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm font-medium text-[#310264] sm:col-span-2">
-                <input type="checkbox" checked={form.isIspTelecom} onChange={(e) => setForm({ ...form, isIspTelecom: e.target.checked })} className="h-4 w-4 accent-[#310264]" />
+              <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm font-medium text-[#162E6E] sm:col-span-2">
+                <input type="checkbox" checked={form.isIspTelecom} onChange={(e) => setForm({ ...form, isIspTelecom: e.target.checked })} className="h-4 w-4 accent-[#162E6E]" />
                 Internet provider or telecom company
               </label>
             </div>
@@ -210,40 +210,40 @@ export function RegisterCompany({ user, affiliates, close, done }: {
 
           {steps[step] === 'Documents' && (
             <>
-              <p className="text-sm text-[#5B4D72]">Add what you have now. You can upload the rest later from the company's page.</p>
+              <p className="text-sm text-[#4A5878]">Add what you have now. You can upload the rest later from the company's page.</p>
               <ul className="space-y-3">{docs.map(attach)}</ul>
               <button type="button" onClick={() => setDocs([...docs, { key: 'x' + Date.now(), kind: EXTRA[0] }])}
-                className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-dashed border-[#9403AC] px-4 text-sm font-semibold text-[#500684]"><Plus className="h-4 w-4" /> Add another document</button>
+                className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-dashed border-[#0149C5] px-4 text-sm font-semibold text-[#052A95]"><Plus className="h-4 w-4" /> Add another document</button>
             </>
           )}
 
           {steps[step] === 'Portal login' && (
             <>
-              <div className="space-y-3 rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-4">
-                <label className="flex cursor-pointer items-center gap-2 text-sm font-semibold text-[#310264]">
-                  <input type="checkbox" checked={form.createPortalUser} onChange={(e) => setForm({ ...form, createPortalUser: e.target.checked })} className="h-4 w-4 accent-[#310264]" />
+              <div className="space-y-3 rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-4">
+                <label className="flex cursor-pointer items-center gap-2 text-sm font-semibold text-[#162E6E]">
+                  <input type="checkbox" checked={form.createPortalUser} onChange={(e) => setForm({ ...form, createPortalUser: e.target.checked })} className="h-4 w-4 accent-[#162E6E]" />
                   Create a Payroll portal login for {form.primaryContactName}
                 </label>
                 {form.createPortalUser && (
                   <div>
-                    <p className="mb-3 text-sm text-[#5B4D72]">They sign in at payroll.mkash.co.ke with {form.primaryContactEmail}.</p>
+                    <p className="mb-3 text-sm text-[#4A5878]">They sign in at payroll.mkash.co.ke with {form.primaryContactEmail}.</p>
                     <label htmlFor={id + 'pw'} className={label}>First password (at least 12 characters)</label>
                     <div className="relative">
                       <input id={id + 'pw'} required minLength={12} type={show ? 'text' : 'password'} autoComplete="new-password" className={input + ' pr-12'}
                         value={form.portalPassword} onChange={(e) => setForm({ ...form, portalPassword: e.target.value })} />
                       <button type="button" onClick={() => setShow(!show)} aria-label={show ? 'Hide password' : 'Show password'}
-                        className="absolute right-0 top-0 grid h-11 w-11 place-items-center text-[#5B4D72]">{show ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}</button>
+                        className="absolute right-0 top-0 grid h-11 w-11 place-items-center text-[#4A5878]">{show ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}</button>
                     </div>
                   </div>
                 )}
               </div>
-              <div className="rounded-xl border border-[#E6E0F0] p-4 text-sm text-[#1A0D2E]">
-                <strong className="text-[#310264]">{form.legalName}</strong>
-                <p className="text-[#5B4D72]">{form.registrationNumber} · {form.kraPin.toUpperCase()} · {form.county}</p>
+              <div className="rounded-xl border border-[#DCE4F2] p-4 text-sm text-[#0F1B3D]">
+                <strong className="text-[#162E6E]">{form.legalName}</strong>
+                <p className="text-[#4A5878]">{form.registrationNumber} · {form.kraPin.toUpperCase()} · {form.county}</p>
                 {canUpload && <ul className="mt-2 space-y-1">
                   {LISTED.map((k) => {
                     const has = docs.some((d) => d.kind === k && d.file);
-                    return <li key={k} className={'flex items-center gap-2 ' + (has ? 'text-emerald-800' : 'text-[#5B4D72]')}>
+                    return <li key={k} className={'flex items-center gap-2 ' + (has ? 'text-emerald-800' : 'text-[#4A5878]')}>
                       <CheckCircle2 className={'h-4 w-4 ' + (has ? '' : 'opacity-30')} /> {COMPANY_DOCUMENTS[k]}{has ? '' : ' · not added'}
                     </li>;
                   })}
@@ -254,9 +254,9 @@ export function RegisterCompany({ user, affiliates, close, done }: {
           )}
 
           {error && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-900">{error}</p>}
-          <div className="flex items-center justify-between gap-2 border-t border-[#E6E0F0] pt-4">
+          <div className="flex items-center justify-between gap-2 border-t border-[#DCE4F2] pt-4">
             <button type="button" onClick={() => { setError(''); if (step) setStep(step - 1); else leave(); }}
-              className="min-h-11 rounded-xl border border-[#D6C8E5] px-4 text-sm font-semibold text-[#500684]">{step ? 'Back' : 'Cancel'}</button>
+              className="min-h-11 rounded-xl border border-[#C1CFEB] px-4 text-sm font-semibold text-[#052A95]">{step ? 'Back' : 'Cancel'}</button>
             <button type="submit" className="rc-btn-primary min-h-11 rounded-xl px-6 text-sm font-bold disabled:opacity-60">
               {busy || (step < steps.length - 1 ? 'Next' : 'Register company')}
             </button>

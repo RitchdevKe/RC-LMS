@@ -127,27 +127,27 @@ export function PolicyDialog({ policy, onClose, onAccept, accepted }: { policy: 
     return () => { window.removeEventListener('keydown', key); before?.focus(); };
   }, []);
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#16022E]/70 p-3 sm:p-4" onClick={onClose}>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0A1738]/70 p-3 sm:p-4" onClick={onClose}>
       <div ref={panel} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="policy-title" onClick={(e) => e.stopPropagation()}
-        className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl bg-white text-left text-[#1A0D2E] shadow-2xl outline-none">
-        <div className="flex items-center justify-between gap-3 border-b border-[#E6E0F0] px-5 py-3">
-          <h2 id="policy-title" className="text-lg font-bold text-[#310264]">{doc.title}</h2>
-          <button type="button" onClick={onClose} aria-label={'Close ' + doc.title} className="grid h-10 w-10 shrink-0 place-items-center rounded-lg text-[#5B4D72] hover:bg-[#F6F4FA]"><X className="h-5 w-5" /></button>
+        className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl bg-white text-left text-[#0F1B3D] shadow-2xl outline-none">
+        <div className="flex items-center justify-between gap-3 border-b border-[#DCE4F2] px-5 py-3">
+          <h2 id="policy-title" className="text-lg font-bold text-[#162E6E]">{doc.title}</h2>
+          <button type="button" onClick={onClose} aria-label={'Close ' + doc.title} className="grid h-10 w-10 shrink-0 place-items-center rounded-lg text-[#4A5878] hover:bg-[#F3F6FC]"><X className="h-5 w-5" /></button>
         </div>
         <div className="space-y-5 overflow-y-auto px-5 py-4 text-sm leading-relaxed">
           <p>{doc.intro}</p>
-          {doc.link && <p><a href={doc.link.href} target="_blank" rel="noopener noreferrer" className="font-semibold text-[#6A1B9A] underline">{doc.link.label} (opens in a new tab)</a></p>}
+          {doc.link && <p><a href={doc.link.href} target="_blank" rel="noopener noreferrer" className="font-semibold text-[#123EB2] underline">{doc.link.label} (opens in a new tab)</a></p>}
           {doc.sections.map(([heading, points], i) => (
             <section key={heading}>
-              <h3 className="font-bold text-[#310264]">{i + 1}. {heading}</h3>
+              <h3 className="font-bold text-[#162E6E]">{i + 1}. {heading}</h3>
               <ul className="mt-1.5 list-disc space-y-1.5 pl-5">{points.map((p) => <li key={p}>{p}</li>)}</ul>
             </section>
           ))}
         </div>
-        <div className="flex justify-end gap-2 border-t border-[#E6E0F0] px-5 py-3">
+        <div className="flex justify-end gap-2 border-t border-[#DCE4F2] px-5 py-3">
           {onAccept && !accepted
-            ? <button type="button" onClick={onAccept} className="min-h-11 w-full rounded-xl bg-[#310264] px-5 text-sm font-bold text-white hover:bg-[#4B0B8F] sm:w-auto">I accept the {doc.title}</button>
-            : <button type="button" onClick={onClose} className="min-h-11 rounded-xl border border-[#D8CFE6] px-5 text-sm font-semibold text-[#310264]">Close</button>}
+            ? <button type="button" onClick={onAccept} className="min-h-11 w-full rounded-xl bg-[#162E6E] px-5 text-sm font-bold text-white hover:bg-[#052A9B] sm:w-auto">I accept the {doc.title}</button>
+            : <button type="button" onClick={onClose} className="min-h-11 rounded-xl border border-[#C9D4EA] px-5 text-sm font-semibold text-[#162E6E]">Close</button>}
         </div>
       </div>
     </div>
@@ -163,9 +163,9 @@ export function PolicyButtons({ accepted, onAccept }: { accepted: Record<PolicyK
         <button key={key} type="button" onClick={() => setOpen(key)}
           className={'flex min-h-12 w-full items-center gap-3 rounded-xl border px-3 text-left text-sm font-semibold transition ' +
             (accepted[key] ? 'border-emerald-300/70 bg-emerald-400/15 text-white' : 'border-white/30 bg-white/10 text-white hover:bg-white/15')}>
-          {accepted[key] ? <Check aria-hidden="true" className="h-5 w-5 shrink-0 text-emerald-300" /> : <FileText aria-hidden="true" className="h-5 w-5 shrink-0 text-[#FFAC28]" />}
+          {accepted[key] ? <Check aria-hidden="true" className="h-5 w-5 shrink-0 text-emerald-300" /> : <FileText aria-hidden="true" className="h-5 w-5 shrink-0 text-[#7BE495]" />}
           <span className="flex-1">{POLICIES[key].title}</span>
-          <span className={'text-xs font-bold ' + (accepted[key] ? 'text-emerald-200' : 'text-[#FFAC28]')}>{accepted[key] ? 'Accepted' : 'Read and accept'}</span>
+          <span className={'text-xs font-bold ' + (accepted[key] ? 'text-emerald-200' : 'text-[#7BE495]')}>{accepted[key] ? 'Accepted' : 'Read and accept'}</span>
         </button>
       ))}
       {open && <PolicyDialog policy={open} accepted={accepted[open]} onClose={() => setOpen(null)} onAccept={() => { onAccept(open); setOpen(null); }} />}

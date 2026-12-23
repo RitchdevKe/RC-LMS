@@ -521,11 +521,11 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
             <div className="relative flex flex-wrap items-start justify-between gap-4">
               <div className="space-y-2.5">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-white/25 bg-white/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-purple-100">
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-white/25 bg-white/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-blue-100">
                     <Landmark className="h-3.5 w-3.5 text-amber-300" />
                     Credit Lines &amp; Drawdown Maturity Dossier
                   </span>
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-3 py-1 text-[11px] font-semibold text-purple-100">
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-3 py-1 text-[11px] font-semibold text-blue-100">
                     KYB: {sme?.kyb_status || 'UNKNOWN'}
                   </span>
                   <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-300/30 bg-emerald-400/20 px-3 py-1 text-[11px] font-bold text-emerald-200">
@@ -543,7 +543,7 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
                     <button
                       type="button"
                       onClick={() => onNavigate('sme:apply')}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3.5 py-2 text-xs font-bold text-[#310264] shadow-sm transition hover:bg-purple-50"
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3.5 py-2 text-xs font-bold text-[#162E6E] shadow-sm transition hover:bg-blue-50"
                     >
                       <Plus className="h-3.5 w-3.5" /> Apply for New Credit
                     </button>
@@ -577,39 +577,39 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
 
           {/* 1B. PORTFOLIO KPI STRIP */}
           <div className="pay-metrics">
-            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-sm">
-              <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[#5B4D72]">
+            <div className="rounded-2xl border border-[#DCE4F2] bg-white p-4 shadow-sm">
+              <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[#4A5878]">
                 <span>Total Approved Limits</span>
-                <CreditCard className="h-4 w-4 text-[#5B06B8]" />
+                <CreditCard className="h-4 w-4 text-[#0B3FA8]" />
               </div>
-              <div className="mt-2 font-display text-2xl font-extrabold tabular-nums text-[#310264]">
+              <div className="mt-2 font-display text-2xl font-extrabold tabular-nums text-[#162E6E]">
                 {formatKes(portfolioMetrics.totalApprovedCents)}
               </div>
-              <div className="mt-1 text-[11px] text-[#5B4D72]">
+              <div className="mt-1 text-[11px] text-[#4A5878]">
                 Across {facilities.length} facility line{facilities.length === 1 ? '' : 's'} (
                 {portfolioMetrics.activeCount} active)
               </div>
             </div>
 
-            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-sm">
-              <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[#5B4D72]">
+            <div className="rounded-2xl border border-[#DCE4F2] bg-white p-4 shadow-sm">
+              <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[#4A5878]">
                 <span>Outstanding &amp; Accrued</span>
-                <TrendingUp className="h-4 w-4 text-[#F86805]" />
+                <TrendingUp className="h-4 w-4 text-[#0149C5]" />
               </div>
-              <div className="mt-2 font-display text-2xl font-extrabold tabular-nums text-[#310264]">
+              <div className="mt-2 font-display text-2xl font-extrabold tabular-nums text-[#162E6E]">
                 {formatKes(
                   portfolioMetrics.totalOutstandingCents + portfolioMetrics.totalAccruedCents
                 )}
               </div>
-              <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[#E6E0F0]">
+              <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[#DCE4F2]">
                 <div
                   className={`h-full rounded-full ${
-                    portfolioMetrics.utilizationPct >= 85 ? 'bg-[#F86805]' : 'bg-[#5B06B8]'
+                    portfolioMetrics.utilizationPct >= 85 ? 'bg-[#F59E0B]' : 'bg-[#0B3FA8]'
                   }`}
                   style={{ width: `${portfolioMetrics.utilizationPct}%` }}
                 />
               </div>
-              <div className="mt-1 text-[11px] tabular-nums text-[#5B4D72]">
+              <div className="mt-1 text-[11px] tabular-nums text-[#4A5878]">
                 {portfolioMetrics.utilizationPct}% principal utilization &bull; Accrued:{' '}
                 {formatKes(portfolioMetrics.totalAccruedCents)}
               </div>
@@ -632,14 +632,14 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
               className={`rounded-2xl border p-4 shadow-sm ${
                 portfolioMetrics.maxDpd > 0
                   ? 'border-rose-200 bg-rose-50/50'
-                  : 'border-[#E6E0F0] bg-white'
+                  : 'border-[#DCE4F2] bg-white'
               }`}
             >
-              <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[#5B4D72]">
+              <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[#4A5878]">
                 <span>Next Maturity &amp; PAR</span>
-                <CalendarClock className="h-4 w-4 text-[#5B06B8]" />
+                <CalendarClock className="h-4 w-4 text-[#0B3FA8]" />
               </div>
-              <div className="mt-2 font-display text-2xl font-extrabold tabular-nums text-[#310264]">
+              <div className="mt-2 font-display text-2xl font-extrabold tabular-nums text-[#162E6E]">
                 {portfolioMetrics.nextMaturityDate || 'No Open Cycle'}
               </div>
               <div className="mt-1 flex items-center gap-2 text-[11px]">
@@ -648,7 +648,7 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
                     ? `${portfolioMetrics.maxDpd} DPD`
                     : 'Current (0 DPD)'}
                 </Badge>
-                <span className="text-[#5B4D72]">
+                <span className="text-[#4A5878]">
                   {portfolioMetrics.openDrawdownsCount} active drawdown
                   {portfolioMetrics.openDrawdownsCount === 1 ? '' : 's'}
                 </span>
@@ -660,15 +660,15 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
             {/* Left Pane: Filterable Credit Line Cards */}
             <div className="space-y-3 lg:col-span-5">
-              <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-sm">
+              <div className="rounded-2xl border border-[#DCE4F2] bg-white p-4 shadow-sm">
                 <div className="relative">
-                  <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-[#5B4D72]" />
+                  <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-[#4A5878]" />
                   <input
                     type="text"
                     value={facilitySearch}
                     onChange={(e) => setFacilitySearch(e.target.value)}
                     placeholder="Search facility no, agreement ref or subtype..."
-                    className="w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FC] py-2 pl-9 pr-3 text-xs text-[#310264] placeholder:text-[#5B4D72]/70 focus:border-[#5B06B8] focus:bg-white focus:outline-none"
+                    className="w-full rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] py-2 pl-9 pr-3 text-xs text-[#162E6E] placeholder:text-[#4A5878]/70 focus:border-[#0B3FA8] focus:bg-white focus:outline-none"
                   />
                 </div>
                 <div className="mt-3 flex flex-wrap gap-1.5">
@@ -686,8 +686,8 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
                       onClick={() => setFamilyFilter(key)}
                       className={`rounded-lg px-2.5 py-1.5 text-xs font-semibold transition ${
                         familyFilter === key
-                          ? 'bg-[#310264] text-white'
-                          : 'border border-[#E6E0F0] bg-white text-[#5B4D72] hover:bg-[#F6F2FB]'
+                          ? 'bg-[#162E6E] text-white'
+                          : 'border border-[#DCE4F2] bg-white text-[#4A5878] hover:bg-[#EEF3FD]'
                       }`}
                     >
                       {label}
@@ -697,7 +697,7 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
               </div>
 
               {filteredFacilities.length === 0 ? (
-                <div className="rounded-2xl border border-[#E6E0F0] bg-white p-8 text-center text-xs text-[#5B4D72]">
+                <div className="rounded-2xl border border-[#DCE4F2] bg-white p-8 text-center text-xs text-[#4A5878]">
                   No credit facilities match your filter.
                 </div>
               ) : (
@@ -717,16 +717,16 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
                         onClick={() => setSelectedFacilityId(f.id)}
                         className={`w-full rounded-2xl border p-4 text-left transition ${
                           isSelected
-                            ? 'border-[#5B06B8] bg-[#F6F2FB]/60 ring-2 ring-[#5B06B8]/15'
-                            : 'border-[#E6E0F0] bg-white hover:border-[#5B06B8]/40'
+                            ? 'border-[#0B3FA8] bg-[#EEF3FD]/60 ring-2 ring-[#0B3FA8]/15'
+                            : 'border-[#DCE4F2] bg-white hover:border-[#0B3FA8]/40'
                         }`}
                       >
                         <div className="flex flex-wrap items-start justify-between gap-2">
                           <div>
-                            <div className="font-mono-num text-sm font-extrabold text-[#310264]">
+                            <div className="font-mono-num text-sm font-extrabold text-[#162E6E]">
                               {f.facility_no} {(f as any).account_no&&' · Loan account '+(f as any).account_no}
                             </div>
-                            <div className="mt-0.5 text-[11px] text-[#5B4D72]">
+                            <div className="mt-0.5 text-[11px] text-[#4A5878]">
                               <strong>{productLabel(f.product_family)}</strong> &bull; {f.structure}
                               {f.product_subtype ? ` • ${f.product_subtype.replace(/_/g, ' ')}` : ''}
                             </div>
@@ -740,48 +740,48 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
                         </div>
 
                         <div className="mt-3">
-                          <div className="flex items-center justify-between text-[11px] text-[#5B4D72]">
+                          <div className="flex items-center justify-between text-[11px] text-[#4A5878]">
                             <span>Utilization</span>
-                            <span className="font-bold tabular-nums text-[#310264]">
+                            <span className="font-bold tabular-nums text-[#162E6E]">
                               {utilPct}%
                             </span>
                           </div>
-                          <div className="mt-1 h-2 w-full overflow-hidden rounded-full bg-[#E6E0F0]">
+                          <div className="mt-1 h-2 w-full overflow-hidden rounded-full bg-[#DCE4F2]">
                             <div
                               className={`h-full rounded-full ${
                                 utilPct >= 85
-                                  ? 'bg-[#F86805]'
+                                  ? 'bg-[#F59E0B]'
                                   : utilPct >= 60
                                   ? 'bg-amber-500'
-                                  : 'bg-[#5B06B8]'
+                                  : 'bg-[#0B3FA8]'
                               }`}
                               style={{ width: `${utilPct}%` }}
                             />
                           </div>
                         </div>
 
-                        <div className="mt-3 grid grid-cols-3 gap-2 rounded-xl bg-[#FAF8FC] p-2.5 text-[11px]">
+                        <div className="mt-3 grid grid-cols-3 gap-2 rounded-xl bg-[#F7F9FE] p-2.5 text-[11px]">
                           <div>
-                            <div className="text-[#5B4D72]">Limit</div>
-                            <div className="font-bold tabular-nums text-[#310264]">
+                            <div className="text-[#4A5878]">Limit</div>
+                            <div className="font-bold tabular-nums text-[#162E6E]">
                               {formatKes(approved)}
                             </div>
                           </div>
                           <div>
-                            <div className="text-[#5B4D72]">Outstanding</div>
-                            <div className="font-bold tabular-nums text-[#F86805]">
+                            <div className="text-[#4A5878]">Outstanding</div>
+                            <div className="font-bold tabular-nums text-[#0149C5]">
                               {formatKes(outstanding)}
                             </div>
                           </div>
                           <div>
-                            <div className="text-[#5B4D72]">Headroom</div>
+                            <div className="text-[#4A5878]">Headroom</div>
                             <div className="font-bold tabular-nums text-emerald-700">
                               {formatKes(headroom)}
                             </div>
                           </div>
                         </div>
 
-                        <div className="mt-2 flex items-center justify-between text-[10px] text-[#5B4D72]">
+                        <div className="mt-2 flex items-center justify-between text-[10px] text-[#4A5878]">
                           <span>Due: {f.next_due_date || f.maturity_date || 'Revolving'}</span>
                           <span>Agreement: {f.agreement_ref || '—'}</span>
                         </div>
@@ -794,9 +794,9 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
 
             {/* Right Sticky Pane: Facility Terms, Drawdowns & Receipts Dossier */}
             <div className="lg:col-span-7">
-              <div className="sticky top-4 rounded-2xl border border-[#E6E0F0] bg-white p-5 shadow-sm">
+              <div className="sticky top-4 rounded-2xl border border-[#DCE4F2] bg-white p-5 shadow-sm">
                 {!selectedFacility ? (
-                  <div className="py-12 text-center text-xs text-[#5B4D72]">
+                  <div className="py-12 text-center text-xs text-[#4A5878]">
                     Select a credit facility to inspect contractual pricing, drawdowns, and recent
                     receipts.
                   </div>
@@ -804,16 +804,16 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
                   <div className="space-y-5">
                     <StatementButton id={selectedFacility.id} account={(selectedFacility as any).account_no}/>
                     {/* Dossier Header */}
-                    <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#E6E0F0] pb-4">
+                    <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#DCE4F2] pb-4">
                       <div>
                         <div className="flex flex-wrap items-center gap-2">
-                          <h2 className="font-mono-num text-lg font-extrabold text-[#310264]">
+                          <h2 className="font-mono-num text-lg font-extrabold text-[#162E6E]">
                             {selectedFacility.facility_no}
                           </h2>
                           <Badge>{selectedFacility.status}</Badge>
                           <Badge tone="purple">{selectedFacility.structure}</Badge>
                         </div>
-                        <p className="mt-1 text-xs text-[#5B4D72]">
+                        <p className="mt-1 text-xs text-[#4A5878]">
                           <strong>{productLabel(selectedFacility.product_family)}</strong>
                           {selectedFacility.product_subtype
                             ? ` (${selectedFacility.product_subtype.replace(/_/g, ' ')})`
@@ -828,14 +828,14 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
                           <button
                             type="button"
                             onClick={() => onNavigate('sme:assets')}
-                            className="inline-flex items-center gap-1 rounded-lg border border-[#E6E0F0] bg-[#FAF8FC] px-2.5 py-1.5 text-xs font-semibold text-[#310264] hover:bg-[#F6F2FB]"
+                            className="inline-flex items-center gap-1 rounded-lg border border-[#DCE4F2] bg-[#F7F9FE] px-2.5 py-1.5 text-xs font-semibold text-[#162E6E] hover:bg-[#EEF3FD]"
                           >
                             View Collateral <ArrowRight className="h-3 w-3" />
                           </button>
                           <button
                             type="button"
                             onClick={() => onNavigate('sme:repayments', selectedFacility?.id)}
-                            className="inline-flex items-center gap-1 rounded-lg bg-[#310264] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#45078A]"
+                            className="inline-flex items-center gap-1 rounded-lg bg-[#162E6E] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#032695]"
                           >
                             Make Payment <ArrowRight className="h-3 w-3" />
                           </button>
@@ -846,14 +846,14 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
                     {/* Pricing & Governance Grid */}
                     <div>
                       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                        <span className="text-[11px] font-bold uppercase tracking-wider text-[#5B4D72]">
+                        <span className="text-[11px] font-bold uppercase tracking-wider text-[#4A5878]">
                           Contractual Pricing &amp; Mandate Governance
                         </span>
                         <span
                           className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10px] font-bold ${
                             selectedFacility.auto_debit_allowed
                               ? 'border-amber-200 bg-amber-50 text-amber-800'
-                              : 'border-teal-200 bg-teal-50 text-[#0B5C5F]'
+                              : 'border-emerald-200 bg-emerald-50 text-[#14692F]'
                           }`}
                         >
                           <Lock className="h-3 w-3" />
@@ -864,53 +864,53 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
                       </div>
 
                       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 text-xs">
-                        <div className="rounded-xl bg-[#FAF8FC] p-3">
-                          <div className="text-[10px] font-semibold uppercase text-[#5B4D72]">
+                        <div className="rounded-xl bg-[#F7F9FE] p-3">
+                          <div className="text-[10px] font-semibold uppercase text-[#4A5878]">
                             Interest Rate
                           </div>
-                          <div className="mt-1 font-bold text-[#310264]">
+                          <div className="mt-1 font-bold text-[#162E6E]">
                             {formatBpsPct((selectedFacility as any).batch_rate_bps ?? selectedFacility.interest_rate_bps)} /{' '}
                             {selectedFacility.interest_period || 'MONTHLY'}
                           </div>
                         </div>
-                        <div className="rounded-xl bg-[#FAF8FC] p-3">
-                          <div className="text-[10px] font-semibold uppercase text-[#5B4D72]">
+                        <div className="rounded-xl bg-[#F7F9FE] p-3">
+                          <div className="text-[10px] font-semibold uppercase text-[#4A5878]">
                             Access / Maint. Fees
                           </div>
-                          <div className="mt-1 font-bold text-[#310264]">
+                          <div className="mt-1 font-bold text-[#162E6E]">
                             {formatBpsPct(selectedFacility.access_fee_bps)} /{' '}
                             {formatBpsPct(selectedFacility.maintenance_fee_bps)}
                           </div>
                         </div>
-                        <div className="rounded-xl bg-[#FAF8FC] p-3">
-                          <div className="text-[10px] font-semibold uppercase text-[#5B4D72]">
+                        <div className="rounded-xl bg-[#F7F9FE] p-3">
+                          <div className="text-[10px] font-semibold uppercase text-[#4A5878]">
                             Repayment Mode
                           </div>
-                          <div className="mt-1 font-bold text-[#310264]">
+                          <div className="mt-1 font-bold text-[#162E6E]">
                             {selectedFacility.repayment_mode}
                           </div>
                         </div>
-                        <div className="rounded-xl bg-[#FAF8FC] p-3">
-                          <div className="text-[10px] font-semibold uppercase text-[#5B4D72]">
+                        <div className="rounded-xl bg-[#F7F9FE] p-3">
+                          <div className="text-[10px] font-semibold uppercase text-[#4A5878]">
                             Cumulative Disbursed
                           </div>
-                          <div className="mt-1 font-bold tabular-nums text-[#310264]">
+                          <div className="mt-1 font-bold tabular-nums text-[#162E6E]">
                             {formatKes(selectedFacility.disbursed_principal_cents)}
                           </div>
                         </div>
-                        <div className="rounded-xl bg-[#FAF8FC] p-3">
-                          <div className="text-[10px] font-semibold uppercase text-[#5B4D72]">
+                        <div className="rounded-xl bg-[#F7F9FE] p-3">
+                          <div className="text-[10px] font-semibold uppercase text-[#4A5878]">
                             Accrued Interest &amp; Fees
                           </div>
-                          <div className="mt-1 font-bold tabular-nums text-[#F86805]">
+                          <div className="mt-1 font-bold tabular-nums text-[#0149C5]">
                             {formatKes(selectedFacility.accrued_interest_fees_cents)}
                           </div>
                         </div>
-                        <div className="rounded-xl bg-[#FAF8FC] p-3">
-                          <div className="text-[10px] font-semibold uppercase text-[#5B4D72]">
+                        <div className="rounded-xl bg-[#F7F9FE] p-3">
+                          <div className="text-[10px] font-semibold uppercase text-[#4A5878]">
                             Next Due / Maturity
                           </div>
-                          <div className="mt-1 font-bold tabular-nums text-[#310264]">
+                          <div className="mt-1 font-bold tabular-nums text-[#162E6E]">
                             {selectedFacility.next_due_date ||
                               selectedFacility.maturity_date ||
                               'Open Revolving'}
@@ -920,20 +920,20 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
                     </div>
 
                     {/* Active Drawdowns & 3-Constraint Maturity Schedule */}
-                    <div className="border-t border-[#E6E0F0] pt-4">
+                    <div className="border-t border-[#DCE4F2] pt-4">
                       <div className="mb-2 flex items-center justify-between">
-                        <h3 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#310264]">
-                          <Layers className="h-3.5 w-3.5 text-[#5B06B8]" />
+                        <h3 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#162E6E]">
+                          <Layers className="h-3.5 w-3.5 text-[#0B3FA8]" />
                           Drawdowns &amp; 3-Constraint Maturity Schedule
                         </h3>
-                        <span className="text-[11px] text-[#5B4D72]">
+                        <span className="text-[11px] text-[#4A5878]">
                           {selectedFacilityDrawdowns.length} drawdown
                           {selectedFacilityDrawdowns.length === 1 ? '' : 's'}
                         </span>
                       </div>
 
                       {selectedFacilityDrawdowns.length === 0 ? (
-                        <div className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FC] p-4 text-center text-xs text-[#5B4D72]">
+                        <div className="rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-4 text-center text-xs text-[#4A5878]">
                           No individual tranche drawdowns recorded for this facility yet.
                         </div>
                       ) : (
@@ -946,11 +946,11 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
                             return (
                               <div
                                 key={d.id}
-                                className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FC] p-3 text-xs"
+                                className="rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-3 text-xs"
                               >
                                 <div className="flex flex-wrap items-center justify-between gap-2">
                                   <div className="flex items-center gap-2">
-                                    <span className="font-mono-num font-bold text-[#310264]">
+                                    <span className="font-mono-num font-bold text-[#162E6E]">
                                       {d.drawdown_no}
                                     </span>
                                     <Badge>{d.status}</Badge>
@@ -960,7 +960,7 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
                                       </Badge>
                                     )}
                                   </div>
-                                  <span className="text-[11px] font-semibold text-[#310264]">
+                                  <span className="text-[11px] font-semibold text-[#162E6E]">
                                     Due: <strong>{d.effective_due_date}</strong>
                                   </span>
                                 </div>
@@ -968,13 +968,13 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
                                 <div className="mt-2 grid grid-cols-3 gap-2 text-[11px]">
                                   <div>
                                     Disbursed:{' '}
-                                    <strong className="tabular-nums text-[#310264]">
+                                    <strong className="tabular-nums text-[#162E6E]">
                                       {formatKes(d.principal_cents)}
                                     </strong>
                                   </div>
                                   <div>
                                     Outstanding:{' '}
-                                    <strong className="tabular-nums text-[#F86805]">
+                                    <strong className="tabular-nums text-[#0149C5]">
                                       {formatKes(d.outstanding_cents)}
                                     </strong>
                                   </div>
@@ -984,12 +984,12 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
                                 </div>
 
                                 {has3Constraints && (
-                                  <div className="mt-2 grid grid-cols-3 gap-2 rounded-lg border border-[#E6E0F0] bg-white p-2 text-[10px]">
+                                  <div className="mt-2 grid grid-cols-3 gap-2 rounded-lg border border-[#DCE4F2] bg-white p-2 text-[10px]">
                                     <div
                                       className={
                                         d.effective_due_date === d.maturity_30d_date
-                                          ? 'font-bold text-[#310264]'
-                                          : 'text-[#5B4D72]'
+                                          ? 'font-bold text-[#162E6E]'
+                                          : 'text-[#4A5878]'
                                       }
                                     >
                                       30-Day Cap: {d.maturity_30d_date || '—'}
@@ -997,8 +997,8 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
                                     <div
                                       className={
                                         d.effective_due_date === d.maturity_24th_date
-                                          ? 'font-bold text-[#310264]'
-                                          : 'text-[#5B4D72]'
+                                          ? 'font-bold text-[#162E6E]'
+                                          : 'text-[#4A5878]'
                                       }
                                     >
                                       24th Next Month: {d.maturity_24th_date || '—'}
@@ -1006,8 +1006,8 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
                                     <div
                                       className={
                                         d.effective_due_date === d.maturity_next_payroll_date
-                                          ? 'font-bold text-[#310264]'
-                                          : 'text-[#5B4D72]'
+                                          ? 'font-bold text-[#162E6E]'
+                                          : 'text-[#4A5878]'
                                       }
                                     >
                                       Day Pre-Payroll: {d.maturity_next_payroll_date || '—'}
@@ -1022,16 +1022,16 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
                     </div>
 
                     {/* Recent Facility Receipts Mini-Log */}
-                    <div className="border-t border-[#E6E0F0] pt-4">
+                    <div className="border-t border-[#DCE4F2] pt-4">
                       <div className="mb-2 flex items-center justify-between">
-                        <h3 className="text-xs font-bold uppercase tracking-wider text-[#310264]">
+                        <h3 className="text-xs font-bold uppercase tracking-wider text-[#162E6E]">
                           Recent Facility Receipts
                         </h3>
                         {onNavigate && (
                           <button
                             type="button"
                             onClick={() => onNavigate('sme:receipts', selectedFacility.id)}
-                            className="text-[11px] font-semibold text-[#5B06B8] hover:underline"
+                            className="text-[11px] font-semibold text-[#0B3FA8] hover:underline"
                           >
                             View All Receipts &rarr;
                           </button>
@@ -1039,7 +1039,7 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
                       </div>
 
                       {selectedFacilityReceipts.length === 0 ? (
-                        <div className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FC] p-3 text-center text-[11px] text-[#5B4D72]">
+                        <div className="rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-3 text-center text-[11px] text-[#4A5878]">
                           No repayments recorded against {selectedFacility.facility_no} yet.
                         </div>
                       ) : (
@@ -1047,19 +1047,19 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
                           {selectedFacilityReceipts.map((r) => (
                             <div
                               key={r.id}
-                              className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E6E0F0] bg-[#FAF8FC] px-3 py-2 text-xs"
+                              className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] px-3 py-2 text-xs"
                             >
                               <div>
-                                <span className="font-mono-num font-bold text-[#310264]">
+                                <span className="font-mono-num font-bold text-[#162E6E]">
                                   {r.receipt_no}
                                 </span>{' '}
                                 &bull; {r.channel} ({r.external_ref})
-                                <div className="text-[10px] text-[#5B4D72]">
+                                <div className="text-[10px] text-[#4A5878]">
                                   Value date: {r.value_date}
                                 </div>
                               </div>
                               <div className="flex items-center gap-2">
-                                <span className="font-bold tabular-nums text-[#310264]">
+                                <span className="font-bold tabular-nums text-[#162E6E]">
                                   {formatKes(r.amount_cents)}
                                 </span>
                                 <Badge>{r.clearing_status}</Badge>
@@ -1081,7 +1081,7 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
           <div className="pay-section">
             <div className="relative flex flex-wrap items-start justify-between gap-4">
               <div className="space-y-2">
-                <div className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-teal-100">
+                <div className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-emerald-100">
                   <Sparkles className="h-3.5 w-3.5 text-emerald-300" />
                   Guided Credit Origination &amp; Policy v1.0 Sizing
                 </div>
@@ -1095,7 +1095,7 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
                     <button
                       type="button"
                       onClick={() => onNavigate('sme:facilities')}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3.5 py-2 text-xs font-bold text-[#0B5C5F] shadow-sm transition hover:bg-teal-50"
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3.5 py-2 text-xs font-bold text-[#14692F] shadow-sm transition hover:bg-emerald-50"
                     >
                       View Active Credit Lines <ArrowRight className="h-3.5 w-3.5" />
                     </button>
@@ -1129,28 +1129,28 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
 
           {/* 2B. ORIGINATION KPI STRIP */}
           <div className="pay-metrics">
-            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-sm">
-              <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[#5B4D72]">
+            <div className="rounded-2xl border border-[#DCE4F2] bg-white p-4 shadow-sm">
+              <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[#4A5878]">
                 <span>In-Review Applications</span>
-                <Building2 className="h-4 w-4 text-[#0B5C5F]" />
+                <Building2 className="h-4 w-4 text-[#14692F]" />
               </div>
-              <div className="mt-2 font-display text-2xl font-extrabold tabular-nums text-[#310264]">
+              <div className="mt-2 font-display text-2xl font-extrabold tabular-nums text-[#162E6E]">
                 {originationMetrics.inReviewCount}
               </div>
-              <div className="mt-1 text-[11px] text-[#5B4D72]">
+              <div className="mt-1 text-[11px] text-[#4A5878]">
                 Submitted, Underwriting or Conditional
               </div>
             </div>
 
-            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-sm">
-              <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[#5B4D72]">
+            <div className="rounded-2xl border border-[#DCE4F2] bg-white p-4 shadow-sm">
+              <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[#4A5878]">
                 <span>Requested Pipeline</span>
-                <Wallet className="h-4 w-4 text-[#0B5C5F]" />
+                <Wallet className="h-4 w-4 text-[#14692F]" />
               </div>
-              <div className="mt-2 font-display text-2xl font-extrabold tabular-nums text-[#310264]">
+              <div className="mt-2 font-display text-2xl font-extrabold tabular-nums text-[#162E6E]">
                 {formatKes(originationMetrics.requestedPipelineCents)}
               </div>
-              <div className="mt-1 text-[11px] text-[#5B4D72]">
+              <div className="mt-1 text-[11px] text-[#4A5878]">
                 Active underwriting queue value
               </div>
             </div>
@@ -1169,15 +1169,15 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
               </div>
             </div>
 
-            <div className="rounded-2xl border border-teal-200 bg-teal-50/40 p-4 shadow-sm">
-              <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-teal-800">
+            <div className="rounded-2xl border border-emerald-200 bg-emerald-50/40 p-4 shadow-sm">
+              <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-emerald-800">
                 <span>Pledged Collateral Base</span>
-                <Server className="h-4 w-4 text-[#0B5C5F]" />
+                <Server className="h-4 w-4 text-[#14692F]" />
               </div>
-              <div className="mt-2 font-display text-2xl font-extrabold tabular-nums text-[#0B5C5F]">
+              <div className="mt-2 font-display text-2xl font-extrabold tabular-nums text-[#14692F]">
                 {formatKes(originationMetrics.collateralTotalCents)}
               </div>
-              <div className="mt-1 text-[11px] text-teal-800/90">
+              <div className="mt-1 text-[11px] text-emerald-800/90">
                 {originationMetrics.collateralCount} registered collateral asset
                 {originationMetrics.collateralCount === 1 ? '' : 's'}
               </div>
@@ -1189,14 +1189,14 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
             {/* Left Pane: Guided Application Composer */}
             <form
               onSubmit={handleSubmitApplication}
-              className="rounded-2xl border border-[#E6E0F0] bg-white p-5 shadow-sm space-y-5 lg:col-span-7"
+              className="rounded-2xl border border-[#DCE4F2] bg-white p-5 shadow-sm space-y-5 lg:col-span-7"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <h2 className="font-display text-base font-extrabold text-[#310264]">
+                  <h2 className="font-display text-base font-extrabold text-[#162E6E]">
                     Guided Financing Application Composer
                   </h2>
-                  <p className="text-xs text-[#5B4D72]">
+                  <p className="text-xs text-[#4A5878]">
                     Applicant: <strong>{user.fullName}</strong> ({user.role})
                   </p>
                 </div>
@@ -1205,7 +1205,7 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
 
               {/* Interactive Product Family Selector Cards */}
               <div>
-                <div className="mb-2 text-xs font-bold text-[#310264]">
+                <div className="mb-2 text-xs font-bold text-[#162E6E]">
                   1. Select Financing Product
                 </div>
                 <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
@@ -1219,14 +1219,14 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
                         onClick={() => handleSelectProductFamily(key)}
                         className={`rounded-xl border p-3 text-left transition ${
                           active
-                            ? 'border-[#0B5C5F] bg-teal-50/60 ring-2 ring-[#0B5C5F]/15'
-                            : 'border-[#E6E0F0] bg-[#FAF8FC] hover:border-[#0B5C5F]/40'
+                            ? 'border-[#14692F] bg-emerald-50/60 ring-2 ring-[#14692F]/15'
+                            : 'border-[#DCE4F2] bg-[#F7F9FE] hover:border-[#14692F]/40'
                         }`}
                       >
-                        <div className="font-display text-xs font-extrabold text-[#310264]">
+                        <div className="font-display text-xs font-extrabold text-[#162E6E]">
                           {meta.shortLabel}
                         </div>
-                        <p className="mt-1 text-[10px] leading-relaxed text-[#5B4D72]">
+                        <p className="mt-1 text-[10px] leading-relaxed text-[#4A5878]">
                           {meta.tagline}
                         </p>
                       </button>
@@ -1235,7 +1235,7 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
                 </div>
               </div>
 
-              {appForm.productFamily==='PAYROLL_FINANCING' && <label className="block text-xs font-bold text-[#310264]">Payroll request type
+              {appForm.productFamily==='PAYROLL_FINANCING' && <label className="block text-xs font-bold text-[#162E6E]">Payroll request type
                 <select className="mt-1 w-full min-w-0 rounded-xl border px-3 py-2" value={payrollLimit} onChange={e=>{
                   const value=e.target.value;
                   const limit=facilities.find(f=>f.id===value);
@@ -1251,7 +1251,7 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
               {/* Subtype, Structure & Tenor Controls */}
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <div>
-                  <label className="mb-1 block text-xs font-bold text-[#310264]">
+                  <label className="mb-1 block text-xs font-bold text-[#162E6E]">
                     Product Subtype
                   </label>
                   <select
@@ -1260,7 +1260,7 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
                     onChange={(e) =>
                       setAppForm((prev) => ({ ...prev, productSubtype: e.target.value }))
                     }
-                    className="w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FC] px-3 py-2 text-xs font-semibold text-[#310264] focus:border-[#0B5C5F] focus:bg-white focus:outline-none"
+                    className="w-full rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] px-3 py-2 text-xs font-semibold text-[#162E6E] focus:border-[#14692F] focus:bg-white focus:outline-none"
                   >
                     {currentMeta.subtypes.map((s) => (
                       <option key={s.value} value={s.value}>
@@ -1271,7 +1271,7 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
                 </div>
 
                 <div>
-                  <label className="mb-1 block text-xs font-bold text-[#310264]">Structure</label>
+                  <label className="mb-1 block text-xs font-bold text-[#162E6E]">Structure</label>
                   <div className="grid grid-cols-2 gap-1.5">
                     {(['TERM', 'REVOLVING'] as const).map((st) => (
                       <button
@@ -1280,8 +1280,8 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
                         onClick={() => setAppForm((prev) => ({ ...prev, structure: st }))}
                         className={`rounded-xl border py-2 text-xs font-bold transition ${
                           appForm.structure === st
-                            ? 'border-[#0B5C5F] bg-[#0B5C5F] text-white'
-                            : 'border-[#E6E0F0] bg-white text-[#5B4D72] hover:bg-teal-50'
+                            ? 'border-[#14692F] bg-[#14692F] text-white'
+                            : 'border-[#DCE4F2] bg-white text-[#4A5878] hover:bg-emerald-50'
                         }`}
                       >
                         {st}
@@ -1291,7 +1291,7 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
                 </div>
 
                 <div>
-                  <label className="mb-1 block text-xs font-bold text-[#310264]">
+                  <label className="mb-1 block text-xs font-bold text-[#162E6E]">
                     Tenor (Days)
                   </label>
                   <div className="flex items-center gap-1.5">
@@ -1304,7 +1304,7 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
                       onChange={(e) =>
                         setAppForm((prev) => ({ ...prev, tenorDays: Number(e.target.value) || 30 }))
                       }
-                      className="w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FC] px-3 py-2 text-xs font-bold tabular-nums text-[#310264] focus:border-[#0B5C5F] focus:bg-white focus:outline-none"
+                      className="w-full rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] px-3 py-2 text-xs font-bold tabular-nums text-[#162E6E] focus:border-[#14692F] focus:bg-white focus:outline-none"
                     />
                   </div>
                   <div className="mt-1.5 flex gap-1">
@@ -1315,8 +1315,8 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
                         onClick={() => setAppForm((prev) => ({ ...prev, tenorDays: d }))}
                         className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
                           appForm.tenorDays === d
-                            ? 'bg-[#0B5C5F] text-white'
-                            : 'bg-[#FAF8FC] text-[#5B4D72] hover:bg-teal-50'
+                            ? 'bg-[#14692F] text-white'
+                            : 'bg-[#F7F9FE] text-[#4A5878] hover:bg-emerald-50'
                         }`}
                       >
                         {d}d
@@ -1329,7 +1329,7 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
               {payrollLimit&&<PayrollQuote amount={Number(appForm.requestedAmountKes)} net={data.confirmedPayrollCents} line={facilities.find(f=>f.id===payrollLimit)} choose={n=>setAppForm(prev=>({...prev,requestedAmountKes:String(n)}))}/>}
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
-                  <label className="mb-1 block text-xs font-bold text-[#310264]">
+                  <label className="mb-1 block text-xs font-bold text-[#162E6E]">
                     Requested Limit / Principal (KES)
                   </label>
                   <input
@@ -1346,11 +1346,11 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
                         requestedAmountKes: e.target.value,
                       }))
                     }
-                    className="w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FC] px-3 py-2 text-xs font-bold tabular-nums text-[#310264] focus:border-[#0B5C5F] focus:bg-white focus:outline-none"
+                    className="w-full rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] px-3 py-2 text-xs font-bold tabular-nums text-[#162E6E] focus:border-[#14692F] focus:bg-white focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-bold text-[#310264]">
+                  <label className="mb-1 block text-xs font-bold text-[#162E6E]">
                     Monthly Recurring Revenue — MRR (KES)
                   </label>
                   <input
@@ -1362,11 +1362,11 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
                     onChange={(e) =>
                       setAppForm((prev) => ({ ...prev, mrrKes: e.target.value }))
                     }
-                    className="w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FC] px-3 py-2 text-xs font-bold tabular-nums text-[#310264] focus:border-[#0B5C5F] focus:bg-white focus:outline-none"
+                    className="w-full rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] px-3 py-2 text-xs font-bold tabular-nums text-[#162E6E] focus:border-[#14692F] focus:bg-white focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-bold text-[#310264]">
+                  <label className="mb-1 block text-xs font-bold text-[#162E6E]">
                     Monthly Gross Revenue (KES)
                   </label>
                   <input
@@ -1381,11 +1381,11 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
                         monthlyRevenueKes: e.target.value,
                       }))
                     }
-                    className="w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FC] px-3 py-2 text-xs font-bold tabular-nums text-[#310264] focus:border-[#0B5C5F] focus:bg-white focus:outline-none"
+                    className="w-full rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] px-3 py-2 text-xs font-bold tabular-nums text-[#162E6E] focus:border-[#14692F] focus:bg-white focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-bold text-[#310264]">
+                  <label className="mb-1 block text-xs font-bold text-[#162E6E]">
                     Monthly Operating Expenses (KES)
                   </label>
                   <input
@@ -1400,16 +1400,16 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
                         monthlyExpenseKes: e.target.value,
                       }))
                     }
-                    className="w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FC] px-3 py-2 text-xs font-bold tabular-nums text-[#310264] focus:border-[#0B5C5F] focus:bg-white focus:outline-none"
+                    className="w-full rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] px-3 py-2 text-xs font-bold tabular-nums text-[#162E6E] focus:border-[#14692F] focus:bg-white focus:outline-none"
                   />
                 </div>
               </div>
 
               {/* Live Policy v1.0 Pre-Qualification & 70% ARR Sizing Guard */}
-              <div className="rounded-2xl border border-[#E6E0F0] bg-[#FAF8FC] p-4 text-xs space-y-3">
+              <div className="rounded-2xl border border-[#DCE4F2] bg-[#F7F9FE] p-4 text-xs space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5 font-bold text-[#310264]">
-                    <ShieldCheck className="h-4 w-4 text-[#0B5C5F]" />
+                  <div className="flex items-center gap-1.5 font-bold text-[#162E6E]">
+                    <ShieldCheck className="h-4 w-4 text-[#14692F]" />
                     Live Policy v1.0 Pre-Qualification &amp; 70% ARR Sizing Guard
                   </div>
                   <Badge
@@ -1426,26 +1426,26 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
                 </div>
 
                 <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 text-[11px]">
-                  <div className="rounded-xl bg-white p-2.5 border border-[#E6E0F0]">
-                    <div className="text-[#5B4D72]">Computed ARR</div>
-                    <div className="font-bold tabular-nums text-[#310264]">
+                  <div className="rounded-xl bg-white p-2.5 border border-[#DCE4F2]">
+                    <div className="text-[#4A5878]">Computed ARR</div>
+                    <div className="font-bold tabular-nums text-[#162E6E]">
                       KES {policyPreview.arrKes.toLocaleString()}
                     </div>
                   </div>
-                  <div className="rounded-xl bg-white p-2.5 border border-[#E6E0F0]">
-                    <div className="text-[#5B4D72]">DRR (MRR / 30.4)</div>
-                    <div className="font-bold tabular-nums text-[#310264]">
+                  <div className="rounded-xl bg-white p-2.5 border border-[#DCE4F2]">
+                    <div className="text-[#4A5878]">DRR (MRR / 30.4)</div>
+                    <div className="font-bold tabular-nums text-[#162E6E]">
                       KES {policyPreview.drrKes.toLocaleString()}
                     </div>
                   </div>
-                  <div className="rounded-xl bg-white p-2.5 border border-[#E6E0F0]">
-                    <div className="text-[#5B4D72]">70% ARR Ceiling</div>
-                    <div className="font-bold tabular-nums text-[#0B5C5F]">
+                  <div className="rounded-xl bg-white p-2.5 border border-[#DCE4F2]">
+                    <div className="text-[#4A5878]">70% ARR Ceiling</div>
+                    <div className="font-bold tabular-nums text-[#14692F]">
                       KES {policyPreview.arrCap70.toLocaleString()}
                     </div>
                   </div>
-                  <div className="rounded-xl bg-white p-2.5 border border-[#E6E0F0]">
-                    <div className="text-[#5B4D72]">Net Monthly Margin</div>
+                  <div className="rounded-xl bg-white p-2.5 border border-[#DCE4F2]">
+                    <div className="text-[#4A5878]">Net Monthly Margin</div>
                     <div
                       className={`font-bold tabular-nums ${
                         policyPreview.netMarginKes < 0 ? 'text-rose-700' : 'text-emerald-700'
@@ -1458,18 +1458,18 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
 
                 {policyPreview.scoreable && policyPreview.arrCap70 > 0 && (
                   <div>
-                    <div className="flex justify-between text-[10px] text-[#5B4D72]">
+                    <div className="flex justify-between text-[10px] text-[#4A5878]">
                       <span>Requested vs 70% ARR Sizing Ceiling</span>
-                      <span className="font-bold tabular-nums text-[#310264]">
+                      <span className="font-bold tabular-nums text-[#162E6E]">
                         {policyPreview.capRatioPct}% of ceiling
                       </span>
                     </div>
-                    <div className="mt-1 h-2 w-full overflow-hidden rounded-full bg-[#E6E0F0]">
+                    <div className="mt-1 h-2 w-full overflow-hidden rounded-full bg-[#DCE4F2]">
                       <div
                         className={`h-full rounded-full ${
                           policyPreview.affordabilityStatus === 'REVIEW_70PCT_ARR_CAP'
                             ? 'bg-amber-500'
-                            : 'bg-[#0B5C5F]'
+                            : 'bg-[#14692F]'
                         }`}
                         style={{ width: `${Math.min(100, policyPreview.capRatioPct)}%` }}
                       />
@@ -1500,7 +1500,7 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
               {/* Purpose, Collateral Summary & Technical Notes */}
               <div className="space-y-3">
                 <div>
-                  <label className="mb-1 block text-xs font-bold text-[#310264]">
+                  <label className="mb-1 block text-xs font-bold text-[#162E6E]">
                     Financing Purpose &amp; Deployment Use of Proceeds
                   </label>
                   <textarea
@@ -1509,20 +1509,20 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
                     aria-label="Financing Purpose"
                     value={appForm.purpose}
                     onChange={(e) => setAppForm((prev) => ({ ...prev, purpose: e.target.value }))}
-                    className="w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FC] p-3 text-xs text-[#310264] focus:border-[#0B5C5F] focus:bg-white focus:outline-none"
+                    className="w-full rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-3 text-xs text-[#162E6E] focus:border-[#14692F] focus:bg-white focus:outline-none"
                   />
                 </div>
 
                 <div>
                   <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
-                    <label className="text-xs font-bold text-[#310264]">
+                    <label className="text-xs font-bold text-[#162E6E]">
                       Collateral / Security Summary (Optional)
                     </label>
                     {assets.length > 0 && (
                       <button
                         type="button"
                         onClick={handlePrefillCollateral}
-                        className="text-[11px] font-semibold text-[#0B5C5F] hover:underline"
+                        className="text-[11px] font-semibold text-[#14692F] hover:underline"
                       >
                         Prefill from {assets.length} Pledged Assets
                       </button>
@@ -1536,12 +1536,12 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
                       setAppForm((prev) => ({ ...prev, collateralSummary: e.target.value }))
                     }
                     placeholder="e.g. Colocation racks, optical switches, IRU lease rights..."
-                    className="w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FC] px-3 py-2 text-xs text-[#310264] focus:border-[#0B5C5F] focus:bg-white focus:outline-none"
+                    className="w-full rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] px-3 py-2 text-xs text-[#162E6E] focus:border-[#14692F] focus:bg-white focus:outline-none"
                   />
                 </div>
 
                 <div>
-                  <label className="mb-1 block text-xs font-bold text-[#310264]">
+                  <label className="mb-1 block text-xs font-bold text-[#162E6E]">
                     Technical / Network Deployment Notes (Optional)
                   </label>
                   <input
@@ -1552,7 +1552,7 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
                       setAppForm((prev) => ({ ...prev, technicalNotes: e.target.value }))
                     }
                     placeholder="Vendor quotes, rack capacity, expected churn / revenue uplift..."
-                    className="w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FC] px-3 py-2 text-xs text-[#310264] focus:border-[#0B5C5F] focus:bg-white focus:outline-none"
+                    className="w-full rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] px-3 py-2 text-xs text-[#162E6E] focus:border-[#14692F] focus:bg-white focus:outline-none"
                   />
                 </div>
               </div>
@@ -1561,7 +1561,7 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
                 type="submit"
                 disabled={submittingApp || !canApply}
                 title={canApply ? undefined : 'Only the Primary Owner, a Director or the Finance Manager can apply for company credit.'}
-                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#0B5C5F] px-4 py-3 text-xs font-bold text-white shadow-sm transition hover:bg-[#0F766E] disabled:opacity-50"
+                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#14692F] px-4 py-3 text-xs font-bold text-white shadow-sm transition hover:bg-[#387646] disabled:opacity-50"
               >
                 <Send className="h-3.5 w-3.5" />
                 {submittingApp
@@ -1572,17 +1572,17 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
 
             {/* Right Sticky Pane: Application Pipeline & Decision Tracker */}
             <div className="lg:col-span-5">
-              <div className="sticky top-4 rounded-2xl border border-[#E6E0F0] bg-white p-5 shadow-sm space-y-4">
+              <div className="sticky top-4 rounded-2xl border border-[#DCE4F2] bg-white p-5 shadow-sm space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <h2 className="font-display text-base font-extrabold text-[#310264]">
+                    <h2 className="font-display text-base font-extrabold text-[#162E6E]">
                       Application Pipeline &amp; Decisions
                     </h2>
-                    <p className="text-xs text-[#5B4D72]">
+                    <p className="text-xs text-[#4A5878]">
                       Track underwriting scores, affordability checks, and committee outcomes.
                     </p>
                   </div>
-                  <span className="rounded-full bg-[#F6F2FB] px-2.5 py-1 text-xs font-bold text-[#310264]">
+                  <span className="rounded-full bg-[#EEF3FD] px-2.5 py-1 text-xs font-bold text-[#162E6E]">
                     {filteredApplications.length} total
                   </span>
                 </div>
@@ -1602,8 +1602,8 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
                       onClick={() => setAppFilter(key)}
                       className={`rounded-lg px-2.5 py-1.5 text-xs font-semibold transition ${
                         appFilter === key
-                          ? 'bg-[#0B5C5F] text-white'
-                          : 'border border-[#E6E0F0] bg-[#FAF8FC] text-[#5B4D72] hover:bg-teal-50'
+                          ? 'bg-[#14692F] text-white'
+                          : 'border border-[#DCE4F2] bg-[#F7F9FE] text-[#4A5878] hover:bg-emerald-50'
                       }`}
                     >
                       {label}
@@ -1612,7 +1612,7 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
                 </div>
 
                 {filteredApplications.length === 0 ? (
-                  <div className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FC] p-8 text-center text-xs text-[#5B4D72]">
+                  <div className="rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-8 text-center text-xs text-[#4A5878]">
                     No financing applications in this status filter.
                   </div>
                 ) : (
@@ -1622,14 +1622,14 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
                       return (
                         <div
                           key={a.id}
-                          className="rounded-2xl border border-[#E6E0F0] bg-[#FAF8FC] p-4 text-xs space-y-2.5"
+                          className="rounded-2xl border border-[#DCE4F2] bg-[#F7F9FE] p-4 text-xs space-y-2.5"
                         >
                           <div className="flex flex-wrap items-start justify-between gap-2">
                             <div>
-                              <div className="font-mono-num font-extrabold text-[#310264]">
+                              <div className="font-mono-num font-extrabold text-[#162E6E]">
                                 {a.application_no}
                               </div>
-                              <div className="text-[11px] text-[#5B4D72]">
+                              <div className="text-[11px] text-[#4A5878]">
                                 <strong>{productLabel(a.product_family)}</strong> &bull;{' '}
                                 {a.structure} &bull; {a.tenor_days}d
                               </div>
@@ -1638,10 +1638,10 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
                           </div>
 
                           <div className="flex flex-wrap items-baseline justify-between gap-2">
-                            <span className="font-display text-base font-extrabold tabular-nums text-[#310264]">
+                            <span className="font-display text-base font-extrabold tabular-nums text-[#162E6E]">
                               {formatKes(a.requested_amount_cents)}
                             </span>
-                            <span className="text-[10px] text-[#5B4D72]">
+                            <span className="text-[10px] text-[#4A5878]">
                               Submitted {formatDateShort(a.created_at)}
                             </span>
                           </div>
@@ -1664,12 +1664,12 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
                                   <div key={String(idx)} className="flex-1">
                                     <div
                                       className={`h-1.5 rounded-full ${
-                                        reached ? 'bg-[#0B5C5F]' : 'bg-[#E6E0F0]'
+                                        reached ? 'bg-[#14692F]' : 'bg-[#DCE4F2]'
                                       }`}
                                     />
                                     <div
                                       className={`mt-1 truncate ${
-                                        reached ? 'text-[#0B5C5F]' : 'text-[#5B4D72]/70'
+                                        reached ? 'text-[#14692F]' : 'text-[#4A5878]/70'
                                       }`}
                                     >
                                       {lbl}
@@ -1683,7 +1683,7 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
                           {/* Underwriting Pills */}
                           <div className="flex flex-wrap items-center gap-1.5">
                             {a.risk_score !== null && a.risk_score !== undefined && (
-                              <span className="rounded-md bg-white border border-[#E6E0F0] px-2 py-0.5 text-[10px] font-bold text-[#310264]">
+                              <span className="rounded-md bg-white border border-[#DCE4F2] px-2 py-0.5 text-[10px] font-bold text-[#162E6E]">
                                 Score: {a.risk_score} ({a.risk_grade || '—'})
                               </span>
                             )}
@@ -1702,7 +1702,7 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
                             )}
                           </div>
 
-                          <p className="text-[11px] text-[#5B4D72]">{a.purpose}</p>
+                          <p className="text-[11px] text-[#4A5878]">{a.purpose}</p>
 
                           {a.decision_rationale && (
                             <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-2.5 text-[11px] text-emerald-900">

@@ -29,11 +29,11 @@ class PortalRecovery extends React.Component<React.PropsWithChildren, { failed: 
   render() {
     if (!this.state.failed) return this.props.children;
     return (
-      <main className="flex min-h-screen items-center justify-center bg-[#310264] p-6 text-center text-white">
+      <main className="flex min-h-screen items-center justify-center bg-[#162E6E] p-6 text-center text-white">
         <div role="alert" className="max-w-sm space-y-4">
           <h1 className="text-xl font-bold">MKASH couldn’t load this page</h1>
           <p>Check your connection and reload to get the latest version.</p>
-          <button className="rounded-xl bg-[#29d6ae] px-6 py-3 font-bold text-[#230249]" onClick={() => window.location.reload()}>Reload page</button>
+          <button className="rounded-xl bg-[#5FD57B] px-6 py-3 font-bold text-[#0E1F4D]" onClick={() => window.location.reload()}>Reload page</button>
         </div>
       </main>
     );
@@ -50,11 +50,11 @@ function unavailable(duplicate: boolean) {
   // "Duplicate tab" can copy sessionStorage. Never revoke the original's token.
   clearStoredAuth();
   root.render(
-    <main className="flex min-h-screen items-center justify-center bg-[#310264] p-6 text-center text-white">
+    <main className="flex min-h-screen items-center justify-center bg-[#162E6E] p-6 text-center text-white">
       <div role="alert" className="max-w-sm space-y-4">
         <h1 className="text-xl font-bold">{duplicate ? 'MKASH is open in another tab' : 'Secure tab access unavailable'}</h1>
         <p>{duplicate ? 'Return to that tab, or close it and try again here.' : 'Open this portal over HTTPS in an up-to-date browser.'}</p>
-        <button className="rounded-xl bg-[#29d6ae] px-6 py-3 font-bold text-[#230249]" onClick={() => location.reload()}>Try again</button>
+        <button className="rounded-xl bg-[#5FD57B] px-6 py-3 font-bold text-[#0E1F4D]" onClick={() => location.reload()}>Try again</button>
       </div>
     </main>
   );

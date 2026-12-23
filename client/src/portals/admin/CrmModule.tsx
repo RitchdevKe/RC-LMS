@@ -48,11 +48,11 @@ function crmTone(status: string): 'teal' | 'orange' | 'magenta' | 'purple' {
 }
 
 function channelIcon(type: string) {
-  if (type === 'CALL') return <Phone className="h-3.5 w-3.5 text-[#F86805]" />;
-  if (type === 'WHATSAPP') return <MessageSquare className="h-3.5 w-3.5 text-[#087F8C]" />;
-  if (type === 'EMAIL') return <Mail className="h-3.5 w-3.5 text-[#9403AC]" />;
-  if (type === 'MEETING') return <Users className="h-3.5 w-3.5 text-[#310264]" />;
-  return <CalendarClock className="h-3.5 w-3.5 text-[#A30653]" />;
+  if (type === 'CALL') return <Phone className="h-3.5 w-3.5 text-[#0149C5]" />;
+  if (type === 'WHATSAPP') return <MessageSquare className="h-3.5 w-3.5 text-[#17803A]" />;
+  if (type === 'EMAIL') return <Mail className="h-3.5 w-3.5 text-[#0149C5]" />;
+  if (type === 'MEETING') return <Users className="h-3.5 w-3.5 text-[#162E6E]" />;
+  return <CalendarClock className="h-3.5 w-3.5 text-[#B42318]" />;
 }
 
 export const CrmModule: React.FC<CrmModuleProps> = ({
@@ -230,10 +230,10 @@ export const CrmModule: React.FC<CrmModuleProps> = ({
         <>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h1 className="font-display text-xl font-extrabold text-[#310264]">
+              <h1 className="font-display text-xl font-extrabold text-[#162E6E]">
                 Lead Capture & Qualification Desk
               </h1>
-              <p className="text-xs text-[#5B4D72]">
+              <p className="text-xs text-[#4A5878]">
                 Qualify inbound SME, ISP, employer & infrastructure leads and promote qualified prospects to deals
               </p>
             </div>
@@ -271,21 +271,21 @@ export const CrmModule: React.FC<CrmModuleProps> = ({
             />
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#E6E0F0] bg-white px-4 py-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#DCE4F2] bg-white px-4 py-2.5">
             <div className="relative">
-              <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-[#5B4D72]" />
+              <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-[#4A5878]" />
               <input
                 value={leadSearch}
                 onChange={(e) => setLeadSearch(e.target.value)}
                 placeholder="Search business, contact, phone, location..."
-                className="w-64 rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] py-1.5 pl-8 pr-3 text-xs text-[#310264]"
+                className="w-64 rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] py-1.5 pl-8 pr-3 text-xs text-[#162E6E]"
               />
             </div>
             <div className="flex flex-wrap gap-2">
               <select
                 value={leadSourceFilter}
                 onChange={(e) => setLeadSourceFilter(e.target.value)}
-                className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] px-2.5 py-1.5 text-xs font-medium text-[#310264]"
+                className="rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] px-2.5 py-1.5 text-xs font-medium text-[#162E6E]"
               >
                 <option value="ALL">All Sources</option>
                 <option value="WEBSITE">Website</option>
@@ -297,7 +297,7 @@ export const CrmModule: React.FC<CrmModuleProps> = ({
               <select
                 value={leadStatusFilter}
                 onChange={(e) => setLeadStatusFilter(e.target.value)}
-                className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] px-2.5 py-1.5 text-xs font-medium text-[#310264]"
+                className="rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] px-2.5 py-1.5 text-xs font-medium text-[#162E6E]"
               >
                 <option value="ALL">All Statuses</option>
                 {LEAD_STATUSES.map((st) => (
@@ -309,9 +309,9 @@ export const CrmModule: React.FC<CrmModuleProps> = ({
             </div>
           </div>
 
-          <div className="overflow-x-auto rounded-2xl border border-[#E6E0F0] bg-white">
+          <div className="overflow-x-auto rounded-2xl border border-[#DCE4F2] bg-white">
             <table className="w-full text-left text-xs">
-              <thead className="border-b border-[#E6E0F0] bg-[#FAF8FD] text-[11px] font-bold uppercase text-[#5B4D72]">
+              <thead className="border-b border-[#DCE4F2] bg-[#F7F9FE] text-[11px] font-bold uppercase text-[#4A5878]">
                 <tr>
                   <th className="px-4 py-3">Prospect & Contact</th>
                   <th className="px-4 py-3">Segment & Product</th>
@@ -321,36 +321,36 @@ export const CrmModule: React.FC<CrmModuleProps> = ({
                   <th className="px-4 py-3 text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#E6E0F0]">
+              <tbody className="divide-y divide-[#DCE4F2]">
                 {filteredLeads.map((l) => {
                   const isDup = existingSmePhonesAndNames.has(l.business_or_name?.toLowerCase() || '');
                   return (
-                    <tr key={l.id} className="hover:bg-[#FAF8FD]">
+                    <tr key={l.id} className="hover:bg-[#F7F9FE]">
                       <td className="px-4 py-3">
                         <div className="flex items-center gap-1.5">
-                          <span className="font-bold text-[#310264]">{l.business_or_name}</span>
+                          <span className="font-bold text-[#162E6E]">{l.business_or_name}</span>
                           {isDup && (
-                            <span className="rounded-full bg-[#FE9A02]/20 px-1.5 py-0.5 text-[9px] font-bold text-[#C84E00]">
+                            <span className="rounded-full bg-[#7BE495]/20 px-1.5 py-0.5 text-[9px] font-bold text-[#B54708]">
                               Existing SME Match
                             </span>
                           )}
                         </div>
-                        <div className="text-[11px] text-[#5B4D72]">
+                        <div className="text-[11px] text-[#4A5878]">
                           {l.contact_name} • {l.phone} • {l.location}
                         </div>
                       </td>
                       <td className="px-4 py-3">
                         <Badge tone="purple">{l.lead_type}</Badge>
-                        <div className="mt-1 text-[10px] font-semibold text-[#9403AC]">
+                        <div className="mt-1 text-[10px] font-semibold text-[#0149C5]">
                           {l.product_interest}
                         </div>
                       </td>
-                      <td className="px-4 py-3 font-mono-num font-bold text-[#310264]">
+                      <td className="px-4 py-3 font-mono-num font-bold text-[#162E6E]">
                         {formatKes(l.estimated_value_cents)}
                       </td>
                       <td className="px-4 py-3 text-[11px]">
-                        <div className="font-semibold text-[#310264]">{l.source}</div>
-                        <div className="text-[#5B4D72]">
+                        <div className="font-semibold text-[#162E6E]">{l.source}</div>
+                        <div className="text-[#4A5878]">
                           {l.affiliate_name
                             ? `Partner: ${l.affiliate_name}`
                             : l.campaign_name
@@ -376,7 +376,7 @@ export const CrmModule: React.FC<CrmModuleProps> = ({
                               onError(err instanceof Error ? err.message : 'Failed to update lead stage');
                             }
                           }}
-                          className="rounded-lg border border-[#E6E0F0] bg-[#FAF8FD] px-2 py-1 text-[11px] font-bold text-[#310264] disabled:opacity-60"
+                          className="rounded-lg border border-[#DCE4F2] bg-[#F7F9FE] px-2 py-1 text-[11px] font-bold text-[#162E6E] disabled:opacity-60"
                         >
                           {LEAD_STATUSES.map((st) => (
                             <option key={st} value={st}>
@@ -398,7 +398,7 @@ export const CrmModule: React.FC<CrmModuleProps> = ({
                                 onError(err instanceof Error ? err.message : 'Failed to promote lead');
                               }
                             }}
-                            className="inline-flex items-center gap-1 rounded-lg bg-[#310264] px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-[#9403AC]"
+                            className="inline-flex items-center gap-1 rounded-lg bg-[#162E6E] px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-[#0149C5]"
                           >
                             Promote → Opp
                           </button>
@@ -420,10 +420,10 @@ export const CrmModule: React.FC<CrmModuleProps> = ({
         <>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h1 className="font-display text-xl font-extrabold text-[#310264]">
+              <h1 className="font-display text-xl font-extrabold text-[#162E6E]">
                 Campaigns, UTM Attribution & Affiliate Channels
               </h1>
-              <p className="text-xs text-[#5B4D72]">
+              <p className="text-xs text-[#4A5878]">
                 Acquisition spend, cost-per-lead ROI analytics & approved partner introducer network
               </p>
             </div>
@@ -468,14 +468,14 @@ export const CrmModule: React.FC<CrmModuleProps> = ({
               return (
                 <div
                   key={c.id}
-                  className="rounded-2xl border border-[#E6E0F0] bg-white p-5 transition hover:border-[#9403AC]/40"
+                  className="rounded-2xl border border-[#DCE4F2] bg-white p-5 transition hover:border-[#0149C5]/40"
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div>
-                      <span className="rounded-full bg-[#FAF5FD] px-2.5 py-0.5 text-[10px] font-bold text-[#9403AC]">
+                      <span className="rounded-full bg-[#F1F6FF] px-2.5 py-0.5 text-[10px] font-bold text-[#0149C5]">
                         {c.channel} • utm={c.utm_source || 'direct'}
                       </span>
-                      <h3 className="mt-1.5 text-base font-extrabold text-[#310264]">{c.name}</h3>
+                      <h3 className="mt-1.5 text-base font-extrabold text-[#162E6E]">{c.name}</h3>
                     </div>
                     <button
                       type="button"
@@ -499,33 +499,33 @@ export const CrmModule: React.FC<CrmModuleProps> = ({
                     </button>
                   </div>
 
-                  <div className="mt-4 grid grid-cols-4 gap-2 rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-3 text-xs">
+                  <div className="mt-4 grid grid-cols-4 gap-2 rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-3 text-xs">
                     <div>
-                      <div className="text-[10px] text-[#5B4D72]">Budget</div>
-                      <div className="font-mono-num font-bold text-[#310264]">{formatKes(c.budget_cents)}</div>
+                      <div className="text-[10px] text-[#4A5878]">Budget</div>
+                      <div className="font-mono-num font-bold text-[#162E6E]">{formatKes(c.budget_cents)}</div>
                     </div>
                     <div>
-                      <div className="text-[10px] text-[#5B4D72]">Leads</div>
-                      <div className="font-bold text-[#310264]">{c.leads_count}</div>
+                      <div className="text-[10px] text-[#4A5878]">Leads</div>
+                      <div className="font-bold text-[#162E6E]">{c.leads_count}</div>
                     </div>
                     <div>
-                      <div className="text-[10px] text-[#5B4D72]">Cost / Lead</div>
-                      <div className="font-mono-num font-bold text-[#087F8C]">{formatKes(cplCents)}</div>
+                      <div className="text-[10px] text-[#4A5878]">Cost / Lead</div>
+                      <div className="font-mono-num font-bold text-[#17803A]">{formatKes(cplCents)}</div>
                     </div>
                     <div>
-                      <div className="text-[10px] text-[#5B4D72]">Cost / Acq</div>
-                      <div className="font-mono-num font-bold text-[#F86805]">{formatKes(cpaCents)}</div>
+                      <div className="text-[10px] text-[#4A5878]">Cost / Acq</div>
+                      <div className="font-mono-num font-bold text-[#0149C5]">{formatKes(cpaCents)}</div>
                     </div>
                   </div>
 
                   <div className="mt-3">
                     <div className="flex justify-between text-[11px] font-semibold">
-                      <span className="text-[#5B4D72]">Lead → Deal Conversion ({c.conversions_count} won)</span>
-                      <span className="font-mono-num text-[#310264]">{convPct}%</span>
+                      <span className="text-[#4A5878]">Lead → Deal Conversion ({c.conversions_count} won)</span>
+                      <span className="font-mono-num text-[#162E6E]">{convPct}%</span>
                     </div>
-                    <div className="mt-1 h-2 overflow-hidden rounded-full bg-[#E6E0F0]">
+                    <div className="mt-1 h-2 overflow-hidden rounded-full bg-[#DCE4F2]">
                       <div
-                        className="h-full rounded-full bg-gradient-to-r from-[#310264] to-[#087F8C]"
+                        className="h-full rounded-full bg-gradient-to-r from-[#162E6E] to-[#126430]"
                         style={{ width: `${Math.min(100, convPct)}%` }}
                       />
                     </div>
@@ -536,19 +536,19 @@ export const CrmModule: React.FC<CrmModuleProps> = ({
           </div>
 
           {/* Active Affiliate & BD Introducer Partners */}
-          <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5">
-            <h2 className="mb-3 text-sm font-extrabold text-[#310264]">
+          <div className="rounded-2xl border border-[#DCE4F2] bg-white p-5">
+            <h2 className="mb-3 text-sm font-extrabold text-[#162E6E]">
               Active Affiliate & BD Attribution Partners ({affiliates.length})
             </h2>
             <div className="grid gap-3 sm:grid-cols-2">
               {affiliates.map((a) => (
                 <div
                   key={a.id}
-                  className="flex items-center justify-between rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-3.5 text-xs"
+                  className="flex items-center justify-between rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-3.5 text-xs"
                 >
                   <div>
-                    <div className="font-bold text-[#310264]">{a.full_name}</div>
-                    <div className="font-mono-num text-[11px] text-[#9403AC]">
+                    <div className="font-bold text-[#162E6E]">{a.full_name}</div>
+                    <div className="font-mono-num text-[11px] text-[#0149C5]">
                       Code: {a.affiliate_code} • {a.category}
                     </div>
                   </div>
@@ -565,12 +565,12 @@ export const CrmModule: React.FC<CrmModuleProps> = ({
         <>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h1 className="font-display text-xl font-extrabold text-[#310264]">
+              <h1 className="font-display text-xl font-extrabold text-[#162E6E]">
                 Business Opportunities Pipeline Board
               </h1>
-              <p className="text-xs text-[#5B4D72]">
+              <p className="text-xs text-[#4A5878]">
                 Weighted Revenue Forecast:{' '}
-                <strong className="font-mono-num text-[#087F8C]">{formatKes(weightedForecastCents)}</strong> • Track SME, ISP & Infra financing deals into Underwriting
+                <strong className="font-mono-num text-[#17803A]">{formatKes(weightedForecastCents)}</strong> • Track SME, ISP & Infra financing deals into Underwriting
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -578,7 +578,7 @@ export const CrmModule: React.FC<CrmModuleProps> = ({
                 <button
                   type="button"
                   onClick={() => setShowLostOpps((p) => !p)}
-                  className="rounded-xl border border-[#E6E0F0] bg-white px-3 py-2 text-xs font-semibold text-[#5B4D72] hover:text-[#310264]"
+                  className="rounded-xl border border-[#DCE4F2] bg-white px-3 py-2 text-xs font-semibold text-[#4A5878] hover:text-[#162E6E]"
                 >
                   {showLostOpps ? 'Hide Lost Deals' : `Show Lost Deals (${opportunities.filter((o) => o.stage === 'LOST').length})`}
                 </button>
@@ -602,54 +602,54 @@ export const CrmModule: React.FC<CrmModuleProps> = ({
               return (
                 <div
                   key={stage}
-                  className="flex flex-col rounded-2xl border border-[#E6E0F0] bg-[#FAF8FD] p-3"
+                  className="flex flex-col rounded-2xl border border-[#DCE4F2] bg-[#F7F9FE] p-3"
                 >
-                  <div className="mb-3 flex items-center justify-between border-b border-[#E6E0F0] pb-2">
+                  <div className="mb-3 flex items-center justify-between border-b border-[#DCE4F2] pb-2">
                     <div>
-                      <div className="text-[11px] font-extrabold uppercase tracking-wider text-[#310264]">
+                      <div className="text-[11px] font-extrabold uppercase tracking-wider text-[#162E6E]">
                         {stage}
                       </div>
-                      <div className="font-mono-num text-[10px] font-bold text-[#5B4D72]">
+                      <div className="font-mono-num text-[10px] font-bold text-[#4A5878]">
                         {formatKes(colSum)}
                       </div>
                     </div>
-                    <span className="rounded-full bg-[#310264] px-2 py-0.5 text-[10px] font-bold text-white">
+                    <span className="rounded-full bg-[#162E6E] px-2 py-0.5 text-[10px] font-bold text-white">
                       {colOpps.length}
                     </span>
                   </div>
 
                   <div className="space-y-2.5">
                     {colOpps.length === 0 && (
-                      <div className="rounded-xl border border-dashed border-[#E6E0F0] bg-white/60 p-4 text-center text-[11px] text-[#5B4D72]">
+                      <div className="rounded-xl border border-dashed border-[#DCE4F2] bg-white/60 p-4 text-center text-[11px] text-[#4A5878]">
                         No deals in {stage}
                       </div>
                     )}
                     {colOpps.map((o) => (
                       <div
                         key={o.id}
-                        className="rounded-xl border border-[#E6E0F0] bg-white p-3.5 text-xs shadow-xs"
+                        className="rounded-xl border border-[#DCE4F2] bg-white p-3.5 text-xs shadow-xs"
                       >
                         <div className="flex items-start justify-between gap-1.5">
-                          <span className="rounded-md bg-[#FAF5FD] px-1.5 py-0.5 text-[9px] font-bold text-[#9403AC]">
+                          <span className="rounded-md bg-[#F1F6FF] px-1.5 py-0.5 text-[9px] font-bold text-[#0149C5]">
                             {o.product_family}
                           </span>
-                          <span className="font-mono-num text-[10px] font-extrabold text-[#087F8C]">
+                          <span className="font-mono-num text-[10px] font-extrabold text-[#17803A]">
                             {o.probability}% prob
                           </span>
                         </div>
-                        <div className="mt-1.5 font-bold text-[#310264]">{o.title}</div>
-                        <div className="mt-0.5 text-[11px] text-[#5B4D72]">
+                        <div className="mt-1.5 font-bold text-[#162E6E]">{o.title}</div>
+                        <div className="mt-0.5 text-[11px] text-[#4A5878]">
                           {o.entity_name} • {o.owner_name}
                         </div>
-                        <div className="mt-2 font-mono-num text-sm font-extrabold text-[#F86805]">
+                        <div className="mt-2 font-mono-num text-sm font-extrabold text-[#0149C5]">
                           {formatKes(o.proposed_amount_cents)}
                         </div>
-                        <div className="mt-1 text-[10px] text-[#5B4D72]">
+                        <div className="mt-1 text-[10px] text-[#4A5878]">
                           Close: {o.expected_close_date || 'TBD'}
                         </div>
 
                         {o.stage !== 'WON' && (canEdit || canApprove) && (
-                          <div className="mt-3 space-y-1.5 border-t border-[#E6E0F0] pt-2">
+                          <div className="mt-3 space-y-1.5 border-t border-[#DCE4F2] pt-2">
                             {canEdit && (
                               <select
                                 value={o.stage}
@@ -665,7 +665,7 @@ export const CrmModule: React.FC<CrmModuleProps> = ({
                                     onError(err instanceof Error ? err.message : 'Failed to update opportunity stage');
                                   }
                                 }}
-                                className="w-full rounded-lg border border-[#E6E0F0] bg-[#FAF8FD] px-2 py-1 text-[10px] font-bold text-[#310264]"
+                                className="w-full rounded-lg border border-[#DCE4F2] bg-[#F7F9FE] px-2 py-1 text-[10px] font-bold text-[#162E6E]"
                               >
                                 {OPP_STAGES.filter((st) => st !== 'WON').map((st) => (
                                   <option key={st} value={st}>
@@ -687,7 +687,7 @@ export const CrmModule: React.FC<CrmModuleProps> = ({
                                     onError(err instanceof Error ? err.message : 'Failed to convert opportunity');
                                   }
                                 }}
-                                className="inline-flex w-full items-center justify-center gap-1 rounded-lg bg-[#310264] py-1.5 text-[10px] font-semibold text-white hover:bg-[#9403AC]"
+                                className="inline-flex w-full items-center justify-center gap-1 rounded-lg bg-[#162E6E] py-1.5 text-[10px] font-semibold text-white hover:bg-[#0149C5]"
                               >
                                 Convert to Credit App <ArrowRight className="h-3 w-3" />
                               </button>
@@ -709,10 +709,10 @@ export const CrmModule: React.FC<CrmModuleProps> = ({
         <>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h1 className="font-display text-xl font-extrabold text-[#310264]">
+              <h1 className="font-display text-xl font-extrabold text-[#162E6E]">
                 Relationship Timeline & RM Workload
               </h1>
-              <p className="text-xs text-[#5B4D72]">
+              <p className="text-xs text-[#4A5878]">
                 Log omnichannel calls, WhatsApp chats, meetings, follow-up SLA tasks & manage RM territories
               </p>
             </div>
@@ -724,8 +724,8 @@ export const CrmModule: React.FC<CrmModuleProps> = ({
                   onClick={() => setActFilter(ch)}
                   className={`rounded-xl px-3 py-1.5 font-semibold transition ${
                     actFilter === ch
-                      ? 'bg-[#310264] text-white'
-                      : 'border border-[#E6E0F0] bg-white text-[#5B4D72] hover:text-[#310264]'
+                      ? 'bg-[#162E6E] text-white'
+                      : 'border border-[#DCE4F2] bg-white text-[#4A5878] hover:text-[#162E6E]'
                   }`}
                 >
                   {ch}
@@ -737,8 +737,8 @@ export const CrmModule: React.FC<CrmModuleProps> = ({
           <div className="grid gap-5 lg:grid-cols-12">
             {/* Left (5 cols): Activity Logger + Open SLA Tasks */}
             <div className="space-y-4 lg:col-span-5">
-              <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5">
-                <h2 className="mb-3 text-sm font-extrabold text-[#310264]">Log Relationship Activity</h2>
+              <div className="rounded-2xl border border-[#DCE4F2] bg-white p-5">
+                <h2 className="mb-3 text-sm font-extrabold text-[#162E6E]">Log Relationship Activity</h2>
                 <form
                   onSubmit={async (e) => {
                     e.preventDefault();
@@ -769,7 +769,7 @@ export const CrmModule: React.FC<CrmModuleProps> = ({
                             : leads[0]?.id || '';
                         setActForm({ ...actForm, entityType: t, entityId: nextId });
                       }}
-                      className="rounded-xl border border-[#E6E0F0] px-2.5 py-2"
+                      className="rounded-xl border border-[#DCE4F2] px-2.5 py-2"
                     >
                       <option value="SME">SME / Employer</option>
                       <option value="INDIVIDUAL">Individual Borrower</option>
@@ -779,7 +779,7 @@ export const CrmModule: React.FC<CrmModuleProps> = ({
                       required
                       value={actForm.entityId}
                       onChange={(e) => setActForm({ ...actForm, entityId: e.target.value })}
-                      className="rounded-xl border border-[#E6E0F0] px-2.5 py-2"
+                      className="rounded-xl border border-[#DCE4F2] px-2.5 py-2"
                     >
                       {(actForm.entityType === 'SME'
                         ? smes
@@ -802,7 +802,7 @@ export const CrmModule: React.FC<CrmModuleProps> = ({
                     <select
                       value={actForm.activityType}
                       onChange={(e) => setActForm({ ...actForm, activityType: e.target.value as any })}
-                      className="rounded-xl border border-[#E6E0F0] px-2.5 py-2"
+                      className="rounded-xl border border-[#DCE4F2] px-2.5 py-2"
                     >
                       <option value="CALL">Phone Call</option>
                       <option value="WHATSAPP">WhatsApp</option>
@@ -815,7 +815,7 @@ export const CrmModule: React.FC<CrmModuleProps> = ({
                       type="date"
                       value={actForm.dueDate}
                       onChange={(e) => setActForm({ ...actForm, dueDate: e.target.value })}
-                      className="rounded-xl border border-[#E6E0F0] px-2.5 py-2"
+                      className="rounded-xl border border-[#DCE4F2] px-2.5 py-2"
                       title="Follow-up due date"
                     />
                   </div>
@@ -825,7 +825,7 @@ export const CrmModule: React.FC<CrmModuleProps> = ({
                     placeholder="Subject (e.g. Discuss Q4 rack colocation expansion)"
                     value={actForm.subject}
                     onChange={(e) => setActForm({ ...actForm, subject: e.target.value })}
-                    className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+                    className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
                   />
                   <textarea
                     required
@@ -833,7 +833,7 @@ export const CrmModule: React.FC<CrmModuleProps> = ({
                     placeholder="Summary & Agreed Next Steps..."
                     value={actForm.summary}
                     onChange={(e) => setActForm({ ...actForm, summary: e.target.value })}
-                    className="w-full rounded-xl border border-[#E6E0F0] p-2.5"
+                    className="w-full rounded-xl border border-[#DCE4F2] p-2.5"
                   />
                   {canAdd && (
                     <button type="submit" className="rc-btn-primary w-full rounded-xl py-2.5 font-semibold">
@@ -844,22 +844,22 @@ export const CrmModule: React.FC<CrmModuleProps> = ({
               </div>
 
               {/* Open Follow-Up SLA Tasks */}
-              <div className="rounded-2xl border border-[#FE9A02]/50 bg-white p-5">
-                <h2 className="mb-3 text-sm font-extrabold text-[#310264]">
+              <div className="rounded-2xl border border-[#7BE495]/50 bg-white p-5">
+                <h2 className="mb-3 text-sm font-extrabold text-[#162E6E]">
                   Open Follow-Up SLA Tasks ({openTasks.length})
                 </h2>
                 <div className="space-y-2 text-xs">
                   {openTasks.length === 0 && (
-                    <p className="text-[#5B4D72]">No pending follow-up tasks.</p>
+                    <p className="text-[#4A5878]">No pending follow-up tasks.</p>
                   )}
                   {openTasks.map((t) => (
                     <div
                       key={t.id}
-                      className="flex items-center justify-between gap-2 rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-3"
+                      className="flex items-center justify-between gap-2 rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-3"
                     >
                       <div>
-                        <div className="font-bold text-[#310264]">{t.subject}</div>
-                        <div className="text-[11px] text-[#5B4D72]">
+                        <div className="font-bold text-[#162E6E]">{t.subject}</div>
+                        <div className="text-[11px] text-[#4A5878]">
                           {t.entity_name} • Due: {t.due_date || 'ASAP'}
                         </div>
                       </div>
@@ -878,7 +878,7 @@ export const CrmModule: React.FC<CrmModuleProps> = ({
                               onError(err instanceof Error ? err.message : 'Failed to complete task');
                             }
                           }}
-                          className="rounded-lg bg-[#087F8C] px-2.5 py-1 text-[10px] font-bold text-white"
+                          className="rounded-lg bg-[#17803A] px-2.5 py-1 text-[10px] font-bold text-white"
                         >
                           Mark Done
                         </button>
@@ -891,35 +891,35 @@ export const CrmModule: React.FC<CrmModuleProps> = ({
 
             {/* Right (7 cols): Chronological Timeline + RM Workload */}
             <div className="space-y-4 lg:col-span-7">
-              <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5">
-                <h2 className="mb-3 text-sm font-extrabold text-[#310264]">
+              <div className="rounded-2xl border border-[#DCE4F2] bg-white p-5">
+                <h2 className="mb-3 text-sm font-extrabold text-[#162E6E]">
                   Chronological Engagement Stream ({filteredActivities.length})
                 </h2>
                 <div className="space-y-2.5 text-xs">
                   {filteredActivities.length === 0 ? (
-                    <div className="rounded-xl border border-dashed border-[#E6E0F0] p-6 text-center text-[#5B4D72]">
+                    <div className="rounded-xl border border-dashed border-[#DCE4F2] p-6 text-center text-[#4A5878]">
                       No engagements logged for this filter yet. Record a call, WhatsApp check-in, or meeting on the left.
                     </div>
                   ) : (
                     filteredActivities.map((a) => (
                       <div
                         key={a.id}
-                        className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-3.5"
+                        className="rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-3.5"
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="flex items-center gap-2">
                             {channelIcon(a.activity_type)}
-                            <span className="font-bold text-[#310264]">{a.subject}</span>
+                            <span className="font-bold text-[#162E6E]">{a.subject}</span>
                             <Badge tone="purple">{a.entity_name || a.entity_id}</Badge>
                           </div>
                           <div className="flex items-center gap-2">
                             <Badge tone={crmTone(a.status)}>{a.status}</Badge>
-                            <span className="text-[10px] text-[#5B4D72]">{a.owner_name}</span>
+                            <span className="text-[10px] text-[#4A5878]">{a.owner_name}</span>
                           </div>
                         </div>
-                        <p className="mt-1.5 text-[#5B4D72]">{a.summary}</p>
+                        <p className="mt-1.5 text-[#4A5878]">{a.summary}</p>
                         {a.due_date && (
-                          <div className="mt-1 text-[10px] font-semibold text-[#F86805]">
+                          <div className="mt-1 text-[10px] font-semibold text-[#0149C5]">
                             Follow-up due: {a.due_date}
                           </div>
                         )}
@@ -930,21 +930,21 @@ export const CrmModule: React.FC<CrmModuleProps> = ({
               </div>
 
               {/* RM Portfolio Distribution */}
-              <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5">
-                <h2 className="mb-3 text-sm font-extrabold text-[#310264]">
+              <div className="rounded-2xl border border-[#DCE4F2] bg-white p-5">
+                <h2 className="mb-3 text-sm font-extrabold text-[#162E6E]">
                   Relationship Manager Portfolio Workload
                 </h2>
                 <div className="grid gap-2.5 sm:grid-cols-2 text-xs">
                   {rmWorkload.map(([rm, stats]) => (
                     <div
                       key={rm}
-                      className="flex items-center justify-between rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-3"
+                      className="flex items-center justify-between rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-3"
                     >
                       <div className="flex items-center gap-2">
-                        <UserCheck className="h-4 w-4 text-[#9403AC]" />
-                        <span className="font-bold text-[#310264]">{rm}</span>
+                        <UserCheck className="h-4 w-4 text-[#0149C5]" />
+                        <span className="font-bold text-[#162E6E]">{rm}</span>
                       </div>
-                      <span className="text-[11px] font-semibold text-[#5B4D72]">
+                      <span className="text-[11px] font-semibold text-[#4A5878]">
                         {stats.smes} SME • {stats.inds} Ind • {stats.opps} Opp
                       </span>
                     </div>
@@ -978,7 +978,7 @@ export const CrmModule: React.FC<CrmModuleProps> = ({
             <select
               value={leadForm.leadType}
               onChange={(e) => setLeadForm({ ...leadForm, leadType: e.target.value })}
-              className="rounded-xl border border-[#E6E0F0] px-3 py-2"
+              className="rounded-xl border border-[#DCE4F2] px-3 py-2"
             >
               <option value="SME">SME Corporate</option>
               <option value="ISP_TELECOM">ISP / Telecom</option>
@@ -989,7 +989,7 @@ export const CrmModule: React.FC<CrmModuleProps> = ({
             <select
               value={leadForm.productInterest}
               onChange={(e) => setLeadForm({ ...leadForm, productInterest: e.target.value })}
-              className="rounded-xl border border-[#E6E0F0] px-3 py-2"
+              className="rounded-xl border border-[#DCE4F2] px-3 py-2"
             >
               <option value="WORKING_CAPITAL">Working Capital</option>
               <option value="DIGITAL_INFRASTRUCTURE">Digital Infrastructure</option>
@@ -1002,7 +1002,7 @@ export const CrmModule: React.FC<CrmModuleProps> = ({
             placeholder="Business / Prospect Name"
             value={leadForm.businessOrName}
             onChange={(e) => setLeadForm({ ...leadForm, businessOrName: e.target.value })}
-            className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+            className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
           />
           <div className="grid grid-cols-2 gap-2">
             <input
@@ -1010,14 +1010,14 @@ export const CrmModule: React.FC<CrmModuleProps> = ({
               placeholder="Contact Name"
               value={leadForm.contactName}
               onChange={(e) => setLeadForm({ ...leadForm, contactName: e.target.value })}
-              className="rounded-xl border border-[#E6E0F0] px-3 py-2"
+              className="rounded-xl border border-[#DCE4F2] px-3 py-2"
             />
             <input
               required
               placeholder="Phone (+254...)"
               value={leadForm.phone}
               onChange={(e) => setLeadForm({ ...leadForm, phone: e.target.value })}
-              className="rounded-xl border border-[#E6E0F0] px-3 py-2"
+              className="rounded-xl border border-[#DCE4F2] px-3 py-2"
             />
           </div>
           <div className="grid grid-cols-2 gap-2">
@@ -1026,12 +1026,12 @@ export const CrmModule: React.FC<CrmModuleProps> = ({
               placeholder="Contact Email (optional)"
               value={leadForm.email}
               onChange={(e) => setLeadForm({ ...leadForm, email: e.target.value })}
-              className="rounded-xl border border-[#E6E0F0] px-3 py-2"
+              className="rounded-xl border border-[#DCE4F2] px-3 py-2"
             />
             <select
               value={leadForm.affiliateId}
               onChange={(e) => setLeadForm({ ...leadForm, affiliateId: e.target.value })}
-              className="rounded-xl border border-[#E6E0F0] px-3 py-2"
+              className="rounded-xl border border-[#DCE4F2] px-3 py-2"
             >
               <option value="">No Affiliate Partner</option>
               {affiliates.map((a) => (
@@ -1046,21 +1046,21 @@ export const CrmModule: React.FC<CrmModuleProps> = ({
               placeholder="County / Location"
               value={leadForm.location}
               onChange={(e) => setLeadForm({ ...leadForm, location: e.target.value })}
-              className="rounded-xl border border-[#E6E0F0] px-3 py-2"
+              className="rounded-xl border border-[#DCE4F2] px-3 py-2"
             />
             <NumberField
               type="number"
               placeholder="Estimated Value (KES)"
               value={leadForm.estimatedValueKes}
               onChange={(e) => setLeadForm({ ...leadForm, estimatedValueKes: Number(e.target.value) })}
-              className="rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num"
+              className="rounded-xl border border-[#DCE4F2] px-3 py-2 font-mono-num"
             />
           </div>
           <div className="grid grid-cols-2 gap-2">
             <select
               value={leadForm.source}
               onChange={(e) => setLeadForm({ ...leadForm, source: e.target.value })}
-              className="rounded-xl border border-[#E6E0F0] px-3 py-2"
+              className="rounded-xl border border-[#DCE4F2] px-3 py-2"
             >
               <option value="DIRECT">Direct BD</option>
               <option value="WEBSITE">Website Form</option>
@@ -1071,7 +1071,7 @@ export const CrmModule: React.FC<CrmModuleProps> = ({
             <select
               value={leadForm.campaignId}
               onChange={(e) => setLeadForm({ ...leadForm, campaignId: e.target.value })}
-              className="rounded-xl border border-[#E6E0F0] px-3 py-2"
+              className="rounded-xl border border-[#DCE4F2] px-3 py-2"
             >
               <option value="">No Campaign Attribution</option>
               {campaigns.map((c) => (
@@ -1086,7 +1086,7 @@ export const CrmModule: React.FC<CrmModuleProps> = ({
             placeholder="Qualification Notes (optional)"
             value={leadForm.notes}
             onChange={(e) => setLeadForm({ ...leadForm, notes: e.target.value })}
-            className="w-full rounded-xl border border-[#E6E0F0] p-2.5"
+            className="w-full rounded-xl border border-[#DCE4F2] p-2.5"
           />
           <button type="submit" className="rc-btn-primary w-full rounded-xl py-2.5 font-semibold">
             Capture Lead
@@ -1116,13 +1116,13 @@ export const CrmModule: React.FC<CrmModuleProps> = ({
             placeholder="Campaign Name (e.g. Q1 ISP Fiber Expansion Fund)"
             value={cmpForm.name}
             onChange={(e) => setCmpForm({ ...cmpForm, name: e.target.value })}
-            className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+            className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
           />
           <div className="grid grid-cols-2 gap-2">
             <select
               value={cmpForm.channel}
               onChange={(e) => setCmpForm({ ...cmpForm, channel: e.target.value })}
-              className="rounded-xl border border-[#E6E0F0] px-3 py-2"
+              className="rounded-xl border border-[#DCE4F2] px-3 py-2"
             >
               <option value="LINKEDIN_B2B">LinkedIn B2B</option>
               <option value="EMAIL_WHATSAPP">Email / WhatsApp</option>
@@ -1133,17 +1133,17 @@ export const CrmModule: React.FC<CrmModuleProps> = ({
               placeholder="UTM Source (e.g. linkedin_q1)"
               value={cmpForm.utmSource}
               onChange={(e) => setCmpForm({ ...cmpForm, utmSource: e.target.value })}
-              className="rounded-xl border border-[#E6E0F0] px-3 py-2"
+              className="rounded-xl border border-[#DCE4F2] px-3 py-2"
             />
           </div>
           <div>
-            <label className="mb-1 block font-bold text-[#310264]">Budget (KES)</label>
+            <label className="mb-1 block font-bold text-[#162E6E]">Budget (KES)</label>
             <NumberField
               type="number"
               min={0}
               value={cmpForm.budgetKes}
               onChange={(e) => setCmpForm({ ...cmpForm, budgetKes: Number(e.target.value) })}
-              className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num"
+              className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2 font-mono-num"
             />
           </div>
           <button type="submit" className="rc-btn-orange w-full rounded-xl py-2.5 font-semibold">
@@ -1174,15 +1174,15 @@ export const CrmModule: React.FC<CrmModuleProps> = ({
             placeholder="Opportunity title"
             value={oppForm.title}
             onChange={(e) => setOppForm({ ...oppForm, title: e.target.value })}
-            className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+            className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
           />
           <div className="grid grid-cols-2 gap-2">
             <div>
-              <label className="mb-1 block font-bold text-[#310264]">Linked SME (optional)</label>
+              <label className="mb-1 block font-bold text-[#162E6E]">Linked SME (optional)</label>
               <select
                 value={oppForm.smeId}
                 onChange={(e) => setOppForm({ ...oppForm, smeId: e.target.value, leadId: '' })}
-                className="w-full rounded-xl border border-[#E6E0F0] px-2.5 py-2"
+                className="w-full rounded-xl border border-[#DCE4F2] px-2.5 py-2"
               >
                 <option value="">-- Prospect Lead --</option>
                 {smes.map((s) => (
@@ -1193,11 +1193,11 @@ export const CrmModule: React.FC<CrmModuleProps> = ({
               </select>
             </div>
             <div>
-              <label className="mb-1 block font-bold text-[#310264]">Product Family</label>
+              <label className="mb-1 block font-bold text-[#162E6E]">Product Family</label>
               <select
                 value={oppForm.productFamily}
                 onChange={(e) => setOppForm({ ...oppForm, productFamily: e.target.value })}
-                className="w-full rounded-xl border border-[#E6E0F0] px-2.5 py-2"
+                className="w-full rounded-xl border border-[#DCE4F2] px-2.5 py-2"
               >
                 <option value="WORKING_CAPITAL">Working Capital</option>
                 <option value="DIGITAL_INFRASTRUCTURE">Digital Infrastructure</option>
@@ -1208,11 +1208,11 @@ export const CrmModule: React.FC<CrmModuleProps> = ({
           </div>
           {!oppForm.smeId && (
             <div>
-              <label className="mb-1 block font-bold text-[#310264]">Linked Prospect Lead (optional)</label>
+              <label className="mb-1 block font-bold text-[#162E6E]">Linked Prospect Lead (optional)</label>
               <select
                 value={oppForm.leadId}
                 onChange={(e) => setOppForm({ ...oppForm, leadId: e.target.value })}
-                className="w-full rounded-xl border border-[#E6E0F0] px-2.5 py-2"
+                className="w-full rounded-xl border border-[#DCE4F2] px-2.5 py-2"
               >
                 <option value="">-- Unlinked / New Prospect --</option>
                 {leads
@@ -1227,33 +1227,33 @@ export const CrmModule: React.FC<CrmModuleProps> = ({
           )}
           <div className="grid grid-cols-2 gap-2">
             <div>
-              <label className="mb-1 block font-bold text-[#310264]">Amount (KES)</label>
+              <label className="mb-1 block font-bold text-[#162E6E]">Amount (KES)</label>
               <NumberField
                 type="number"
                 required
                 min={50000}
                 value={oppForm.proposedAmountKes}
                 onChange={(e) => setOppForm({ ...oppForm, proposedAmountKes: Number(e.target.value) })}
-                className="w-full rounded-xl border border-[#E6E0F0] px-2.5 py-2 font-mono-num"
+                className="w-full rounded-xl border border-[#DCE4F2] px-2.5 py-2 font-mono-num"
               />
             </div>
             <div>
-              <label className="mb-1 block font-bold text-[#310264]">Expected Close Date</label>
+              <label className="mb-1 block font-bold text-[#162E6E]">Expected Close Date</label>
               <input
                 type="date"
                 value={oppForm.expectedCloseDate}
                 onChange={(e) => setOppForm({ ...oppForm, expectedCloseDate: e.target.value })}
-                className="w-full rounded-xl border border-[#E6E0F0] px-2.5 py-2"
+                className="w-full rounded-xl border border-[#DCE4F2] px-2.5 py-2"
               />
             </div>
           </div>
           <div className="grid grid-cols-2 gap-2">
             <div>
-              <label className="mb-1 block font-bold text-[#310264]">Stage</label>
+              <label className="mb-1 block font-bold text-[#162E6E]">Stage</label>
               <select
                 value={oppForm.stage}
                 onChange={(e) => setOppForm({ ...oppForm, stage: e.target.value as any })}
-                className="w-full rounded-xl border border-[#E6E0F0] px-2.5 py-2"
+                className="w-full rounded-xl border border-[#DCE4F2] px-2.5 py-2"
               >
                 <option value="DISCOVERY">DISCOVERY</option>
                 <option value="PROPOSAL">PROPOSAL</option>
@@ -1262,14 +1262,14 @@ export const CrmModule: React.FC<CrmModuleProps> = ({
               </select>
             </div>
             <div>
-              <label className="mb-1 block font-bold text-[#310264]">Prob (%)</label>
+              <label className="mb-1 block font-bold text-[#162E6E]">Prob (%)</label>
               <NumberField
                 type="number"
                 min={5}
                 max={100}
                 value={oppForm.probability}
                 onChange={(e) => setOppForm({ ...oppForm, probability: Number(e.target.value) })}
-                className="w-full rounded-xl border border-[#E6E0F0] px-2.5 py-2 font-mono-num"
+                className="w-full rounded-xl border border-[#DCE4F2] px-2.5 py-2 font-mono-num"
               />
             </div>
           </div>

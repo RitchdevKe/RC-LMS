@@ -31,14 +31,14 @@ export function SessionPanel() {
     } catch(e) {setNotice(e instanceof Error?e.message:'Could not end session.');}
     finally {setConfirm(''); await refresh(); setBusy(false);}
   }
-  return <section aria-label="Active sessions" className="min-w-0 rounded-2xl border border-violet-100 bg-white p-4 shadow-sm">
+  return <section aria-label="Active sessions" className="min-w-0 rounded-2xl border border-blue-100 bg-white p-4 shadow-sm">
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <h3 className="font-bold text-[#310264]">Active sessions ({sessions.length})</h3>
+      <h3 className="font-bold text-[#162E6E]">Active sessions ({sessions.length})</h3>
       <button type="button" className="min-h-10 rounded-lg border px-3 text-sm font-semibold" onClick={()=>void refresh()} disabled={busy}>Refresh sessions</button>
     </div>
     <p className="text-xs text-slate-600">Last activity in Nairobi time. Ending a session requires the user to sign in again.</p>
     {error && <p role="alert" className="text-rose-700">{error}</p>}
-    <p role="status" className="text-sm text-violet-800">{notice}</p>
+    <p role="status" className="text-sm text-blue-800">{notice}</p>
     <ul className="mt-2 divide-y divide-slate-100">
       {sessions.map(row=><li key={row.ref} className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm">
         <div className="min-w-0 break-words">

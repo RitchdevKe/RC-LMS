@@ -25,13 +25,13 @@ const PORTALS = { SME: 'Payroll portal', CLIENT: 'SME portal' };
 const WEEK = 7 * 86400000;
 const when = (iso: string) => new Date(iso).toLocaleString('en-KE', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Nairobi' });
 const isThisWeek = (e: Enquiry) => Date.now() - new Date(e.created_at).getTime() < WEEK;
-const outline = 'min-h-10 rounded-xl border border-[#D8CFE6] bg-white px-4 text-sm font-semibold text-[#310264] hover:bg-[#F6F4FA] disabled:opacity-60';
-const solid = 'min-h-10 rounded-xl bg-[#310264] px-4 text-sm font-bold text-white hover:bg-[#4B0B8F] disabled:opacity-60';
-const input = 'min-h-11 w-full rounded-xl border border-[#D8CFE6] bg-white px-3 text-sm text-[#1A0D2E]';
+const outline = 'min-h-10 rounded-xl border border-[#C9D4EA] bg-white px-4 text-sm font-semibold text-[#162E6E] hover:bg-[#F3F6FC] disabled:opacity-60';
+const solid = 'min-h-10 rounded-xl bg-[#162E6E] px-4 text-sm font-bold text-white hover:bg-[#052A9B] disabled:opacity-60';
+const input = 'min-h-11 w-full rounded-xl border border-[#C9D4EA] bg-white px-3 text-sm text-[#0F1B3D]';
 
 function Chip({ on, onClick, children }: { on: boolean; onClick: () => void; children: React.ReactNode }) {
   return <button type="button" aria-pressed={on} onClick={onClick}
-    className={'min-h-9 whitespace-nowrap rounded-full border px-4 text-xs font-semibold ' + (on ? 'border-[#310264] bg-[#310264] text-white' : 'border-[#E6E0F0] bg-white text-[#310264] hover:bg-[#F6F4FA]')}>{children}</button>;
+    className={'min-h-9 whitespace-nowrap rounded-full border px-4 text-xs font-semibold ' + (on ? 'border-[#162E6E] bg-[#162E6E] text-white' : 'border-[#DCE4F2] bg-white text-[#162E6E] hover:bg-[#F3F6FC]')}>{children}</button>;
 }
 function StatusPill({ status }: { status: string }) {
   const [label, tone] = STATUSES[status] || [status, 'bg-slate-200 text-slate-800'];
@@ -133,8 +133,8 @@ export function EnquiriesModule({ user }: { user: AuthUser }) {
     <div className="space-y-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="font-display text-xl font-bold text-[#310264]">Enquiries</h1>
-          <p className="text-sm text-[#5B4D72]">Website enquiries and companies registering on the SME and Payroll portals.</p>
+          <h1 className="font-display text-xl font-bold text-[#162E6E]">Enquiries</h1>
+          <p className="text-sm text-[#4A5878]">Website enquiries and companies registering on the SME and Payroll portals.</p>
         </div>
         <div className="flex flex-wrap gap-2">
           {caps?.canAdd && <button type="button" disabled={busy} className={outline + ' inline-flex items-center gap-2'} onClick={() => file.current?.click()}><Upload aria-hidden="true" className="h-4 w-4" />Import CSV</button>}
@@ -151,43 +151,43 @@ export function EnquiriesModule({ user }: { user: AuthUser }) {
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
         {([['Total', list.length], ['This week', count(isThisWeek)], ['Awaiting approval', pending], ['Infrastructure', count((e) => e.enquiry_type === 'INFRASTRUCTURE')],
           ['Overdraft', count((e) => e.enquiry_type === 'OVERDRAFT')], ['Salary advance', count((e) => e.enquiry_type === 'SALARY_ADVANCE')]] as Array<[string, number]>).map(([label, n]) => (
-          <div key={label} className="rounded-2xl border border-[#E6E0F0] bg-white p-4"><div className="text-xs font-semibold text-[#5B4D72]">{label}</div><div className="mt-1 text-2xl font-bold tabular-nums text-[#310264]">{n}</div></div>
+          <div key={label} className="rounded-2xl border border-[#DCE4F2] bg-white p-4"><div className="text-xs font-semibold text-[#4A5878]">{label}</div><div className="mt-1 text-2xl font-bold tabular-nums text-[#162E6E]">{n}</div></div>
         ))}
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative w-full sm:w-72">
-          <Search aria-hidden="true" className="absolute left-3 top-3 h-4 w-4 text-[#5B4D72]" />
+          <Search aria-hidden="true" className="absolute left-3 top-3 h-4 w-4 text-[#4A5878]" />
           <input type="search" aria-label="Search enquiries" placeholder="Search name, company, email" value={search} onChange={(e) => setSearch(e.target.value)} className={input + ' min-h-10 pl-9'} />
         </div>
         <Chip on={show === 'PENDING'} onClick={() => setShow(show === 'PENDING' ? 'ALL' : 'PENDING')}>Awaiting approval{pending ? ` (${pending})` : ''}</Chip>
         <Chip on={show === 'ENQUIRY'} onClick={() => setShow(show === 'ENQUIRY' ? 'ALL' : 'ENQUIRY')}>Enquiries only</Chip>
         <Chip on={week} onClick={() => setWeek(!week)}>This week</Chip>
-        <span aria-hidden="true" className="mx-1 hidden h-6 w-px bg-[#D8CFE6] lg:block" />
+        <span aria-hidden="true" className="mx-1 hidden h-6 w-px bg-[#C9D4EA] lg:block" />
         <Chip on={type === 'ALL'} onClick={() => setType('ALL')}>All types</Chip>
         {Object.entries(TYPES).filter(([key]) => key === type || list.some((e) => e.enquiry_type === key)).map(([key, label]) => <Chip key={key} on={type === key} onClick={() => setType(key)}>{label}</Chip>)}
       </div>
 
-      <div className="overflow-hidden rounded-2xl border border-[#E6E0F0] bg-white">
-        {!rows ? <p role="status" className="p-8 text-center text-sm text-[#5B4D72]">Loading enquiries...</p>
-          : !filtered.length ? <p className="p-8 text-center text-sm text-[#5B4D72]">{list.length ? 'Nothing matches these filters.' : 'No enquiries yet. Import the list from the website, or add one.'}</p>
+      <div className="overflow-hidden rounded-2xl border border-[#DCE4F2] bg-white">
+        {!rows ? <p role="status" className="p-8 text-center text-sm text-[#4A5878]">Loading enquiries...</p>
+          : !filtered.length ? <p className="p-8 text-center text-sm text-[#4A5878]">{list.length ? 'Nothing matches these filters.' : 'No enquiries yet. Import the list from the website, or add one.'}</p>
           : <>
             <table className="hidden w-full text-left text-sm md:table">
-              <thead className="bg-[#FAF8FD] text-xs text-[#5B4D72]"><tr>{['When', 'Type', 'Name', 'Company', 'Contact', 'Status', ''].map((h, i) => <th key={i} scope="col" className="px-4 py-3 font-semibold">{h || <span className="sr-only">Actions</span>}</th>)}</tr></thead>
+              <thead className="bg-[#F7F9FE] text-xs text-[#4A5878]"><tr>{['When', 'Type', 'Name', 'Company', 'Contact', 'Status', ''].map((h, i) => <th key={i} scope="col" className="px-4 py-3 font-semibold">{h || <span className="sr-only">Actions</span>}</th>)}</tr></thead>
               <tbody>{filtered.map((e) => (
-                <tr key={e.id} className="border-t border-[#EFEAF6] align-top">
-                  <td className="whitespace-nowrap px-4 py-3 text-[#5B4D72]">{when(e.created_at)}</td>
-                  <td className="px-4 py-3">{TYPES[e.enquiry_type]}<div className="text-xs text-[#5B4D72]">{SOURCES[e.source] || e.source}</div></td>
-                  <td className="px-4 py-3 font-semibold text-[#310264]">{e.contact_name}</td>
+                <tr key={e.id} className="border-t border-[#E7EDF8] align-top">
+                  <td className="whitespace-nowrap px-4 py-3 text-[#4A5878]">{when(e.created_at)}</td>
+                  <td className="px-4 py-3">{TYPES[e.enquiry_type]}<div className="text-xs text-[#4A5878]">{SOURCES[e.source] || e.source}</div></td>
+                  <td className="px-4 py-3 font-semibold text-[#162E6E]">{e.contact_name}</td>
                   <td className="px-4 py-3">{e.company_name || 'Not given'}</td>
                   <td className="px-4 py-3"><div className="break-all">{e.email}</div><div>{e.phone}</div></td>
                   <td className="px-4 py-3"><StatusPill status={e.status} /></td>
-                  <td className="whitespace-nowrap px-4 py-3 text-right"><button type="button" className="min-h-9 px-2 font-semibold text-[#6A1B9A] underline" onClick={() => show1(e)} aria-label={'View ' + e.contact_name}>View</button></td>
+                  <td className="whitespace-nowrap px-4 py-3 text-right"><button type="button" className="min-h-9 px-2 font-semibold text-[#123EB2] underline" onClick={() => show1(e)} aria-label={'View ' + e.contact_name}>View</button></td>
                 </tr>))}</tbody>
             </table>
-            <ul className="divide-y divide-[#EFEAF6] md:hidden">{filtered.map((e) => (
+            <ul className="divide-y divide-[#E7EDF8] md:hidden">{filtered.map((e) => (
               <li key={e.id}><button type="button" onClick={() => show1(e)} className="flex w-full items-start justify-between gap-3 px-4 py-3 text-left">
-                <span className="min-w-0"><span className="block font-semibold text-[#310264]">{e.contact_name}</span><span className="block text-sm">{e.company_name || TYPES[e.enquiry_type]}</span><span className="block text-xs text-[#5B4D72]">{when(e.created_at)}</span></span>
+                <span className="min-w-0"><span className="block font-semibold text-[#162E6E]">{e.contact_name}</span><span className="block text-sm">{e.company_name || TYPES[e.enquiry_type]}</span><span className="block text-xs text-[#4A5878]">{when(e.created_at)}</span></span>
                 <StatusPill status={e.status} />
               </button></li>))}</ul>
           </>}
@@ -198,24 +198,24 @@ export function EnquiriesModule({ user }: { user: AuthUser }) {
         {open && mode === 'view' && (
           <div className="space-y-4 text-sm">
             {banner}
-            <div className="flex flex-wrap items-center gap-2"><StatusPill status={open.status} />{open.portal && <span className="text-[#5B4D72]">{PORTALS[open.portal]}</span>}{open.signed > 0 && <span className="text-[#5B4D72]">{open.signed} of {approvers} approvals</span>}</div>
+            <div className="flex flex-wrap items-center gap-2"><StatusPill status={open.status} />{open.portal && <span className="text-[#4A5878]">{PORTALS[open.portal]}</span>}{open.signed > 0 && <span className="text-[#4A5878]">{open.signed} of {approvers} approvals</span>}</div>
             {open.email_in_use && <p className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-amber-950">This email already has a portal login. Edit the registration and use a different email before approving.</p>}
             {open.existing_company && <p className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-amber-950"><strong>{open.existing_company}</strong> is already registered with this number. Approving gives this person access to that company, so call the company first.</p>}
-            <dl className="grid gap-3 rounded-xl bg-[#FAF8FD] p-4 sm:grid-cols-2">
+            <dl className="grid gap-3 rounded-xl bg-[#F7F9FE] p-4 sm:grid-cols-2">
               {([['Contact person', open.contact_name], ['Interested in', TYPES[open.enquiry_type]], ['Email', open.email], ['Phone', open.phone], ['Registration number', open.registration_number], ['KRA PIN', open.kra_pin],
                 ['Type of business', open.sector], ['County', open.county], ['Physical address', open.address], ['Employees', open.employees], ['Payday', open.portal === 'SME' && open.payday ? `Day ${open.payday}` : null],
                 ['Policies accepted', open.consent ? when(open.consent.acceptedAt) : null], ['Prepared by', open.prepared_by_name], [open.status === 'DECLINED' ? 'Declined by' : 'Approved by', open.decided_by_name],
                 ['Reason', open.decision_note], ['Company record', open.linked_company], ['Password', open.status === 'APPROVED' ? (open.password_set_at ? 'Set' : 'Not set yet') : null]] as Array<[string, string | number | null]>)
-                .filter(([, v]) => v !== null && v !== '').map(([k, v]) => <div key={k}><dt className="text-xs text-[#5B4D72]">{k}</dt><dd className="break-words font-semibold text-[#310264]">{v}</dd></div>)}
+                .filter(([, v]) => v !== null && v !== '').map(([k, v]) => <div key={k}><dt className="text-xs text-[#4A5878]">{k}</dt><dd className="break-words font-semibold text-[#162E6E]">{v}</dd></div>)}
             </dl>
-            {open.message && <div><h4 className="font-semibold text-[#310264]">Message</h4><p className="mt-1 whitespace-pre-wrap break-words">{open.message}</p></div>}
+            {open.message && <div><h4 className="font-semibold text-[#162E6E]">Message</h4><p className="mt-1 whitespace-pre-wrap break-words">{open.message}</p></div>}
             {caps?.canEdit ? <form onSubmit={(e) => { e.preventDefault(); void run(async () => { await send(`/${open.id}`, 'PATCH', { notes }); return 'Notes saved.'; }); }}>
-              <label htmlFor="enquiry-notes" className="font-semibold text-[#310264]">Notes for the team</label>
+              <label htmlFor="enquiry-notes" className="font-semibold text-[#162E6E]">Notes for the team</label>
               <textarea id="enquiry-notes" rows={2} maxLength={4000} value={notes} onChange={(e) => setNotes(e.target.value)} className={input + ' mt-1 py-2'} />
               {notes !== (open.notes || '') && <button type="submit" disabled={busy} className={outline + ' mt-2'}>Save notes</button>}
             </form> : open.notes && <p><strong>Notes:</strong> {open.notes}</p>}
-            {open.status === 'PENDING' && !open.can_decide && caps?.canApprove && <p className="text-[#5B4D72]">You prepared or already approved this registration. Another approver must decide it.</p>}
-            <div className="flex flex-wrap gap-2 border-t border-[#EFEAF6] pt-4">
+            {open.status === 'PENDING' && !open.can_decide && caps?.canApprove && <p className="text-[#4A5878]">You prepared or already approved this registration. Another approver must decide it.</p>}
+            <div className="flex flex-wrap gap-2 border-t border-[#E7EDF8] pt-4">
               {open.can_decide && <button type="button" disabled={busy || open.email_in_use} className={solid} onClick={() => void approve(open)}>{busy ? 'Please wait...' : 'Approve and give access'}</button>}
               {open.can_decide && <button type="button" disabled={busy} className={outline} onClick={() => { setMode('decline'); setMessage(null); }}>Decline</button>}
               {caps?.canAdd && open.kind === 'ENQUIRY' && <button type="button" disabled={busy} className={solid} onClick={() => startRegister(open)}>Upgrade to registration</button>}
@@ -232,18 +232,18 @@ export function EnquiriesModule({ user }: { user: AuthUser }) {
             const r = await send<{ emailSent: boolean }>(`/${open.id}/decision`, 'POST', { decision: 'DECLINE', reason });
             return r.emailSent ? 'Declined. The applicant was told by email.' : 'Declined. No email was sent, so let the applicant know.'; })) setMode('view'); }}>
             {banner}
-            <label htmlFor="decline-reason" className="font-semibold text-[#310264]">Why are you declining it?</label>
+            <label htmlFor="decline-reason" className="font-semibold text-[#162E6E]">Why are you declining it?</label>
             <textarea id="decline-reason" required autoFocus rows={3} maxLength={1000} value={reason} onChange={(e) => setReason(e.target.value)} className={input + ' py-2'} />
-            <p className="text-[#5B4D72]">Only MKASH staff see this reason.</p>
+            <p className="text-[#4A5878]">Only MKASH staff see this reason.</p>
             <div className="flex gap-2"><button type="submit" disabled={busy || !reason.trim()} className={solid}>Decline registration</button><button type="button" className={outline} onClick={() => setMode('view')}>Back</button></div>
           </form>
         )}
         {open && mode === 'register' && (
           <form className="space-y-4 text-sm" onSubmit={async (e) => { e.preventDefault(); if (await run(async () => { await send(`/${open.id}/registration`, 'POST', { ...form, portal }); return 'Registration saved and waiting for approval.'; })) setMode('view'); }}>
             {banner}
-            <p className="text-[#5B4D72]">{open.kind === 'ENQUIRY' ? 'The enquiry details are already filled in. Add what is missing.' : 'Saving sends the corrected details for approval again.'}</p>
-            <fieldset><legend className="mb-1 text-xs font-semibold text-[#5B4D72]">Portal they will use</legend>
-              <div className="flex flex-wrap gap-2">{(['CLIENT', 'SME'] as const).map((p) => <label key={p} className={'flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border px-4 font-semibold ' + (portal === p ? 'border-[#310264] bg-[#F6F4FA] text-[#310264]' : 'border-[#D8CFE6]')}><input type="radio" name="portal" checked={portal === p} onChange={() => setPortal(p)} />{PORTALS[p]}</label>)}</div>
+            <p className="text-[#4A5878]">{open.kind === 'ENQUIRY' ? 'The enquiry details are already filled in. Add what is missing.' : 'Saving sends the corrected details for approval again.'}</p>
+            <fieldset><legend className="mb-1 text-xs font-semibold text-[#4A5878]">Portal they will use</legend>
+              <div className="flex flex-wrap gap-2">{(['CLIENT', 'SME'] as const).map((p) => <label key={p} className={'flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border px-4 font-semibold ' + (portal === p ? 'border-[#162E6E] bg-[#F3F6FC] text-[#162E6E]' : 'border-[#C9D4EA]')}><input type="radio" name="portal" checked={portal === p} onChange={() => setPortal(p)} />{PORTALS[p]}</label>)}</div>
             </fieldset>
             <CompanyFields form={form} set={setForm} payroll={portal === 'SME'} disabled={busy} />
             <div className="flex gap-2"><button type="submit" disabled={busy} className={solid}>{busy ? 'Saving...' : 'Send for approval'}</button><button type="button" className={outline} onClick={() => setMode('view')}>Back</button></div>
@@ -258,13 +258,13 @@ export function EnquiriesModule({ user }: { user: AuthUser }) {
           if (await run(async () => { await send('', 'POST', data); return 'Enquiry added.'; })) setAdding(false);
         }}>
           {message && !message.ok && <div className="sm:col-span-2">{banner}</div>}
-          <label className="font-semibold text-[#5B4D72]">Name<input name="contactName" required maxLength={120} className={input + ' mt-1 font-normal'} /></label>
-          <label className="font-semibold text-[#5B4D72]">Company<input name="companyName" maxLength={160} className={input + ' mt-1 font-normal'} /></label>
-          <label className="font-semibold text-[#5B4D72]">Email<input name="email" type="email" maxLength={254} className={input + ' mt-1 font-normal'} /></label>
-          <label className="font-semibold text-[#5B4D72]">Mobile number<input name="phone" type="tel" maxLength={16} placeholder="0712 345 678" className={input + ' mt-1 font-normal'} /></label>
-          <label className="font-semibold text-[#5B4D72]">Interested in<select name="type" className={input + ' mt-1 font-normal'}>{Object.entries(TYPES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
-          <label className="font-semibold text-[#5B4D72]">How they reached us<select name="source" defaultValue="PHONE" className={input + ' mt-1 font-normal'}>{Object.entries(SOURCES).filter(([k]) => !k.endsWith('_PORTAL')).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
-          <label className="font-semibold text-[#5B4D72] sm:col-span-2">Message<textarea name="message" rows={3} maxLength={4000} className={input + ' mt-1 py-2 font-normal'} /></label>
+          <label className="font-semibold text-[#4A5878]">Name<input name="contactName" required maxLength={120} className={input + ' mt-1 font-normal'} /></label>
+          <label className="font-semibold text-[#4A5878]">Company<input name="companyName" maxLength={160} className={input + ' mt-1 font-normal'} /></label>
+          <label className="font-semibold text-[#4A5878]">Email<input name="email" type="email" maxLength={254} className={input + ' mt-1 font-normal'} /></label>
+          <label className="font-semibold text-[#4A5878]">Mobile number<input name="phone" type="tel" maxLength={16} placeholder="0712 345 678" className={input + ' mt-1 font-normal'} /></label>
+          <label className="font-semibold text-[#4A5878]">Interested in<select name="type" className={input + ' mt-1 font-normal'}>{Object.entries(TYPES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
+          <label className="font-semibold text-[#4A5878]">How they reached us<select name="source" defaultValue="PHONE" className={input + ' mt-1 font-normal'}>{Object.entries(SOURCES).filter(([k]) => !k.endsWith('_PORTAL')).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
+          <label className="font-semibold text-[#4A5878] sm:col-span-2">Message<textarea name="message" rows={3} maxLength={4000} className={input + ' mt-1 py-2 font-normal'} /></label>
           <div className="sm:col-span-2"><button type="submit" disabled={busy} className={solid}>{busy ? 'Saving...' : 'Add enquiry'}</button></div>
         </form>
       </Modal>

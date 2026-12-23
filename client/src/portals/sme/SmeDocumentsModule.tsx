@@ -400,17 +400,17 @@ export const SmeDocumentsModule: React.FC<SmeDocumentsModuleProps> = ({
         <div className="relative flex flex-wrap items-start justify-between gap-4">
           <div className="space-y-2.5">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-white/25 bg-white/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-purple-100">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-white/25 bg-white/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-blue-100">
                 <ShieldCheck className="h-3.5 w-3.5 text-amber-300" />
                 KYB &amp; Compliance Vault
               </span>
               <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-300/30 bg-emerald-400/20 px-3 py-1 text-[11px] font-bold text-emerald-200">
                 KYB: {sme?.kyb_status || 'UNKNOWN'}
               </span>
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-3 py-1 text-[11px] font-semibold text-purple-100">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-3 py-1 text-[11px] font-semibold text-blue-100">
                 Reg: {sme?.registration_number || '—'} &bull; KRA: {sme?.kra_pin || '—'}
               </span>
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-3 py-1 text-[11px] font-semibold text-purple-100">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-3 py-1 text-[11px] font-semibold text-blue-100">
                 Readiness: {metrics.readinessPct}%
               </span>
             </div>
@@ -424,7 +424,7 @@ export const SmeDocumentsModule: React.FC<SmeDocumentsModuleProps> = ({
               type="button"
               onClick={handleExportCsv}
               disabled={filteredDocuments.length === 0}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3.5 py-2 text-xs font-bold text-[#310264] shadow-sm transition hover:bg-purple-50 disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3.5 py-2 text-xs font-bold text-[#162E6E] shadow-sm transition hover:bg-blue-50 disabled:opacity-50"
             >
               <FileSpreadsheet className="h-3.5 w-3.5" /> Export Compliance Pack CSV
             </button>
@@ -457,23 +457,23 @@ export const SmeDocumentsModule: React.FC<SmeDocumentsModuleProps> = ({
 
       {/* 2. 4-CARD KYB & DOCUMENT READINESS KPI STRIP */}
       <div className="pay-metrics">
-        <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-sm">
-          <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[#5B4D72]">
+        <div className="rounded-2xl border border-[#DCE4F2] bg-white p-4 shadow-sm">
+          <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[#4A5878]">
             <span>Verified KYB categories</span>
-            <ShieldCheck className="h-4 w-4 text-[#5B06B8]" />
+            <ShieldCheck className="h-4 w-4 text-[#0B3FA8]" />
           </div>
           <div className="mt-2 flex items-baseline justify-between">
-            <span className="font-display text-2xl font-extrabold tabular-nums text-[#310264]">
+            <span className="font-display text-2xl font-extrabold tabular-nums text-[#162E6E]">
               {metrics.coveredPillars}{' '}
-              <span className="text-sm font-semibold text-[#5B4D72]">
+              <span className="text-sm font-semibold text-[#4A5878]">
                 / {KYB_PILLARS.length}
               </span>
             </span>
-            <span className="text-xs font-bold text-[#5B06B8]">{metrics.readinessPct}%</span>
+            <span className="text-xs font-bold text-[#0B3FA8]">{metrics.readinessPct}%</span>
           </div>
-          <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-[#E6E0F0]">
+          <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-[#DCE4F2]">
             <div
-              className="h-full rounded-full bg-[#5B06B8]"
+              className="h-full rounded-full bg-[#0B3FA8]"
               style={{ width: `${metrics.readinessPct}%` }}
             />
           </div>
@@ -503,7 +503,7 @@ export const SmeDocumentsModule: React.FC<SmeDocumentsModuleProps> = ({
           className={`rounded-2xl border p-4 text-left shadow-sm transition ${
             metrics.attentionCount > 0
               ? 'border-amber-200 bg-amber-50/50 hover:border-amber-300'
-              : 'border-[#E6E0F0] bg-white hover:border-[#5B06B8]/40'
+              : 'border-[#DCE4F2] bg-white hover:border-[#0B3FA8]/40'
           } ${statusFilter === 'ATTENTION' ? 'ring-2 ring-amber-400/30' : ''}`}
         >
           <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-amber-800">
@@ -521,30 +521,30 @@ export const SmeDocumentsModule: React.FC<SmeDocumentsModuleProps> = ({
           </div>
         </button>
 
-        <div className="rounded-2xl border border-teal-200 bg-teal-50/40 p-4 shadow-sm">
-          <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-teal-800">
+        <div className="rounded-2xl border border-emerald-200 bg-emerald-50/40 p-4 shadow-sm">
+          <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-emerald-800">
             <span>External Registry Checks</span>
-            <BadgeCheck className="h-4 w-4 text-[#0B5C5F]" />
+            <BadgeCheck className="h-4 w-4 text-[#14692F]" />
           </div>
-          <div className="mt-2 font-display text-2xl font-extrabold tabular-nums text-[#0B5C5F]">
+          <div className="mt-2 font-display text-2xl font-extrabold tabular-nums text-[#14692F]">
             {metrics.matchedChecksCount}{' '}
             <span className="text-xs font-semibold">
               / {metrics.totalChecksCount} matched
             </span>
           </div>
-          <div className="mt-1 text-[11px] text-teal-800/90">
+          <div className="mt-1 text-[11px] text-emerald-800/90">
             BRS CR12, KRA PIN, Metropole CRB &amp; Sanctions
           </div>
         </div>
       </div>
 
       {/* 3. INTERACTIVE 6-PILLAR MANDATORY KYB CHECKLIST STRIP */}
-      <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-sm">
+      <div className="rounded-2xl border border-[#DCE4F2] bg-white p-4 shadow-sm">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <div className="text-xs font-bold uppercase tracking-wider text-[#310264]">
+          <div className="text-xs font-bold uppercase tracking-wider text-[#162E6E]">
             Mandatory 6-Pillar SME KYB Checklist
           </div>
-          <div className="text-[11px] text-[#5B4D72]">
+          <div className="text-[11px] text-[#4A5878]">
             Choose a category to upload an original. Only the latest version counts. It must be verified and current.
           </div>
         </div>
@@ -552,7 +552,7 @@ export const SmeDocumentsModule: React.FC<SmeDocumentsModuleProps> = ({
           {pillarStatuses.map((p) => (
             <div
               key={p.docType}
-              className="flex items-center justify-between gap-2 rounded-xl border border-[#E6E0F0] bg-[#FAF8FC] p-3 text-xs"
+              className="flex items-center justify-between gap-2 rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-3 text-xs"
             >
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5">
@@ -568,18 +568,18 @@ export const SmeDocumentsModule: React.FC<SmeDocumentsModuleProps> = ({
                     {p.state}
                   </Badge>
                   {p.maxVersion > 0 && (
-                    <span className="rounded bg-purple-50 px-1.5 py-0.5 text-[10px] font-bold text-[#310264]">
+                    <span className="rounded bg-blue-50 px-1.5 py-0.5 text-[10px] font-bold text-[#162E6E]">
                       v{p.latestDoc?.version}
                     </span>
                   )}
                 </div>
-                <div className="mt-1 break-words font-bold text-[#310264]">{p.label}</div>
+                <div className="mt-1 break-words font-bold text-[#162E6E]">{p.label}</div>
               </div>
               <button
                 type="button"
                 disabled={!canUpload || uploading}
                 onClick={() => handlePrefillUploader(p.docType)}
-                className="shrink-0 rounded-lg border border-[#E6E0F0] bg-white px-2.5 py-1.5 text-[11px] font-bold text-[#310264] hover:border-[#5B06B8] hover:bg-[#F6F2FB]"
+                className="shrink-0 rounded-lg border border-[#DCE4F2] bg-white px-2.5 py-1.5 text-[11px] font-bold text-[#162E6E] hover:border-[#0B3FA8] hover:bg-[#EEF3FD]"
               >
                 {p.maxVersion > 0 ? `Upload v${p.maxVersion + 1}` : 'Upload'}
               </button>
@@ -593,31 +593,31 @@ export const SmeDocumentsModule: React.FC<SmeDocumentsModuleProps> = ({
         {/* Left Pane: Searchable Document Vault + Facility Agreements & Signatories */}
         <div className="space-y-5 lg:col-span-7">
           {/* Card 1: Document Repository */}
-          <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5 shadow-sm space-y-4">
+          <div className="rounded-2xl border border-[#DCE4F2] bg-white p-5 shadow-sm space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h2 className="font-display text-base font-extrabold text-[#310264]">
+                <h2 className="font-display text-base font-extrabold text-[#162E6E]">
                   Versioned KYB &amp; Financial Evidence Repository
                 </h2>
-                <p className="text-xs text-[#5B4D72]">
+                <p className="text-xs text-[#4A5878]">
                   Select any document to inspect verification audit metadata or upload a newer
                   version.
                 </p>
               </div>
-              <span className="rounded-full bg-[#F6F2FB] px-3 py-1 text-xs font-bold text-[#310264]">
+              <span className="rounded-full bg-[#EEF3FD] px-3 py-1 text-xs font-bold text-[#162E6E]">
                 {filteredDocuments.length} of {documents.length}
               </span>
             </div>
 
             <div className="space-y-2.5">
               <div className="relative">
-                <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-[#5B4D72]" />
+                <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-[#4A5878]" />
                 <input
                   type="text"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   placeholder="Search title, file name or document type..."
-                  className="w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FC] py-2 pl-9 pr-3 text-xs text-[#310264] placeholder:text-[#5B4D72]/70 focus:border-[#5B06B8] focus:bg-white focus:outline-none"
+                  className="w-full rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] py-2 pl-9 pr-3 text-xs text-[#162E6E] placeholder:text-[#4A5878]/70 focus:border-[#0B3FA8] focus:bg-white focus:outline-none"
                 />
               </div>
               <div className="flex flex-wrap gap-1.5">
@@ -636,8 +636,8 @@ export const SmeDocumentsModule: React.FC<SmeDocumentsModuleProps> = ({
                     onClick={() => setStatusFilter(key)}
                     className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
                       statusFilter === key
-                        ? 'bg-[#310264] text-white'
-                        : 'border border-[#E6E0F0] bg-[#FAF8FC] text-[#5B4D72] hover:bg-[#EDE4F8]'
+                        ? 'bg-[#162E6E] text-white'
+                        : 'border border-[#DCE4F2] bg-[#F7F9FE] text-[#4A5878] hover:bg-[#DFE9FC]'
                     }`}
                   >
                     {label}
@@ -647,7 +647,7 @@ export const SmeDocumentsModule: React.FC<SmeDocumentsModuleProps> = ({
             </div>
 
             {filteredDocuments.length === 0 ? (
-              <div className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FC] p-8 text-center text-xs text-[#5B4D72]">
+              <div className="rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-8 text-center text-xs text-[#4A5878]">
                 No documents match your search or status filter.
               </div>
             ) : (
@@ -662,26 +662,26 @@ export const SmeDocumentsModule: React.FC<SmeDocumentsModuleProps> = ({
                       onClick={() => setSelectedDocId(d.id)}
                       className={`flex w-full flex-wrap items-center justify-between gap-3 rounded-2xl border p-3.5 text-left text-xs transition ${
                         isSelected
-                          ? 'border-[#5B06B8] bg-[#F6F2FB]/60 ring-2 ring-[#5B06B8]/15'
-                          : 'border-[#E6E0F0] bg-white hover:border-[#5B06B8]/40'
+                          ? 'border-[#0B3FA8] bg-[#EEF3FD]/60 ring-2 ring-[#0B3FA8]/15'
+                          : 'border-[#DCE4F2] bg-white hover:border-[#0B3FA8]/40'
                       }`}
                     >
                       <div className="flex min-w-0 items-start gap-3">
-                        <div className="rounded-xl bg-[#F6F2FB] p-2 text-[#5B06B8]">
+                        <div className="rounded-xl bg-[#EEF3FD] p-2 text-[#0B3FA8]">
                           <FileText className="h-4 w-4" />
                         </div>
                         <div className="min-w-0">
                           <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="font-bold text-[#310264]">{d.title}</span>
-                            <span className="rounded bg-purple-100 px-1.5 py-0.5 text-[10px] font-bold text-[#310264]">
+                            <span className="font-bold text-[#162E6E]">{d.title}</span>
+                            <span className="rounded bg-blue-100 px-1.5 py-0.5 text-[10px] font-bold text-[#162E6E]">
                               v{d.version || 1}
                             </span>
                             {expiring && <Badge tone="gold">Expiring / Expired</Badge>}
                           </div>
-                          <div className="mt-0.5 text-[11px] text-[#5B4D72]">
+                          <div className="mt-0.5 text-[11px] text-[#4A5878]">
                             <code className="break-all">{d.file_name}</code> &bull; {docTypeLabel(d.doc_type)}
                           </div>
-                          <div className="mt-0.5 text-[10px] text-[#5B4D72]">
+                          <div className="mt-0.5 text-[10px] text-[#4A5878]">
                             Uploaded {formatDateShort(d.created_at)}
                             {d.expiry_date ? ` • Expires ${d.expiry_date}` : ''}
                           </div>
@@ -696,37 +696,37 @@ export const SmeDocumentsModule: React.FC<SmeDocumentsModuleProps> = ({
           </div>
 
           {/* Card 2: Executed Credit Facility Agreements & Authorised Signatories */}
-          <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5 shadow-sm space-y-4">
-            <h2 className="font-display text-base font-extrabold text-[#310264]">
+          <div className="rounded-2xl border border-[#DCE4F2] bg-white p-5 shadow-sm space-y-4">
+            <h2 className="font-display text-base font-extrabold text-[#162E6E]">
               Executed Facility Agreements &amp; Authorised Signatories
             </h2>
 
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2 text-xs">
               <div className="space-y-2">
-                <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#5B4D72]">
-                  <Landmark className="h-3.5 w-3.5 text-[#5B06B8]" />
+                <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#4A5878]">
+                  <Landmark className="h-3.5 w-3.5 text-[#0B3FA8]" />
                   Executed Facility Contracts ({facilities.length})
                 </div>
                 {facilities.length === 0 ? (
-                  <div className="rounded-xl bg-[#FAF8FC] p-3 text-[11px] text-[#5B4D72]">
+                  <div className="rounded-xl bg-[#F7F9FE] p-3 text-[11px] text-[#4A5878]">
                     No executed facilities yet.
                   </div>
                 ) : (
                   facilities.map((f) => (
                     <div
                       key={f.id}
-                      className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FC] p-3"
+                      className="rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-3"
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-mono-num font-bold text-[#310264]">
+                        <span className="font-mono-num font-bold text-[#162E6E]">
                           {f.facility_no}
                         </span>
                         <Badge>{f.status}</Badge>
                       </div>
-                      <div className="mt-1 text-[11px] text-[#5B4D72]">
+                      <div className="mt-1 text-[11px] text-[#4A5878]">
                         Agreement: <code className="break-all">{f.agreement_ref || 'Pending'}</code>
                       </div>
-                      <div className="text-[10px] text-[#5B4D72]">
+                      <div className="text-[10px] text-[#4A5878]">
                         {f.product_family} &bull; {f.repayment_mode}
                       </div>
                     </div>
@@ -735,23 +735,23 @@ export const SmeDocumentsModule: React.FC<SmeDocumentsModuleProps> = ({
               </div>
 
               <div className="space-y-2">
-                <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#5B4D72]">
-                  <UserCheck className="h-3.5 w-3.5 text-[#0B5C5F]" />
+                <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#4A5878]">
+                  <UserCheck className="h-3.5 w-3.5 text-[#14692F]" />
                   Directors &amp; Signatories ({directors.length})
                 </div>
                 {directors.length === 0 ? (
-                  <div className="rounded-xl bg-[#FAF8FC] p-3 text-[11px] text-[#5B4D72]">
+                  <div className="rounded-xl bg-[#F7F9FE] p-3 text-[11px] text-[#4A5878]">
                     No signatories recorded.
                   </div>
                 ) : (
                   directors.map((dir) => (
                     <div
                       key={dir.id}
-                      className="flex items-center justify-between gap-2 rounded-xl border border-[#E6E0F0] bg-[#FAF8FC] p-3"
+                      className="flex items-center justify-between gap-2 rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-3"
                     >
                       <div>
-                        <div className="font-bold text-[#310264]">{dir.full_name}</div>
-                        <div className="text-[11px] text-[#5B4D72]">
+                        <div className="font-bold text-[#162E6E]">{dir.full_name}</div>
+                        <div className="text-[11px] text-[#4A5878]">
                           {dir.capacity} &bull; {dir.ownership_pct}% stake
                         </div>
                       </div>
@@ -768,23 +768,23 @@ export const SmeDocumentsModule: React.FC<SmeDocumentsModuleProps> = ({
         <div className="space-y-4 lg:col-span-5">
           <div className="sticky top-4 space-y-4">
             {/* Card 1: Selected Document Audit Dossier */}
-            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5 shadow-sm">
+            <div className="rounded-2xl border border-[#DCE4F2] bg-white p-5 shadow-sm">
               {!selectedDoc ? (
-                <div className="py-6 text-center text-xs text-[#5B4D72]">
+                <div className="py-6 text-center text-xs text-[#4A5878]">
                   Select a document from the repository to inspect its version history and
                   verification audit metadata.
                 </div>
               ) : (
                 <div className="space-y-3">
-                  <div className="flex flex-wrap items-start justify-between gap-2 border-b border-[#E6E0F0] pb-3">
+                  <div className="flex flex-wrap items-start justify-between gap-2 border-b border-[#DCE4F2] pb-3">
                     <div>
-                      <div className="text-[10px] font-bold uppercase tracking-wider text-[#5B06B8]">
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-[#0B3FA8]">
                         Document Audit Dossier
                       </div>
-                      <h3 className="mt-0.5 font-display text-sm font-extrabold text-[#310264]">
+                      <h3 className="mt-0.5 font-display text-sm font-extrabold text-[#162E6E]">
                         {selectedDoc.title}
                       </h3>
-                      <div className="text-[11px] text-[#5B4D72]">
+                      <div className="text-[11px] text-[#4A5878]">
                         <code className="break-all">{selectedDoc.file_name}</code>
                       </div>
                     </div>
@@ -795,7 +795,7 @@ export const SmeDocumentsModule: React.FC<SmeDocumentsModuleProps> = ({
                   </div>
 
                   {selectedDoc.sha256 ? (
-                    <div className="rounded-xl bg-teal-50 p-3 text-xs text-teal-900">
+                    <div className="rounded-xl bg-emerald-50 p-3 text-xs text-emerald-900">
                       <button type="button" className="min-h-11 font-bold underline" onClick={() =>
                         downloadKycOriginal(selectedDoc.id, selectedDoc.file_name).catch(error => onError(error.message))
                       }>Download original</button>
@@ -812,27 +812,27 @@ export const SmeDocumentsModule: React.FC<SmeDocumentsModuleProps> = ({
                   )}
 
                   <div className="grid grid-cols-2 gap-2 text-[11px]">
-                    <div className="rounded-xl bg-[#FAF8FC] p-2.5">
-                      <div className="text-[#5B4D72]">Category</div>
-                      <div className="mt-0.5 font-semibold text-[#310264]">
+                    <div className="rounded-xl bg-[#F7F9FE] p-2.5">
+                      <div className="text-[#4A5878]">Category</div>
+                      <div className="mt-0.5 font-semibold text-[#162E6E]">
                         {docTypeLabel(selectedDoc.doc_type)}
                       </div>
                     </div>
-                    <div className="rounded-xl bg-[#FAF8FC] p-2.5">
-                      <div className="text-[#5B4D72]">Expiry Date</div>
-                      <div className="mt-0.5 font-semibold tabular-nums text-[#310264]">
+                    <div className="rounded-xl bg-[#F7F9FE] p-2.5">
+                      <div className="text-[#4A5878]">Expiry Date</div>
+                      <div className="mt-0.5 font-semibold tabular-nums text-[#162E6E]">
                         {selectedDoc.expiry_date || 'No Expiry'}
                       </div>
                     </div>
-                    <div className="rounded-xl bg-[#FAF8FC] p-2.5">
-                      <div className="text-[#5B4D72]">Uploaded By / Date</div>
-                      <div className="mt-0.5 font-semibold text-[#310264]">
+                    <div className="rounded-xl bg-[#F7F9FE] p-2.5">
+                      <div className="text-[#4A5878]">Uploaded By / Date</div>
+                      <div className="mt-0.5 font-semibold text-[#162E6E]">
                         {selectedDoc.uploaded_by} &bull; {formatDateShort(selectedDoc.created_at)}
                       </div>
                     </div>
-                    <div className="rounded-xl bg-[#FAF8FC] p-2.5">
-                      <div className="text-[#5B4D72]">Verified By</div>
-                      <div className="mt-0.5 font-semibold text-[#310264]">
+                    <div className="rounded-xl bg-[#F7F9FE] p-2.5">
+                      <div className="text-[#4A5878]">Verified By</div>
+                      <div className="mt-0.5 font-semibold text-[#162E6E]">
                         {selectedDoc.verified_by || 'Awaiting Compliance'}
                       </div>
                     </div>
@@ -844,7 +844,7 @@ export const SmeDocumentsModule: React.FC<SmeDocumentsModuleProps> = ({
                     onClick={() =>
                       handlePrefillUploader(selectedDoc.doc_type, selectedDoc.title)
                     }
-                    className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-[#E6E0F0] bg-[#FAF8FC] px-3 py-2 text-xs font-bold text-[#310264] hover:border-[#5B06B8] hover:bg-[#F6F2FB]"
+                    className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] px-3 py-2 text-xs font-bold text-[#162E6E] hover:border-[#0B3FA8] hover:bg-[#EEF3FD]"
                   >
                     <Upload className="h-3.5 w-3.5" /> Upload New Version (v
                     {Number(selectedDoc.version || 1) + 1})
@@ -856,14 +856,14 @@ export const SmeDocumentsModule: React.FC<SmeDocumentsModuleProps> = ({
             {/* Card 2: Drag-and-Drop Evidence Uploader */}
             <form
               onSubmit={handleUploadDocument}
-              className="rounded-2xl border border-[#E6E0F0] bg-white p-5 shadow-sm space-y-3.5 text-xs"
+              className="rounded-2xl border border-[#DCE4F2] bg-white p-5 shadow-sm space-y-3.5 text-xs"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <h3 className="font-display text-sm font-extrabold text-[#310264]">
+                  <h3 className="font-display text-sm font-extrabold text-[#162E6E]">
                     Upload KYB / Financial Evidence
                   </h3>
-                  <p className="text-[11px] text-[#5B4D72]">
+                  <p className="text-[11px] text-[#4A5878]">
                     Uploader: <strong>{user.fullName}</strong> ({user.role})
                   </p>
                 </div>
@@ -886,15 +886,15 @@ export const SmeDocumentsModule: React.FC<SmeDocumentsModuleProps> = ({
                 }}
                 className={`flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed p-4 text-center transition ${
                   dragOver
-                    ? 'border-[#5B06B8] bg-[#F6F2FB]'
-                    : 'border-[#E6E0F0] bg-[#FAF8FC] hover:border-[#5B06B8]/50'
+                    ? 'border-[#0B3FA8] bg-[#EEF3FD]'
+                    : 'border-[#DCE4F2] bg-[#F7F9FE] hover:border-[#0B3FA8]/50'
                 }`}
               >
-                <Upload className="h-5 w-5 text-[#5B06B8]" />
-                <div className="mt-1.5 font-bold text-[#310264]">
+                <Upload className="h-5 w-5 text-[#0B3FA8]" />
+                <div className="mt-1.5 font-bold text-[#162E6E]">
                   Drop PDF / CSV / Image here or click to browse
                 </div>
-                <div className="mt-0.5 text-[11px] text-[#5B4D72]">
+                <div className="mt-0.5 text-[11px] text-[#4A5878]">
                   {original
                     ? `Selected ${fileName} (${formatBytes(original.size)})`
                     : 'Up to 8 MiB · Original saved for Main review'}
@@ -908,7 +908,7 @@ export const SmeDocumentsModule: React.FC<SmeDocumentsModuleProps> = ({
               </label>
 
               <div>
-                <label className="mb-1 block font-bold text-[#310264]">Document Type</label>
+                <label className="mb-1 block font-bold text-[#162E6E]">Document Type</label>
                 <select
                   value={docType}
                   onChange={(e) => {
@@ -917,7 +917,7 @@ export const SmeDocumentsModule: React.FC<SmeDocumentsModuleProps> = ({
                     const opt = DOC_TYPE_OPTIONS.find((o) => o.value === nextType);
                     if (opt) setTitle(opt.suggestedTitle);
                   }}
-                  className="w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FC] px-3 py-2 font-semibold text-[#310264]"
+                  className="w-full rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] px-3 py-2 font-semibold text-[#162E6E]"
                 >
                   {DOC_TYPE_OPTIONS.map((opt) => (
                     <option key={opt.value} value={opt.value}>
@@ -928,7 +928,7 @@ export const SmeDocumentsModule: React.FC<SmeDocumentsModuleProps> = ({
               </div>
 
               <div>
-                <label className="mb-1 block font-bold text-[#310264]">Document Title</label>
+                <label className="mb-1 block font-bold text-[#162E6E]">Document Title</label>
                 <input
                   ref={titleInputRef}
                   type="text"
@@ -936,32 +936,32 @@ export const SmeDocumentsModule: React.FC<SmeDocumentsModuleProps> = ({
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
                   placeholder="Document Title"
-                  className="w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FC] px-3 py-2 text-[#310264]"
+                  className="w-full rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] px-3 py-2 text-[#162E6E]"
                 />
               </div>
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
-                  <label className="mb-1 block font-bold text-[#310264]">File Name</label>
+                  <label className="mb-1 block font-bold text-[#162E6E]">File Name</label>
                   <input
                     type="text"
                     required
                     value={fileName}
                     readOnly
                     placeholder="document.pdf"
-                    className="w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FC] px-3 py-2 text-[#310264]"
+                    className="w-full rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] px-3 py-2 text-[#162E6E]"
                   />
                 </div>
                 <div>
-                  <label className="mb-1 flex items-center gap-1 font-bold text-[#310264]">
-                    <CalendarClock className="h-3 w-3 text-[#5B06B8]" />
+                  <label className="mb-1 flex items-center gap-1 font-bold text-[#162E6E]">
+                    <CalendarClock className="h-3 w-3 text-[#0B3FA8]" />
                     Expiry date {docType==='CR12_OWNERSHIP'?'(required)':'(optional)'}
                   </label>
                   <input
                     type="date"
                     required={docType==='CR12_OWNERSHIP'} value={expiryDate}
                     onChange={(e) => setExpiryDate(e.target.value)}
-                    className="w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FC] px-3 py-2 text-[#310264]"
+                    className="w-full rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] px-3 py-2 text-[#162E6E]"
                   />
                 </div>
               </div>
@@ -969,7 +969,7 @@ export const SmeDocumentsModule: React.FC<SmeDocumentsModuleProps> = ({
               <button
                 type="submit"
                 disabled={uploading || !original}
-                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#310264] px-4 py-3 text-xs font-bold text-white shadow-sm transition hover:bg-[#45078A] disabled:opacity-50"
+                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#162E6E] px-4 py-3 text-xs font-bold text-white shadow-sm transition hover:bg-[#032695] disabled:opacity-50"
               >
                 <CheckCircle2 className="h-3.5 w-3.5" />
                 {uploading ? 'Uploading Evidence...' : 'Upload Evidence to KYB Repository'}
@@ -978,19 +978,19 @@ export const SmeDocumentsModule: React.FC<SmeDocumentsModuleProps> = ({
             </form>
 
             {/* Card 3: External Verification Checks */}
-            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5 shadow-sm space-y-3">
+            <div className="rounded-2xl border border-[#DCE4F2] bg-white p-5 shadow-sm space-y-3">
               <div className="flex items-center justify-between">
-                <div className="flex items-center gap-1.5 font-display text-sm font-extrabold text-[#310264]">
-                  <Building2 className="h-4 w-4 text-[#0B5C5F]" />
+                <div className="flex items-center gap-1.5 font-display text-sm font-extrabold text-[#162E6E]">
+                  <Building2 className="h-4 w-4 text-[#14692F]" />
                   External Registry Verification Checks
                 </div>
-                <span className="text-[11px] font-semibold text-[#5B4D72]">
+                <span className="text-[11px] font-semibold text-[#4A5878]">
                   {verificationChecks.length} check{verificationChecks.length === 1 ? '' : 's'}
                 </span>
               </div>
 
               {verificationChecks.length === 0 ? (
-                <div className="rounded-xl bg-[#FAF8FC] p-4 text-center text-[11px] text-[#5B4D72]">
+                <div className="rounded-xl bg-[#F7F9FE] p-4 text-center text-[11px] text-[#4A5878]">
                   No external BRS / KRA / CRB registry checks recorded yet.
                 </div>
               ) : (
@@ -998,19 +998,19 @@ export const SmeDocumentsModule: React.FC<SmeDocumentsModuleProps> = ({
                   {verificationChecks.map((chk) => (
                     <div
                       key={chk.id}
-                      className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FC] p-3 text-[11px]"
+                      className="rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-3 text-[11px]"
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-bold text-[#310264]">
+                        <span className="font-bold text-[#162E6E]">
                           {chk.provider.replace(/_/g, ' ')}
                         </span>
                         <Badge>{chk.result_status}</Badge>
                       </div>
-                      <div className="mt-1 text-[#310264]">
+                      <div className="mt-1 text-[#162E6E]">
                         Ref: <code className="break-all">{chk.reference_no}</code> &bull;{' '}
                         {formatDateShort(chk.checked_at)}
                       </div>
-                      <div className="mt-0.5 text-[#5B4D72]">{chk.summary}</div>
+                      <div className="mt-0.5 text-[#4A5878]">{chk.summary}</div>
                     </div>
                   ))}
                 </div>

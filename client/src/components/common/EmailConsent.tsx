@@ -45,13 +45,13 @@ export function EmailLanding({path,token,proceed,cancel}:{path:string;token:stri
     }catch(e){setError(e instanceof Error?e.message:'Please try again.');}
     finally{setBusy(false);}
   }
-  return <main className="grid min-h-screen place-items-center bg-[#230249] px-4 py-6 text-white">
-    <form className="w-full max-w-sm space-y-4 rounded-3xl border-2 border-orange-400 bg-[#2c083f] p-5 shadow-xl" onSubmit={e=>{e.preventDefault();void accept();}}>
+  return <main className="grid min-h-screen place-items-center bg-[#0E1F4D] px-4 py-6 text-white">
+    <form className="w-full max-w-sm space-y-4 rounded-3xl border-2 border-emerald-400 bg-[#0A2054] p-5 shadow-xl" onSubmit={e=>{e.preventDefault();void accept();}}>
       <img alt="MKASH" src="/images/mkash-logo.png" className="mx-auto h-12 w-48 object-contain"/>
       <h1 className="text-center text-xl font-bold">{invoice?'View your invoice':reminder?'Monthly payroll review':'Continue to financing'}</h1>
       {consent.controls}
       {error&&<p role="alert" className="text-sm text-amber-200">{error}</p>}
-      <button disabled={!consent.ready||busy} className="w-full rounded-xl bg-gradient-to-r from-[#9604a4] to-[#e75010] p-3 font-bold disabled:opacity-50">{busy?'Checking...':'Continue'}</button>
+      <button disabled={!consent.ready||busy} className="w-full rounded-xl bg-gradient-to-r from-[#1C4ED2] to-[#126430] p-3 font-bold disabled:opacity-50">{busy?'Checking...':'Continue'}</button>
       {cancel&&<button type="button" className="w-full p-2 text-sm underline" onClick={cancel}>Use another account</button>}
     </form>
   </main>;
@@ -81,8 +81,8 @@ export function FinanceRegistration({token}:{token:string}){
     }catch(e){setError(e instanceof Error?e.message:'Please try again.');}
     finally{setBusy(false);}
   }
-  return <main className="grid min-h-screen place-items-center bg-[#230249] px-4 py-6 text-white">
-    <section className="w-full min-w-0 max-w-sm space-y-4 rounded-3xl border-2 border-orange-400 bg-[#2c083f] p-5 shadow-xl">
+  return <main className="grid min-h-screen place-items-center bg-[#0E1F4D] px-4 py-6 text-white">
+    <section className="w-full min-w-0 max-w-sm space-y-4 rounded-3xl border-2 border-emerald-400 bg-[#0A2054] p-5 shadow-xl">
       <img alt="MKASH" src="/images/mkash-logo.png" className="mx-auto h-12 w-48 object-contain"/>
       <h1 className="text-center text-xl font-bold">{done?'Registration received':!purpose?'Financing registration':payroll?'Payroll Financing':'Working Capital'}</h1>
       {done?<div role="status" className="space-y-4 text-center">
@@ -97,7 +97,7 @@ export function FinanceRegistration({token}:{token:string}){
           <input required name="business" autoComplete="organization" minLength={2} maxLength={160} className="mt-1 w-full rounded-xl bg-white p-3 text-base text-slate-900"/>
         </label>}
         {consent.controls}
-        <button disabled={!consent.ready||busy} className="w-full rounded-xl bg-gradient-to-r from-[#9604a4] to-[#e75010] p-3 font-bold disabled:opacity-50">{busy?'Sending...':'Submit registration'}</button>
+        <button disabled={!consent.ready||busy} className="w-full rounded-xl bg-gradient-to-r from-[#1C4ED2] to-[#126430] p-3 font-bold disabled:opacity-50">{busy?'Sending...':'Submit registration'}</button>
       </form>:!error&&<p role="status">Checking your activation link...</p>}
       {error&&<p role="alert" className="text-sm text-amber-200">{error}</p>}
       <p className="text-center text-sm">Need help? <a href="tel:+254722592592" className="text-amber-300 underline">0722 592 592</a></p>

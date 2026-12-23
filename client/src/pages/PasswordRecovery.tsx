@@ -2,9 +2,9 @@ import React, {useEffect, useState} from 'react';
 import {ArrowLeft, Eye, EyeOff} from 'lucide-react';
 import {apiFetch} from '../api/client';
 
-const field = 'block w-full min-w-0 rounded-xl bg-[#e8f0fe] p-3 text-base text-[#132a47] focus:outline-2 focus:outline-[#FE9A02]';
-const link = 'inline-flex min-h-11 items-center gap-1 font-semibold text-[#FE9A02] disabled:text-white/65';
-const primary = 'w-full rounded-xl bg-gradient-to-r from-[#9403AC] via-[#A30653] to-[#F86805] py-3 font-bold text-white disabled:opacity-60';
+const field = 'block w-full min-w-0 rounded-xl bg-[#e8f0fe] p-3 text-base text-[#132a47] focus:outline-2 focus:outline-[#7BE495]';
+const link = 'inline-flex min-h-11 items-center gap-1 font-semibold text-[#7BE495] disabled:text-white/65';
+const primary = 'w-full rounded-xl bg-gradient-to-r from-[#0149C5] via-[#0149C5] to-[#126430] py-3 font-bold text-white disabled:opacity-60';
 
 function PasswordField({label,value,set}:{label:string;value:string;set:(v:string)=>void}) {
   const [visible,toggle]=useState(false);
@@ -94,6 +94,6 @@ export function PasswordRecovery({initial,portal,onBack}:{initial:string;portal:
           onClick={()=>void submit('request')}>{seconds?'Resend in '+seconds+'s':'Resend code'}</button>}
       </div>
     </fieldset>
-    <p className="text-xs text-white/85">No email access? Call <a className="font-semibold text-[#FE9A02]" href="tel:+254722592592">0722 592 592</a>.</p>
+    <p className="text-xs text-white/85">No email access? Call <a className="font-semibold text-[#7BE495]" href="tel:+254722592592">0722 592 592</a>.</p>
   </form>;
 }

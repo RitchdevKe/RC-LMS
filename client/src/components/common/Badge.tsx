@@ -3,11 +3,11 @@ import React from 'react';
 type Tone = 'purple' | 'magenta' | 'orange' | 'gold' | 'teal' | 'green' | 'red' | 'slate';
 
 const TONE_MAP: Record<Tone, string> = {
-  purple: 'bg-[#310264]/10 text-[#310264] border-[#310264]/20',
-  magenta: 'bg-[#A30653]/10 text-[#A30653] border-[#A30653]/25',
-  orange: 'bg-[#F86805]/12 text-[#C84E00] border-[#F86805]/25',
-  gold: 'bg-[#FE9A02]/15 text-[#9C5C00] border-[#FE9A02]/35',
-  teal: 'bg-[#087F8C]/12 text-[#06636D] border-[#087F8C]/30',
+  purple: 'bg-[#162E6E]/10 text-[#162E6E] border-[#162E6E]/20',
+  magenta: 'bg-orange-50 text-orange-800 border-orange-200',
+  orange: 'bg-amber-50 text-amber-800 border-amber-300',
+  gold: 'bg-amber-50 text-amber-800 border-amber-200',
+  teal: 'bg-[#17803A]/12 text-[#126430] border-[#17803A]/30',
   green: 'bg-emerald-50 text-emerald-700 border-emerald-200',
   red: 'bg-rose-50 text-rose-700 border-rose-200',
   slate: 'bg-slate-100 text-slate-700 border-slate-200',

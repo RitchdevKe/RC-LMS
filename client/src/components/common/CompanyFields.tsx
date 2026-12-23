@@ -18,8 +18,8 @@ export function CompanyFields({ form, set, payroll, dark = false, disabled = fal
   form: CompanyForm; set: (next: CompanyForm) => void; payroll: boolean; dark?: boolean; disabled?: boolean;
 }) {
   const id = React.useId();
-  const label = 'mb-1 block text-xs font-semibold ' + (dark ? 'text-white' : 'text-[#5B4D72]');
-  const input = 'min-h-11 w-full rounded-xl px-3 text-base sm:text-sm ' + (dark ? 'border border-white/20 bg-[#e8f0fe] text-[#132a47] placeholder-slate-500' : 'border border-[#D8CFE6] bg-white text-[#1A0D2E]');
+  const label = 'mb-1 block text-xs font-semibold ' + (dark ? 'text-white' : 'text-[#4A5878]');
+  const input = 'min-h-11 w-full rounded-xl px-3 text-base sm:text-sm ' + (dark ? 'border border-white/20 bg-[#e8f0fe] text-[#132a47] placeholder-slate-500' : 'border border-[#C9D4EA] bg-white text-[#0F1B3D]');
   const field = (key: keyof CompanyForm, text: string, extra: React.InputHTMLAttributes<HTMLInputElement> = {}, wide = false) => (
     <div className={wide ? 'sm:col-span-2' : ''}>
       <label htmlFor={id + key} className={label}>{text}</label>

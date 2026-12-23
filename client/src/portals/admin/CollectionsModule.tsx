@@ -311,10 +311,10 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
         <>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h1 className="font-display text-xl font-extrabold text-[#310264] inline-flex items-center gap-2">
-                <AlertTriangle className="h-5 w-5 text-[#F86805]" /> Collections, Arrears &amp; PAR Ageing Workbench
+              <h1 className="font-display text-xl font-extrabold text-[#162E6E] inline-flex items-center gap-2">
+                <AlertTriangle className="h-5 w-5 text-[#0149C5]" /> Collections, Arrears &amp; PAR Ageing Workbench
               </h1>
-              <p className="text-xs text-[#5B4D72]">
+              <p className="text-xs text-[#4A5878]">
                 CBK / IFRS-9 PAR bucket triage, collector contact logging, WhatsApp/Email/SMS reminders &amp; Promise-to-Pay recovery
               </p>
             </div>
@@ -338,7 +338,7 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
                     ])
                   )
                 }
-                className="inline-flex items-center gap-1.5 rounded-xl border border-[#E6E0F0] bg-white px-3 py-2 text-xs font-semibold text-[#310264] hover:bg-[#FAF5FD]"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[#DCE4F2] bg-white px-3 py-2 text-xs font-semibold text-[#162E6E] hover:bg-[#F1F6FF]"
               >
                 <Download className="h-3.5 w-3.5" /> Export PAR CSV
               </button>
@@ -394,43 +394,43 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
                 onClick={() => setBucketFilter('ALL')}
                 className={`rounded-2xl border p-3.5 text-left transition ${
                   bucketFilter === 'ALL'
-                    ? 'border-[#310264] bg-[#FAF5FD] shadow-sm'
-                    : 'border-[#E6E0F0] bg-white hover:border-[#9403AC]/40'
+                    ? 'border-[#162E6E] bg-[#F1F6FF] shadow-sm'
+                    : 'border-[#DCE4F2] bg-white hover:border-[#0149C5]/40'
                 }`}
               >
-                <div className="text-[10px] font-bold uppercase text-[#5B4D72]">All Overdue Queue</div>
-                <div className="mt-1 font-mono-num text-base font-extrabold text-[#310264]">
+                <div className="text-[10px] font-bold uppercase text-[#4A5878]">All Overdue Queue</div>
+                <div className="mt-1 font-mono-num text-base font-extrabold text-[#162E6E]">
                   {overdueFacilities.length} account(s)
                 </div>
-                <div className="text-[10px] text-[#9403AC]">{formatKes(summary.totalParCents)}</div>
+                <div className="text-[10px] text-[#0149C5]">{formatKes(summary.totalParCents)}</div>
               </button>
               {summary.buckets.map((b) => {
                 const active = bucketFilter === b.key;
                 const borderAccent =
                   b.key === 'LOSS_90_PLUS'
-                    ? 'border-l-[#A30653]'
+                    ? 'border-l-[#B42318]'
                     : b.key === 'DOUBTFUL_61_90'
-                    ? 'border-l-[#F86805]'
+                    ? 'border-l-[#1F9D45]'
                     : b.key === 'SUBSTANDARD_31_60'
-                    ? 'border-l-[#FE9A02]'
-                    : 'border-l-[#087F8C]';
+                    ? 'border-l-[#7BE495]'
+                    : 'border-l-[#17803A]';
                 return (
                   <button
                     key={b.key}
                     type="button"
                     onClick={() => setBucketFilter(active ? 'ALL' : b.key)}
                     className={`rounded-2xl border border-l-4 ${borderAccent} p-3.5 text-left transition ${
-                      active ? 'border-[#310264] bg-[#FAF5FD] shadow-sm' : 'border-[#E6E0F0] bg-white hover:bg-[#FAF8FD]'
+                      active ? 'border-[#162E6E] bg-[#F1F6FF] shadow-sm' : 'border-[#DCE4F2] bg-white hover:bg-[#F7F9FE]'
                     }`}
                   >
                     <div className="flex items-center justify-between">
-                      <span className="text-[10px] font-bold uppercase text-[#5B4D72]">{b.label}</span>
-                      <span className="font-mono-num text-[10px] font-bold text-[#9403AC]">{b.provisionRatePct}% prov</span>
+                      <span className="text-[10px] font-bold uppercase text-[#4A5878]">{b.label}</span>
+                      <span className="font-mono-num text-[10px] font-bold text-[#0149C5]">{b.provisionRatePct}% prov</span>
                     </div>
-                    <div className="mt-1 font-mono-num text-base font-extrabold text-[#310264]">
+                    <div className="mt-1 font-mono-num text-base font-extrabold text-[#162E6E]">
                       {formatKes(b.exposureCents)}
                     </div>
-                    <div className="text-[10px] text-[#5B4D72]">{b.count} facility(ies)</div>
+                    <div className="text-[10px] text-[#4A5878]">{b.count} facility(ies)</div>
                   </button>
                 );
               })}
@@ -438,20 +438,20 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
           )}
 
           {/* Filter Toolbar */}
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#E6E0F0] bg-white px-4 py-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#DCE4F2] bg-white px-4 py-2.5">
             <div className="relative">
-              <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-[#5B4D72]" />
+              <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-[#4A5878]" />
               <input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search facility no, obligor, contact..."
-                className="w-64 rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] py-1.5 pl-8 pr-3 text-xs text-[#310264]"
+                className="w-64 rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] py-1.5 pl-8 pr-3 text-xs text-[#162E6E]"
               />
             </div>
             <select
               value={productFilter}
               onChange={(e) => setProductFilter(e.target.value)}
-              className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] px-3 py-1.5 text-xs font-medium text-[#310264]"
+              className="rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] px-3 py-1.5 text-xs font-medium text-[#162E6E]"
             >
               <option value="ALL">All Product Families</option>
               <option value="WORKING_CAPITAL">Working Capital</option>
@@ -465,7 +465,7 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
             {/* Left Queue (5 cols) */}
             <div className="space-y-2.5 lg:col-span-5">
               {filteredOverdue.length === 0 ? (
-                <div className="rounded-2xl border border-[#E6E0F0] bg-white p-8 text-center text-xs text-[#5B4D72]">
+                <div className="rounded-2xl border border-[#DCE4F2] bg-white p-8 text-center text-xs text-[#4A5878]">
                   No overdue accounts match the selected PAR bucket / filter.
                 </div>
               ) : (
@@ -478,26 +478,26 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
                       onClick={() => setSelectedFacId(f.id)}
                       className={`w-full rounded-2xl border p-4 text-left transition ${
                         active
-                          ? 'border-[#310264] bg-[#FAF5FD] shadow-sm'
-                          : 'border-[#E6E0F0] bg-white hover:border-[#9403AC]/40'
+                          ? 'border-[#162E6E] bg-[#F1F6FF] shadow-sm'
+                          : 'border-[#DCE4F2] bg-white hover:border-[#0149C5]/40'
                       }`}
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div>
                           <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="font-mono-num text-xs font-extrabold text-[#310264]">{f.facility_no}</span>
+                            <span className="font-mono-num text-xs font-extrabold text-[#162E6E]">{f.facility_no}</span>
                             <Badge tone={colTone(f.par_bucket)}>{f.days_past_due} DPD</Badge>
                             {f.product_family === 'PAYROLL_FINANCING' && (
                               <Badge tone="purple">NO AUTO-DEBIT</Badge>
                             )}
                           </div>
-                          <div className="mt-1 text-sm font-bold text-[#1A0D2E]">{f.obligor_name}</div>
-                          <div className="text-[11px] text-[#5B4D72]">
+                          <div className="mt-1 text-sm font-bold text-[#0F1B3D]">{f.obligor_name}</div>
+                          <div className="text-[11px] text-[#4A5878]">
                             {f.par_label} • {f.product_family}
                           </div>
                         </div>
                         <div className="text-right shrink-0">
-                          <div className="font-mono-num text-sm font-extrabold text-[#A30653]">
+                          <div className="font-mono-num text-sm font-extrabold text-[#B42318]">
                             {formatKes(f.outstanding_principal_cents)}
                           </div>
                           <div className="mt-1 whitespace-nowrap">
@@ -508,7 +508,7 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
                         </div>
                       </div>
                       {f.escalation_case?.crb_dispute_hold === 1 && (
-                        <div className="mt-2 inline-flex items-center gap-1 rounded-lg bg-[#FDF2F8] px-2 py-0.5 text-[10px] font-bold text-[#A30653]">
+                        <div className="mt-2 inline-flex items-center gap-1 rounded-lg bg-[#FEF3F2] px-2 py-0.5 text-[10px] font-bold text-[#B42318]">
                           <ShieldAlert className="h-3 w-3" /> CRB Dispute Hold Active (Reg 40)
                         </div>
                       )}
@@ -521,17 +521,17 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
             {/* Right Recovery Inspector (7 cols) */}
             <div className="lg:col-span-7">
               {selectedFac ? (
-                <div className="overflow-hidden rounded-2xl border border-[#E6E0F0] bg-white shadow-xs">
-                  <div className="bg-gradient-to-r from-[#310264] via-[#4D078E] to-[#A30653] p-5 text-white">
+                <div className="overflow-hidden rounded-2xl border border-[#DCE4F2] bg-white shadow-xs">
+                  <div className="bg-gradient-to-r from-[#162E6E] via-[#042A9C] to-[#0149C5] p-5 text-white">
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div>
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-mono-num text-xs font-bold text-[#FE9A02]">{selectedFac.facility_no}</span>
+                          <span className="font-mono-num text-xs font-bold text-[#7BE495]">{selectedFac.facility_no}</span>
                           <span className="rounded-full bg-white/15 px-2.5 py-0.5 text-[10px] font-bold">
                             {selectedFac.par_label}
                           </span>
                           {selectedFac.product_family === 'PAYROLL_FINANCING' && (
-                            <span className="rounded-full bg-[#FE9A02] px-2.5 py-0.5 text-[10px] font-extrabold text-[#310264]">
+                            <span className="rounded-full bg-[#7BE495] px-2.5 py-0.5 text-[10px] font-extrabold text-[#162E6E]">
                               MANUAL REPAYMENT ONLY • NO AUTO-DEBIT
                             </span>
                           )}
@@ -543,7 +543,7 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
                       </div>
                       <div className="text-right">
                         <div className="text-[10px] uppercase text-white/75">Overdue Principal</div>
-                        <div className="font-mono-num text-xl font-extrabold text-[#FE9A02]">
+                        <div className="font-mono-num text-xl font-extrabold text-[#7BE495]">
                           {formatKes(selectedFac.outstanding_principal_cents)}
                         </div>
                         <div className="text-[10px] text-white/80">
@@ -561,7 +561,7 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
                           <button
                             type="button"
                             onClick={() => openReminder(selectedFac, 'WHATSAPP')}
-                            className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#087F8C] py-2 font-semibold text-white hover:bg-[#06636D]"
+                            className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#17803A] py-2 font-semibold text-white hover:bg-[#126430]"
                           >
                             <MessageCircle className="h-3.5 w-3.5" /> Send Reminder
                           </button>
@@ -571,7 +571,7 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
                               setLogActionModal(selectedFac);
                               setActionForm({ actionType: 'CALL', channel: 'PHONE', outcome: 'CONTACTED', notes: '', nextFollowupDate: '' });
                             }}
-                            className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#310264]/25 bg-white py-2 font-semibold text-[#310264] hover:bg-[#FAF5FD]"
+                            className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#162E6E]/25 bg-white py-2 font-semibold text-[#162E6E] hover:bg-[#F1F6FF]"
                           >
                             <PhoneCall className="h-3.5 w-3.5" /> Log Call/Note
                           </button>
@@ -587,7 +587,7 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
                               });
                               setNewPtpModalOpen(true);
                             }}
-                            className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#9403AC]/35 bg-[#FAF5FD] py-2 font-semibold text-[#9403AC] hover:bg-[#9403AC] hover:text-white transition"
+                            className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#0149C5]/35 bg-[#F1F6FF] py-2 font-semibold text-[#0149C5] hover:bg-[#0149C5] hover:text-white transition"
                           >
                             <CalendarCheck className="h-3.5 w-3.5" /> Record PTP
                           </button>
@@ -615,31 +615,31 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
 
                     {/* Key Risk & Legal Strip */}
                     <div className="grid gap-3 sm:grid-cols-3">
-                      <div className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-3">
-                        <div className="text-[10px] font-bold uppercase text-[#5B4D72]">CBK Provision ({selectedFac.cbk_provision_rate_pct}%)</div>
-                        <div className="mt-1 font-mono-num text-sm font-extrabold text-[#310264]">
+                      <div className="rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-3">
+                        <div className="text-[10px] font-bold uppercase text-[#4A5878]">CBK Provision ({selectedFac.cbk_provision_rate_pct}%)</div>
+                        <div className="mt-1 font-mono-num text-sm font-extrabold text-[#162E6E]">
                           {formatKes(selectedFac.recommended_provision_cents)}
                         </div>
                       </div>
-                      <div className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-3">
-                        <div className="text-[10px] font-bold uppercase text-[#5B4D72]">Active Collateral</div>
-                        <div className="mt-1 font-bold text-[#310264]">{selectedFac.collateral_count} asset(s) linked</div>
+                      <div className="rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-3">
+                        <div className="text-[10px] font-bold uppercase text-[#4A5878]">Active Collateral</div>
+                        <div className="mt-1 font-bold text-[#162E6E]">{selectedFac.collateral_count} asset(s) linked</div>
                       </div>
-                      <div className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-3">
-                        <div className="text-[10px] font-bold uppercase text-[#5B4D72]">Repayment Mode</div>
-                        <div className="mt-1 font-semibold text-[#087F8C]">{selectedFac.repayment_mode}</div>
+                      <div className="rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-3">
+                        <div className="text-[10px] font-bold uppercase text-[#4A5878]">Repayment Mode</div>
+                        <div className="mt-1 font-semibold text-[#17803A]">{selectedFac.repayment_mode}</div>
                       </div>
                     </div>
 
                     {/* Active PTPs on Account */}
                     {selectedFacPtps.length > 0 && (
-                      <div className="rounded-xl border border-[#087F8C]/35 bg-[#F0FAFB] p-3.5 space-y-2">
-                        <div className="font-bold text-[#06636D]">Promises to Pay on this Account ({selectedFacPtps.length})</div>
+                      <div className="rounded-xl border border-[#17803A]/35 bg-[#F2FAF3] p-3.5 space-y-2">
+                        <div className="font-bold text-[#126430]">Promises to Pay on this Account ({selectedFacPtps.length})</div>
                         {selectedFacPtps.map((p) => (
-                          <div key={p.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white p-2.5 border border-[#E6E0F0]">
+                          <div key={p.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white p-2.5 border border-[#DCE4F2]">
                             <div>
-                              <span className="font-mono-num font-bold text-[#310264]">{p.ptp_no}</span> • Promised{' '}
-                              <strong className="font-mono-num text-[#087F8C]">{formatKes(p.promised_amount_cents)}</strong> by{' '}
+                              <span className="font-mono-num font-bold text-[#162E6E]">{p.ptp_no}</span> • Promised{' '}
+                              <strong className="font-mono-num text-[#17803A]">{formatKes(p.promised_amount_cents)}</strong> by{' '}
                               <strong className="font-mono-num">{p.promised_date}</strong> ({p.expected_channel})
                             </div>
                             <Badge tone={colTone(p.status)}>{p.status}</Badge>
@@ -650,25 +650,25 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
 
                     {/* Collector Contact Timeline */}
                     <div>
-                      <div className="mb-2 font-bold text-[#310264]">Collector Activity &amp; Contact Timeline ({selectedFacActions.length})</div>
+                      <div className="mb-2 font-bold text-[#162E6E]">Collector Activity &amp; Contact Timeline ({selectedFacActions.length})</div>
                       {selectedFacActions.length === 0 ? (
-                        <p className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-4 text-[#5B4D72]">
+                        <p className="rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-4 text-[#4A5878]">
                           No collector interactions logged yet for this facility.
                         </p>
                       ) : (
                         <div className="max-h-56 space-y-2 overflow-y-auto pr-1">
                           {selectedFacActions.map((a) => (
-                            <div key={a.id} className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-3">
+                            <div key={a.id} className="rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-3">
                               <div className="flex flex-wrap items-center justify-between gap-2">
                                 <div className="flex items-center gap-1.5">
                                   <Badge tone="purple">{a.action_type.replace(/_/g, ' ')}</Badge>
-                                  <span className="font-bold text-[#310264]">{a.outcome}</span>
+                                  <span className="font-bold text-[#162E6E]">{a.outcome}</span>
                                 </div>
-                                <span className="font-mono-num text-[10px] text-[#5B4D72]">
+                                <span className="font-mono-num text-[10px] text-[#4A5878]">
                                   {a.logged_by} • {String(a.created_at || '').slice(0, 16).replace('T', ' ')}
                                 </span>
                               </div>
-                              <p className="mt-1 text-[11px] text-[#5B4D72]">{a.notes}</p>
+                              <p className="mt-1 text-[11px] text-[#4A5878]">{a.notes}</p>
                             </div>
                           ))}
                         </div>
@@ -677,7 +677,7 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
                   </div>
                 </div>
               ) : (
-                <div className="rounded-2xl border border-[#E6E0F0] bg-white p-8 text-center text-xs text-[#5B4D72]">
+                <div className="rounded-2xl border border-[#DCE4F2] bg-white p-8 text-center text-xs text-[#4A5878]">
                   Select an overdue account to inspect its recovery dossier.
                 </div>
               )}
@@ -691,10 +691,10 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
         <>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h1 className="font-display text-xl font-extrabold text-[#310264] inline-flex items-center gap-2">
-                <CalendarCheck className="h-5 w-5 text-[#087F8C]" /> Promises to Pay (PTP) Ledger
+              <h1 className="font-display text-xl font-extrabold text-[#162E6E] inline-flex items-center gap-2">
+                <CalendarCheck className="h-5 w-5 text-[#17803A]" /> Promises to Pay (PTP) Ledger
               </h1>
-              <p className="text-xs text-[#5B4D72]">
+              <p className="text-xs text-[#4A5878]">
                 Track borrower payment commitments, send pre-due WhatsApp/SMS nudges &amp; post recovery receipts directly on settlement
               </p>
             </div>
@@ -730,9 +730,9 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
             />
           </div>
 
-          <div className="overflow-x-auto rounded-2xl border border-[#E6E0F0] bg-white">
+          <div className="overflow-x-auto rounded-2xl border border-[#DCE4F2] bg-white">
             <table className="w-full text-left text-xs">
-              <thead className="border-b border-[#E6E0F0] bg-[#FAF8FD] text-[11px] font-bold uppercase text-[#5B4D72]">
+              <thead className="border-b border-[#DCE4F2] bg-[#F7F9FE] text-[11px] font-bold uppercase text-[#4A5878]">
                 <tr>
                   <th className="px-4 py-3">PTP No &amp; Facility</th>
                   <th className="px-4 py-3">Obligor &amp; Owner</th>
@@ -742,26 +742,26 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
                   <th className="px-4 py-3 text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#E6E0F0]">
+              <tbody className="divide-y divide-[#DCE4F2]">
                 {ptps.map((p) => (
-                  <tr key={p.id} className="hover:bg-[#FAF8FD]">
+                  <tr key={p.id} className="hover:bg-[#F7F9FE]">
                     <td className="px-4 py-3">
-                      <div className="font-mono-num font-bold text-[#310264]">{p.ptp_no}</div>
-                      <div className="text-[10px] text-[#9403AC]">{p.facility_no} • {p.days_past_due} DPD</div>
+                      <div className="font-mono-num font-bold text-[#162E6E]">{p.ptp_no}</div>
+                      <div className="text-[10px] text-[#0149C5]">{p.facility_no} • {p.days_past_due} DPD</div>
                     </td>
                     <td className="px-4 py-3">
-                      <div className="font-semibold text-[#1A0D2E]">{p.obligor_name}</div>
-                      <div className="text-[10px] text-[#5B4D72]">Owner: {p.assigned_to} • {p.notes}</div>
+                      <div className="font-semibold text-[#0F1B3D]">{p.obligor_name}</div>
+                      <div className="text-[10px] text-[#4A5878]">Owner: {p.assigned_to} • {p.notes}</div>
                     </td>
                     <td className="px-4 py-3 text-right font-mono-num">
-                      <div className="font-extrabold text-[#310264]">{formatKes(p.promised_amount_cents)}</div>
+                      <div className="font-extrabold text-[#162E6E]">{formatKes(p.promised_amount_cents)}</div>
                       {Number(p.paid_amount_cents || 0) > 0 && (
-                        <div className="text-[10px] text-[#087F8C]">Paid: {formatKes(p.paid_amount_cents)}</div>
+                        <div className="text-[10px] text-[#17803A]">Paid: {formatKes(p.paid_amount_cents)}</div>
                       )}
                     </td>
                     <td className="px-4 py-3 font-mono-num">
-                      <div className="font-bold text-[#F86805]">{p.promised_date}</div>
-                      <div className="text-[10px] text-[#5B4D72]">{p.expected_channel}</div>
+                      <div className="font-bold text-[#0149C5]">{p.promised_date}</div>
+                      <div className="text-[10px] text-[#4A5878]">{p.expected_channel}</div>
                     </td>
                     <td className="px-4 py-3">
                       <Badge tone={colTone(p.status)}>{p.status}</Badge>
@@ -782,7 +782,7 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
                                   notes: '',
                                 });
                               }}
-                              className="rounded-lg bg-[#087F8C] px-2.5 py-1 text-[10px] font-semibold text-white hover:bg-[#06636D]"
+                              className="rounded-lg bg-[#17803A] px-2.5 py-1 text-[10px] font-semibold text-white hover:bg-[#126430]"
                             >
                               Mark Kept &amp; Post
                             </button>
@@ -806,14 +806,14 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
                                   setBusyKey(null);
                                 }
                               }}
-                              className="rounded-lg bg-[#A30653] px-2.5 py-1 text-[10px] font-semibold text-white hover:bg-[#8A0445] disabled:opacity-50"
+                              className="rounded-lg bg-[#B42318] px-2.5 py-1 text-[10px] font-semibold text-white hover:bg-[#8F1A12] disabled:opacity-50"
                             >
                               Flag Broken
                             </button>
                           )}
                         </div>
                       ) : (
-                        <span className="text-[11px] font-semibold text-[#5B4D72]">Closed</span>
+                        <span className="text-[11px] font-semibold text-[#4A5878]">Closed</span>
                       )}
                     </td>
                   </tr>
@@ -828,20 +828,20 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
       {sub === 'employer-followups' && (
         <>
           <div>
-            <h1 className="font-display text-xl font-extrabold text-[#310264] inline-flex items-center gap-2">
-              <Building2 className="h-5 w-5 text-[#9403AC]" /> Employer Obligor Follow-ups (Salary Advances)
+            <h1 className="font-display text-xl font-extrabold text-[#162E6E] inline-flex items-center gap-2">
+              <Building2 className="h-5 w-5 text-[#0149C5]" /> Employer Obligor Follow-ups (Salary Advances)
             </h1>
-            <p className="text-xs text-[#5B4D72]">
+            <p className="text-xs text-[#4A5878]">
               Departed staff indemnity recovery &amp; employer remittance enforcement under signed Employer Undertakings (SA-04, SA-05 &amp; SA-07)
             </p>
           </div>
 
           {/* Mandatory Employer Obligor Rule Banner */}
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#310264]/20 bg-gradient-to-r from-[#310264] to-[#4E0790] p-4 text-xs text-white">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#162E6E]/20 bg-gradient-to-r from-[#162E6E] to-[#042A9E] p-4 text-xs text-white">
             <div className="flex items-start gap-2.5">
-              <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-[#FE9A02]" />
+              <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-[#7BE495]" />
               <div>
-                <div className="font-bold text-[#FE9A02]">Contractual Employer Obligor Rule (SA-04 / SA-05)</div>
+                <div className="font-bold text-[#7BE495]">Contractual Employer Obligor Rule (SA-04 / SA-05)</div>
                 <p className="mt-0.5 text-white/90">
                   When an SME employee is marked <strong>FIRED</strong> or <strong>LEFT</strong> with an open Salary Advance, the <strong>Employer SME remains the sole contractual repayment obligor</strong>. Never convert departed staff into direct retail debtors — issue settlement demands &amp; recovery invoices directly to Employer HR/Finance.
                 </p>
@@ -860,10 +860,10 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
           </div>
 
           {generatedEmpInvoice && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#087F8C]/40 bg-[#F0FAFB] p-4 text-xs text-[#06636D]">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#17803A]/40 bg-[#F2FAF3] p-4 text-xs text-[#126430]">
               <div>
                 <strong>Employer Recovery Invoice Generated:</strong>{' '}
-                <span className="font-mono-num font-bold text-[#310264]">{generatedEmpInvoice.invoice_no}</span> for{' '}
+                <span className="font-mono-num font-bold text-[#162E6E]">{generatedEmpInvoice.invoice_no}</span> for{' '}
                 <strong>{generatedEmpInvoice.obligor_name}</strong> ({formatKes(generatedEmpInvoice.total_amount_cents)}).
               </div>
               {generatedEmpInvoice.share_token && (
@@ -871,7 +871,7 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
                   href={`${window.location.origin}/invoice/${generatedEmpInvoice.share_token}`}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 rounded-lg bg-[#087F8C] px-3 py-1.5 font-semibold text-white hover:bg-[#06636D]"
+                  className="inline-flex items-center gap-1 rounded-lg bg-[#17803A] px-3 py-1.5 font-semibold text-white hover:bg-[#126430]"
                 >
                   Open Shareable Invoice Link <ExternalLink className="h-3 w-3" />
                 </a>
@@ -880,35 +880,35 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
           )}
 
           {/* Flagged Departed-Staff Advances */}
-          <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5 space-y-3">
-            <h2 className="text-sm font-extrabold text-[#310264]">
+          <div className="rounded-2xl border border-[#DCE4F2] bg-white p-5 space-y-3">
+            <h2 className="text-sm font-extrabold text-[#162E6E]">
               Flagged Departed Staff / Overdue Employer Obligors ({employerFollowups.length})
             </h2>
             {employerFollowups.length === 0 ? (
-              <p className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-4 text-xs text-[#5B4D72]">
+              <p className="rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-4 text-xs text-[#4A5878]">
                 No departed-employee follow-up flags are currently open. When an employer marks a staff member FIRED or LEFT with an open advance, it automatically routes here for Employer Obligor recovery.
               </p>
             ) : (
               <div className="space-y-3">
                 {employerFollowups.map((sa) => (
-                  <div key={sa.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#F86805]/40 bg-[#FFF7ED] p-4 text-xs">
+                  <div key={sa.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#F59E0B]/40 bg-[#FFF7ED] p-4 text-xs">
                     <div>
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="font-mono-num font-bold text-[#310264]">{sa.advance_no}</span>
+                        <span className="font-mono-num font-bold text-[#162E6E]">{sa.advance_no}</span>
                         <Badge tone="magenta">Employee {sa.employee_status}</Badge>
                         <Badge tone="purple">Employer Obligor: {sa.sme_name}</Badge>
                       </div>
-                      <div className="mt-1 text-[#310264]">
+                      <div className="mt-1 text-[#162E6E]">
                         Beneficiary: <strong>{sa.employee_name}</strong> ({sa.employee_code}) • Remaining:{' '}
                         <strong className="font-mono-num">{formatKes(sa.recovery_balance_cents)}</strong>
                       </div>
-                      <div className="mt-0.5 text-[11px] text-[#5B4D72]">
+                      <div className="mt-0.5 text-[11px] text-[#4A5878]">
                         Employer Contact: {sa.sme_contact_name} • {sa.sme_contact_phone} • {sa.sme_contact_email}
                       </div>
                     </div>
                     <div className="flex flex-wrap items-center gap-1.5">
                       {sa.recovery_token ? (
-                        <a className="rounded-lg border border-[#087F8C]/30 px-3 py-1.5 font-semibold text-[#06636D]" href={`/invoice/${sa.recovery_token}`} target="_blank" rel="noopener noreferrer">View {sa.recovery_invoice_no}</a>
+                        <a className="rounded-lg border border-[#17803A]/30 px-3 py-1.5 font-semibold text-[#126430]" href={`/invoice/${sa.recovery_token}`} target="_blank" rel="noopener noreferrer">View {sa.recovery_invoice_no}</a>
                       ) : canAdd && (
                         <button
                           type="button"
@@ -929,7 +929,7 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
                               setBusyKey(null);
                             }
                           }}
-                          className="rounded-lg bg-[#9403AC] px-3 py-1.5 font-semibold text-white hover:bg-[#7A028F] disabled:opacity-50"
+                          className="rounded-lg bg-[#0149C5] px-3 py-1.5 font-semibold text-white hover:bg-[#013A9E] disabled:opacity-50"
                         >
                           Generate Recovery Invoice
                         </button>
@@ -971,7 +971,7 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
                               setBusyKey(null);
                             }
                           }}
-                          className="rounded-lg bg-[#087F8C] px-3 py-1.5 font-semibold text-white hover:bg-[#06636D] disabled:opacity-50"
+                          className="rounded-lg bg-[#17803A] px-3 py-1.5 font-semibold text-white hover:bg-[#126430] disabled:opacity-50"
                         >
                           Submit remittance
                         </button>
@@ -984,13 +984,13 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
           </div>
 
           {/* All Open Employer-Backed Salary Advances (Proactive Monitoring) */}
-          <div className="overflow-x-auto rounded-2xl border border-[#E6E0F0] bg-white">
-            <div className="border-b border-[#E6E0F0] px-5 py-3 flex items-center justify-between">
-              <h2 className="text-sm font-extrabold text-[#310264]">All Open Employer-Backed Advances ({allOpenEmployerAdvances.length})</h2>
-              <span className="text-[11px] text-[#5B4D72]">Proactive employer payroll cycle settlement monitoring</span>
+          <div className="overflow-x-auto rounded-2xl border border-[#DCE4F2] bg-white">
+            <div className="border-b border-[#DCE4F2] px-5 py-3 flex items-center justify-between">
+              <h2 className="text-sm font-extrabold text-[#162E6E]">All Open Employer-Backed Advances ({allOpenEmployerAdvances.length})</h2>
+              <span className="text-[11px] text-[#4A5878]">Proactive employer payroll cycle settlement monitoring</span>
             </div>
             <table className="w-full text-left text-xs">
-              <thead className="border-b border-[#E6E0F0] bg-[#FAF8FD] text-[11px] font-bold uppercase text-[#5B4D72]">
+              <thead className="border-b border-[#DCE4F2] bg-[#F7F9FE] text-[11px] font-bold uppercase text-[#4A5878]">
                 <tr>
                   <th className="px-4 py-3">Advance No</th>
                   <th className="px-4 py-3">Employer Obligor &amp; HR Contact</th>
@@ -1000,25 +1000,25 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
                   <th className="px-4 py-3 text-right">Action</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#E6E0F0]">
+              <tbody className="divide-y divide-[#DCE4F2]">
                 {allOpenEmployerAdvances.map((sa) => (
-                  <tr key={sa.id} className="hover:bg-[#FAF8FD]">
-                    <td className="px-4 py-3 font-mono-num font-bold text-[#310264]">{sa.advance_no}</td>
+                  <tr key={sa.id} className="hover:bg-[#F7F9FE]">
+                    <td className="px-4 py-3 font-mono-num font-bold text-[#162E6E]">{sa.advance_no}</td>
                     <td className="px-4 py-3">
-                      <div className="font-bold text-[#1A0D2E]">{sa.sme_name}</div>
-                      <div className="text-[10px] text-[#5B4D72]">{sa.sme_contact_name} • {sa.sme_contact_phone}</div>
+                      <div className="font-bold text-[#0F1B3D]">{sa.sme_name}</div>
+                      <div className="text-[10px] text-[#4A5878]">{sa.sme_contact_name} • {sa.sme_contact_phone}</div>
                     </td>
                     <td className="px-4 py-3">
                       <span>{sa.employee_name}</span>{' '}
                       <Badge tone={sa.employee_status === 'ACTIVE' ? 'teal' : 'magenta'}>{sa.employee_status}</Badge>
                     </td>
-                    <td className="px-4 py-3 text-right font-mono-num font-extrabold text-[#310264]">
+                    <td className="px-4 py-3 text-right font-mono-num font-extrabold text-[#162E6E]">
                       {formatKes(sa.recovery_balance_cents)}
                     </td>
                     <td className="px-4 py-3"><Badge tone={colTone(sa.status)}>{sa.status}</Badge></td>
                     <td className="px-4 py-3 text-right">
                       {sa.recovery_token ? (
-                        <a className="rounded-lg border border-[#087F8C]/30 px-3 py-1.5 font-semibold text-[#06636D]" href={`/invoice/${sa.recovery_token}`} target="_blank" rel="noopener noreferrer">View {sa.recovery_invoice_no}</a>
+                        <a className="rounded-lg border border-[#17803A]/30 px-3 py-1.5 font-semibold text-[#126430]" href={`/invoice/${sa.recovery_token}`} target="_blank" rel="noopener noreferrer">View {sa.recovery_invoice_no}</a>
                       ) : canAdd && (
                         <button
                           type="button"
@@ -1039,7 +1039,7 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
                               setBusyKey(null);
                             }
                           }}
-                          className="rounded-lg border border-[#310264]/25 px-2.5 py-1 text-[10px] font-semibold text-[#310264] hover:bg-[#FAF5FD] disabled:opacity-50"
+                          className="rounded-lg border border-[#162E6E]/25 px-2.5 py-1 text-[10px] font-semibold text-[#162E6E] hover:bg-[#F1F6FF] disabled:opacity-50"
                         >
                           Issue Invoice
                         </button>
@@ -1058,10 +1058,10 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
         <>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h1 className="font-display text-xl font-extrabold text-[#310264] inline-flex items-center gap-2">
-                <Gavel className="h-5 w-5 text-[#A30653]" /> Legal Recovery, Kenya CBK CRB Notices &amp; Write-Offs
+              <h1 className="font-display text-xl font-extrabold text-[#162E6E] inline-flex items-center gap-2">
+                <Gavel className="h-5 w-5 text-[#B42318]" /> Legal Recovery, Kenya CBK CRB Notices &amp; Write-Offs
               </h1>
-              <p className="text-xs text-[#5B4D72]">
+              <p className="text-xs text-[#4A5878]">
                 30-day statutory CBK CRB pre-listing notices, Reg 40 dispute holds, IFRS-9 provisions (GL 5030/1290) &amp; controlled write-offs
               </p>
             </div>
@@ -1088,21 +1088,21 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
 
           {/* CBK / IFRS-9 Provisioning Matrix */}
           {summary && (
-            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5">
+            <div className="rounded-2xl border border-[#DCE4F2] bg-white p-5">
               <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                <h2 className="text-sm font-extrabold text-[#310264]">CBK / IFRS-9 Provisioning Coverage Matrix</h2>
+                <h2 className="text-sm font-extrabold text-[#162E6E]">CBK / IFRS-9 Provisioning Coverage Matrix</h2>
                 <div className="text-xs">
                   Booked Allowance (GL 1290):{' '}
-                  <strong className="font-mono-num text-[#087F8C]">{formatKes(summary.bookedAllowanceCents)}</strong> vs Recommended:{' '}
-                  <strong className="font-mono-num text-[#A30653]">{formatKes(summary.recommendedProvisionCents)}</strong>
+                  <strong className="font-mono-num text-[#17803A]">{formatKes(summary.bookedAllowanceCents)}</strong> vs Recommended:{' '}
+                  <strong className="font-mono-num text-[#B42318]">{formatKes(summary.recommendedProvisionCents)}</strong>
                 </div>
               </div>
               <div className="grid gap-3 sm:grid-cols-4 text-xs">
                 {summary.buckets.map((b) => (
-                  <div key={b.key} className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-3">
-                    <div className="font-bold text-[#310264]">{b.label}</div>
-                    <div className="mt-1 text-[11px] text-[#5B4D72]">Rate: <strong>{b.provisionRatePct}%</strong> • {b.count} acct(s)</div>
-                    <div className="mt-1 font-mono-num font-extrabold text-[#A30653]">
+                  <div key={b.key} className="rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-3">
+                    <div className="font-bold text-[#162E6E]">{b.label}</div>
+                    <div className="mt-1 text-[11px] text-[#4A5878]">Rate: <strong>{b.provisionRatePct}%</strong> • {b.count} acct(s)</div>
+                    <div className="mt-1 font-mono-num font-extrabold text-[#B42318]">
                       Req: {formatKes(b.recommendedProvisionCents)}
                     </div>
                   </div>
@@ -1112,9 +1112,9 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
           )}
 
           {/* Escalation Register */}
-          <div className="overflow-x-auto rounded-2xl border border-[#E6E0F0] bg-white">
+          <div className="overflow-x-auto rounded-2xl border border-[#DCE4F2] bg-white">
             <table className="w-full text-left text-xs">
-              <thead className="border-b border-[#E6E0F0] bg-[#FAF8FD] text-[11px] font-bold uppercase text-[#5B4D72]">
+              <thead className="border-b border-[#DCE4F2] bg-[#F7F9FE] text-[11px] font-bold uppercase text-[#4A5878]">
                 <tr>
                   <th className="px-4 py-3">Case &amp; Facility</th>
                   <th className="px-4 py-3">Stage &amp; CRB Statutory Window</th>
@@ -1123,28 +1123,28 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
                   <th className="px-4 py-3 text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#E6E0F0]">
+              <tbody className="divide-y divide-[#DCE4F2]">
                 {cases.map((c) => (
-                  <tr key={c.id} className="hover:bg-[#FAF8FD]">
+                  <tr key={c.id} className="hover:bg-[#F7F9FE]">
                     <td className="px-4 py-3">
-                      <div className="font-mono-num font-bold text-[#310264]">{c.case_no} • {c.facility_no}</div>
-                      <div className="font-semibold text-[#1A0D2E]">{c.obligor_name}</div>
-                      <div className="text-[10px] text-[#5B4D72]">{c.days_past_due} DPD • {c.notes}</div>
+                      <div className="font-mono-num font-bold text-[#162E6E]">{c.case_no} • {c.facility_no}</div>
+                      <div className="font-semibold text-[#0F1B3D]">{c.obligor_name}</div>
+                      <div className="text-[10px] text-[#4A5878]">{c.days_past_due} DPD • {c.notes}</div>
                     </td>
                     <td className="px-4 py-3">
                       <Badge tone={colTone(c.stage)}>{c.stage.replace(/_/g, ' ')}</Badge>
                       {c.crb_notice_expiry_date && (
-                        <div className="mt-1 font-mono-num text-[10px] font-bold text-[#A30653]">
+                        <div className="mt-1 font-mono-num text-[10px] font-bold text-[#B42318]">
                           30-Day CRB Expiry: {c.crb_notice_expiry_date}
                         </div>
                       )}
                       {c.external_counsel && (
-                        <div className="text-[10px] text-[#5B4D72]">Counsel: {c.external_counsel}</div>
+                        <div className="text-[10px] text-[#4A5878]">Counsel: {c.external_counsel}</div>
                       )}
                     </td>
                     <td className="px-4 py-3 text-right font-mono-num">
-                      <div className="font-extrabold text-[#310264]">{formatKes(c.outstanding_principal_cents)}</div>
-                      <div className="text-[10px] text-[#087F8C]">Prov: {formatKes(c.provision_cents)}</div>
+                      <div className="font-extrabold text-[#162E6E]">{formatKes(c.outstanding_principal_cents)}</div>
+                      <div className="text-[10px] text-[#17803A]">Prov: {formatKes(c.provision_cents)}</div>
                     </td>
                     <td className="px-4 py-3">
                       <button
@@ -1175,8 +1175,8 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
                         }}
                         className={`rounded-full px-2.5 py-1 text-[10px] font-bold transition disabled:opacity-60 ${
                           c.crb_dispute_hold === 1
-                            ? 'bg-[#A30653] text-white'
-                            : 'border border-[#E6E0F0] bg-[#FAF8FD] text-[#5B4D72] hover:border-[#A30653]'
+                            ? 'bg-[#B42318] text-white'
+                            : 'border border-[#DCE4F2] bg-[#F7F9FE] text-[#4A5878] hover:border-[#B42318]'
                         }`}
                       >
                         {c.crb_dispute_hold === 1 ? 'HOLD ACTIVE (Click to Lift)' : 'No Dispute'}
@@ -1187,7 +1187,7 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
                         <button
                           type="button"
                           onClick={() => setNoticeModal(c)}
-                          className="inline-flex items-center gap-1 rounded-lg border border-[#310264]/25 bg-white px-2.5 py-1 text-[10px] font-semibold text-[#310264] hover:bg-[#FAF5FD]"
+                          className="inline-flex items-center gap-1 rounded-lg border border-[#162E6E]/25 bg-white px-2.5 py-1 text-[10px] font-semibold text-[#162E6E] hover:bg-[#F1F6FF]"
                         >
                           <FileText className="h-3 w-3" /> Notice
                         </button>
@@ -1199,7 +1199,7 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
                                 setProvisionModal({ ...c, requestId: crypto.randomUUID() });
                                 setProvisionAmtKes(Math.max(0, (Number(c.recommended_provision_cents || 0) - Number(c.provision_cents || 0)) / 100));
                               }}
-                              className="rounded-lg bg-[#087F8C] px-2.5 py-1 text-[10px] font-semibold text-white hover:bg-[#06636D]"
+                              className="rounded-lg bg-[#17803A] px-2.5 py-1 text-[10px] font-semibold text-white hover:bg-[#126430]"
                             >
                               Book Provision
                             </button>
@@ -1209,7 +1209,7 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
                                 setWriteOffModal(c);
                                 setWriteOffRationale('');
                               }}
-                              className="rounded-lg bg-[#A30653] px-2.5 py-1 text-[10px] font-semibold text-white hover:bg-[#8A0445]"
+                              className="rounded-lg bg-[#B42318] px-2.5 py-1 text-[10px] font-semibold text-white hover:bg-[#8F1A12]"
                             >
                               Write-Off
                             </button>
@@ -1234,7 +1234,7 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
               Open {reminderChannel} draft
             </a>
           ) : <form onSubmit={handleSendReminder} className="space-y-3 text-xs">
-            <div className="grid grid-cols-3 gap-1.5 rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-1">
+            <div className="grid grid-cols-3 gap-1.5 rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-1">
               {(['WHATSAPP', 'EMAIL', 'SMS'] as const).map((ch) => (
                 <button
                   key={ch}
@@ -1244,7 +1244,7 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
                     setReminderRecipient(ch === 'EMAIL' ? reminderModal.contact_email || '' : reminderModal.contact_phone || '');
                   }}
                   className={`inline-flex items-center justify-center gap-1 rounded-lg py-1.5 font-bold ${
-                    reminderChannel === ch ? 'bg-[#310264] text-white' : 'text-[#5B4D72]'
+                    reminderChannel === ch ? 'bg-[#162E6E] text-white' : 'text-[#4A5878]'
                   }`}
                 >
                   {ch === 'WHATSAPP' ? <MessageCircle className="h-3.5 w-3.5" /> : ch === 'EMAIL' ? <Mail className="h-3.5 w-3.5" /> : <MessageSquare className="h-3.5 w-3.5" />}
@@ -1253,7 +1253,7 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
               ))}
             </div>
             <div>
-              <label className="mb-1 block font-bold text-[#310264]">Notice Template</label>
+              <label className="mb-1 block font-bold text-[#162E6E]">Notice Template</label>
               <select
                 value={reminderTemplate}
                 onChange={(e) => {
@@ -1261,7 +1261,7 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
                   setReminderTemplate(next);
                   setReminderText(buildReminderCopy(reminderModal, next));
                 }}
-                className="w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] px-3 py-2 font-semibold text-[#310264]"
+                className="w-full rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] px-3 py-2 font-semibold text-[#162E6E]"
               >
                 <option value="FRIENDLY">Friendly Reminder (1–15 DPD)</option>
                 <option value="DEMAND">Formal Overdue Demand (16–60 DPD)</option>
@@ -1269,7 +1269,7 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
               </select>
             </div>
             <div>
-              <label className="mb-1 block font-bold text-[#310264]">
+              <label className="mb-1 block font-bold text-[#162E6E]">
                 Recipient {reminderChannel === 'EMAIL' ? 'Email' : 'Phone (+254...)'}
               </label>
               <input
@@ -1278,17 +1278,17 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
                 pattern={reminderChannel === 'EMAIL' ? undefined : '(?:\\+?254|0)[17][0-9]{8}'}
                 value={reminderRecipient}
                 onChange={(e) => setReminderRecipient(e.target.value)}
-                className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num"
+                className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2 font-mono-num"
               />
             </div>
             <div>
-              <label className="mb-1 block font-bold text-[#310264]">Message Content</label>
+              <label className="mb-1 block font-bold text-[#162E6E]">Message Content</label>
               <textarea
                 required
                 rows={5}
                 value={reminderText}
                 onChange={(e) => setReminderText(e.target.value)}
-                className="w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-2.5 font-mono-num text-[11px]"
+                className="w-full rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-2.5 font-mono-num text-[11px]"
               />
             </div>
             <button type="submit" className="rc-btn-primary w-full inline-flex items-center justify-center gap-1.5 rounded-xl py-2.5 font-semibold">
@@ -1327,7 +1327,7 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
               <select
                 value={actionForm.actionType}
                 onChange={(e) => setActionForm({ ...actionForm, actionType: e.target.value, channel: e.target.value === 'SITE_VISIT' ? 'IN_PERSON' : e.target.value === 'DEMAND_NOTICE' ? 'WRITTEN' : 'PHONE' })}
-                className="rounded-xl border border-[#E6E0F0] px-3 py-2"
+                className="rounded-xl border border-[#DCE4F2] px-3 py-2"
               >
                 <option value="CALL">Phone Call</option>
                 <option value="SITE_VISIT">Field / Site Visit</option>
@@ -1336,7 +1336,7 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
               <select
                 value={actionForm.outcome}
                 onChange={(e) => setActionForm({ ...actionForm, outcome: e.target.value })}
-                className="rounded-xl border border-[#E6E0F0] px-3 py-2"
+                className="rounded-xl border border-[#DCE4F2] px-3 py-2"
               >
                 <option value="CONTACTED">Contacted — Reviewing</option>
                 <option value="PROMISE_OBTAINED">Promise Obtained</option>
@@ -1351,15 +1351,15 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
               placeholder="Call outcome summary & borrower feedback..."
               value={actionForm.notes}
               onChange={(e) => setActionForm({ ...actionForm, notes: e.target.value })}
-              className="w-full rounded-xl border border-[#E6E0F0] p-2.5"
+              className="w-full rounded-xl border border-[#DCE4F2] p-2.5"
             />
             <div>
-              <label className="mb-1 block font-bold text-[#310264]">Next Follow-Up Date</label>
+              <label className="mb-1 block font-bold text-[#162E6E]">Next Follow-Up Date</label>
               <input
                 type="date"
                 value={actionForm.nextFollowupDate}
                 onChange={(e) => setActionForm({ ...actionForm, nextFollowupDate: e.target.value })}
-                className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num"
+                className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2 font-mono-num"
               />
             </div>
             <button type="submit" className="rc-btn-primary w-full rounded-xl py-2.5 font-semibold">
@@ -1389,12 +1389,12 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
           className="space-y-3 text-xs"
         >
           <div>
-            <label className="mb-1 block font-bold text-[#310264]">Target Facility</label>
+            <label className="mb-1 block font-bold text-[#162E6E]">Target Facility</label>
             <select
               required
               value={ptpForm.facilityId}
               onChange={(e) => setPtpForm({ ...ptpForm, facilityId: e.target.value })}
-              className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+              className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
             >
               {activeFacilities.map((f) => (
                 <option key={f.id} value={f.id}>
@@ -1405,31 +1405,31 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
           </div>
           <div className="grid grid-cols-2 gap-2">
             <div>
-              <label className="mb-1 block font-bold text-[#310264]">Promised Amount (KES)</label>
+              <label className="mb-1 block font-bold text-[#162E6E]">Promised Amount (KES)</label>
               <input
                 type="number"
                 required
                 min="0.01" step="0.01"
                 value={ptpForm.promisedAmountKes}
                 onChange={(e) => setPtpForm({ ...ptpForm, promisedAmountKes: e.target.value })}
-                className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num"
+                className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2 font-mono-num"
               />
             </div>
             <div>
-              <label className="mb-1 block font-bold text-[#310264]">Promised Date</label>
+              <label className="mb-1 block font-bold text-[#162E6E]">Promised Date</label>
               <input
                 type="date"
                 required
                 value={ptpForm.promisedDate}
                 onChange={(e) => setPtpForm({ ...ptpForm, promisedDate: e.target.value })}
-                className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num"
+                className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2 font-mono-num"
               />
             </div>
           </div>
           <select
             value={ptpForm.expectedChannel}
             onChange={(e) => setPtpForm({ ...ptpForm, expectedChannel: e.target.value as any })}
-            className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+            className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
           >
             <option value="BANK_TRANSFER">Bank EFT / RTGS</option>
             <option value="MPESA">M-Pesa Paybill</option>
@@ -1440,7 +1440,7 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
             placeholder="Commitment details / funding source..."
             value={ptpForm.notes}
             onChange={(e) => setPtpForm({ ...ptpForm, notes: e.target.value })}
-            className="w-full rounded-xl border border-[#E6E0F0] p-2.5"
+            className="w-full rounded-xl border border-[#DCE4F2] p-2.5"
           />
           <button type="submit" className="rc-btn-primary w-full rounded-xl py-2.5 font-semibold">
             Save Promise to Pay
@@ -1484,12 +1484,12 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
                 max={(settlePtpModal.promised_amount_cents - settlePtpModal.paid_amount_cents) / 100}
                 value={settlePtpForm.paidAmountKes}
                 onChange={(e) => setSettlePtpForm({ ...settlePtpForm, paidAmountKes: Number(e.target.value) })}
-                className="rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num"
+                className="rounded-xl border border-[#DCE4F2] px-3 py-2 font-mono-num"
               />
               <select
                 value={settlePtpForm.channel}
                 onChange={(e) => setSettlePtpForm({ ...settlePtpForm, channel: e.target.value as any })}
-                className="rounded-xl border border-[#E6E0F0] px-3 py-2"
+                className="rounded-xl border border-[#DCE4F2] px-3 py-2"
               >
                 <option value="BANK_TRANSFER">Bank EFT / RTGS</option>
                 <option value="MPESA">M-Pesa Paybill</option>
@@ -1500,9 +1500,9 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
               placeholder="External Payment Ref"
               value={settlePtpForm.externalRef}
               onChange={(e) => setSettlePtpForm({ ...settlePtpForm, externalRef: e.target.value })}
-              className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num"
+              className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2 font-mono-num"
             />
-            <label className="block text-[11px] font-semibold text-[#310264]">
+            <label className="block text-[11px] font-semibold text-[#162E6E]">
               Payment date on the bank / M-Pesa statement
               <input
                 type="date"
@@ -1510,15 +1510,15 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
                 max={new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Nairobi' }).format(new Date())}
                 value={settlePtpForm.valueDate}
                 onChange={(e) => setSettlePtpForm({ ...settlePtpForm, valueDate: e.target.value })}
-                className="mt-1 w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num"
+                className="mt-1 w-full rounded-xl border border-[#DCE4F2] px-3 py-2 font-mono-num"
               />
             </label>
-            <p className="text-[10px] text-[#5B4D72]">The matching line must already be imported in Payments → Reconciliations by another team member.</p>
+            <p className="text-[10px] text-[#4A5878]">The matching line must already be imported in Payments → Reconciliations by another team member.</p>
             <input
               placeholder="Settlement notes (optional)"
               value={settlePtpForm.notes}
               onChange={(e) => setSettlePtpForm({ ...settlePtpForm, notes: e.target.value })}
-              className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+              className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
             />
             <button type="submit" disabled={submittingModal} className="rc-btn-primary w-full rounded-xl py-2.5 font-semibold disabled:opacity-50">
               {submittingModal ? 'Submitting...' : 'Submit for approval'}
@@ -1556,7 +1556,7 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
               <select
                 value={recoveryPayForm.channel}
                 onChange={(e) => setRecoveryPayForm({ ...recoveryPayForm, channel: e.target.value as any })}
-                className="rounded-xl border border-[#E6E0F0] px-3 py-2"
+                className="rounded-xl border border-[#DCE4F2] px-3 py-2"
               >
                 <option value="BANK_TRANSFER">Bank EFT / RTGS</option>
                 <option value="MPESA">M-Pesa Paybill</option>
@@ -1568,7 +1568,7 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
                 min="0.01" step="0.01"
                 value={recoveryPayForm.amountKes}
                 onChange={(e) => setRecoveryPayForm({ ...recoveryPayForm, amountKes: e.target.value })}
-                className="rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num"
+                className="rounded-xl border border-[#DCE4F2] px-3 py-2 font-mono-num"
               />
             </div>
             <input
@@ -1576,7 +1576,7 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
               placeholder="Bank / M-Pesa / Cheque Ref"
               value={recoveryPayForm.externalRef}
               onChange={(e) => setRecoveryPayForm({ ...recoveryPayForm, externalRef: e.target.value })}
-              className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num"
+              className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2 font-mono-num"
             />
             <button type="submit" className="rc-btn-primary w-full rounded-xl py-2.5 font-semibold">
               Submit for approval
@@ -1606,7 +1606,7 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
             className="space-y-3 text-xs"
           >
             <div>
-              <label className="mb-1 block font-bold text-[#310264]">Facility</label>
+              <label className="mb-1 block font-bold text-[#162E6E]">Facility</label>
               <select
                 required
                 value={escalateForm.facilityId}
@@ -1614,7 +1614,7 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
                   const nextCase = cases.find((c) => c.facility_id === e.target.value);
                   setEscalateForm({ ...escalateForm, facilityId: e.target.value, crbDisputeHold: nextCase?.crb_dispute_hold === 1, externalCounsel: nextCase?.external_counsel || '' });
                 }}
-                className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+                className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
               >
                 {activeFacilities.map((f) => (
                   <option key={f.id} value={f.id}>
@@ -1624,11 +1624,11 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
               </select>
             </div>
             <div>
-              <label className="mb-1 block font-bold text-[#310264]">Escalation Stage</label>
+              <label className="mb-1 block font-bold text-[#162E6E]">Escalation Stage</label>
               <select
                 value={escalateForm.stage}
                 onChange={(e) => setEscalateForm({ ...escalateForm, stage: e.target.value as any })}
-                className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+                className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
               >
                 <option value="EARLY_ARREARS">Early Arrears Monitoring</option>
                 <option value="DEMAND_LETTER">Formal Demand Letter</option>
@@ -1641,9 +1641,9 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
               placeholder="External Advocate / Recovery Agency (optional)"
               value={escalateForm.externalCounsel}
               onChange={(e) => setEscalateForm({ ...escalateForm, externalCounsel: e.target.value })}
-              className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+              className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
             />
-            <label className="flex items-center gap-2 rounded-xl border border-[#A30653]/30 bg-[#FDF2F8] p-2.5 font-semibold text-[#A30653]">
+            <label className="flex items-center gap-2 rounded-xl border border-[#B42318]/30 bg-[#FEF3F2] p-2.5 font-semibold text-[#B42318]">
               <input
                 type="checkbox"
                 checked={escalateForm.crbDisputeHold}
@@ -1656,7 +1656,7 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
               placeholder="Escalation rationale & instructions..."
               value={escalateForm.notes}
               onChange={(e) => setEscalateForm({ ...escalateForm, notes: e.target.value })}
-              className="w-full rounded-xl border border-[#E6E0F0] p-2.5"
+              className="w-full rounded-xl border border-[#DCE4F2] p-2.5"
             />
             <button type="submit" className="rc-btn-primary w-full rounded-xl py-2.5 font-semibold">
               Save Escalation Stage
@@ -1669,20 +1669,20 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
       <Modal open={!!noticeModal} onClose={() => setNoticeModal(null)} title={noticeModal ? `Case document — ${noticeModal.facility_no}` : ''}>
         {noticeModal && (
           <div className="space-y-4 text-xs">
-            <div className="print-document rounded-2xl border-2 border-[#310264]/20 bg-[#FAF8FD] p-5 space-y-2.5">
-              <div className="flex items-center justify-between border-b border-[#E6E0F0] pb-2">
-                <span className="font-display font-extrabold text-[#310264]">
+            <div className="print-document rounded-2xl border-2 border-[#162E6E]/20 bg-[#F7F9FE] p-5 space-y-2.5">
+              <div className="flex items-center justify-between border-b border-[#DCE4F2] pb-2">
+                <span className="font-display font-extrabold text-[#162E6E]">
                   {printableCrbNotice ? 'MKASH Limited — CRB pre-listing notice' : 'MKASH Limited — Collection case summary'}
                 </span>
                 <Badge tone="magenta">{noticeModal.stage.replace(/_/g, ' ')}</Badge>
               </div>
               <div><strong>To:</strong> {noticeModal.obligor_name} (Attn: {noticeModal.contact_name})</div>
               <div><strong>Facility Ref:</strong> <span className="font-mono-num">{noticeModal.facility_no}</span> ({noticeModal.product_family})</div>
-              <div><strong>Outstanding principal:</strong> <strong className="font-mono-num text-[#A30653]">{formatKes(noticeModal.outstanding_principal_cents)}</strong> ({noticeModal.days_past_due} Days Past Due)</div>
+              <div><strong>Outstanding principal:</strong> <strong className="font-mono-num text-[#B42318]">{formatKes(noticeModal.outstanding_principal_cents)}</strong> ({noticeModal.days_past_due} Days Past Due)</div>
               {noticeModal.crb_notice_expiry_date && (
-                <div><strong>Recorded cure deadline:</strong> <strong className="font-mono-num text-[#F86805]">{noticeModal.crb_notice_expiry_date}</strong></div>
+                <div><strong>Recorded cure deadline:</strong> <strong className="font-mono-num text-[#0149C5]">{noticeModal.crb_notice_expiry_date}</strong></div>
               )}
-              {printableCrbNotice && <p className="pt-1 leading-relaxed text-[#310264]">
+              {printableCrbNotice && <p className="pt-1 leading-relaxed text-[#162E6E]">
                 Pursuant to the <strong>Central Bank of Kenya (Credit Reference Bureau) Regulations</strong>, notice is hereby given that unless the arrears above are settled or an approved restructuring arrangement is executed within <strong>thirty (30) calendar days</strong> from the date of this notice, MKASH Limited shall submit adverse non-performing credit information to licensed Credit Reference Bureaus in Kenya. If you dispute any portion of this balance, notify Credit Compliance immediately so a Regulation 40 Dispute Hold can be recorded pending review.
               </p>}
               {noticeModal.notice_issued_date && <div>Notice issued: {noticeModal.notice_issued_date}</div>}
@@ -1717,11 +1717,11 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
             }}
             className="space-y-3 text-xs"
           >
-            <div className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-3">
+            <div className="rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-3">
               Posts balanced GL entry: <strong>DR 5030 Impairment Expense / CR 1290 Allowance for Credit Losses</strong>.
             </div>
             <div>
-              <label className="mb-1 block font-bold text-[#310264]">Provision Amount (KES)</label>
+              <label className="mb-1 block font-bold text-[#162E6E]">Provision Amount (KES)</label>
               <NumberField
                 type="number"
                 required
@@ -1730,14 +1730,14 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
                 max={(provisionModal.outstanding_principal_cents - provisionModal.provision_cents) / 100}
                 value={provisionAmtKes}
                 onChange={(e) => setProvisionAmtKes(Number(e.target.value))}
-                className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2 font-mono-num"
+                className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2 font-mono-num"
               />
             </div>
             <input
               required
               value={provisionReason}
               onChange={(e) => setProvisionReason(e.target.value)}
-              className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+              className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
             />
             <button type="submit" className="rc-btn-primary w-full rounded-xl py-2.5 font-semibold">
               Post Balanced Provision Journal
@@ -1766,7 +1766,7 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
             }}
             className="space-y-3 text-xs"
           >
-            <div className="flex items-start gap-2 rounded-xl border border-[#A30653]/40 bg-[#FDF2F8] p-3 text-[#A30653]">
+            <div className="flex items-start gap-2 rounded-xl border border-[#B42318]/40 bg-[#FEF3F2] p-3 text-[#B42318]">
               <XCircle className="mt-0.5 h-4 w-4 shrink-0" />
               <span>
                 Writing off <strong>{formatKes(writeOffModal.outstanding_principal_cents)}</strong> uses the booked impairment allowance first and charges any remainder to impairment expense. The facility audit records the write-off. Blocked automatically if CRB Dispute Hold is active.
@@ -1778,9 +1778,9 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
               placeholder="Mandatory Credit Committee / Board write-off approval rationale..."
               value={writeOffRationale}
               onChange={(e) => setWriteOffRationale(e.target.value)}
-              className="w-full rounded-xl border border-[#E6E0F0] p-2.5"
+              className="w-full rounded-xl border border-[#DCE4F2] p-2.5"
             />
-            <button type="submit" className="w-full rounded-xl bg-[#A30653] py-2.5 font-semibold text-white hover:bg-[#8A0445]">
+            <button type="submit" className="w-full rounded-xl bg-[#B42318] py-2.5 font-semibold text-white hover:bg-[#8F1A12]">
               Confirm Controlled Write-Off
             </button>
           </form>

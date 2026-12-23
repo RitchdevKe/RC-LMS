@@ -133,7 +133,7 @@ export const AdminModulesPart2: React.FC<{
     (mod === 'settings' && Boolean(settingsData.roles));
 
   if (loading && !hasLoadedActiveMod) {
-    return <div className="rounded-2xl border border-[#E6E0F0] bg-white p-10 text-center text-xs text-[#5B4D72]">Loading module...</div>;
+    return <div className="rounded-2xl border border-[#DCE4F2] bg-white p-10 text-center text-xs text-[#4A5878]">Loading module...</div>;
   }
 
   return (
@@ -282,16 +282,16 @@ export const AdminModulesPart2: React.FC<{
       {/* Portal preview */}
       {activeNav === 'testing-dashboard:preview' && !currentUser?.isPreview && (
         <div className="space-y-5">
-          <div className="rounded-2xl border border-[#9403AC]/30 bg-white p-6 shadow-xs">
+          <div className="rounded-2xl border border-[#0149C5]/30 bg-white p-6 shadow-xs">
             <div className="flex items-center gap-3">
               <div className="flex h-11 w-11 items-center justify-center rounded-xl rc-spectrum-bar text-white">
                 <Smartphone className="h-5 w-5" />
               </div>
               <div>
-                <h1 className="font-display text-xl font-extrabold text-[#310264]">
+                <h1 className="font-display text-xl font-extrabold text-[#162E6E]">
                   Portal Preview
                 </h1>
-                <p className="text-xs text-[#5B4D72]">
+                <p className="text-xs text-[#4A5878]">
                   Choose an account to open its dashboard in read-only mode. You can return to your admin session from any preview page.
                 </p>
               </div>
@@ -299,24 +299,24 @@ export const AdminModulesPart2: React.FC<{
 
             <div className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {personas.length === 0 ? (
-                <div className="sm:col-span-2 lg:col-span-3 rounded-xl border border-dashed border-[#E6E0F0] bg-[#FAF8FD] p-6 text-center text-xs text-[#5B4D72]">
+                <div className="sm:col-span-2 lg:col-span-3 rounded-xl border border-dashed border-[#DCE4F2] bg-[#F7F9FE] p-6 text-center text-xs text-[#4A5878]">
                   {personaStatus || 'No active accounts are available to preview for this role.'}
                 </div>
               ) : (
                 personas.map((p) => {
                   const isActivePersona = p.id === currentUser?.userId;
                   return (
-                    <div key={p.id} className="flex flex-col justify-between rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-4">
+                    <div key={p.id} className="flex flex-col justify-between rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-4">
                       <div>
                         <div className="flex items-center justify-between gap-2">
                           <Badge tone={p.portal === 'ADMIN' ? 'purple' : p.portal === 'SME' ? 'magenta' : 'orange'}>
                             {p.portal}
                           </Badge>
-                          <span className="text-[10px] font-semibold text-[#5B4D72]">{p.role}</span>
+                          <span className="text-[10px] font-semibold text-[#4A5878]">{p.role}</span>
                         </div>
-                        <div className="mt-2 font-bold text-[#310264]">{p.full_name}</div>
-                        <div className="text-xs text-[#5B4D72]">{p.email}</div>
-                        {p.sme_name && <div className="mt-1 text-[11px] font-medium text-[#A30653]">Tenant: {p.sme_name}</div>}
+                        <div className="mt-2 font-bold text-[#162E6E]">{p.full_name}</div>
+                        <div className="text-xs text-[#4A5878]">{p.email}</div>
+                        {p.sme_name && <div className="mt-1 text-[11px] font-medium text-[#B42318]">Tenant: {p.sme_name}</div>}
                       </div>
                       <button
                         type="button"

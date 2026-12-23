@@ -2,8 +2,8 @@ import type { jsPDF as Doc } from 'jspdf';
 import { barcode, type StatementModel } from './model';
 
 type Rgb = [number, number, number];
-const INK: Rgb = [38, 20, 57], MUTED: Rgb = [98, 84, 118], LINE: Rgb = [226, 218, 238], SOFT: Rgb = [250, 248, 253], WHITE: Rgb = [255, 255, 255];
-const GOOD: Rgb = [6, 105, 92], BAD: Rgb = [176, 16, 60], PURPLE: Rgb = [73, 5, 116], PALE: Rgb = [240, 230, 250];
+const INK: Rgb = [15, 27, 61], MUTED: Rgb = [74, 88, 120], LINE: Rgb = [220, 228, 242], SOFT: Rgb = [247, 249, 254], WHITE: Rgb = [255, 255, 255];
+const GOOD: Rgb = [18, 100, 48], BAD: Rgb = [180, 35, 24], NAVY: Rgb = [22, 46, 110], PALE: Rgb = [230, 238, 253];
 // The PDF's built-in fonts cover Western characters only, so look-alikes are swapped for plain ones.
 const safe = (s: string) => String(s).replace(/[\u2018\u2019]/g, "'").replace(/[\u201c\u201d]/g, '"').replace(/\u2013/g, '-').replace(/[\u00a0\u202f]/g, ' ').replace(/ • /g, ' · ');
 
@@ -40,10 +40,10 @@ export async function statementPdf(m: StatementModel): Promise<Doc> {
   const TOP = 102, MID = TOP / 2;
   for (let i = 0; i < 160; i++) {
     const t = i / 159;
-    doc.setFillColor(Math.round(49 + 99 * t), Math.round(2 + t), Math.round(100 + 72 * t));
+    doc.setFillColor(Math.round(22 - 21 * t), Math.round(46 + 27 * t), Math.round(110 + 87 * t));
     doc.rect((W * i) / 160, 0, W / 160 + 1, TOP, 'F');
   }
-  doc.setFillColor(248, 104, 5);
+  doc.setFillColor(31, 157, 69);
   doc.rect(0, TOP, W, 3, 'F');
   let left = X;
   if (logo) {
@@ -56,12 +56,12 @@ export async function statementPdf(m: StatementModel): Promise<Doc> {
   const room = 372 - left;
   const name = wrap(m.company.name, room, 13, true).slice(0, 2), about = m.company.lines.flatMap((l) => wrap(l, room, 8)).slice(0, 5);
   let y = MID - (name.length * 15 + about.length * 11) / 2 + 11;
-  for (const l of name) { say(l, left, y, 13, [255, 201, 77], true); y += 15; }
+  for (const l of name) { say(l, left, y, 13, [123, 228, 149], true); y += 15; }
   for (const l of about) { say(l, left, y, 8, PALE); y += 11; }
-  say(m.product.toUpperCase(), R, 27, 7.5, [159, 240, 230], true, 'right');
+  say(m.product.toUpperCase(), R, 27, 7.5, [189, 241, 197], true, 'right');
   say(m.combined ? 'ADVANCE STATEMENT' : 'LOAN STATEMENT', R, 46, m.combined ? 13 : 16, WHITE, true, 'right');
   say('As at ' + m.asOf, R, 60, 8.5, PALE, false, 'right');
-  const tone = m.status.tone === 'good' ? GOOD : m.status.tone === 'bad' ? BAD : PURPLE;
+  const tone = m.status.tone === 'good' ? GOOD : m.status.tone === 'bad' ? BAD : NAVY;
   font(7.5, true);
   const badge = doc.getTextWidth(m.status.text) + 20;
   pill(R - badge, 69, badge, 17, WHITE);
@@ -86,8 +86,8 @@ export async function statementPdf(m: StatementModel): Promise<Doc> {
   }
   y += tall + 10;
 
-  const mint: Rgb = [240, 253, 250], mintEdge: Rgb = [153, 224, 210], due = m.owing ? BAD : GOOD;
-  const looks: Array<{ ink: Rgb; fill: Rgb; edge: Rgb }> = [{ ink: INK, fill: WHITE, edge: LINE }, { ink: PURPLE, fill: [250, 245, 255], edge: [221, 200, 240] },
+  const mint: Rgb = [241, 252, 242], mintEdge: Rgb = [164, 224, 177], due = m.owing ? BAD : GOOD;
+  const looks: Array<{ ink: Rgb; fill: Rgb; edge: Rgb }> = [{ ink: INK, fill: WHITE, edge: LINE }, { ink: NAVY, fill: [241, 246, 255], edge: [197, 214, 245] },
     { ink: GOOD, fill: mint, edge: mintEdge }, m.owing ? { ink: BAD, fill: [255, 245, 246], edge: [246, 196, 206] } : { ink: GOOD, fill: mint, edge: mintEdge }];
   const tile = (FULL - 30) / 4;
   m.tiles.forEach(([k, v], i) => {
@@ -102,8 +102,8 @@ export async function statementPdf(m: StatementModel): Promise<Doc> {
     box(X, y, FULL, 45);
     label(bar.title, X + 14, y + 15);
     say(bar.right, R - 14, y + 15, 8.5, MUTED, false, 'right');
-    pill(X + 14, y + 20, FULL - 28, 6, [238, 233, 245]);
-    if (bar.pct) pill(X + 14, y + 20, Math.max(6, ((FULL - 28) * bar.pct) / 100), 6, bar.good ? [13, 148, 136] : [248, 134, 12]);
+    pill(X + 14, y + 20, FULL - 28, 6, [230, 236, 247]);
+    if (bar.pct) pill(X + 14, y + 20, Math.max(6, ((FULL - 28) * bar.pct) / 100), 6, bar.good ? [31, 157, 69] : [245, 158, 11]);
     say(bar.left, X + 14, y + 37, 8, INK, true);
     say(bar.note, R - 14, y + 37, 8, bar.good && m.owing ? BAD : MUTED, false, 'right');
     y += 52;
@@ -112,13 +112,13 @@ export async function statementPdf(m: StatementModel): Promise<Doc> {
   const right = { halign: 'right' as const };
   const body: any[] = [];
   for (const mth of m.months) {
-    body.push([{ content: mth.name.toUpperCase(), colSpan: 6, styles: { fillColor: [246, 241, 252], textColor: PURPLE, fontStyle: 'bold', fontSize: 7.5 } }]);
+    body.push([{ content: mth.name.toUpperCase(), colSpan: 6, styles: { fillColor: [238, 243, 253], textColor: NAVY, fontStyle: 'bold', fontSize: 7.5 } }]);
     for (const l of mth.lines) body.push([l.date, safe(l.text), safe(l.ref), { content: l.debit, styles: right }, { content: l.credit, styles: { ...right, textColor: GOOD } }, { content: l.balance, styles: { ...right, fontStyle: 'bold' } }]);
     if (mth.closing) body.push([{ content: 'Closing balance · ' + mth.name, colSpan: 5, styles: { fontStyle: 'bolditalic', textColor: MUTED } }, { content: mth.closing, styles: { ...right, fontStyle: 'bold' } }]);
   }
   if (!body.length) body.push([{ content: 'No posted activity on this loan yet.', colSpan: 6, styles: { halign: 'center', textColor: MUTED, cellPadding: 14 } }]);
   m.totals.forEach(([k, v], i) => body.push([{ content: k, colSpan: 4, styles: { fontStyle: 'bold', fillColor: SOFT, fontSize: 9 } }, { content: v, colSpan: 2, styles: { ...right, fontStyle: 'bold', fillColor: SOFT, fontSize: 9, textColor: i ? GOOD : INK } }]));
-  const last = { fillColor: m.owing ? [255, 241, 243] : [230, 250, 245], textColor: due, fontStyle: 'bold', cellPadding: 10 };
+  const last = { fillColor: m.owing ? [255, 241, 243] : [227, 248, 231], textColor: due, fontStyle: 'bold', cellPadding: 10 };
   body.push([{ content: m.result[0].toUpperCase(), colSpan: 4, styles: { ...last, fontSize: 11 } }, { content: m.result[1], colSpan: 2, styles: { ...last, ...right, fontSize: 12 } }]);
   autoTable(doc, {
     startY: y + 2, margin: { left: X, right: X, top: 50, bottom: FOOT + 10 }, theme: 'plain', rowPageBreak: 'avoid', showHead: 'everyPage',
@@ -145,13 +145,13 @@ export async function statementPdf(m: StatementModel): Promise<Doc> {
   box(R - codeW, y, codeW, h);
   label(m.owing ? 'How to pay' : 'Account status', X + 14, y + 18);
   let p = y + 35;
-  for (const l of lead) { say(l, X + 14, p, 10.5, m.owing ? PURPLE : GOOD, true); p += 13; }
+  for (const l of lead) { say(l, X + 14, p, 10.5, m.owing ? NAVY : GOOD, true); p += 13; }
   for (const l of text) { say(l, X + 14, p, 8.5, INK); p += 11; }
   p += 4;
   for (const l of ask) { say(l, X + 14, p, 8, MUTED); p += 11; }
   const code = barcode(m.reference), unit = (codeW - 24) / code.width, mid = y + h / 2;
   say('STATEMENT REFERENCE', R - codeW / 2, mid - 26, 7, MUTED, true, 'center');
-  doc.setFillColor(20, 12, 34);
+  doc.setFillColor(14, 31, 77);
   for (const [at, w] of code.bars) doc.rect(R - codeW + 12 + at * unit, mid - 18, w * unit, 34, 'F');
   say(m.reference, R - codeW / 2, mid + 28, 7, MUTED, false, 'center');
   y += h + 38;
@@ -165,7 +165,7 @@ export async function statementPdf(m: StatementModel): Promise<Doc> {
   for (let i = 1; i <= pages; i++) {
     doc.setPage(i);
     if (i > 1) {
-      say(m.company.name, X, 30, 8.5, PURPLE, true);
+      say(m.company.name, X, 30, 8.5, NAVY, true);
       const [who, more] = wrap(m.owner, 230, 8);
       say(`${who}${more ? '...' : ''} · ${m.combined ? m.reference : 'Loan account ' + m.account}`, R, 30, 8, MUTED, false, 'right');
       doc.setDrawColor(...LINE); doc.setLineWidth(0.7); doc.line(X, 38, R, 38);

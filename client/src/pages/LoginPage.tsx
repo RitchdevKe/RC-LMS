@@ -230,10 +230,10 @@ export const LoginPage: React.FC<{
   }} />;
 
   return (
-    <div data-portal={portalMode === 'ALL' ? 'ADMIN' : portalMode} className="relative flex min-h-screen w-full flex-col items-center justify-center overflow-hidden bg-[#1A0436] px-4 py-6">
+    <div data-portal={portalMode === 'ALL' ? 'ADMIN' : portalMode} className="relative flex min-h-screen w-full flex-col items-center justify-center overflow-hidden bg-[#051544] px-4 py-6">
       {/* Crisp MKASH background image in natural orientation */}
       <img
-        src="/images/mkash-login-bg.jpg"
+        src="/images/mkash-login-bg-blue.jpg"
         alt=""
         aria-hidden="true"
         decoding="async"
@@ -241,14 +241,14 @@ export const LoginPage: React.FC<{
       />
 
       {/* Balanced subtle scrim so centered card stays crisp over sharp photo */}
-      <div className="pointer-events-none absolute inset-0 bg-[#16022E]/35" />
+      <div className="pointer-events-none absolute inset-0 bg-[#0A1738]/35" />
 
       {/* Compact Minimalistic Login Card Column — centered */}
       <div className="relative z-10 flex w-full max-w-[340px] flex-col items-center">
-        <div className="mk-login-card w-full rounded-[28px] bg-gradient-to-br from-[#FE9A02] via-[#F86805] to-[#A30653] p-[2.5px] shadow-[0_24px_60px_rgba(12,1,28,0.65)]">
-          <div className="w-full rounded-[25.5px] bg-[#230249]/95 px-5 pt-5 pb-4 text-white">
+        <div className="mk-login-card w-full rounded-[28px] bg-gradient-to-br from-[#126430] via-[#126430] to-[#0149C5] p-[2.5px] shadow-[0_24px_60px_rgba(5,14,38,0.65)]">
+          <div className="w-full rounded-[25.5px] bg-[#0E1F4D]/95 px-5 pt-5 pb-4 text-white">
             {/* Top Transparent White-Text MKASH Logo */}
-            <div className="mx-auto flex h-16 w-56 max-w-full items-center justify-center rounded-2xl bg-[#16022E]/75 px-3.5 py-2 shadow-xl ring-2 ring-[#FE9A02]/60">
+            <div className="mx-auto flex h-16 w-56 max-w-full items-center justify-center rounded-2xl bg-[#0A1738]/75 px-3.5 py-2 shadow-xl ring-2 ring-[#7BE495]/60">
               <img
                 src="/images/mkash-logo.png"
                 alt="MKASH Logo"
@@ -263,7 +263,7 @@ export const LoginPage: React.FC<{
             </h1>
 
             {/* Inner Welcome Banner Card */}
-            <div className="mt-2 rounded-2xl border border-white/12 bg-gradient-to-r from-[#3D0478] via-[#7A039E] to-[#A30653] px-4 py-3 text-center shadow-inner">
+            <div className="mt-2 rounded-2xl border border-white/12 bg-gradient-to-r from-[#022082] via-[#0F3EC2] to-[#0149C5] px-4 py-3 text-center shadow-inner">
               <div className="font-display text-lg font-extrabold text-white">{help?'Reset password':rescan||secret&&verifying&&verifying.enrolled?'Replace Authenticator':changing?'Set your private password':verifying?'Verify your sign-in':'Welcome Back'}</div>
               <p className="mt-0.5 text-[11px] font-medium text-white/85">
                 {help || rescan || secret&&verifying&&verifying.enrolled ? account+' portal' : changing ? 'Code verified. One last step.' : verifying ? (verifying.passwordRequired?'Step 2 of 3 · ':'Step 2 of 2 · ') + account + ' portal' : portalMode === 'ALL'
@@ -286,7 +286,7 @@ export const LoginPage: React.FC<{
                       onChange={e=>setNextPassword(e.target.value)}/>
                     <button type="button" onClick={()=>setShowNext(v=>!v)} aria-controls="new-password"
                       aria-label={showNext ? 'Hide new password' : 'Show new password'} aria-pressed={showNext}
-                      className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-1.5 text-slate-500 hover:text-[#310264]">
+                      className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-1.5 text-slate-500 hover:text-[#162E6E]">
                       {showNext ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                     </button>
                   </div>
@@ -299,16 +299,16 @@ export const LoginPage: React.FC<{
                       onChange={e=>setRepeat(e.target.value)}/>
                     <button type="button" onClick={()=>setShowRepeat(v=>!v)} aria-controls="confirm-password"
                       aria-label={showRepeat ? 'Hide confirmation password' : 'Show confirmation password'} aria-pressed={showRepeat}
-                      className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-1.5 text-slate-500 hover:text-[#310264]">
+                      className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-1.5 text-slate-500 hover:text-[#162E6E]">
                       {showRepeat ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                     </button>
                   </div>
                 </div>
                 {error && <p className="mk-error" role="alert">{error}</p>}
-                <button type="submit" disabled={busy} className="w-full rounded-xl bg-gradient-to-r from-[#9403AC] via-[#A30653] to-[#F86805] py-3 font-bold text-white">
+                <button type="submit" disabled={busy} className="w-full rounded-xl bg-gradient-to-r from-[#0149C5] via-[#0149C5] to-[#126430] py-3 font-bold text-white">
                   {busy?'Saving...':'Save password and sign in'}
                 </button>
-                <button type="button" disabled={busy} className="min-h-11 font-semibold text-[#FE9A02]" onClick={reset}>Cancel and start over</button>
+                <button type="button" disabled={busy} className="min-h-11 font-semibold text-[#7BE495]" onClick={reset}>Cancel and start over</button>
               </form>
             ) : verifying && rescan==='choose' ? (
               <div className="mt-5 space-y-3 text-sm">
@@ -320,7 +320,7 @@ export const LoginPage: React.FC<{
                   className="w-full rounded-xl bg-white/10 p-3 font-semibold disabled:opacity-60"
                   onClick={()=>sendReplacement('sms')}>Text code to {verifying.phone}</button>}
                 {error&&<p role="alert" className="mk-error">{error}</p>}
-                <button type="button" className="min-h-11 font-semibold text-[#FE9A02]" disabled={busy}
+                <button type="button" className="min-h-11 font-semibold text-[#7BE495]" disabled={busy}
                   onClick={()=>{setRescan(null);setError('');}}>Back to Authenticator</button>
               </div>
             ) : verifying ? (
@@ -338,29 +338,29 @@ export const LoginPage: React.FC<{
                 <label className="block font-semibold" htmlFor="login-code">
                   {rescan ? 'Enter the 6-digit replacement code sent to '+(rescan==='email'?verifying.account.replace(/^(.).*@/,'$1•••@'):verifying.phone) : method !== 'app' ? 'Enter the 6-digit code sent to ' + (method==='email' ? verifying.account.replace(/^(.).*@/,'$1•••@') : verifying.phone) : 'Enter the 6-digit code from Google Authenticator'}
                 </label>
-                <input id="login-code" className="w-full rounded-xl bg-[#e8f0fe] px-3 py-3 text-center text-xl tracking-[0.25em] text-[#132a47] focus:outline-2 focus:outline-[#FE9A02]" ref={codeField} autoFocus required
+                <input id="login-code" className="w-full rounded-xl bg-[#e8f0fe] px-3 py-3 text-center text-xl tracking-[0.25em] text-[#132a47] focus:outline-2 focus:outline-[#7BE495]" ref={codeField} autoFocus required
                   inputMode="numeric" autoComplete="one-time-code" aria-label="Six-digit code"
                   aria-invalid={!!error} readOnly={busy} value={code}
                   onChange={e => setCode(e.target.value.replace(/[^0-9]/g, '').slice(0, 6))} />
                 {error && <p className="mk-error" role="alert">{error}</p>}
-                <button className="w-full rounded-xl bg-gradient-to-r from-[#9403AC] via-[#A30653] to-[#F86805] py-3 text-sm font-bold text-white shadow-lg transition hover:brightness-110 disabled:opacity-60" disabled={busy || code.length !== 6} type="submit">
+                <button className="w-full rounded-xl bg-gradient-to-r from-[#0149C5] via-[#0149C5] to-[#126430] py-3 text-sm font-bold text-white shadow-lg transition hover:brightness-110 disabled:opacity-60" disabled={busy || code.length !== 6} type="submit">
                   {busy ? 'Please wait…' : rescan ? 'Verify and show QR code' : secret && verifying.enrolled ? 'Replace and sign in' : verifying.passwordRequired ? 'Verify and continue' : secret ? 'Link and sign in' : 'Verify and sign in'}
                 </button>
                 <div className="flex flex-wrap items-center justify-between gap-x-2">
-                  <button type="button" className="inline-flex min-h-11 items-center gap-1 font-semibold text-[#FE9A02] disabled:text-white/65" disabled={busy} onClick={() => {
+                  <button type="button" className="inline-flex min-h-11 items-center gap-1 font-semibold text-[#7BE495] disabled:text-white/65" disabled={busy} onClick={() => {
                     setError(''); setCode(''); setEnteringCode(false);
                     if (method === 'app') reset();
                   }}><ArrowLeft size={16} aria-hidden="true" />Back</button>
                   {method==='app' && verifying.enrolled && !secret && !rescan && !verifying.passwordRequired &&
-                    <button type="button" disabled={busy} className="inline-flex min-h-11 items-center gap-1.5 font-semibold text-[#FE9A02]"
+                    <button type="button" disabled={busy} className="inline-flex min-h-11 items-center gap-1.5 font-semibold text-[#7BE495]"
                       onClick={()=>{setCode('');setError('');setRescan('choose');}}><QrCode size={17} aria-hidden="true"/>Rescan QR code</button>}
-                  {(method !== 'app'||rescan) && <button type="button" className="inline-flex min-h-11 items-center gap-1 font-semibold text-[#FE9A02] disabled:text-white/65" disabled={busy || cooldown > 0}
+                  {(method !== 'app'||rescan) && <button type="button" className="inline-flex min-h-11 items-center gap-1 font-semibold text-[#7BE495] disabled:text-white/65" disabled={busy || cooldown > 0}
                     onClick={()=>rescan && rescan!=='choose'?sendReplacement(rescan):resend()}>{cooldown ? 'Resend code in ' + cooldown + 's' : 'Resend code'}</button>}
                 </div>
               </form>
             ) : (
               <form onSubmit={handleLogin} key="credentials" className="mt-3 space-y-3">
-                {portalMode==='ALL'&&<div className="flex rounded-xl bg-black/20 p-1 text-sm">{['Main','Sales portal'].map((name,i)=><button type="button" key={name} aria-pressed={sales===!!i} className={'min-h-10 flex-1 rounded-lg '+(sales===!!i?'bg-white text-[#230249] font-bold':'text-white')} disabled={busy} onClick={()=>{reset(); setSales(!!i); setIdentifier(''); setPassword(''); setShowPassword(false)}}>{name}</button>)}</div>}
+                {portalMode==='ALL'&&<div className="flex rounded-xl bg-black/20 p-1 text-sm">{['Main','Sales portal'].map((name,i)=><button type="button" key={name} aria-pressed={sales===!!i} className={'min-h-10 flex-1 rounded-lg '+(sales===!!i?'bg-white text-[#0E1F4D] font-bold':'text-white')} disabled={busy} onClick={()=>{reset(); setSales(!!i); setIdentifier(''); setPassword(''); setShowPassword(false)}}>{name}</button>)}</div>}
                 <div>
                   <label htmlFor="login-id" className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-white/90">
                     Email or Phone Number
@@ -374,7 +374,7 @@ export const LoginPage: React.FC<{
                       disabled={busy} onChange={e => { if (challenge) reset(); setIdentifier(e.target.value); }}
                       placeholder="Enter email or phone"
                       autoComplete="username"
-                      className="w-full rounded-xl border border-white/20 bg-[#e8f0fe] py-3 pl-10 pr-3.5 text-sm text-[#132a47] placeholder-slate-500 focus:border-[#FE9A02] focus:bg-white focus:outline-none"
+                      className="w-full rounded-xl border border-white/20 bg-[#e8f0fe] py-3 pl-10 pr-3.5 text-sm text-[#132a47] placeholder-slate-500 focus:border-[#7BE495] focus:bg-white focus:outline-none"
                     />
                   </div>
                 </div>
@@ -387,7 +387,7 @@ export const LoginPage: React.FC<{
                     <button
                       type="button"
                       disabled={busy} onClick={() => {reset(); setPassword(''); setShowPassword(false); setHelp(true);}}
-                      className="text-xs font-semibold text-[#FE9A02] hover:underline"
+                      className="text-xs font-semibold text-[#7BE495] hover:underline"
                     >
                       Forgot password?
                     </button>
@@ -401,13 +401,13 @@ export const LoginPage: React.FC<{
                       onChange={(e) => setPassword(e.target.value)}
                       placeholder="Enter your password"
                       autoComplete="current-password"
-                      className="w-full rounded-xl border border-white/20 bg-[#e8f0fe] py-3 pl-10 pr-10 text-sm text-[#132a47] placeholder-slate-500 focus:border-[#FE9A02] focus:bg-white focus:outline-none"
+                      className="w-full rounded-xl border border-white/20 bg-[#e8f0fe] py-3 pl-10 pr-10 text-sm text-[#132a47] placeholder-slate-500 focus:border-[#7BE495] focus:bg-white focus:outline-none"
                     />
                     <button
                       type="button"
                       onClick={() => setShowPassword((v) => !v)}
                       aria-label={showPassword ? 'Hide password' : 'Show password'}
-                      className="absolute right-3 top-3 rounded-md p-0.5 text-slate-500 hover:text-[#310264]"
+                      className="absolute right-3 top-3 rounded-md p-0.5 text-slate-500 hover:text-[#162E6E]"
                     >
                       {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                     </button>
@@ -427,10 +427,10 @@ export const LoginPage: React.FC<{
                   </div>
                 </fieldset>
                 {error && <p className="mk-error" role="alert">{error}</p>}
-                {challenge && <button type="button" className="text-xs font-medium text-[#FE9A02] underline" onClick={() => {
+                {challenge && <button type="button" className="text-xs font-medium text-[#7BE495] underline" onClick={() => {
                   setPassword(''); setShowPassword(false); setError(''); setEnteringCode(true);
                 }}>Enter the code already sent to {challenge.phone}</button>}
-                <button type="submit" className="w-full rounded-xl bg-gradient-to-r from-[#9403AC] via-[#A30653] to-[#F86805] py-3 text-sm font-bold text-white shadow-lg transition hover:brightness-110 disabled:opacity-60" disabled={busy || !!challenge && cooldown > 0}>
+                <button type="submit" className="w-full rounded-xl bg-gradient-to-r from-[#0149C5] via-[#0149C5] to-[#126430] py-3 text-sm font-bold text-white shadow-lg transition hover:brightness-110 disabled:opacity-60" disabled={busy || !!challenge && cooldown > 0}>
                   {busy ? 'Please wait…' : challenge && cooldown ? 'New code in ' + cooldown + 's' : 'Continue'}
                 </button>
               </form>
@@ -440,7 +440,7 @@ export const LoginPage: React.FC<{
               <div className="mt-3 border-t border-white/15 pt-3">
                 <p className="mb-2 text-center text-xs text-white/85">New to MKASH?</p>
                 <button type="button" disabled={busy} onClick={() => { reset(); setPassword(''); setRegistering(true); }}
-                  className="min-h-11 w-full rounded-xl border border-[#FE9A02] text-sm font-bold text-[#FFAC28] transition hover:bg-white/10 disabled:opacity-60">
+                  className="min-h-11 w-full rounded-xl border border-[#7BE495] text-sm font-bold text-[#BDF1C5] transition hover:bg-white/10 disabled:opacity-60">
                   Register your company
                 </button>
               </div>
@@ -449,7 +449,7 @@ export const LoginPage: React.FC<{
             {/* Clean Production Help Text */}
             <div className="mt-3 text-center text-xs text-white/80">
               {canRegister ? 'Need help?' : 'Need access?'}{' '}
-              <span className="font-semibold text-[#FE9A02]">{portalMode==='EMPLOYEE'||canRegister?<CustomerCare/>:'Contact your MKASH Administrator.'}</span>
+              <span className="font-semibold text-[#7BE495]">{portalMode==='EMPLOYEE'||canRegister?<CustomerCare/>:'Contact your MKASH Administrator.'}</span>
             </div>
           </div>
         </div>

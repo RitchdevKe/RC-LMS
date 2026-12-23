@@ -44,7 +44,7 @@ const TREE: Module[] = ADMIN_NAV_MODULES.map((m) => ({
 }));
 
 function Switch({ state, label, disabled, onClick }: { state: State; label: string; disabled?: boolean; onClick: () => void }) {
-  const tone = { on: ['text-[#06636D]', 'bg-[#087F8C]', 'translate-x-6', 'Allowed'], part: ['text-[#9C5C00]', 'bg-[#FE9A02]', 'translate-x-3.5', 'Partly'], off: ['text-[#5B4D72]', 'bg-[#D6C8E5]', 'translate-x-1', 'Denied'] }[state];
+  const tone = { on: ['text-[#126430]', 'bg-[#17803A]', 'translate-x-6', 'Allowed'], part: ['text-[#9C5C00]', 'bg-[#7BE495]', 'translate-x-3.5', 'Partly'], off: ['text-[#4A5878]', 'bg-[#C1CFEB]', 'translate-x-1', 'Denied'] }[state];
   return (
     <button type="button" role="switch" aria-checked={state === 'on'} aria-label={state === 'part' ? `${label} (partly allowed)` : label} disabled={disabled} onClick={onClick}
       className="inline-flex min-h-11 shrink-0 items-center gap-2 disabled:cursor-not-allowed disabled:opacity-50">
@@ -161,9 +161,9 @@ export function AccessControl({ data, currentUser, canEdit, onReload, onNotify, 
           const on = usable && featureOn(f);
           const changed = usable && (person ? personRows.has(f.key) : !f.widget && roleRows.has(f.key));
           return (
-            <span key={f.key} className={`inline-flex items-center rounded-xl border ${on ? 'border-[#087F8C]/40 bg-[#F0FDFA]' : 'border-[#E6E0F0] bg-white'}`}>
-              <label className={`inline-flex min-h-10 items-center gap-2 px-3 text-xs font-medium ${on ? 'text-[#06636D]' : 'text-[#5B4D72]'} ${locked || !usable ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'}`}>
-                <input type="checkbox" className="h-4 w-4 accent-[#087F8C]" checked={on} disabled={locked || !usable}
+            <span key={f.key} className={`inline-flex items-center rounded-xl border ${on ? 'border-[#17803A]/40 bg-[#F3FDF4]' : 'border-[#DCE4F2] bg-white'}`}>
+              <label className={`inline-flex min-h-10 items-center gap-2 px-3 text-xs font-medium ${on ? 'text-[#126430]' : 'text-[#4A5878]'} ${locked || !usable ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'}`}>
+                <input type="checkbox" className="h-4 w-4 accent-[#17803A]" checked={on} disabled={locked || !usable}
                   onChange={() => save([{ moduleKey: screen.moduleKey, submoduleId: f.key, allowed: !on }], `${f.label} ${on ? 'denied' : 'allowed'} for ${who}.`)} />
                 {f.label}
               </label>
@@ -175,22 +175,22 @@ export function AccessControl({ data, currentUser, canEdit, onReload, onNotify, 
     );
   };
 
-  const field = 'min-h-11 w-full rounded-xl border border-[#E6E0F0] bg-white px-3 text-sm text-[#310264] focus:border-[#9403AC] focus:outline-none sm:w-64';
-  const empty = 'rounded-2xl border border-dashed border-[#D6C8E5] bg-white p-8 text-center text-sm text-[#5B4D72]';
+  const field = 'min-h-11 w-full rounded-xl border border-[#DCE4F2] bg-white px-3 text-sm text-[#162E6E] focus:border-[#0149C5] focus:outline-none sm:w-64';
+  const empty = 'rounded-2xl border border-dashed border-[#C1CFEB] bg-white p-8 text-center text-sm text-[#4A5878]';
   return (
     <div className="space-y-4">
-      <header className="rounded-2xl bg-gradient-to-r from-[#310264] via-[#4A0580] to-[#9403AC] p-5 text-white shadow-sm">
-        <div className="flex items-center gap-2 text-xs font-semibold text-[#FE9A02]"><LayoutGrid className="h-4 w-4" /> Settings › Widgets</div>
+      <header className="rounded-2xl bg-gradient-to-r from-[#162E6E] via-[#1E3F96] to-[#0149C5] p-5 text-white shadow-sm">
+        <div className="flex items-center gap-2 text-xs font-semibold text-[#7BE495]"><LayoutGrid className="h-4 w-4" /> Settings › Widgets</div>
         <h1 className="mt-1 font-display text-xl font-extrabold">Modules and features</h1>
         <p className="mt-1 max-w-2xl text-sm text-white/85">Allow or deny a whole module, one submodule, or a single feature inside it. Changes take effect immediately.</p>
       </header>
 
-      <section className="space-y-3 rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-xs">
+      <section className="space-y-3 rounded-2xl border border-[#DCE4F2] bg-white p-4 shadow-xs">
         <div className="flex flex-wrap items-center gap-3">
-          <div role="group" aria-label="Who to change" className="inline-flex w-full rounded-xl border border-[#E6E0F0] p-1 sm:w-auto">
+          <div role="group" aria-label="Who to change" className="inline-flex w-full rounded-xl border border-[#DCE4F2] p-1 sm:w-auto">
             {([['role', 'A role'], ['person', 'One person']] as const).map(([id, label]) => (
               <button key={id} type="button" aria-pressed={mode === id} onClick={() => setMode(id)}
-                className={`min-h-9 flex-1 whitespace-nowrap rounded-lg px-4 text-sm font-semibold ${mode === id ? 'bg-[#310264] text-white' : 'text-[#5B4D72] hover:bg-purple-50'}`}>{label}</button>
+                className={`min-h-9 flex-1 whitespace-nowrap rounded-lg px-4 text-sm font-semibold ${mode === id ? 'bg-[#162E6E] text-white' : 'text-[#4A5878] hover:bg-blue-50'}`}>{label}</button>
             ))}
           </div>
           {mode === 'role' ? (
@@ -204,12 +204,12 @@ export function AccessControl({ data, currentUser, canEdit, onReload, onNotify, 
             </select>
           )}
           <div className="relative w-full sm:ml-auto sm:w-64">
-            <Search className="pointer-events-none absolute left-3 top-3.5 h-4 w-4 text-[#5B4D72]" />
+            <Search className="pointer-events-none absolute left-3 top-3.5 h-4 w-4 text-[#4A5878]" />
             <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Find a module or feature" aria-label="Find a module or feature" className={field + ' pl-9'} />
           </div>
         </div>
         {role && (
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-[#5B4D72]">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-[#4A5878]">
             <span>
               {full ? 'Super Admin always has full access. It cannot be limited.'
                 : own ? 'These settings apply to your own account, so another Super Admin must change them.'
@@ -219,7 +219,7 @@ export function AccessControl({ data, currentUser, canEdit, onReload, onNotify, 
                 : `Follows the ${role.name} role. Changes here apply only to ${person.name}.`}
             </span>
             {person && personRows.size > 0 && !locked && (
-              <button type="button" onClick={resetPerson} className="min-h-10 rounded-lg px-2 text-sm font-semibold text-[#9403AC] hover:bg-purple-50">Reset to role</button>
+              <button type="button" onClick={resetPerson} className="min-h-10 rounded-lg px-2 text-sm font-semibold text-[#0149C5] hover:bg-blue-50">Reset to role</button>
             )}
           </div>
         )}
@@ -231,19 +231,19 @@ export function AccessControl({ data, currentUser, canEdit, onReload, onNotify, 
           const expanded = Boolean(q) || Boolean(open[m.id]);
           const moduleState = stateOf(m.screens);
           return (
-            <section key={m.id} className="overflow-hidden rounded-2xl border border-[#E6E0F0] bg-white shadow-xs">
+            <section key={m.id} className="overflow-hidden rounded-2xl border border-[#DCE4F2] bg-white shadow-xs">
               <div className="flex items-center gap-3 px-4 py-2">
                 <button type="button" aria-expanded={expanded} onClick={() => setOpen((prev) => ({ ...prev, [m.id]: !prev[m.id] }))} className="flex min-h-11 min-w-0 flex-1 items-center gap-2 text-left">
-                  <ChevronDown className={`h-4 w-4 shrink-0 text-[#9403AC] transition-transform ${expanded ? '' : '-rotate-90'}`} />
+                  <ChevronDown className={`h-4 w-4 shrink-0 text-[#0149C5] transition-transform ${expanded ? '' : '-rotate-90'}`} />
                   <span className="min-w-0">
-                    <span className="block text-sm font-bold text-[#310264]">{m.label}</span>
-                    <span className="block text-xs text-[#5B4D72]">{m.screens.filter((s) => screenOn(s.id)).length} of {m.screens.length} screens allowed</span>
+                    <span className="block text-sm font-bold text-[#162E6E]">{m.label}</span>
+                    <span className="block text-xs text-[#4A5878]">{m.screens.filter((s) => screenOn(s.id)).length} of {m.screens.length} screens allowed</span>
                   </span>
                 </button>
                 <Switch state={moduleState} label={`${m.label} module`} disabled={locked} onClick={() => setScreens(m.screens, m.label, moduleState !== 'on', true)} />
               </div>
               {expanded && (
-                <ul className="divide-y divide-[#F0EBF7] border-t border-[#E6E0F0] bg-[#FDFCFE]">
+                <ul className="divide-y divide-[#E8EEF9] border-t border-[#DCE4F2] bg-[#FDFCFE]">
                   {m.subs.map((s) => {
                     const state: State = s.follows ? (screenOn(s.follows) ? 'on' : 'off') : stateOf(s.screens);
                     const single = s.screens.length === 1;
@@ -251,18 +251,18 @@ export function AccessControl({ data, currentUser, canEdit, onReload, onNotify, 
                       <li key={s.id} className="px-4 pt-1 sm:pl-10">
                         <div className="flex items-center gap-2">
                           <span className="min-w-0 flex-1">
-                            <span className="text-sm font-semibold text-[#1A0D2E]">{s.label}</span>
-                            {NOTES[s.id] && <span className="block text-xs text-[#5B4D72]">{NOTES[s.id]}</span>}
+                            <span className="text-sm font-semibold text-[#0F1B3D]">{s.label}</span>
+                            {NOTES[s.id] && <span className="block text-xs text-[#4A5878]">{NOTES[s.id]}</span>}
                           </span>
                           {single && personRows.has(s.id) && reset(s.id, s.screens[0].moduleKey, s.label)}
                           <Switch state={state} label={s.label} disabled={locked || Boolean(s.follows)} onClick={() => setScreens(s.screens, s.label, state !== 'on')} />
                         </div>
                         {single ? !s.follows && features(s.screens[0]) : (
-                          <div className="mb-3 divide-y divide-[#F0EBF7] rounded-xl border border-[#E6E0F0] bg-white">
+                          <div className="mb-3 divide-y divide-[#E8EEF9] rounded-xl border border-[#DCE4F2] bg-white">
                             {s.screens.map((screen) => (
                               <div key={screen.id} className="px-3">
                                 <div className="flex items-center gap-2">
-                                  <span className="min-w-0 flex-1 text-sm text-[#1A0D2E]">{screen.label}</span>
+                                  <span className="min-w-0 flex-1 text-sm text-[#0F1B3D]">{screen.label}</span>
                                   {personRows.has(screen.id) && reset(screen.id, screen.moduleKey, screen.label)}
                                   <Switch state={screenOn(screen.id) ? 'on' : 'off'} label={`${s.label} › ${screen.label}`} disabled={locked}
                                     onClick={() => setScreens([screen], `${s.label} › ${screen.label}`, !screenOn(screen.id))} />

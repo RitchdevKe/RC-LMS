@@ -231,7 +231,7 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
 
   if (!elig) {
     return (
-      <div className="rounded-2xl border border-[#E6E0F0] bg-white p-10 text-center text-xs text-[#5B4D72]">
+      <div className="rounded-2xl border border-[#DCE4F2] bg-white p-10 text-center text-xs text-[#4A5878]">
         {err ? <div role="alert">{err}<button type="button" className="mx-auto mt-3 block rounded-lg border p-2" onClick={() => loadData()}>Retry</button></div> : <span role="status">Loading employee workspace…</span>}
       </div>
     );
@@ -261,7 +261,7 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
   };
 
   const requestPanel = (
-    <section className="min-w-0 space-y-3 break-words text-sm text-[#310264]">
+    <section className="min-w-0 space-y-3 break-words text-sm text-[#162E6E]">
       <h2 className="text-lg font-bold">{receipt ? 'Request received' : reviewing ? 'Review your advance' : 'Request salary advance'}</h2>
       {elig.snapshotId && !receipt && <p>Limit <strong>{formatKes(elig.salaryLimitCents)}</strong> · Available <strong>{formatKes(elig.availableLimitCents)}</strong></p>}
       {receipt ? (
@@ -309,7 +309,7 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
               </label>
             </div>
           )}
-          {validAmount && <dl className="space-y-2 rounded-xl bg-[#FAF5FD] p-3">
+          {validAmount && <dl className="space-y-2 rounded-xl bg-[#F1F6FF] p-3">
             {[
               ['Advance to repay', formatKes(cents)],
               ['Processing fee (' + elig.feeBps / 100 + '%)', formatKes(fee)],
@@ -391,22 +391,22 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
       {/* 3. USSD CHANNEL (*658*3#) */}
       {activeNav === 'employee:ussd' && (
         <div className="grid gap-5 lg:grid-cols-12">
-          <div className="lg:col-span-6 rounded-2xl border-2 border-[#FE9A02] bg-[#310264] p-6 text-white shadow-xl">
+          <div className="lg:col-span-6 rounded-2xl border-2 border-[#7BE495] bg-[#162E6E] p-6 text-white shadow-xl">
             <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <PhoneCall className="h-5 w-5 text-[#FE9A02]" />
+                <PhoneCall className="h-5 w-5 text-[#7BE495]" />
                 <span className="text-base font-bold">Staff USSD menu</span>
               </div>
               <button
                 type="button"
                 disabled={ussdBusy || !!user.isPreview || (!!ussdScreen && ussdType==="CON")} onClick={startUssd}
-                className="rounded-xl bg-[#FE9A02] px-4 py-1.5 text-xs font-extrabold text-[#310264]"
+                className="rounded-xl bg-[#7BE495] px-4 py-1.5 text-xs font-extrabold text-[#162E6E]"
               >
                 Start portal session
               </button>
             </div>
 
-            <div role="status" aria-live="polite" className="min-h-48 break-words rounded-2xl border border-white/15 bg-[#1A0D2E] p-4 font-mono-num text-xs text-emerald-300 whitespace-pre-wrap">
+            <div role="status" aria-live="polite" className="min-h-48 break-words rounded-2xl border border-white/15 bg-[#0F1B3D] p-4 font-mono-num text-xs text-emerald-300 whitespace-pre-wrap">
               {ussdScreen ||
                 'Start here with your Staff profile. For handset requests, dial *658*3# from your registered mobile.'}
             </div>
@@ -417,11 +417,11 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
                   aria-label={identityPrompt ? 'National ID number' : 'USSD reply'} type={identityPrompt ? 'password' : 'text'} autoComplete="off" inputMode={identityPrompt ? 'numeric' : 'decimal'} maxLength={identityPrompt ? 20 : 18} disabled={ussdBusy} value={ussdInput}
                   onChange={(e) => setUssdInput(e.target.value)}
                   placeholder={identityPrompt ? 'National ID number' : 'Enter option or amount'}
-                  className="flex-1 rounded-xl border border-white/25 w-full min-w-0 bg-white px-3.5 py-2.5 text-base text-[#310264]"
+                  className="flex-1 rounded-xl border border-white/25 w-full min-w-0 bg-white px-3.5 py-2.5 text-base text-[#162E6E]"
                 />
                 <button
                   type="submit" disabled={ussdBusy || !ussdInput.trim()}
-                  className="rounded-xl bg-[#F86805] px-5 py-2.5 text-xs font-bold text-white"
+                  className="rounded-xl bg-[#17803A] px-5 py-2.5 text-xs font-bold text-white"
                 >
                   Send
                 </button>
@@ -436,11 +436,11 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
             )}
           </div>
 
-          <div className={'lg:col-span-6 rounded-2xl border border-[#E6E0F0] bg-white p-5 text-xs space-y-3' + (elig.permitUser ? ' order-first' : '')}>
-            <h2 className="flex items-center gap-2 text-sm font-bold text-[#310264]">
-              <Smartphone className="h-4 w-4 text-[#087F8C]" /> Dial *658*3# on your phone
+          <div className={'lg:col-span-6 rounded-2xl border border-[#DCE4F2] bg-white p-5 text-xs space-y-3' + (elig.permitUser ? ' order-first' : '')}>
+            <h2 className="flex items-center gap-2 text-sm font-bold text-[#162E6E]">
+              <Smartphone className="h-4 w-4 text-[#17803A]" /> Dial *658*3# on your phone
             </h2>
-            <div className="rounded-xl bg-[#FAF8FD] p-3.5 border border-[#E6E0F0] space-y-2">
+            <div className="rounded-xl bg-[#F7F9FE] p-3.5 border border-[#DCE4F2] space-y-2">
               <p>Use your confirmed payroll number and enter your National ID. Handset-only approvals require a call from that number.</p>
               <p><strong>1. Access salary advance</strong> to check your limit, request an advance or view recent advances. Requests are open from the 15th to the 20th.</p>
               <p>On your phone, dial *658*3# and choose <strong>2. Working Capital</strong> to apply or repay, or <strong>3. Payroll financing</strong> for registration. Use the authorised account holder's registered phone and ID.</p>
@@ -467,77 +467,77 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
       {activeNav === 'employee:profile' && (
         <div className="grid gap-5 text-xs">
           <button type="button" className="justify-self-start rounded-lg border px-3 py-2" onClick={() => loadData()}>Refresh profile</button>
-          <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5 space-y-3">
+          <div className="rounded-2xl border border-[#DCE4F2] bg-white p-5 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-sm font-bold text-[#310264]">
+              <h2 className="text-sm font-bold text-[#162E6E]">
                 Employment &amp; payout
               </h2>
               <button
                 type="button"
                 onClick={() => setMasked((m) => !m)}
-                className="rounded-lg border border-[#E6E0F0] px-2.5 py-1 text-[11px] font-semibold text-[#310264]"
+                className="rounded-lg border border-[#DCE4F2] px-2.5 py-1 text-[11px] font-semibold text-[#162E6E]"
               >
                 {masked ? 'Show ID' : 'Hide ID'}
               </button>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-xl bg-[#FAF8FD] p-4 border border-[#E6E0F0]">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-xl bg-[#F7F9FE] p-4 border border-[#DCE4F2]">
               <div>
-                <div className="text-[#5B4D72]">Full Name</div>
-                <div className="font-bold text-[#310264]">{profile?.full_name}</div>
+                <div className="text-[#4A5878]">Full Name</div>
+                <div className="font-bold text-[#162E6E]">{profile?.full_name}</div>
               </div>
               <div>
-                <div className="text-[#5B4D72]">Employee Code</div>
+                <div className="text-[#4A5878]">Employee Code</div>
                 <div className="font-mono-num font-bold">{profile?.employee_code}</div>
               </div>
               <div>
-                <div className="text-[#5B4D72]">National ID</div>
+                <div className="text-[#4A5878]">National ID</div>
                 <div className="font-mono-num font-bold">
                   {maskId(profile?.national_id, masked)}
                 </div>
               </div>
               <div>
-                <div className="text-[#5B4D72]">Mobile Number</div>
+                <div className="text-[#4A5878]">Mobile Number</div>
                 <div className="font-mono-num font-bold">{maskedDestination(profile?.phone)}</div>
               </div>
               <div>
-                <div className="text-[#5B4D72]">Employment status</div><div className="font-bold">{profile?.status}</div>
+                <div className="text-[#4A5878]">Employment status</div><div className="font-bold">{profile?.status}</div>
               </div>
               <div>
-                <div className="text-[#5B4D72]">Salary advance channel</div>
-                <div className="font-bold text-[#087F8C]">{elig.payoutReady ? profile?.payout_channel : 'Not set'}</div>
+                <div className="text-[#4A5878]">Salary advance channel</div>
+                <div className="font-bold text-[#17803A]">{elig.payoutReady ? profile?.payout_channel : 'Not set'}</div>
               </div>
               <div>
-                <div className="text-[#5B4D72]">Salary advance destination</div>
+                <div className="text-[#4A5878]">Salary advance destination</div>
                 <div className="font-mono-num font-bold">{maskedDestination(profile?.payout_account,profile?.payout_channel)}</div>
               </div>
               {profile?.salaryDestination&&<div className="col-span-full break-words">
-                <div className="text-[#5B4D72]">Salary payment method</div>
+                <div className="text-[#4A5878]">Salary payment method</div>
                 <strong>{salaryMethod(profile.salaryDestination.channel)} {profile.salaryDestination.bank} · {maskedDestination(profile.salaryDestination.account,profile.salaryDestination.channel)}</strong>
               </div>}
             </div>
           </div>
 
-          <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5 space-y-2.5">
-            <h2 className="text-sm font-bold text-[#310264]">
+          <div className="rounded-2xl border border-[#DCE4F2] bg-white p-5 space-y-2.5">
+            <h2 className="text-sm font-bold text-[#162E6E]">
               Confirmed salary history
             </h2>
             {snapshots.length === 0 && <p>No confirmed salary snapshots yet.</p>}
             {snapshots.map((s) => (
               <div
                 key={s.id}
-                className="grid min-w-0 gap-2 rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-3 sm:grid-cols-[1fr_auto]"
+                className="grid min-w-0 gap-2 rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-3 sm:grid-cols-[1fr_auto]"
               >
                 <div className="min-w-0">
-                  <p className={s.id === elig.snapshotId ? 'font-bold text-teal-800' : 'text-[#5B4D72]'}>{sourceLabel(s)}</p>
-                  <div className="font-bold text-[#310264]">Period {s.period_label}</div>
-                  <div className="text-[#5B4D72]">Effective: {s.effective_date}</div>
+                  <p className={s.id === elig.snapshotId ? 'font-bold text-emerald-800' : 'text-[#4A5878]'}>{sourceLabel(s)}</p>
+                  <div className="font-bold text-[#162E6E]">Period {s.period_label}</div>
+                  <div className="text-[#4A5878]">Effective: {s.effective_date}</div>
                   <details className="mt-2"><summary className="cursor-pointer py-2 font-semibold">Confirmed roster source</summary>
                     <div>Snapshot: {s.id}</div><div>Roster: {s.roster_period_id}</div>
                     <div>Confirmed by: {s.approved_by || 'Unrecorded'}</div><div>Confirmed at: {s.confirmed_at || 'Unrecorded'}</div>
                   </details>
                 </div>
                 <div className="flex items-center justify-between gap-2 sm:block sm:text-right">
-                  <div className="font-mono-num font-bold text-[#310264]">
+                  <div className="font-mono-num font-bold text-[#162E6E]">
                     <PrivateSalary cents={s.net_salary_cents}/>
                   </div>
                   <Badge>{s.employee_status}</Badge>
@@ -549,7 +549,7 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
       )}
 
       {activeNav === 'employee:security' && (
-        <section className="rounded-2xl border border-[#E6E0F0] bg-white p-5 text-xs">
+        <section className="rounded-2xl border border-[#DCE4F2] bg-white p-5 text-xs">
           <h2 className="font-display text-sm font-bold">Security &amp; sign-in activity</h2>
           <p className="my-2">Enter your password, then verify your sign-in with a six-digit code. Never share your code.</p>
           <button type="button" className="rounded-lg border px-3 py-2" onClick={() => loadData()}>Refresh sign-in activity</button>
@@ -571,24 +571,24 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
       {/* 7. SUPPORT & FAQs */}
       {activeNav === 'employee:support' && (
         <div className="grid gap-5 lg:grid-cols-12 text-xs">
-          <div className="lg:col-span-6 rounded-2xl border border-[#E6E0F0] bg-white p-5 space-y-3">
-            <p className="text-sm text-[#310264]"><CustomerCare/></p>
-            <h2 className="text-sm font-bold text-[#310264]">Help with salary advances</h2>
-            <div className="rounded-xl bg-[#FAF8FD] p-3 border border-[#E6E0F0]">
-              <div className="font-bold text-[#310264]">How is my advance limit calculated?</div>
-              <p className="mt-1 text-[#5B4D72]">
+          <div className="lg:col-span-6 rounded-2xl border border-[#DCE4F2] bg-white p-5 space-y-3">
+            <p className="text-sm text-[#162E6E]"><CustomerCare/></p>
+            <h2 className="text-sm font-bold text-[#162E6E]">Help with salary advances</h2>
+            <div className="rounded-xl bg-[#F7F9FE] p-3 border border-[#DCE4F2]">
+              <div className="font-bold text-[#162E6E]">How is my advance limit calculated?</div>
+              <p className="mt-1 text-[#4A5878]">
                 MKASH uses the monthly net pay confirmed by {elig.smeName}. See the bands under How my limit works on Home. Request in KES 1,000 steps.
               </p>
             </div>
-            <div className="rounded-xl bg-[#FAF8FD] p-3 border border-[#E6E0F0]">
-              <div className="font-bold text-[#310264]">When can I request an advance?</div>
-              <p className="mt-1 text-[#5B4D72]">
+            <div className="rounded-xl bg-[#F7F9FE] p-3 border border-[#DCE4F2]">
+              <div className="font-bold text-[#162E6E]">When can I request an advance?</div>
+              <p className="mt-1 text-[#4A5878]">
                 Between the 15th and 20th of each month via this portal or by dialing *658*3#.
               </p>
             </div>
-            <div className="rounded-xl bg-[#FAF8FD] p-3 border border-[#E6E0F0]">
-              <div className="font-bold text-[#310264]">How is repayment handled?</div>
-              <p className="mt-1 text-[#5B4D72]">
+            <div className="rounded-xl bg-[#F7F9FE] p-3 border border-[#DCE4F2]">
+              <div className="font-bold text-[#162E6E]">How is repayment handled?</div>
+              <p className="mt-1 text-[#4A5878]">
                 Your employer is the contractual obligor and deducts the advance from month-end net
                 pay.
               </p>

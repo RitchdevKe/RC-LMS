@@ -132,11 +132,11 @@ const TASK_STATUSES: Array<{
   tone: 'purple' | 'gold' | 'red' | 'magenta' | 'teal';
   accentClass: string;
 }> = [
-  { key: 'RECEIVED', label: 'Received', hint: 'Awaiting triage & pickup', tone: 'purple', accentClass: 'border-t-[#310264]' },
-  { key: 'IN_PROGRESS', label: 'On Progress', hint: 'Actively being actioned', tone: 'gold', accentClass: 'border-t-[#FE9A02]' },
-  { key: 'ESCALATED', label: 'Escalated', hint: 'Requires senior review', tone: 'red', accentClass: 'border-t-[#F86805]' },
-  { key: 'REJECTED', label: 'Rejected', hint: 'Returned / declined with reason', tone: 'magenta', accentClass: 'border-t-[#A30653]' },
-  { key: 'COMPLETED', label: 'Completed', hint: 'Verified & closed', tone: 'teal', accentClass: 'border-t-[#087F8C]' },
+  { key: 'RECEIVED', label: 'Received', hint: 'Awaiting triage & pickup', tone: 'purple', accentClass: 'border-t-[#162E6E]' },
+  { key: 'IN_PROGRESS', label: 'On Progress', hint: 'Actively being actioned', tone: 'gold', accentClass: 'border-t-[#7BE495]' },
+  { key: 'ESCALATED', label: 'Escalated', hint: 'Requires senior review', tone: 'red', accentClass: 'border-t-[#1F9D45]' },
+  { key: 'REJECTED', label: 'Rejected', hint: 'Returned / declined with reason', tone: 'magenta', accentClass: 'border-t-[#B42318]' },
+  { key: 'COMPLETED', label: 'Completed', hint: 'Verified & closed', tone: 'teal', accentClass: 'border-t-[#17803A]' },
 ];
 
 function downloadCsv(filename: string, headers: string[], rows: (string | number)[][]) {
@@ -733,10 +733,10 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
     return (
       <div className="space-y-5">
         {/* Cases-Only Header Banner */}
-        <div className="rounded-2xl bg-gradient-to-r from-[#310264] via-[#4A0580] to-[#9403AC] p-5 text-white shadow-sm">
+        <div className="rounded-2xl bg-gradient-to-r from-[#162E6E] via-[#1E3F96] to-[#0149C5] p-5 text-white shadow-sm">
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div>
-              <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-widest text-[#FE9A02]">
+              <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-widest text-[#7BE495]">
                 <LifeBuoy className="h-3.5 w-3.5" />
                 Support &rsaquo; Cases
               </div>
@@ -752,7 +752,7 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
                 <button
                   type="button"
                   onClick={() => { setNewCaseForm({ contactId: '', category: 'GENERAL', priority: 'MEDIUM', subject: '', description: '' }); setNewCaseOpen(true); }}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#F86805] px-3.5 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-[#E05C00]"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#17803A] px-3.5 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-[#126430]"
                 >
                   <Plus className="h-3.5 w-3.5" /> Log Support Case
                 </button>
@@ -799,32 +799,32 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
               label: 'Open Cases',
               value: caseStats.open,
               hint: 'Unpicked customer tickets',
-              color: 'text-[#F86805]',
-              ring: 'border-[#F86805] bg-[#FFF7ED]',
+              color: 'text-[#0149C5]',
+              ring: 'border-[#F59E0B] bg-[#FFF7ED]',
             },
             {
               key: 'IN_PROGRESS',
               label: 'In Progress',
               value: caseStats.inProgress,
               hint: 'Assigned & under review',
-              color: 'text-[#310264]',
-              ring: 'border-[#310264] bg-[#FAF5FF]',
+              color: 'text-[#162E6E]',
+              ring: 'border-[#162E6E] bg-[#F1F6FF]',
             },
             {
               key: 'ESCALATED',
               label: 'Escalated Cases',
               value: caseStats.escalated,
               hint: 'Urgent SLA attention',
-              color: 'text-[#A30653]',
-              ring: 'border-[#A30653] bg-[#FDF2F8]',
+              color: 'text-[#B42318]',
+              ring: 'border-[#B42318] bg-[#FEF3F2]',
             },
             {
               key: 'RESOLVED_OR_CLOSED',
               label: 'Resolved & Closed',
               value: caseStats.resolvedClosed,
               hint: 'Customer issue settled',
-              color: 'text-[#087F8C]',
-              ring: 'border-[#087F8C] bg-[#F0FDFA]',
+              color: 'text-[#17803A]',
+              ring: 'border-[#17803A] bg-[#F3FDF4]',
             },
           ].map((card) => {
             const active = caseStatusFilter === card.key;
@@ -834,32 +834,32 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
                 type="button"
                 onClick={() => setCaseStatusFilter((prev) => (prev === card.key ? 'ALL' : card.key))}
                 className={`rounded-2xl border p-4 text-left transition ${
-                  active ? `${card.ring} shadow-xs` : 'border-[#E6E0F0] bg-white hover:border-[#9403AC]/60'
+                  active ? `${card.ring} shadow-xs` : 'border-[#DCE4F2] bg-white hover:border-[#0149C5]/60'
                 }`}
               >
-                <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">{card.label}</div>
+                <div className="text-[11px] font-semibold uppercase tracking-wide text-[#4A5878]">{card.label}</div>
                 <div className={`mt-1 font-mono-num text-2xl font-extrabold ${card.color}`}>{card.value}</div>
-                <div className="mt-1 text-[11px] text-[#5B4D72]">{card.hint}</div>
+                <div className="mt-1 text-[11px] text-[#4A5878]">{card.hint}</div>
               </button>
             );
           })}
         </div>
 
         {/* Filter Bar */}
-        <div className="flex flex-wrap items-center gap-2.5 rounded-2xl border border-[#E6E0F0] bg-white p-3.5 text-xs">
+        <div className="flex flex-wrap items-center gap-2.5 rounded-2xl border border-[#DCE4F2] bg-white p-3.5 text-xs">
           <div className="relative flex-1 min-w-[220px]">
-            <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-[#5B4D72]" />
+            <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-[#4A5878]" />
             <input
               value={caseSearch}
               onChange={(e) => setCaseSearch(e.target.value)}
               placeholder="Search case number, requester, subject, or assignee..."
-              className="w-full rounded-xl border border-[#E6E0F0] py-2 pl-8 pr-3 text-xs focus:border-[#9403AC] focus:outline-none"
+              className="w-full rounded-xl border border-[#DCE4F2] py-2 pl-8 pr-3 text-xs focus:border-[#0149C5] focus:outline-none"
             />
           </div>
           <select
             aria-label="Filter case portal" value={casePortalFilter}
             onChange={(e) => setCasePortalFilter(e.target.value)}
-            className="rounded-xl border border-[#E6E0F0] px-3 py-2 text-xs"
+            className="rounded-xl border border-[#DCE4F2] px-3 py-2 text-xs"
           >
             <option value="ALL">All Portals</option>
             <option value="SME">SME Portal</option>
@@ -871,7 +871,7 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
           <select
             aria-label="Filter case status" value={caseStatusFilter}
             onChange={(e) => setCaseStatusFilter(e.target.value)}
-            className="rounded-xl border border-[#E6E0F0] px-3 py-2 text-xs"
+            className="rounded-xl border border-[#DCE4F2] px-3 py-2 text-xs"
           >
             <option value="ALL">All Statuses</option>
             <option value="OPEN">Open</option>
@@ -884,7 +884,7 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
           <select
             aria-label="Filter case priority" value={casePriorityFilter}
             onChange={(e) => setCasePriorityFilter(e.target.value)}
-            className="rounded-xl border border-[#E6E0F0] px-3 py-2 text-xs"
+            className="rounded-xl border border-[#DCE4F2] px-3 py-2 text-xs"
           >
             <option value="ALL">All Priorities</option>
             <option value="CRITICAL">Critical</option>
@@ -896,29 +896,29 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
 
         {/* Help Desk Split Workspace: 7-Col Tabular Queue + 5-Col Thread Drawer */}
         <div className="grid gap-5 lg:grid-cols-12">
-          <div className="lg:col-span-7 overflow-hidden rounded-2xl border border-[#E6E0F0] bg-white shadow-xs">
-            <div className="flex items-center justify-between border-b border-[#E6E0F0] bg-[#FAF8FD] px-4 py-3 text-xs">
-              <span className="font-extrabold text-[#310264]">
+          <div className="lg:col-span-7 overflow-hidden rounded-2xl border border-[#DCE4F2] bg-white shadow-xs">
+            <div className="flex items-center justify-between border-b border-[#DCE4F2] bg-[#F7F9FE] px-4 py-3 text-xs">
+              <span className="font-extrabold text-[#162E6E]">
                 Inbound Ticket Queue ({filteredCases.length})
               </span>
               {caseStatusFilter !== 'ALL' && (
                 <button
                   type="button"
                   onClick={() => setCaseStatusFilter('ALL')}
-                  className="font-semibold text-[#9403AC] hover:underline"
+                  className="font-semibold text-[#0149C5] hover:underline"
                 >
                   Clear status filter
                 </button>
               )}
             </div>
             {filteredCases.length === 0 ? (
-              <div className="p-10 text-center text-xs text-[#5B4D72]">
+              <div className="p-10 text-center text-xs text-[#4A5878]">
                 No support cases match your current filter. Click <strong>+ Log Support Case</strong> to open one.
               </div>
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
-                  <thead className="border-b border-[#E6E0F0] bg-[#FAF8FD] text-[10px] font-bold uppercase tracking-wider text-[#5B4D72]">
+                  <thead className="border-b border-[#DCE4F2] bg-[#F7F9FE] text-[10px] font-bold uppercase tracking-wider text-[#4A5878]">
                     <tr>
                       <th className="px-4 py-2.5">Case &amp; Portal</th>
                       <th className="px-3 py-2.5">Requester &amp; Subject</th>
@@ -927,7 +927,7 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
                       <th className="px-4 py-2.5 text-right">Status</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[#E6E0F0]">
+                  <tbody className="divide-y divide-[#DCE4F2]">
                     {filteredCases.map((c) => {
                       const isSel = selectedCase?.id === c.id;
                       return (
@@ -936,18 +936,18 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
                           tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSelectedCaseId(c.id); } }}
                           onClick={() => setSelectedCaseId(c.id)}
                           className={`cursor-pointer transition ${
-                            isSel ? 'bg-[#FAF5FF]' : 'hover:bg-[#FAF8FD]'
+                            isSel ? 'bg-[#F1F6FF]' : 'hover:bg-[#F7F9FE]'
                           }`}
                         >
                           <td className="px-4 py-3 align-top">
-                            <div className="whitespace-nowrap font-mono-num font-bold text-[#310264]">{c.case_no}</div>
+                            <div className="whitespace-nowrap font-mono-num font-bold text-[#162E6E]">{c.case_no}</div>
                             <div className="mt-1">
                               <Badge tone="purple">{c.portal}</Badge>
                             </div>
                           </td>
                           <td className="px-3 py-3 align-top">
-                            <div className="font-bold text-[#1A0D2E]">{c.subject}</div>
-                            <div className="mt-0.5 text-[11px] text-[#5B4D72]">
+                            <div className="font-bold text-[#0F1B3D]">{c.subject}</div>
+                            <div className="mt-0.5 text-[11px] text-[#4A5878]">
                               {c.requester_name} &middot; {c.category} &middot;{' '}
                               <span className="whitespace-nowrap">{(c.messages || []).length} reply(ies)</span>
                             </div>
@@ -955,7 +955,7 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
                           <td className="px-3 py-3 align-top">
                             <Badge tone={priorityTone(c.priority)}>{c.priority}</Badge>
                           </td>
-                          <td className="px-3 py-3 align-top text-[11px] font-medium text-[#310264]">
+                          <td className="px-3 py-3 align-top text-[11px] font-medium text-[#162E6E]">
                             {c.assigned_to || 'Unassigned'}
                           </td>
                           <td className="px-4 py-3 align-top text-right">
@@ -973,18 +973,18 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
           {/* Right 5 Cols: Ticket Conversation & Resolution Drawer */}
           <div className="lg:col-span-5">
             {selectedCase ? (
-              <div className="sticky top-4 rounded-2xl border border-[#E6E0F0] bg-white p-5 space-y-4 text-xs shadow-xs">
-                <div className="flex flex-wrap items-start justify-between gap-2 border-b border-[#E6E0F0] pb-3">
+              <div className="sticky top-4 rounded-2xl border border-[#DCE4F2] bg-white p-5 space-y-4 text-xs shadow-xs">
+                <div className="flex flex-wrap items-start justify-between gap-2 border-b border-[#DCE4F2] pb-3">
                   <div>
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="font-mono-num font-bold text-[#9403AC]">{selectedCase.case_no}</span>
+                      <span className="font-mono-num font-bold text-[#0149C5]">{selectedCase.case_no}</span>
                       <Badge tone="purple">{selectedCase.portal}</Badge>
                       <Badge tone={priorityTone(selectedCase.priority)}>{selectedCase.priority}</Badge>
                       <Badge tone={caseTone(selectedCase.status)}>{selectedCase.status}</Badge>
                     </div>
-                    <h2 className="mt-1.5 text-sm font-extrabold text-[#310264]">{selectedCase.subject}</h2>
-                    <div className="text-[11px] text-[#5B4D72]">
-                      Requester: <strong className="text-[#1A0D2E]">{selectedCase.requester_name}</strong> &middot; {selectedCase.category}
+                    <h2 className="mt-1.5 text-sm font-extrabold text-[#162E6E]">{selectedCase.subject}</h2>
+                    <div className="text-[11px] text-[#4A5878]">
+                      Requester: <strong className="text-[#0F1B3D]">{selectedCase.requester_name}</strong> &middot; {selectedCase.category}
                       {selectedCase.requester_id && <span className="block">Requester ID {selectedCase.requester_id}</span>}
                       {selectedCase.created_by_user_id && <span className="block">Opened by {selectedCase.created_by_user_id}</span>}
                     </div>
@@ -1000,7 +1000,7 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
                           `Case ${selectedCase.case_no} marked RESOLVED.`
                         )
                       }
-                      className="inline-flex items-center gap-1 rounded-xl bg-[#087F8C] px-3 py-1.5 font-bold text-white transition hover:bg-[#06636D] disabled:opacity-50"
+                      className="inline-flex items-center gap-1 rounded-xl bg-[#17803A] px-3 py-1.5 font-bold text-white transition hover:bg-[#126430] disabled:opacity-50"
                     >
                       <CheckCircle2 className="h-3.5 w-3.5" /> Mark Resolved
                     </button>
@@ -1017,7 +1017,7 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
                 {/* Ticket Status & Assignee Controls */}
                 <div className="grid grid-cols-2 gap-2.5">
                   <div>
-                    <label className="mb-1 block text-[10px] font-bold uppercase text-[#5B4D72]">Ticket Status</label>
+                    <label className="mb-1 block text-[10px] font-bold uppercase text-[#4A5878]">Ticket Status</label>
                     <select
                       aria-label="Ticket status" value={selectedCase.status}
                       disabled={!canEdit || busyId === selectedCase.id}
@@ -1028,7 +1028,7 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
                           `Case ${selectedCase.case_no} updated to ${e.target.value}.`
                         )
                       }
-                      className="w-full rounded-xl border border-[#E6E0F0] px-2.5 py-1.5 disabled:opacity-60"
+                      className="w-full rounded-xl border border-[#DCE4F2] px-2.5 py-1.5 disabled:opacity-60"
                     >
                       <option value="OPEN">OPEN</option>
                       <option value="IN_PROGRESS">IN PROGRESS</option>
@@ -1038,7 +1038,7 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
                     </select>
                   </div>
                   <div>
-                    <label className="mb-1 block text-[10px] font-bold uppercase text-[#5B4D72]">Assigned Agent</label>
+                    <label className="mb-1 block text-[10px] font-bold uppercase text-[#4A5878]">Assigned Agent</label>
                     <select
                       aria-label="Assigned agent" value={selectedCase.assigned_to || ''}
                       disabled={!canEdit || busyId === selectedCase.id}
@@ -1049,7 +1049,7 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
                           `Assigned ${selectedCase.case_no} to ${e.target.value || 'Unassigned'}.`
                         )
                       }
-                      className="w-full rounded-xl border border-[#E6E0F0] px-2.5 py-1.5 disabled:opacity-60"
+                      className="w-full rounded-xl border border-[#DCE4F2] px-2.5 py-1.5 disabled:opacity-60"
                     >
                       <option value="">Unassigned</option>
                       <option value="Support Desk">Support Desk</option>
@@ -1068,41 +1068,41 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
                 </div>
 
                 {/* Conversation Thread */}
-                <div className="max-h-64 space-y-2 overflow-y-auto rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-3">
+                <div className="max-h-64 space-y-2 overflow-y-auto rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-3">
                   {!(selectedCase.messages || []).some((m: any) => !m.is_internal && m.body === selectedCase.description && m.created_at === selectedCase.created_at) && (
-                  <div className="rounded-lg border border-[#E6E0F0] bg-white p-2.5">
-                    <div className="flex justify-between text-[10px] font-bold text-[#310264]">
+                  <div className="rounded-lg border border-[#DCE4F2] bg-white p-2.5">
+                    <div className="flex justify-between text-[10px] font-bold text-[#162E6E]">
                       <span>{selectedCase.requester_name} (Initial Ticket)</span>
-                      <span className="font-mono-num text-[#5B4D72]">{formatStamp(selectedCase.created_at)}</span>
+                      <span className="font-mono-num text-[#4A5878]">{formatStamp(selectedCase.created_at)}</span>
                     </div>
-                    <p className="mt-1 text-[#1A0D2E]">{selectedCase.description}</p>
+                    <p className="mt-1 text-[#0F1B3D]">{selectedCase.description}</p>
                   </div>)}
                   {(selectedCase.messages || []).map((m: any) => (
                     <div
                       key={m.id}
                       className={`rounded-lg border p-2.5 ${
-                        m.is_internal ? 'border-[#FE9A02]/40 bg-[#FFFBF2]' : 'border-[#087F8C]/30 bg-white'
+                        m.is_internal ? 'border-[#F59E0B]/40 bg-[#FFFBF2]' : 'border-[#17803A]/30 bg-white'
                       }`}
                     >
                       <div className="flex items-center justify-between text-[10px]">
-                        <span className="font-bold text-[#310264]">
+                        <span className="font-bold text-[#162E6E]">
                           {m.sender_name} {m.sender_user_id && <span>· {m.sender_user_id} </span>}{m.is_internal ? '(Internal Note)' : `(${m.channel || 'PORTAL'})`}
                         </span>
-                        <span className="font-mono-num text-[#5B4D72]">{formatStamp(m.created_at)}</span>
+                        <span className="font-mono-num text-[#4A5878]">{formatStamp(m.created_at)}</span>
                       </div>
-                      <p className="mt-1 text-[#1A0D2E]">{m.body}</p>
+                      <p className="mt-1 text-[#0F1B3D]">{m.body}</p>
                     </div>
                   ))}
                 </div>
 
                 {/* Reply Composer */}
-                <form onSubmit={handlePostCaseMessage} className="space-y-2 border-t border-[#E6E0F0] pt-3">
-                  <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] font-semibold text-[#5B4D72]">
+                <form onSubmit={handlePostCaseMessage} className="space-y-2 border-t border-[#DCE4F2] pt-3">
+                  <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] font-semibold text-[#4A5878]">
                     <input
                       type="checkbox"
                       checked={caseReplyInternal}
                       onChange={(e) => setCaseReplyInternal(e.target.checked)}
-                      className="h-3.5 w-3.5 accent-[#FE9A02]"
+                      className="h-3.5 w-3.5 accent-[#7BE495]"
                     />
                     Internal Agent Note Only (hidden from customer portal)
                   </label>
@@ -1115,13 +1115,13 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
                         ? 'Write internal investigation note...'
                         : 'Write reply to customer (delivers In-App Portal response)...'
                     }
-                    className="w-full rounded-xl border border-[#E6E0F0] p-2.5 text-xs focus:border-[#9403AC] focus:outline-none"
+                    className="w-full rounded-xl border border-[#DCE4F2] p-2.5 text-xs focus:border-[#0149C5] focus:outline-none"
                   />
                   <div className="flex justify-end">
                     <button
                       type="submit"
                       disabled={!canEdit || !caseReplyText.trim() || busyId === `msg-${selectedCase.id}`}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#310264] px-4 py-2 font-bold text-white transition hover:bg-[#4A0580] disabled:opacity-40"
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#162E6E] px-4 py-2 font-bold text-white transition hover:bg-[#1E3F96] disabled:opacity-40"
                     >
                       <MessageSquare className="h-3.5 w-3.5" />
                       {caseReplyInternal ? 'Save Internal Note' : 'Post Portal Reply'}
@@ -1130,7 +1130,7 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
                 </form>
               </div>
             ) : (
-              <div className="rounded-2xl border border-[#E6E0F0] bg-white p-10 text-center text-xs text-[#5B4D72]">
+              <div className="rounded-2xl border border-[#DCE4F2] bg-white p-10 text-center text-xs text-[#4A5878]">
                 Select a customer case from the queue to view its thread and post replies.
               </div>
             )}
@@ -1139,23 +1139,23 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
 
         {/* MODAL: LOG SUPPORT CASE */}
         {newCaseOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1A0D2E]/50 p-4 backdrop-blur-xs">
-            <div className="w-full max-w-lg rounded-2xl border border-[#E6E0F0] bg-white p-6 shadow-2xl">
-              <div className="flex items-center justify-between border-b border-[#E6E0F0] pb-3">
-                <h3 className="font-display text-base font-extrabold text-[#310264]">Log Customer Support Case</h3>
-                <button type="button" aria-label="Close log case modal" onClick={() => setNewCaseOpen(false)} className="text-[#5B4D72]">
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1B3D]/50 p-4 backdrop-blur-xs">
+            <div className="w-full max-w-lg rounded-2xl border border-[#DCE4F2] bg-white p-6 shadow-2xl">
+              <div className="flex items-center justify-between border-b border-[#DCE4F2] pb-3">
+                <h3 className="font-display text-base font-extrabold text-[#162E6E]">Log Customer Support Case</h3>
+                <button type="button" aria-label="Close log case modal" onClick={() => setNewCaseOpen(false)} className="text-[#4A5878]">
                   <X className="h-4 w-4" />
                 </button>
               </div>
               <form onSubmit={handleCreateCase} className="mt-4 space-y-3 text-xs">
                 <div>
-                  <label className="mb-1 block font-bold text-[#310264]">
+                  <label className="mb-1 block font-bold text-[#162E6E]">
                     Requester (SME / Client / Employee / Affiliate)
                   </label>
                   <select
                     required aria-label="Case requester" value={newCaseForm.contactId}
                     onChange={(e) => setNewCaseForm({ ...newCaseForm, contactId: e.target.value })}
-                    className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+                    className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
                   >
                     <option value="">Select a registered requester</option>
                     {directory.map((d) => (
@@ -1167,11 +1167,11 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
                 </div>
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className="mb-1 block font-bold text-[#310264]">Category</label>
+                    <label className="mb-1 block font-bold text-[#162E6E]">Category</label>
                     <select
                       aria-label="Case category" value={newCaseForm.category}
                       onChange={(e) => setNewCaseForm({ ...newCaseForm, category: e.target.value })}
-                      className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+                      className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
                     >
                       <option value="GENERAL">General Enquiry</option>
                       <option value="PAYROLL_BATCH">Payroll Batch</option>
@@ -1182,11 +1182,11 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
                     </select>
                   </div>
                   <div>
-                    <label className="mb-1 block font-bold text-[#310264]">Priority</label>
+                    <label className="mb-1 block font-bold text-[#162E6E]">Priority</label>
                     <select
                       aria-label="Case priority" value={newCaseForm.priority}
                       onChange={(e) => setNewCaseForm({ ...newCaseForm, priority: e.target.value })}
-                      className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+                      className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
                     >
                       <option value="LOW">LOW</option>
                       <option value="MEDIUM">MEDIUM</option>
@@ -1196,31 +1196,31 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
                   </div>
                 </div>
                 <div>
-                  <label className="mb-1 block font-bold text-[#310264]">Subject</label>
+                  <label className="mb-1 block font-bold text-[#162E6E]">Subject</label>
                   <input
                     required
                     aria-label="Case subject" value={newCaseForm.subject}
                     onChange={(e) => setNewCaseForm({ ...newCaseForm, subject: e.target.value })}
                     placeholder="Concise summary of the customer query"
-                    className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+                    className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block font-bold text-[#310264]">Issue Description</label>
+                  <label className="mb-1 block font-bold text-[#162E6E]">Issue Description</label>
                   <textarea
                     required
                     rows={3}
                     aria-label="Case description" value={newCaseForm.description}
                     onChange={(e) => setNewCaseForm({ ...newCaseForm, description: e.target.value })}
                     placeholder="Capture full customer details, error reference, or requested adjustment..."
-                    className="w-full rounded-xl border border-[#E6E0F0] p-2.5"
+                    className="w-full rounded-xl border border-[#DCE4F2] p-2.5"
                   />
                 </div>
                 <div className="flex justify-end gap-2 pt-2">
                   <button
                     type="button"
                     onClick={() => setNewCaseOpen(false)}
-                    className="rounded-xl border border-[#E6E0F0] px-4 py-2 font-semibold text-[#5B4D72]"
+                    className="rounded-xl border border-[#DCE4F2] px-4 py-2 font-semibold text-[#4A5878]"
                   >
                     Cancel
                   </button>
@@ -1278,10 +1278,10 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
           </div>
         )}
         {/* Communications-Only Header Banner */}
-        <div className="rounded-2xl bg-gradient-to-r from-[#310264] via-[#6B0488] to-[#A30653] p-5 text-white shadow-sm">
+        <div className="rounded-2xl bg-gradient-to-r from-[#162E6E] via-[#0B35A9] to-[#0149C5] p-5 text-white shadow-sm">
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div>
-              <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-widest text-[#FE9A02]">
+              <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-widest text-[#7BE495]">
                 <Send className="h-3.5 w-3.5" />
                 Support &rsaquo; Messages
               </div>
@@ -1334,19 +1334,19 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
             onClick={() => setCommFilterChannel('ALL')}
             className={`rounded-2xl border p-4 text-left transition ${
               commFilterChannel === 'ALL'
-                ? 'border-[#9403AC] bg-[#FAF5FF] shadow-xs'
-                : 'border-[#E6E0F0] bg-white hover:border-[#9403AC]/60'
+                ? 'border-[#0149C5] bg-[#F1F6FF] shadow-xs'
+                : 'border-[#DCE4F2] bg-white hover:border-[#0149C5]/60'
             }`}
           >
-            <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">Communications recorded</div>
-            <div className="mt-1 font-mono-num text-2xl font-extrabold text-[#310264]">{commsStats.total}</div>
-            <div className="mt-1 text-[11px] text-[#5B4D72]">Individual &amp; bulk campaigns</div>
+            <div className="text-[11px] font-semibold uppercase tracking-wide text-[#4A5878]">Communications recorded</div>
+            <div className="mt-1 font-mono-num text-2xl font-extrabold text-[#162E6E]">{commsStats.total}</div>
+            <div className="mt-1 text-[11px] text-[#4A5878]">Individual &amp; bulk campaigns</div>
           </button>
 
-          <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4">
-            <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">Recipients targeted</div>
-            <div className="mt-1 font-mono-num text-2xl font-extrabold text-[#9403AC]">{commsStats.recipients}</div>
-            <div className="mt-1 text-[11px] text-[#5B4D72]">Recipient count across recorded messages</div>
+          <div className="rounded-2xl border border-[#DCE4F2] bg-white p-4">
+            <div className="text-[11px] font-semibold uppercase tracking-wide text-[#4A5878]">Recipients targeted</div>
+            <div className="mt-1 font-mono-num text-2xl font-extrabold text-[#0149C5]">{commsStats.recipients}</div>
+            <div className="mt-1 text-[11px] text-[#4A5878]">Recipient count across recorded messages</div>
           </div>
 
           <button
@@ -1354,13 +1354,13 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
             onClick={() => setCommFilterChannel((prev) => (prev === 'IN_APP' ? 'ALL' : 'IN_APP'))}
             className={`rounded-2xl border p-4 text-left transition ${
               commFilterChannel === 'IN_APP'
-                ? 'border-[#087F8C] bg-[#F0FDFA] shadow-xs'
-                : 'border-[#E6E0F0] bg-white hover:border-[#087F8C]/60'
+                ? 'border-[#17803A] bg-[#F3FDF4] shadow-xs'
+                : 'border-[#DCE4F2] bg-white hover:border-[#17803A]/60'
             }`}
           >
-            <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">In-App Portal Alerts</div>
-            <div className="mt-1 font-mono-num text-2xl font-extrabold text-[#087F8C]">{commsStats.inApp}</div>
-            <div className="mt-1 text-[11px] text-[#5B4D72]">Messages recorded for portal inboxes</div>
+            <div className="text-[11px] font-semibold uppercase tracking-wide text-[#4A5878]">In-App Portal Alerts</div>
+            <div className="mt-1 font-mono-num text-2xl font-extrabold text-[#17803A]">{commsStats.inApp}</div>
+            <div className="mt-1 text-[11px] text-[#4A5878]">Messages recorded for portal inboxes</div>
           </button>
 
           <button
@@ -1368,29 +1368,29 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
             onClick={() => setCommFilterChannel((prev) => (prev === 'EXTERNAL' ? 'ALL' : 'EXTERNAL'))}
             className={`rounded-2xl border p-4 text-left transition ${
               commFilterChannel === 'EXTERNAL'
-                ? 'border-[#F86805] bg-[#FFF7ED] shadow-xs'
-                : 'border-[#E6E0F0] bg-white hover:border-[#F86805]/60'
+                ? 'border-[#F59E0B] bg-[#FFF7ED] shadow-xs'
+                : 'border-[#DCE4F2] bg-white hover:border-[#1F9D45]/60'
             }`}
           >
-            <div className="text-[11px] font-semibold uppercase tracking-wide text-[#5B4D72]">External messages</div>
-            <div className="mt-1 font-mono-num text-2xl font-extrabold text-[#F86805]">{commsStats.external}</div>
-            <div className="mt-1 text-[11px] text-[#5B4D72]">SMS &middot; WhatsApp &middot; Email outbound</div>
+            <div className="text-[11px] font-semibold uppercase tracking-wide text-[#4A5878]">External messages</div>
+            <div className="mt-1 font-mono-num text-2xl font-extrabold text-[#0149C5]">{commsStats.external}</div>
+            <div className="mt-1 text-[11px] text-[#4A5878]">SMS &middot; WhatsApp &middot; Email outbound</div>
           </button>
         </div>
 
         {/* Studio Split: 5-Col Composer + 7-Col Campaign Register Table */}
         <div className="grid gap-5 lg:grid-cols-12">
-          <div className="lg:col-span-5 rounded-2xl border border-[#E6E0F0] bg-white p-5 space-y-4 text-xs shadow-xs">
-            <div className="flex items-center justify-between border-b border-[#E6E0F0] pb-3">
-              <h2 className="text-sm font-extrabold text-[#310264]">Compose &amp; Dispatch</h2>
-              <div className="inline-flex rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-0.5">
+          <div className="lg:col-span-5 rounded-2xl border border-[#DCE4F2] bg-white p-5 space-y-4 text-xs shadow-xs">
+            <div className="flex items-center justify-between border-b border-[#DCE4F2] pb-3">
+              <h2 className="text-sm font-extrabold text-[#162E6E]">Compose &amp; Dispatch</h2>
+              <div className="inline-flex rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-0.5">
                 {(['INDIVIDUAL', 'BULK'] as const).map((m) => (
                   <button
                     key={m}
                     type="button"
                     onClick={() => setCommMode(m)}
                     className={`rounded-lg px-3 py-1 text-[11px] font-bold transition ${
-                      commMode === m ? 'bg-[#310264] text-white' : 'text-[#5B4D72]'
+                      commMode === m ? 'bg-[#162E6E] text-white' : 'text-[#4A5878]'
                     }`}
                   >
                     {m === 'INDIVIDUAL' ? 'Individual' : 'Bulk Broadcast'}
@@ -1402,7 +1402,7 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
             <form onSubmit={handleSendCommunication} className="space-y-3">
               {/* Channel Selector */}
               <div>
-                <label className="mb-1.5 block font-bold text-[#310264]">Delivery Channel</label>
+                <label className="mb-1.5 block font-bold text-[#162E6E]">Delivery Channel</label>
                 <div className="grid grid-cols-4 gap-1.5">
                   {[
                     { key: 'SMS' as const, label: 'SMS', icon: Smartphone },
@@ -1419,11 +1419,11 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
                         onClick={() => { setCommChannel(ch.key); if (ch.key === 'IN_APP') setUseCustomRecipient(false); }}
                         className={`flex flex-col items-center gap-1 rounded-xl border py-2 font-semibold transition ${
                           active
-                            ? 'border-[#9403AC] bg-[#FAF5FF] text-[#310264]'
-                            : 'border-[#E6E0F0] bg-white text-[#5B4D72] hover:border-[#9403AC]/40'
+                            ? 'border-[#0149C5] bg-[#F1F6FF] text-[#162E6E]'
+                            : 'border-[#DCE4F2] bg-white text-[#4A5878] hover:border-[#0149C5]/40'
                         }`}
                       >
-                        <Icon className={`h-4 w-4 ${active ? 'text-[#9403AC]' : ''}`} />
+                        <Icon className={`h-4 w-4 ${active ? 'text-[#0149C5]' : ''}`} />
                         <span>{ch.label}</span>
                       </button>
                     );
@@ -1434,11 +1434,11 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
               {/* Recipient or Bulk Segment Selection */}
               {commMode === 'BULK' ? (
                 <div>
-                  <label className="mb-1 block font-bold text-[#310264]">Target Audience Segment</label>
+                  <label className="mb-1 block font-bold text-[#162E6E]">Target Audience Segment</label>
                   <select
                     aria-label="Target audience segment" value={commSegment}
                     onChange={(e) => setCommSegment(e.target.value)}
-                    className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+                    className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
                   >
                     {segments.map((s) => (
                       <option key={s.key} value={s.key}>
@@ -1450,11 +1450,11 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
               ) : (
                 <div className="space-y-2">
                   <div className="flex items-center justify-between">
-                    <label className="font-bold text-[#310264]">Recipient</label>
+                    <label className="font-bold text-[#162E6E]">Recipient</label>
                     <button
                       type="button"
                       hidden={commChannel === 'IN_APP'} onClick={() => setUseCustomRecipient((v) => !v)}
-                      className="text-[11px] font-semibold text-[#9403AC] hover:underline"
+                      className="text-[11px] font-semibold text-[#0149C5] hover:underline"
                     >
                       {useCustomRecipient ? 'Select from Directory' : '+ Enter Custom Recipient'}
                     </button>
@@ -1466,19 +1466,19 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
                         placeholder="Recipient Full Name"
                         value={customRecipient.name}
                         onChange={(e) => setCustomRecipient({ ...customRecipient, name: e.target.value })}
-                        className="col-span-2 rounded-xl border border-[#E6E0F0] px-3 py-2"
+                        className="col-span-2 rounded-xl border border-[#DCE4F2] px-3 py-2"
                       />
                       <input
                         placeholder="Phone (+254...)"
                         value={customRecipient.phone}
                         onChange={(e) => setCustomRecipient({ ...customRecipient, phone: e.target.value })}
-                        className="rounded-xl border border-[#E6E0F0] px-3 py-2"
+                        className="rounded-xl border border-[#DCE4F2] px-3 py-2"
                       />
                       <input
                         placeholder="Email address"
                         value={customRecipient.email}
                         onChange={(e) => setCustomRecipient({ ...customRecipient, email: e.target.value })}
-                        className="rounded-xl border border-[#E6E0F0] px-3 py-2"
+                        className="rounded-xl border border-[#DCE4F2] px-3 py-2"
                       />
                     </div>
                   ) : (
@@ -1487,12 +1487,12 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
                         value={commContactSearch}
                         onChange={(e) => setCommContactSearch(e.target.value)}
                         placeholder="Filter contacts (SME, Client, Staff, Affiliate)..."
-                        className="w-full rounded-xl border border-[#E6E0F0] px-3 py-1.5 text-[11px]"
+                        className="w-full rounded-xl border border-[#DCE4F2] px-3 py-1.5 text-[11px]"
                       />
                       <select
                         required aria-label="Directory recipient" value={selectedContact?.id || ''}
                         onChange={(e) => setSelectedContactId(e.target.value)}
-                        className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+                        className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
                       >
                         {filteredDirectory.map((d) => (
                           <option key={d.id} value={d.id}>
@@ -1506,8 +1506,8 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
               )}
 
               {matchingCases.length > 0 && (
-                <label className="block font-bold text-[#310264]">Linked support case
-                  <select value={linkedCaseId || ''} onChange={e => setCommCaseId(e.target.value)} className="mt-1 w-full rounded-xl border border-[#E6E0F0] px-3 py-2">
+                <label className="block font-bold text-[#162E6E]">Linked support case
+                  <select value={linkedCaseId || ''} onChange={e => setCommCaseId(e.target.value)} className="mt-1 w-full rounded-xl border border-[#DCE4F2] px-3 py-2">
                     <option value="">No case</option>
                     {matchingCases.map(c => <option key={c.id} value={c.id}>{c.case_no}{c.subject ? ' · ' + c.subject : ''}</option>)}
                   </select>
@@ -1515,7 +1515,7 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
               )}
               {/* Preset Template */}
               <div>
-                <label className="mb-1 block font-bold text-[#310264]">MKASH Template (Optional)</label>
+                <label className="mb-1 block font-bold text-[#162E6E]">MKASH Template (Optional)</label>
                 <select
                   aria-label="Message template" value={commTemplateKey}
                   onChange={(e) => {
@@ -1527,7 +1527,7 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
                       setCommBody(tpl.body);
                     }
                   }}
-                  className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+                  className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
                 >
                   <option value="">Custom Message</option>
                   {TEMPLATES.map((t) => (
@@ -1540,22 +1540,22 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
 
               {(commChannel === 'EMAIL' || commChannel === 'IN_APP') && (
                 <div>
-                  <label className="mb-1 block font-bold text-[#310264]">Subject / Notification Title</label>
+                  <label className="mb-1 block font-bold text-[#162E6E]">Subject / Notification Title</label>
                   <input
                     required
                     value={commSubject}
                     onChange={(e) => setCommSubject(e.target.value)}
                     placeholder="e.g., Important Facility Update from MKASH"
-                    className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+                    className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
                   />
                 </div>
               )}
 
               <div>
                 <div className="mb-1 flex items-center justify-between">
-                  <label className="font-bold text-[#310264]">Message Body (supports {'{{name}}'})</label>
+                  <label className="font-bold text-[#162E6E]">Message Body (supports {'{{name}}'})</label>
                   {commChannel === 'SMS' && (
-                    <span className="font-mono-num text-[10px] text-[#5B4D72]">
+                    <span className="font-mono-num text-[10px] text-[#4A5878]">
                       {smsLength} chars &middot; {smsSegments} estimated SMS segment(s)
                     </span>
                   )}
@@ -1566,19 +1566,19 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
                   value={commBody}
                   onChange={(e) => setCommBody(e.target.value)}
                   placeholder="Write your SMS, WhatsApp, Email, or In-App alert..."
-                  className="w-full rounded-xl border border-[#E6E0F0] p-2.5"
+                  className="w-full rounded-xl border border-[#DCE4F2] p-2.5"
                 />
               </div>
 
               {/* Live Recipient Preview */}
               {commBody.trim() && (
-                <div className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-3">
-                  <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wide text-[#5B4D72]">
+                <div className="rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-3">
+                  <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wide text-[#4A5878]">
                     <span>Live Preview ({commChannel})</span>
-                    <span className="text-[#9403AC]">{previewRecipientName}</span>
+                    <span className="text-[#0149C5]">{previewRecipientName}</span>
                   </div>
-                  {commSubject && <div className="mt-1 font-bold text-[#310264]">{commSubject}</div>}
-                  <p className="mt-1 whitespace-pre-wrap text-[11px] text-[#1A0D2E]">{previewBody}</p>
+                  {commSubject && <div className="mt-1 font-bold text-[#162E6E]">{commSubject}</div>}
+                  <p className="mt-1 whitespace-pre-wrap text-[11px] text-[#0F1B3D]">{previewBody}</p>
                 </div>
               )}
 
@@ -1596,22 +1596,22 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
           </div>
 
           {/* Right 7 Cols: Campaign & Message Dispatch Register Table */}
-          <div className="lg:col-span-7 overflow-hidden rounded-2xl border border-[#E6E0F0] bg-white shadow-xs">
-            <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-[#E6E0F0] bg-[#FAF8FD] p-4 text-xs">
+          <div className="lg:col-span-7 overflow-hidden rounded-2xl border border-[#DCE4F2] bg-white shadow-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-[#DCE4F2] bg-[#F7F9FE] p-4 text-xs">
               <div className="relative flex-1 min-w-[180px]">
-                <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-[#5B4D72]" />
+                <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-[#4A5878]" />
                 <input
                   value={commSearch}
                   onChange={(e) => setCommSearch(e.target.value)}
                   placeholder="Search ref, recipient, subject..."
-                  className="w-full rounded-xl border border-[#E6E0F0] bg-white py-2 pl-8 pr-3 text-xs focus:border-[#9403AC] focus:outline-none"
+                  className="w-full rounded-xl border border-[#DCE4F2] bg-white py-2 pl-8 pr-3 text-xs focus:border-[#0149C5] focus:outline-none"
                 />
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <select
                   value={commFilterChannel}
                   onChange={(e) => setCommFilterChannel(e.target.value)}
-                  className="rounded-xl border border-[#E6E0F0] bg-white px-3 py-2 text-xs"
+                  className="rounded-xl border border-[#DCE4F2] bg-white px-3 py-2 text-xs"
                 >
                   <option value="ALL">All Channels</option>
                   <option value="SMS">SMS</option>
@@ -1623,7 +1623,7 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
                 <select
                   value={commFilterMode}
                   onChange={(e) => setCommFilterMode(e.target.value)}
-                  className="rounded-xl border border-[#E6E0F0] bg-white px-3 py-2 text-xs"
+                  className="rounded-xl border border-[#DCE4F2] bg-white px-3 py-2 text-xs"
                 >
                   <option value="ALL">Individual &amp; Bulk</option>
                   <option value="INDIVIDUAL">Individual Only</option>
@@ -1633,13 +1633,13 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
             </div>
 
             {filteredComms.length === 0 ? (
-              <div className="p-10 text-center text-xs text-[#5B4D72]">
+              <div className="p-10 text-center text-xs text-[#4A5878]">
                 No dispatches match the active channel/mode filters.
               </div>
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
-                  <thead className="border-b border-[#E6E0F0] bg-[#FAF8FD] text-[10px] font-bold uppercase tracking-wider text-[#5B4D72]">
+                  <thead className="border-b border-[#DCE4F2] bg-[#F7F9FE] text-[10px] font-bold uppercase tracking-wider text-[#4A5878]">
                     <tr>
                       <th className="px-4 py-2.5">Ref &amp; Mode</th>
                       <th className="px-3 py-2.5">Channel</th>
@@ -1648,11 +1648,11 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
                       <th className="px-4 py-2.5 text-right">Targets / Status</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[#E6E0F0]">
+                  <tbody className="divide-y divide-[#DCE4F2]">
                     {filteredComms.map((c) => (
-                      <tr key={c.id} className="hover:bg-[#FAF8FD]">
+                      <tr key={c.id} className="hover:bg-[#F7F9FE]">
                         <td className="px-4 py-3 align-top">
-                          <div className="whitespace-nowrap font-mono-num font-bold text-[#310264]">{c.comm_no}</div>
+                          <div className="whitespace-nowrap font-mono-num font-bold text-[#162E6E]">{c.comm_no}</div>
                           <div className="mt-1">
                             <Badge tone={c.mode === 'BULK' ? 'purple' : 'slate'}>{c.mode}</Badge>
                           </div>
@@ -1672,10 +1672,10 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
                             {c.channel}
                           </Badge>
                         </td>
-                        <td className="px-3 py-3 align-top text-[11px] font-semibold text-[#1A0D2E]">
+                        <td className="px-3 py-3 align-top text-[11px] font-semibold text-[#0F1B3D]">
                           {c.audience_segment || c.recipients?.[0]?.name || 'Recipient'}
                           {c.linked_case_no && <div>Case {c.linked_case_no}</div>}
-                          <button type="button" className="mt-1 block text-[#9403AC] underline" onClick={() => setInspectedComm(inspectedComm === c.id ? '' : c.id)}>
+                          <button type="button" className="mt-1 block text-[#0149C5] underline" onClick={() => setInspectedComm(inspectedComm === c.id ? '' : c.id)}>
                             {inspectedComm === c.id ? 'Hide recipients' : 'View recipients'}
                           </button>
                           {inspectedComm === c.id && <ul className="mt-2 space-y-2">
@@ -1684,28 +1684,28 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
                               {r.sourceId && <div>{r.sourceType} {r.sourceId}</div>}
                               {r.notificationId && <div>Notification {r.notificationId}</div>}
                               {r.provider === 'TILIL_TECH' && (
-                                <div className="font-mono-num text-[10px] text-[#087F8C]">
+                                <div className="font-mono-num text-[10px] text-[#17803A]">
                                   Tilil: {r.providerStatus}{r.providerMessageId ? ` · Msg #${r.providerMessageId}` : ''}
                                 </div>
                               )}
                               {r.deliveryError && <div className="text-[10px] text-rose-700">{r.deliveryError}</div>}
                               {r.issue && <div>Skipped · {r.issue}</div>}
-                              {r.dispatchUrl && canAdd && <a href={r.dispatchUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-[#087F8C] underline">
+                              {r.dispatchUrl && canAdd && <a href={r.dispatchUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-[#17803A] underline">
                                 {c.channel === 'WHATSAPP' ? 'Open WhatsApp' : c.channel === 'EMAIL' ? 'Open Email Client' : 'Open SMS App'} <ExternalLink className="h-3 w-3" />
                               </a>}
                             </li>)}
                           </ul>}
                         </td>
                         <td className="px-3 py-3 align-top max-w-xs">
-                          {c.subject && <div className="font-bold text-[#310264]">{c.subject}</div>}
-                          <p className="mt-0.5 line-clamp-2 text-[11px] text-[#5B4D72]">{c.message_body}</p>
-                          <div className="mt-1 font-mono-num text-[10px] text-[#5B4D72]">
+                          {c.subject && <div className="font-bold text-[#162E6E]">{c.subject}</div>}
+                          <p className="mt-0.5 line-clamp-2 text-[11px] text-[#4A5878]">{c.message_body}</p>
+                          <div className="mt-1 font-mono-num text-[10px] text-[#4A5878]">
                             By {c.sent_by} &middot; {formatStamp(c.created_at)}
                           </div>
                         </td>
                         <td className="px-4 py-3 align-top text-right">
-                          <div className="inline-flex items-center gap-1 font-mono-num font-bold text-[#310264]">
-                            <Users className="h-3 w-3 text-[#087F8C]" /> {c.recipient_count}
+                          <div className="inline-flex items-center gap-1 font-mono-num font-bold text-[#162E6E]">
+                            <Users className="h-3 w-3 text-[#17803A]" /> {c.recipient_count}
                           </div>
                           <div className="mt-1">
                             <Badge tone={c.channel === 'IN_APP' && c.status === 'SENT' ? 'green' : 'slate'}>{communicationStatus(c)}</Badge>
@@ -1731,10 +1731,10 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
   return (
     <div className="space-y-5">
       {/* Tasks-Only Header Banner */}
-      <div className="rounded-2xl bg-gradient-to-r from-[#1E083E] via-[#310264] to-[#087F8C] p-5 text-white shadow-sm">
+      <div className="rounded-2xl bg-gradient-to-r from-[#071A4C] via-[#162E6E] to-[#126430] p-5 text-white shadow-sm">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
-            <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-widest text-[#FE9A02]">
+            <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-widest text-[#7BE495]">
               <ClipboardList className="h-3.5 w-3.5" />
               Operations &rsaquo; Work Queues
             </div>
@@ -1750,7 +1750,7 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
               <button
                 type="button"
                 onClick={() => setNewTaskOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#F86805] px-3.5 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-[#E05C00]"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#17803A] px-3.5 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-[#126430]"
               >
                 <Plus className="h-3.5 w-3.5" /> New Support Task
               </button>
@@ -1800,39 +1800,39 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
               onClick={() => setTaskStatusFilter((prev) => (prev === st.key ? 'ALL' : st.key))}
               className={`rounded-2xl border border-t-4 ${st.accentClass} p-4 text-left transition ${
                 active
-                  ? 'border-[#9403AC] bg-[#FAF5FF] shadow-xs ring-1 ring-[#9403AC]/30'
-                  : 'border-[#E6E0F0] bg-white hover:border-[#9403AC]/50'
+                  ? 'border-[#0149C5] bg-[#F1F6FF] shadow-xs ring-1 ring-[#0149C5]/30'
+                  : 'border-[#DCE4F2] bg-white hover:border-[#0149C5]/50'
               }`}
             >
-              <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] font-bold uppercase tracking-wide text-[#5B4D72]">
+              <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] font-bold uppercase tracking-wide text-[#4A5878]">
                 <span className="whitespace-nowrap">
                   {idx + 1}. {st.label}
                 </span>
                 <Badge tone={st.tone}>{st.key === 'IN_PROGRESS' ? 'ACTIVE' : st.key}</Badge>
               </div>
-              <div className="mt-1.5 font-mono-num text-2xl font-extrabold text-[#310264]">{cnt}</div>
-              <div className="mt-1 text-[11px] text-[#5B4D72]">{st.hint}</div>
+              <div className="mt-1.5 font-mono-num text-2xl font-extrabold text-[#162E6E]">{cnt}</div>
+              <div className="mt-1 text-[11px] text-[#4A5878]">{st.hint}</div>
             </button>
           );
         })}
       </div>
 
       {/* Task Filter Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#E6E0F0] bg-white p-3.5 text-xs">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#DCE4F2] bg-white p-3.5 text-xs">
         <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-[240px]">
           <div className="relative flex-1 min-w-[220px]">
-            <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-[#5B4D72]" />
+            <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-[#4A5878]" />
             <input
               value={taskSearch}
               onChange={(e) => setTaskSearch(e.target.value)}
               placeholder="Search task no, title, assignee, department, or entity..."
-              className="w-full rounded-xl border border-[#E6E0F0] py-2 pl-8 pr-3 text-xs focus:border-[#9403AC] focus:outline-none"
+              className="w-full rounded-xl border border-[#DCE4F2] py-2 pl-8 pr-3 text-xs focus:border-[#0149C5] focus:outline-none"
             />
           </div>
           <select
             value={taskPriorityFilter}
             onChange={(e) => setTaskPriorityFilter(e.target.value)}
-            className="rounded-xl border border-[#E6E0F0] px-3 py-2"
+            className="rounded-xl border border-[#DCE4F2] px-3 py-2"
           >
             <option value="ALL">All Priorities</option>
             <option value="CRITICAL">Critical</option>
@@ -1847,12 +1847,12 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
               type="button"
               aria-label="Clear stage filter"
               onClick={() => setTaskStatusFilter('ALL')}
-              className="inline-flex items-center gap-1 rounded-full bg-[#FAF5FF] px-3 py-1.5 font-semibold text-[#9403AC] border border-[#9403AC]/30"
+              className="inline-flex items-center gap-1 rounded-full bg-[#F1F6FF] px-3 py-1.5 font-semibold text-[#0149C5] border border-[#0149C5]/30"
             >
               Stage: {TASK_STATUSES.find((s) => s.key === taskStatusFilter)?.label} <X className="h-3 w-3" />
             </button>
           )}
-          <span className="font-mono-num text-[#5B4D72]">Showing {filteredTasks.length} of {tasks.length} task(s)</span>
+          <span className="font-mono-num text-[#4A5878]">Showing {filteredTasks.length} of {tasks.length} task(s)</span>
         </div>
       </div>
 
@@ -1864,16 +1864,16 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
             return (
               <div
                 key={col.key}
-                className={`rounded-2xl border border-[#E6E0F0] border-t-4 ${col.accentClass} bg-[#FAF8FD] p-3 space-y-2.5`}
+                className={`rounded-2xl border border-[#DCE4F2] border-t-4 ${col.accentClass} bg-[#F7F9FE] p-3 space-y-2.5`}
               >
                 <div className="flex items-center justify-between px-1">
-                  <span className="text-xs font-extrabold uppercase tracking-wide text-[#310264]">{col.label}</span>
+                  <span className="text-xs font-extrabold uppercase tracking-wide text-[#162E6E]">{col.label}</span>
                   <Badge tone={col.tone}>{colTasks.length}</Badge>
                 </div>
 
                 <div className="space-y-2.5">
                   {colTasks.length === 0 ? (
-                    <div className="rounded-xl border border-dashed border-[#E6E0F0] bg-white/60 p-5 text-center text-[11px] text-[#5B4D72]">
+                    <div className="rounded-xl border border-dashed border-[#DCE4F2] bg-white/60 p-5 text-center text-[11px] text-[#4A5878]">
                       No tasks in {col.label}
                     </div>
                   ) : (
@@ -1882,44 +1882,44 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
                       return (
                         <div
                           key={t.id}
-                          className="rounded-xl border border-[#E6E0F0] bg-white p-3 text-xs shadow-2xs space-y-2 transition hover:border-[#9403AC]/60"
+                          className="rounded-xl border border-[#DCE4F2] bg-white p-3 text-xs shadow-2xs space-y-2 transition hover:border-[#0149C5]/60"
                         >
                           <div className="flex items-center justify-between gap-1">
-                            <span className="whitespace-nowrap font-mono-num font-bold text-[#9403AC]">{t.task_no}</span>
+                            <span className="whitespace-nowrap font-mono-num font-bold text-[#0149C5]">{t.task_no}</span>
                             <Badge tone={priorityTone(t.priority)}>{t.priority}</Badge>
                           </div>
 
-                          <div className="font-bold text-[#1A0D2E] leading-snug">{t.title}</div>
+                          <div className="font-bold text-[#0F1B3D] leading-snug">{t.title}</div>
 
                           <div className="flex flex-wrap items-center gap-1">
                             <Badge tone="slate">{t.department}</Badge>
                             {t.linked_entity_label && (
-                              <span className="rounded-md bg-[#FAF5FF] px-1.5 py-0.5 text-[10px] font-medium text-[#310264]">
+                              <span className="rounded-md bg-[#F1F6FF] px-1.5 py-0.5 text-[10px] font-medium text-[#162E6E]">
                                 {t.linked_entity_label}
                               </span>
                             )}
                           </div>
 
                           {t.status_reason && (
-                            <div className="rounded-lg bg-[#FFF7ED] px-2 py-1 text-[10px] font-medium text-[#C84E00]">
+                            <div className="rounded-lg bg-[#FFF7ED] px-2 py-1 text-[10px] font-medium text-[#B54708]">
                               Reason: {t.status_reason}
                             </div>
                           )}
 
-                          <div className="flex items-center justify-between gap-1 text-[10px] text-[#5B4D72]">
-                            <span className="truncate font-semibold text-[#310264]">{t.assigned_to || 'Unassigned'}</span>
-                            <span className={`inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap font-mono-num ${overdue ? 'font-bold text-[#A30653]' : ''}`}>
+                          <div className="flex items-center justify-between gap-1 text-[10px] text-[#4A5878]">
+                            <span className="truncate font-semibold text-[#162E6E]">{t.assigned_to || 'Unassigned'}</span>
+                            <span className={`inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap font-mono-num ${overdue ? 'font-bold text-[#B42318]' : ''}`}>
                               <Clock className="h-2.5 w-2.5" /> {t.due_date || 'No due date'}
                             </span>
                           </div>
 
-                          <div className="flex flex-wrap gap-1 border-t border-[#E6E0F0] pt-2">
+                          <div className="flex flex-wrap gap-1 border-t border-[#DCE4F2] pt-2">
                             {canEdit && col.key !== 'IN_PROGRESS' && col.key !== 'COMPLETED' && (
                               <button
                                 type="button"
                                 disabled={busyId === t.id}
                                 onClick={() => handleTaskStatusChange(t, 'IN_PROGRESS')}
-                                className="rounded-md bg-[#310264]/10 px-2 py-1 text-[10px] font-bold text-[#310264] hover:bg-[#310264] hover:text-white transition disabled:opacity-50"
+                                className="rounded-md bg-[#162E6E]/10 px-2 py-1 text-[10px] font-bold text-[#162E6E] hover:bg-[#162E6E] hover:text-white transition disabled:opacity-50"
                               >
                                 Start
                               </button>
@@ -1929,7 +1929,7 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
                                 type="button"
                                 disabled={busyId === t.id}
                                 onClick={() => handleTaskStatusChange(t, 'ESCALATED')}
-                                className="rounded-md bg-[#F86805]/10 px-2 py-1 text-[10px] font-bold text-[#C84E00] hover:bg-[#F86805] hover:text-white transition disabled:opacity-50"
+                                className="rounded-md bg-[#17803A]/10 px-2 py-1 text-[10px] font-bold text-[#B54708] hover:bg-[#17803A] hover:text-white transition disabled:opacity-50"
                               >
                                 Escalate
                               </button>
@@ -1939,7 +1939,7 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
                                 type="button"
                                 disabled={busyId === t.id}
                                 onClick={() => handleTaskStatusChange(t, 'REJECTED')}
-                                className="rounded-md bg-[#A30653]/10 px-2 py-1 text-[10px] font-bold text-[#A30653] hover:bg-[#A30653] hover:text-white transition disabled:opacity-50"
+                                className="rounded-md bg-[#B42318]/10 px-2 py-1 text-[10px] font-bold text-[#B42318] hover:bg-[#B42318] hover:text-white transition disabled:opacity-50"
                               >
                                 Reject
                               </button>
@@ -1949,7 +1949,7 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
                                 type="button"
                                 disabled={busyId === t.id}
                                 onClick={() => handleTaskStatusChange(t, 'COMPLETED')}
-                                className="rounded-md bg-[#087F8C]/10 px-2 py-1 text-[10px] font-bold text-[#087F8C] hover:bg-[#087F8C] hover:text-white transition disabled:opacity-50"
+                                className="rounded-md bg-[#17803A]/10 px-2 py-1 text-[10px] font-bold text-[#126430] hover:bg-[#17803A] hover:text-white transition disabled:opacity-50"
                               >
                                 Complete
                               </button>
@@ -1957,7 +1957,7 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
                             <button
                               type="button"
                               onClick={() => { setTaskNoteBody(''); setInspectedTaskId(t.id); }}
-                              className="ml-auto rounded-md border border-[#E6E0F0] px-2 py-1 text-[10px] font-semibold text-[#5B4D72] hover:border-[#9403AC] hover:text-[#310264]"
+                              className="ml-auto rounded-md border border-[#DCE4F2] px-2 py-1 text-[10px] font-semibold text-[#4A5878] hover:border-[#0149C5] hover:text-[#162E6E]"
                             >
                               Inspect
                             </button>
@@ -1972,15 +1972,15 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
           })}
         </div>
       ) : (
-        <div className="overflow-hidden rounded-2xl border border-[#E6E0F0] bg-white shadow-xs">
+        <div className="overflow-hidden rounded-2xl border border-[#DCE4F2] bg-white shadow-xs">
           {filteredTasks.length === 0 ? (
-            <div className="p-10 text-center text-xs text-[#5B4D72]">
+            <div className="p-10 text-center text-xs text-[#4A5878]">
               No support tasks match your active filter. Click <strong>+ New Support Task</strong> to create one.
             </div>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
-                <thead className="border-b border-[#E6E0F0] bg-[#FAF8FD] text-[10px] font-bold uppercase tracking-wider text-[#5B4D72]">
+                <thead className="border-b border-[#DCE4F2] bg-[#F7F9FE] text-[10px] font-bold uppercase tracking-wider text-[#4A5878]">
                   <tr>
                     <th className="px-4 py-3">Task No</th>
                     <th className="px-3 py-3">Deliverable &amp; Entity</th>
@@ -1992,19 +1992,19 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
                     <th className="px-4 py-3 text-right">Actions</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#E6E0F0]">
+                <tbody className="divide-y divide-[#DCE4F2]">
                   {filteredTasks.map((t) => {
                     const overdue = t.due_date && t.due_date < todayIso && t.status !== 'COMPLETED' && t.status !== 'REJECTED';
                     return (
-                      <tr key={t.id} className="hover:bg-[#FAF8FD]">
-                        <td className="px-4 py-3 align-top whitespace-nowrap font-mono-num font-bold text-[#9403AC]">{t.task_no}</td>
+                      <tr key={t.id} className="hover:bg-[#F7F9FE]">
+                        <td className="px-4 py-3 align-top whitespace-nowrap font-mono-num font-bold text-[#0149C5]">{t.task_no}</td>
                         <td className="px-3 py-3 align-top">
-                          <div className="font-bold text-[#1A0D2E]">{t.title}</div>
+                          <div className="font-bold text-[#0F1B3D]">{t.title}</div>
                           {t.linked_entity_label && (
-                            <div className="mt-0.5 text-[11px] text-[#5B4D72]">Entity: {t.linked_entity_label}</div>
+                            <div className="mt-0.5 text-[11px] text-[#4A5878]">Entity: {t.linked_entity_label}</div>
                           )}
                           {t.status_reason && (
-                            <div className="mt-1 text-[11px] font-medium text-[#C84E00]">Reason: {t.status_reason}</div>
+                            <div className="mt-1 text-[11px] font-medium text-[#B54708]">Reason: {t.status_reason}</div>
                           )}
                         </td>
                         <td className="px-3 py-3 align-top">
@@ -2013,8 +2013,8 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
                         <td className="px-3 py-3 align-top">
                           <Badge tone={priorityTone(t.priority)}>{t.priority}</Badge>
                         </td>
-                        <td className="px-3 py-3 align-top font-semibold text-[#310264]">{t.assigned_to || 'Unassigned'}</td>
-                        <td className={`px-3 py-3 align-top whitespace-nowrap font-mono-num ${overdue ? 'font-bold text-[#A30653]' : 'text-[#5B4D72]'}`}>
+                        <td className="px-3 py-3 align-top font-semibold text-[#162E6E]">{t.assigned_to || 'Unassigned'}</td>
+                        <td className={`px-3 py-3 align-top whitespace-nowrap font-mono-num ${overdue ? 'font-bold text-[#B42318]' : 'text-[#4A5878]'}`}>
                           {t.due_date || 'N/A'}
                         </td>
                         <td className="px-3 py-3 align-top">
@@ -2029,7 +2029,7 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
                                 type="button"
                                 disabled={busyId === t.id}
                                 onClick={() => handleTaskStatusChange(t, 'COMPLETED')}
-                                className="rounded-lg bg-[#087F8C]/10 px-2.5 py-1 text-[11px] font-bold text-[#087F8C] hover:bg-[#087F8C] hover:text-white transition disabled:opacity-50"
+                                className="rounded-lg bg-[#17803A]/10 px-2.5 py-1 text-[11px] font-bold text-[#126430] hover:bg-[#17803A] hover:text-white transition disabled:opacity-50"
                               >
                                 Complete
                               </button>
@@ -2037,7 +2037,7 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
                             <button
                               type="button"
                               onClick={() => { setTaskNoteBody(''); setInspectedTaskId(t.id); }}
-                              className="rounded-lg border border-[#E6E0F0] px-2.5 py-1 text-[11px] font-semibold text-[#310264] hover:border-[#9403AC]"
+                              className="rounded-lg border border-[#DCE4F2] px-2.5 py-1 text-[11px] font-semibold text-[#162E6E] hover:border-[#0149C5]"
                             >
                               Inspect
                             </button>
@@ -2055,41 +2055,41 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
 
       {/* MODAL: CREATE SUPPORT TASK */}
       {newTaskOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1A0D2E]/50 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-lg rounded-2xl border border-[#E6E0F0] bg-white p-6 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-[#E6E0F0] pb-3">
-              <h3 className="font-display text-base font-extrabold text-[#310264]">Create Support Task</h3>
-              <button type="button" aria-label="Close create task modal" onClick={() => setNewTaskOpen(false)} className="text-[#5B4D72]">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1B3D]/50 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-lg rounded-2xl border border-[#DCE4F2] bg-white p-6 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-[#DCE4F2] pb-3">
+              <h3 className="font-display text-base font-extrabold text-[#162E6E]">Create Support Task</h3>
+              <button type="button" aria-label="Close create task modal" onClick={() => setNewTaskOpen(false)} className="text-[#4A5878]">
                 <X className="h-4 w-4" />
               </button>
             </div>
             <form onSubmit={handleCreateTask} className="mt-4 space-y-3 text-xs">
               <div>
-                <label className="mb-1 block font-bold text-[#310264]">Task Title</label>
+                <label className="mb-1 block font-bold text-[#162E6E]">Task Title</label>
                 <input
                   required
                   value={taskForm.title}
                   onChange={(e) => setTaskForm({ ...taskForm, title: e.target.value })}
                   placeholder="e.g., Reconcile October PAYE remittance & tax invoice"
-                  className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+                  className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
                 />
               </div>
               <div>
-                <label className="mb-1 block font-bold text-[#310264]">Instructions / Deliverable Scope</label>
+                <label className="mb-1 block font-bold text-[#162E6E]">Instructions / Deliverable Scope</label>
                 <textarea
                   rows={2}
                   value={taskForm.description}
                   onChange={(e) => setTaskForm({ ...taskForm, description: e.target.value })}
-                  className="w-full rounded-xl border border-[#E6E0F0] p-2.5"
+                  className="w-full rounded-xl border border-[#DCE4F2] p-2.5"
                 />
               </div>
               <div className="grid grid-cols-3 gap-2.5">
                 <div>
-                  <label className="mb-1 block font-bold text-[#310264]">Initial Stage</label>
+                  <label className="mb-1 block font-bold text-[#162E6E]">Initial Stage</label>
                   <select
                     value={taskForm.status}
                     onChange={(e) => setTaskForm({ ...taskForm, status: e.target.value as TaskStage, statusReason:'' })}
-                    className="w-full rounded-xl border border-[#E6E0F0] px-2.5 py-2"
+                    className="w-full rounded-xl border border-[#DCE4F2] px-2.5 py-2"
                   >
                     {TASK_STATUSES.map((s) => (
                       <option key={s.key} value={s.key}>
@@ -2099,11 +2099,11 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
                   </select>
                 </div>
                 <div>
-                  <label className="mb-1 block font-bold text-[#310264]">Priority</label>
+                  <label className="mb-1 block font-bold text-[#162E6E]">Priority</label>
                   <select
                     value={taskForm.priority}
                     onChange={(e) => setTaskForm({ ...taskForm, priority: e.target.value as any })}
-                    className="w-full rounded-xl border border-[#E6E0F0] px-2.5 py-2"
+                    className="w-full rounded-xl border border-[#DCE4F2] px-2.5 py-2"
                   >
                     <option value="LOW">LOW</option>
                     <option value="MEDIUM">MEDIUM</option>
@@ -2112,22 +2112,22 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
                   </select>
                 </div>
                 <div>
-                  <label className="mb-1 block font-bold text-[#310264]">Due Date</label>
+                  <label className="mb-1 block font-bold text-[#162E6E]">Due Date</label>
                   <input
                     type="date"
                     value={taskForm.dueDate}
                     onChange={(e) => setTaskForm({ ...taskForm, dueDate: e.target.value })}
-                    className="w-full rounded-xl border border-[#E6E0F0] px-2.5 py-2"
+                    className="w-full rounded-xl border border-[#DCE4F2] px-2.5 py-2"
                   />
                 </div>
               </div>
               <div className="grid grid-cols-3 gap-2.5">
                 <div>
-                  <label className="mb-1 block font-bold text-[#310264]">Assignee</label>
+                  <label className="mb-1 block font-bold text-[#162E6E]">Assignee</label>
                   <select
                     value={taskForm.assignedTo}
                     onChange={(e) => setTaskForm({ ...taskForm, assignedTo: e.target.value })}
-                    className="w-full rounded-xl border border-[#E6E0F0] px-2.5 py-2"
+                    className="w-full rounded-xl border border-[#DCE4F2] px-2.5 py-2"
                   >
                     <option value="">Unassigned</option>
                     {staffDirectory.map((s) => (
@@ -2138,11 +2138,11 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
                   </select>
                 </div>
                 <div>
-                  <label className="mb-1 block font-bold text-[#310264]">Department</label>
+                  <label className="mb-1 block font-bold text-[#162E6E]">Department</label>
                   <select
                     value={taskForm.department}
                     onChange={(e) => setTaskForm({ ...taskForm, department: e.target.value })}
-                    className="w-full rounded-xl border border-[#E6E0F0] px-2.5 py-2"
+                    className="w-full rounded-xl border border-[#DCE4F2] px-2.5 py-2"
                   >
                     <option value="Support Desk">Support Desk</option>
                     <option value="Credit & Risk">Credit &amp; Risk</option>
@@ -2152,12 +2152,12 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
                   </select>
                 </div>
                 <div>
-                  <label className="mb-1 block font-bold text-[#310264]">Related Entity (Optional)</label>
+                  <label className="mb-1 block font-bold text-[#162E6E]">Related Entity (Optional)</label>
                   <input
                     value={taskForm.linkedEntityLabel}
                     onChange={(e) => setTaskForm({ ...taskForm, linkedEntityLabel: e.target.value })}
                     placeholder="Company name"
-                    className="w-full rounded-xl border border-[#E6E0F0] px-2.5 py-2"
+                    className="w-full rounded-xl border border-[#DCE4F2] px-2.5 py-2"
                   />
                 </div>
               </div>
@@ -2174,7 +2174,7 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
                 <button
                   type="button"
                   onClick={() => setNewTaskOpen(false)}
-                  className="rounded-xl border border-[#E6E0F0] px-4 py-2 font-semibold text-[#5B4D72]"
+                  className="rounded-xl border border-[#DCE4F2] px-4 py-2 font-semibold text-[#4A5878]"
                 >
                   Cancel
                 </button>
@@ -2193,21 +2193,21 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
 
       {/* MODAL: INSPECT & UPDATE TASK */}
       {inspectedTask && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1A0D2E]/50 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-2xl border border-[#E6E0F0] bg-white p-6 shadow-2xl space-y-4 text-xs">
-            <div className="flex items-start justify-between gap-3 border-b border-[#E6E0F0] pb-3">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1B3D]/50 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-2xl border border-[#DCE4F2] bg-white p-6 shadow-2xl space-y-4 text-xs">
+            <div className="flex items-start justify-between gap-3 border-b border-[#DCE4F2] pb-3">
               <div>
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="font-mono-num font-bold text-[#9403AC]">{inspectedTask.task_no}</span>
+                  <span className="font-mono-num font-bold text-[#0149C5]">{inspectedTask.task_no}</span>
                   <Badge tone={taskTone(inspectedTask.status)}>
                     {TASK_STATUSES.find((s) => s.key === inspectedTask.status)?.label || inspectedTask.status}
                   </Badge>
                   <Badge tone={priorityTone(inspectedTask.priority)}>{inspectedTask.priority}</Badge>
                 </div>
-                <h3 className="mt-1.5 font-display text-base font-extrabold text-[#310264]">{inspectedTask.title}</h3>
+                <h3 className="mt-1.5 font-display text-base font-extrabold text-[#162E6E]">{inspectedTask.title}</h3>
                 {inspectedTask.linked_entity_label && (
-                  <div className="mt-0.5 text-[11px] text-[#5B4D72]">
-                    Entity: <strong className="text-[#1A0D2E]">{inspectedTask.linked_entity_label}</strong>
+                  <div className="mt-0.5 text-[11px] text-[#4A5878]">
+                    Entity: <strong className="text-[#0F1B3D]">{inspectedTask.linked_entity_label}</strong>
                   </div>
                 )}
               </div>
@@ -2215,7 +2215,7 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
                 type="button"
                 aria-label="Close inspect task modal"
                 onClick={() => setInspectedTaskId(null)}
-                className="rounded-lg p-1 text-[#5B4D72] hover:bg-[#FAF8FD]"
+                className="rounded-lg p-1 text-[#4A5878] hover:bg-[#F7F9FE]"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -2223,13 +2223,13 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
 
             {inspectedTask.linked_case_no && <p>Linked support case <strong>{inspectedTask.linked_case_no}</strong></p>}
             {inspectedTask.description && (
-              <div className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-3 text-[#310264]">
+              <div className="rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-3 text-[#162E6E]">
                 {inspectedTask.description}
               </div>
             )}
 
             {inspectedTask.status_reason && (
-              <div className="rounded-xl border border-[#F86805]/30 bg-[#FFF7ED] p-3 font-medium text-[#C84E00]">
+              <div className="rounded-xl border border-[#F59E0B]/30 bg-[#FFF7ED] p-3 font-medium text-[#B54708]">
                 Stage Reason: {inspectedTask.status_reason}
               </div>
             )}
@@ -2237,7 +2237,7 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
             {/* Metadata Controls */}
             <div className="grid gap-3 sm:grid-cols-3">
               <div>
-                <label className="mb-1 block text-[10px] font-bold uppercase text-[#5B4D72]">Assignee</label>
+                <label className="mb-1 block text-[10px] font-bold uppercase text-[#4A5878]">Assignee</label>
                 <select
                   value={inspectedTask.assigned_user_id || inspectedTask.assigned_to || ''}
                   disabled={!canEdit || busyId === inspectedTask.id}
@@ -2251,7 +2251,7 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
                       onReload();
                     })
                   }
-                  className="w-full rounded-xl border border-[#E6E0F0] px-2.5 py-2 disabled:opacity-60"
+                  className="w-full rounded-xl border border-[#DCE4F2] px-2.5 py-2 disabled:opacity-60"
                 >
                   <option value="">Unassigned</option>
                   {inspectedTask.assigned_to &&
@@ -2266,7 +2266,7 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
                 </select>
               </div>
               <div>
-                <label className="mb-1 block text-[10px] font-bold uppercase text-[#5B4D72]">Priority</label>
+                <label className="mb-1 block text-[10px] font-bold uppercase text-[#4A5878]">Priority</label>
                 <select
                   value={inspectedTask.priority}
                   disabled={!canEdit || busyId === inspectedTask.id}
@@ -2280,7 +2280,7 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
                       onReload();
                     })
                   }
-                  className="w-full rounded-xl border border-[#E6E0F0] px-2.5 py-2 disabled:opacity-60"
+                  className="w-full rounded-xl border border-[#DCE4F2] px-2.5 py-2 disabled:opacity-60"
                 >
                   <option value="LOW">LOW</option>
                   <option value="MEDIUM">MEDIUM</option>
@@ -2289,7 +2289,7 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
                 </select>
               </div>
               <div>
-                <label className="mb-1 block text-[10px] font-bold uppercase text-[#5B4D72]">Due Date</label>
+                <label className="mb-1 block text-[10px] font-bold uppercase text-[#4A5878]">Due Date</label>
                 <input
                   type="date"
                   value={inspectedTask.due_date || ''}
@@ -2304,22 +2304,22 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
                       onReload();
                     })
                   }
-                  className="w-full rounded-xl border border-[#E6E0F0] px-2.5 py-2 disabled:opacity-60"
+                  className="w-full rounded-xl border border-[#DCE4F2] px-2.5 py-2 disabled:opacity-60"
                 />
               </div>
             </div>
 
             {/* 5-Stage Lifecycle Transitions */}
             {canEdit && (
-              <div className="space-y-2 border-y border-[#E6E0F0] py-3">
-                <div className="text-[10px] font-bold uppercase text-[#5B4D72]">Transition 5-Stage Status</div>
+              <div className="space-y-2 border-y border-[#DCE4F2] py-3">
+                <div className="text-[10px] font-bold uppercase text-[#4A5878]">Transition 5-Stage Status</div>
                 <div className="flex flex-wrap gap-2">
                   {inspectedTask.status !== 'RECEIVED' && (
                     <button
                       type="button"
                       disabled={busyId === inspectedTask.id}
                       onClick={() => handleTaskStatusChange(inspectedTask, 'RECEIVED')}
-                      className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] px-3 py-1.5 font-semibold text-[#310264] disabled:opacity-50"
+                      className="rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] px-3 py-1.5 font-semibold text-[#162E6E] disabled:opacity-50"
                     >
                       Move to Received
                     </button>
@@ -2329,7 +2329,7 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
                       type="button"
                       disabled={busyId === inspectedTask.id}
                       onClick={() => handleTaskStatusChange(inspectedTask, 'IN_PROGRESS')}
-                      className="rounded-xl bg-[#310264] px-3 py-1.5 font-semibold text-white hover:bg-[#4A0580] disabled:opacity-50"
+                      className="rounded-xl bg-[#162E6E] px-3 py-1.5 font-semibold text-white hover:bg-[#1E3F96] disabled:opacity-50"
                     >
                       Mark On Progress
                     </button>
@@ -2339,7 +2339,7 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
                       type="button"
                       disabled={busyId === inspectedTask.id}
                       onClick={() => handleTaskStatusChange(inspectedTask, 'ESCALATED')}
-                      className="inline-flex items-center gap-1 rounded-xl bg-[#F86805] px-3 py-1.5 font-semibold text-white hover:bg-[#E05C00] disabled:opacity-50"
+                      className="inline-flex items-center gap-1 rounded-xl bg-[#17803A] px-3 py-1.5 font-semibold text-white hover:bg-[#126430] disabled:opacity-50"
                     >
                       <AlertOctagon className="h-3.5 w-3.5" /> Escalate
                     </button>
@@ -2349,7 +2349,7 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
                       type="button"
                       disabled={busyId === inspectedTask.id}
                       onClick={() => handleTaskStatusChange(inspectedTask, 'REJECTED')}
-                      className="inline-flex items-center gap-1 rounded-xl bg-[#A30653] px-3 py-1.5 font-semibold text-white hover:bg-[#820442] disabled:opacity-50"
+                      className="inline-flex items-center gap-1 rounded-xl bg-[#B42318] px-3 py-1.5 font-semibold text-white hover:bg-[#8F1A12] disabled:opacity-50"
                     >
                       <XCircle className="h-3.5 w-3.5" /> Reject
                     </button>
@@ -2359,7 +2359,7 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
                       type="button"
                       disabled={busyId === inspectedTask.id}
                       onClick={() => handleTaskStatusChange(inspectedTask, 'COMPLETED')}
-                      className="inline-flex items-center gap-1 rounded-xl bg-[#087F8C] px-3 py-1.5 font-semibold text-white hover:bg-[#06636D] disabled:opacity-50"
+                      className="inline-flex items-center gap-1 rounded-xl bg-[#17803A] px-3 py-1.5 font-semibold text-white hover:bg-[#126430] disabled:opacity-50"
                     >
                       <CheckCircle2 className="h-3.5 w-3.5" /> Mark Completed
                     </button>
@@ -2370,7 +2370,7 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
 
             {/* Activity Log & Add Note */}
             <div className="space-y-2.5">
-              <div className="font-bold text-[#310264]">
+              <div className="font-bold text-[#162E6E]">
                 Task Activity Trail ({(inspectedTask.updates || []).length})
               </div>
               {canEdit && (
@@ -2379,12 +2379,12 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
                     value={taskNoteBody}
                     onChange={(e) => setTaskNoteBody(e.target.value)}
                     placeholder="Add progress update or handoff note..."
-                    className="flex-1 rounded-xl border border-[#E6E0F0] px-3 py-2 text-xs focus:border-[#9403AC] focus:outline-none"
+                    className="flex-1 rounded-xl border border-[#DCE4F2] px-3 py-2 text-xs focus:border-[#0149C5] focus:outline-none"
                   />
                   <button
                     type="submit"
                     disabled={!taskNoteBody.trim() || busyId === `tnote-${inspectedTask.id}`}
-                    className="rounded-xl bg-[#9403AC] px-4 py-2 font-semibold text-white hover:bg-[#7A028F] disabled:opacity-40"
+                    className="rounded-xl bg-[#0149C5] px-4 py-2 font-semibold text-white hover:bg-[#013A9E] disabled:opacity-40"
                   >
                     Log Note
                   </button>
@@ -2392,13 +2392,13 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
               )}
               <div className="max-h-52 space-y-1.5 overflow-y-auto pr-1">
                 {(inspectedTask.updates || []).map((u: any) => (
-                  <div key={u.id} className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-2.5">
+                  <div key={u.id} className="rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-2.5">
                     <div className="flex items-center justify-between text-[10px]">
-                      <span className="font-bold text-[#310264]">{u.author_name}</span>
+                      <span className="font-bold text-[#162E6E]">{u.author_name}</span>
                       <Badge tone="slate">{u.event_type}</Badge>
                     </div>
-                    <p className="mt-1 text-[11px] text-[#1A0D2E]">{u.body}</p>
-                    <div className="mt-0.5 font-mono-num text-[10px] text-[#5B4D72]">{formatStamp(u.created_at)}</div>
+                    <p className="mt-1 text-[11px] text-[#0F1B3D]">{u.body}</p>
+                    <div className="mt-0.5 font-mono-num text-[10px] text-[#4A5878]">{formatStamp(u.created_at)}</div>
                   </div>
                 ))}
               </div>
@@ -2409,21 +2409,21 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
 
       {/* MODAL: MANDATORY REASON ON ESCALATE / REJECT */}
       {transitionModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#1A0D2E]/50 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-md rounded-2xl border border-[#E6E0F0] bg-white p-6 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-[#E6E0F0] pb-3">
-              <h3 className="font-display text-base font-extrabold text-[#A30653]">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1B3D]/50 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-md rounded-2xl border border-[#DCE4F2] bg-white p-6 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-[#DCE4F2] pb-3">
+              <h3 className="font-display text-base font-extrabold text-[#B42318]">
                 {transitionModal.targetStatus === 'ESCALATED' ? 'Escalate Support Task' : 'Reject Support Task'} —{' '}
                 {transitionModal.task.task_no}
               </h3>
-              <button type="button" aria-label="Close transition modal" onClick={() => setTransitionModal(null)} className="text-[#5B4D72]">
+              <button type="button" aria-label="Close transition modal" onClick={() => setTransitionModal(null)} className="text-[#4A5878]">
                 <X className="h-4 w-4" />
               </button>
             </div>
             <form onSubmit={handleConfirmTransition} className="mt-4 space-y-3 text-xs">
-              <div className="rounded-xl bg-[#FAF8FD] p-3 font-bold text-[#310264]">{transitionModal.task.title}</div>
+              <div className="rounded-xl bg-[#F7F9FE] p-3 font-bold text-[#162E6E]">{transitionModal.task.title}</div>
               <div>
-                <label className="mb-1 block font-bold text-[#310264]">
+                <label className="mb-1 block font-bold text-[#162E6E]">
                   Mandatory Reason for {transitionModal.targetStatus} Status
                 </label>
                 <textarea
@@ -2432,14 +2432,14 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
                   value={transitionReason}
                   onChange={(e) => setTransitionReason(e.target.value)}
                   placeholder="Enter clear reason for escalating or rejecting this task..."
-                  className="w-full rounded-xl border border-[#E6E0F0] p-2.5"
+                  className="w-full rounded-xl border border-[#DCE4F2] p-2.5"
                 />
               </div>
               <div className="flex justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setTransitionModal(null)}
-                  className="rounded-xl border border-[#E6E0F0] px-4 py-2 font-semibold text-[#5B4D72]"
+                  className="rounded-xl border border-[#DCE4F2] px-4 py-2 font-semibold text-[#4A5878]"
                 >
                   Cancel
                 </button>
@@ -2447,7 +2447,7 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
                   type="submit"
                   disabled={busyId === transitionModal.task.id}
                   className={`rounded-xl px-4 py-2 font-bold text-white ${
-                    transitionModal.targetStatus === 'ESCALATED' ? 'bg-[#F86805]' : 'bg-[#A30653]'
+                    transitionModal.targetStatus === 'ESCALATED' ? 'bg-[#B54708]' : 'bg-[#B42318]'
                   }`}
                 >
                   Confirm {transitionModal.targetStatus}

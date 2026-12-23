@@ -17,14 +17,14 @@
   cursor: pointer;
 }
 .mk-options label:has(input:checked) {
-  color: #ffac28;
+  color: #7BE495;
   background: rgb(0 0 0 / 20%);
 }
 .mk-options label:has(input:disabled) {
   color: rgb(255 255 255 / 75%);
   cursor: default;
 }
-.mk-options input { accent-color: #fe9a02; cursor: inherit; }
+.mk-options input { accent-color: #7BE495; cursor: inherit; }
 .mk-options small {
   grid-column: 1 / -1;
   text-align: center;

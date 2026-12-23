@@ -68,7 +68,7 @@ export async function report(rows: Cell[][]) {
     body: rows.slice(1),
     startY: 20,
     styles: { fontSize: 7, overflow: 'linebreak' },
-    headStyles: { fillColor: [4, 77, 191] },
+    headStyles: { fillColor: [1, 73, 197] },
   });
   pdf.save('transactions.pdf');
 }

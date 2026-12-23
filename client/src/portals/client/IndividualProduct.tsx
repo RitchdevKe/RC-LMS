@@ -21,7 +21,7 @@ export function IndividualProduct({products,reload}:{products:any[];reload:()=>P
     }catch(e:any){setError(e.message)}finally{setBusy(false)}
   };
   const field='mt-1 block w-full rounded-lg border p-3';
-  return <form onSubmit={e=>{e.preventDefault();void submit()}} className="mx-auto max-w-xl space-y-4 rounded-xl border bg-white p-5 text-sm text-[#310264]">
+  return <form onSubmit={e=>{e.preventDefault();void submit()}} className="mx-auto max-w-xl space-y-4 rounded-xl border bg-white p-5 text-sm text-[#162E6E]">
     <h2 className="text-xl font-bold">{product.name}</h2>
     {sent?<p role="status">Application {sent} submitted for review. Track it in My Applications.</p>:<>
     {products.length>1&&<label className="block">Product<select className={field} value={product.id} onChange={e=>setProductId(e.target.value)}>{products.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>}

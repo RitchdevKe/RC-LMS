@@ -363,26 +363,26 @@ export const RiskEvidencePanel: React.FC<RiskEvidencePanelProps> = ({
         {pillars.map((p) => {
           const Icon = p.icon;
           const borderClass = p.flagged
-            ? 'border-l-[#A30653]'
+            ? 'border-l-[#B42318]'
             : p.verifiedCount > 0
-            ? 'border-l-[#087F8C]'
+            ? 'border-l-[#17803A]'
             : p.totalCount > 0
-            ? 'border-l-[#F86805]'
-            : 'border-l-[#E6E0F0]';
+            ? 'border-l-[#1F9D45]'
+            : 'border-l-[#DCE4F2]';
           return (
             <div
               key={p.id}
-              className={`rounded-2xl border border-[#E6E0F0] border-l-4 ${borderClass} bg-white p-3.5 shadow-xs`}
+              className={`rounded-2xl border border-[#DCE4F2] border-l-4 ${borderClass} bg-white p-3.5 shadow-xs`}
             >
               <div className="flex items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-1.5 font-bold text-[#310264]">
-                  <Icon className="h-3.5 w-3.5 text-[#9403AC]" /> {p.label}
+                <span className="inline-flex items-center gap-1.5 font-bold text-[#162E6E]">
+                  <Icon className="h-3.5 w-3.5 text-[#0149C5]" /> {p.label}
                 </span>
                 <Badge tone={p.flagged ? 'magenta' : p.verifiedCount > 0 ? 'teal' : p.totalCount > 0 ? 'orange' : 'purple'}>
                   {p.flagged ? 'FLAGGED' : p.verifiedCount > 0 ? `${p.verifiedCount} VERIFIED` : p.totalCount > 0 ? 'PENDING' : 'MISSING'}
                 </Badge>
               </div>
-              <div className="mt-1 text-[10px] text-[#5B4D72]">{p.sub}</div>
+              <div className="mt-1 text-[10px] text-[#4A5878]">{p.sub}</div>
             </div>
           );
         })}
@@ -390,13 +390,13 @@ export const RiskEvidencePanel: React.FC<RiskEvidencePanelProps> = ({
 
       <div className="grid gap-5 lg:grid-cols-12">
         {/* Left: Drag-and-Drop Document Upload Studio (5 cols) */}
-        <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5 lg:col-span-5 space-y-3.5">
+        <div className="rounded-2xl border border-[#DCE4F2] bg-white p-5 lg:col-span-5 space-y-3.5">
           <div className="flex items-center justify-between gap-2">
             <div>
-              <h2 className="inline-flex items-center gap-1.5 text-sm font-extrabold text-[#310264]">
-                <Upload className="h-4 w-4 text-[#F86805]" /> Upload Underwriting Documents
+              <h2 className="inline-flex items-center gap-1.5 text-sm font-extrabold text-[#162E6E]">
+                <Upload className="h-4 w-4 text-[#0149C5]" /> Upload Underwriting Documents
               </h2>
-              <p className="text-[11px] text-[#5B4D72]">
+              <p className="text-[11px] text-[#4A5878]">
                 Upload Bank/M-Pesa statements, CR12, KRA TCC, CAK licences, P&amp;L &amp; CRB reports for {borrowerName}. Uploaded content is sent to Groq for extraction and integrity review.
               </p>
             </div>
@@ -418,10 +418,10 @@ export const RiskEvidencePanel: React.FC<RiskEvidencePanelProps> = ({
               onClick={() => fileInputRef.current?.click()}
               className={`cursor-pointer rounded-2xl border-2 border-dashed p-5 text-center transition ${
                 dragOver
-                  ? 'border-[#9403AC] bg-[#FAF5FD]'
+                  ? 'border-[#0149C5] bg-[#F1F6FF]'
                   : selectedFile
-                  ? 'border-[#087F8C] bg-[#F0FAFB]'
-                  : 'border-[#D5CBE6] bg-[#FAF8FD] hover:border-[#9403AC]'
+                  ? 'border-[#17803A] bg-[#F2FAF3]'
+                  : 'border-[#C4D1EB] bg-[#F7F9FE] hover:border-[#0149C5]'
               }`}
             >
               <input
@@ -433,17 +433,17 @@ export const RiskEvidencePanel: React.FC<RiskEvidencePanelProps> = ({
               />
               {selectedFile ? (
                 <div className="space-y-1">
-                  <CheckCircle2 className="mx-auto h-6 w-6 text-[#087F8C]" />
-                  <div className="font-bold text-[#310264]">{selectedFile.name}</div>
-                  <div className="text-[11px] text-[#087F8C]">
+                  <CheckCircle2 className="mx-auto h-6 w-6 text-[#17803A]" />
+                  <div className="font-bold text-[#162E6E]">{selectedFile.name}</div>
+                  <div className="text-[11px] text-[#17803A]">
                     {formatBytes(selectedFile.size)} • Ready to upload &amp; SHA-256 hash
                   </div>
                 </div>
               ) : (
                 <div className="space-y-1">
-                  <Upload className="mx-auto h-6 w-6 text-[#9403AC]" />
-                  <div className="font-bold text-[#310264]">Drop file here or click to browse</div>
-                  <div className="text-[10px] text-[#5B4D72]">
+                  <Upload className="mx-auto h-6 w-6 text-[#0149C5]" />
+                  <div className="font-bold text-[#162E6E]">Drop file here or click to browse</div>
+                  <div className="text-[10px] text-[#4A5878]">
                     Supports PDF, CSV (auto-parses 6-window cash flows), Excel, PNG/JPG, Word • Max 12 MB
                   </div>
                 </div>
@@ -451,11 +451,11 @@ export const RiskEvidencePanel: React.FC<RiskEvidencePanelProps> = ({
             </div>
 
             <div>
-              <label className="mb-1 block font-bold text-[#310264]">Document Type</label>
+              <label className="mb-1 block font-bold text-[#162E6E]">Document Type</label>
               <select
                 value={form.docCategory}
                 onChange={(e) => setForm({ ...form, docCategory: e.target.value })}
-                className="w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] px-3 py-2 font-medium text-[#310264]"
+                className="w-full rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] px-3 py-2 font-medium text-[#162E6E]"
               >
                 {DOC_CATEGORIES.map((c) => (
                   <option key={c.value} value={c.value}>
@@ -466,23 +466,23 @@ export const RiskEvidencePanel: React.FC<RiskEvidencePanelProps> = ({
             </div>
 
             <div>
-              <label className="mb-1 block font-bold text-[#310264]">Document Title</label>
+              <label className="mb-1 block font-bold text-[#162E6E]">Document Title</label>
               <input
                 required
                 placeholder="e.g. KCB Corporate 12-Month Bank Statement (Nov 2025 – Oct 2026)"
                 value={form.title}
                 onChange={(e) => setForm({ ...form, title: e.target.value })}
-                className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+                className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
               />
             </div>
 
             <div className="grid grid-cols-2 gap-2">
               <div>
-                <label className="mb-1 block font-bold text-[#310264]">Source Provenance</label>
+                <label className="mb-1 block font-bold text-[#162E6E]">Source Provenance</label>
                 <select
                   value={form.sourceProvenance}
                   onChange={(e) => setForm({ ...form, sourceProvenance: e.target.value })}
-                  className="w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] px-2.5 py-2 text-[11px]"
+                  className="w-full rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] px-2.5 py-2 text-[11px]"
                 >
                   {PROVENANCE_OPTIONS.map((p) => (
                     <option key={p.value} value={p.value}>
@@ -493,24 +493,24 @@ export const RiskEvidencePanel: React.FC<RiskEvidencePanelProps> = ({
               </div>
               {selectedCategoryMeta?.isStatement ? (
                 <div>
-                  <label className="mb-1 block font-bold text-[#310264]">Coverage Months</label>
+                  <label className="mb-1 block font-bold text-[#162E6E]">Coverage Months</label>
                   <NumberField
                     type="number"
                     min={0}
                     max={36}
                     value={form.coverageMonths}
                     onChange={(e) => setForm({ ...form, coverageMonths: Number(e.target.value) })}
-                    className="w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] px-3 py-2 font-mono-num"
+                    className="w-full rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] px-3 py-2 font-mono-num"
                   />
                 </div>
               ) : (
                 <div>
-                  <label className="mb-1 block font-bold text-[#310264]">Review Note</label>
+                  <label className="mb-1 block font-bold text-[#162E6E]">Review Note</label>
                   <input
                     placeholder="Optional reference..."
                     value={form.notes}
                     onChange={(e) => setForm({ ...form, notes: e.target.value })}
-                    className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2"
+                    className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
                   />
                 </div>
               )}
@@ -527,14 +527,14 @@ export const RiskEvidencePanel: React.FC<RiskEvidencePanelProps> = ({
           </form>
 
           {/* Sample Statement CSV Helper */}
-          <div className="flex items-center justify-between gap-2 rounded-xl border border-[#087F8C]/30 bg-[#F0FAFB] p-3 text-[11px]">
-            <div className="text-[#06636D]">
+          <div className="flex items-center justify-between gap-2 rounded-xl border border-[#17803A]/30 bg-[#F2FAF3] p-3 text-[11px]">
+            <div className="text-[#126430]">
               <strong>CSV Auto-Analysis:</strong> Upload a Bank or M-Pesa CSV to auto-extract 6-window timing &amp; cash flows.
             </div>
             <button
               type="button"
               onClick={downloadSampleStatementCsv}
-              className="shrink-0 rounded-lg bg-[#087F8C] px-2.5 py-1.5 font-semibold text-white hover:bg-[#06636D]"
+              className="shrink-0 rounded-lg bg-[#17803A] px-2.5 py-1.5 font-semibold text-white hover:bg-[#126430]"
             >
               Sample CSV
             </button>
@@ -543,18 +543,18 @@ export const RiskEvidencePanel: React.FC<RiskEvidencePanelProps> = ({
 
         {/* Right: Uploaded Risk Documents + KYC Vault (7 cols) */}
         <div className="space-y-4 lg:col-span-7">
-          <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5">
+          <div className="rounded-2xl border border-[#DCE4F2] bg-white p-5">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-              <h2 className="inline-flex items-center gap-1.5 text-sm font-extrabold text-[#310264]">
-                <FileText className="h-4 w-4 text-[#9403AC]" /> Application Risk Evidence Pack ({documents.length})
+              <h2 className="inline-flex items-center gap-1.5 text-sm font-extrabold text-[#162E6E]">
+                <FileText className="h-4 w-4 text-[#0149C5]" /> Application Risk Evidence Pack ({documents.length})
               </h2>
-              <span className="text-[11px] text-[#5B4D72]">
+              <span className="text-[11px] text-[#4A5878]">
                 SHA-256 integrity hashed • Verify or flag documents directly
               </span>
             </div>
 
             {documents.length === 0 ? (
-              <div className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-6 text-center text-[#5B4D72]">
+              <div className="rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-6 text-center text-[#4A5878]">
                 No risk review documents uploaded for this application yet. Upload Bank/M-Pesa statements, CR12, Financials, or CRB reports on the left.
               </div>
             ) : (
@@ -566,8 +566,8 @@ export const RiskEvidencePanel: React.FC<RiskEvidencePanelProps> = ({
                       key={doc.id}
                       className={`rounded-xl border p-3.5 transition ${
                         doc.review_status === 'FLAGGED_INTEGRITY'
-                          ? 'border-[#A30653]/50 bg-[#FDF2F8]'
-                          : 'border-[#E6E0F0] bg-[#FAF8FD]'
+                          ? 'border-[#B42318]/50 bg-[#FEF3F2]'
+                          : 'border-[#DCE4F2] bg-[#F7F9FE]'
                       }`}
                     >
                       <div className="flex flex-wrap items-start justify-between gap-2">
@@ -576,17 +576,17 @@ export const RiskEvidencePanel: React.FC<RiskEvidencePanelProps> = ({
                             <Badge tone="purple">{doc.doc_category.replace(/_/g, ' ')}</Badge>
                             <Badge tone={reviewTone(doc.review_status)}>{doc.review_status.replace(/_/g, ' ')}</Badge>
                             {doc.coverage_months > 0 && (
-                              <span className="rounded-full bg-white px-2 py-0.5 text-[10px] font-bold text-[#087F8C] border border-[#087F8C]/30">
+                              <span className="rounded-full bg-white px-2 py-0.5 text-[10px] font-bold text-[#17803A] border border-[#17803A]/30">
                                 {doc.coverage_months}m coverage
                               </span>
                             )}
                           </div>
-                          <div className="mt-1.5 text-sm font-bold text-[#310264]">{doc.title}</div>
-                          <div className="mt-0.5 text-[11px] text-[#5B4D72]">
+                          <div className="mt-1.5 text-sm font-bold text-[#162E6E]">{doc.title}</div>
+                          <div className="mt-0.5 text-[11px] text-[#4A5878]">
                             <span className="font-mono-num">{doc.file_name}</span> • {formatBytes(doc.file_size_bytes)} • SHA-256:{' '}
                             <span className="font-mono-num">{String(doc.sha256_hash || '').slice(0, 12)}…</span>
                           </div>
-                          <div className="mt-0.5 text-[10px] text-[#5B4D72]">
+                          <div className="mt-0.5 text-[10px] text-[#4A5878]">
                             Uploaded by {doc.uploaded_by} • Provenance: {String(doc.source_provenance || '').replace(/_/g, ' ')}
                             {doc.review_notes && <> • <em>{doc.review_notes}</em></>}
                           </div>
@@ -600,14 +600,14 @@ export const RiskEvidencePanel: React.FC<RiskEvidencePanelProps> = ({
                                 type="button"
                                 disabled={loadingPreviewId === doc.id}
                                 onClick={() => openDocumentFile(doc, false)}
-                                className="inline-flex items-center gap-1 rounded-lg border border-[#310264]/25 bg-white px-2.5 py-1 text-[10px] font-semibold text-[#310264] hover:bg-[#FAF5FD]"
+                                className="inline-flex items-center gap-1 rounded-lg border border-[#162E6E]/25 bg-white px-2.5 py-1 text-[10px] font-semibold text-[#162E6E] hover:bg-[#F1F6FF]"
                               >
                                 <Eye className="h-3 w-3" /> View
                               </button>
                               <button
                                 type="button"
                                 onClick={() => openDocumentFile(doc, true)}
-                                className="inline-flex items-center gap-1 rounded-lg border border-[#E6E0F0] bg-white px-2 py-1 text-[10px] font-semibold text-[#5B4D72] hover:bg-[#FAF5FD]"
+                                className="inline-flex items-center gap-1 rounded-lg border border-[#DCE4F2] bg-white px-2 py-1 text-[10px] font-semibold text-[#4A5878] hover:bg-[#F1F6FF]"
                                 title="Download file"
                               >
                                 <Download className="h-3 w-3" />
@@ -618,7 +618,7 @@ export const RiskEvidencePanel: React.FC<RiskEvidencePanelProps> = ({
                             <button
                               type="button"
                               onClick={() => handleReviewStatus(doc, 'VERIFIED', 'Verified authentic by Credit Underwriting')}
-                              className="inline-flex items-center gap-1 rounded-lg bg-[#087F8C] px-2.5 py-1 text-[10px] font-semibold text-white hover:bg-[#06636D]"
+                              className="inline-flex items-center gap-1 rounded-lg bg-[#17803A] px-2.5 py-1 text-[10px] font-semibold text-white hover:bg-[#126430]"
                             >
                               <CheckCircle2 className="h-3 w-3" /> Verify
                             </button>
@@ -633,7 +633,7 @@ export const RiskEvidencePanel: React.FC<RiskEvidencePanelProps> = ({
                                   'Flagged for suspected alteration / reconciliation discrepancy'
                                 )
                               }
-                              className="inline-flex items-center gap-1 rounded-lg border border-[#A30653]/40 bg-white px-2.5 py-1 text-[10px] font-semibold text-[#A30653] hover:bg-[#A30653] hover:text-white transition"
+                              className="inline-flex items-center gap-1 rounded-lg border border-[#B42318]/40 bg-white px-2.5 py-1 text-[10px] font-semibold text-[#B42318] hover:bg-[#B42318] hover:text-white transition"
                             >
                               <ShieldAlert className="h-3 w-3" /> Flag
                             </button>
@@ -642,7 +642,7 @@ export const RiskEvidencePanel: React.FC<RiskEvidencePanelProps> = ({
                             <button
                               type="button"
                               onClick={() => handleDelete(doc)}
-                              className="rounded-lg border border-[#E6E0F0] bg-white p-1 text-[#5B4D72] hover:text-[#A30653]"
+                              className="rounded-lg border border-[#DCE4F2] bg-white p-1 text-[#4A5878] hover:text-[#B42318]"
                               title="Remove document"
                             >
                               <Trash2 className="h-3.5 w-3.5" />
@@ -654,35 +654,35 @@ export const RiskEvidencePanel: React.FC<RiskEvidencePanelProps> = ({
                       {/* Auto-Extracted CSV Statement Metrics + One-Click Apply to Policy v1.0 Scorecard */}
                       <DocumentReview key={doc.id} summary={ext} reviewPath={`/credit/applications/${applicationId}/documents/${doc.id}/page-review`} pdfPath={`/credit/applications/${applicationId}/documents/${doc.id}/file`} />
                       {ext?.rowCount > 0 && (
-                        <div className="mt-3 rounded-xl border border-[#087F8C]/35 bg-white p-3">
+                        <div className="mt-3 rounded-xl border border-[#17803A]/35 bg-white p-3">
                           <div className="flex flex-wrap items-center justify-between gap-2">
-                            <span className="inline-flex items-center gap-1 font-bold text-[#087F8C]">
+                            <span className="inline-flex items-center gap-1 font-bold text-[#17803A]">
                               <Sparkles className="h-3.5 w-3.5" /> Auto-Extracted Statement Analytics ({ext.rowCount} transactions • {ext.monthsCovered} months)
                             </span>
                             <button
                               type="button"
                               onClick={() => onApplyExtractedStatement(ext, doc.title)}
-                              className="rounded-lg bg-[#310264] px-3 py-1 text-[10px] font-semibold text-white hover:bg-[#4D078E]"
+                              className="rounded-lg bg-[#162E6E] px-3 py-1 text-[10px] font-semibold text-white hover:bg-[#042A9C]"
                             >
                               Apply Extracted Data to Scorecard →
                             </button>
                           </div>
                           <div className="mt-2 grid grid-cols-2 gap-2 font-mono-num text-[11px] sm:grid-cols-4">
                             <div>
-                              <span className="text-[#5B4D72]">Avg Mo Inflow:</span>{' '}
-                              <strong className="text-[#310264]">KES {Number(ext.avgMonthlyRevenueKes || 0).toLocaleString()}</strong>
+                              <span className="text-[#4A5878]">Avg Mo Inflow:</span>{' '}
+                              <strong className="text-[#162E6E]">KES {Number(ext.avgMonthlyRevenueKes || 0).toLocaleString()}</strong>
                             </div>
                             <div>
-                              <span className="text-[#5B4D72]">Avg Mo Outflow:</span>{' '}
-                              <strong className="text-[#310264]">KES {Number(ext.avgMonthlyExpenseKes || 0).toLocaleString()}</strong>
+                              <span className="text-[#4A5878]">Avg Mo Outflow:</span>{' '}
+                              <strong className="text-[#162E6E]">KES {Number(ext.avgMonthlyExpenseKes || 0).toLocaleString()}</strong>
                             </div>
                             <div>
-                              <span className="text-[#5B4D72]">Excl. Sweeps:</span>{' '}
-                              <strong className="text-[#F86805]">KES {Number(ext.excludedTransfersKes || 0).toLocaleString()}</strong>
+                              <span className="text-[#4A5878]">Excl. Sweeps:</span>{' '}
+                              <strong className="text-[#0149C5]">KES {Number(ext.excludedTransfersKes || 0).toLocaleString()}</strong>
                             </div>
                             <div>
-                              <span className="text-[#5B4D72]">CV / Trend:</span>{' '}
-                              <strong className="text-[#087F8C]">
+                              <span className="text-[#4A5878]">CV / Trend:</span>{' '}
+                              <strong className="text-[#17803A]">
                                 {ext.monthlyReceiptCvPct ?? 'N/A'}% / {ext.recentRevenueTrendPct !== null ? `${ext.recentRevenueTrendPct >= 0 ? '+' : ''}${ext.recentRevenueTrendPct}%` : 'N/A'}
                               </strong>
                             </div>
@@ -697,22 +697,22 @@ export const RiskEvidencePanel: React.FC<RiskEvidencePanelProps> = ({
           </div>
 
           {/* Linked Borrower KYB / KYC Vault (Read-only mirror so CR12 / KRA PIN aren't duplicated) */}
-          <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5">
+          <div className="rounded-2xl border border-[#DCE4F2] bg-white p-5">
             <div className="mb-2.5 flex items-center justify-between">
-              <h3 className="inline-flex items-center gap-1.5 text-sm font-extrabold text-[#310264]">
-                <ShieldCheck className="h-4 w-4 text-[#087F8C]" /> Borrower KYB / KYC Documents on File ({kycDocuments.length})
+              <h3 className="inline-flex items-center gap-1.5 text-sm font-extrabold text-[#162E6E]">
+                <ShieldCheck className="h-4 w-4 text-[#17803A]" /> Borrower KYB / KYC Documents on File ({kycDocuments.length})
               </h3>
-              <span className="text-[10px] text-[#5B4D72]">Pulled automatically from Registration → Verification → Documents</span>
+              <span className="text-[10px] text-[#4A5878]">Pulled automatically from Registration → Verification → Documents</span>
             </div>
             {kycDocuments.length === 0 ? (
-              <p className="text-[#5B4D72]">No prior KYB/KYC documents linked to this borrower.</p>
+              <p className="text-[#4A5878]">No prior KYB/KYC documents linked to this borrower.</p>
             ) : (
               <div className="grid gap-2 sm:grid-cols-2">
                 {kycDocuments.map((k) => (
-                  <div key={k.id} className="flex items-center justify-between rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-3">
+                  <div key={k.id} className="flex items-center justify-between rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-3">
                     <div>
-                      <div className="font-bold text-[#310264]">{k.title}</div>
-                      <div className="font-mono-num text-[10px] text-[#5B4D72]">{k.file_name} • {k.doc_type}</div>
+                      <div className="font-bold text-[#162E6E]">{k.title}</div>
+                      <div className="font-mono-num text-[10px] text-[#4A5878]">{k.file_name} • {k.doc_type}</div>
                     </div>
                     <Badge tone={k.status === 'VERIFIED' ? 'teal' : 'orange'}>{k.status}</Badge>
                   </div>
@@ -731,34 +731,34 @@ export const RiskEvidencePanel: React.FC<RiskEvidencePanelProps> = ({
       >
         {previewDoc && (
           <div className="space-y-3 text-xs">
-            <div className="flex items-center justify-between rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] px-3 py-2 text-[11px]">
+            <div className="flex items-center justify-between rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] px-3 py-2 text-[11px]">
               <span>SHA-256: <strong className="font-mono-num">{previewDoc.doc.sha256_hash.slice(0, 24)}…</strong></span>
               <button
                 type="button"
                 onClick={() => openDocumentFile(previewDoc.doc, true)}
-                className="inline-flex items-center gap-1 font-bold text-[#9403AC] hover:underline"
+                className="inline-flex items-center gap-1 font-bold text-[#0149C5] hover:underline"
               >
                 <Download className="h-3.5 w-3.5" /> Download Original
               </button>
             </div>
             {previewDoc.textContent !== undefined ? (
-              <pre className="max-h-96 overflow-auto rounded-xl border border-[#E6E0F0] bg-[#1A0D2E] p-3 font-mono-num text-[11px] text-white/90">
+              <pre className="max-h-96 overflow-auto rounded-xl border border-[#DCE4F2] bg-[#0F1B3D] p-3 font-mono-num text-[11px] text-white/90">
                 {previewDoc.textContent}
               </pre>
             ) : (previewDoc.doc.mime_type || '').startsWith('image/') ? (
               <img
                 src={previewDoc.blobUrl}
                 alt={previewDoc.doc.title}
-                className="max-h-96 w-full rounded-xl border border-[#E6E0F0] object-contain"
+                className="max-h-96 w-full rounded-xl border border-[#DCE4F2] object-contain"
               />
             ) : (previewDoc.doc.mime_type || '') === 'application/pdf' ? (
               <iframe
                 src={previewDoc.blobUrl}
                 title={previewDoc.doc.title}
-                className="h-96 w-full rounded-xl border border-[#E6E0F0]"
+                className="h-96 w-full rounded-xl border border-[#DCE4F2]"
               />
             ) : (
-              <div className="flex items-center gap-2 rounded-xl border border-[#FE9A02]/50 bg-[#FFFBEB] p-4 text-[#9C5C00]">
+              <div className="flex items-center gap-2 rounded-xl border border-[#F59E0B]/50 bg-[#FFFBEB] p-4 text-[#9C5C00]">
                 <AlertTriangle className="h-4 w-4 shrink-0" />
                 <span>Inline browser preview is unavailable for this file format. Click <strong>Download Original</strong> above to inspect locally.</span>
               </div>

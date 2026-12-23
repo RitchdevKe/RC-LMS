@@ -43,7 +43,7 @@ export const AffiliatePortal: React.FC<{ user: AuthUser }> = ({ user }) => {
   };
 
   if (!data?.affiliate) {
-    return <div className="rounded-2xl border border-[#E6E0F0] bg-white p-10 text-center text-xs text-[#5B4D72]">{error || 'Loading Affiliate Portal...'}</div>;
+    return <div className="rounded-2xl border border-[#DCE4F2] bg-white p-10 text-center text-xs text-[#4A5878]">{error || 'Loading Affiliate Portal...'}</div>;
   }
 
   const totalEarned = data.commissions.filter(c => c.status !== 'REVERSED').reduce((s, c) => s + c.commission_amount_cents, 0);
@@ -55,11 +55,11 @@ export const AffiliatePortal: React.FC<{ user: AuthUser }> = ({ user }) => {
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h1 className="font-display text-xl font-extrabold text-[#310264]">
+          <h1 className="font-display text-xl font-extrabold text-[#162E6E]">
             Affiliate Portal — {data.affiliate.full_name}
           </h1>
-          <p className="text-xs text-[#5B4D72]">
-            Referral Code: <strong className="font-mono-num text-[#9403AC]">{data.affiliate.affiliate_code}</strong> • Year-1 Portfolio Commission: <strong>{(Number((data.affiliate as any).commission_rate_bps || 100) / 100).toFixed(2)}%</strong> (0.25%–1.00% on Payroll Overdraft & Salary Advances ONLY)
+          <p className="text-xs text-[#4A5878]">
+            Referral Code: <strong className="font-mono-num text-[#0149C5]">{data.affiliate.affiliate_code}</strong> • Year-1 Portfolio Commission: <strong>{(Number((data.affiliate as any).commission_rate_bps || 100) / 100).toFixed(2)}%</strong> (0.25%–1.00% on Payroll Overdraft & Salary Advances ONLY)
           </p>
         </div>
         <Badge tone="purple">{data.affiliate.category}</Badge>
@@ -76,12 +76,12 @@ export const AffiliatePortal: React.FC<{ user: AuthUser }> = ({ user }) => {
       </div>
 
       <div className="grid gap-5 lg:grid-cols-12">
-        <div className="lg:col-span-5 rounded-2xl border border-[#E6E0F0] bg-white p-5">
-          <h2 className="mb-3 text-sm font-bold text-[#310264]">Submit New Business Referral</h2>
+        <div className="lg:col-span-5 rounded-2xl border border-[#DCE4F2] bg-white p-5">
+          <h2 className="mb-3 text-sm font-bold text-[#162E6E]">Submit New Business Referral</h2>
           <form onSubmit={submitReferral} className="space-y-3 text-xs">
-            <input required placeholder="Business / SME Name" value={form.businessName} onChange={(e) => setForm({ ...form, businessName: e.target.value })} className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2" />
-            <input required placeholder="Director / Contact Person" value={form.contactPerson} onChange={(e) => setForm({ ...form, contactPerson: e.target.value })} className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2" />
-            <input required placeholder="Contact Phone (+254...)" value={form.contactPhone} onChange={(e) => setForm({ ...form, contactPhone: e.target.value })} className="w-full rounded-xl border border-[#E6E0F0] px-3 py-2" />
+            <input required placeholder="Business / SME Name" value={form.businessName} onChange={(e) => setForm({ ...form, businessName: e.target.value })} className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2" />
+            <input required placeholder="Director / Contact Person" value={form.contactPerson} onChange={(e) => setForm({ ...form, contactPerson: e.target.value })} className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2" />
+            <input required placeholder="Contact Phone (+254...)" value={form.contactPhone} onChange={(e) => setForm({ ...form, contactPhone: e.target.value })} className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2" />
             <button type="submit" disabled={saving || data.affiliate.status !== 'ACTIVE'} className="rc-btn-primary w-full rounded-xl py-2.5 font-semibold">
               Register Business Referral
             </button>
@@ -89,14 +89,14 @@ export const AffiliatePortal: React.FC<{ user: AuthUser }> = ({ user }) => {
           </form>
         </div>
 
-        <div className="lg:col-span-7 rounded-2xl border border-[#E6E0F0] bg-white p-5">
-          <h2 className="mb-3 text-sm font-bold text-[#310264]">Attributed Businesses & Commission Accruals</h2>
+        <div className="lg:col-span-7 rounded-2xl border border-[#DCE4F2] bg-white p-5">
+          <h2 className="mb-3 text-sm font-bold text-[#162E6E]">Attributed Businesses & Commission Accruals</h2>
           <div className="space-y-2 mb-4">
             {data.referrals.map((r) => (
-              <div key={r.id} className="flex items-center justify-between rounded-xl border border-[#E6E0F0] bg-[#FAF8FD] p-3 text-xs">
+              <div key={r.id} className="flex items-center justify-between rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-3 text-xs">
                 <div>
-                  <div className="font-bold text-[#310264]">{r.business_name}</div>
-                  <div className="text-[#5B4D72]">Activation: {r.activation_date || 'Pending first disbursement'}</div>
+                  <div className="font-bold text-[#162E6E]">{r.business_name}</div>
+                  <div className="text-[#4A5878]">Activation: {r.activation_date || 'Pending first disbursement'}</div>
                 </div>
                 <Badge>{r.attribution_status}</Badge>
               </div>
@@ -105,7 +105,7 @@ export const AffiliatePortal: React.FC<{ user: AuthUser }> = ({ user }) => {
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead>
-                <tr className="border-b border-[#E6E0F0] bg-[#FAF8FD] text-[11px] uppercase text-[#5B4D72]">
+                <tr className="border-b border-[#DCE4F2] bg-[#F7F9FE] text-[11px] uppercase text-[#4A5878]">
                   <th className="px-3 py-2">Business</th>
                   <th className="px-3 py-2">Year</th>
                   <th className="px-3 py-2">Rate</th>
@@ -114,14 +114,14 @@ export const AffiliatePortal: React.FC<{ user: AuthUser }> = ({ user }) => {
                   <th className="px-3 py-2">Status</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#E6E0F0]">
+              <tbody className="divide-y divide-[#DCE4F2]">
                 {data.commissions.map((c) => (
                   <tr key={c.id}>
-                    <td className="px-3 py-2 font-semibold text-[#310264]">{c.business_name}</td>
+                    <td className="px-3 py-2 font-semibold text-[#162E6E]">{c.business_name}</td>
                     <td className="px-3 py-2">Year {c.activation_year}</td>
                     <td className="px-3 py-2 font-mono-num">{(c.rate_bps / 100).toFixed(2)}%</td>
                     <td className="px-3 py-2 font-mono-num">{formatKes(c.commission_base_cents)}</td>
-                    <td className="px-3 py-2 font-mono-num font-bold text-[#F86805]">{formatKes(c.commission_amount_cents)}</td>
+                    <td className="px-3 py-2 font-mono-num font-bold text-[#0149C5]">{formatKes(c.commission_amount_cents)}</td>
                     <td className="px-3 py-2"><Badge>{c.status}</Badge></td>
                   </tr>
                 ))}

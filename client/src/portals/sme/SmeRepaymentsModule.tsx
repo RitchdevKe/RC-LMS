@@ -429,11 +429,11 @@ export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
             <div className="relative flex flex-wrap items-start justify-between gap-4">
               <div className="space-y-2.5">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-white/25 bg-white/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-purple-100">
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-white/25 bg-white/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-blue-100">
                     <ShieldCheck className="h-3.5 w-3.5 text-emerald-300" />
                     Manual Settlement Only (No Auto-Debit on PF)
                   </span>
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-3 py-1 text-[11px] font-semibold text-purple-100">
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-3 py-1 text-[11px] font-semibold text-blue-100">
                     PF-06 Cheque Clearing Control
                   </span>
                 </div>
@@ -448,7 +448,7 @@ export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
                     <button
                       type="button"
                       onClick={() => onNavigate('sme:receipts')}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3.5 py-2 text-xs font-bold text-[#310264] shadow-sm transition hover:bg-purple-50"
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3.5 py-2 text-xs font-bold text-[#162E6E] shadow-sm transition hover:bg-blue-50"
                     >
                       View Receipts &amp; Clearing <ArrowRight className="h-3.5 w-3.5" />
                     </button>
@@ -481,28 +481,28 @@ export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
 
           {/* 1B. PAYMENT READINESS KPI STRIP */}
           <div className="pay-metrics">
-            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-sm">
-              <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[#5B4D72]">
+            <div className="rounded-2xl border border-[#DCE4F2] bg-white p-4 shadow-sm">
+              <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[#4A5878]">
                 <span>Total Outstanding Balance</span>
-                <CreditCard className="h-4 w-4 text-[#F86805]" />
+                <CreditCard className="h-4 w-4 text-[#0149C5]" />
               </div>
-              <div className="mt-2 font-display text-2xl font-extrabold tabular-nums text-[#310264]">
+              <div className="mt-2 font-display text-2xl font-extrabold tabular-nums text-[#162E6E]">
                 {formatKes(metrics.totalOutstandingCents)}
               </div>
-              <div className="mt-1 text-[11px] text-[#5B4D72]">
+              <div className="mt-1 text-[11px] text-[#4A5878]">
                 Across {facilities.length} facility line{facilities.length === 1 ? '' : 's'}
               </div>
             </div>
 
-            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-sm">
-              <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[#5B4D72]">
+            <div className="rounded-2xl border border-[#DCE4F2] bg-white p-4 shadow-sm">
+              <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[#4A5878]">
                 <span>Open Drawdowns Due</span>
-                <CalendarClock className="h-4 w-4 text-[#5B06B8]" />
+                <CalendarClock className="h-4 w-4 text-[#0B3FA8]" />
               </div>
-              <div className="mt-2 font-display text-2xl font-extrabold tabular-nums text-[#310264]">
+              <div className="mt-2 font-display text-2xl font-extrabold tabular-nums text-[#162E6E]">
                 {formatKes(metrics.openDrawdownsCents)}
               </div>
-              <div className="mt-1 text-[11px] text-[#5B4D72]">
+              <div className="mt-1 text-[11px] text-[#4A5878]">
                 {metrics.openDrawdownsCount} active tranche
                 {metrics.openDrawdownsCount === 1 ? '' : 's'} &bull; earliest{' '}
                 {metrics.earliestDueDate || 'none'}
@@ -513,7 +513,7 @@ export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
               className={`rounded-2xl border p-4 shadow-sm ${
                 metrics.pendingChequesCount > 0
                   ? 'border-amber-200 bg-amber-50/50'
-                  : 'border-[#E6E0F0] bg-white'
+                  : 'border-[#DCE4F2] bg-white'
               }`}
             >
               <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-amber-800">
@@ -548,19 +548,19 @@ export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
             {/* Left Pane: Interactive Due Obligations Picker & Settlement Coordinates */}
             <div className="space-y-4 lg:col-span-6">
-              <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5 shadow-sm space-y-3">
+              <div className="rounded-2xl border border-[#DCE4F2] bg-white p-5 shadow-sm space-y-3">
                 <div>
-                  <h2 className="font-display text-base font-extrabold text-[#310264]">
+                  <h2 className="font-display text-base font-extrabold text-[#162E6E]">
                     1. Pick Due Facility or Specific Drawdown
                   </h2>
-                  <p className="text-xs text-[#5B4D72]">
+                  <p className="text-xs text-[#4A5878]">
                     Click a facility card to settle general principal, or click an open drawdown chip
                     to target and pre-fill that exact tranche.
                   </p>
                 </div>
 
                 {facilities.length === 0 ? (
-                  <div className="rounded-xl border border-[#E6E0F0] bg-[#FAF8FC] p-6 text-center text-xs text-[#5B4D72]">
+                  <div className="rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-6 text-center text-xs text-[#4A5878]">
                     No active credit facilities found for your SME account.
                   </div>
                 ) : (
@@ -581,16 +581,16 @@ export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
                           onClick={() => handlePickFacility(f)}
                           className={`cursor-pointer rounded-2xl border p-4 text-xs transition ${
                             isFacSelected
-                              ? 'border-[#5B06B8] bg-[#F6F2FB]/60 ring-2 ring-[#5B06B8]/15'
-                              : 'border-[#E6E0F0] bg-[#FAF8FC] hover:border-[#5B06B8]/40'
+                              ? 'border-[#0B3FA8] bg-[#EEF3FD]/60 ring-2 ring-[#0B3FA8]/15'
+                              : 'border-[#DCE4F2] bg-[#F7F9FE] hover:border-[#0B3FA8]/40'
                           }`}
                         >
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <div>
-                              <span className="font-mono-num text-sm font-extrabold text-[#310264]">
+                              <span className="font-mono-num text-sm font-extrabold text-[#162E6E]">
                                 {f.facility_no} {(f as any).account_no&&' · Loan account '+(f as any).account_no}
                               </span>{' '}
-                              <span className="text-[#5B4D72]">
+                              <span className="text-[#4A5878]">
                                 &bull; {productLabel(f.product_family)} ({f.structure})
                               </span>
                             </div>
@@ -603,7 +603,7 @@ export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
                             </div>
                             <div>
                               Outstanding:{' '}
-                              <strong className="text-[#F86805]">
+                              <strong className="text-[#0149C5]">
                                 {formatKes(f.outstanding_principal_cents)}
                               </strong>
                             </div>
@@ -613,9 +613,9 @@ export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
                           </div>
 
                           {facDrawdowns.length > 0 && (
-                            <div className="mt-3 border-t border-[#E6E0F0] pt-2.5">
-                              <div className="mb-1.5 flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-[#5B4D72]">
-                                <Layers className="h-3 w-3 text-[#5B06B8]" />
+                            <div className="mt-3 border-t border-[#DCE4F2] pt-2.5">
+                              <div className="mb-1.5 flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-[#4A5878]">
+                                <Layers className="h-3 w-3 text-[#0B3FA8]" />
                                 Open Drawdowns ({facDrawdowns.length}) — Click to Target
                               </div>
                               <div className="space-y-1.5">
@@ -631,8 +631,8 @@ export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
                                       }}
                                       className={`flex w-full flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left text-[11px] transition ${
                                         isDrwSelected
-                                          ? 'border-[#310264] bg-[#310264] text-white'
-                                          : 'border-[#E6E0F0] bg-white text-[#310264] hover:border-[#5B06B8]'
+                                          ? 'border-[#162E6E] bg-[#162E6E] text-white'
+                                          : 'border-[#DCE4F2] bg-white text-[#162E6E] hover:border-[#0B3FA8]'
                                       }`}
                                     >
                                       <div>
@@ -641,7 +641,7 @@ export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
                                         </span>{' '}
                                         <span
                                           className={
-                                            isDrwSelected ? 'text-purple-100' : 'text-[#5B4D72]'
+                                            isDrwSelected ? 'text-blue-100' : 'text-[#4A5878]'
                                           }
                                         >
                                           &bull; Due {d.effective_due_date}
@@ -667,12 +667,12 @@ export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
               </div>
 
               {/* Official Settlement Coordinates */}
-              <div className="rounded-2xl border border-teal-200 bg-teal-50/50 p-4 text-xs">
-                <div className="flex items-center gap-1.5 font-display text-sm font-extrabold text-[#0B5C5F]">
+              <div className="rounded-2xl border border-emerald-200 bg-emerald-50/50 p-4 text-xs">
+                <div className="flex items-center gap-1.5 font-display text-sm font-extrabold text-[#14692F]">
                   <Building2 className="h-4 w-4" />
                   Payment references
                 </div>
-                <div className="mt-2.5 space-y-1.5 text-[11px] text-[#0B5C5F]">
+                <div className="mt-2.5 space-y-1.5 text-[11px] text-[#14692F]">
                   <p>For bank transfers, enter the reference, amount and value date from the employer’s inbound statement recorded in Main Payments.</p>
                   <p>For M-Pesa, use the phone number receiving the payment prompt.</p>
                   <div className="flex justify-between gap-2">
@@ -688,14 +688,14 @@ export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
               <div className="sticky top-4 space-y-4">
                 <form
                   onSubmit={handleSubmitRepayment}
-                  className="rounded-2xl border border-[#E6E0F0] bg-white p-5 shadow-sm space-y-4"
+                  className="rounded-2xl border border-[#DCE4F2] bg-white p-5 shadow-sm space-y-4"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
-                      <h2 className="font-display text-base font-extrabold text-[#310264]">
+                      <h2 className="font-display text-base font-extrabold text-[#162E6E]">
                         2. Manual SME Repayment Capture
                       </h2>
-                      <p className="text-[11px] text-[#5B4D72]">
+                      <p className="text-[11px] text-[#4A5878]">
                         Submitted by <strong>{user.fullName}</strong> ({user.role})
                       </p>
                     </div>
@@ -707,7 +707,7 @@ export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
                   {/* Facility & Optional Drawdown Dropdowns */}
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <div>
-                      <label className="mb-1 block text-xs font-bold text-[#310264]">
+                      <label className="mb-1 block text-xs font-bold text-[#162E6E]">
                         Target Facility
                       </label>
                       <select
@@ -715,7 +715,7 @@ export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
                         onChange={(e) => {
                           handlePickFacility(facilityMap.get(e.target.value));
                         }}
-                        className="w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FC] px-3 py-2 text-xs font-semibold text-[#310264] focus:border-[#5B06B8] focus:bg-white focus:outline-none"
+                        className="w-full rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] px-3 py-2 text-xs font-semibold text-[#162E6E] focus:border-[#0B3FA8] focus:bg-white focus:outline-none"
                       >
                         {facilities.map((f) => (
                           <option key={f.id} value={f.id}>
@@ -726,7 +726,7 @@ export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
                     </div>
 
                     <div>
-                      <label className="mb-1 block text-xs font-bold text-[#310264]">
+                      <label className="mb-1 block text-xs font-bold text-[#162E6E]">
                         Target Drawdown
                       </label>
                       <select
@@ -737,7 +737,7 @@ export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
                           const drw = drawdownMap.get(id);
                           setAmountKes(drw ? Number(drw.loan_due??drw.outstanding_cents??0) / 100 : unallocatedPrincipalCents / 100);
                         }}
-                        className="w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FC] px-3 py-2 text-xs font-semibold text-[#310264] focus:border-[#5B06B8] focus:bg-white focus:outline-none"
+                        className="w-full rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] px-3 py-2 text-xs font-semibold text-[#162E6E] focus:border-[#0B3FA8] focus:bg-white focus:outline-none"
                       >
                         <option value="">{unallocatedPrincipalCents > 0 ? 'General Facility Balance — ' + formatKes(unallocatedPrincipalCents) : 'Select an outstanding drawdown'}</option>
                         {selectedFacilityOpenDrawdowns.map((d) => (
@@ -752,7 +752,7 @@ export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
 
                   {/* 3-Channel Tile Selector */}
                   <div>
-                    <div className="mb-1.5 text-xs font-bold text-[#310264]">Payment Channel</div>
+                    <div className="mb-1.5 text-xs font-bold text-[#162E6E]">Payment Channel</div>
                     <div className="grid grid-cols-3 gap-2">
                       {(
                         [
@@ -771,14 +771,14 @@ export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
                               active
                                 ? key === 'CHEQUE'
                                   ? 'border-amber-500 bg-amber-50 ring-2 ring-amber-400/20'
-                                  : 'border-[#310264] bg-[#F6F2FB] ring-2 ring-[#5B06B8]/15'
-                                : 'border-[#E6E0F0] bg-white hover:bg-[#FAF8FC]'
+                                  : 'border-[#162E6E] bg-[#EEF3FD] ring-2 ring-[#0B3FA8]/15'
+                                : 'border-[#DCE4F2] bg-white hover:bg-[#F7F9FE]'
                             }`}
                           >
-                            <div className="flex items-center gap-1.5 text-xs font-bold text-[#310264]">
+                            <div className="flex items-center gap-1.5 text-xs font-bold text-[#162E6E]">
                               <Icon className="h-3.5 w-3.5" /> {title}
                             </div>
-                            <div className="mt-0.5 text-[10px] text-[#5B4D72]">{sub}</div>
+                            <div className="mt-0.5 text-[10px] text-[#4A5878]">{sub}</div>
                           </button>
                         );
                       })}
@@ -788,7 +788,7 @@ export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
                   {/* Amount & Quick-Fill Chips */}
                   <div>
                     <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
-                      <label className="text-xs font-bold text-[#310264]">
+                      <label className="text-xs font-bold text-[#162E6E]">
                         Payment Amount (KES)
                       </label>
                       <div className="flex flex-wrap gap-1">
@@ -800,7 +800,7 @@ export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
                                 Number(selectedDrawdown.loan_due??selectedDrawdown.outstanding_cents??0) / 100
                               )
                             }
-                            className="rounded bg-[#310264] px-2 py-0.5 text-[10px] font-bold text-white"
+                            className="rounded bg-[#162E6E] px-2 py-0.5 text-[10px] font-bold text-white"
                           >
                             Full Drawdown
                           </button>
@@ -814,7 +814,7 @@ export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
                                     unallocatedPrincipalCents / 100
                                   )
                                 }
-                                className="rounded bg-[#F6F2FB] px-2 py-0.5 text-[10px] font-bold text-[#310264] hover:bg-[#EDE4F8]"
+                                className="rounded bg-[#EEF3FD] px-2 py-0.5 text-[10px] font-bold text-[#162E6E] hover:bg-[#DFE9FC]"
                               >
                                 Full General Balance
                               </button>
@@ -825,7 +825,7 @@ export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
                                     Math.round(unallocatedPrincipalCents / 2) / 100
                                   )
                                 }
-                                className="rounded bg-[#F6F2FB] px-2 py-0.5 text-[10px] font-bold text-[#310264] hover:bg-[#EDE4F8]"
+                                className="rounded bg-[#EEF3FD] px-2 py-0.5 text-[10px] font-bold text-[#162E6E] hover:bg-[#DFE9FC]"
                               >
                                 50% Balance
                               </button>
@@ -835,7 +835,7 @@ export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
                           type="button"
                           disabled={targetBalanceCents < 25000000}
                           onClick={() => setAmountKes(250000)}
-                          className="rounded bg-[#FAF8FC] border border-[#E6E0F0] px-2 py-0.5 text-[10px] font-semibold text-[#5B4D72]"
+                          className="rounded bg-[#F7F9FE] border border-[#DCE4F2] px-2 py-0.5 text-[10px] font-semibold text-[#4A5878]"
                         >
                           KES 250k
                         </button>
@@ -849,7 +849,7 @@ export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
                       required
                       value={amountKes || ''}
                       onChange={(e) => setAmountKes(Number(e.target.value))}
-                      className="w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FC] px-3 py-2 text-xs font-bold tabular-nums text-[#310264] focus:border-[#5B06B8] focus:bg-white focus:outline-none"
+                      className="w-full rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] px-3 py-2 text-xs font-bold tabular-nums text-[#162E6E] focus:border-[#0B3FA8] focus:bg-white focus:outline-none"
                     />
                   </div>
 
@@ -857,7 +857,7 @@ export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     {channel === 'MPESA' ? (
                       <div>
-                        <label className="mb-1 block text-xs font-bold text-[#310264]">
+                        <label className="mb-1 block text-xs font-bold text-[#162E6E]">
                           M-Pesa Phone Number (STK Push)
                         </label>
                         <input
@@ -866,12 +866,12 @@ export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
                           value={mpesaPhone}
                           onChange={(e) => setMpesaPhone(e.target.value)}
                           placeholder="0712345678 or +254712345678"
-                          className="w-full rounded-xl border border-emerald-300 bg-emerald-50/40 px-3 py-2 font-mono text-xs font-semibold text-[#065f46] focus:border-[#047857] focus:bg-white focus:outline-none"
+                          className="w-full rounded-xl border border-emerald-300 bg-emerald-50/40 px-3 py-2 font-mono text-xs font-semibold text-[#1F5F30] focus:border-[#047857] focus:bg-white focus:outline-none"
                         />
                       </div>
                     ) : (
                       <div>
-                        <label className="mb-1 block text-xs font-bold text-[#310264]">
+                        <label className="mb-1 block text-xs font-bold text-[#162E6E]">
                           External Payment Reference
                         </label>
                         <input
@@ -880,12 +880,12 @@ export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
                           value={externalRef}
                           onChange={(e) => setExternalRef(e.target.value)}
                           placeholder="Bank / Cheque Ref"
-                          className="w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FC] px-3 py-2 text-xs font-semibold text-[#310264] focus:border-[#5B06B8] focus:bg-white focus:outline-none"
+                          className="w-full rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] px-3 py-2 text-xs font-semibold text-[#162E6E] focus:border-[#0B3FA8] focus:bg-white focus:outline-none"
                         />
                       </div>
                     )}
                     <div>
-                      <label className="mb-1 block text-xs font-bold text-[#310264]">
+                      <label className="mb-1 block text-xs font-bold text-[#162E6E]">
                         Value Date
                       </label>
                       <input
@@ -894,14 +894,14 @@ export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
                         required={channel !== 'MPESA'}
                         value={channel === 'MPESA' ? todayIsoDate() : valueDate}
                         onChange={(e) => setValueDate(e.target.value)}
-                        className="w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FC] px-3 py-2 text-xs font-semibold text-[#310264] focus:border-[#5B06B8] focus:bg-white focus:outline-none"
+                        className="w-full rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] px-3 py-2 text-xs font-semibold text-[#162E6E] focus:border-[#0B3FA8] focus:bg-white focus:outline-none"
                       />
                     </div>
                   </div>
 
                   {/* Proof / Remittance Notes */}
                   <div>
-                    <label className="mb-1 block text-xs font-bold text-[#310264]">
+                    <label className="mb-1 block text-xs font-bold text-[#162E6E]">
                       Proof / Remittance Notes
                     </label>
                     <input
@@ -910,7 +910,7 @@ export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
                       value={channel === 'MPESA' ? '' : proofNotes}
                       onChange={(e) => setProofNotes(e.target.value)}
                       placeholder="Narration, payer bank, or cheque serial..."
-                      className="w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FC] px-3 py-2 text-xs text-[#310264] focus:border-[#5B06B8] focus:bg-white focus:outline-none"
+                      className="w-full rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] px-3 py-2 text-xs text-[#162E6E] focus:border-[#0B3FA8] focus:bg-white focus:outline-none"
                     />
                   </div>
 
@@ -961,8 +961,8 @@ export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
                     title={canPay ? undefined : 'Payment requires payment access outside preview.'}
                     className={`inline-flex w-full items-center justify-center gap-2 rounded-xl px-4 py-3 text-xs font-bold text-white shadow-sm transition disabled:opacity-50 ${
                       channel === 'MPESA'
-                        ? 'bg-[#047857] hover:bg-[#065f46]'
-                        : 'bg-[#310264] hover:bg-[#45078A]'
+                        ? 'bg-[#047857] hover:bg-[#1F5F30]'
+                        : 'bg-[#162E6E] hover:bg-[#032695]'
                     }`}
                   >
                     <Send className="h-3.5 w-3.5" />
@@ -1010,7 +1010,7 @@ export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
           <div className="pay-section">
             <div className="relative flex flex-wrap items-start justify-between gap-4">
               <div className="space-y-2">
-                <div className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-teal-100">
+                <div className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-emerald-100">
                   <Receipt className="h-3.5 w-3.5 text-emerald-300" />
                   Payment Receipts &amp; PF-06 Cheque Clearing Registry
                 </div>
@@ -1023,7 +1023,7 @@ export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
                   <button
                     type="button"
                     onClick={() => onNavigate('sme:repayments')}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3.5 py-2 text-xs font-bold text-[#0B5C5F] shadow-sm transition hover:bg-teal-50"
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3.5 py-2 text-xs font-bold text-[#14692F] shadow-sm transition hover:bg-emerald-50"
                   >
                     + Make a Repayment
                   </button>
@@ -1080,7 +1080,7 @@ export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
               className={`rounded-2xl border p-4 text-left shadow-sm transition ${
                 metrics.pendingChequesCount > 0
                   ? 'border-amber-200 bg-amber-50/50 hover:border-amber-300'
-                  : 'border-[#E6E0F0] bg-white hover:border-[#0B5C5F]/40'
+                  : 'border-[#DCE4F2] bg-white hover:border-[#14692F]/40'
               } ${clearingFilter === 'PENDING_CLEARING' ? 'ring-2 ring-amber-400/30' : ''}`}
             >
               <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-amber-800">
@@ -1096,29 +1096,29 @@ export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
               </div>
             </button>
 
-            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-4 shadow-sm">
-              <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[#5B4D72]">
+            <div className="rounded-2xl border border-[#DCE4F2] bg-white p-4 shadow-sm">
+              <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[#4A5878]">
                 <span>Returned / Bounced</span>
                 <AlertTriangle className="h-4 w-4 text-rose-600" />
               </div>
-              <div className="mt-2 font-display text-2xl font-extrabold tabular-nums text-[#310264]">
+              <div className="mt-2 font-display text-2xl font-extrabold tabular-nums text-[#162E6E]">
                 {formatKes(metrics.returnedCents)}
               </div>
-              <div className="mt-1 text-[11px] text-[#5B4D72]">
+              <div className="mt-1 text-[11px] text-[#4A5878]">
                 {metrics.returnedCount} returned item{metrics.returnedCount === 1 ? '' : 's'}
               </div>
             </div>
 
-            <div className="rounded-2xl border border-teal-200 bg-teal-50/40 p-4 shadow-sm">
-              <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-teal-800">
+            <div className="rounded-2xl border border-emerald-200 bg-emerald-50/40 p-4 shadow-sm">
+              <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-emerald-800">
                 <span>Channel Mix</span>
-                <Wallet className="h-4 w-4 text-[#0B5C5F]" />
+                <Wallet className="h-4 w-4 text-[#14692F]" />
               </div>
-              <div className="mt-2 font-display text-2xl font-extrabold tabular-nums text-[#0B5C5F]">
+              <div className="mt-2 font-display text-2xl font-extrabold tabular-nums text-[#14692F]">
                 {receipts.length}{' '}
                 <span className="text-xs font-semibold">total receipts</span>
               </div>
-              <div className="mt-1 text-[11px] text-teal-800/90">
+              <div className="mt-1 text-[11px] text-emerald-800/90">
                 {metrics.bankCount} Bank &bull; {metrics.mpesaCount} M-Pesa &bull;{' '}
                 {metrics.chequeCount} Cheque
               </div>
@@ -1128,31 +1128,31 @@ export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
           {/* 2C. SPLIT-PANE RECEIPTS LEDGER & OFFICIAL VOUCHER */}
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
             {/* Left Pane: Searchable & Filterable Receipts Ledger */}
-            <div className="rounded-2xl border border-[#E6E0F0] bg-white p-5 shadow-sm lg:col-span-7">
+            <div className="rounded-2xl border border-[#DCE4F2] bg-white p-5 shadow-sm lg:col-span-7">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <h2 className="font-display text-base font-extrabold text-[#310264]">
+                  <h2 className="font-display text-base font-extrabold text-[#162E6E]">
                     Payment Receipts Ledger
                   </h2>
-                  <p className="text-xs text-[#5B4D72]">
+                  <p className="text-xs text-[#4A5878]">
                     Click any row to open its Official Payment Receipt Voucher and clearing
                     timeline.
                   </p>
                 </div>
-                <span className="rounded-full bg-teal-50 px-3 py-1 text-xs font-bold text-[#0B5C5F]">
+                <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-[#14692F]">
                   {filteredReceipts.length} of {receipts.length}
                 </span>
               </div>
 
               <div className="mt-4 space-y-3">
                 <div className="relative">
-                  <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-[#5B4D72]" />
+                  <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-[#4A5878]" />
                   <input
                     type="text"
                     value={receiptSearch}
                     onChange={(e) => setReceiptSearch(e.target.value)}
                     placeholder="Search receipt no, external ref, facility no or proof notes..."
-                    className="w-full rounded-xl border border-[#E6E0F0] bg-[#FAF8FC] py-2 pl-9 pr-3 text-xs text-[#310264] placeholder:text-[#5B4D72]/70 focus:border-[#0B5C5F] focus:bg-white focus:outline-none"
+                    className="w-full rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] py-2 pl-9 pr-3 text-xs text-[#162E6E] placeholder:text-[#4A5878]/70 focus:border-[#14692F] focus:bg-white focus:outline-none"
                   />
                 </div>
 
@@ -1172,8 +1172,8 @@ export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
                         onClick={() => setClearingFilter(key)}
                         className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
                           clearingFilter === key
-                            ? 'bg-[#0B5C5F] text-white'
-                            : 'border border-[#E6E0F0] bg-[#FAF8FC] text-[#5B4D72] hover:bg-teal-50'
+                            ? 'bg-[#14692F] text-white'
+                            : 'border border-[#DCE4F2] bg-[#F7F9FE] text-[#4A5878] hover:bg-emerald-50'
                         }`}
                       >
                         {label}
@@ -1196,8 +1196,8 @@ export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
                         onClick={() => setChannelFilter(key)}
                         className={`rounded-lg px-2 py-1 text-xs font-semibold transition ${
                           channelFilter === key
-                            ? 'bg-[#310264] text-white'
-                            : 'border border-[#E6E0F0] bg-white text-[#5B4D72] hover:bg-[#F6F2FB]'
+                            ? 'bg-[#162E6E] text-white'
+                            : 'border border-[#DCE4F2] bg-white text-[#4A5878] hover:bg-[#EEF3FD]'
                         }`}
                       >
                         {label}
@@ -1210,7 +1210,7 @@ export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
               <div className="mt-4 overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead>
-                    <tr className="border-b border-[#E6E0F0] text-[10px] font-bold uppercase tracking-wider text-[#5B4D72]">
+                    <tr className="border-b border-[#DCE4F2] text-[10px] font-bold uppercase tracking-wider text-[#4A5878]">
                       <th className="py-2.5 pr-3">Receipt / Date</th>
                       <th className="py-2.5 pr-3">Target Facility</th>
                       <th className="py-2.5 pr-3">Channel &amp; Ref</th>
@@ -1221,7 +1221,7 @@ export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
                   <tbody>
                     {filteredReceipts.length === 0 ? (
                       <tr>
-                        <td colSpan={5} className="py-10 text-center text-xs text-[#5B4D72]">
+                        <td colSpan={5} className="py-10 text-center text-xs text-[#4A5878]">
                           No payment receipts match your filters.
                         </td>
                       </tr>
@@ -1241,35 +1241,35 @@ export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
                               }
                             }}
                             onClick={() => setSelectedReceiptId(r.id)}
-                            className={`cursor-pointer border-b border-[#E6E0F0]/70 transition ${
+                            className={`cursor-pointer border-b border-[#DCE4F2]/70 transition ${
                               isSelected
-                                ? 'bg-teal-50/50 ring-1 ring-inset ring-[#0B5C5F]/30'
-                                : 'hover:bg-[#FAF8FC]'
+                                ? 'bg-emerald-50/50 ring-1 ring-inset ring-[#14692F]/30'
+                                : 'hover:bg-[#F7F9FE]'
                             }`}
                           >
                             <td className="py-2.5 pr-3">
-                              <div className="font-mono-num font-bold text-[#310264]">
+                              <div className="font-mono-num font-bold text-[#162E6E]">
                                 {r.receipt_no}
                               </div>
-                              <div className="text-[10px] text-[#5B4D72]">{r.value_date}</div>
+                              <div className="text-[10px] text-[#4A5878]">{r.value_date}</div>
                             </td>
                             <td className="py-2.5 pr-3">
-                              <div className="font-semibold text-[#310264]">
+                              <div className="font-semibold text-[#162E6E]">
                                 {fac?.facility_no || r.facility_id}
                               </div>
                               {drw && (
-                                <div className="text-[10px] text-[#5B4D72]">{drw.drawdown_no}</div>
+                                <div className="text-[10px] text-[#4A5878]">{drw.drawdown_no}</div>
                               )}
                             </td>
                             <td className="py-2.5 pr-3">
-                              <div className="font-medium text-[#310264]">
+                              <div className="font-medium text-[#162E6E]">
                                 {channelLabel(r.channel)}
                               </div>
-                              <div className="font-mono-num text-[10px] text-[#5B4D72]">
+                              <div className="font-mono-num text-[10px] text-[#4A5878]">
                                 {r.external_ref}
                               </div>
                             </td>
-                            <td className="py-2.5 pr-3 text-right font-bold tabular-nums text-[#310264]">
+                            <td className="py-2.5 pr-3 text-right font-bold tabular-nums text-[#162E6E]">
                               {formatKes(r.amount_cents)}
                             </td>
                             <td className="py-2.5">
@@ -1286,9 +1286,9 @@ export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
 
             {/* Right Sticky Pane: Official Payment Receipt Voucher Dossier */}
             <div className="lg:col-span-5">
-              <div className="sticky top-4 rounded-2xl border border-[#E6E0F0] bg-white p-5 shadow-sm">
+              <div className="sticky top-4 rounded-2xl border border-[#DCE4F2] bg-white p-5 shadow-sm">
                 {!selectedReceipt ? (
-                  <div className="py-12 text-center text-xs text-[#5B4D72]">
+                  <div className="py-12 text-center text-xs text-[#4A5878]">
                     Select a receipt from the ledger to inspect and print its official voucher.
                   </div>
                 ) : (
@@ -1301,17 +1301,17 @@ export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
                     return (
                       <div className="print-document space-y-4">
                         {/* Voucher Header */}
-                        <div className="border-b border-[#E6E0F0] pb-3">
-                          <div className="text-[10px] font-bold uppercase tracking-wider text-[#0B5C5F]">
+                        <div className="border-b border-[#DCE4F2] pb-3">
+                          <div className="text-[10px] font-bold uppercase tracking-wider text-[#14692F]">
                             MKASH &bull; Official Payment Receipt Voucher
                           </div>
                           <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
-                            <h3 className="font-mono-num text-lg font-extrabold text-[#310264]">
+                            <h3 className="font-mono-num text-lg font-extrabold text-[#162E6E]">
                               {selectedReceipt.receipt_no}
                             </h3>
                             <Badge>{clearing}</Badge>
                           </div>
-                          <div className="mt-1 text-[11px] text-[#5B4D72]">
+                          <div className="mt-1 text-[11px] text-[#4A5878]">
                             Obligor: <strong>{selectedReceipt.obligor_name || sme?.legal_name}</strong>{' '}
                             {sme?.kra_pin ? `• KRA: ${sme.kra_pin}` : ''}
                           </div>
@@ -1319,11 +1319,11 @@ export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
 
                         {/* Monetary Highlight */}
                         <div className="grid grid-cols-2 gap-3">
-                          <div className="rounded-xl bg-[#FAF8FC] p-3">
-                            <div className="text-[10px] font-semibold uppercase text-[#5B4D72]">
+                          <div className="rounded-xl bg-[#F7F9FE] p-3">
+                            <div className="text-[10px] font-semibold uppercase text-[#4A5878]">
                               Amount Received
                             </div>
-                            <div className="mt-1 font-display text-lg font-extrabold tabular-nums text-[#310264]">
+                            <div className="mt-1 font-display text-lg font-extrabold tabular-nums text-[#162E6E]">
                               {formatKes(selectedReceipt.amount_cents)}
                             </div>
                           </div>
@@ -1340,47 +1340,47 @@ export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
                         {/* Metadata Rows */}
                         <div className="space-y-2 text-[11px]">
                           <div className="flex justify-between">
-                            <span className="text-[#5B4D72]">Channel</span>
-                            <span className="font-semibold text-[#310264]">
+                            <span className="text-[#4A5878]">Channel</span>
+                            <span className="font-semibold text-[#162E6E]">
                               {channelLabel(selectedReceipt.channel)}
                             </span>
                           </div>
                           <div className="flex justify-between">
-                            <span className="text-[#5B4D72]">External Ref</span>
-                            <span className="font-mono-num font-semibold text-[#310264]">
+                            <span className="text-[#4A5878]">External Ref</span>
+                            <span className="font-mono-num font-semibold text-[#162E6E]">
                               {selectedReceipt.external_ref}
                             </span>
                           </div>
                           <div className="flex justify-between">
-                            <span className="text-[#5B4D72]">Value Date</span>
-                            <span className="font-semibold tabular-nums text-[#310264]">
+                            <span className="text-[#4A5878]">Value Date</span>
+                            <span className="font-semibold tabular-nums text-[#162E6E]">
                               {selectedReceipt.value_date}
                             </span>
                           </div>
                           <div className="flex justify-between">
-                            <span className="text-[#5B4D72]">Target Facility</span>
-                            <span className="font-semibold text-[#310264]">
+                            <span className="text-[#4A5878]">Target Facility</span>
+                            <span className="font-semibold text-[#162E6E]">
                               {fac
                                 ? `${fac.facility_no} (${productLabel(fac.product_family)})`
                                 : selectedReceipt.facility_id}
                             </span>
                           </div>
                           <div className="flex justify-between">
-                            <span className="text-[#5B4D72]">Target Drawdown</span>
-                            <span className="font-semibold text-[#310264]">
+                            <span className="text-[#4A5878]">Target Drawdown</span>
+                            <span className="font-semibold text-[#162E6E]">
                               {drw ? drw.drawdown_no : 'General Facility Principal'}
                             </span>
                           </div>
                           <div className="flex justify-between">
-                            <span className="text-[#5B4D72]">Recorded / Cleared By</span>
-                            <span className="font-semibold text-[#310264]">
+                            <span className="text-[#4A5878]">Recorded / Cleared By</span>
+                            <span className="font-semibold text-[#162E6E]">
                               {selectedReceipt.recorded_by} /{' '}
                               {selectedReceipt.cleared_by || (clearing === 'PENDING_CLEARING' ? 'Pending Finance' : '—')}
                             </span>
                           </div>
                           <div className="flex justify-between">
-                            <span className="text-[#5B4D72]">Created</span>
-                            <span className="tabular-nums text-[#310264]">
+                            <span className="text-[#4A5878]">Created</span>
+                            <span className="tabular-nums text-[#162E6E]">
                               {formatDateShort(selectedReceipt.created_at)}
                             </span>
                           </div>
@@ -1391,28 +1391,28 @@ export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
                           <div><strong>Posting journal</strong> {selectedReceipt.journal_no || 'No linked journal'}</div>
                           {selectedReceipt.clearing_journal_no && <div><strong>Clearing journal</strong> {selectedReceipt.clearing_journal_no}</div>}
                           {selectedReceipt.proof_notes && (
-                            <div className="rounded-lg bg-[#FAF8FC] p-2.5 text-[#5B4D72]">
-                              <strong className="text-[#310264]">Proof Notes:</strong>{' '}
+                            <div className="rounded-lg bg-[#F7F9FE] p-2.5 text-[#4A5878]">
+                              <strong className="text-[#162E6E]">Proof Notes:</strong>{' '}
                               {selectedReceipt.proof_notes}
                             </div>
                           )}
                         </div>
 
                         {/* 3-Step PF-06 Clearing Timeline */}
-                        <div className="border-t border-[#E6E0F0] pt-3">
-                          <div className="mb-2 text-[10px] font-bold uppercase tracking-wider text-[#5B4D72]">
+                        <div className="border-t border-[#DCE4F2] pt-3">
+                          <div className="mb-2 text-[10px] font-bold uppercase tracking-wider text-[#4A5878]">
                             PF-06 Clearing Lifecycle
                           </div>
                           <div className="flex items-center gap-1.5 text-[10px] font-semibold">
                             <div className="flex-1">
-                              <div className="h-1.5 rounded-full bg-[#0B5C5F]" />
-                              <div className="mt-1 text-[#0B5C5F]">1. Recorded</div>
+                              <div className="h-1.5 rounded-full bg-[#14692F]" />
+                              <div className="mt-1 text-[#14692F]">1. Recorded</div>
                             </div>
                             <div className="flex-1">
                               <div
                                 className={`h-1.5 rounded-full ${
                                   clearing === 'CLEARED'
-                                    ? 'bg-[#0B5C5F]'
+                                    ? 'bg-[#14692F]'
                                     : clearing === 'PENDING_CLEARING'
                                     ? 'bg-amber-500'
                                     : 'bg-rose-500'
@@ -1421,7 +1421,7 @@ export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
                               <div
                                 className={`mt-1 ${
                                   clearing === 'CLEARED'
-                                    ? 'text-[#0B5C5F]'
+                                    ? 'text-[#14692F]'
                                     : clearing === 'PENDING_CLEARING'
                                     ? 'text-amber-700'
                                     : 'text-rose-700'
@@ -1433,12 +1433,12 @@ export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
                             <div className="flex-1">
                               <div
                                 className={`h-1.5 rounded-full ${
-                                  clearing === 'CLEARED' ? 'bg-[#0B5C5F]' : 'bg-[#E6E0F0]'
+                                  clearing === 'CLEARED' ? 'bg-[#14692F]' : 'bg-[#DCE4F2]'
                                 }`}
                               />
                               <div
                                 className={`mt-1 ${
-                                  clearing === 'CLEARED' ? 'text-[#0B5C5F]' : 'text-[#5B4D72]/70'
+                                  clearing === 'CLEARED' ? 'text-[#14692F]' : 'text-[#4A5878]/70'
                                 }`}
                               >
                                 3. Allocated
@@ -1451,7 +1451,7 @@ export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
                           <button
                             type="button"
                             onClick={() => window.print()}
-                            className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#0B5C5F] px-3 py-2 text-xs font-bold text-white hover:bg-[#0F766E]"
+                            className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#14692F] px-3 py-2 text-xs font-bold text-white hover:bg-[#387646]"
                           >
                             <Printer className="h-3.5 w-3.5" /> Print Official Voucher
                           </button>
@@ -1463,7 +1463,7 @@ export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
                                 if (target) handlePickFacility(target);
                                 onNavigate('sme:repayments');
                               }}
-                              className="inline-flex items-center justify-center gap-1 rounded-xl border border-[#E6E0F0] bg-white px-3 py-2 text-xs font-semibold text-[#310264] hover:bg-[#FAF8FC]"
+                              className="inline-flex items-center justify-center gap-1 rounded-xl border border-[#DCE4F2] bg-white px-3 py-2 text-xs font-semibold text-[#162E6E] hover:bg-[#F7F9FE]"
                             >
                               Record Another Payment <ArrowRight className="h-3.5 w-3.5" />
                             </button>
