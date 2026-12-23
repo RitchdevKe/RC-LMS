@@ -6934,13 +6934,14 @@ test('Production C2B accepts only the configured paybill and secret and redacts 
         assert.equal(url.origin+url.pathname,'https://app.mkash.co.ke/api/paybill/c2b/'+path);
       }
       for(const key of ['ValidationURL','ConfirmationURL']) assert.equal(new URL(req[key]).searchParams.get('token'),values.DARAJA_C2B_WEBHOOK_SECRET);
-      return Response.json({ResponseCode:ok?'0':'1'});
+      return Response.json({ResponseCode:ok?'00000000':'00000001'});
     });
     await assert.rejects(registerDarajaC2bUrls(db,'usr_admin_1','SUPER_ADMIN'),/not confirmed/);
     ok=true;
     const result=await registerDarajaC2bUrls(db,'usr_admin_1','SUPER_ADMIN');
     const rows=db.prepare("SELECT * FROM audit_events WHERE action='MPESA_C2B_URLS_REGISTERED'").all();
     assert.equal(rows.length,1);
+    assert.equal(JSON.parse(String(rows[0].after_json)).responseCode,'00000000');
     assert.equal(JSON.stringify([result,rows]).includes(values.DARAJA_C2B_WEBHOOK_SECRET),false);
   } finally {
     for(const k of Object.keys(values)) if(old[k]===undefined) delete process.env[k]; else process.env[k]=old[k];

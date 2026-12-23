@@ -893,7 +893,9 @@ export async function registerDarajaC2bUrls(
     ResponseCode?: string;
     errorMessage?: string;
   };
-  if (!regRes.ok || String(regJson.ResponseCode)!=='0') {
+  // Safaricom C2B v2 also returns an eight-digit success code.
+  const code=regJson.ResponseCode;
+  if (!regRes.ok || ![0,'0','00000000'].includes(code ?? '')) {
     throw new Error('Daraja C2B registration not confirmed (HTTP '+regRes.status+', code '+
       String(regJson.ResponseCode ?? (regJson as {errorCode?:string}).errorCode ?? 'missing').replace(/[^\d.]/g,'').slice(0,20)+').');
   }
@@ -905,7 +907,7 @@ export async function registerDarajaC2bUrls(
     action: 'MPESA_C2B_URLS_REGISTERED',
     entityType: 'MPESA_C2B',
     entityId: cfg.shortcode,
-    after: { mode: 'LIVE_DARAJA', validationUrl:c2bValidation, confirmationUrl:c2bConfirmation },
+    after: { mode: 'LIVE_DARAJA', responseCode:code, validationUrl:c2bValidation, confirmationUrl:c2bConfirmation },
     reason: `Registered C2B v2 URLs with Safaricom for ShortCode ${cfg.shortcode}`,
   });
 
