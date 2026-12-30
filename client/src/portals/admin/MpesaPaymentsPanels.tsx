@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { PaybillNotifications } from './PaybillNotifications';
 import {
   ArrowDownLeft,
   ArrowUpRight,
@@ -687,7 +688,7 @@ export const MpesaInboundPanel: React.FC<{
               </Badge>
             </div>
             <p className="mt-0.5 text-xs text-[#4A5878]">
-              Working Capital paybill payments match by loan account. Check pending payments against the original receipt and submit a match for independent approval.
+              When the payer enters the loan account number, the payment is credited to that loan automatically, with no approval. Only payments with a missing or wrong account number need matching and approval.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -713,6 +714,7 @@ export const MpesaInboundPanel: React.FC<{
           </div>
         </div>
 
+        <PaybillNotifications version={c2bRows} />
         <div className="overflow-x-auto rounded-xl border border-[#DCE4F2]">
           <table className="w-full text-left text-xs">
             <thead className="border-b border-[#DCE4F2] bg-[#F7F9FE] text-[10px] font-bold uppercase text-[#4A5878]">

@@ -1948,6 +1948,18 @@ CREATE TABLE IF NOT EXISTS mpesa_c2b_transactions (
   created_at TEXT NOT NULL
 );
 
+-- Every Paybill notification that reached the site, including refused and failed ones
+CREATE TABLE IF NOT EXISTS mpesa_notifications (
+  id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL,
+  outcome TEXT NOT NULL,
+  reason TEXT,
+  trans_id TEXT,
+  amount_cents INTEGER,
+  account_ref TEXT,
+  created_at TEXT NOT NULL
+);
+
 -- 18. M-Pesa Pull API & Transaction Status Verification Logs
 CREATE TABLE IF NOT EXISTS mpesa_pull_logs (
   id TEXT PRIMARY KEY,

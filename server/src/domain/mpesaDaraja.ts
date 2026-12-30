@@ -1,3 +1,4 @@
+import { typedAccount } from './mpesaNotifications.js';
 import {queueHeldSalaryNotice,queueNotice} from './paymentNotices.js';
 import {releasePayrollBatch,processEmployerSalaryAdvanceRemittance,recoveryBalance,payrollReservation} from './payrollEngine.js';
 import {planPayment,postPlan} from './loanAccounts.js';
@@ -975,7 +976,7 @@ export function validateC2bPayload(
   if (cfg.env === 'production' && (!sc || sc !== cfg.shortcode)) {
     return { ResultCode: 'C2B00015', ResultDesc: 'Rejected: Invalid Shortcode' };
   }
-  if(!confirmation&&isInternalReference(db,String(payload.BillRefNumber||'').trim()))
+  if(!confirmation&&isInternalReference(db,typedAccount(payload.BillRefNumber)))
     return {ResultCode:'C2B00012',ResultDesc:'Use the employer salary advance or payroll financing account.'};
   return { ResultCode: 0, ResultDesc: 'Accepted' };
 }
@@ -1124,6 +1125,7 @@ export function ingestC2bTransaction(
     const cleanMsisdn = String(params.msisdn || 'UNKNOWN').replace(/^\+/, '').trim();
     const billRef = String(params.billRefNumber || '').trim() || 'UNSPECIFIED';
     const payerName = String(params.payerName || '').trim() || `M-Pesa (+${cleanMsisdn})`;
+    const account = typedAccount(billRef);
     const shortcode = String(params.businessShortCode || cfg.shortcode || '4092811');
 
     if(!Number.isSafeInteger(amountCents)||amountCents/100!==amountKes)throw Error('Invalid collection amount.');
@@ -1138,13 +1140,13 @@ export function ingestC2bTransaction(
         (f.outstanding_principal_cents>0 OR f.accrued_interest_fees_cents>0 OR EXISTS(SELECT 1 FROM invoices i
          WHERE i.facility_id=f.id AND i.status IN ('ISSUED','PARTIALLY_PAID','OVERDUE') AND i.total_amount_cents>i.paid_amount_cents))))
       ORDER BY coalesce((SELECT min(i.due_date) FROM invoices i WHERE i.facility_id=f.id AND i.status IN ('ISSUED','PARTIALLY_PAID','OVERDUE')
-        AND i.total_amount_cents>i.paid_amount_cents),f.created_at),f.id LIMIT 1`).get(billRef) as any;
+        AND i.total_amount_cents>i.paid_amount_cents),f.created_at),f.id LIMIT 1`).get(account) as any;
     const authorised=cfg.env!=='production'||(cfg.isC2bLiveConfigured&&shortcode===cfg.shortcode&&
-      process.env.DARAJA_C2B_AUTO_ALLOCATE!=='false'&&['C2B_CALLBACK','PULL_API'].includes(params.sourceChannel));
+      process.env.DARAJA_C2B_AUTO_ALLOCATE!=='false'&&['C2B_CALLBACK','PULL_API','TX_STATUS_VERIFY'].includes(params.sourceChannel));
     const salary=authorised&&!byAccount ? db.prepare(
-      'SELECT sme_id FROM employer_loan_accounts WHERE salary_account=?').get(billRef):undefined;
+      'SELECT sme_id FROM employer_loan_accounts WHERE salary_account=?').get(account):undefined;
     // Never resolve a live transfer by phone, identity number or a similar-looking reference.
-    const legacy=cfg.env!=='production'&&!byAccount&&!salary&&!isInternalReference(db,billRef)&&allowsDemoData(db)?resolveFacilityMatchForC2b(db,{
+    const legacy=cfg.env!=='production'&&!byAccount&&!salary&&!isInternalReference(db,account)&&allowsDemoData(db)?resolveFacilityMatchForC2b(db,{
       billRefNumber:billRef,invoiceNumber:params.invoiceNumber,msisdn:cleanMsisdn}):null;
     const facility=authorised?(byAccount||legacy?.facility):null;
     const plan=byAccount&&facility?planPayment(db,facility,amountCents,vDate):null;

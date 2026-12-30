@@ -16,6 +16,7 @@ import {
   requireSubmodule,
   resolveScopedSmeId,
 } from '../middleware/auth.js';
+import { logPaybillNotification, paybillNotifications } from '../domain/mpesaNotifications.js';
 import { kesToCents, nowNairobiISO } from '../domain/money.js';
 import {
   applyStkPushCallback,
@@ -262,6 +263,17 @@ mpesaRouter.post('/b2c/timeout', (req, res) => {
 /**
  * Public Safaricom Daraja C2B Validation & Confirmation Webhooks
  */
+paybillRouter.post(['/c2b/validation', '/c2b/confirmation'], (req, res, next) => {
+  const send = res.json.bind(res);
+  res.json = (answer: any) => {
+    try {
+      logPaybillNotification(getDb(), req.path.includes('validation') ? 'VALIDATION' : 'CONFIRMATION', res.statusCode, answer, req.body);
+    } catch (e) { console.error('Paybill notification was not logged:', e instanceof Error ? e.message : 'unknown error'); }
+    return send(answer);
+  };
+  next();
+});
+
 paybillRouter.post('/c2b/validation', (req, res) => {
   const db = getDb();
   if (!checkWebhookSecret(req, res, db)) return;
@@ -928,6 +940,15 @@ mpesaRouter.get(
       .all();
     res.json({ transactions });
   }
+);
+
+/** Whether Safaricom's notifications are arriving, and what became of the latest ones. */
+mpesaRouter.get(
+  '/c2b/notifications',
+  requirePortal('ADMIN'),
+  requireSubmodule('payments:inbound', 'payments:reconciliations'),
+  requireCapability('canView'),
+  (_req, res) => { res.json(paybillNotifications(getDb())); }
 );
 
 /** Paybill payments nobody has been credited with yet. */

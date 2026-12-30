@@ -3,6 +3,7 @@ import { Search } from 'lucide-react';
 import { apiFetch } from '../../api/client';
 import { formatKes } from '../../types';
 import { Modal } from '../../components/common/Modal';
+import { PaybillNotifications } from './PaybillNotifications';
 
 export type WaitingPayment = { id: string; receipt: string; amountCents: number; sender: string; accountRef: string; phone: string | null; paidAt: string; awaitingApproval: boolean };
 type Advance = { batch?:string; id: string; ref: string; name: string; owesCents: number };
@@ -190,6 +191,7 @@ export function PaybillMatching({ canVerify, canMatch, version, onNotify, onRelo
 
   return (
     <section className="space-y-4">
+      <PaybillNotifications version={payments} />
       {notices.length>0&&<details className="rounded-2xl border border-blue-100 bg-white p-4">
         <summary className="cursor-pointer font-bold text-[#162E6E]">Paybill acknowledgement emails {notices.some(n=>n.status==='REVIEW')?'· Review needed':''}</summary>
         <p className="my-2 text-sm">Latest 30 notices, with exceptions first. Accepted means the email provider accepted the message.</p>
@@ -202,7 +204,7 @@ export function PaybillMatching({ canVerify, canMatch, version, onNotify, onRelo
       {canVerify && <CodeCheck live={live} onFound={async (code) => { setQuery(code); setPage(0); await load(); }} onChanged={load} />}
       <div className="rounded-2xl border border-[#DCE4F2] bg-white p-4 shadow-sm sm:p-5">
         <h1 className="text-lg font-extrabold text-[#162E6E]">Payments to match</h1>
-        <p className="text-xs text-[#4A5878]">Paybill payments we received but could not link to a customer.</p>
+        <p className="text-xs text-[#4A5878]">Payments with the right loan account number are credited automatically. These had none, or one we could not match.</p>
         <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
           <label className="relative min-w-0 basis-64 grow">
             <span className="sr-only">Search payments to match</span>
