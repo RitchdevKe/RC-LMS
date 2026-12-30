@@ -1861,7 +1861,7 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
       {/* MODAL 1: BRANDED PRINTABLE BOARD / REGULATOR PACK                 */}
       {/* ================================================================= */}
       {printPack && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1B3D]/60 p-4 backdrop-blur-xs">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1B3D]/60 p-4">
           <div className="print-document report-print w-full max-w-4xl max-h-[90vh] overflow-y-auto rounded-2xl border border-[#DCE4F2] bg-white p-6 shadow-2xl space-y-5 text-xs">
             {/* Branded Letterhead pulled live from Settings > Profile */}
             <div className="flex flex-wrap items-start justify-between gap-4 border-b-2 border-[#162E6E] pb-4">
@@ -1965,7 +1965,7 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
       {/* MODAL 2: INSPECT ARCHIVED SIGNED SNAPSHOT                         */}
       {/* ================================================================= */}
       {inspectedSnapshot && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1B3D]/50 p-4 backdrop-blur-xs">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1B3D]/50 p-4">
           <div className="w-full max-w-2xl max-h-[85vh] overflow-y-auto rounded-2xl border border-[#DCE4F2] bg-white p-6 shadow-2xl space-y-4 text-xs">
             <div className="flex items-start justify-between border-b border-[#DCE4F2] pb-3">
               <div>
@@ -2044,7 +2044,7 @@ export const ReportsModule: React.FC<ReportsModuleProps> = ({
       {/* MODAL 3: NEW RECURRING DELIVERY SCHEDULE                          */}
       {/* ================================================================= */}
       {scheduleModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1B3D]/50 p-4 backdrop-blur-xs">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1B3D]/50 p-4">
           <div className="w-full max-w-lg rounded-2xl border border-[#DCE4F2] bg-white p-6 shadow-2xl">
             <div className="flex items-center justify-between border-b border-[#DCE4F2] pb-3">
               <h3 className="font-display text-base font-extrabold text-[#162E6E]">

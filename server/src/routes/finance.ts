@@ -1247,7 +1247,10 @@ financeRouter.post(
         matchedEntityType = 'PAYMENT_INSTRUCTION';
         matchedEntityId = pi.id;
         matchedRef = pi.id;
-        varianceCents = amountCents - Number(pi.amount_cents);
+        // One bank transfer can pay a whole payroll, so compare with every salary on this reference.
+        const paid = pi.source_type === 'PAYROLL_LINE' ? Number(db.prepare(`SELECT SUM(amount_cents) n FROM payment_instructions WHERE UPPER(provider_ref)=UPPER(?)
+          AND direction='OUTBOUND' AND channel=? AND source_type='PAYROLL_LINE' AND status='SUCCESS'`).get(ref, ch === 'MPESA' ? 'MPESA_B2C' : ch)!.n || pi.amount_cents) : Number(pi.amount_cents);
+        varianceCents = amountCents - paid;
         matchStatus = varianceCents === 0 && pi.status === 'SUCCESS' ? 'MATCHED' : 'VARIANCE';
       } else if (ch === 'BANK_TRANSFER') {
         const payout = payoutForBankLine(db, amountCents, counterparty.trim(), vDate);

@@ -1182,7 +1182,7 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
 
         {/* MODAL: CREATE / EDIT ROLE */}
         {roleModal && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1B3D]/50 p-4 backdrop-blur-xs">
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1B3D]/50 p-4">
             <div className="w-full max-w-lg rounded-2xl border border-[#DCE4F2] bg-white p-6 shadow-2xl">
               <div className="flex items-center justify-between border-b border-[#DCE4F2] pb-3">
                 <h3 className="font-display text-base font-extrabold text-[#162E6E]">
@@ -1252,7 +1252,7 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
 
         {/* MODAL: ADD SYSTEM USER */}
         {newUserOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1B3D]/50 p-4 backdrop-blur-xs">
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1B3D]/50 p-4">
             <div className="w-full max-w-lg rounded-2xl border border-[#DCE4F2] bg-white p-6 shadow-2xl">
               <div className="flex items-center justify-between border-b border-[#DCE4F2] pb-3">
                 <h3 className="font-display text-base font-extrabold text-[#162E6E]">Provision Role-Based System User</h3>
@@ -1387,7 +1387,7 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
 
         {/* MODAL: RESET USER PASSWORD */}
         {pwModal && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1B3D]/50 p-4 backdrop-blur-xs">
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1B3D]/50 p-4">
             <div className="w-full max-w-md rounded-2xl border border-[#DCE4F2] bg-white p-6 shadow-2xl">
               <div className="flex items-center justify-between border-b border-[#DCE4F2] pb-3">
                 <h3 className="font-display text-base font-extrabold text-[#162E6E]">

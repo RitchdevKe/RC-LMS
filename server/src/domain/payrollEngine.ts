@@ -404,6 +404,8 @@ export function releasePayrollBatch(
     simulateFailEmployeeIds?: string[];
     requireSettlementEvidence?: boolean;
     confirmedB2c?: {lineId:string;instructionId:string;receipt:string};
+    /** Paid outside the app by bank or cheque: the reference for each unpaid line. */
+    recorded?: {channel:'BANK_TRANSFER'|'CHEQUE';refs:Map<string,string>};
   }
 ) {
   const batch = db
@@ -530,7 +532,7 @@ export function releasePayrollBatch(
       paidCount++;
       newlyPaidTotalCents += line.net_payout_cents;
       if(!['BANK','MPESA','AIRTEL'].includes(line.payout_channel))throw new Error('Unknown payroll payment method.');
-      const rail = line.payout_channel==='BANK'?'BANK_TRANSFER':line.payout_channel;
+      const rail = params.recorded?.channel || (line.payout_channel==='BANK'?'BANK_TRANSFER':line.payout_channel);
       let evidence = null;
       if (params.requireSettlementEvidence && line.net_payout_cents > 0) {
         const candidates = db.prepare(
@@ -544,14 +546,14 @@ export function releasePayrollBatch(
         }
         if (!evidence) throw new Error(`Import one unmatched outbound statement line for ${line.employee_name}, using the payout account as counterparty and ${batch.batch_no} as notes.`);
       }
-      const providerRef = params.confirmedB2c?.receipt || evidence?.statement_ref || `PAY-${batch.batch_no}-${line.employee_id.slice(-4).toUpperCase()}`;
+      const providerRef = params.confirmedB2c?.receipt || params.recorded?.refs.get(line.id) || evidence?.statement_ref || `PAY-${batch.batch_no}-${line.employee_id.slice(-4).toUpperCase()}`;
       if(rail==='AIRTEL')airtelPaidCents+=line.net_payout_cents;
       if (rail === 'MPESA') mpesaPaidCents += line.net_payout_cents;
       const instructionId = params.confirmedB2c?.instructionId || newId('pay');
 
       db.prepare(
         `UPDATE payroll_lines SET payout_status = 'PAID', provider_ref = ?, failure_reason = NULL, paid_at = ? WHERE id = ?`
-      ).run(providerRef, now, line.id);
+      ).run(providerRef, params.recorded && disbursementDate !== now.slice(0, 10) ? disbursementDate + 'T12:00:00+03:00' : now, line.id);
 
       if (params.confirmedB2c) {
         const updated=db.prepare(`UPDATE payment_instructions SET status='SUCCESS',provider_ref=?,updated_at=?
@@ -568,7 +570,7 @@ export function releasePayrollBatch(
       ).run(
         instructionId,
         `pl_${batch.id}_${line.id}`,
-        line.payout_channel === 'MPESA' ? 'MPESA_B2C' : line.payout_channel==='AIRTEL'?'AIRTEL':'BANK_TRANSFER',
+        rail === 'MPESA' ? 'MPESA_B2C' : rail,
         line.id,
         line.employee_name,
         line.payout_account,
@@ -783,8 +785,8 @@ export function releasePayrollBatch(
       batch.sme_id,
       finalStatus === 'PARTIALLY_DISBURSED' ? 'PAYROLL_BATCH_PARTIAL_RELEASE' : 'PAYROLL_BATCH_DISBURSED',
       batch.id,
-      JSON.stringify({ status: finalStatus, newlyPaidTotalCents, newlySettledSaCents, failedCount, effectiveMaturityDate: maturity.effectiveDueDate }),
-      `Batch ${batch.batch_no} processed (${finalStatus})`,
+      JSON.stringify({ status: finalStatus, newlyPaidTotalCents, newlySettledSaCents, failedCount, ...(params.recorded ? { paidBy: params.recorded.channel, references: [...new Set(params.recorded.refs.values())], datePaid: disbursementDate } : {}), effectiveMaturityDate: maturity.effectiveDueDate }),
+      `Batch ${batch.batch_no} processed (${finalStatus})${params.recorded ? ` by ${params.recorded.channel === 'CHEQUE' ? 'cheque' : 'bank transfer'}` : ''}`,
       now
     );
 
@@ -1003,7 +1005,7 @@ export function processEmployerSalaryAdvanceRemittance(
 export function getPayrollBatchDetails(db: DatabaseSync, batchId: string) {
   const batch = db.prepare(`SELECT b.*,t.rate_bps,t.fee_bps,t.funded_cents,t.interest_cents,t.fee_cents,t.loan_due,t.loan_no FROM payroll_batches b LEFT JOIN (${payrollBills}) t ON t.batch_id=b.id WHERE b.id = ?`).get(batchId);
   const lines = db
-    .prepare(`SELECT pl.*, (SELECT GROUP_CONCAT(a.advance_no, ', ') FROM json_each(pl.linked_advance_ids) j JOIN salary_advances a ON a.id=j.value AND a.employee_id=pl.employee_id) AS advance_refs, ns.period_label AS roster_period, ns.net_salary_cents AS roster_salary_cents, ns.roster_period_id FROM payroll_lines pl LEFT JOIN net_salary_snapshots ns ON ns.id = pl.salary_snapshot_id WHERE pl.batch_id = ? ORDER BY pl.employee_name ASC`)
+    .prepare(`SELECT pl.*, (SELECT GROUP_CONCAT(a.advance_no, ', ') FROM json_each(pl.linked_advance_ids) j JOIN salary_advances a ON a.id=j.value AND a.employee_id=pl.employee_id) AS advance_refs, (SELECT p.channel FROM payment_instructions p WHERE p.source_type='PAYROLL_LINE' AND p.source_id=pl.id AND p.status='SUCCESS' LIMIT 1) AS paid_via, ns.period_label AS roster_period, ns.net_salary_cents AS roster_salary_cents, ns.roster_period_id FROM payroll_lines pl LEFT JOIN net_salary_snapshots ns ON ns.id = pl.salary_snapshot_id WHERE pl.batch_id = ? ORDER BY pl.employee_name ASC`)
     .all(batchId);
   const attempts=db.prepare(`SELECT t.source_id,t.id,t.status FROM mpesa_b2c_transactions t JOIN payroll_lines l ON l.id=t.source_id
     WHERE t.source_type='PAYROLL_LINE' AND l.batch_id=? ORDER BY t.rowid`).all(batchId);

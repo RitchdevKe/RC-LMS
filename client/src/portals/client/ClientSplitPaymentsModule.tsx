@@ -819,7 +819,7 @@ export const ClientSplitPaymentsModule: React.FC<ClientSplitPaymentsModuleProps>
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-                <div className="rounded-2xl bg-white/10 border border-white/15 px-3.5 py-2 text-right backdrop-blur-md">
+                <div className="rounded-2xl bg-white/10 border border-white/15 px-3.5 py-2 text-right">
                   <span className="text-[10px] uppercase tracking-wider text-blue-200 font-semibold block">
                     Mandate
                   </span>
@@ -1424,7 +1424,7 @@ export const ClientSplitPaymentsModule: React.FC<ClientSplitPaymentsModuleProps>
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-                <div className="rounded-2xl bg-white/15 border border-white/20 px-4 py-2 text-right backdrop-blur-md">
+                <div className="rounded-2xl bg-white/15 border border-white/20 px-4 py-2 text-right">
                   <p className="text-[10px] uppercase tracking-wider text-emerald-100 font-semibold">
                     23:00 EAT Sweep In
                   </p>
@@ -2005,7 +2005,7 @@ export const ClientSplitPaymentsModule: React.FC<ClientSplitPaymentsModuleProps>
 
       {/* SLIDE-OVER DAILY SPLIT AUDIT DRAWER */}
       {inspectedCycle && (
-        <div className="fixed inset-0 z-50 flex justify-end bg-slate-900/45 backdrop-blur-xs">
+        <div className="fixed inset-0 z-50 flex justify-end bg-slate-900/45">
           <div className="w-full max-w-lg bg-white h-full shadow-2xl border-l border-[#DCE4F2] p-6 overflow-y-auto flex flex-col justify-between space-y-6 text-xs">
             <div className="space-y-5">
               <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-4">

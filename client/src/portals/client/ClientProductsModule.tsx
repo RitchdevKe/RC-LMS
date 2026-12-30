@@ -927,7 +927,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                 </p>
               </div>
               <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 shrink-0">
-                <div className="rounded-2xl bg-white/10 border border-white/15 px-4 py-3 backdrop-blur-md">
+                <div className="rounded-2xl bg-white/10 border border-white/15 px-4 py-3">
                   <p className="text-[11px] uppercase tracking-wider text-blue-200 font-semibold flex items-center gap-1.5">
                     <Bot className="w-3.5 h-3.5 text-amber-300" />
                     AI Pre-Qualified Limit
@@ -2417,7 +2417,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
 
       {/* INDICATIVE TERM SHEET PRINTABLE MODAL */}
       {showIndicativeModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
           <div className="w-full max-w-xl rounded-3xl bg-white border-2 border-[#162E6E]/20 p-6 sm:p-8 shadow-2xl space-y-5 text-xs">
             <div className="flex items-start justify-between gap-4 border-b border-slate-200 pb-4">
               <div>
@@ -2489,7 +2489,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
 
       {/* SLIDE-OVER APPLICATION DETAIL DRAWER WITH PRINT DOSSIER */}
       {selectedApp && (
-        <div className="fixed inset-0 z-50 flex justify-end bg-slate-900/45 backdrop-blur-xs">
+        <div className="fixed inset-0 z-50 flex justify-end bg-slate-900/45">
           <div className="w-full max-w-lg bg-white h-full shadow-2xl border-l border-[#DCE4F2] p-6 overflow-y-auto flex flex-col justify-between space-y-6 text-xs">
             <div className="space-y-5">
               <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-4">
@@ -2633,7 +2633,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
 
       {/* IN-PLACE QUICK APPLICATION MODAL (CATALOGUE) */}
       {quickApplyModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
           <form
             onSubmit={handleSubmitQuickApply}
             className="w-full max-w-lg rounded-2xl bg-white shadow-2xl border border-[#DCE4F2] p-6 space-y-4 text-xs"
@@ -2758,7 +2758,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
 
       {/* IN-PLACE CLONE & RE-SUBMIT MODAL (APPLICATIONS) */}
       {cloneModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
           <form
             onSubmit={handleSubmitClone}
             className="w-full max-w-lg rounded-2xl bg-white shadow-2xl border border-[#DCE4F2] p-6 space-y-4 text-xs"

@@ -1677,7 +1677,7 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
       {/* MODAL 1: ADD / EDIT INTERNAL STAFF                                    */}
       {/* ===================================================================== */}
       {staffModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1B3D]/50 p-4 backdrop-blur-xs">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1B3D]/50 p-4">
           <div className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-[#DCE4F2] bg-white p-6 shadow-2xl">
             <div className="flex items-center justify-between border-b border-[#DCE4F2] pb-3">
               <h3 className="font-display text-base font-extrabold text-[#162E6E]">
@@ -1769,7 +1769,7 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
 
       {/* MODAL 2: DISBURSE INTERNAL STAFF ADVANCE */}
       {advModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1B3D]/50 p-4 backdrop-blur-xs">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1B3D]/50 p-4">
           <div className="w-full max-w-md rounded-2xl border border-[#DCE4F2] bg-white p-6 shadow-2xl">
             <div className="flex items-center justify-between border-b border-[#DCE4F2] pb-3">
               <h3 className="font-display text-base font-extrabold text-[#162E6E]">Disburse Internal Staff Advance</h3>
@@ -1833,7 +1833,7 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
 
       {/* MODAL 3: PRINTABLE BRANDED PAYSLIP */}
       {payslipModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1B3D]/50 p-4 backdrop-blur-xs">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1B3D]/50 p-4">
           <div className="print-document max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-[#DCE4F2] bg-white p-6 shadow-2xl text-xs space-y-4">
             <div className="flex items-start justify-between border-b border-[#DCE4F2] pb-3">
               <div>
@@ -1884,7 +1884,7 @@ export const InternalPayrollModule: React.FC<InternalPayrollModuleProps> = ({
 
       {/* MODAL 4: RECORD STATUTORY REMITTANCE PAYMENT */}
       {remitModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1B3D]/50 p-4 backdrop-blur-xs">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1B3D]/50 p-4">
           <div className="w-full max-w-md rounded-2xl border border-[#DCE4F2] bg-white p-6 shadow-2xl">
             <div className="flex items-center justify-between border-b border-[#DCE4F2] pb-3">
               <h3 className="font-display text-base font-extrabold text-[#162E6E]">Record Statutory Remittance</h3>

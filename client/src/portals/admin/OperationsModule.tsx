@@ -31,7 +31,8 @@ import {
   X,
 } from 'lucide-react';
 import { apiFetch } from '../../api/client';
-import { formatKes } from '../../types';
+import { formatKes, type AuthUser } from '../../types';
+import { PayrollPayout } from '../../components/PayrollPayout';
 import { Badge } from '../../components/common/Badge';
 
 export interface OperationsCommandPayload {
@@ -323,6 +324,7 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
   );
 
   // ==================== ACTION HANDLERS ====================
+  const [payBatch, setPayBatch] = useState<string | null>(null);
   const runAction = async (id: string, fn: () => Promise<void>) => {
     setBusyId(id);
     try {
@@ -1218,25 +1220,14 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
                         </div>
                         <div className="mt-1 font-bold text-[#0F1B3D]">{b.sme_name} — Period {b.period_label} ({b.total_employees} employees)</div>
                         <div className="mt-0.5 text-[11px] text-[#4A5878]">
-                          Net Payout: <strong className="font-mono-num text-[#162E6E]">{formatKes(b.total_payout_cents)}</strong> &middot; SA Netted: <strong className="font-mono-num">{formatKes(b.total_sa_deduction_cents)}</strong> &middot; Maker: {b.prepared_by}
+                          Net Payout: <strong className="font-mono-num text-[#162E6E]">{formatKes(b.total_payout_cents)}</strong> &middot; SA Netted: <strong className="font-mono-num">{formatKes(b.total_sa_deduction_cents)}</strong> &middot; Prepared by: {b.prepared_by_name || b.prepared_by}
                         </div>
                       </div>
                       {canApprove && (
                         <div>
                           {b.status === 'SME_APPROVED' || b.status === 'RELEASE_PENDING' ? (
-                            <button
-                              type="button"
-                              disabled={busyId === b.id}
-                              onClick={() =>
-                                runAction(b.id, async () => {
-                                  await apiFetch(`/sme/payroll-batches/${b.id}/release`, { method: 'POST', body: JSON.stringify({}) });
-                                  onNotify(`Payroll batch ${b.batch_no} approved & disbursed (4-eyes checked).`);
-                                  onReload();
-                                })
-                              }
-                              className="rounded-xl bg-[#17803A] px-3.5 py-2 font-bold text-white hover:bg-[#126430] disabled:opacity-50"
-                            >
-                              Approve &amp; Release
+                            <button type="button" onClick={() => setPayBatch(b.id)} className="rounded-xl bg-[#17803A] px-3.5 py-2 font-bold text-white hover:bg-[#126430]">
+                              Approve &amp; pay salaries
                             </button>
                           ) : (
                             <span>Awaiting employer approval</span>
@@ -1706,19 +1697,8 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
                       <div className="text-[11px] text-rose-700">Reason: {pl.failure_reason || 'Provider returned payout failure'}</div>
                     </div>
                     {canApprove && pl.batch_status === 'PARTIALLY_DISBURSED' && (
-                      <button
-                        type="button"
-                        disabled={busyId === pl.id}
-                        onClick={() =>
-                          runAction(pl.id, async () => {
-                            await apiFetch(`/sme/payroll-batches/${pl.batch_id}/release`, { method: 'POST', body: JSON.stringify({ exceptionRetry: true }) });
-                            onNotify(`Idempotent retry executed for failed line(s) in ${pl.batch_no}.`);
-                            onReload();
-                          })
-                        }
-                        className="rounded-xl bg-[#0149C5] px-3.5 py-2 font-bold text-white hover:bg-[#013A9E] disabled:opacity-50"
-                      >
-                        Idempotent Retry Batch
+                      <button type="button" onClick={() => setPayBatch(pl.batch_id)} className="rounded-xl bg-[#0149C5] px-3.5 py-2 font-bold text-white hover:bg-[#013A9E]">
+                        Pay unpaid employees
                       </button>
                     )}
                   </div>
@@ -2197,8 +2177,10 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
       {/* ================================================================= */}
       {/* MODAL 1: NEW OPERATIONAL TASK                                     */}
       {/* ================================================================= */}
+      {payBatch && <PayrollPayout batchId={payBatch} user={user as AuthUser} onClose={() => setPayBatch(null)}
+        onDone={(m) => { setPayBatch(null); onNotify(m); onReload(); }} />}
       {newTaskOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1B3D]/50 p-4 backdrop-blur-xs">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1B3D]/50 p-4">
           <div className="w-full max-w-lg rounded-2xl border border-[#DCE4F2] bg-white p-6 shadow-2xl">
             <div className="flex items-center justify-between border-b border-[#DCE4F2] pb-3">
               <h3 className="font-display text-base font-extrabold text-[#162E6E]">Create Operational Work Item</h3>
@@ -2368,7 +2350,7 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
       {/* MODAL 2: RESOLVE WORK ITEM                                        */}
       {/* ================================================================= */}
       {resolveModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1B3D]/50 p-4 backdrop-blur-xs">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1B3D]/50 p-4">
           <div className="w-full max-w-md rounded-2xl border border-[#DCE4F2] bg-white p-6 shadow-2xl">
             <div className="flex items-center justify-between border-b border-[#DCE4F2] pb-3">
               <h3 className="font-display text-base font-extrabold text-[#162E6E]">Resolve Operational Task</h3>
@@ -2406,7 +2388,7 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
       {/* MODAL 3: IN-PLACE RECON VARIANCE RESOLUTION                       */}
       {/* ================================================================= */}
       {reconResolveModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1B3D]/50 p-4 backdrop-blur-xs">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1B3D]/50 p-4">
           <div className="w-full max-w-md rounded-2xl border border-[#DCE4F2] bg-white p-6 shadow-2xl">
             <div className="flex items-center justify-between border-b border-[#DCE4F2] pb-3">
               <h3 className="font-display text-base font-extrabold text-[#162E6E]">
@@ -2460,7 +2442,7 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
       {/* MODAL 4: PRINTABLE EOD CONTROL PACK CERTIFICATE                   */}
       {/* ================================================================= */}
       {printRunbook && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1B3D]/50 p-4 backdrop-blur-xs">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1B3D]/50 p-4">
           <div className="print-document max-h-[90vh] print:max-h-none w-full max-w-2xl overflow-y-auto print:overflow-visible rounded-2xl border border-[#DCE4F2] bg-white p-6 shadow-2xl text-xs space-y-4">
             <div className="flex items-start justify-between border-b-2 border-[#162E6E] pb-3">
               <div>
@@ -2519,7 +2501,7 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
       {/* MODAL 5: INLINE CREDIT COMMITTEE DECISION                         */}
       {/* ================================================================= */}
       {creditDecisionModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1B3D]/50 p-4 backdrop-blur-xs">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1B3D]/50 p-4">
           <div className="w-full max-w-md rounded-2xl border border-[#DCE4F2] bg-white p-6 shadow-2xl">
             <div className="flex items-center justify-between border-b border-[#DCE4F2] pb-3">
               <h3 className="font-display text-base font-extrabold text-[#162E6E]">

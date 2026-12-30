@@ -1265,7 +1265,7 @@ export const AffiliatesModule: React.FC<AffiliatesModuleProps> = ({
 
       {/* MODAL 1: ONBOARD / EDIT PARTNER */}
       {partnerModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1B3D]/50 p-4 backdrop-blur-xs">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1B3D]/50 p-4">
           <div className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-[#DCE4F2] bg-white p-6 shadow-2xl">
             <div className="flex items-center justify-between border-b border-[#DCE4F2] pb-3">
               <h3 className="font-display text-base font-extrabold text-[#162E6E]">
@@ -1357,7 +1357,7 @@ export const AffiliatesModule: React.FC<AffiliatesModuleProps> = ({
 
       {/* MODAL 2: LOG NEW REFERRAL */}
       {newRefOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1B3D]/50 p-4 backdrop-blur-xs">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1B3D]/50 p-4">
           <div className="w-full max-w-md rounded-2xl border border-[#DCE4F2] bg-white p-6 shadow-2xl">
             <div className="flex items-center justify-between border-b border-[#DCE4F2] pb-3">
               <h3 className="font-display text-base font-extrabold text-[#162E6E]">Log Affiliate Business Referral</h3>
@@ -1398,7 +1398,7 @@ export const AffiliatesModule: React.FC<AffiliatesModuleProps> = ({
 
       {/* MODAL 3: REVIEW & LINK SME ATTRIBUTION */}
       {reviewRefModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1B3D]/50 p-4 backdrop-blur-xs">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1B3D]/50 p-4">
           <div className="w-full max-w-md rounded-2xl border border-[#DCE4F2] bg-white p-6 shadow-2xl">
             <div className="flex items-center justify-between border-b border-[#DCE4F2] pb-3">
               <h3 className="font-display text-base font-extrabold text-[#162E6E]">Review Attribution &amp; Link SME</h3>

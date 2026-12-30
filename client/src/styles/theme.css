@@ -393,3 +393,18 @@ h1, h2, h3, .font-display {
     & .rc-header-popup { top: 6.5rem; max-height: calc(100dvh - 7rem); }
   }
 }
+
+/* Pop-ups never run off the screen: a tall one scrolls inside itself. Those with their own height limit keep it. */
+[class*="fixed inset-0 z-50 flex items-center"] > :not([class*="max-h-"]) {
+  max-height: calc(100dvh - 2rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+/* Room for the scrollbar is always kept, so a page does not jump sideways as its length changes. */
+@media (min-width: 768px) { .rc-workspace { scrollbar-gutter: stable; } }
+/* List spacing must not push the dark backdrop off the edge of the screen. */
+[class*="fixed inset-0 z-50 flex"] { margin: 0 !important; }
+
+/* A loading notice appears only when loading takes a moment, so quick pages do not flash it. */
+.rc-late { animation: rc-late 0.15s ease-out 0.35s both; }
+@keyframes rc-late { from { opacity: 0; } to { opacity: 1; } }

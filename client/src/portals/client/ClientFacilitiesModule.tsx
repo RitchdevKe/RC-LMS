@@ -559,7 +559,7 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
               </div>
 
               <div className="flex flex-wrap items-center gap-3 shrink-0">
-                <div className="rounded-2xl bg-white/10 border border-white/15 px-4 py-3 backdrop-blur-md">
+                <div className="rounded-2xl bg-white/10 border border-white/15 px-4 py-3">
                   <p className="text-[11px] uppercase tracking-wider text-blue-200 font-semibold">
                     Portfolio Health
                   </p>
@@ -1039,7 +1039,7 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
 
       {/* IN-PLACE QUICK REPAYMENT MODAL (ACTIVE LOANS & SCHEDULES) */}
       {payModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
           <form
             onSubmit={handleSubmitInPlacePayment}
             className="w-full max-w-md rounded-2xl bg-white shadow-2xl border border-[#DCE4F2] p-6 space-y-4 text-xs"

@@ -38,9 +38,9 @@ function nextStep(batch: Batch, user?: AuthUser, preparerOk = false) {
   }
   if (releaseStage(batch)) {
     if (canReleaseBatch(batch, user, preparerOk)) return batch.status === 'PARTIALLY_DISBURSED'
-      ? 'Check payment evidence and retry failed payouts only.'
-      : 'Verify payment evidence before submitting for release.';
-    return 'An independent MKASH approver must review payment evidence before release.';
+      ? 'Pay the remaining employees only.'
+      : 'Approve, then pay by M-Pesa, bank transfer or cheque.';
+    return 'Another MKASH approver must approve and pay the salaries.';
   }
   if (batch.status === 'DISBURSED') return 'Check the repayment amount and due date.';
   if (batch.status === 'SETTLED') return 'No further payment is due.';

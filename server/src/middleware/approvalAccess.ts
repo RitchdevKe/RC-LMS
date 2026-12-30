@@ -51,7 +51,7 @@ function signOrRun(kind: keyof typeof sources, req: Parameters<RequestHandler>[0
   const id = recordId ?? String(req.params.docId ?? req.params.id);
   const key = controlKey[kind];
   const b = req.body || {};
-  const proposal = kind==='batch' && req.path.endsWith('/disburse-mpesa') ? {rail:'MPESA_B2C',...b} : { decision: b.action ?? b.status ?? b.attributionStatus ?? b.reviewStatus ?? b.decision ?? null, invoiceId: b.invoiceId ?? null, smeId: b.smeId ?? null, ...(kind==='credit' && b.decision==='APPROVE' ? loanTerms(b) : {}) };
+  const proposal = kind==='batch' && req.path.endsWith('/disburse-mpesa') ? {rail:'MPESA_B2C',...b} : kind==='batch' && req.path.endsWith('/record-payout') ? {rail:'RECORDED',...b} : { decision: b.action ?? b.status ?? b.attributionStatus ?? b.reviewStatus ?? b.decision ?? null, invoiceId: b.invoiceId ?? null, smeId: b.smeId ?? null, ...(kind==='credit' && b.decision==='APPROVE' ? loanTerms(b) : {}) };
   const outcome = evaluateApproval(db, key, id, req.auth!, maker, proposal);
   if (outcome.kind === 'forbidden') return void res.status(403).json({ error: 'An independent checker must decide this record. ' + outcome.error });
   if (outcome.kind === 'conflict') {
@@ -155,7 +155,7 @@ export function queueGate(kind:Kind):RequestHandler{
     const db=getDb(),current=policy(db,'QUEUE'),a=req.auth!,b=req.body||{};
     if(current.id==='default')return next();
     const id=String(req.params.docId??req.params.batchId??req.params.id);
-    const proposal=kind==='batch' && req.path.endsWith('/disburse-mpesa') ? {release:true,rail:'MPESA_B2C',...b} : proposalFor(kind,b);
+    const proposal=kind==='batch' && req.path.endsWith('/disburse-mpesa') ? {release:true,rail:'MPESA_B2C',...b} : kind==='batch' && req.path.endsWith('/record-payout') ? {release:true,rail:'RECORDED',...b} : proposalFor(kind,b);
     if(kind==='commission'&&b.status==='PAID'&&db.prepare('SELECT status FROM commission_accruals WHERE id=?').get(id)?.status!=='APPROVED')
       return void res.status(409).json({error:'Approve this commission before attempting payment.'});
     if(!proposal)return next();

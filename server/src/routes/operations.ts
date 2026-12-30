@@ -254,7 +254,7 @@ operationsRouter.get(
   // 1. Unified Maker-Checker Approvals across the platform
   const payrollBatches = db
     .prepare(
-      `SELECT pb.*, s.trading_name AS sme_name, f.facility_no
+      `SELECT pb.*, s.trading_name AS sme_name, f.facility_no, (SELECT full_name FROM users WHERE id=pb.prepared_by) AS prepared_by_name
        FROM payroll_batches pb
        JOIN smes s ON s.id = pb.sme_id
        JOIN facilities f ON f.id = pb.facility_id

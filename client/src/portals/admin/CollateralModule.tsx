@@ -1735,7 +1735,7 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
       {/* MODAL 1: REGISTER COLLATERAL                                          */}
       {/* ===================================================================== */}
       {registerOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1B3D]/50 p-4 backdrop-blur-xs">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1B3D]/50 p-4">
           <div className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-[#DCE4F2] bg-white p-6 shadow-2xl">
             <div className="flex items-center justify-between border-b border-[#DCE4F2] pb-3">
               <h3 className="font-display text-base font-extrabold text-[#162E6E]">Register Collateral / Infrastructure Right</h3>
@@ -1955,7 +1955,7 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
 
       {/* MODAL 2: PERFECT LIEN & RECORD MPSR */}
       {perfectModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1B3D]/50 p-4 backdrop-blur-xs">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1B3D]/50 p-4">
           <div className="w-full max-w-md rounded-2xl border border-[#DCE4F2] bg-white p-6 shadow-2xl">
             <div className="flex items-center justify-between border-b border-[#DCE4F2] pb-3">
               <h3 className="font-display text-base font-extrabold text-[#162E6E]">Legal Perfection &amp; MPSR Filing</h3>
@@ -2007,7 +2007,7 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
 
       {/* MODAL 3: REVALUATION (OMV & FSV HAIRCUT) */}
       {revalueModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1B3D]/50 p-4 backdrop-blur-xs">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1B3D]/50 p-4">
           <div className="w-full max-w-md rounded-2xl border border-[#DCE4F2] bg-white p-6 shadow-2xl">
             <div className="flex items-center justify-between border-b border-[#DCE4F2] pb-3">
               <h3 className="font-display text-base font-extrabold text-[#162E6E]">Log Collateral Revaluation</h3>
@@ -2082,7 +2082,7 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
 
       {/* MODAL 4: PHYSICAL SITE INSPECTION */}
       {inspectModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1B3D]/50 p-4 backdrop-blur-xs">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1B3D]/50 p-4">
           <div className="w-full max-w-md rounded-2xl border border-[#DCE4F2] bg-white p-6 shadow-2xl">
             <div className="flex items-center justify-between border-b border-[#DCE4F2] pb-3">
               <h3 className="font-display text-base font-extrabold text-[#162E6E]">Log Physical Site Inspection</h3>
@@ -2133,7 +2133,7 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
 
       {/* MODAL 5: UPDATE INSURANCE & EXPIRY */}
       {insuranceModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1B3D]/50 p-4 backdrop-blur-xs">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1B3D]/50 p-4">
           <div className="w-full max-w-md rounded-2xl border border-[#DCE4F2] bg-white p-6 shadow-2xl">
             <div className="flex items-center justify-between border-b border-[#DCE4F2] pb-3">
               <h3 className="font-display text-base font-extrabold text-[#162E6E]">Update Insurance &amp; Expiry</h3>
@@ -2192,7 +2192,7 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
 
       {/* MODAL 6: ATTACH COLLATERAL DOCUMENT */}
       {docModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1B3D]/50 p-4 backdrop-blur-xs">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1B3D]/50 p-4">
           <div className="w-full max-w-md rounded-2xl border border-[#DCE4F2] bg-white p-6 shadow-2xl">
             <div className="flex items-center justify-between border-b border-[#DCE4F2] pb-3">
               <h3 className="font-display text-base font-extrabold text-[#162E6E]">Attach Security Evidence Document</h3>
@@ -2255,7 +2255,7 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
 
       {/* MODAL 7: RELEASE / DISCHARGE COLLATERAL */}
       {releaseModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1B3D]/50 p-4 backdrop-blur-xs">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1B3D]/50 p-4">
           <div className="w-full max-w-md rounded-2xl border border-[#DCE4F2] bg-white p-6 shadow-2xl">
             <div className="flex items-center justify-between border-b border-[#DCE4F2] pb-3">
               <h3 className="font-display text-base font-extrabold text-[#B42318]">Release &amp; Discharge Collateral</h3>

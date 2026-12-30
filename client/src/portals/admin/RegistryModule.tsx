@@ -1147,13 +1147,13 @@ export const RegistryModule: React.FC<RegistryModuleProps> = ({
                         </div>
 
                         <div className="flex items-center gap-3 text-right">
-                          <div className="rounded-xl bg-white/10 px-3.5 py-2 backdrop-blur-sm">
+                          <div className="rounded-xl bg-white/10 px-3.5 py-2">
                             <div className="text-[10px] uppercase tracking-wider text-white/75">Risk Grade</div>
                             <div className="text-base font-extrabold text-[#BDF1C5]">
                               {isSme ? entity.risk_grade : entity.risk_rating}
                             </div>
                           </div>
-                          <div className="rounded-xl bg-white/10 px-3.5 py-2 backdrop-blur-sm">
+                          <div className="rounded-xl bg-white/10 px-3.5 py-2">
                             <div className="text-[10px] uppercase tracking-wider text-white/75">Lifecycle</div>
                             <div className="text-base font-extrabold">{entity.status}</div>
                           </div>

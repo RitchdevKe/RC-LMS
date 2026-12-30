@@ -524,7 +524,7 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
 
             {/* LIVE 4-STAGE PIPELINE STEPPER WHEN RUNNING */}
             {runningAssess && (
-              <div className="relative mt-5 rounded-2xl border border-white/20 bg-white/10 p-3.5 backdrop-blur-md">
+              <div className="relative mt-5 rounded-2xl border border-white/20 bg-white/10 p-3.5">
                 <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 text-[11px]">
                   {PIPELINE_STAGES.map((lbl, i) => (
                     <div
@@ -1628,7 +1628,7 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
 
       {/* SLIDE-OVER AI DOCUMENT X-RAY DRAWER */}
       {inspectedDoc && (
-        <div className="fixed inset-0 z-50 flex justify-end bg-slate-900/45 backdrop-blur-xs">
+        <div className="fixed inset-0 z-50 flex justify-end bg-slate-900/45">
           <div className="w-full max-w-lg bg-white h-full shadow-2xl border-l border-[#DCE4F2] p-6 overflow-y-auto flex flex-col justify-between space-y-6 text-xs">
             <div className="space-y-5">
               <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-4">
@@ -1748,7 +1748,7 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
 
       {/* PRE-QUALIFICATION CERTIFICATE MODAL */}
       {certificateRun && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
           <div role="dialog" aria-label="Assessment summary" className="print-document max-h-[90dvh] overflow-y-auto overscroll-contain [overflow-wrap:anywhere] print:max-h-none print:overflow-visible w-full max-w-2xl rounded-3xl bg-white border-2 border-[#162E6E]/20 p-6 sm:p-8 shadow-2xl space-y-5 text-xs">
             <div className="flex items-start justify-between gap-4 border-b border-slate-200 pb-4">
               <div>

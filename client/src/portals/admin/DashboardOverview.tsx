@@ -1,3 +1,4 @@
+import { useKeptState } from '../../hooks/useKeptState';
 import { QuickSearch } from './QuickSearch';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
@@ -87,7 +88,7 @@ export const DashboardOverview: React.FC<{
   const widgetSet = user?.access?.allowedWidgets ? new Set(user.access.allowedWidgets) : null;
   const hasWidget = (key: string) => (!widgetSet || widgetSet.has(key)) &&
     (key !== 'wgt_4eyes_approvals' || user?.access?.allowedSubmodules.includes('operations:queues'));
-  const [data, setData] = useState<OverviewPayload | null>(null);
+  const [data, setData] = useKeptState<OverviewPayload | null>('dashboard:data', null);
   const [loading, setLoading] = useState(true);
   const [overviewError, setOverviewError] = useState(false);
   const [aiError, setAiError] = useState('');
@@ -102,10 +103,10 @@ export const DashboardOverview: React.FC<{
   const [aiLoading, setAiLoading] = useState(false);
 
   const fetching = React.useRef(false);
-  const loadOverview = async () => {
+  const loadOverview = async (background = false) => {
     if (fetching.current) return;
     fetching.current = true;
-    setLoading(true);
+    if (!background) setLoading(true);
     try {
       const res = await apiFetch<OverviewPayload>('/dashboard/overview', {cache:'no-store'});
       setData(res);
@@ -120,7 +121,7 @@ export const DashboardOverview: React.FC<{
   };
 
   const showMetrics = subTab === 'dashboard:overview' || subTab === 'dashboard:quick-stats';
-  useVisibleRefresh(loadOverview, showMetrics);
+  useVisibleRefresh(() => loadOverview(true), showMetrics);
   useEffect(() => {
     if (showMetrics) loadOverview();
   }, [subTab]);
@@ -273,7 +274,7 @@ export const DashboardOverview: React.FC<{
   if (!data && !loading && overviewError) return (
     <section role="alert" className="space-y-3 rounded-2xl bg-white p-5 text-sm">
       <p>Could not refresh the portfolio. Check your connection and try again.</p>
-      <button className="rc-btn-primary rounded-xl px-4 py-3" onClick={loadOverview}>Retry dashboard</button>
+      <button className="rc-btn-primary rounded-xl px-4 py-3" onClick={() => loadOverview()}>Retry dashboard</button>
     </section>
   );
 
@@ -304,7 +305,7 @@ export const DashboardOverview: React.FC<{
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={loadOverview}
+            onClick={() => loadOverview()}
             disabled={loading}
             className="rounded-xl border border-[#DCE4F2] bg-white px-3 py-1.5 text-xs font-semibold text-[#162E6E] hover:bg-[#F7F9FE]"
           >

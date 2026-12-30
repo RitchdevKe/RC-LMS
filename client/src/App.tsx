@@ -1,7 +1,7 @@
 import { userOnScreen } from './utils/access';
 import {ApprovalRules} from './portals/admin/ApprovalRules';
 import {EmailLanding, FinanceRegistration} from './components/common/EmailConsent';
-import React, { Suspense, lazy, useEffect, useState } from 'react';
+import React, { Suspense, lazy, startTransition, useCallback, useEffect, useState } from 'react';
 import { AuthUser, PersonaItem, PortalType } from './types';
 import { apiFetch, clearStoredAuth, endSession, getDeadline, getStoredToken, setDeadline, setStoredAuth } from './api/client';
 import { SessionActivity } from './SessionActivity';
@@ -125,11 +125,19 @@ export function App() {
   const [personaStatus, setPersonaStatus] = useState('');
   const [personas, setPersonas] = useState<PersonaItem[]>([]);
   const [creditStart,setCreditStart]=useState<{id:string;family:string}>();
-  const [activeNav, setActiveNav] = useState<string>('dashboard:overview');
+  const [activeNav, showNav] = useState<string>('dashboard:overview');
+  // Keeps the current screen visible until the next one is ready, instead of flashing a loading box.
+  const setActiveNav = useCallback((nav: string) => startTransition(() => showNav(nav)), []);
   useEffect(()=>{if(activeNav!=='credit:applications')setCreditStart(undefined)},[activeNav]);
   const [booting, setBooting] = useState(() => Boolean(getStoredToken()));
 
 
+  // Fetch the other Main screens in the background after sign-in, so the first visit to each is quick too.
+  useEffect(() => {
+    if (user?.portal !== 'ADMIN') return;
+    const t = window.setTimeout(() => { void Promise.allSettled([import('./portals/admin/AdminModulesPart1'), import('./portals/admin/AdminModulesPart2')]); }, 1500);
+    return () => window.clearTimeout(t);
+  }, [user?.portal]);
   useEffect(() => { document.title = tabTitle(portalMode, user?.portal); }, [portalMode, user?.portal]);
   useEffect(() => {
     const token = getStoredToken();
@@ -149,7 +157,7 @@ export function App() {
         if (Number.isFinite(me.remainingMs)) setDeadline(Math.min(getDeadline(), started + me.remainingMs));
         if (isUserAllowedInMode(me.user.portal, portalMode)) {
           setUser(me.user);
-          setActiveNav(defaultNavForPortal(me.user.portal));
+          showNav(defaultNavForPortal(me.user.portal));
         } else {
           clearStoredAuth();
         }
@@ -190,9 +198,9 @@ export function App() {
       nextUser.access?.allowedSubmodules?.length &&
       !nextUser.access.allowedSubmodules.includes(defaultNav)
     ) {
-      setActiveNav(nextUser.access.allowedSubmodules[0]);
+      showNav(nextUser.access.allowedSubmodules[0]);
     } else {
-      setActiveNav(defaultNav);
+      showNav(defaultNav);
     }
     setUser(nextUser);
   };
@@ -318,7 +326,7 @@ export function App() {
           {user.portal === 'ADMIN' && (
             <SubmoduleTabs activeNav={activeNav} allowed={user.access?.allowedSubmodules} onSelect={setActiveNav} />
           )}
-          <Suspense fallback={<div role="status" className="rounded-2xl border border-[#DCE4F2] bg-white p-6 text-sm font-semibold text-[#162E6E]">
+          <Suspense fallback={<div role="status" className="rc-late rounded-2xl border border-[#DCE4F2] bg-white p-6 text-sm font-semibold text-[#162E6E]">
             Loading module…
           </div>}>
           {user.portal === 'ADMIN' && renderAdminContent()}

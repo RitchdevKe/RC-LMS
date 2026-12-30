@@ -119,7 +119,7 @@ export const AppShell: React.FC<{
   const featureTabs = moduleTabs(features);
   const workspace = React.useRef<HTMLElement>(null);
   React.useLayoutEffect(() => {
-    if (workspace.current && ['SME','CLIENT','EMPLOYEE'].includes(user.portal)) workspace.current.scrollTop = 0;
+    if (workspace.current) workspace.current.scrollTop = 0;
   }, [activeNav, user.portal]);
 
   const [expandedModules, setExpandedModules] = useState<Record<string, boolean>>(() => ({
@@ -369,7 +369,7 @@ export const AppShell: React.FC<{
         </div>
 
         {/* Center: Application Identity / Watermark */}
-        <div className="hidden lg:flex items-center gap-2 rounded-full border border-white/25 bg-white/12 px-4 py-1 backdrop-blur-xs">
+        <div className="hidden lg:flex items-center gap-2 rounded-full border border-white/25 bg-white/12 px-4 py-1">
           <span className="h-2 w-2 rounded-full bg-[#7BE495]" />
           <span className="text-[11px] font-bold tracking-widest text-white">
             {portalLabel}

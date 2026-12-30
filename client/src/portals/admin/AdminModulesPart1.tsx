@@ -1,3 +1,4 @@
+import { useKeptState } from '../../hooks/useKeptState';
 import { PASSWORD_HINT, PASSWORD_INPUT } from '../../utils/password';
 import React, { useEffect, useState } from 'react';
 import { useVisibleRefresh } from '../../api/useVisibleRefresh';
@@ -17,12 +18,11 @@ export const AdminModulesPart1: React.FC<{creditStart?:{id:string;family:string}
   user,
   onNavigate,creditStart,setCreditStart,
 }) => {
-  const [loading, setLoading] = useState(true);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
   // Module payloads
-  const [leadsData, setLeadsData] = useState<{
+  const [leadsData, setLeadsData] = useKeptState<{
     leads: any[];
     campaigns: any[];
     opportunities: any[];
@@ -30,7 +30,7 @@ export const AdminModulesPart1: React.FC<{creditStart?:{id:string;family:string}
     smes?: any[];
     individuals?: any[];
     affiliates?: any[];
-  }>({
+  }>('main1:leadsData', {
     leads: [],
     campaigns: [],
     opportunities: [],
@@ -39,44 +39,44 @@ export const AdminModulesPart1: React.FC<{creditStart?:{id:string;family:string}
     individuals: [],
     affiliates: [],
   });
-  const [custData, setCustData] = useState<{ individuals: any[]; smes: any[]; branches: any[]; directors: any[]; affiliates?: any[] }>({
+  const [custData, setCustData] = useKeptState<{ individuals: any[]; smes: any[]; branches: any[]; directors: any[]; affiliates?: any[] }>('main1:custData', {
     individuals: [],
     smes: [],
     branches: [],
     directors: [],
     affiliates: [],
   });
-  const [kycData, setKycData] = useState<{ documents: any[]; checks: any[]; smes?: any[]; individuals?: any[] }>({
+  const [kycData, setKycData] = useKeptState<{ documents: any[]; checks: any[]; smes?: any[]; individuals?: any[] }>('main1:kycData', {
     documents: [],
     checks: [],
     smes: [],
     individuals: [],
   });
-  const [creditData, setCreditData] = useState<{ applications: any[]; smes: any[]; individuals: any[] }>({
+  const [creditData, setCreditData] = useKeptState<{ applications: any[]; smes: any[]; individuals: any[] }>('main1:creditData', {
     applications: [],
     smes: [],
     individuals: [],
   });
-  const [productsData, setProductsData] = useState<{
+  const [productsData, setProductsData] = useKeptState<{
     products: any[];
     pricingHistory: any[];
     pricingRequests?: any[];
     smes: any[];
     individuals: any[];
-  }>({ products: [], pricingHistory: [], smes: [], individuals: [] });
-  const [facData, setFacData] = useState<{ facilities: any[]; drawdowns: any[]; salaryAdvances: any[]; assets?: any[] }>({
+  }>('main1:productsData', { products: [], pricingHistory: [], smes: [], individuals: [] });
+  const [facData, setFacData] = useKeptState<{ facilities: any[]; drawdowns: any[]; salaryAdvances: any[]; assets?: any[] }>('main1:facData', {
     facilities: [],
     drawdowns: [],
     salaryAdvances: [],
     assets: [],
   });
-  const [payrollData, setPayrollData] = useState<{
+  const [payrollData, setPayrollData] = useKeptState<{
     batches: any[];
     drawdowns: any[];
     employerProfiles: any[];
     rosterPeriods: any[];
     statusHistory: any[];
-  } | null>(null);
+  } | null>('main1:payrollData', null);
   const [newIndOpen, setNewIndOpen] = useState(false);
   const [indForm, setIndForm] = useState({
     fullName: '',
@@ -92,9 +92,11 @@ export const AdminModulesPart1: React.FC<{creditStart?:{id:string;family:string}
   });
 
   const mod = activeNav.split(':')[0];
+  // Each area is loaded once with a notice. After that it stays on screen while fresh records arrive.
+  const area = activeNav === 'credit:products' ? 'products' : mod === 'marketing' ? 'crm' : mod;
+  const [ready, setReady] = useKeptState<Record<string, boolean>>('main1:ready', {});
 
-  const readData = async (background = false) => {
-    if (!background) setLoading(true);
+  const readData = async () => {
     setErr(null);
     try {
       if (mod === 'marketing' || mod === 'crm') {
@@ -141,12 +143,12 @@ export const AdminModulesPart1: React.FC<{creditStart?:{id:string;family:string}
     } catch (e: unknown) {
       setErr(e instanceof Error ? e.message : 'Failed to load data');
     } finally {
-      setLoading(false);
+      setReady((r) => (r[area] ? r : { ...r, [area]: true }));
     }
   };
 
   const loadData = () => readData();
-  useVisibleRefresh(() => readData(true), mod === 'payroll' || mod === 'loans');
+  useVisibleRefresh(() => readData(), mod === 'payroll' || mod === 'loans');
   useEffect(() => {
     setMsg(null); // a confirmation belongs to the screen it came from
     loadData();
@@ -158,8 +160,8 @@ export const AdminModulesPart1: React.FC<{creditStart?:{id:string;family:string}
     return () => window.clearTimeout(t);
   }, [msg]);
 
-  if (loading && (mod !== 'payroll' || !payrollData)) {
-    return <div className="rounded-2xl border border-[#DCE4F2] bg-white p-10 text-center text-xs text-[#4A5878]">Loading module...</div>;
+  if (!ready[area]) {
+    return <div role="status" className="rc-late rounded-2xl border border-[#DCE4F2] bg-white p-10 text-center text-xs text-[#4A5878]">Loading module...</div>;
   }
 
   return (
@@ -181,6 +183,7 @@ export const AdminModulesPart1: React.FC<{creditStart?:{id:string;family:string}
       {/* CRM (COMBINED MARKETING + RELATIONSHIP MANAGEMENT) */}
       {(mod === 'marketing' || mod === 'crm') && (
         <CrmModule
+          key={activeNav}
           activeNav={activeNav}
           user={user}
           leadsData={leadsData}
@@ -194,11 +197,12 @@ export const AdminModulesPart1: React.FC<{creditStart?:{id:string;family:string}
       {/* 4. REGISTRATION & CUSTOMER 360 */}
       {mod === 'registration' && (
         <RegistryModule
+          key={activeNav}
           apply={(id,family)=>{setCreditStart?.({id,family});onNavigate?.('credit:applications')}}
           activeNav={activeNav}
           user={user}
           custData={custData}
-          onReload={() => readData(true)}
+          onReload={() => readData()}
           onNavigate={onNavigate}
           onOpenRegisterInd={() => setNewIndOpen(true)}
           onNotify={(m) => setMsg(m)}
@@ -209,6 +213,7 @@ export const AdminModulesPart1: React.FC<{creditStart?:{id:string;family:string}
       {/* 5. KYC & DOCUMENT MANAGEMENT */}
       {mod === 'kyc' && (
         <KycModule
+          key={activeNav}
           activeNav={activeNav}
           user={user}
           kycData={kycData}
@@ -221,7 +226,7 @@ export const AdminModulesPart1: React.FC<{creditStart?:{id:string;family:string}
 
       {/* 6. CREDIT & UNDERWRITING */}
       {mod === 'credit' && activeNav !== 'credit:products' && (
-        <CreditModule openApprovals={()=>onNavigate?.('operations:approvals')} creditStart={creditStart} clearStart={()=>setCreditStart?.(undefined)}
+        <CreditModule key={activeNav} openApprovals={()=>onNavigate?.('operations:approvals')} creditStart={creditStart} clearStart={()=>setCreditStart?.(undefined)}
           activeNav={activeNav}
           user={user}
           creditData={creditData}
@@ -245,11 +250,12 @@ export const AdminModulesPart1: React.FC<{creditStart?:{id:string;family:string}
       {/* 8. LOANS & FACILITIES */}
       {mod === 'loans' && (
         <FacilitiesModule
+          key={activeNav}
           openBatches={onNavigate && user?.access?.allowedSubmodules.includes('payroll:batches') ? ()=>onNavigate('payroll:batches') : undefined}
           activeNav={activeNav}
           user={user}
           facData={facData}
-          onReload={() => readData(true)}
+          onReload={() => readData()}
           onNotify={(m) => setMsg(m)}
           onError={(e) => setErr(e)}
         />

@@ -1139,7 +1139,7 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
 
         {/* MODAL: LOG SUPPORT CASE */}
         {newCaseOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1B3D]/50 p-4 backdrop-blur-xs">
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1B3D]/50 p-4">
             <div className="w-full max-w-lg rounded-2xl border border-[#DCE4F2] bg-white p-6 shadow-2xl">
               <div className="flex items-center justify-between border-b border-[#DCE4F2] pb-3">
                 <h3 className="font-display text-base font-extrabold text-[#162E6E]">Log Customer Support Case</h3>
@@ -2055,7 +2055,7 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
 
       {/* MODAL: CREATE SUPPORT TASK */}
       {newTaskOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1B3D]/50 p-4 backdrop-blur-xs">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1B3D]/50 p-4">
           <div className="w-full max-w-lg rounded-2xl border border-[#DCE4F2] bg-white p-6 shadow-2xl">
             <div className="flex items-center justify-between border-b border-[#DCE4F2] pb-3">
               <h3 className="font-display text-base font-extrabold text-[#162E6E]">Create Support Task</h3>
@@ -2193,7 +2193,7 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
 
       {/* MODAL: INSPECT & UPDATE TASK */}
       {inspectedTask && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1B3D]/50 p-4 backdrop-blur-xs">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1B3D]/50 p-4">
           <div className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-2xl border border-[#DCE4F2] bg-white p-6 shadow-2xl space-y-4 text-xs">
             <div className="flex items-start justify-between gap-3 border-b border-[#DCE4F2] pb-3">
               <div>
@@ -2409,7 +2409,7 @@ export const SupportModule: React.FC<SupportModuleProps> = ({
 
       {/* MODAL: MANDATORY REASON ON ESCALATE / REJECT */}
       {transitionModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1B3D]/50 p-4 backdrop-blur-xs">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1B3D]/50 p-4">
           <div className="w-full max-w-md rounded-2xl border border-[#DCE4F2] bg-white p-6 shadow-2xl">
             <div className="flex items-center justify-between border-b border-[#DCE4F2] pb-3">
               <h3 className="font-display text-base font-extrabold text-[#B42318]">

@@ -1,3 +1,4 @@
+import { useKeptState } from '../../hooks/useKeptState';
 import React, { useEffect, useRef, useState } from 'react';
 import { Smartphone } from 'lucide-react';
 import { apiFetch } from '../../api/client';
@@ -29,23 +30,23 @@ export const AdminModulesPart2: React.FC<{
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
-  const [payData, setPayData] = useState<PaymentsPayload | null>(null);
-  const [colData, setColData] = useState<CollectionsPayload | null>(null);
-  const [opsData, setOpsData] = useState<OperationsCommandPayload | null>(null);
-  const [collateralData, setCollateralData] = useState<CollateralPayload | null>(null);
+  const [payData, setPayData] = useKeptState<PaymentsPayload | null>('main2:payData', null);
+  const [colData, setColData] = useKeptState<CollectionsPayload | null>('main2:colData', null);
+  const [opsData, setOpsData] = useKeptState<OperationsCommandPayload | null>('main2:opsData', null);
+  const [collateralData, setCollateralData] = useKeptState<CollateralPayload | null>('main2:collateralData', null);
   const [accData, setAccData] = useState<AccountingPayload | null>(null);
-  const [hrData, setHrData] = useState<InternalPayrollPayload>({
+  const [hrData, setHrData] = useKeptState<InternalPayrollPayload>('main2:hrData', {
     staff: [],
     advances: [],
     payrollRuns: [],
     remittances: [],
   });
-  const [affData, setAffData] = useState<AffiliatesPayload>({
+  const [affData, setAffData] = useKeptState<AffiliatesPayload>('main2:affData', {
     affiliates: [],
     referrals: [],
     commissions: [],
   });
-  const [supportData, setSupportData] = useState<SupportHubPayload | null>(null);
+  const [supportData, setSupportData] = useKeptState<SupportHubPayload | null>('main2:supportData', null);
   const [reportData, setReportData] = useState<ReportsHubPayload | null>(null);
   const [settingsData, setSettingsData] = useState<SettingsHubPayload>({
     config: [],
@@ -132,8 +133,8 @@ export const AdminModulesPart2: React.FC<{
     (mod === 'reports' && Boolean(reportData)) ||
     (mod === 'settings' && Boolean(settingsData.roles));
 
-  if (loading && !hasLoadedActiveMod) {
-    return <div className="rounded-2xl border border-[#DCE4F2] bg-white p-10 text-center text-xs text-[#4A5878]">Loading module...</div>;
+  if (!hasLoadedActiveMod && (loading || !err)) {
+    return <div role="status" className="rc-late rounded-2xl border border-[#DCE4F2] bg-white p-10 text-center text-xs text-[#4A5878]">Loading module...</div>;
   }
 
   return (

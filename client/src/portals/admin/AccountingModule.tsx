@@ -1550,7 +1550,7 @@ export const AccountingModule: React.FC<AccountingModuleProps> = ({
       {/* MODAL 1: MULTI-LINE BALANCED MANUAL JOURNAL BUILDER                   */}
       {/* ===================================================================== */}
       {newJrnOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1B3D]/50 p-4 backdrop-blur-xs">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1B3D]/50 p-4">
           <div className="max-h-[92vh] w-full max-w-3xl overflow-y-auto rounded-2xl border border-[#DCE4F2] bg-white p-6 shadow-2xl">
             <div className="flex items-center justify-between border-b border-[#DCE4F2] pb-3">
               <h3 className="font-display text-base font-extrabold text-[#162E6E]">Prepare Balanced Journal for Approval</h3>
@@ -1701,7 +1701,7 @@ export const AccountingModule: React.FC<AccountingModuleProps> = ({
 
       {/* MODAL 2: ADD CUSTOM GL ACCOUNT */}
       {newAcctOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1B3D]/50 p-4 backdrop-blur-xs">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1B3D]/50 p-4">
           <div className="w-full max-w-md rounded-2xl border border-[#DCE4F2] bg-white p-6 shadow-2xl">
             <div className="flex items-center justify-between border-b border-[#DCE4F2] pb-3">
               <h3 className="font-display text-base font-extrabold text-[#162E6E]">Add GL Account to Chart of Accounts</h3>
@@ -1777,7 +1777,7 @@ export const AccountingModule: React.FC<AccountingModuleProps> = ({
 
       {/* MODAL 3: COMPENSATING REVERSAL CONFIRMATION */}
       {reverseModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1B3D]/50 p-4 backdrop-blur-xs">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1B3D]/50 p-4">
           <div className="w-full max-w-md rounded-2xl border border-[#DCE4F2] bg-white p-6 shadow-2xl">
             <div className="flex items-center justify-between border-b border-[#DCE4F2] pb-3">
               <h3 className="font-display text-base font-extrabold text-[#B42318]">Post Compensating Reversal</h3>
@@ -1812,7 +1812,7 @@ export const AccountingModule: React.FC<AccountingModuleProps> = ({
 
       {/* MODAL 4: PERIOD CLOSE / REOPEN */}
       {periodModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1B3D]/50 p-4 backdrop-blur-xs">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1B3D]/50 p-4">
           <div className="w-full max-w-md rounded-2xl border border-[#DCE4F2] bg-white p-6 shadow-2xl">
             <div className="flex items-center justify-between border-b border-[#DCE4F2] pb-3">
               <h3 className="font-display text-base font-extrabold text-[#162E6E]">
@@ -1850,7 +1850,7 @@ export const AccountingModule: React.FC<AccountingModuleProps> = ({
 
       {/* MODAL 5: IN-PLACE T-ACCOUNT LEDGER INSPECTOR (Zero Cross-Submodule Jumps) */}
       {drawerAcctCode && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1B3D]/50 p-4 backdrop-blur-xs">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F1B3D]/50 p-4">
           <div className="max-h-[88vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-[#DCE4F2] bg-white p-6 shadow-2xl space-y-4 text-xs">
             <div className="flex items-start justify-between border-b border-[#DCE4F2] pb-3">
               <div>

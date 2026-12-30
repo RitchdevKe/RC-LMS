@@ -504,7 +504,7 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
               </div>
 
               <div className="flex flex-wrap items-center gap-2.5">
-                <label className="flex items-center gap-2 rounded-xl border border-white/25 bg-white/10 px-3 py-1.5 text-xs backdrop-blur-sm">
+                <label className="flex items-center gap-2 rounded-xl border border-white/25 bg-white/10 px-3 py-1.5 text-xs">
                   <CalendarClock className="h-3.5 w-3.5 text-amber-300" />
                   <span className="text-[11px] font-medium text-blue-100">Period</span>
                   <input

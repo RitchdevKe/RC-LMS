@@ -1249,6 +1249,7 @@ function openDatabase(resolved: string): DatabaseSync {
   installIndividualLoans(db);
   extendChecks(db,['payment_instructions','reconciliation_entries'],"'AIRTEL'",sql=>
     sql.replace(/(channel\s+TEXT\s+NOT NULL\s+CHECK\s*\(channel IN \([^)]*)\)/i,"$1,'AIRTEL')"));
+  if(!hasColumn(db,'payroll_lines','approved_payout_cents'))db.exec('ALTER TABLE payroll_lines ADD COLUMN approved_payout_cents INTEGER');
   if(!hasColumn(db,'payroll_lines','payout_bank_name'))db.exec('ALTER TABLE payroll_lines ADD COLUMN payout_bank_name TEXT');
   db.exec("INSERT OR IGNORE INTO ledger_accounts(code,name,account_type,normal_balance) VALUES('1021','Airtel Money payroll float','ASSET','DEBIT')");
   applyIdempotentMigrations(db);

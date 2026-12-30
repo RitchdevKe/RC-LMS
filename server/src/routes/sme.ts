@@ -1,5 +1,7 @@
 import { beforeLoanError, closedPeriodError } from '../domain/loanDates.js';
 import {reservePayroll} from '../domain/payrollB2c.js';
+import { changePayrollAmounts } from '../domain/payrollAmounts.js';
+import { payoutRequest, recordPayrollPayout } from '../domain/payrollRecorded.js';
 import { salaryLimitCents } from '../domain/salaryBands.js';
 import { todayNairobiISO as bandDate } from '../domain/money.js';
 import {changeDestination,DestinationError,payrollEmployees,forPayroll} from '../domain/payrollDestinations.js';
@@ -734,6 +736,33 @@ smeRouter.post('/payroll-batches/:batchId/disburse-mpesa',
       });
       res.json(getPayrollBatchDetails(db,id));
     }catch(e){res.status(409).json({error:e instanceof Error?e.message:'Could not reserve payroll payouts.'})}
+  });
+
+smeRouter.put('/payroll-batches/:batchId/amounts',
+  requirePortal('ADMIN'), requireSubmodule('payroll:batches'), requireCapability('canEdit'), requireCapability('canApprove'), (req, res) => {
+    if (req.auth!.isPreview || req.auth!.role !== 'SUPER_ADMIN') return void res.status(403).json({ error: 'Only a Super Admin can change the amounts on an approved payroll.' });
+    try {
+      res.json(changePayrollAmounts(getDb(), String(req.params.batchId), req.auth!, req.body || {}));
+    } catch (e) {
+      res.status(409).json({ error: e instanceof Error ? e.message : 'Could not change the amounts.' });
+    }
+  });
+
+/** Salaries paid by bank or cheque: records the references. The app does not move this money. */
+smeRouter.post('/payroll-batches/:batchId/record-payout',
+  requirePortal('ADMIN'), requireSubmodule('payroll:batches'), requireCapability('canApprove'), requireCapability('canPay'),
+  (req, res, next) => {
+    if (req.auth!.isPreview || req.auth!.role !== 'SUPER_ADMIN') return void res.status(403).json({ error: 'Only a Super Admin can pay salaries by bank or cheque.' });
+    const parsed = payoutRequest(req.body);
+    if (typeof parsed === 'string') return void res.status(400).json({ error: parsed });
+    req.body = parsed;
+    next();
+  }, queueGate('batch'), approvalCount('batch'), (req, res) => {
+    try {
+      res.json(recordPayrollPayout(getDb(), String(req.params.batchId), req.auth!.userId, req.body));
+    } catch (e) {
+      res.status((e as { statusCode?: number }).statusCode || 409).json({ error: e instanceof Error ? e.message : 'Could not record these salary payments.' });
+    }
   });
 
 smeRouter.post(

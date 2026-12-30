@@ -80,6 +80,8 @@ export function BatchPay({line:l,batch,editable,onSaved}:{line:any;batch:any;edi
   return <div className="min-w-32 max-w-52 whitespace-normal break-words">
     <strong>{salaryMethod(l.payout_channel)} {l.payout_bank_name}</strong>
     <div className="break-all">{l.payout_account}</div>
+    {['BANK_TRANSFER','CHEQUE'].includes(l.paid_via)&&l.payout_channel!=='BANK'&&<strong className="block">Paid by {l.paid_via==='CHEQUE'?'cheque':'bank transfer'}</strong>}
+    {l.paid_via==='CHEQUE'&&l.payout_channel==='BANK'&&<strong className="block">Paid by cheque</strong>}
     {changed&&<p className="mt-1 text-xs text-amber-800">Workforce differs. Check the batch destination before approval.</p>}
     {editable&&l.destination&&batch.status==='PREPARED'&&<EditPay key={batch.version} current={l.destination} employeeId={l.employee_id}
       name={l.employee_name} smeId={batch.sme_id} batch={batch} onSaved={onSaved}/>}

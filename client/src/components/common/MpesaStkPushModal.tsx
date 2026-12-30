@@ -111,7 +111,7 @@ export const MpesaStkPushModal: React.FC<MpesaStkPushModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 backdrop-blur-xs p-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-4">
       <div className="w-full max-w-md overflow-hidden rounded-3xl border border-emerald-200 bg-white shadow-2xl text-xs">
         {/* Safaricom M-Pesa Branded Header */}
         <div className="bg-gradient-to-r from-[#1F5F30] via-[#126430] to-[#126430] px-5 py-4 text-white flex items-start justify-between gap-3">
