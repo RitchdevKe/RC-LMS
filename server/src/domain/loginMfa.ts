@@ -213,12 +213,13 @@ export async function sendAccountMail(user:Pick<LoginUser,'email'>,subject:strin
     let response: Response | undefined;
     try {
       response=await fetch('https://api.resend.com/emails',{
-        method:'POST',redirect:'error',signal:AbortSignal.timeout(12000),
+        method:'POST',redirect:'error',signal:AbortSignal.timeout(deliveryKey && attempt===0 ? 5000 : 12000),
         headers:{'Content-Type':'application/json','Authorization':'Bearer '+process.env.RESEND_API_KEY,
           ...(deliveryKey?{'Idempotency-Key':deliveryKey}:{})},
         body
       });
-      if (response.ok && (await response.json())?.id) return;
+      const id=response.ok && (await response.json())?.id;
+      if (id) return String(id);
     } catch { /* Do not log the request or response, which could contain a code. */ }
     // A retry must reuse the same message, code and provider idempotency key.
     if (!deliveryKey || attempt>0 || (response && !response.ok && response.status<500 && ![408,429].includes(response.status)))

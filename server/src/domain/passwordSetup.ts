@@ -29,7 +29,7 @@ function audit(db: DatabaseSync, actor: string, actorRole: string, user: LoginUs
     .run(newId('aud'), newId('setup'), actor, actorRole, user.portal, user.sme_id ?? null, action, user.id, reason, nowNairobiISO());
 }
 
-type Mailer = (user: LoginUser, subject: string, text: string) => Promise<void>;
+type Mailer = (user: LoginUser, subject: string, text: string) => Promise<void | string>;
 
 /** Emails a new one-time setup link. Earlier unused links for the same login stop working. */
 export async function sendPasswordSetupLink(db: DatabaseSync, userId: string, actor: { id: string; role: string },

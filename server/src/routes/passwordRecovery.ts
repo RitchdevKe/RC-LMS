@@ -13,14 +13,15 @@ type Recovery = { binding:string; expires:number; code?:Buffer; proof?:Buffer };
 const stores = new WeakMap<DatabaseSync, Map<string,Recovery>>();
 const secret = randomBytes(32);
 const digest = (value:string) => createHmac('sha256',secret).update(value).digest();
-const lifetime = 300_000;
+const codeMinutes = 10;
+const proofLifetime = 300_000;
 const portals:Record<string,string> = {ADMIN:'Main', AFFILIATE:'Sales', EMPLOYEE:'Staff', CLIENT:'SME', SME:'Payroll'};
 
-function audit(db:DatabaseSync,user:LoginUser,action:string,verified=false,reference=newId('rec')) {
-  db.prepare(`INSERT INTO audit_events(id,correlation_id,actor_user_id,actor_role,portal,sme_id,action,entity_type,entity_id,reason,created_at)
-    VALUES(?,?,?,?,?,?,?,'USER',?,'Email password recovery',?)`)
+function audit(db:DatabaseSync,user:LoginUser,action:string,verified=false,reference=newId('rec'),delivery?:{elapsedMs:number;providerId?:string}) {
+  db.prepare(`INSERT INTO audit_events(id,correlation_id,actor_user_id,actor_role,portal,sme_id,action,entity_type,entity_id,reason,after_json,created_at)
+    VALUES(?,?,?,?,?,?,?,'USER',?,'Email password recovery',?,?)`)
     .run(newId('aud'),reference,verified?user.id:'SERVICE:password-recovery',verified?user.role:'SYSTEM',
-      user.portal,user.sme_id,action,user.id,nowNairobiISO());
+      user.portal,user.sme_id,action,user.id,delivery?JSON.stringify(delivery):null,nowNairobiISO());
 }
 
 export function passwordRecovery(clientIp:(req:Request)=>string) {
@@ -66,14 +67,16 @@ export function passwordRecovery(clientIp:(req:Request)=>string) {
       const previous=records.get(user.id);
       log('REQUESTED');
       void sendAccountMail({email:user.email.trim()},'Reset your MKASH '+name+' password',
-        'Your MKASH '+name+' password reset code is '+code+'.\n\nEnter it on the '+name+' portal within 5 minutes. Never share this code. If you did not request a reset, ignore this email. Your password has not changed.',reference)
-        .then(()=>{
+        'Your MKASH '+name+' password reset code is '+code+'.\n\nEnter it on the '+name+' portal within '+codeMinutes+' minutes. Only the latest code works. Never share this code. If you did not request a reset, ignore this email. Your password has not changed.',reference)
+        .then(id=>{
           // Start validity at mail acceptance. A failed resend leaves the prior code usable.
           // A code already verified in another tab must never be replaced by an in-flight resend.
           const pending=records.get(user.id);
           if (!pending || pending===previous)
-            records.set(user.id,{binding,expires:Date.now()+lifetime,code:digest(code)});
-          log('EMAIL_ACCEPTED');
+            records.set(user.id,{binding,expires:Date.now()+codeMinutes*60_000,code:digest(code)});
+          audit(db,user,'PASSWORD_RECOVERY_EMAIL_ACCEPTED',false,reference,{
+            elapsedMs:Date.now()-now,providerId:/^[a-f0-9-]{36}$/i.test(id)?id:undefined
+          });
         },()=>log('EMAIL_FAILED')).catch(()=>console.error('Password recovery audit failed'));
       return;
     }
@@ -91,7 +94,7 @@ export function passwordRecovery(clientIp:(req:Request)=>string) {
         return void invalid();
       }
       const proof=randomBytes(32).toString('hex');
-      records.set(user.id,{binding:item.binding,proof:digest(proof),expires:now+lifetime});
+      records.set(user.id,{binding:item.binding,proof:digest(proof),expires:now+proofLifetime});
       return void res.json({proof});
     }
     const {proof,newPassword}=req.body;

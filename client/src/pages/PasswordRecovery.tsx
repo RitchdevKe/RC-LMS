@@ -80,7 +80,7 @@ export function PasswordRecovery({initial,portal,onBack}:{initial:string;portal:
         <input id="recovery-email" type="email" className={field} required autoFocus maxLength={254} autoComplete="email"
           autoCapitalize="none" spellCheck={false} value={email} onChange={e=>setEmail(e.target.value)}/>
       </>:step==='verify'?<>
-        <p role="status" className="break-words">{resent?'Another reset was requested':'Reset requested'} for <strong>{email.trim()}</strong> on the {portalName} portal. Check your inbox and spam folder for <strong>Reset your MKASH {portalName} password</strong>. The code expires in 5 minutes.</p>
+        <p role="status" className="break-words">{!sentAt?'Enter the latest reset code':resent?'Another reset was requested':'Reset requested'} for <strong>{email.trim()}</strong> on the {portalName} portal. Check your inbox and spam folder for <strong>Reset your MKASH {portalName} password</strong>. Codes expire after 10 minutes. Use only the latest code.</p>
         <button type="button" className={link} onClick={editAddress}>Change email address</button>
         <label htmlFor="recovery-code" className="block font-semibold">Email reset code</label>
         <input id="recovery-code" className={field+' text-center tracking-[.25em]'} inputMode="numeric"
@@ -96,11 +96,23 @@ export function PasswordRecovery({initial,portal,onBack}:{initial:string;portal:
       </button>
       <div className="flex flex-wrap justify-between gap-x-2">
         <button type="button" className={link} onClick={()=>onBack(email.trim()||initial)}><ArrowLeft size={16}/>Back to sign in</button>
+        {step==='request' && <button type="button" className={link} onClick={e=>{
+          if(!e.currentTarget.form?.reportValidity()) return;
+          setError('');setCode('');sent(0);count(0);setResent(false);show('verify');
+        }}>I already have a code</button>}
         {step==='verify' && <button type="button" className={link} disabled={!!seconds}
           onClick={()=>void submit('request')}>{seconds?'Resend in '+seconds+'s':'Resend code'}</button>}
       </div>
     </fieldset>
-    {step==='verify' && <p className="text-sm">No email? Check that you normally sign in to this portal with the address above. Wait one minute before resending. After several requests, wait 15 minutes.</p>}
+    {step==='verify' && <p className="text-sm">No email? Only a registered {portalName} login can receive a code here. Wait one minute before resending. After several requests, wait 15 minutes.</p>}
+    {step!=='complete' && <details>
+      <summary className="cursor-pointer py-2 font-semibold text-[#7BE495]">Need a different portal?</summary>
+      <p>Open your usual portal and choose Forgot password?</p>
+      <div className="flex flex-wrap gap-x-4">
+        {Object.entries({Main:'app',SME:'sme',Payroll:'payroll',Staff:'staff'}).map(([name,host])=>
+          name!==portalName && <a key={name} className={link} href={'https://'+host+'.mkash.co.ke/'}>{name}</a>)}
+      </div>
+    </details>}
     <p className="text-xs text-white/85">No email access? Call <a className="font-semibold text-[#7BE495]" href="tel:+254722592592">0722 592 592</a>.</p>
   </form>;
 }
