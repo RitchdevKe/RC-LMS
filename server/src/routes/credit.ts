@@ -20,7 +20,7 @@ import { explainCredit } from '../domain/creditExplanation.js';
 import { COLLATERAL_SELECT, computeFsvCents, defaultHaircutFor, effectiveFsvCents, hasUnreleasedCollateral, validCollateralDate } from '../domain/collateral.js';
 import { facilityStatement, matchFacilityStatement } from '../domain/drawdownSettlement.js';
 import { ADVANCE_REMAINING_CENTS_SQL, ADVANCE_REMITTANCE_EVIDENCE_SQL } from '../domain/payrollEngine.js';
-import { findOutboundEvidence, matchOutboundEvidence, selfImportedEvidence } from '../domain/outboundEvidence.js';
+import { autoPayoutRef, bankLineForPayout, findOutboundEvidence, matchOutboundEvidence, selfImportedEvidence } from '../domain/outboundEvidence.js';
 import { approvalAccess } from '../middleware/approvalAccess.js';
 import { recordFacilityWriteOff } from './recordFacilityWriteOff.js';
 import { Router, type Request, type Response } from 'express';
@@ -1922,19 +1922,20 @@ creditRouter.post(
       if(individual&&(!source||![30,60,90].includes(app.tenor_days)||app.structure!=='TERM'))
         return void res.status(409).json({error:'Individual loan terms or rate evidence missing.'});
       if(individual&&decision==='APPROVE'&&disburseImmediately!==true)
-        return void res.status(400).json({error:'Use conditional approval until bank evidence of the net payout is available.'});
+        return void res.status(400).json({error:'An individual loan is paid out when it is approved. Use conditional approval if you are not ready to pay.'});
     }
     const withheld=source?Math.round(app.requested_amount_cents*Number(source.interest_rate_bps)*(app.tenor_days/30)/10000):0;
     const netPayout=app.requested_amount_cents-withheld;
     if(individual&&decision==='APPROVE'&&netPayout<=0)return void res.status(400).json({error:'Net payout must be positive.'});
 
-    // Booking a disbursement needs the bank's own record of it, whichever screen approves.
+    // A payout is booked under the app's own reference. A bank line is optional, but one that is named must be real.
     const immediatePayment = decision === 'APPROVE' && disburseImmediately !== false && app.product_family !== 'PAYROLL_FINANCING';
-    const evidence = immediatePayment
-      ? findOutboundEvidence(db, String(req.body.statementRef || ''), 'BANK_TRANSFER', netPayout, app.borrower_name, undefined, req.auth!.userId)
+    const namedLine = String(req.body.statementRef || '').trim();
+    const evidence = immediatePayment && namedLine
+      ? findOutboundEvidence(db, namedLine, 'BANK_TRANSFER', netPayout, app.borrower_name, undefined, req.auth!.userId)
       : null;
-    if (immediatePayment && !evidence) {
-      res.status(400).json({ error: selfImportedEvidence(db, String(req.body.statementRef || ''), req.auth!.userId) || 'To disburse now, enter the reference of an unmatched outbound bank statement line for this borrower and amount, or approve without disbursing.' });
+    if (immediatePayment && namedLine && !evidence) {
+      res.status(400).json({ error: selfImportedEvidence(db, namedLine, req.auth!.userId) || 'No unmatched outbound bank line has that reference for this borrower and amount. Leave the reference empty to use an automatic one.' });
       return;
     }
     // A company loan starts on the date staff give, or on the day the bank line shows the money left.
@@ -1948,7 +1949,7 @@ creditRouter.post(
         return void res.status(400).json({ error: `The bank statement shows this payout on ${evidence.value_date}. Use that as the loan date.` });
       start = String(loanDate);
     } else if (evidence && companyLoan) start = evidence.value_date;
-    if (evidence) {
+    if (immediatePayment) {
       const closed = pastDateError(start) || closedPeriodError(db, start);
       if (closed) return void res.status(400).json({ error: closed });
     }
@@ -2027,6 +2028,7 @@ creditRouter.post(
       }
     const shouldDisburse = disburseImmediately !== false && app.product_family !== 'PAYROLL_FINANCING';
     const disbursed = shouldDisburse ? app.requested_amount_cents : 0;
+    const payoutRef = shouldDisburse ? evidence?.statement_ref ?? autoPayoutRef(facNo) : null;
     const maturityDate = app.product_family==='PAYROLL_FINANCING'?null:individual?dueMonth(today,app.tenor_days/30):maturityOf(start, app);
     const nextDue = app.product_family==='PAYROLL_FINANCING'?null:individual?maturityDate:firstDueOf(start, app);
 
@@ -2101,6 +2103,7 @@ creditRouter.post(
       });
 
       const instructionId = newId('pay');
+      const bankLine = evidence?.id ?? bankLineForPayout(db, netPayout, app.borrower_name, start, req.auth!.userId);
       // Record outbound disbursement instruction in Payments > Outbound
       db.prepare(
         `INSERT INTO payment_instructions (
@@ -2114,13 +2117,13 @@ creditRouter.post(
         app.borrower_name,
         facNo,
         netPayout,
-        evidence!.statement_ref,
+        payoutRef,
         req.auth!.userId,
         now,
         now
       );
 
-      if (evidence) matchOutboundEvidence(db, evidence.id, instructionId, req.auth!.userId);
+      if (bankLine) matchOutboundEvidence(db, bankLine, instructionId, req.auth!.userId);
 
       // Policy: Affiliate commission engine automatically filters strictly to Year-1 Payroll Overdraft & Salary Advances
       if (app.borrower_type === 'SME') {
@@ -2143,13 +2146,14 @@ creditRouter.post(
       entityType: 'CREDIT_APPLICATION',
       entityId: app.id,
       before: { status: app.status },
-      after: { status: shouldDisburse ? 'DISBURSED' : 'APPROVED', decision, facilityId: facId, facilityNo: facNo, disbursedCents: disbursed, loanDate: start, ...(start < today ? { backdated: true } : {}) },
+      after: { status: shouldDisburse ? 'DISBURSED' : 'APPROVED', decision, facilityId: facId, facilityNo: facNo, disbursedCents: disbursed, ...(payoutRef ? { payoutRef, automaticRef: !evidence } : {}), loanDate: start, ...(start < today ? { backdated: true } : {}) },
       reason: fullRationale,
     });
 
     res.json({
       application: db.prepare(`SELECT * FROM credit_applications WHERE id = ?`).get(app.id),
       facility: db.prepare(`SELECT * FROM facilities WHERE id = ?`).get(facId),
+      payoutRef,
     });
     });
   }

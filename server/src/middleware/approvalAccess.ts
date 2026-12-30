@@ -118,7 +118,7 @@ function proposalFor(kind:Kind,b:any){
     case 'batch':return {release:true};
     case 'cheque':return b.action==='CLEAR'?{action:'CLEAR',invoiceId:b.invoiceId||null}:null;
     case 'credit':return ['APPROVE','CONDITIONALLY_APPROVE'].includes(b.decision)?
-      {decision:b.decision,rationale:b.rationale,conditions:b.conditions||[],disburseImmediately:b.disburseImmediately!==false,statementRef:b.statementRef||''}:null;
+      {decision:b.decision,rationale:b.rationale,conditions:b.conditions||[],disburseImmediately:b.disburseImmediately!==false,statementRef:b.statementRef||'',...(b.loanDate?{loanDate:b.loanDate}:{})}:null;
     case 'referral':return b.attributionStatus==='APPROVED'?{smeId:b.smeId,activationDate:b.activationDate||null}:null;
     case 'kyc':return b.status==='VERIFIED'?{status:'VERIFIED'}:null;
     case 'commission':return b.status==='APPROVED'?{status:'APPROVED'}:null;
@@ -150,10 +150,9 @@ export function queueGate(kind:Kind):RequestHandler{
     if(kind==='batch'&&(record.row.approved_by_sme===a.userId || record.row.approved_by_sme===a.fullName||b.simulateFailEmployeeIds||b.disbursementDateISO))
       return void res.status(403).json({error:'An independent approver and original payroll evidence are required.'});
     if(kind==='credit' && b.disburseImmediately===true && b.approvalInbox!==true)
-      return void res.status(409).json({error:'Use the Operations inbox and matching statement evidence for immediate disbursement.'});
-    if(kind==='credit'&&(!String(b.rationale||'').trim()||typeof b.disburseImmediately!=='boolean'||
-      (b.disburseImmediately&&!String(b.statementRef||'').trim())))
-      return void res.status(400).json({error:'Give a rationale and choose whether to disburse. Immediate payment requires a bank statement reference.'});
+      return void res.status(409).json({error:'Use Operations → Approvals to approve and pay out this loan.'});
+    if(kind==='credit'&&(!String(b.rationale||'').trim()||typeof b.disburseImmediately!=='boolean'))
+      return void res.status(400).json({error:'Give a rationale and choose whether to disburse.'});
     if(kind==='referral'&&(!b.smeId||!db.prepare('SELECT 1 FROM smes WHERE id=?').get(String(b.smeId))))
       return void res.status(400).json({error:'Select the employer for this referral.'});
     const prior=db.prepare('SELECT proposal,fingerprint FROM approval_votes WHERE policy_id=? AND kind=? AND source=? ORDER BY rowid DESC LIMIT 1')

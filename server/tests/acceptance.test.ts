@@ -9589,8 +9589,7 @@ test('SEC-FACILITIES: four eyes on approval, disbursement needs bank evidence, h
     assert.equal((await decide(admin, { decision: 'APPROVE', disburseImmediately: false })).status, 403);
     assert.equal((await decide(admin, { decision: 'CONDITIONALLY_APPROVE' })).status, 403);
 
-    // 2. Disbursing at approval needs a matching outbound bank line; a made-up reference is never booked.
-    assert.equal((await decide(credit, { decision: 'APPROVE' })).status, 400);
+    // 2. A bank line named at approval must exist; a made-up reference is never booked.
     assert.equal((await decide(credit, { decision: 'APPROVE', statementRef: 'RTGS-INVENTED' })).status, 400);
     db.prepare(`INSERT INTO reconciliation_entries (id,statement_ref,channel,direction,value_date,counterparty,amount_cents,match_status,created_at)
       VALUES ('qa_out_1','QA-BANK-OUT-1','BANK_TRANSFER','OUTBOUND',?,?,?,'UNMATCHED',?)`).run(today, made.application.borrower_name, kesToCents(300000), today);

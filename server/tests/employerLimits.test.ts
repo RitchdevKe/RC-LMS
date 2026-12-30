@@ -93,6 +93,7 @@ test('Employer limits and individual loan settlement are authorised, scoped, and
     const decide='credit/applications/'+appId+'/decide';
     const approval={decision:'APPROVE',approvalInbox:true,rationale:'Borrower and source evidence verified',disburseImmediately:true,statementRef:'TEST-IL'};
     await api(decide,approval,checker,400);
+    await api(decide,{...approval,disburseImmediately:false,statementRef:undefined},checker,400);
     db.prepare(`INSERT INTO reconciliation_entries(id,statement_ref,channel,direction,value_date,counterparty,amount_cents,created_at,imported_by)
       VALUES ('line_ind','TEST-IL','BANK_TRANSFER','OUTBOUND',?,'Amina Hassan',700000,?,'usr_admin_1')`).run(today,today);
     await api(decide,approval,checker);

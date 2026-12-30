@@ -11,7 +11,7 @@ import { RECEIPT_EVIDENCE_SELECT } from '../domain/receiptEvidence.js';
 import { resolveDarajaConfig } from '../domain/mpesaStk.js';
 import { settleSalaryAdvance } from '../domain/salaryAdvance.js';
 import { FACILITY_COUNTERPARTY_SQL, applyDrawdownPayment, drawdownPaymentError, facilityStatement, matchFacilityStatement } from '../domain/drawdownSettlement.js';
-import { findOutboundEvidence, matchOutboundEvidence, reconResolveError, selfImportedEvidence } from '../domain/outboundEvidence.js';
+import { payoutForBankLine, findOutboundEvidence, matchOutboundEvidence, reconResolveError, selfImportedEvidence } from '../domain/outboundEvidence.js';
 import { approvalAccess } from '../middleware/approvalAccess.js';
 import { facilityAgeing } from '../domain/facilityAgeing.js';
 import { recordFacilityWriteOff } from './recordFacilityWriteOff.js';
@@ -1224,6 +1224,14 @@ financeRouter.post(
         matchedRef = pi.id;
         varianceCents = amountCents - Number(pi.amount_cents);
         matchStatus = varianceCents === 0 && pi.status === 'SUCCESS' ? 'MATCHED' : 'VARIANCE';
+      } else if (ch === 'BANK_TRANSFER') {
+        const payout = payoutForBankLine(db, amountCents, counterparty.trim(), vDate);
+        if (payout) {
+          matchedEntityType = 'PAYMENT_INSTRUCTION';
+          matchedEntityId = matchedRef = payout;
+          varianceCents = 0;
+          matchStatus = 'MATCHED';
+        }
       }
     }
 

@@ -1,6 +1,6 @@
 import { TenorField } from '../../components/common/TenorField';
 import { hasMinimum, tenorLabel } from '../../utils/loanTerms';
-import { canBackdate, LoanDateField } from './LoanDateField';
+import { canBackdate, LoanDateField, PayoutNote } from './LoanDateField';
 import { ceiling, PayrollQuote } from '../../components/PayrollQuote';
 import {IndividualQuote} from './IndividualQuote';
 import { NumberField } from '../../components/common/NumberField';
@@ -129,7 +129,6 @@ export const CreditModule: React.FC<CreditModuleProps> = ({
   const [decisionModal, setDecisionModal] = useState<any | null>(null);
   const [rationale, setRationale] = useState('Cash flow, KYB/KYC, and collateral verified per MKASH credit policy.');
   const [disburseImmediately, setDisburseImmediately] = useState(true);
-  const [statementRef, setStatementRef] = useState('');
   const [loanDate, setLoanDate] = useState('');
   // Each product's own limits, so the form checks the same minimum and maximum as the server.
   const [products, setProducts] = useState<Array<{ id: string; name: string; family: string; structure: string; status: string; is_default: number;
@@ -244,21 +243,19 @@ export const CreditModule: React.FC<CreditModuleProps> = ({
       return;
     }
     try {
-      await apiFetch(`/credit/applications/${decisionModal.id}/decide`, {
+      const saved = await apiFetch<{ payoutRef?: string }>(`/credit/applications/${decisionModal.id}/decide`, {
         method: 'POST',
         body: JSON.stringify({
           decision,
           rationale,
           disburseImmediately:decision==='APPROVE'&&disburseImmediately&&decisionModal.product_family!=='PAYROLL_FINANCING',
-          statementRef: statementRef.trim() || undefined,
           loanDate: decision==='APPROVE'&&canBackdate(decisionModal)&&loanDate||undefined,
           conditions: decision === 'CONDITIONALLY_APPROVE' ? selectedConditions : [],
         }),
       });
-      onNotify(`Application ${decisionModal.application_no} recorded as ${decision}.`);
+      onNotify(`Application ${decisionModal.application_no} recorded as ${decision}.${saved.payoutRef ? ` Payout reference: ${saved.payoutRef}.` : ''}`);
       setDecisionModal(null);
       setSelectedConditions([]);
-      setStatementRef('');
       setLoanDate('');
       onReload();
     } catch (e: unknown) {
@@ -973,22 +970,13 @@ export const CreditModule: React.FC<CreditModuleProps> = ({
               </label>
             )}
             {decisionModal.product_family!=='INDIVIDUAL_LOAN' && decisionModal.product_family !== 'PAYROLL_FINANCING' && disburseImmediately && (
-              <div>
-                <label className="mb-1 block font-bold text-[#162E6E]">Outbound bank statement reference</label>
-                <input
-                  value={statementRef}
-                  onChange={(e) => setStatementRef(e.target.value)}
-                  placeholder="Reference of the imported bank line for this payout"
-                  className="w-full rounded-xl border border-[#DCE4F2] p-2.5"
-                />
-                <p className="mt-1 text-[10px] text-[#4A5878]">Import the bank statement in Payments first. The line must match this borrower and amount.</p>
-              </div>
+              <PayoutNote />
             )}
-            {canBackdate(decisionModal)&&<LoanDateField value={loanDate} onChange={setLoanDate} disbursing={disburseImmediately}/>}
+            {canBackdate(decisionModal)&&<LoanDateField value={loanDate} onChange={setLoanDate}/>}
 
             <div className="grid grid-cols-2 gap-2">
               {decisionModal.product_family==='INDIVIDUAL_LOAN'?
-                user?.access?.allowedSubmodules.includes('operations:approvals')?<button type="button" className="rounded-xl bg-[#17803A] p-3 font-bold text-white" onClick={openApprovals}>Open approvals for net payout</button>:<p>Final approval needs a matching net bank payout in Operations.</p>:
+                user?.access?.allowedSubmodules.includes('operations:approvals')?<button type="button" className="rounded-xl bg-[#17803A] p-3 font-bold text-white" onClick={openApprovals}>Open approvals to pay out</button>:<p>Final approval and payout are done in Operations → Approvals.</p>:
               <button
                 type="button"
                 onClick={() => handleDecide('APPROVE')}
