@@ -1071,6 +1071,38 @@ function resolveFacilityMatchForC2b(
   return { facility: null, invoice: null };
 }
 
+function facilityByAccount(db:DatabaseSync,account:string){
+  return db.prepare(`SELECT f.* FROM facility_payment_accounts a JOIN facilities f ON a.facility_id=f.id
+      WHERE a.account_no=? AND f.product_family IN ('WORKING_CAPITAL','PAYROLL_FINANCING','INDIVIDUAL_LOAN','DIGITAL_INFRASTRUCTURE')
+      AND (f.product_family<>'PAYROLL_FINANCING' OR (f.status IN ('ACTIVE','RESTRUCTURED','OVERDUE') AND
+        (f.outstanding_principal_cents>0 OR f.accrued_interest_fees_cents>0 OR EXISTS(SELECT 1 FROM invoices i
+         WHERE i.facility_id=f.id AND i.status IN ('ISSUED','PARTIALLY_PAID','OVERDUE') AND i.total_amount_cents>i.paid_amount_cents))))
+      ORDER BY coalesce((SELECT min(i.due_date) FROM invoices i WHERE i.facility_id=f.id AND i.status IN ('ISSUED','PARTIALLY_PAID','OVERDUE')
+        AND i.total_amount_cents>i.paid_amount_cents),f.created_at),f.id LIMIT 1`).get(account) as any;
+}
+
+function mayCreditAutomatically(cfg:ExtendedDarajaConfig,shortcode:string,channel:string){
+  return cfg.env!=='production'||(cfg.isC2bLiveConfigured&&shortcode===cfg.shortcode&&
+    process.env.DARAJA_C2B_AUTO_ALLOCATE!=='false'&&['C2B_CALLBACK','PULL_API','TX_STATUS_VERIFY'].includes(channel));
+}
+
+/** Staff checked the code first, then the notification brought the account number: credit that loan if the money still waits. */
+function addTypedAccount(db:DatabaseSync,existing:C2bRecord,typed:string,channel:string):C2bRecord {
+  return runInTx(db,()=>{
+    db.prepare("UPDATE mpesa_c2b_transactions SET bill_ref_number=? WHERE id=? AND bill_ref_number='UNSPECIFIED'").run(typed,existing.id);
+    insertAudit(db,{corr:existing.id,actorId:'SYSTEM',actorRole:'SYSTEM',action:'MPESA_C2B_ACCOUNT_ADDED',entityType:'MPESA_C2B',entityId:existing.id,
+      before:{billRefNumber:'UNSPECIFIED'},after:{billRefNumber:typed},reason:`Safaricom gave the account number for ${existing.trans_id}`});
+    // A match that staff already sent for approval stays with them.
+    const asked=db.prepare("SELECT 1 FROM manual_repayments WHERE status='PENDING' AND reference=?").get(existing.trans_id);
+    const loan=facilityByAccount(db,typedAccount(typed));
+    if(existing.allocation_status==='SUSPENSE'&&!asked&&loan&&mayCreditAutomatically(resolveC2bConfig(db),existing.business_short_code,channel)
+        &&planPayment(db,loan,existing.amount_cents,todayNairobiISO()))
+      allocateSuspenseC2b(db,{c2bId:existing.id,facilityId:loan.id,actorUserId:'SYSTEM:C2B',actorRole:'SYSTEM',
+        notes:`Paybill payment credited by its loan account number ${typed}`});
+    return db.prepare('SELECT * FROM mpesa_c2b_transactions WHERE id=?').get(existing.id) as unknown as C2bRecord;
+  });
+}
+
 export function ingestC2bTransaction(
   db: DatabaseSync,
   params: {
@@ -1102,10 +1134,13 @@ export function ingestC2bTransaction(
     .prepare(`SELECT * FROM mpesa_c2b_transactions WHERE UPPER(trans_id) = ?`)
     .get(transId) as unknown as C2bRecord | undefined;
   if (existing) {
-    if ((params.billRefNumber && existing.bill_ref_number!==params.billRefNumber.trim()) ||
+    // A code check never says which account was typed, so either report may arrive without it.
+    const typed=(params.billRefNumber||'').trim(), known=typed&&typed!=='UNSPECIFIED';
+    if ((known && existing.bill_ref_number!=='UNSPECIFIED' && existing.bill_ref_number!==typed) ||
         existing.amount_cents!==kesToCents(amountKes) || (params.businessShortCode && existing.business_short_code!==params.businessShortCode)) {
       throw new Error('Conflicting C2B receipt details. Reconcile the original transaction.');
     }
+    if (known && existing.bill_ref_number==='UNSPECIFIED') return { alreadyRecorded: true, transaction: addTypedAccount(db,existing,typed,params.sourceChannel) };
     return { alreadyRecorded: true, transaction: existing };
   }
 
@@ -1134,15 +1169,8 @@ export function ingestC2bTransaction(
       UNION ALL SELECT l.id FROM journal_lines l JOIN journals j ON j.id=l.journal_id
       WHERE j.status='POSTED' AND l.account_code='1020' AND l.debit_cents>0 AND upper(trim(l.subledger_ref))=? LIMIT 1`).get(transId,transId);
     if(duplicate)throw Error('M-Pesa transaction already posted. Review its existing receipt.');
-    const byAccount=db.prepare(`SELECT f.* FROM facility_payment_accounts a JOIN facilities f ON a.facility_id=f.id
-      WHERE a.account_no=? AND f.product_family IN ('WORKING_CAPITAL','PAYROLL_FINANCING','INDIVIDUAL_LOAN','DIGITAL_INFRASTRUCTURE')
-      AND (f.product_family<>'PAYROLL_FINANCING' OR (f.status IN ('ACTIVE','RESTRUCTURED','OVERDUE') AND
-        (f.outstanding_principal_cents>0 OR f.accrued_interest_fees_cents>0 OR EXISTS(SELECT 1 FROM invoices i
-         WHERE i.facility_id=f.id AND i.status IN ('ISSUED','PARTIALLY_PAID','OVERDUE') AND i.total_amount_cents>i.paid_amount_cents))))
-      ORDER BY coalesce((SELECT min(i.due_date) FROM invoices i WHERE i.facility_id=f.id AND i.status IN ('ISSUED','PARTIALLY_PAID','OVERDUE')
-        AND i.total_amount_cents>i.paid_amount_cents),f.created_at),f.id LIMIT 1`).get(account) as any;
-    const authorised=cfg.env!=='production'||(cfg.isC2bLiveConfigured&&shortcode===cfg.shortcode&&
-      process.env.DARAJA_C2B_AUTO_ALLOCATE!=='false'&&['C2B_CALLBACK','PULL_API','TX_STATUS_VERIFY'].includes(params.sourceChannel));
+    const byAccount=facilityByAccount(db,account);
+    const authorised=mayCreditAutomatically(cfg,shortcode,params.sourceChannel);
     const salary=authorised&&!byAccount ? db.prepare(
       'SELECT sme_id FROM employer_loan_accounts WHERE salary_account=?').get(account):undefined;
     // Never resolve a live transfer by phone, identity number or a similar-looking reference.

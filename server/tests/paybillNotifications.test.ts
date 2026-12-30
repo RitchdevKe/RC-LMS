@@ -63,11 +63,31 @@ test('A Paybill payment with the SME loan account is credited without approval, 
     assert.equal(await notify({ TransID: 'REAL000003', TransAmount: 8128, BillRefNumber: ` ${account.slice(0, 4)}-${account.slice(4)} ` }), 200);
     assert.equal(loan().payoffCents, after);
 
-    // A code confirmed by a receipt check is credited too when Safaricom gives the account, and only then.
+    // A code confirmed by a code check is credited too when Safaricom gives the account, and only then.
     await live(() => ingestC2bTransaction(db, { transId: 'CHECK00001', amountKes: 500, billRefNumber: account, msisdn: 'masked', sourceChannel: 'TX_STATUS_VERIFY' }));
     assert.equal(paid('CHECK00001').status, 'ALLOCATED');
     await live(() => ingestC2bTransaction(db, { transId: 'CHECK00002', amountKes: 500, billRefNumber: 'UNSPECIFIED', msisdn: 'masked', sourceChannel: 'TX_STATUS_VERIFY' }));
     assert.equal(paid('CHECK00002').status, 'SUSPENSE');
+
+    // The notification arrives after that check: the account number credits the loan, once.
+    const left = loan().payoffCents;
+    for (let i = 0; i < 2; i++) assert.equal(await notify({ TransID: 'CHECK00002', TransAmount: 500, BillRefNumber: account }), 200);
+    assert.deepEqual({ ...paid('CHECK00002') }, { status: 'ALLOCATED', cleared: 'CLEARED', facility: facility.id });
+    assert.equal(loan().payoffCents, left - 50000);
+    // Checking the code of a payment that is already credited is not an error, but a different amount or account is.
+    const check = (ref: string, kes = 500) => live(() => ingestC2bTransaction(db, { transId: 'CHECK00002', amountKes: kes, billRefNumber: ref, msisdn: 'masked', sourceChannel: 'TX_STATUS_VERIFY' }));
+    assert.equal((await check('UNSPECIFIED')).alreadyRecorded, true);
+    await assert.rejects(check('UNSPECIFIED', 501), /Conflicting/);
+    await assert.rejects(check(account + '1'), /Conflicting/);
+    // Staff already asked for approval of a match: the notification does not credit it a second way.
+    await live(() => ingestC2bTransaction(db, { transId: 'CHECK00003', amountKes: 500, billRefNumber: 'UNSPECIFIED', msisdn: 'masked', sourceChannel: 'TX_STATUS_VERIFY' }));
+    const held = await post('usr_finance_1', `/mpesa/c2b/${db.prepare("SELECT id FROM mpesa_c2b_transactions WHERE trans_id='CHECK00003'").get()!.id}/allocate`, { facilityId: facility.id });
+    assert.ok(held.id, held.error);
+    assert.equal(await notify({ TransID: 'CHECK00003', TransAmount: 500, BillRefNumber: account }), 200);
+    assert.equal(paid('CHECK00003').status, 'SUSPENSE');
+    assert.equal((await post('usr_admin_1', `/finance/repayments/${held.id}`, { decision: 'APPROVE', note: 'Seen' })).error, undefined);
+    assert.equal(paid('CHECK00003').status, 'ALLOCATED');
+    assert.equal(loan().payoffCents, left - 100000);
 
     // One digit wrong waits for staff. It is never guessed.
     assert.equal(await notify({ TransID: 'WRONG00001', TransAmount: 500, BillRefNumber: account + '1' }), 200);
@@ -77,7 +97,7 @@ test('A Paybill payment with the SME loan account is credited without approval, 
 
     state = (await seen()).body;
     assert.ok(state.last);
-    assert.deepEqual(state.recent.map((r: any) => r.outcome), ['CHECKED', 'FAILED', 'WAITING', 'CREDITED', 'CREDITED', 'CREDITED', 'CREDITED']);
+    assert.deepEqual(state.recent.map((r: any) => r.outcome), ['CHECKED', 'FAILED', 'WAITING', 'WAITING', 'CREDITED', 'CREDITED', 'CREDITED', 'CREDITED', 'CREDITED', 'CREDITED']);
     assert.equal(JSON.stringify(state).includes(secret), false);
     assert.equal((await seen('usr_client_1')).status, 403);
   } finally {
