@@ -71,8 +71,10 @@ const sum=(rows:Row[])=>rows.reduce((n,r)=>n+due(r),0);
 const issued=(a:Row)=>['DISBURSED','EMPLOYER_OVERDUE','SETTLED_BY_PAYROLL_NETTING','SETTLED_BY_EMPLOYER_REMITTANCE'].includes(a.status);
 const ordered=(a:Row,b:Row)=>a.requested_at.localeCompare(b.requested_at)||a.advance_no.localeCompare(b.advance_no);
 
-function Review({rows,refresh}:{rows:Row[];refresh:()=>void}){
- const [current,setCurrent]=useState<Row>(),[note,setNote]=useState(''),[error,setError]=useState(''),[saving,wait]=useState(false);
+function Review({rows,refresh,current,setCurrent}:{
+ rows:Row[];refresh:()=>void;current?:Row;setCurrent:(request?:Row)=>void
+}){
+ const [note,setNote]=useState(''),[error,setError]=useState(''),[saving,wait]=useState(false);
  const [receipt,setReceipt]=useState<Receipt>();
  const pending=rows.filter(r=>r.status==='PENDING');
  const s=current?.summary;
@@ -123,6 +125,7 @@ function Review({rows,refresh}:{rows:Row[];refresh:()=>void}){
   {receipt&&<ReceiptView receipt={receipt} close={()=>setReceipt(undefined)}/>}
   <Modal open={!!current} title="Review payment" onClose={()=>{if(!saving)setCurrent(undefined)}}>
     {current&&<div className="space-y-3 break-words text-sm">
+     {current.mine&&<p className="rounded-xl bg-blue-50 p-3">You submitted this payment. Another authorised staff member must approve it before the balance changes.</p>}
      {s.slip&&<button className={secondary} onClick={downloadSlip}>Download bank slip ({s.slip.ext.toUpperCase()})</button>}
      <strong>{s.borrower} &middot; {labels[s.family]}</strong>
      <div className="rounded-xl bg-[#F1F5FC] p-3"><b>{formatKes(s.amount)}</b> &middot; {s.channel} &middot; {s.reference}
@@ -151,6 +154,33 @@ function Review({rows,refresh}:{rows:Row[];refresh:()=>void}){
 
 type Target={owner:Row;advances?:Advance[];loan?:Row;title:string};
 type PaymentOption={id:string;title:string;rows:Row[]};
+
+function ReservedPayment({batch,outstanding,request,review,refresh,preview}:{
+ batch:string;outstanding:number;request?:Row;review:(request:Row)=>void;refresh:()=>void;preview:boolean
+}){
+ const [details,show]=useState(false);
+ const pendingAmount=Number(request?.summary.amount);
+ return <section aria-label="Facility payment" className="flex min-w-0 flex-wrap items-center gap-3 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
+   <div className="min-w-0 flex-1 basis-56 space-y-1 break-words">
+     <strong>{formatKes(outstanding)} outstanding · Payroll batch {batch}</strong>
+     {request?<><p>{formatKes(pendingAmount)} is awaiting approval and is still included in the balance.
+       {pendingAmount>0&&pendingAmount<=outstanding&&<> Balance if approved: <b>{formatKes(outstanding-pendingAmount)}</b>.</>}</p>
+       <p>{request.canReview?'Review this payment before recording another.':'Another authorised staff member must approve this payment.'} Select Pay facility to view the request.</p>
+     </>:<p>The oldest advance is reserved for payroll. Select Pay facility to check the next step.</p>}
+   </div>
+   <button type="button" className={primary+' w-full sm:w-auto'} disabled={preview}
+     onClick={()=>request?review(request):show(true)}>Pay facility</button>
+   {preview&&<p>Payments are unavailable in preview.</p>}
+   <Modal open={details} title="Payroll reservation" onClose={()=>show(false)}>
+     <div className="space-y-3 text-sm text-[#162E6E]">
+       <strong>{formatKes(outstanding)} outstanding</strong>
+       <p>Batch {batch} includes a deduction for the oldest unpaid advance. Recording another payment now could recover it twice.</p>
+       <p>Ask an authorised payroll reviewer to check {batch}. If the batch is locked, wait for payroll to settle or the reservation to be released. Refresh to check the balance again.</p>
+       <button type="button" className={primary} onClick={()=>{show(false);refresh()}}>Refresh balance</button>
+     </div>
+   </Modal>
+ </section>
+}
 
 function FacilityPayment({salary,rows,canPay,preview,start}:{
  salary:boolean;rows:Row[];canPay:boolean;preview:boolean;start:(rows:Row[],title:string)=>void
@@ -317,10 +347,17 @@ export function RepaymentCards({family,user,facilities=emptyRows,advances=emptyR
  const [ctx,setCtx]=useState<Context>(),[selected,open]=useState(''),[pay,setPay]=useState<Target>();
  const [search,filter]=useState(''),[notice,message]=useState(''),[error,fail]=useState('');
  const [revision,update]=useState(0);
+ const [reviewId,selectReview]=useState<string>();
+ const review=(request?:Row)=>selectReview(request?.id);
  useEffect(()=>{let alive=true;apiFetch<Context>(endpoint).then(d=>{if(alive){setCtx(d);fail('')}}).catch(e=>{if(alive)fail(e.message)});
    return ()=>{alive=false}
  },[revision,facilities,advances,version]);
  function reload(){update(v=>v+1);refresh()}
+ useEffect(()=>{
+   if(!notice)return;
+   const timer=window.setTimeout(()=>message(''),8000);
+   return ()=>window.clearTimeout(timer);
+ },[notice]);
  if(!ctx)return <p role="status">{error||'Loading repayments...'}{error&&<button onClick={reload}>Retry</button>}</p>;
  const salary=family==='SALARY_ADVANCE', canPay=user?.access?.capabilities.canPay&&!user?.isPreview;
  const pending=ctx.requests.filter(r=>(!family||r.family===family)&&(!selected||r.summary.borrowerId===selected));
@@ -334,7 +371,7 @@ export function RepaymentCards({family,user,facilities=emptyRows,advances=emptyR
   {notice&&<p className="rounded-xl bg-emerald-50 p-3 font-semibold text-emerald-900" role="status">{notice}</p>}
   {error&&<p role="alert">{error}</p>}
   {!selected&&<BorrowerRequests family={family} version={ctx}/>}
-  <Review rows={pending} refresh={()=>{message('Payment request updated.');reload()}}/>
+  <Review key={reviewId} rows={pending} current={pending.find(r=>r.id===reviewId&&r.status==='PENDING')} setCurrent={review} refresh={()=>{message('Payment request updated.');reload()}}/>
   {!queueOnly&&<>
     <div className="flex flex-wrap items-center justify-between gap-2">
       {salary&&!selected&&advances.some(issued)&&<SalaryStatement/>}
@@ -355,6 +392,10 @@ export function RepaymentCards({family,user,facilities=emptyRows,advances=emptyR
          {...r,revision_batch:r.reserved_batch,reserved_batch:undefined}:r):openRows;
        const reserved=salary?eligible.findIndex(r=>r.reserved_batch):-1;
        const payable=(reserved<0?eligible:eligible.slice(0,reserved)).filter(r=>!r.reserved_batch&&!['WRITTEN_OFF','SETTLED'].includes(r.status));
+       const batch=reserved>=0?eligible[reserved].reserved_batch:undefined;
+       const held=!!batch&&!payable.length;
+       const request=held?pending.find(r=>r.status==='PENDING'&&r.family==='SALARY_ADVANCE'&&
+         r.summary.borrowerId===c.id&&r.summary.revisions?.some((change:Row)=>change.batch===batch)):undefined;
        return <article key={c.id} className="min-w-0 space-y-4 rounded-2xl border border-[#8FB4FF] bg-white p-4 shadow-sm sm:p-5">
         <div className="flex items-start justify-between gap-2">
           <div className="flex min-w-0 items-center gap-3">
@@ -366,7 +407,7 @@ export function RepaymentCards({family,user,facilities=emptyRows,advances=emptyR
         {(salary||family==='PAYROLL_FINANCING')&&<div className="rounded-xl bg-blue-50 p-3 text-sm">
           <p>{salary?'Employer salary advance':'Payroll financing'} account <strong className="font-mono text-lg">{(salary?c.salary_account:c.payroll_account)||'Unavailable'}</strong></p>
           {salary&&<p>Pay this account only. Payments cover the oldest advances first across all employees.</p>}
-          {reserved>=0&&<p className="font-semibold">Payroll reservation in {eligible[reserved].reserved_batch}. Review pending payments in Payments → Inbound before locking. Locked deductions cannot be paid twice.</p>}
+          {batch&&!held&&<p className="font-semibold">Available to pay now: {formatKes(sum(payable))}. Further payments depend on payroll batch {batch}.</p>}
         </div>}
         <div className="grid grid-cols-2 gap-3 rounded-xl border border-[#D9E3F6] bg-[#F7F9FE] p-3 sm:grid-cols-4">
           {Object.entries({'Outstanding':formatKes(sum(rows)),[salary?'Advances':'Facilities']:openRows.length+' open',
@@ -380,7 +421,9 @@ export function RepaymentCards({family,user,facilities=emptyRows,advances=emptyR
           {c.relationship_manager&&<span className="ml-auto">RM {c.relationship_manager}</span>}
         </div>}
         {salary&&active.length>0&&<SalaryStatement smeId={c.id}/>}
-        {expanded?<FacilityPayment salary={salary} rows={payable} canPay={!!canPay} preview={!!user?.isPreview} start={start}/>:
+        {held&&<ReservedPayment batch={batch} outstanding={sum(rows)} request={request} review={review} refresh={reload} preview={!!user?.isPreview}/>}
+        {expanded&&!held&&<FacilityPayment salary={salary} rows={payable} canPay={!!canPay} preview={!!user?.isPreview} start={start}/>}
+        {!expanded&&
         <div className="flex flex-wrap items-center justify-end gap-2 border-t pt-3">
           {canPay&&payable.length>0&&(salary||payable.length===1)&&<button className={secondary} onClick={()=>start(payable,salary?'Company salary advances':payable[0].facility_no)}>{salary?'Pay salary advances':'Pay facility'}</button>}
           <button className={primary} onClick={()=>open(c.id)}>Open 360° &rarr;</button>

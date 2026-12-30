@@ -249,7 +249,7 @@ export const AdminModulesPart1: React.FC<{creditStart?:{id:string;family:string}
           activeNav={activeNav}
           user={user}
           facData={facData}
-          onReload={loadData}
+          onReload={() => readData(true)}
           onNotify={(m) => setMsg(m)}
           onError={(e) => setErr(e)}
         />
