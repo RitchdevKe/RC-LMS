@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { apiFetch } from '../../api/client';
 import { formatKes } from '../../types';
 
-type Limit={manual?:boolean;policy?:number;kind:string;target:string;label:string;cap:number|null;used:number;reserved?:number;free:number;min?:number;max?:number;expiry?:string;review?:string;enabled:boolean};
+type Limit={rosterPending?:boolean;manual?:boolean;policy?:number;kind:string;target:string;label:string;cap:number|null;used:number;reserved?:number;free:number;min?:number;max?:number;expiry?:string;review?:string;enabled:boolean};
 type RequestRow={id:string;kind:string;target_id:string;amount_cents:number;previous_cents:number|null;maker:string;checker?:string;created_at:string;review_on:string;expires_on:string;status:string;reason:string;decision_note?:string;employee?:string;facility_no?:string;decide:boolean;withdraw:boolean;signed:number};
 type Data={rows:Limit[];requests:RequestRow[];today:string;required:number;verified:boolean;canRequest:boolean};
 const input='mt-1 block min-h-10 w-full min-w-0 rounded-lg border border-[#B7C8EB] bg-white p-2 text-sm font-normal text-[#12234A]';
@@ -36,12 +36,14 @@ export function EmployerCreditLimits({employerId,changed}:{employerId:string;cha
   const editor=(row?:Limit)=> <form className="mt-3 space-y-3 rounded-xl bg-[#F2F6FD] p-3" onSubmit={e=>{e.preventDefault();void send(new FormData(e.currentTarget))}}>
     {row&&<>
       {row.target==='NEW'&&<p>Approval creates a revolving payroll facility with zero drawn.</p>}
+      {row.rosterPending&&<p className="font-semibold text-[#8A5300]">This employer has no approved staff list yet, so check the amount yourself. Salaries can only be paid after its list is approved.</p>}
+      {row.kind==='PAYROLL'&&row.max===0&&<p role="alert" className="font-semibold text-red-800">No active employees on the approved staff list. Update the monthly roll call first.</p>}
       <div className="grid min-w-0 gap-2 sm:grid-cols-3">
-        <label className="min-w-0">New limit (KES)<input autoFocus className={input} name="amount" type="number" inputMode="decimal" required step="0.01" min={(row.min??0)/100} defaultValue={row.kind==='PAYROLL'&&row.max?row.max/100:undefined} max={row.max==null?undefined:row.max/100}/></label>
+        <label className="min-w-0">New limit (KES)<input autoFocus className={input} name="amount" type="number" inputMode="decimal" required step="0.01" min={(row.min??0)/100} defaultValue={row.kind==='PAYROLL'&&row.max&&!row.rosterPending?row.max/100:undefined} max={!row.max?undefined:row.max/100}/></label>
         <label className="min-w-0">Review date<input className={input} type="date" required min={data?.today} name="review"/></label>
         <label className="min-w-0">Expiry date<input className={input} type="date" required min={data?.today} name="expiry"/></label>
       </div>
-      {row.max!=null&&<p>Range {formatKes(row.min??0)} to {formatKes(row.max)}</p>}
+      {!!row.max&&<p>Range {formatKes(row.min??0)} to {formatKes(row.max)}</p>}
     </>}
     <label className="block">Reason<textarea className={input} required maxLength={1000} name="reason" /></label>
     {error&&<p role="alert" className="text-red-800">{error}</p>}

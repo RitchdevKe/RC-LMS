@@ -44,6 +44,19 @@ test('Employer limits and individual loan settlement are authorised, scoped, and
     assert.equal(salaryAdvanceFeeBps(db,employer),0);
     await api('operations/settings/change-requests/'+pendingRate.id+'/decide',{decision:'APPROVE',notes:'Confirmed employer agreement'},checker);
     assert.equal(salaryAdvanceFeeBps(db,employer),650);
+    // A new employer can get its payroll limit before its first staff list is approved.
+    db.prepare("UPDATE smes SET kyb_status='VERIFIED',status='ACTIVE',payroll_financing_enabled=1 WHERE id=?").run(employer);
+    const fresh='employer-limits/'+employer,early={...request,amountCents:135000000};
+    const open=(await api(fresh)).rows.find((r:any)=>r.kind==='PAYROLL');
+    assert.equal(open.rosterPending,true);
+    assert.ok(open.max>=early.amountCents);
+    await api(fresh,{...early,amountCents:open.max+1},maker,400);
+    const first=await api(fresh,early,maker,201);
+    await api(fresh+'/'+first.id,accept,maker,403);
+    const made=await api(fresh+'/'+first.id,accept,checker);
+    assert.equal(payrollCapacity(db,made.facilityId).available,early.amountCents);
+    // With an approved list, confirmed payroll is the ceiling again.
+    assert.equal((await api(path)).rows.find((r:any)=>r.kind==='PAYROLL').rosterPending,false);
     const before=count();
     await api(path,undefined,createSessionForUser('usr_sme2_owner'),403);
     await api(path,{...request,amountCents:''},maker,400);

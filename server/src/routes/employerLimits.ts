@@ -29,12 +29,15 @@ function limits(db:Db,s:Row){
   const facilities=db.prepare("SELECT id,facility_no,fee_bps FROM facilities WHERE obligor_id=? AND obligor_type='SME' AND product_family='PAYROLL_FINANCING' AND status NOT IN ('SETTLED','WRITTEN_OFF') AND NOT EXISTS (SELECT 1 FROM payroll_application_intents i WHERE i.application_id=facilities.application_id AND i.kind='LOAN')").all(s.id);
   const pf=product(db,true);
   const net=confirmedNetPayroll(db,String(s.id)).cents;
+  // A new employer may get its limit before its first staff list is approved. No salary can be paid
+  // until then, and once a list is approved the limit follows confirmed payroll.
+  const rosterPending=!db.prepare("SELECT 1 FROM employee_roster_periods WHERE sme_id=? AND status='CONFIRMED'").get(s.id);
   for(const f of facilities.length?facilities:[{id:'NEW',facility_no:'',fee_bps:pf?.fee_bps}]){
     const target=String(f.id),c=target==='NEW'?undefined:payrollCapacity(db,target);
     const last=approvedLimit(db,s.id,'PAYROLL',target);
     rows.push({kind:'PAYROLL',target,label:'Payroll financing'+(c?' / '+f.facility_no:''),cap:c?.cap??null,
       used:c?.used??0,reserved:c?.reserved??0,free:c?.available??0,review:last?.review_on,expiry:last?.expires_on,
-      min:1,max:Math.min(Number(pf?.max_amount_cents||0),payrollCeiling(net,Number(f.fee_bps??300))),enabled:!!s.payroll_financing_enabled&&(!c||c.status==='ACTIVE')});
+      rosterPending,min:1,max:rosterPending?Number(pf?.max_amount_cents||0):Math.min(Number(pf?.max_amount_cents||0),payrollCeiling(net,Number(f.fee_bps??300))),enabled:!!s.payroll_financing_enabled&&(!c||c.status==='ACTIVE')});
   }
   const aggregate=approvedLimit(db,s.id,'AGGREGATE',s.id),used=advanceUsage(db,s.id);
   const people=employees.map(e=>{
@@ -82,7 +85,7 @@ function validate(db:Db,r:Row){
   const row=limits(db,s).find(x=>x.kind===r.kind&&x.target===r.target_id);
   if(!row||!row.enabled)throw new Invalid('This facility, programme or employee is no longer available.',409);
   if(r.amount_cents<row.used+(row.reserved??0))throw new Invalid('The limit cannot be less than the amount used and reserved.',409);
-  if(r.amount_cents<(row.min??0)||r.amount_cents>(row.max??Number.MAX_SAFE_INTEGER))throw new Invalid('Limit outside the product or salary range.');
+  if(r.amount_cents<(row.min??0)||r.amount_cents>(row.max??Number.MAX_SAFE_INTEGER))throw new Invalid(r.kind==='PAYROLL'&&!row.max?'No active employees on the approved staff list. Update the monthly roll call first.':'Limit outside the product or salary range.');
   const p=product(db,r.kind==='PAYROLL');
   if(!p||p.status!=='ACTIVE')throw new Invalid('Activate this product first.');
   if(r.kind==='PAYROLL'&&r.target_id==='NEW'){
