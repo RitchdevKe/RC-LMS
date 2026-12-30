@@ -24,6 +24,7 @@ function PasswordField({label,value,set}:{label:string;value:string;set:(v:strin
 }
 
 export function PasswordRecovery({initial,portal,onBack}:{initial:string;portal:string;onBack:(email:string)=>void}) {
+  const portalName=({ADMIN:'Main',AFFILIATE:'Sales',CLIENT:'SME',SME:'Payroll',EMPLOYEE:'Staff'} as Record<string,string>)[portal];
   const [email,setEmail]=useState(initial.includes('@')?initial.trim():'');
   const [step,show]=useState<'request'|'verify'|'complete'|'done'>('request');
   const [code,setCode]=useState('');
@@ -34,6 +35,8 @@ export function PasswordRecovery({initial,portal,onBack}:{initial:string;portal:
   const [error,setError]=useState('');
   const [seconds,count]=useState(0);
   const [sentAt,sent]=useState(0);
+  const [resent,setResent]=useState(false);
+  const editAddress=()=>{ setCode(''); setError(''); show('request'); };
 
   useEffect(()=>{
     if(!sentAt || step!=='verify') return;
@@ -52,6 +55,7 @@ export function PasswordRecovery({initial,portal,onBack}:{initial:string;portal:
         method:'POST',body:JSON.stringify({email:email.trim(),portal,...extra})
       });
       if(action==='request') {
+        setResent(step==='verify');
         setCode('');count(60);sent(Date.now());show('verify');
       } else if(action==='verify'){
         setCode('');setProof(result.proof);show('complete');
@@ -71,12 +75,13 @@ export function PasswordRecovery({initial,portal,onBack}:{initial:string;portal:
   return <form key={step} onSubmit={e=>{e.preventDefault();void submit(step);}} className="mt-5 space-y-3 text-sm">
     <fieldset disabled={busy} className="min-w-0 space-y-3">
       {step==='request'?<>
-        <p>Enter your registered email to receive a six-digit reset code. If you sign in by phone, use the email on your account.</p>
+        <p>Enter your <strong>{portalName} portal</strong> sign-in email. We’ll send a six-digit code if the address matches an active login here.</p>
         <label htmlFor="recovery-email" className="block font-semibold">Email address</label>
         <input id="recovery-email" type="email" className={field} required autoFocus maxLength={254} autoComplete="email"
           autoCapitalize="none" spellCheck={false} value={email} onChange={e=>setEmail(e.target.value)}/>
       </>:step==='verify'?<>
-        <p role="status" className="break-words">If <strong>{email}</strong> is registered here, check your inbox and spam folder. The latest code expires in 5 minutes.</p>
+        <p role="status" className="break-words">{resent?'Another reset was requested':'Reset requested'} for <strong>{email.trim()}</strong> on the {portalName} portal. Check your inbox and spam folder for <strong>Reset your MKASH {portalName} password</strong>. The code expires in 5 minutes.</p>
+        <button type="button" className={link} onClick={editAddress}>Change email address</button>
         <label htmlFor="recovery-code" className="block font-semibold">Email reset code</label>
         <input id="recovery-code" className={field+' text-center tracking-[.25em]'} inputMode="numeric"
           autoComplete="one-time-code" required autoFocus value={code} onChange={e=>setCode(e.target.value.replace(/\D/g,'').slice(0,6))}/>
@@ -95,6 +100,7 @@ export function PasswordRecovery({initial,portal,onBack}:{initial:string;portal:
           onClick={()=>void submit('request')}>{seconds?'Resend in '+seconds+'s':'Resend code'}</button>}
       </div>
     </fieldset>
+    {step==='verify' && <p className="text-sm">No email? Check that you normally sign in to this portal with the address above. Wait one minute before resending. After several requests, wait 15 minutes.</p>}
     <p className="text-xs text-white/85">No email access? Call <a className="font-semibold text-[#7BE495]" href="tel:+254722592592">0722 592 592</a>.</p>
   </form>;
 }

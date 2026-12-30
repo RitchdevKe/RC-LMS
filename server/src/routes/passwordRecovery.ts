@@ -16,10 +16,10 @@ const digest = (value:string) => createHmac('sha256',secret).update(value).diges
 const lifetime = 300_000;
 const portals:Record<string,string> = {ADMIN:'Main', AFFILIATE:'Sales', EMPLOYEE:'Staff', CLIENT:'SME', SME:'Payroll'};
 
-function audit(db:DatabaseSync,user:LoginUser,action:string,verified=false) {
+function audit(db:DatabaseSync,user:LoginUser,action:string,verified=false,reference=newId('rec')) {
   db.prepare(`INSERT INTO audit_events(id,correlation_id,actor_user_id,actor_role,portal,sme_id,action,entity_type,entity_id,reason,created_at)
     VALUES(?,?,?,?,?,?,?,'USER',?,'Email password recovery',?)`)
-    .run(newId('aud'),newId('rec'),verified?user.id:'SERVICE:password-recovery',verified?user.role:'SYSTEM',
+    .run(newId('aud'),reference,verified?user.id:'SERVICE:password-recovery',verified?user.role:'SYSTEM',
       user.portal,user.sme_id,action,user.id,nowNairobiISO());
 }
 
@@ -27,6 +27,7 @@ export function passwordRecovery(clientIp:(req:Request)=>string) {
   const router=Router();
   router.post('/:step',(req,res)=>{
     const {step}=req.params;
+    res.set('Cache-Control','private, no-store');
     const db=getDb(), portal=loginPortal(req);
     const email=typeof req.body?.email==='string' ? req.body.email.trim().toLowerCase() : '';
     if (!Object.hasOwn(portals,portal) || !validMailbox(email))
@@ -44,21 +45,36 @@ export function passwordRecovery(clientIp:(req:Request)=>string) {
     if (step==='request') {
       if (limited(db,'recovery-request:'+ip,12,900000))
         return void res.status(429).json({error:'Too many requests. Try again in 15 minutes.'});
-      // Respond before looking up the mailbox or waiting for the email provider.
-      res.status(202).json({accepted:true});
+      // Keep the public result identical for every address. Only the audit trail
+      // distinguishes a missing account, cooldown and provider failure.
+      const reference=newId('rec');
+      res.set('X-Recovery-Reference',reference).status(202).json({accepted:true});
       const user=loginUser(db,email,portal);
-      if (!user || user.email.toLowerCase()!==email || limited(db,'recovery-send:'+user.id,1,60000) ||
-          limited(db,'recovery-mailbox:'+email,4,900000) || limited(db,'recovery-total',40,86400000)) return;
+      if (!user || user.email.trim().toLowerCase()!==email) {
+        db.prepare(`INSERT INTO audit_events(id,correlation_id,actor_user_id,actor_role,portal,action,entity_type,entity_id,reason,created_at)
+          VALUES(?,?,'SERVICE:password-recovery','SYSTEM',?,'PASSWORD_RECOVERY_NO_MATCH','PASSWORD_RECOVERY',?,'No unique active login for this portal',?)`)
+          .run(newId('aud'),reference,portal,reference,nowNairobiISO());
+        return;
+      }
+      const log=(action:string)=>audit(db,user,'PASSWORD_RECOVERY_'+action,false,reference);
+      if (limited(db,'recovery-send:'+user.id,1,60000)) return log('COOLDOWN');
+      if (limited(db,'recovery-mailbox:'+email,4,900000) || limited(db,'recovery-total',40,86400000))
+        return log('LIMITED');
       const code=String(randomInt(1000000)).padStart(6,'0');
-      const item:Recovery={binding:fingerprint(user),expires:now+lifetime,code:digest(code)};
-      records.set(user.id,item);
+      const binding=fingerprint(user);
       const name=portals[portal];
-      void sendAccountMail(user,'Reset your MKASH '+name+' password',
-        'Your MKASH '+name+' password reset code is '+code+'.\n\nEnter it on the '+name+' portal within 5 minutes. Never share this code. If you did not request a reset, ignore this email. Your password has not changed.')
-        .then(()=>audit(db,user,'PASSWORD_RECOVERY_EMAIL_ACCEPTED'),()=>{
-          if (records.get(user.id)===item) records.delete(user.id);
-          audit(db,user,'PASSWORD_RECOVERY_EMAIL_FAILED');
-        }).catch(()=>console.error('Password recovery audit failed'));
+      const previous=records.get(user.id);
+      log('REQUESTED');
+      void sendAccountMail({email:user.email.trim()},'Reset your MKASH '+name+' password',
+        'Your MKASH '+name+' password reset code is '+code+'.\n\nEnter it on the '+name+' portal within 5 minutes. Never share this code. If you did not request a reset, ignore this email. Your password has not changed.',reference)
+        .then(()=>{
+          // Start validity at mail acceptance. A failed resend leaves the prior code usable.
+          // A code already verified in another tab must never be replaced by an in-flight resend.
+          const pending=records.get(user.id);
+          if (!pending || pending===previous)
+            records.set(user.id,{binding,expires:Date.now()+lifetime,code:digest(code)});
+          log('EMAIL_ACCEPTED');
+        },()=>log('EMAIL_FAILED')).catch(()=>console.error('Password recovery audit failed'));
       return;
     }
 

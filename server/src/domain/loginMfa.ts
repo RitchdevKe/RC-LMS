@@ -77,7 +77,7 @@ export function loginUser(db:DatabaseSync, identifier:string, portal:string) {
   // on the Staff portal only. Never fall through to another account on suspension.
   if(portal==='EMPLOYEE'){
     const login=db.prepare(`SELECT a.user_id FROM staff_registrations r
-      JOIN staff_portal_access a ON a.registration_id=r.id WHERE r.phone=? OR r.email=?`)
+      JOIN staff_portal_access a ON a.registration_id=r.id WHERE r.phone=? OR lower(trim(r.email))=lower(trim(?))`)
       .get(phone,identifier);
     if(login){
       const real=db.prepare("SELECT * FROM users WHERE id=? AND status='ACTIVE'").get(login.user_id) as LoginUser|undefined;
@@ -206,14 +206,25 @@ export function validMailbox(value:string) {
   return value.length<=254 && /^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(value);
 }
 
-export async function sendAccountMail(user:Pick<LoginUser,'email'>,subject:string,text:string) {
+export async function sendAccountMail(user:Pick<LoginUser,'email'>,subject:string,text:string,deliveryKey?:string) {
   if (!emailEnabled() || !validMailbox(user.email)) throw Error('Email unavailable');
-  const response=await fetch('https://api.resend.com/emails',{
-    method:'POST',redirect:'error',signal:AbortSignal.timeout(12000),
-    headers:{'Content-Type':'application/json','Authorization':'Bearer '+process.env.RESEND_API_KEY},
-    body:JSON.stringify({from:'MKASH <signin@noreply.mkash.co.ke>',to:[user.email],subject,text})
-  });
-  if (!response.ok || !(await response.json())?.id) throw Error('Email declined');
+  const body=JSON.stringify({from:'MKASH <signin@noreply.mkash.co.ke>',to:[user.email],subject,text});
+  for (let attempt=0; ; attempt++) {
+    let response: Response | undefined;
+    try {
+      response=await fetch('https://api.resend.com/emails',{
+        method:'POST',redirect:'error',signal:AbortSignal.timeout(12000),
+        headers:{'Content-Type':'application/json','Authorization':'Bearer '+process.env.RESEND_API_KEY,
+          ...(deliveryKey?{'Idempotency-Key':deliveryKey}:{})},
+        body
+      });
+      if (response.ok && (await response.json())?.id) return;
+    } catch { /* Do not log the request or response, which could contain a code. */ }
+    // A retry must reuse the same message, code and provider idempotency key.
+    if (!deliveryKey || attempt>0 || (response && !response.ok && response.status<500 && ![408,429].includes(response.status)))
+      throw Error('Email delivery unconfirmed');
+    await new Promise(resolve=>setTimeout(resolve,1100));
+  }
 }
 
 export function clearPasswordAttempts(db:DatabaseSync,userId:string) {

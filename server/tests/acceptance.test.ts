@@ -97,6 +97,47 @@ test('Authenticator replacement requires a separate, single-use proof and leaves
   } finally {server.close();process.env=env;globalThis.fetch=original;}
 });
 
+test('Recovery retries transient mail failures once, keeps the previous code on failure and records safe outcomes',async()=>{
+  const db=setupFreshDb(), server=http.createServer(createApp());
+  const original=globalThis.fetch, env=process.env, clock=Date.now;
+  const userEmail='admin@ritchcapital.co.ke';
+  const messages:{body:string,key:string}[]=[];
+  const actions=()=>db.prepare("SELECT action FROM audit_events WHERE action LIKE 'PASSWORD_RECOVERY_%' ORDER BY rowid").all().map(r=>String(r.action));
+  await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));
+  const url='http://127.0.0.1:'+(server.address() as import('node:net').AddressInfo).port+'/api/auth/recovery/';
+  const post=(step:string,body:object={})=>original(url+step,{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({portal:'ADMIN',email:userEmail,...body})});
+  try{
+    process.env={...env,MKASH_EMAIL_OTP_ENABLED:'true',RESEND_API_KEY:'re_'+crypto.randomUUID()};
+    globalThis.fetch=async(input,options)=>{
+      assert.equal(String(input),'https://api.resend.com/emails');
+      messages.push({body:String(options?.body),key:new Headers(options?.headers).get('Idempotency-Key')||''});
+      if(messages.length===1)return Response.json({},{status:503});
+      if(messages.length===2)return Response.json({id:'simulated'});
+      return Response.json({},{status:422});
+    };
+    const first=await post('request',{email:'  '+userEmail.toUpperCase()+' '});
+    assert.equal(first.status,202);
+    assert.equal(first.headers.get('x-recovery-reference'),messages[0].key);
+    for(let i=0;i<50&&!actions().includes('PASSWORD_RECOVERY_EMAIL_ACCEPTED');i++)await new Promise(resolve=>setTimeout(resolve,60));
+    assert.equal(messages.length,2);
+    assert.ok(messages[0].key&&messages[0].key===messages[1].key&&messages[0].body===messages[1].body);
+    const code=JSON.parse(messages[0].body).text.match(/code is (\d{6})/)[1];
+    await post('request');
+    assert.equal(messages.length,2);
+    assert.ok(actions().includes('PASSWORD_RECOVERY_COOLDOWN'));
+    await post('request',{email:'no-login@example.invalid'});
+    assert.ok(actions().includes('PASSWORD_RECOVERY_NO_MATCH'));
+    const start=clock();
+    Date.now=()=>start+62000;
+    await post('request');
+    assert.equal(messages.length,3);
+    assert.ok(actions().includes('PASSWORD_RECOVERY_EMAIL_FAILED'));
+    assert.equal((await post('verify',{code})).status,200);
+    assert.ok(!JSON.stringify(db.prepare("SELECT reason,after_json FROM audit_events WHERE action LIKE 'PASSWORD_RECOVERY_%'").all()).includes(code));
+  }finally{Date.now=clock;globalThis.fetch=original;process.env=env;server.close();}
+});
+
 test('Recovery emails are private, single-use, portal-bound and leave existing MFA in place',async()=>{
   const db=setupFreshDb(), server=http.createServer(createApp());
   const {hashPassword,checkPassword}=await import('../src/domain/passwords.js');
