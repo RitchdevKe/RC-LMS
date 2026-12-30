@@ -10749,6 +10749,20 @@ test('Employer payment channels require evidence and an independent decision bef
       assert.equal(revised.batch.version,++version);
       assert.equal(revised.batch.pending_payment_reviews,0);
     }
+    const {ingestC2bTransaction}=await import('../src/domain/mpesaDaraja.js');
+    const {transaction:tx}=ingestC2bTransaction(db,{transId:'PENDINGREV01',amountKes:20,msisdn:'254700000001',
+      sourceChannel:'SANDBOX_SIMULATED',billRefNumber:'NOACCOUNT',actorUserId:'usr_admin_1'});
+    const submitted=await call('/mpesa/c2b/'+tx.id+'/allocate',{smeId:'sme_1',allocations:[
+      {advanceId:'sa_seed_1',amountCents:2000,balanceCents:balance}]});
+    assert.equal(submitted.status,202,await submitted.clone().text());
+    const resolve=await call('/finance/reconciliations/'+tx.reconciliation_id+'/resolve',{notes:'Close exception'});
+    assert.equal(resolve.status,400);
+    db.prepare("UPDATE reconciliation_entries SET match_status='RESOLVED',variance_cents=0 WHERE id=?").run(tx.reconciliation_id);
+    const approved=await approveRecordedPayment(submitted);
+    assert.equal(approved.status,200,await approved.clone().text());
+    assert.equal(db.prepare('SELECT allocation_status FROM mpesa_c2b_transactions WHERE id=?').get(tx.id)!.allocation_status,'ALLOCATED');
+    assert.equal(db.prepare('SELECT total_sa_deduction_cents FROM payroll_batches WHERE id=?').get(batch.id)!.total_sa_deduction_cents,balance-2000);
+    version++;
     assert.equal((await call(path+'/sme-approve',{version},owner)).status,200);
   }finally{server.close()}
 });

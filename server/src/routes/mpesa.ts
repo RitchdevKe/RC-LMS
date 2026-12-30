@@ -1043,6 +1043,26 @@ function matchToAdvances(req: Request, res: Response, hold: (summary: any) => bo
   const priorReview=!!review && !!db.prepare(`SELECT 1 FROM manual_repayments WHERE record_id=? AND maker=? AND status='PENDING'
      AND reference=? AND borrower_id=? AND family='SALARY_ADVANCE' AND json_extract(summary_json,'$.employerAccount') IS NULL`)
      .get('C2B:'+payment.id,review,payment.trans_id,smeId);
+  // A legacy exception closure can leave real money in suspense. Revalidate
+  // only inside the existing independent approval transaction. The handler
+  // rolls this change back on any difference from the maker's signed proposal.
+  if(review){
+    db.prepare(`UPDATE reconciliation_entries AS r SET match_status='UNMATCHED'
+      WHERE r.id=? AND r.match_status='RESOLVED' AND r.direction='INBOUND' AND r.channel='MPESA'
+      AND r.matched_entity_type='MPESA_C2B' AND r.matched_entity_id=? AND r.amount_cents=? AND r.statement_ref=?
+      AND r.matched_ref IS NULL AND r.variance_cents=0 AND r.imported_by IS NULL
+      AND NOT EXISTS (SELECT 1 FROM advance_payment_allocations p WHERE p.statement_id=r.id)
+      AND NOT EXISTS (SELECT 1 FROM payment_receipts p WHERE p.channel='MPESA' AND p.external_ref=r.statement_ref COLLATE NOCASE)
+      AND EXISTS (SELECT 1 FROM journals j JOIN journal_lines jl ON j.id=jl.journal_id
+        WHERE j.status='POSTED' AND j.source_event_id='C2B_SUSP_'||r.matched_entity_id
+        AND jl.account_code='2200' AND jl.credit_cents=r.amount_cents AND jl.subledger_ref=r.statement_ref)
+      AND NOT EXISTS (SELECT 1 FROM journals j JOIN journal_lines jl ON j.id=jl.journal_id
+        WHERE j.status='POSTED' AND jl.account_code='2200' AND jl.debit_cents>0 AND jl.subledger_ref=r.statement_ref)
+      AND EXISTS (SELECT 1 FROM manual_repayments m WHERE m.record_id='C2B:'||r.matched_entity_id
+        AND m.status='PENDING' AND m.maker=? AND m.maker<>? AND m.borrower_id=? AND m.family='SALARY_ADVANCE'
+        AND json_extract(m.summary_json,'$.statement')=r.id)`)
+      .run(payment.reconciliation_id,payment.id,payment.amount_cents,payment.trans_id,review,req.auth!.userId,smeId);
+  }
   const amounts = new Map<string, { amountCents: number; balanceCents: number }>();
   for (const r of Array.isArray(rows) ? rows : []) {
     if (!r || typeof r.advanceId !== 'string' || amounts.has(r.advanceId) || !Number.isSafeInteger(r.amountCents) || r.amountCents < 1 ||

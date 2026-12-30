@@ -16,7 +16,8 @@ export function findOutboundEvidence(db: DatabaseSync, ref: string, rail: string
 
 /** The refusal to show when the only matching line was keyed in by the person now trying to use it. */
 /** Why a statement line may not be closed by this user, or null. Closing a break hides it from review, so it needs a second person. */
-export function reconResolveError(entry: { imported_by?: unknown }, actorId: string, notes: unknown, matchedRef?: unknown): string | null {
+export function reconResolveError(entry: { imported_by?: unknown; matched_entity_type?:unknown }, actorId: string, notes: unknown, matchedRef?: unknown): string | null {
+  if (entry.matched_entity_type==='MPESA_C2B')return 'Match the paybill receipt to the employer account in Payments. Closing the exception does not allocate a payment.';
   if (typeof notes !== 'string' || !notes.trim()) return 'Enter the resolution reason and supporting reference.';
   if (notes.length > 2000 || (matchedRef !== undefined && matchedRef !== null && (typeof matchedRef !== 'string' || matchedRef.length > 120))) {
     return 'Resolution notes are limited to 2,000 characters and the matched reference to 120.';
