@@ -65,7 +65,7 @@ export function statementModel(s: any) {
       ['Monthly instalment', s.plan && balance > 0 ? formatKes(s.plan.monthlyInstalmentCents) : ''], ['Overdue now', s.plan?.arrearsCents ? formatKes(s.plan.arrearsCents) : ''],
       ['Repayment date', s.plan?.repaymentDay && balance > 0 ? `${ordinal(s.plan.repaymentDay)} of each month` : ''], ['Paid in advance', s.plan?.advanceCents ? formatKes(s.plan.advanceCents) : ''],
       ['Payment due', balance > 0 ? day(s.nextDue) : ''], ['Customer credit', s.creditHeld ? formatKes(s.creditHeld) : ''], ['Currency', 'KES']] as Array<[string, string]>).filter(([, v]) => v),
-    tiles: [['Amount advanced', formatKes(advanced)], s.fee != null && !charges ? ['Fee included', formatKes(s.fee)] : ['Interest and charges', formatKes(charges)], ['Paid to date', formatKes(paid)],
+    tiles: [['Amount advanced', formatKes(advanced)], s.family === 'SALARY_ADVANCE' && s.fee != null && !charges ? ['Fee included', formatKes(s.fee)] : ['Interest and charges', formatKes(charges)], ['Paid to date', formatKes(paid)],
       [balance < 0 ? 'In credit' : 'Balance due', formatKes(Math.abs(balance))]] as Array<[string, string]>,
     bars: [
       { title: 'Repayment progress', right: `${formatKes(paid)} of ${formatKes(billed)}`, pct: share(paid, billed), left: `${share(paid, billed)}% repaid`, note: balance > 0 ? `${formatKes(balance)} outstanding` : billed ? 'Fully paid' : 'Nothing advanced yet', good: true },

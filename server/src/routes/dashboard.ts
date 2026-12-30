@@ -1,5 +1,6 @@
 import {ADVANCE_REMAINING_CENTS_SQL} from '../domain/payrollEngine.js';
 import { OPEN_LOAN_DEMAND } from '../domain/loanDemand.js';
+import { INCOME_TYPES, incomeByMonth } from '../domain/loanFees.js';
 import { limited } from '../domain/loginMfa.js';
 import { askSeer, SeerDenied } from '../domain/seerAi.js';
 import { Router } from 'express';
@@ -89,8 +90,9 @@ dashboardRouter.get('/overview', requireSubmodule('dashboard:overview', 'dashboa
     facilityTotals.disbursed_principal_cents + saExposure.sa_total_disbursed_cents;
   const totalOutstanding =
     facilityTotals.outstanding_principal_cents + saExposure.sa_outstanding_cents;
-  const totalRevenueCents =
-    facilityTotals.accrued_interest_fees_cents + saExposure.sa_fee_income_cents;
+  // Income comes from the books, so this always agrees with Accounting.
+  const income = incomeByMonth(db);
+  const totalRevenueCents = income.reduce((n, r) => n + r.cents, 0);
   const par30Pct =
     totalOutstanding > 0
       ? Number(((facilityTotals.par_gt_30_cents / totalOutstanding) * 100).toFixed(2))
@@ -221,12 +223,17 @@ dashboardRouter.get('/overview', requireSubmodule('dashboard:overview', 'dashboa
     );
   const collectionsSpark = buildCumulativeSeries((ym) => rcpByMonthMap.get(ym) || 0, priorCleared);
   const revenueSpark = buildCumulativeSeries(
-    (ym) =>
-      facRowsAll.filter((r) => r.ym === ym).reduce((a, b) => a + b.accrued_interest_fees_cents, 0) +
-      saRowsAll.filter((r) => r.ym === ym).reduce((a, b) => a + b.processing_fee_cents, 0),
-    facRowsAll.filter((r) => r.ym < firstYm).reduce((a, b) => a + b.accrued_interest_fees_cents, 0) +
-      saRowsAll.filter((r) => r.ym < firstYm).reduce((a, b) => a + b.processing_fee_cents, 0)
+    (ym) => income.filter((r) => r.ym === ym).reduce((n, r) => n + r.cents, 0),
+    income.filter((r) => r.ym < firstYm).reduce((n, r) => n + r.cents, 0)
   );
+  const incomeBreakdown = {
+    totalCents: totalRevenueCents,
+    monthCents: income.filter((r) => r.ym === anchorYm).reduce((n, r) => n + r.cents, 0),
+    types: INCOME_TYPES.map((t) => {
+      const rows = income.filter((r) => r.type === t.id);
+      return { ...t, cents: rows.reduce((n, r) => n + r.cents, 0), monthCents: rows.filter((r) => r.ym === anchorYm).reduce((n, r) => n + r.cents, 0) };
+    }).filter((t) => t.id !== 'other' || t.cents),
+  };
 
   // Tier 1: 10 Core Metric Cards (100% SQLite-derived KPIs & sparklines)
   const coreMetrics = [
@@ -464,6 +471,7 @@ dashboardRouter.get('/overview', requireSubmodule('dashboard:overview', 'dashboa
     readiness,
     canViewLedger: can('loans:register'),
     coreMetrics: widget('wgt_core_kpis') ? coreMetrics : [],
+    incomeBreakdown: widget('wgt_core_kpis') ? incomeBreakdown : null,
     monthlyPerformance: widget('wgt_disbursement_velocity') ? monthlyPerformance : [],
     productDiversity: widget('wgt_product_mix') ? productDiversity : [],
     originationFunnel: widget('wgt_par_funnel') ? originationFunnel : [],

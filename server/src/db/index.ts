@@ -1,4 +1,5 @@
 import { installInstalments } from '../domain/instalments.js';
+import { ensureChartOfAccounts } from '../domain/ledgerEngine.js';
 import {installPaymentNotices} from '../domain/paymentNotices.js';
 import {installLoanAccounts} from '../domain/loanAccounts.js';
 import { hashPassword } from '../domain/passwords.js';
@@ -1267,6 +1268,7 @@ function openDatabase(resolved: string): DatabaseSync {
   installRecordProvenance(db);
   installLoanAccounts(db);
   installInstalments(db);
+  ensureChartOfAccounts(db);
   installPaymentNotices(db);
   return db;
 }

@@ -46,7 +46,7 @@ test('SME loans: any amount, tenure in days or months, backdated loans, drawdown
     assert.deepEqual([shortLoan.start_date, shortLoan.next_due_date, shortLoan.maturity_date], [past, addCalendarDaysISO(past, 14), addCalendarDaysISO(past, 14)]);
 
     // A backdated payout must agree with the bank line, and cannot be in the future or in a closed month.
-    line('OUT-A', 'OUTBOUND', 9000000, past);
+    line('OUT-A', 'OUTBOUND', 8820000, past); // 90,000 less the 2% processing fee
     const pay = { statementRef: 'OUT-A', disburseImmediately: true };
     assert.equal((await approve(long.id, { ...pay, loanDate: addCalendarDaysISO(today, 1) })).status, 400);
     assert.equal((await approve(long.id, { ...pay, loanDate: '2026-02-31' })).status, 400);
@@ -86,7 +86,7 @@ test('SME loans: any amount, tenure in days or months, backdated loans, drawdown
     // Drawdowns on a credit line can be backdated too, but not to before the line started.
     const credit = (await apply({ structure: 'REVOLVING', tenorMonths: 12 })).json.application;
     const limit = (await approve(credit.id, { disburseImmediately: false, loanDate: past })).json.facility;
-    line('OUT-B', 'OUTBOUND', 1000000, paid);
+    line('OUT-B', 'OUTBOUND', 980000, paid);
     const draw = (drawdownDate?: string) => call(finance, `credit/facilities/${limit.id}/drawdown`, { amountKes: 10000, statementRef: 'OUT-B', drawdownDate });
     assert.equal((await draw(early)).status, 400);
     assert.equal((await draw()).status, 409);

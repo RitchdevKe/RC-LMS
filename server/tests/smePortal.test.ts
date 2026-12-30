@@ -83,7 +83,8 @@ test('SME portal: apply once, report a payment, request funds and upload valid p
       const names = Object.keys(values).filter((k) => cols.some((c) => c.name === k));
       db.prepare(`INSERT INTO reconciliation_entries(${names.join()}) VALUES(${names.map(() => '?').join()})`).run(...names.map((k) => values[k]));
     };
-    statement('rec_out', 'OUT-1', 'OUTBOUND', 500000);
+    const fee = Math.round(500000 * (Number(line.fee_bps) + Number(line.access_fee_bps)) / 10000);
+    statement('rec_out', 'OUT-1', 'OUTBOUND', 500000 - fee);
     db.prepare("UPDATE facilities SET status='ACTIVE', maturity_date='2099-01-01' WHERE id=?").run(line.id);
     const drawn = await call(finance, `credit/facilities/${line.id}/drawdown`, { amountKes: 5000, statementRef: 'OUT-1' });
     assert.equal(drawn.status, 201, drawn.json.error);

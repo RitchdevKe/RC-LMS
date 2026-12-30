@@ -21,6 +21,9 @@ import { Badge } from '../../components/common/Badge';
 import { MetricCard } from '../../components/common/MetricCard';
 import { Modal } from '../../components/common/Modal';
 
+/** SME loans charge the maintenance fee once per loan. */
+const oneFee = (family: string) => ['WORKING_CAPITAL', 'DIGITAL_INFRASTRUCTURE'].includes(family);
+
 interface ProductsSubmoduleProps {
   user?: AuthUser;
   productsData: {
@@ -293,7 +296,7 @@ export const ProductsSubmodule: React.FC<ProductsSubmoduleProps> = ({
                   <div className="rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-2.5">
                     <div className="text-[10px] text-[#4A5878]">Maintenance Fee</div>
                     <div className="font-mono-num font-bold text-[#162E6E]">
-                      {(Number(p.maintenance_fee_bps || 0) / 100).toFixed(2)}% / mo
+                      {(Number(p.maintenance_fee_bps || 0) / 100).toFixed(2)}%{oneFee(p.family) ? ' once' : ' / mo'}
                     </div>
                   </div>
                   <div className="rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-2.5">
@@ -506,15 +509,15 @@ export const ProductsSubmodule: React.FC<ProductsSubmoduleProps> = ({
           const invalidTerm=quoteProd.family==='INDIVIDUAL_LOAN'&&![1,2,3].includes(months);
           const feeAmt = Math.round((quotePrincipalKes * Number(quoteProd.fee_bps || 0)) / 10000);
           const accessAmt = Math.round((quotePrincipalKes * Number(quoteProd.access_fee_bps || 0)) / 10000);
-          const maintAmt = Math.round(quotePrincipalKes * (Number(quoteProd.maintenance_fee_bps || 0) / 10000) * months);
+          const maintAmt = Math.round(quotePrincipalKes * (Number(quoteProd.maintenance_fee_bps || 0) / 10000) * (oneFee(quoteProd.family) ? 1 : months));
           const interestAmt = quoteProd.family==='INDIVIDUAL_LOAN'?Math.round(quotePrincipalKes*Number(quoteProd.interest_rate_bps)*months/100)/100:Math.round(
             quotePrincipalKes * (Number(quoteProd.interest_rate_bps || 0) / 10000) * months
           );
           const totalFeesAndInterest = feeAmt + accessAmt + maintAmt + interestAmt;
           const netDisbursed = quoteProd.family==='INDIVIDUAL_LOAN'?quotePrincipalKes-interestAmt:
-            quoteProd.family === 'SALARY_ADVANCE' ? quotePrincipalKes - feeAmt - accessAmt : quotePrincipalKes;
+            quoteProd.family === 'SALARY_ADVANCE' || oneFee(quoteProd.family) ? quotePrincipalKes - feeAmt - accessAmt : quotePrincipalKes;
           const totalRepay = quoteProd.family==='INDIVIDUAL_LOAN'?quotePrincipalKes:
-            quoteProd.family === 'SALARY_ADVANCE'
+            quoteProd.family === 'SALARY_ADVANCE' || oneFee(quoteProd.family)
               ? quotePrincipalKes + maintAmt + interestAmt
               : quotePrincipalKes + totalFeesAndInterest;
           const totalCostPct =
@@ -562,7 +565,7 @@ export const ProductsSubmodule: React.FC<ProductsSubmoduleProps> = ({
                   <strong className="font-mono-num text-[#162E6E]">KES {accessAmt.toLocaleString()}</strong>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-[#4A5878]">Maintenance Fee ({(Number(quoteProd.maintenance_fee_bps || 0) / 100).toFixed(2)}% p.m.):</span>
+                  <span className="text-[#4A5878]">Maintenance Fee ({(Number(quoteProd.maintenance_fee_bps || 0) / 100).toFixed(2)}%{oneFee(quoteProd.family) ? ' once' : ' p.m.'}):</span>
                   <strong className="font-mono-num text-[#162E6E]">KES {maintAmt.toLocaleString()}</strong>
                 </div>
                 <div className="flex justify-between border-t border-[#DCE4F2] pt-2">
@@ -649,7 +652,7 @@ export const ProductsSubmodule: React.FC<ProductsSubmoduleProps> = ({
                 <label>Term in months <select value={term} onChange={e=>setTerm(Number(e.target.value))}>{[1,2,3].map(n=><option key={n}>{n}</option>)}</select></label>
                 <IndividualQuote amount={Math.round(contractAmountKes*100)} rate={contractProd.interest_rate_bps} days={term*30}/>
               </>}
-              <div><strong>Pricing Schedule:</strong> {(Number(contractProd.interest_rate_bps || 0) / 100).toFixed(2)}% p.m. (monthly) • Processing Fee {(Number(contractProd.fee_bps || 0) / 100).toFixed(2)}% • Access Fee {(Number(contractProd.access_fee_bps || 0) / 100).toFixed(2)}% • Maintenance Fee {(Number(contractProd.maintenance_fee_bps || 0) / 100).toFixed(2)}% p.m.</div>
+              <div><strong>Pricing Schedule:</strong> {(Number(contractProd.interest_rate_bps || 0) / 100).toFixed(2)}% p.m. (monthly) • Processing Fee {(Number(contractProd.fee_bps || 0) / 100).toFixed(2)}% • Access Fee {(Number(contractProd.access_fee_bps || 0) / 100).toFixed(2)}% • Maintenance Fee {(Number(contractProd.maintenance_fee_bps || 0) / 100).toFixed(2)}%{oneFee(contractProd.family) ? ' once per loan' : ' p.m.'}</div>
               <div><strong>Governing Law & Currency:</strong> Republic of Kenya • Kenya Shillings (KES)</div>
               <div className="pt-1 text-[11px] text-[#4A5878]">
                 <strong>Policy Clauses:</strong> {parseRuleChips(contractProd.rules_json).join(' • ')}

@@ -98,7 +98,8 @@ export const GenerateInvoiceModal: React.FC<GenerateInvoiceModalProps> = ({
     if (!fac) return;
     const outKes = Math.round(Number(fac.outstanding_principal_cents || 0) / 100);
     const monthlyRate = Number(fac.interest_rate_bps || 0) / 10000;
-    const maintRate = Number(fac.maintenance_fee_bps || 0) / 10000;
+    // SME loans carry their maintenance fee once, inside the instalments.
+    const maintRate = ['WORKING_CAPITAL', 'DIGITAL_INFRASTRUCTURE'].includes(fac.product_family) ? 0 : Number(fac.maintenance_fee_bps || 0) / 10000;
     const contact = lookupContact(fac.obligor_type, fac.obligor_id);
     setObligorName(fac.obligor_name);
     setProductFamily(fac.product_family);

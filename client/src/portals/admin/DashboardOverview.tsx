@@ -37,6 +37,7 @@ interface OverviewPayload {
     tone: string;
     sparkline: number[];
   }>;
+  incomeBreakdown?: { totalCents: number; monthCents: number; types: Array<{ id: string; label: string; cents: number; monthCents: number }> } | null;
   monthlyPerformance: MonthlyPerfPoint[];
   productDiversity: DiversitySlice[];
   originationFunnel: Array<{ stage: string; count: number; pct: number }>;
@@ -338,6 +339,24 @@ export const DashboardOverview: React.FC<{
               />
             ))}
           </div>
+          {data.incomeBreakdown && (
+            <div className="mt-3 rounded-2xl border border-[#DCE4F2] bg-white p-4 shadow-xs">
+              <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+                <h2 className="text-sm font-bold text-[#162E6E]">Fee &amp; interest income</h2>
+                <p className="text-xs text-[#4A5878]">Total <b className="font-mono-num text-[#0F1B3D]">{formatKes(data.incomeBreakdown.totalCents)}</b> · This month <b className="font-mono-num text-[#0F1B3D]">{formatKes(data.incomeBreakdown.monthCents)}</b></p>
+              </div>
+              <dl className="mt-3 grid grid-cols-2 gap-2 lg:grid-cols-4">
+                {data.incomeBreakdown.types.map((t) => (
+                  <div key={t.id} className="min-w-0 rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-3">
+                    <dt className="text-xs text-[#4A5878]">{t.label}</dt>
+                    <dd className="font-mono-num break-words text-sm font-extrabold text-[#0F1B3D]">{formatKes(t.cents)}</dd>
+                    <dd className="text-[11px] text-[#4A5878]">{formatKes(t.monthCents)} this month</dd>
+                  </div>
+                ))}
+              </dl>
+              <p className="mt-2 text-[11px] text-[#4A5878]">Processing and access fees count when the money is paid out. Loan interest and maintenance fees count when they are repaid.</p>
+            </div>
+          )}
         </section>
       )}
 

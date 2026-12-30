@@ -733,7 +733,7 @@ export function releasePayrollBatch(
           memo: 'Payroll Financing batch drawdown',
         },
       ];
-      if (feeDelta>0) journalLines.push({accountCode:'4020',creditCents:feeDelta,subledgerRef:batch.batch_no,memo:'Payroll processing fee withheld at disbursement'});
+      if (feeDelta>0) journalLines.push({accountCode:'4030',creditCents:feeDelta,subledgerRef:batch.batch_no,memo:'Payroll processing fee withheld at disbursement'});
       if (mpesaPaidCents > 0) journalLines.push({ accountCode: '1020', creditCents: mpesaPaidCents, subledgerRef: batch.batch_no, memo: 'M-Pesa payroll payouts' });
       if(airtelPaidCents>0)journalLines.push({accountCode:'1021',creditCents:airtelPaidCents,subledgerRef:batch.batch_no,memo:'Airtel Money payroll payouts'});
       if (newlyPaidTotalCents > mpesaPaidCents+airtelPaidCents) {

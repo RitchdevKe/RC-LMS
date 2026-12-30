@@ -2,6 +2,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { companyFeePct } from './advanceFee.js';
 import { applicationProduct, familyProduct } from './products.js';
 import { loanPlan } from './instalments.js';
+import { feesTaken } from './loanFees.js';
 
 type Row = Record<string, any>;
 
@@ -60,7 +61,9 @@ export function repriceOpenLoans(db: DatabaseSync, smeId: string, columns: strin
   for (const f of loans) {
     if (!loanPlan(db, f.id)) continue;
     const terms: Row = companyLoanTerms(db, smeId, f.app_product ? applicationProduct(db, { product_id: f.app_product, product_family: f.product_family }) : familyProduct(db, f.product_family));
-    const moved = columns.filter((c) => Number(f[c] ?? 0) !== terms[c]);
+    // Fees already deducted from the payout stay as they were charged.
+    const taken = feesTaken(db, f.id) > 0;
+    const moved = columns.filter((c) => Number(f[c] ?? 0) !== terms[c] && !(taken && ['fee_bps', 'access_fee_bps'].includes(c)));
     if (!moved.length) continue;
     for (const c of moved) if (LOAN_TERMS.some((t) => t.column === c)) db.prepare(`UPDATE facilities SET ${c}=? WHERE id=?`).run(terms[c], f.id);
     const pick = (row: Row) => Object.fromEntries(moved.map((c) => [c, row[c]]));

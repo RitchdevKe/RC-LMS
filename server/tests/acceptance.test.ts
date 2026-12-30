@@ -5246,7 +5246,10 @@ test('FAC-01: Phase 4 Loans & Payroll Ops RBAC, Cross-Portal Isolation, 100%-Net
     });
     assert.equal((await drawWorkingCapital(0.001)).status, 400);
     assert.equal((await drawWorkingCapital(100000.01)).status,409);
-    seedFacilityStatement(db,'fac_wc_1','QA-WC-OUT','OUTBOUND',10000001);
+    // The bank line shows what was sent: the drawdown less its processing and access fees.
+    const lineFees = db.prepare("SELECT fee_bps f, access_fee_bps a FROM facilities WHERE id='fac_wc_1'").get()!;
+    const wcSent = 10000001 - Math.round(10000001 * Number(lineFees.f) / 10000) - Math.round(10000001 * Number(lineFees.a) / 10000);
+    seedFacilityStatement(db,'fac_wc_1','QA-WC-OUT','OUTBOUND',wcSent);
     const wcDrw = await drawWorkingCapital(100000.01);
     assert.equal(wcDrw.status, 201);
     const { drawdownId } = await wcDrw.json() as { drawdownId: string };
@@ -5255,7 +5258,7 @@ test('FAC-01: Phase 4 Loans & Payroll Ops RBAC, Cross-Portal Isolation, 100%-Net
     assert.equal((await replay.json() as { drawdownId: string }).drawdownId, drawdownId);
     assert.equal((await drawWorkingCapital(1)).status, 409);
     const payment = db.prepare('SELECT amount_cents FROM payment_instructions WHERE source_id = ?').get(drawdownId);
-    assert.equal(payment?.amount_cents, 10000001);
+    assert.equal(payment?.amount_cents, wcSent);
     const audDrw = db
       .prepare(`SELECT action FROM audit_events WHERE entity_id = 'fac_wc_1' AND action = 'FACILITY_DRAWDOWN_POSTED'`)
       .get() as { action: string } | undefined;
@@ -8373,7 +8376,7 @@ test('Payroll loan uses confirmed net salary, reserves its parent once, and move
     assert.equal(bill.interest_due_cents,191250);
     assert.equal(bill.total_amount_cents,4691250);
     assert.equal(bill.due_date,addCalendarDaysISO(String(bill.issue_date),30));
-    assert.equal(db.prepare("SELECT SUM(l.credit_cents) fee FROM journal_lines l JOIN journals j ON j.id=l.journal_id WHERE j.source_event_id=? AND l.account_code='4020'").get(batchId)!.fee,112500);
+    assert.equal(db.prepare("SELECT SUM(l.credit_cents) fee FROM journal_lines l JOIN journals j ON j.id=l.journal_id WHERE j.source_event_id=? AND l.account_code='4030'").get(batchId)!.fee,112500);
     const dr=db.prepare('SELECT * FROM facility_drawdowns WHERE payroll_batch_id=?').get(batchId)!;
     const finance=createSessionForUser('usr_finance_1');
     const incoming={facilityId:facility.id,drawdownId:dr.id,channel:'BANK_TRANSFER',amountKes:46912.5,externalRef:'PAYROLL-CHECK-1'};
@@ -9592,7 +9595,7 @@ test('SEC-FACILITIES: four eyes on approval, disbursement needs bank evidence, h
     // 2. A bank line named at approval must exist; a made-up reference is never booked.
     assert.equal((await decide(credit, { decision: 'APPROVE', statementRef: 'RTGS-INVENTED' })).status, 400);
     db.prepare(`INSERT INTO reconciliation_entries (id,statement_ref,channel,direction,value_date,counterparty,amount_cents,match_status,created_at)
-      VALUES ('qa_out_1','QA-BANK-OUT-1','BANK_TRANSFER','OUTBOUND',?,?,?,'UNMATCHED',?)`).run(today, made.application.borrower_name, kesToCents(300000), today);
+      VALUES ('qa_out_1','QA-BANK-OUT-1','BANK_TRANSFER','OUTBOUND',?,?,?,'UNMATCHED',?)`).run(today, made.application.borrower_name, kesToCents(294000), today); // after the 2% processing fee
     const approved = await decide(credit, { decision: 'APPROVE', statementRef: 'QA-BANK-OUT-1' });
     assert.equal(approved.status, 200);
     const { facility } = await approved.json() as { facility: { id: string; facility_no: string } };

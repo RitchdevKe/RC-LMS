@@ -103,7 +103,7 @@ export function ProductForm({ product, products, close, done }: {
           {number('Monthly interest (%)', 'rate')}
           {!interestOnly && number('Processing fee (%)', 'fee')}
           {!interestOnly && number('Access fee (%)', 'access')}
-          {!interestOnly && number('Maintenance fee (% a month)', 'maintenance')}
+          {!interestOnly && number(['WORKING_CAPITAL', 'DIGITAL_INFRASTRUCTURE'].includes(form.family) ? 'Maintenance fee (%), once per loan' : 'Maintenance fee (% a month)', 'maintenance')}
           {hasMinimum(form.family) && number('Minimum amount (KES)', 'min', '1')}
           {number('Maximum amount (KES)', 'max', '1')}
           <label className={label}>Status

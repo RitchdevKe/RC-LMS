@@ -415,10 +415,11 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
 
   const simMetrics = useMemo(() => {
     const rateBps = simProduct?.interest_rate_bps ?? 0;
-    const feeBps = simProduct?.fee_bps ?? 0;
+    const feeBps = (simProduct?.fee_bps ?? 0) + (simProduct?.access_fee_bps ?? 0);
     const months = Math.max(1, Math.round(simTenorDays / 30));
     const feeKes = Math.round((simAmountKes * feeBps) / 10000);
-    const totalInterestKes = Math.round(simAmountKes * (rateBps / 10000) * months);
+    // The maintenance fee is charged once and spread over the instalments.
+    const totalInterestKes = Math.round(simAmountKes * (rateBps / 10000) * months) + Math.round((simAmountKes * (simProduct?.maintenance_fee_bps ?? 0)) / 10000);
     const totalRepayableKes = simAmountKes + totalInterestKes;
     const netDisbursementKes = Math.max(0, simAmountKes - feeKes);
     // Rounded up to a whole shilling; the extra comes off the last instalment.
@@ -472,12 +473,12 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
 
   const applyMetrics = useMemo(() => {
     const rateBps = applyProduct?.interest_rate_bps ?? 0;
-    const feeBps = applyProduct?.fee_bps ?? 0;
+    const feeBps = (applyProduct?.fee_bps ?? 0) + (applyProduct?.access_fee_bps ?? 0);
     const maxKes = applyProduct ? Math.round(applyProduct.max_amount_cents / 100) : 50000000;
     const months = Math.max(1, Math.round((applyForm.tenorDays || 180) / 30));
     const amt = Math.max(0, applyForm.requestedAmountKes || 0);
     const feeKes = Math.round((amt * feeBps) / 10000);
-    const totalInterestKes = Math.round(amt * (rateBps / 10000) * months);
+    const totalInterestKes = Math.round(amt * (rateBps / 10000) * months) + Math.round((amt * (applyProduct?.maintenance_fee_bps ?? 0)) / 10000);
     const totalRepayableKes = amt + totalInterestKes;
     // Rounded up to a whole shilling; the extra comes off the last instalment.
     const monthlyInstalmentKes = Math.ceil(totalRepayableKes / months);
@@ -510,6 +511,8 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
       months,
       ratePct: (rateBps / 100).toFixed(2),
       feePct: (feeBps / 100).toFixed(2),
+      maintenancePct: (applyProduct?.maintenance_fee_bps ?? 0) / 100,
+      netKes: Math.max(0, amt - feeKes),
       maxKes,
       feeKes,
       totalInterestKes,
@@ -1310,7 +1313,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                         <span className="w-2 h-2 rounded-full bg-[#162E6E]" /> Principal
                       </span>
                       <span className="inline-flex items-center gap-1">
-                        <span className="w-2 h-2 rounded-full bg-[#17803A]" /> Int ({simMetrics.interestPct}%)
+                        <span className="w-2 h-2 rounded-full bg-[#17803A]" /> Interest &amp; maintenance ({simMetrics.interestPct}%)
                       </span>
                     </div>
                   </div>
@@ -1378,7 +1381,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                     <tr className="bg-[#F7F9FE] border-b border-[#DCE4F2] text-[#4A5878] uppercase tracking-wider">
                       <th className="py-2.5 px-4 font-semibold">Month</th>
                       <th className="py-2.5 px-4 font-semibold text-right">Principal</th>
-                      <th className="py-2.5 px-4 font-semibold text-right">Interest</th>
+                      <th className="py-2.5 px-4 font-semibold text-right">Interest and fees</th>
                       <th className="py-2.5 px-4 font-semibold text-right">Monthly Instalment</th>
                       <th className="py-2.5 px-4 font-semibold text-right">Ending Balance</th>
                     </tr>
@@ -1945,7 +1948,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                         <div key={inst.m} className="px-4 py-2 flex justify-between font-mono text-[11px]">
                           <span className="font-bold text-[#162E6E]">Month {inst.m}</span>
                           <span className="text-[#4A5878]">
-                            Prin {formatKes(inst.principal * 100)} + Int {formatKes(inst.interest * 100)}
+                            Principal {formatKes(inst.principal * 100)} + interest and fees {formatKes(inst.interest * 100)}
                           </span>
                           <span className="font-bold text-[#0F1B3D]">{formatKes(inst.total * 100)}</span>
                         </div>
@@ -2007,10 +2010,20 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                   </span>
                 </div>
                 <div className="flex justify-between pt-2">
-                  <span className="text-[#4A5878]">Monthly Rate / Fee</span>
-                  <span className="font-mono font-semibold">
-                    {applyMetrics.ratePct}% / mo &bull; {applyMetrics.feePct}%
-                  </span>
+                  <span className="text-[#4A5878]">Interest a month</span>
+                  <span className="font-mono font-semibold">{applyMetrics.ratePct}%</span>
+                </div>
+                <div className="flex justify-between gap-3 pt-2">
+                  <span className="text-[#4A5878]">Processing and access fees ({applyMetrics.feePct}%), off the payout</span>
+                  <span className="font-mono font-semibold">{formatKes(applyMetrics.feeKes * 100)}</span>
+                </div>
+                {applyMetrics.maintenancePct > 0 && <div className="flex justify-between gap-3 pt-2">
+                  <span className="text-[#4A5878]">Maintenance fee, once, in the instalments</span>
+                  <span className="font-mono font-semibold">{applyMetrics.maintenancePct}%</span>
+                </div>}
+                <div className="flex justify-between pt-2">
+                  <span className="text-[#4A5878]">You receive</span>
+                  <span className="font-mono font-bold text-[#0F1B3D]">{formatKes(applyMetrics.netKes * 100)}</span>
                 </div>
                 <div className="flex justify-between pt-2">
                   <span className="text-[#4A5878]">Est. Monthly Instalment</span>

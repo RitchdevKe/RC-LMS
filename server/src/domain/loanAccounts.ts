@@ -171,7 +171,7 @@ export function postPlan(db:DatabaseSync,fac:Row,receiptId:string,plan:NonNullab
  }
  const current={...fac};
  for(const p of plan.parts){
-   const a=!p.invoice&&p.charges?{principalCents:p.principal,accruedReduction:0,credits:planCredits(fac,p.principal,p.charges)}:receiptAllocation(current,p.invoice,p.amount);
+   const a=!p.invoice&&p.charges?{principalCents:p.principal,accruedReduction:0,credits:planCredits(fac,p.principal,p.charges,plan.split?.maintenanceCents)}:receiptAllocation(current,p.invoice,p.amount);
    if(a.principalCents!==p.principal)throw Error('Invoice allocation changed.');
    current.accrued_interest_fees_cents-=a.accruedReduction;
    credits.push(...a.credits);

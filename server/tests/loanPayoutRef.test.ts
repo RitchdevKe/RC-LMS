@@ -35,18 +35,18 @@ test('A loan can be approved and paid out with an automatic reference, and its b
     assert.equal(done.status, 200, done.body.error);
     const loan = done.body.facility;
     assert.deepEqual([loan.start_date, loan.outstanding_principal_cents, done.body.payoutRef], [past, 31000000, 'PAY-' + loan.facility_no]);
-    assert.deepEqual(payout(loan.id).map((p) => [p.provider_ref, p.amount_cents, p.status]), [['PAY-' + loan.facility_no, 31000000, 'SUCCESS']]);
+    assert.deepEqual(payout(loan.id).map((p) => [p.provider_ref, p.amount_cents, p.status]), [['PAY-' + loan.facility_no, 30380000, 'SUCCESS']]);
     assert.equal((await approve('usr_credit_1', app.id)).status, 400); // never paid twice
 
     // A different amount stays open; the real line links to the loan once, and a second one does not.
-    assert.equal((await bank('KCB-1', 310001, past, app.borrower_name)).body.entry.match_status, 'UNMATCHED');
-    const linked = (await bank('KCB-2', 310000, addCalendarDaysISO(past, 1), app.borrower_name)).body.entry;
+    assert.equal((await bank('KCB-1', 310000, past, app.borrower_name)).body.entry.match_status, 'UNMATCHED');
+    const linked = (await bank('KCB-2', 303800, addCalendarDaysISO(past, 1), app.borrower_name)).body.entry;
     assert.deepEqual([linked.match_status, linked.matched_entity_id], ['MATCHED', payout(loan.id)[0].id]);
-    assert.equal((await bank('KCB-3', 310000, past, app.borrower_name)).body.entry.match_status, 'UNMATCHED');
+    assert.equal((await bank('KCB-3', 303800, past, app.borrower_name)).body.entry.match_status, 'UNMATCHED');
 
     // A line imported before approval is linked, so it cannot pay for anything else.
     const next = await make(320000);
-    await bank('KCB-4', 320000, today, next.borrower_name);
+    await bank('KCB-4', 313600, today, next.borrower_name);
     const second = await approve('usr_credit_1', next.id);
     assert.equal(second.status, 200, second.body.error);
     assert.notEqual(second.body.payoutRef, done.body.payoutRef);

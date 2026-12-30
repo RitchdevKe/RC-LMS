@@ -2553,7 +2553,7 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
               )}
 
               {creditDecisionForm.decision === 'APPROVE' && creditDecisionForm.disburseImmediately && (
-                <PayoutNote />
+                <PayoutNote app={creditDecisionModal} terms={creditDecisionForm.terms} />
               )}
               {creditDecisionForm.decision === 'APPROVE' && canBackdate(creditDecisionModal) &&
                 <><LoanDateField value={creditDecisionForm.loanDate} onChange={(loanDate) => setCreditDecisionForm({ ...creditDecisionForm, loanDate })} />

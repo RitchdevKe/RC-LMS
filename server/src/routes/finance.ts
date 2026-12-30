@@ -16,7 +16,7 @@ import { approvalAccess } from '../middleware/approvalAccess.js';
 import { facilityAgeing } from '../domain/facilityAgeing.js';
 import { recordFacilityWriteOff } from './recordFacilityWriteOff.js';
 import { allocateReceipt, recordInstalmentReceipt } from '../domain/instalments.js';
-import { receiptAllocation, applyFacilityPayment, invoicePaymentError, applyInvoicePayment } from '../domain/invoiceSettlement.js';
+import { chargeCredits, receiptAllocation, applyFacilityPayment, invoicePaymentError, applyInvoicePayment } from '../domain/invoiceSettlement.js';
 import { Router } from 'express';
 import crypto from 'node:crypto';
 import { allowsDemoData, getDb, newId, runInTx } from '../db/index.js';
@@ -370,7 +370,7 @@ financeRouter.post(
       if(hold({...(slip?{slip}:{}),reference:externalRef.trim(),channel,amount:amountCents,date:vDate,borrowerId:fac.obligor_id,borrower:fac.obligor_name,
         family:fac.product_family,statement:statement?String(statement.id):undefined,invoice:invoice?String(invoice.invoice_no):undefined,
         drawdown:drawdownId?String(db.prepare('SELECT drawdown_no FROM facility_drawdowns WHERE id=?').get(drawdownId)?.drawdown_no):undefined,
-        ...(allocation.plan?{instalment:{expected:allocation.plan.expectedNowCents,interest:allocation.interestCents,principal:allocation.principalCents,...(amountCents>=allocation.plan.payoffCents?{clears:true}:{})}}:{}),
+        ...(allocation.plan?{instalment:{expected:allocation.plan.expectedNowCents,interest:allocation.interestCents-allocation.maintenanceCents,...(allocation.maintenanceCents?{maintenance:allocation.maintenanceCents}:{}),principal:allocation.principalCents,...(amountCents>=allocation.plan.payoffCents?{clears:true}:{})}}:{}),
         items:[{ref:fac.facility_no,name:fac.obligor_name,amount:amountCents,balance:outstandingCents}]}))return;
       const cnt = (db.prepare(`SELECT COUNT(*) AS cnt FROM payment_receipts`).get() as { cnt: number }).cnt;
       const rcpId = newId('rcp');
@@ -1048,7 +1048,6 @@ financeRouter.post(
               .run('INV-' + inv.invoice_no + '-' + externalRef.trim(), now, advance.id);
           }
         }
-        const creditAcct = recoveryInvoice ? '1210' : '4020';
         journalId = postJournal(db, {
           sourceModule: 'INVOICE_SETTLEMENT',
           sourceEventId: paymentAuditId,
@@ -1057,12 +1056,9 @@ financeRouter.post(
           postingDate: today,
           lines: [
             { accountCode: ch === 'MPESA' ? '1020' : '1010', debitCents: amountCents, subledgerRef: externalRef.trim(), memo: `Invoice ${inv.invoice_no} cash collection` },
-            {
-              accountCode: creditAcct,
-              creditCents: amountCents,
-              subledgerRef: `INV:${inv.invoice_no}`,
-              memo: creditAcct === '1210' ? 'Settle Salary Advance employer recovery invoice' : 'Recognize custom billing fee income',
-            },
+            ...(recoveryInvoice
+              ? [{ accountCode: '1210', creditCents: amountCents, subledgerRef: `INV:${inv.invoice_no}`, memo: 'Settle Salary Advance employer recovery invoice' }]
+              : chargeCredits(inv, inv.paid_amount_cents, amountCents)),
           ],
         });
       }

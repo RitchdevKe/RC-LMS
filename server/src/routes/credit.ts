@@ -12,6 +12,7 @@ import {statement as loanStatement} from '../domain/loanStatement.js';
 import {companyDetails,facilityAccounts} from '../domain/loanAccounts.js';
 import { dueMonth, productError } from '../domain/borrowerProducts.js';
 import { loanPlan, moveRepaymentDay, restartPlan } from '../domain/instalments.js';
+import { feesNotTaken, feesTaken, hasPayoutFees, payoutFeeCredits, payoutFees } from '../domain/loanFees.js';
 import { closedPeriodError, firstDueOf, maturityOf, pastDateError, REPAYMENT_DAY_RULE, validRepaymentDay } from '../domain/loanDates.js';
 import { confirmedNetPayroll, payrollCapacity, withPayrollCapacity } from '../domain/employerLimits.js';
 import { companyClient, clientOwner, ownsClientRecord } from '../domain/clientOwner.js';
@@ -38,7 +39,7 @@ import { completeDrawdownRequest } from './facilityRequests.js';
 import { allowsDemoData, getDb, newId, runInTx } from '../db/index.js';
 import { requireAuth, requireCapability, requirePortal, requireSubmodule } from '../middleware/auth.js';
 import { hasCapability } from '../domain/rbac.js';
-import { addCalendarDaysISO, kesToCents, nowNairobiISO, todayNairobiISO } from '../domain/money.js';
+import { addCalendarDaysISO, formatKes, kesToCents, nowNairobiISO, todayNairobiISO } from '../domain/money.js';
 import { postJournal } from '../domain/ledgerEngine.js';
 import { accrueCommissionForDisbursement } from '../domain/affiliateEngine.js';
 import {
@@ -1947,9 +1948,13 @@ creditRouter.post(
       if(individual&&decision==='APPROVE'&&disburseImmediately!==true)
         return void res.status(400).json({error:'An individual loan is paid out when it is approved. Use conditional approval if you are not ready to pay.'});
     }
+    // Company loans: what the approver confirmed, else the application's terms, else the company's own rates.
+    const companyLoan = app.borrower_type === 'SME' && app.product_family !== 'PAYROLL_FINANCING';
+    const terms = companyLoan && decision === 'APPROVE' ? { ...applicationTerms(db, app), ...agreed } : null;
+    const fees = payoutFees(app.requested_amount_cents, terms && hasPayoutFees({ obligor_type: app.borrower_type, product_family: app.product_family }) ? terms : {});
     const withheld=source?Math.round(app.requested_amount_cents*Number(source.interest_rate_bps)*(app.tenor_days/30)/10000):0;
-    const netPayout=app.requested_amount_cents-withheld;
-    if(individual&&decision==='APPROVE'&&netPayout<=0)return void res.status(400).json({error:'Net payout must be positive.'});
+    const netPayout=app.requested_amount_cents-withheld-fees.total;
+    if(decision==='APPROVE'&&netPayout<=0)return void res.status(400).json({error:'Net payout must be positive.'});
 
     // A payout is booked under the app's own reference. A bank line is optional, but one that is named must be real.
     const immediatePayment = decision === 'APPROVE' && disburseImmediately !== false && app.product_family !== 'PAYROLL_FINANCING';
@@ -1962,7 +1967,6 @@ creditRouter.post(
       return;
     }
     // A company loan starts on the date staff give, or on the day the bank line shows the money left.
-    const companyLoan = app.borrower_type === 'SME' && app.product_family !== 'PAYROLL_FINANCING';
     if (decision === 'APPROVE' && Object.keys(agreed).length && !companyLoan)
       return void res.status(400).json({ error: 'Only SME loans can have their own interest and fees.' });
     // The repayment date given at approval replaces the one on the application.
@@ -2065,8 +2069,6 @@ creditRouter.post(
 
     const baseRateBps = source ?Number(source.interest_rate_bps):prodCfg?.interest_rate_bps ?? (app.product_family === 'PAYROLL_FINANCING' ? 350 : app.product_family === 'SALARY_ADVANCE' ? 0 : 300);
     const payrollLine=db.prepare("SELECT f.fee_bps,f.interest_rate_bps FROM payroll_application_intents i JOIN facilities f ON f.id=i.limit_facility_id WHERE i.application_id=? AND i.kind='LOAN'").get(app.id);
-    // Company loans: what the approver confirmed, else the application's terms, else the company's own rates.
-    const terms = companyLoan ? { ...applicationTerms(db, app), ...agreed } : null;
     const facRateBps = app.product_family==='PAYROLL_FINANCING' ? payrollRateBps(db,app.borrower_id,Number(payrollLine?.interest_rate_bps??baseRateBps)) : terms ? terms.interest_rate_bps : baseRateBps;
     const facFeeBps = terms ? terms.fee_bps : payrollLine ? Number(payrollLine.fee_bps) : prodCfg?.fee_bps ?? (app.product_family === 'SALARY_ADVANCE' ? 1000 : 200);
     const facAccessFeeBps = terms?.access_fee_bps ?? prodCfg?.access_fee_bps ?? 0;
@@ -2140,6 +2142,7 @@ creditRouter.post(
           { accountCode: recAcct, debitCents: disbursed, subledgerRef: `FAC:${facId}`, memo: 'Facility principal disbursed' },
           { accountCode: '1010', creditCents: netPayout, subledgerRef: facNo, memo: 'Bank transfer disbursement' },
           ...(withheld?[{accountCode:'4020',creditCents:withheld,subledgerRef:'FAC:'+facId,memo:'Interest deducted upfront'}]:[]),
+          ...payoutFeeCredits(facId, fees),
         ],
       });
 
@@ -2187,7 +2190,7 @@ creditRouter.post(
       entityType: 'CREDIT_APPLICATION',
       entityId: app.id,
       before: { status: app.status },
-      after: { status: shouldDisburse ? 'DISBURSED' : 'APPROVED', decision, facilityId: facId, facilityNo: facNo, disbursedCents: disbursed, ...(terms ? { terms, productRateBps: baseRateBps } : {}), ...(payoutRef ? { payoutRef, automaticRef: !evidence } : {}), loanDate: start, ...(start < today ? { backdated: true } : {}) },
+      after: { status: shouldDisburse ? 'DISBURSED' : 'APPROVED', decision, facilityId: facId, facilityNo: facNo, disbursedCents: disbursed, ...(terms ? { terms, productRateBps: baseRateBps } : {}), ...(payoutRef ? { payoutRef, automaticRef: !evidence, netPayoutCents: netPayout, ...(fees.total ? { processingFeeCents: fees.processing, accessFeeCents: fees.access } : {}) } : {}), loanDate: start, ...(start < today ? { backdated: true } : {}) },
       reason: fullRationale,
     });
 
@@ -2354,7 +2357,7 @@ creditRouter.post(
         return;
       }
       if (paymentKey) {
-        const prior = db.prepare('SELECT source_id, amount_cents, provider_ref FROM payment_instructions WHERE idempotency_key = ?').get(paymentKey) as { source_id: string; amount_cents: number; provider_ref: string } | undefined;
+        const prior = db.prepare('SELECT p.source_id, d.principal_cents amount_cents, p.provider_ref FROM payment_instructions p JOIN facility_drawdowns d ON d.id=p.source_id WHERE p.idempotency_key = ?').get(paymentKey) as { source_id: string; amount_cents: number; provider_ref: string } | undefined;
         if (prior) {
           if (prior.amount_cents !== amtCents || prior.provider_ref.toUpperCase() !== statementRef?.trim().toUpperCase()) {
             res.status(409).json({ error: 'This request already posted a different amount. Reopen the drawdown form.' });
@@ -2387,8 +2390,11 @@ creditRouter.post(
         return;
       }
 
-      const statement = typeof statementRef === 'string' && facilityStatement(db,fac.id,'OUTBOUND','BANK_TRANSFER',statementRef,amtCents,drawn,undefined,req.auth!.userId);
-      if (!statement) return void res.status(409).json({error:`Import one unmatched outbound bank statement dated ${drawn} with this reference, borrower and amount in Main Payments.`});
+      // Each payout on a company credit line carries its processing and access fees, taken from the money sent.
+      const fees = payoutFees(amtCents, hasPayoutFees(fac) ? fac : {}), sentCents = amtCents - fees.total;
+      if (sentCents <= 0) return void res.status(400).json({ error: 'The fees are more than this drawdown.' });
+      const statement = typeof statementRef === 'string' && facilityStatement(db,fac.id,'OUTBOUND','BANK_TRANSFER',statementRef,sentCents,drawn,undefined,req.auth!.userId);
+      if (!statement) return void res.status(409).json({error:`Import one unmatched outbound bank statement dated ${drawn} with this reference, borrower and amount in Main Payments.`+(fees.total?` The amount sent should be ${formatKes(sentCents)}, after ${formatKes(fees.total)} in fees.`:'')});
       const instructionId = newId('pay');
       db.prepare(
         `UPDATE facilities SET disbursed_principal_cents = disbursed_principal_cents + ?, outstanding_principal_cents = outstanding_principal_cents + ? WHERE id = ?`
@@ -2421,7 +2427,7 @@ creditRouter.post(
         drwId,
         fac.obligor_name,
         fac.facility_no,
-        amtCents,
+        sentCents,
         String(statement.statement_ref),
         req.auth!.userId,
         now,
@@ -2444,7 +2450,8 @@ creditRouter.post(
         postingDate: drawn,
         lines: [
           { accountCode: recAcct, debitCents: amtCents, subledgerRef: `FAC:${fac.id}`, memo: 'Revolving drawdown' },
-          { accountCode: '1010', creditCents: amtCents, subledgerRef: drwNo, memo: 'Bank transfer' },
+          { accountCode: '1010', creditCents: sentCents, subledgerRef: drwNo, memo: 'Bank transfer' },
+          ...payoutFeeCredits(fac.id, fees),
         ],
       });
 
@@ -2455,7 +2462,7 @@ creditRouter.post(
         entityType: 'FACILITY',
         entityId: fac.id,
         before: { outstandingPrincipalCents: fac.outstanding_principal_cents },
-        after: { drawdownId: drwId, drawdownNo: drwNo, drawdownDate: drawn, drawdownCents: amtCents, outstandingPrincipalCents: fac.outstanding_principal_cents + amtCents },
+        after: { drawdownId: drwId, drawdownNo: drwNo, drawdownDate: drawn, drawdownCents: amtCents, ...(fees.total ? { feesCents: fees.total } : {}), outstandingPrincipalCents: fac.outstanding_principal_cents + amtCents },
         reason: `Revolving drawdown ${drwNo} disbursed`,
       });
 
@@ -2662,6 +2669,40 @@ creditRouter.post(
   }
 );
 
+/** Corrects a loan recorded as paid out in full when its processing and access fees were in fact taken from the transfer. */
+creditRouter.post(
+  '/facilities/:id/payout-fees',
+  requirePortal('ADMIN'),
+  requireSubmodule('loans:register', 'loans:working-capital', 'loans:digital-infra'),
+  requireCapability('canApprove'),
+  (req, res) => {
+    const { reason, expectedCents } = (req.body || {}) as { reason?: unknown; expectedCents?: unknown };
+    if (typeof reason !== 'string' || !reason.trim() || reason.length > 500) return void res.status(400).json({ error: 'Give a reason of up to 500 characters.' });
+    const db = getDb(), id = String(req.params.id);
+    return runInTx(db, () => {
+      const fac = db.prepare('SELECT * FROM facilities WHERE id=?').get(id) as any;
+      const fees = fac && feesNotTaken(db, fac);
+      if (!fees) return void res.status(409).json({ error: 'This loan has no payout fees left to record.' });
+      if (expectedCents !== fees.total) return void res.status(409).json({ error: `The fees are now ${formatKes(fees.total)}. Refresh and check them again.` });
+      const date = String(db.prepare("SELECT posting_date d FROM journals WHERE source_module='CREDIT_DISBURSEMENT' AND source_event_id=?").get(id)!.d);
+      const closed = closedPeriodError(db, date);
+      if (closed) return void res.status(400).json({ error: closed });
+      const sent = db.prepare("SELECT id, amount_cents FROM payment_instructions WHERE source_type='FACILITY_DISBURSEMENT' AND source_id=?").get(id);
+      const net = Number(fac.disbursed_principal_cents) - fees.total;
+      if (sent && db.prepare("SELECT 1 FROM reconciliation_entries WHERE matched_entity_type='PAYMENT_INSTRUCTION' AND matched_entity_id=? AND match_status='MATCHED'").get(sent.id))
+        return void res.status(409).json({ error: 'A bank line for the full amount is already matched to this payout, so the fees were not taken from it.' });
+      if (sent) db.prepare('UPDATE payment_instructions SET amount_cents=?, updated_at=? WHERE id=?').run(net, nowNairobiISO(), sent.id);
+      postJournal(db, {
+        sourceModule: 'LOAN_FEES', sourceEventId: id, description: `Fees deducted from the payout of ${fac.facility_no} to ${fac.obligor_name}`, postedBy: req.auth!.userId, postingDate: date,
+        lines: [{ accountCode: '1010', debitCents: fees.total, subledgerRef: fac.facility_no, memo: 'Payout corrected to the amount sent' }, ...payoutFeeCredits(id, fees)],
+      });
+      logCreditAudit(db, req, { correlationId: String(fac.facility_no), smeId: String(fac.obligor_id), action: 'LOAN_PAYOUT_FEES_RECORDED', entityType: 'FACILITY', entityId: id,
+        before: { sentCents: Number(sent?.amount_cents ?? fac.disbursed_principal_cents) }, after: { sentCents: net, processingFeeCents: fees.processing, accessFeeCents: fees.access }, reason: reason.trim() });
+      res.json({ sentCents: net });
+    });
+  }
+);
+
 /** Records that a borrower with missed instalments is in default, or takes that back. It clears itself once the arrears are paid. */
 creditRouter.post(
   '/facilities/:id/default',
@@ -2754,7 +2795,7 @@ creditRouter.get(
     const dailyTargetCents = Math.ceil(plan.nextDueCents / 30);
     return void res.json({
       facility,
-      plan: totals,
+      plan: { ...totals, payoutFees: { takenCents: feesTaken(db, facId), notTaken: req.auth!.portal === 'ADMIN' ? feesNotTaken(db, facility) : null } },
       summary: {
         totalInstalments: rows.length, paidInstalments: paidRows, remainingInstalments: rows.length - paidRows,
         disbursedPrincipalCents: Number(facility.disbursed_principal_cents), repaidPrincipalCents: Number(facility.disbursed_principal_cents) - plan.outstandingPrincipalCents,

@@ -2,6 +2,7 @@ import type {DatabaseSync} from 'node:sqlite';
 import {companyDetails} from './loanAccounts.js';
 import {interestCharges,loanPlan} from './instalments.js';
 import {todayNairobiISO} from './money.js';
+import {feesTaken} from './loanFees.js';
 type Kind='ADVANCE'|'CHARGE'|'PAYMENT';
 type Entry={kind:Kind;date:string;ref:string;detail:string;debit:number;credit:number;balance:number};
 const CHANNELS:Record<string,string>={BANK_TRANSFER:'Bank transfer',MPESA:'M-Pesa',CHEQUE:'Cheque'};
@@ -58,8 +59,9 @@ export function statement(db:DatabaseSync,id:string,advance=false){
    :loan.obligor_type==='SME'?db.prepare('SELECT primary_contact_phone phone,primary_contact_email email FROM smes WHERE id=?').get(loan.obligor_id)
    :db.prepare('SELECT phone,email FROM individual_customers WHERE id=?').get(loan.obligor_id)) as any;
  const nextDue=plan?.nextDueDate||bills.filter(b=>b.total_amount_cents>b.paid_amount_cents).map(b=>b.due_date)[0]||(advance?null:loan.next_due_date||loan.maturity_date);
+ const fees=advance?0:feesTaken(db,id);
  return {account:account.account_no,loan:loan.advance_no||loan.facility_no,owner:advance?loan.employee_name:loan.obligor_name,employer:advance?loan.legal_name:undefined,
    phone:contact?.phone||undefined,email:contact?.email||undefined,limit:advance?undefined:loan.approved_limit_cents,nextDue:nextDue||undefined,
    family:advance?'SALARY_ADVANCE':loan.product_family,asOf:todayNairobiISO(),status:loan.status,entries,creditHeld,principal,uses,company:companyDetails(db),plan,
-   fee:advance?loan.processing_fee_cents:undefined,net:advance?loan.net_payout_cents:undefined};
+   fee:advance?loan.processing_fee_cents:fees||undefined,net:advance?loan.net_payout_cents:fees?loan.disbursed_principal_cents-fees:undefined};
 }

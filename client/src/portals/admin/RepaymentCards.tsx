@@ -137,7 +137,7 @@ function Review({rows,refresh,current,setCurrent}:{
      <strong>{s.borrower} &middot; {labels[s.family]}</strong>
      <div className="rounded-xl bg-[#F1F5FC] p-3"><b>{formatKes(s.amount)}</b> &middot; {s.channel} &middot; {s.reference}
        <p>{s.invoice&&!s.statement?'Invoice':'Value date'} {s.invoice&&!s.statement?s.invoice:s.date} &middot; {s.statement?'Statement linked':s.channel==='CHEQUE'?'Subject to clearing':s.channel==='BANK_TRANSFER'?'Recorded by bank reference':'Manual entry'}</p>
-       <p>Submitted by {current.submitted_by}</p>{s.drawdown&&<p>Drawdown {s.drawdown}</p>}{s.promise&&<p>Promise {s.promise}</p>}{s.instalment&&<><p>Interest {formatKes(s.instalment.interest)} &middot; Principal {formatKes(s.instalment.principal)}</p>
+       <p>Submitted by {current.submitted_by}</p>{s.drawdown&&<p>Drawdown {s.drawdown}</p>}{s.promise&&<p>Promise {s.promise}</p>}{s.instalment&&<><p>Interest {formatKes(s.instalment.interest)} &middot; {s.instalment.maintenance&&<>Maintenance fee {formatKes(s.instalment.maintenance)} &middot; </>}Principal {formatKes(s.instalment.principal)}</p>
          {s.instalment.expected>s.amount&&<p className="font-semibold text-amber-900">Underpayment: {formatKes(s.instalment.expected-s.amount)} short of the {formatKes(s.instalment.expected)} due.</p>}
          {s.amount>s.instalment.expected&&!s.instalment.clears&&<p className="font-semibold text-[#126430]">Overpayment: {formatKes(s.amount-s.instalment.expected)} is carried forward to the next instalment.</p>}</>}{s.invoice&&<p>{s.invoice}</p>}
      </div>

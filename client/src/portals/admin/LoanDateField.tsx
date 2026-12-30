@@ -1,3 +1,4 @@
+import { formatKes } from '../../types';
 import { nairobiToday } from './companyDocuments';
 import { RepaymentDaySelect } from '../../components/common/TenorField';
 
@@ -62,6 +63,7 @@ export function LoanTermsFields({ value, onChange, standard, note }: { value: Lo
           </label>
         ))}
       </div>
+      <p className="mt-1 text-[11px] text-[#4A5878]">Processing and access fees come off the payout. The maintenance fee is charged once per loan, spread over the instalments.</p>
       {note && <p className="mt-1 text-[11px] text-[#4A5878]">{note}</p>}
     </fieldset>
   );
@@ -69,8 +71,12 @@ export function LoanTermsFields({ value, onChange, standard, note }: { value: Lo
 export const TERMS_NOTE = "If you change these, they become this company's rates in Settings > Rates & Rules once the loan is approved.";
 
 /** Shown when a loan is paid out on approval. */
-export const PayoutNote = () => (
-  <p className="rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-2.5 text-xs font-normal text-[#4A5878]">
+export function PayoutNote({ app, terms }: { app: { product_family: string; borrower_type?: string; requested_amount_cents: number; terms?: Partial<TermRow> | null }; terms: LoanTerms }) {
+  const bps = (key: 'fee' | 'access', column: 'fee_bps' | 'access_fee_bps') => (terms[key]?.trim() ? Math.round(Number(terms[key]) * 100) : app.terms?.[column] ?? 0);
+  const of = (rate: number) => Math.round((app.requested_amount_cents * rate) / 10000);
+  const processing = of(bps('fee', 'fee_bps')), access = of(bps('access', 'access_fee_bps')), show = canBackdate(app) && processing + access > 0;
+  return <p className="rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-2.5 text-xs font-normal text-[#4A5878]">
+    {show && <span className="mb-1 block text-sm text-[#0F1B3D]">Send <b>{formatKes(app.requested_amount_cents - processing - access)}</b>: {formatKes(app.requested_amount_cents)} less processing fee {formatKes(processing)} and access fee {formatKes(access)}.</span>}
     The app creates the payout reference. This records the payout in the books but does not send money, so make the bank transfer yourself.
-  </p>
-);
+  </p>;
+}

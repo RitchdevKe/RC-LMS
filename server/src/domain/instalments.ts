@@ -8,11 +8,11 @@ import { addCalendarDaysISO, nowNairobiISO, todayNairobiISO } from './money.js';
  * Payments cover the oldest instalment first, its interest and then its principal, so a short payment stays visible as a shortfall.
  */
 export type InstalmentStatus = 'PAID' | 'PART_PAID' | 'OVERDUE' | 'DUE_SOON' | 'UPCOMING';
-export type Instalment = { instalmentNo: number; startDate: string; dueDate: string; openingBalanceCents: number; principalCents: number; interestCents: number;
-  totalDueCents: number; closingBalanceCents: number; paidInterestCents: number; paidPrincipalCents: number; paidCents: number; shortfallCents: number;
+export type Instalment = { instalmentNo: number; startDate: string; dueDate: string; openingBalanceCents: number; principalCents: number; /** Everything charged in the month: the interest, plus maintenanceCents of it that is the month's share of the maintenance fee. */
+  interestCents: number; maintenanceCents: number; totalDueCents: number; closingBalanceCents: number; paidInterestCents: number; paidPrincipalCents: number; paidCents: number; shortfallCents: number;
   interestDays: number; daysLate: number; status: InstalmentStatus };
 type Row = Record<string, any>;
-type Terms = { start: string; end: string; principal: number; rateBps: number; months: boolean; carried?: number; day?: number | null;
+type Terms = { start: string; end: string; principal: number; rateBps: number; months: boolean; carried?: number; /** Maintenance fee for the whole loan, charged once and spread over the instalments. */ maintenance?: number; day?: number | null;
   /** Dates kept after the repayment date was changed, with the days of interest each instalment carries (30 is a full month). */
   set?: Array<{ date: string; days: number }> };
 
@@ -22,7 +22,7 @@ export function installInstalments(db: DatabaseSync) {
     CREATE TABLE IF NOT EXISTS instalment_plans(
       facility_id TEXT PRIMARY KEY REFERENCES facilities(id) ON DELETE CASCADE, start_date TEXT NOT NULL,
       principal_cents INTEGER NOT NULL CHECK(principal_cents>0), carried_interest_cents INTEGER NOT NULL DEFAULT 0 CHECK(carried_interest_cents>=0),
-      cash_before_cents INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL
+      cash_before_cents INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, carried_maintenance_cents INTEGER NOT NULL DEFAULT 0
     );
     -- Written when the repayment date is changed on a running loan: every instalment's date from then on.
     CREATE TABLE IF NOT EXISTS instalment_dates(facility_id TEXT PRIMARY KEY REFERENCES facilities(id) ON DELETE CASCADE, dates_json TEXT NOT NULL);
@@ -33,11 +33,13 @@ export function installInstalments(db: DatabaseSync) {
     );
     CREATE UNIQUE INDEX IF NOT EXISTS loan_default_open ON loan_defaults(facility_id) WHERE cleared_at IS NULL;
   `);
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('instalment_plans') WHERE name='carried_maintenance_cents'").get())
+    db.exec('ALTER TABLE instalment_plans ADD COLUMN carried_maintenance_cents INTEGER NOT NULL DEFAULT 0');
 }
 
 /**
  * The agreed instalments, before any payment. Each is rounded up to a whole shilling, and the extra comes off the last one.
- * The last never charges more than agreed: any cents left on it are dropped from its interest.
+ * The last never charges more than agreed: any cents left on it are dropped from its charges.
  */
 export function agreedInstalments(t: Terms) {
   const step = (i: number) => (t.months ? monthlyDue(t.start, i, t.day) : addCalendarDaysISO(t.start, i * 30));
@@ -47,18 +49,20 @@ export function agreedInstalments(t: Terms) {
     for (let i = 1; i <= 600 && step(i) < t.end; i++) dates.push(step(i));
     dates.push(t.end);
   }
-  const full = (t.principal * t.rateBps) / 10000, count = dates.length;
+  const full = (t.principal * t.rateBps) / 10000, count = dates.length, fee = t.maintenance ?? 0;
   let balance = t.principal;
   return dates.map((dueDate, i) => {
     const startDate = i ? dates[i - 1] : t.start, last = i === dates.length - 1;
     // A final part-month is charged by the day; every other month carries the full fixed interest.
     const days = t.set ? t.set[i].days : !last || dueDate === step(i + 1) ? 30 : Math.min(30, Math.max(0, Math.round((Date.parse(dueDate) - Date.parse(startDate)) / 86400000)));
-    let interestCents = Math.round((full * days) / 30) + (i ? 0 : t.carried ?? 0);
+    const share = Math.floor(fee / count), interest = Math.round((full * days) / 30) + (i ? 0 : t.carried ?? 0);
+    let maintenanceCents = last ? fee - share * (count - 1) : share, interestCents = interest + maintenanceCents;
     if (last) interestCents -= Math.min(interestCents, (balance + interestCents) % 100);
+    maintenanceCents = Math.min(maintenanceCents, interestCents);
     const whole = Math.ceil((t.principal + interestCents * count) / (count * 100)) * 100;
     const principalCents = last ? balance : Math.min(balance, whole - interestCents), openingBalanceCents = balance;
     balance -= principalCents;
-    return { instalmentNo: i + 1, startDate, dueDate, openingBalanceCents, principalCents, interestCents, totalDueCents: principalCents + interestCents, closingBalanceCents: balance, interestDays: days };
+    return { instalmentNo: i + 1, startDate, dueDate, openingBalanceCents, principalCents, interestCents, maintenanceCents, totalDueCents: principalCents + interestCents, closingBalanceCents: balance, interestDays: days };
   });
 }
 
@@ -75,7 +79,8 @@ export function loanPlan(db: DatabaseSync, facilityId: string, asOf = todayNairo
   const principal = Number(fresh?.principal_cents ?? f.disbursed_principal_cents), start = String(fresh?.start_date ?? f.start_date);
   const kept = db.prepare('SELECT dates_json FROM instalment_dates WHERE facility_id=?').get(f.id);
   const monthly = !!fresh || !!app?.tenor_months;
-  const agreed = agreedInstalments({ start, end: String(f.maturity_date), principal, rateBps: Number(f.interest_rate_bps), months: monthly, day: f.repayment_day, set: kept && JSON.parse(String(kept.dates_json)), carried: Number(fresh?.carried_interest_cents ?? 0) });
+  const agreed = agreedInstalments({ start, end: String(f.maturity_date), principal, rateBps: Number(f.interest_rate_bps), months: monthly, day: f.repayment_day, set: kept && JSON.parse(String(kept.dates_json)), carried: Number(fresh?.carried_interest_cents ?? 0),
+    maintenance: fresh ? Number(fresh.carried_maintenance_cents) : Math.round((principal * Number(f.maintenance_fee_bps ?? 0)) / 10000) });
 
   const outstanding = Number(f.outstanding_principal_cents), settled = f.status === 'SETTLED' || outstanding <= 0;
   let principalPool = Math.max(0, principal - outstanding);
@@ -95,7 +100,10 @@ export function loanPlan(db: DatabaseSync, facilityId: string, asOf = todayNairo
   const owedInterest = (r: Instalment) => (settled ? 0 : r.interestCents - r.paidInterestCents);
   const sum = (list: Instalment[], of: (r: Instalment) => number) => list.reduce((n, r) => n + of(r), 0);
   const late = rows.filter((r) => r.daysLate > 0), next = rows.find((r) => r.shortfallCents > 0);
-  const accrued = sum(rows.filter((r) => r.instalmentNo === 1 || r.startDate < asOf), owedInterest);
+  const owedMaintenance = (r: Instalment) => (settled ? 0 : r.maintenanceCents - paidMaintenance(r));
+  const started = (r: Instalment) => r.instalmentNo === 1 || r.startDate < asOf;
+  // Interest is owed for months already started. The maintenance fee is charged once per loan, so what is left of it falls due on early payoff.
+  const accrued = sum(rows, (r) => (started(r) ? owedInterest(r) : owedMaintenance(r)));
   // Clearing the loan early is a whole-shilling amount too, never more than what is owed.
   const interestToDate = accrued - Math.min(accrued, (outstanding + accrued) % 100);
   const between = (from: number, to: number) => sum(late.filter((r) => r.daysLate >= from && r.daysLate <= to), (r) => r.shortfallCents);
@@ -107,6 +115,7 @@ export function loanPlan(db: DatabaseSync, facilityId: string, asOf = todayNairo
     advanceCents: settled ? 0 : sum(rows.filter((r) => r.dueDate > asOf), (r) => r.paidCents),
     rateBps: Number(f.interest_rate_bps), startDate: start, principalCents: principal, outstandingPrincipalCents: outstanding, interestPaidCents: interestPaid,
     monthlyInterestCents: Math.round((principal * Number(f.interest_rate_bps)) / 10000), monthlyInstalmentCents: (rows.length > 2 || fresh ? rows[1] ?? rows[0] : rows[0]).totalDueCents,
+    maintenanceCents: sum(rows, (r) => r.maintenanceCents), maintenanceLeftCents: sum(rows, owedMaintenance),
     totalExpectedCents: sum(rows, (r) => r.totalDueCents), totalPaidCents: sum(rows, (r) => r.paidCents), remainingCents: sum(rows, (r) => r.shortfallCents),
     nextDueDate: next?.dueDate ?? null, nextDueCents: next?.shortfallCents ?? 0, arrearsCents, daysLate, oldestDueDate: late[0]?.dueDate ?? null,
     // What is due by now, or the next instalment when nothing is.
@@ -120,32 +129,39 @@ export function loanPlan(db: DatabaseSync, facilityId: string, asOf = todayNairo
 }
 export type LoanPlan = NonNullable<ReturnType<typeof loanPlan>>;
 
+/** Within a month, money covers the interest before the maintenance fee. */
+const paidMaintenance = (r: Instalment) => Math.max(0, r.paidInterestCents - (r.interestCents - r.maintenanceCents));
+
 /** How a receipt splits between interest and principal. An open invoice or held credit keeps the invoice rules. */
 export function allocateReceipt(db: DatabaseSync, fac: any, invoice: any, cents: number, date = todayNairobiISO()) {
   const plan = invoice || db.prepare("SELECT 1 FROM invoices WHERE facility_id=? AND status IN ('ISSUED','PARTIALLY_PAID','OVERDUE') AND total_amount_cents>paid_amount_cents").get(fac.id)
     || db.prepare('SELECT 1 FROM loan_customer_credits c JOIN payment_receipts r ON r.id=c.receipt_id WHERE r.facility_id=? AND c.available_cents>0').get(fac.id)
     ? null : loanPlan(db, fac.id, date);
-  if (!plan) return { ...receiptAllocation(fac, invoice, cents), interestCents: 0, plan: null };
-  let interestCents = 0, principalCents = 0;
+  if (!plan) return { ...receiptAllocation(fac, invoice, cents), interestCents: 0, maintenanceCents: 0, plan: null };
+  let interestCents = 0, maintenanceCents = 0, principalCents = 0;
   if (cents >= plan.payoffCents) {
     interestCents = plan.interestToDateCents;
+    maintenanceCents = Math.min(interestCents, plan.maintenanceLeftCents);
     principalCents = cents - interestCents; // Above the outstanding principal when the payment is too large, which callers refuse.
   } else {
     let left = cents;
     for (const r of plan.rows) {
       const i = Math.min(left, r.interestCents - r.paidInterestCents), p = Math.min(left - i, r.principalCents - r.paidPrincipalCents);
+      maintenanceCents += paidMaintenance({ ...r, paidInterestCents: r.paidInterestCents + i }) - paidMaintenance(r);
       interestCents += i; principalCents += p; left -= i + p;
       if (!left) break;
     }
   }
-  return { principalCents, accruedReduction: 0, interestCents, plan, credits: planCredits(fac, principalCents, interestCents) };
+  return { principalCents, accruedReduction: 0, interestCents, maintenanceCents, plan, credits: planCredits(fac, principalCents, interestCents, maintenanceCents) };
 }
 export type ReceiptSplit = ReturnType<typeof allocateReceipt>;
 
-export function planCredits(fac: any, principalCents: number, interestCents: number) {
+/** interestCents is everything charged; maintenanceCents is the part of it that is maintenance fee. */
+export function planCredits(fac: any, principalCents: number, interestCents: number, maintenanceCents = 0) {
   return [
     ...(principalCents ? [{ accountCode: receivableAccountFor(fac), creditCents: principalCents, subledgerRef: 'FAC:' + fac.id, memo: 'Facility principal repayment' }] : []),
-    ...(interestCents ? [{ accountCode: '4020', creditCents: interestCents, subledgerRef: 'FAC:' + fac.id, memo: 'Monthly loan interest' }] : []),
+    ...(interestCents > maintenanceCents ? [{ accountCode: '4020', creditCents: interestCents - maintenanceCents, subledgerRef: 'FAC:' + fac.id, memo: 'Monthly loan interest' }] : []),
+    ...(maintenanceCents ? [{ accountCode: '4050', creditCents: maintenanceCents, subledgerRef: 'FAC:' + fac.id, memo: 'Loan maintenance fee' }] : []),
   ];
 }
 
@@ -162,15 +178,15 @@ export function recordInstalmentReceipt(db: DatabaseSync, facilityId: string, re
   if (now && !now.arrearsCents) db.prepare("UPDATE loan_defaults SET cleared_at=?, cleared_by='SYSTEM', clear_reason='Arrears paid' WHERE facility_id=? AND cleared_at IS NULL").run(nowNairobiISO(), facilityId);
 }
 
-/** Call before the new end date and rate are saved: unpaid interest to date moves into the first new instalment. */
+/** Call before the new end date and rate are saved: unpaid interest to date moves into the first new instalment, and unpaid maintenance fee is spread over the new ones. */
 export function restartPlan(db: DatabaseSync, facilityId: string) {
   const plan = loanPlan(db, facilityId);
   if (!plan || plan.outstandingPrincipalCents <= 0) return false;
   db.prepare('DELETE FROM instalment_dates WHERE facility_id=?').run(facilityId);
-  db.prepare(`INSERT INTO instalment_plans(facility_id,start_date,principal_cents,carried_interest_cents,cash_before_cents,created_at) VALUES(?,?,?,?,?,?)
+  db.prepare(`INSERT INTO instalment_plans(facility_id,start_date,principal_cents,carried_interest_cents,cash_before_cents,created_at,carried_maintenance_cents) VALUES(?,?,?,?,?,?,?)
     ON CONFLICT(facility_id) DO UPDATE SET start_date=excluded.start_date,principal_cents=excluded.principal_cents,
-      carried_interest_cents=excluded.carried_interest_cents,cash_before_cents=excluded.cash_before_cents,created_at=excluded.created_at`)
-    .run(facilityId, todayNairobiISO(), plan.outstandingPrincipalCents, plan.interestToDateCents, cashIn(db, facilityId), nowNairobiISO());
+      carried_interest_cents=excluded.carried_interest_cents,cash_before_cents=excluded.cash_before_cents,created_at=excluded.created_at,carried_maintenance_cents=excluded.carried_maintenance_cents`)
+    .run(facilityId, todayNairobiISO(), plan.outstandingPrincipalCents, Math.max(0, plan.interestToDateCents - plan.maintenanceLeftCents), cashIn(db, facilityId), nowNairobiISO(), plan.maintenanceLeftCents);
   return true;
 }
 
@@ -210,7 +226,7 @@ export function interestCharges(db: DatabaseSync, facilityId: string, plan: Loan
   for (const r of plan.rows) {
     const due = !settled && r.dueDate <= plan.asOf, carried = r.instalmentNo === 1 ? Number(fresh?.carried_interest_cents ?? 0) : 0;
     const cents = Math.max(0, (due ? r.interestCents : r.paidInterestCents) - carried);
-    if (cents) push(due || r.dueDate < last ? r.dueDate : last, `Interest · instalment ${r.instalmentNo} of ${plan.rows.length}`, cents);
+    if (cents) push(due || r.dueDate < last ? r.dueDate : last, `Interest ${r.maintenanceCents ? 'and maintenance fee ' : ''}· instalment ${r.instalmentNo} of ${plan.rows.length}`, cents);
   }
   return out;
 }

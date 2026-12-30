@@ -470,7 +470,7 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
       'Status',
       'Opening Balance KES',
       'Principal KES',
-      'Interest KES',
+      'Interest and fees KES',
       'Total Due KES',
       'Closing Balance KES',
     ];
@@ -519,7 +519,7 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
           `UID:${r.facilityNo}-${r.instalmentNo}@ritchcapital.co.ke`,
           `DTSTART;VALUE=DATE:${dt}`,
           `SUMMARY:MKASH Payment Due (${r.facilityNo}) - ${calendarMoney(r.totalDueCents)}`,
-          `DESCRIPTION:Instalment #${r.instalmentNo} Principal ${calendarMoney(r.principalCents)} + Interest ${calendarMoney(r.interestCents)}`,
+          `DESCRIPTION:Instalment #${r.instalmentNo} Principal ${calendarMoney(r.principalCents)} + Interest and fees ${calendarMoney(r.interestCents)}`,
           'END:VEVENT',
         ];
       }),
@@ -934,7 +934,7 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
                     {scheduleMode === 'MONTHLY' ? (
                       <>
                         <th className="py-3 px-4 font-semibold text-right">Principal</th>
-                        <th className="py-3 px-4 font-semibold text-right">Interest</th>
+                        <th className="py-3 px-4 font-semibold text-right">Interest and fees</th>
                         <th className="py-3 px-4 font-semibold text-right">Total Due</th>
                         <th className="py-3 px-4 font-semibold text-right">Ending Balance</th>
                       </>
@@ -969,7 +969,7 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
                           {scheduleMode === 'MONTHLY' ? (
                             <>
                               <td data-label="Principal" className="py-3 px-4 text-right font-mono">{formatKes(r.principalCents)}</td>
-                              <td data-label="Interest" className="py-3 px-4 text-right font-mono text-[#4A5878]">
+                              <td data-label="Interest and fees" className="py-3 px-4 text-right font-mono text-[#4A5878]">
                                 {formatKes(r.interestCents)}
                               </td>
                               <td data-label="Total due" className="py-3 px-4 text-right font-mono font-bold text-[#0F1B3D]">

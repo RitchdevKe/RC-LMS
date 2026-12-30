@@ -7,6 +7,24 @@ export function receivableAccountFor(fac: { product_family: string; obligor_type
   return '1230';
 }
 
+/** Splits money paid towards an invoice's charges by type, so each kind of income has its own account. */
+export function chargeCredits(invoice: any, alreadyPaid: number, cents: number) {
+  const out: Array<{ accountCode: string; creditCents: number; subledgerRef: string; memo: string }> = [];
+  let skip = alreadyPaid, left = cents;
+  for (const [accountCode, due, memo] of [
+    ['4020', invoice.interest_due_cents, 'Invoice interest'],
+    ['4030', invoice.processing_fee_cents, 'Invoice processing fee'],
+    ['4040', invoice.access_fee_cents, 'Invoice access fee'],
+    ['4050', invoice.maintenance_fee_cents, 'Invoice maintenance fee'],
+    ['4020', Infinity, 'Other invoice charges'],
+  ] as Array<[string, number, string]>) {
+    const used = Math.min(skip, due || 0), take = Math.min(left, (due || 0) - used);
+    skip -= used; left -= take;
+    if (take > 0) out.push({ accountCode, creditCents: take, subledgerRef: 'INV:' + invoice.invoice_no, memo });
+  }
+  return out;
+}
+
 export function receiptAllocation(fac: any, invoice: any, amountCents: number) {
   // Apply payments to the invoice's principal instalment first, then to its charges.
   const principalCents = invoice
@@ -18,9 +36,9 @@ export function receiptAllocation(fac: any, invoice: any, amountCents: number) {
     : 0;
   const chargesPreviouslyPaid = invoice ? Math.max(0, invoice.paid_amount_cents - invoice.principal_due_cents) : 0;
   const accruedReduction = Math.min(chargesCents, Math.max(0, billedCharges - chargesPreviouslyPaid), fac.accrued_interest_fees_cents);
-  const credits = [];
+  const credits: Array<{ accountCode: string; creditCents: number; subledgerRef: string; memo: string }> = [];
   if (principalCents) credits.push({ accountCode: receivableAccountFor(fac), creditCents: principalCents, subledgerRef: 'FAC:' + fac.id, memo: 'Facility principal repayment' });
-  if (chargesCents) credits.push({ accountCode: '4020', creditCents: chargesCents, subledgerRef: 'INV:' + invoice.invoice_no, memo: 'Invoice interest and service fees' });
+  if (chargesCents) credits.push(...chargeCredits(invoice, chargesPreviouslyPaid, chargesCents));
   return { principalCents, accruedReduction, credits };
 }
 

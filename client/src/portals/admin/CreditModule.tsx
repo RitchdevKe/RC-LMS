@@ -454,7 +454,7 @@ export const CreditModule: React.FC<CreditModuleProps> = ({
 
                   <div className="space-y-4 p-5 text-xs">
                     {hasRepaymentDay(selectedApp) && <ApplicationRepaymentDay key={selectedApp.id} app={selectedApp} canEdit={canAdd} onSaved={onReload} />}
-                    {selectedApp.terms && <p className="rounded-xl border border-[#DCE4F2] p-3"><b>Interest and fees</b><br />{selectedApp.terms.interest_rate_bps / 100}% a month · Processing fee {selectedApp.terms.fee_bps / 100}% · Access fee {selectedApp.terms.access_fee_bps / 100}% · Maintenance fee {selectedApp.terms.maintenance_fee_bps / 100}%</p>}
+                    {selectedApp.terms && <p className="rounded-xl border border-[#DCE4F2] p-3"><b>Interest and fees</b><br />{selectedApp.terms.interest_rate_bps / 100}% a month · Processing fee {selectedApp.terms.fee_bps / 100}% · Access fee {selectedApp.terms.access_fee_bps / 100}% · Maintenance fee {selectedApp.terms.maintenance_fee_bps / 100}% once per loan</p>}
                     <details className="rounded-xl border border-[#DCE4F2] p-3">
                       <summary className="cursor-pointer font-semibold">Submission sources</summary>
                       <p className="mt-2">Borrower: {selectedApp.borrower_type} · {selectedApp.borrower_id}</p>
@@ -984,7 +984,7 @@ export const CreditModule: React.FC<CreditModuleProps> = ({
               </label>
             )}
             {decisionModal.product_family!=='INDIVIDUAL_LOAN' && decisionModal.product_family !== 'PAYROLL_FINANCING' && disburseImmediately && (
-              <PayoutNote />
+              <PayoutNote app={decisionModal} terms={loanTerms} />
             )}
             {canBackdate(decisionModal)&&<><LoanDateField value={loanDate} onChange={setLoanDate}/><LoanTermsFields value={loanTerms} onChange={setLoanTerms} standard={decisionModal.terms} note={TERMS_NOTE}/>{hasRepaymentDay(decisionModal)&&<LoanRepaymentDay value={loanDay} onChange={setLoanDay}/>}</>}
 
