@@ -16,7 +16,7 @@ import {
   requireSubmodule,
   resolveScopedSmeId,
 } from '../middleware/auth.js';
-import { logPaybillNotification, paybillNotifications } from '../domain/mpesaNotifications.js';
+import { logPaybillNotification, paidByPrompt, paybillNotifications } from '../domain/mpesaNotifications.js';
 import { kesToCents, nowNairobiISO } from '../domain/money.js';
 import {
   applyStkPushCallback,
@@ -40,6 +40,7 @@ import {
   registerDarajaC2bUrls,
   registerDarajaPullApi,
   resolveExtendedDarajaConfig,
+  resolveStkConfig,
   resolveB2cConfig,
   resolveC2bConfig,
   runMpesaAutoReconciliation,
@@ -294,6 +295,8 @@ paybillRouter.post('/c2b/confirmation', (req, res) => {
     return;
   }
 
+  if (paidByPrompt(db, transId, amount)) return void res.json({ ResultCode: 0, ResultDesc: 'Accepted' });
+
   const payerName = [b.FirstName, b.MiddleName, b.LastName].filter(Boolean).join(' ').trim();
   try {
     ingestC2bTransaction(db, {
@@ -388,7 +391,7 @@ mpesaRouter.post(['/pull/query','/pull/register','/c2b/register-urls','/stk/init
     return;
   }
   const kind = req.path.split('/')[1].toLowerCase();
-  const cfg = kind === 'b2c' ? resolveB2cConfig(db) : kind==='c2b' ? resolveC2bConfig(db) : resolveExtendedDarajaConfig(db);
+  const cfg = kind === 'b2c' ? resolveB2cConfig(db) : kind==='c2b' ? resolveC2bConfig(db) : kind==='stk' ? resolveStkConfig(db) : resolveExtendedDarajaConfig(db);
   const ready = kind === 'b2c' ? cfg.isB2cLiveConfigured : kind === 'pull' ? cfg.isPullLiveConfigured :
     kind === 'stk' ? cfg.isStkLiveConfigured : cfg.isC2bLiveConfigured;
   if (cfg.env !== 'production' || !cfg.webhookSecret || !ready) {
@@ -407,6 +410,7 @@ mpesaRouter.get(
     const cfg = resolveExtendedDarajaConfig(db);
     const b2c = resolveB2cConfig(db);
     const c2b = resolveC2bConfig(db);
+    const stk = resolveStkConfig(db);
     res.json({
       simulationEnabled: allowsDemoData(db),
       directPayoutsEnabled: allowsDemoData(db) || process.env.DARAJA_DIRECT_B2C_ENABLED === 'true',
@@ -416,7 +420,7 @@ mpesaRouter.get(
       shortcode: cfg.shortcode,
       b2cShortcode: b2c.b2cShortcode,
       isOauthReady: cfg.isOauthReady,
-      isStkLiveConfigured: cfg.isStkLiveConfigured && (allowsDemoData(db) || (cfg.env === 'production' && Boolean(cfg.webhookSecret))),
+      isStkLiveConfigured: stk.isStkLiveConfigured && (allowsDemoData(db) || (stk.env === 'production' && Boolean(stk.webhookSecret))),
       isB2cLiveConfigured: b2c.isB2cLiveConfigured && (allowsDemoData(db) || b2c.env === 'production'),
       isC2bLiveConfigured: c2b.isC2bLiveConfigured && (allowsDemoData(db) || (c2b.env === 'production' && Boolean(c2b.webhookSecret))),
       c2bRegistered: Boolean(db.prepare("SELECT 1 FROM audit_events WHERE action='MPESA_C2B_URLS_REGISTERED' AND entity_id=? AND json_extract(after_json,'$.mode')='LIVE_DARAJA'").get(c2b.shortcode)),

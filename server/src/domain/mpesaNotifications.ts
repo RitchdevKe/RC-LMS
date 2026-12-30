@@ -8,6 +8,12 @@ export function typedAccount(ref: unknown): string {
   return /^\d[\d\s.-]*$/.test(text) ? text.replace(/\D/g, '') : text;
 }
 
+/** Safaricom reports a prompt payment twice: as the prompt's result and as a Paybill payment. True when the first already recorded it. */
+export function paidByPrompt(db: DatabaseSync, code: string, amountKes: number): boolean {
+  return !!db.prepare("SELECT 1 FROM mpesa_stk_requests WHERE status='COMPLETED' AND upper(trim(mpesa_receipt_no))=? AND amount_cents=?")
+    .get(code.trim().toUpperCase(), Math.round(amountKes * 100));
+}
+
 /**
  * Keeps a short record of every Paybill notification that reaches the site, so a refused or failed one can be
  * seen. Anyone can call a public address, so nothing they sent is kept unless the secret code was right.
@@ -21,7 +27,7 @@ export function logPaybillNotification(db: DatabaseSync, kind: 'VALIDATION' | 'C
   else if (kind === 'VALIDATION') outcome = 'CHECKED';
   else {
     const row = db.prepare('SELECT allocation_status FROM mpesa_c2b_transactions WHERE UPPER(trans_id)=?').get(code);
-    outcome = row?.allocation_status === 'ALLOCATED' ? 'CREDITED' : 'WAITING';
+    outcome = row?.allocation_status === 'ALLOCATED' || (!row && paidByPrompt(db, code, Number(body?.TransAmount))) ? 'CREDITED' : 'WAITING';
   }
   const amount = Number(body?.TransAmount);
   db.prepare('INSERT INTO mpesa_notifications(id,kind,outcome,reason,trans_id,amount_cents,account_ref,created_at) VALUES(?,?,?,?,?,?,?,?)').run(

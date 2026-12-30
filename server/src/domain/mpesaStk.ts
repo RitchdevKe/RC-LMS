@@ -68,8 +68,8 @@ function isUsableSecret(val: string | undefined): string {
   return s;
 }
 
-/** Resolve Safaricom Daraja API config from environment variables or config_register. */
-export function resolveDarajaConfig(db: DatabaseSync): DarajaConfig {
+/** Collection settings from environment variables or config_register, without any borrowed payout keys. */
+export function sharedDarajaConfig(db: DatabaseSync): DarajaConfig {
   const cfg = readConfigMap(db);
   const envName = (process.env.DARAJA_ENV || cfg.get('CONST_DARAJA_ENV') || 'sandbox').toLowerCase();
   const baseUrl =
@@ -117,6 +117,28 @@ export function resolveDarajaConfig(db: DatabaseSync): DarajaConfig {
     consumerSecret,
     passkey,
     callbackUrl,
+  };
+}
+
+const STK_CALLBACK = 'https://app.mkash.co.ke/api/mpesa/stk/callback';
+
+/**
+ * Settings for M-Pesa prompts. DARAJA_STK_USE_B2C_OAUTH lets prompts log in with the payout keys when both use one Paybill,
+ * so only the passkey is entered in Settings. Prompt keys saved in Settings are used first. Borrowed keys never open the pull API.
+ */
+export function resolveDarajaConfig(db: DatabaseSync): DarajaConfig {
+  const shared = sharedDarajaConfig(db);
+  if (process.env.DARAJA_STK_USE_B2C_OAUTH !== 'true') return shared;
+  const own = Boolean(shared.consumerKey && shared.consumerSecret);
+  const consumerKey = own ? shared.consumerKey : isUsableSecret(process.env.DARAJA_B2C_CONSUMER_KEY);
+  const consumerSecret = own ? shared.consumerSecret : isUsableSecret(process.env.DARAJA_B2C_CONSUMER_SECRET);
+  const webhookSecret = isUsableSecret(process.env.DARAJA_STK_WEBHOOK_SECRET);
+  const samePaybill = process.env.DARAJA_B2C_ENV === 'production' && shared.shortcode === (process.env.DARAJA_B2C_SHORTCODE || '').trim();
+  return {
+    ...shared, consumerKey, consumerSecret, webhookSecret,
+    baseUrl: 'https://api.safaricom.co.ke',
+    callbackUrl: `${STK_CALLBACK}?token=${encodeURIComponent(webhookSecret)}`,
+    isLiveConfigured: Boolean(consumerKey && consumerSecret && shared.passkey && webhookSecret.length >= 32 && /^\d{5,9}$/.test(shared.shortcode) && (own || samePaybill)),
   };
 }
 

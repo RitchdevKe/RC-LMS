@@ -13,6 +13,7 @@ import {
   generateMpesaReceiptCode,
   normalizeKenyanMsisdn,
   resolveDarajaConfig,
+  sharedDarajaConfig,
   type StkPushRecord,
 } from './mpesaStk.js';
 
@@ -73,7 +74,7 @@ function withToken(url: string, webhookSecret: string): string {
 }
 
 export function resolveExtendedDarajaConfig(db: DatabaseSync): ExtendedDarajaConfig {
-  const stkCfg = resolveDarajaConfig(db);
+  const stkCfg = sharedDarajaConfig(db);
   const cfg = readConfigMap(db);
   const env = (process.env.DARAJA_ENV || cfg.get('CONST_DARAJA_ENV') || 'sandbox').toLowerCase() === 'production'
     ? 'production'
@@ -176,6 +177,14 @@ export function resolveB2cConfig(db: DatabaseSync): ExtendedDarajaConfig {
     consumerKey,consumerSecret,isOauthReady,initiatorName,b2cShortcode,webhookSecret,securityCredential,
     isB2cLiveConfigured:Boolean((production || mode === 'sandbox') && isOauthReady && /^\d{5,9}$/.test(b2cShortcode)
       && initiatorName && securityCredential && webhookSecret && shared.callbackBaseUrl.startsWith('https://'))};
+}
+
+/** The same shape for M-Pesa prompts, whose keys and callback code may differ from the other collection calls. */
+export function resolveStkConfig(db: DatabaseSync): ExtendedDarajaConfig {
+  const stk = resolveDarajaConfig(db);
+  return { ...resolveExtendedDarajaConfig(db), env: stk.baseUrl === 'https://api.safaricom.co.ke' ? 'production' : 'sandbox', baseUrl: stk.baseUrl,
+    consumerKey: stk.consumerKey, consumerSecret: stk.consumerSecret, passkey: stk.passkey, webhookSecret: stk.webhookSecret,
+    isOauthReady: Boolean(stk.consumerKey && stk.consumerSecret), isStkLiveConfigured: stk.isLiveConfigured };
 }
 
 // Sharing a shortcode does not grant STK, status or pull access.
@@ -284,7 +293,7 @@ export async function queryDarajaStkStatus(
     };
   }
 
-  const cfg = resolveExtendedDarajaConfig(db);
+  const cfg = resolveStkConfig(db);
   if (row.daraja_mode !== 'LIVE_DARAJA' || !cfg.isStkLiveConfigured) {
     return {
       stkRequest: row,
