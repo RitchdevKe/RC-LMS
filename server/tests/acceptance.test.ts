@@ -124,6 +124,7 @@ test('Recovery retries transient mail failures once, keeps the previous code on 
     assert.equal(messages.length,2);
     assert.ok(messages[0].key&&messages[0].key===messages[1].key&&messages[0].body===messages[1].body);
     assert.match(JSON.parse(messages[0].body).text,/within 10 minutes/);
+    assert.equal(JSON.parse(messages[0].body).text.match(/https:\/\/\S+/)[0],'https://app.mkash.co.ke/?reset=code');
     const delivery=db.prepare("SELECT after_json FROM audit_events WHERE action='PASSWORD_RECOVERY_EMAIL_ACCEPTED'").get();
     assert.equal(JSON.parse(String(delivery?.after_json)).providerId,'aefc01cf-5dfb-482f-bede-cedf209efb4e');
     const code=JSON.parse(messages[0].body).text.match(/code is (\d{6})/)[1];
@@ -139,6 +140,46 @@ test('Recovery retries transient mail failures once, keeps the previous code on 
     assert.equal((await post('verify',{code})).status,200);
     assert.ok(!JSON.stringify(db.prepare("SELECT reason,after_json FROM audit_events WHERE action LIKE 'PASSWORD_RECOVERY_%'").all()).includes(code));
   }finally{Date.now=clock;globalThis.fetch=original;process.env=env;server.close();}
+});
+
+test('Recovery on a wrong or delegated portal sends only a private hint, preserving the owner code',async()=>{
+  const db=setupFreshDb(), server=http.createServer(createApp());
+  const {loginUser}=await import('../src/domain/loginMfa.js');
+  const original=globalThis.fetch, env=process.env;
+  const email='admin@ritchcapital.co.ke';
+  const sent:{to:string[];subject:string;text:string}[]=[];
+  db.prepare(`INSERT INTO portal_access_grants(id,owner_id,profile_id,portal,role,role_id,sme_id,individual_id,employee_id,created_at)
+    SELECT 'recovery_test_grant','usr_admin_1',id,portal,role,role_id,sme_id,individual_id,employee_id,CURRENT_TIMESTAMP
+    FROM users WHERE id='usr_client_1'`).run();
+  assert.ok(loginUser(db,email,'CLIENT')?.grant_id);
+  await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));
+  const url='http://127.0.0.1:'+(server.address() as import('node:net').AddressInfo).port+'/api/auth/recovery/';
+  const post=(portal:string,step='request',data:object={})=>original(url+step,{method:'POST',
+    headers:{'Content-Type':'application/json'},body:JSON.stringify({portal,email,...data})});
+  try{
+    process.env={...env,MKASH_EMAIL_OTP_ENABLED:'true',RESEND_API_KEY:'re_'+crypto.randomUUID()};
+    globalThis.fetch=async(input,init)=>{
+      assert.equal(String(input),'https://api.resend.com/emails');
+      sent.push(JSON.parse(String(init!.body)));
+      return Response.json({id:'simulated'});
+    };
+    const missing=await post('SME','request',{email:'unregistered@example.invalid'});
+    assert.equal(sent.length,0);
+    const delegated=await post('CLIENT');
+    assert.equal(delegated.status,202);
+    assert.deepEqual(await delegated.json(),await missing.json());
+    assert.equal(sent.length,1);
+    assert.deepEqual(sent[0].to,[email]);
+    assert.match(sent[0].text,/SME portal\. This email is not registered/);
+    assert.match(sent[0].text,/https:\/\/app\.mkash\.co\.ke\/\?reset=request\b/);
+    assert.doesNotMatch(sent[0].text,/\d{6}/);
+    await post('ADMIN');
+    const code=sent[1].text.match(/code is (\d{6})/)![1];
+    await post('SME');
+    assert.equal(sent.length,2);
+    for(const portal of ['SME','CLIENT']) assert.equal((await post(portal,'verify',{code})).status,400);
+    assert.equal((await post('ADMIN','verify',{code})).status,200);
+  }finally{globalThis.fetch=original;process.env=env;server.close();}
 });
 
 test('Recovery emails are private, single-use, portal-bound and leave existing MFA in place',async()=>{
@@ -181,6 +222,9 @@ test('Recovery emails are private, single-use, portal-bound and leave existing M
     assert.equal(sent.length,1);
     let code=lastCode();
     assert.equal((await post('mfa/verify',{...challenge,method:'email',code})).status,401);
+    const wrongPortal=await post('recovery/verify',{code,portal:'CLIENT'});
+    assert.equal(wrongPortal.status,400);
+    assert.match((await wrongPortal.json() as {error:string}).error,/on SME\. Open the portal named in your email/);
     assert.equal((await post('recovery/verify',{code,portal:'EMPLOYEE'})).status,400);
     Date.now=()=>start+600000;
     assert.equal((await post('recovery/verify',{code})).status,400);

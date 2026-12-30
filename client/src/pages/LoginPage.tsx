@@ -35,13 +35,14 @@ export const LoginPage: React.FC<{
   // Companies can register themselves on the SME and Payroll sites only.
   const canRegister = portalMode === 'SME' || portalMode === 'CLIENT';
   const [registering, setRegistering] = useState(() => canRegister && window.location.pathname === '/register');
-  const [sales, setSales] = useState(false);
+  const resetLink = location.pathname === '/' ? new URLSearchParams(location.search).get('reset') : null;
+  const [sales, setSales] = useState(portalMode === 'ALL' && (resetLink === 'sales' || resetLink === 'request-sales'));
   const [rescan,setRescan]=useState<'choose'|'email'|'sms'|null>(null);
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState(() => sessionStorage.getItem('mkash:sign-out') ?? '');
-  const [help, setHelp] = useState(false);
+  const [help, setHelp] = useState(resetLink === 'code' || resetLink === 'request' || sales);
   const [busy, setBusy] = useState(false);
   const [emailEnabled,setEmailEnabled] = useState(false);
   const [appEnabled, setAppEnabled] = useState(false);
@@ -279,8 +280,8 @@ export const LoginPage: React.FC<{
             </div>
 
             {help ? (
-              <PasswordRecovery initial={identifier} portal={sales ? 'AFFILIATE' : portalMode==='ALL' ? 'ADMIN' : portalMode}
-                onBack={email=>{reset(); setIdentifier(email);}} />
+              <PasswordRecovery resume={resetLink==='code'||resetLink==='sales'} initial={identifier} portal={sales ? 'AFFILIATE' : portalMode==='ALL' ? 'ADMIN' : portalMode}
+                onBack={email=>{if(resetLink) history.replaceState(null,'','/'); reset(); setIdentifier(email);}} />
             ) : changing ? (
               <form key="new-password" onSubmit={changePassword} className="mt-5 space-y-4 text-sm">
                 <p>{PASSWORD_HINT} Choose a new password you only use for MKASH.</p>

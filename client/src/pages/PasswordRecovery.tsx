@@ -23,10 +23,10 @@ function PasswordField({label,value,set}:{label:string;value:string;set:(v:strin
   </div>;
 }
 
-export function PasswordRecovery({initial,portal,onBack}:{initial:string;portal:string;onBack:(email:string)=>void}) {
+export function PasswordRecovery({initial,portal,resume,onBack}:{resume:boolean;initial:string;portal:string;onBack:(email:string)=>void}) {
   const portalName=({ADMIN:'Main',AFFILIATE:'Sales',CLIENT:'SME',SME:'Payroll',EMPLOYEE:'Staff'} as Record<string,string>)[portal];
   const [email,setEmail]=useState(initial.includes('@')?initial.trim():'');
-  const [step,show]=useState<'request'|'verify'|'complete'|'done'>('request');
+  const [step,show]=useState<'request'|'verify'|'complete'|'done'>(resume?'verify':'request');
   const [code,setCode]=useState('');
   const [proof,setProof]=useState('');
   const [password,setPassword]=useState('');
@@ -36,6 +36,9 @@ export function PasswordRecovery({initial,portal,onBack}:{initial:string;portal:
   const [seconds,count]=useState(0);
   const [sentAt,sent]=useState(0);
   const [resent,setResent]=useState(false);
+  const enteringEmail=step==='request'||(step==='verify'&&!sentAt);
+  const switchWithCode=step==='verify' && (!sentAt || !!error);
+  const switchMode=switchWithCode?{app:'code',sales:'sales'}:{app:'request',sales:'request-sales'};
   const editAddress=()=>{ setCode(''); setError(''); show('request'); };
 
   useEffect(()=>{
@@ -74,18 +77,20 @@ export function PasswordRecovery({initial,portal,onBack}:{initial:string;portal:
 
   return <form key={step} onSubmit={e=>{e.preventDefault();void submit(step);}} className="mt-5 space-y-3 text-sm">
     <fieldset disabled={busy} className="min-w-0 space-y-3">
-      {step==='request'?<>
-        <p>Enter your <strong>{portalName} portal</strong> sign-in email. We’ll send a six-digit code if the address matches an active login here.</p>
+      {enteringEmail && <>
+        <p>Enter your <strong>{portalName} portal</strong> sign-in email. {step==='request'?'Only a login registered here can receive a reset code.':'Use the email address that received the code.'}</p>
         <label htmlFor="recovery-email" className="block font-semibold">Email address</label>
-        <input id="recovery-email" type="email" className={field} required autoFocus maxLength={254} autoComplete="email"
-          autoCapitalize="none" spellCheck={false} value={email} onChange={e=>setEmail(e.target.value)}/>
-      </>:step==='verify'?<>
-        <p role="status" className="break-words">{!sentAt?'Enter the latest reset code':resent?'Another reset was requested':'Reset requested'} for <strong>{email.trim()}</strong> on the {portalName} portal. Check your inbox and spam folder for <strong>Reset your MKASH {portalName} password</strong>. Codes expire after 10 minutes. Use only the latest code.</p>
-        <button type="button" className={link} onClick={editAddress}>Change email address</button>
+        <input id="recovery-email" type="email" className={field} required autoFocus={step==='request'||!email} maxLength={254} autoComplete="username"
+          autoCapitalize="none" spellCheck={false} value={email} onChange={e=>{setEmail(e.target.value);setError('');}}/>
+      </>}
+      {step==='verify' && <>
+        <p role="status" className="break-words">{!!sentAt && <>{resent?'Another request received':'Request received'} for <strong>{email.trim()}</strong>. If this email isn’t registered for the {portalName} portal, no code will be sent. Check your inbox for guidance or switch portals below. </>}Use the latest code from <strong>Reset your MKASH {portalName} password</strong>. Codes expire after 10 minutes.</p>
+        <button type="button" className={link} onClick={editAddress}>{sentAt?"Change email address":"Request a new code"}</button>
         <label htmlFor="recovery-code" className="block font-semibold">Email reset code</label>
         <input id="recovery-code" className={field+' text-center tracking-[.25em]'} inputMode="numeric"
-          autoComplete="one-time-code" required autoFocus value={code} onChange={e=>setCode(e.target.value.replace(/\D/g,'').slice(0,6))}/>
-      </>:<>
+          autoComplete="one-time-code" required autoFocus={!enteringEmail||!!email} value={code} onChange={e=>setCode(e.target.value.replace(/\D/g,'').slice(0,6))}/>
+      </>}
+      {step==='complete' && <>
         <p>{PASSWORD_HINT} Changing your password signs you out on all devices.</p>
         <PasswordField label="New password" value={password} set={setPassword}/>
         <PasswordField label="Confirm password" value={confirmation} set={setConfirmation}/>
@@ -100,17 +105,17 @@ export function PasswordRecovery({initial,portal,onBack}:{initial:string;portal:
           if(!e.currentTarget.form?.reportValidity()) return;
           setError('');setCode('');sent(0);count(0);setResent(false);show('verify');
         }}>I already have a code</button>}
-        {step==='verify' && <button type="button" className={link} disabled={!!seconds}
+        {step==='verify' && !!sentAt && <button type="button" className={link} disabled={!!seconds}
           onClick={()=>void submit('request')}>{seconds?'Resend in '+seconds+'s':'Resend code'}</button>}
       </div>
     </fieldset>
-    {step==='verify' && <p className="text-sm">No email? Only a registered {portalName} login can receive a code here. Wait one minute before resending. After several requests, wait 15 minutes.</p>}
-    {step!=='complete' && <details>
+    {step==='verify' && !!sentAt && <p className="text-sm">Check spam before resending. After several requests, wait 15 minutes.</p>}
+    {step!=='complete' && <details key={error?'error':'normal'} open={!!error||!!sentAt}>
       <summary className="cursor-pointer py-2 font-semibold text-[#7BE495]">Need a different portal?</summary>
-      <p>Open your usual portal and choose Forgot password?</p>
+      <p>{switchWithCode?'Choose the portal named in your email.':'Choose the portal where you registered.'}</p>
       <div className="flex flex-wrap gap-x-4">
-        {Object.entries({Main:'app',SME:'sme',Payroll:'payroll',Staff:'staff'}).map(([name,host])=>
-          name!==portalName && <a key={name} className={link} href={'https://'+host+'.mkash.co.ke/'}>{name}</a>)}
+        {Object.entries({Main:'app',SME:'sme',Payroll:'payroll',Staff:'staff',Sales:'app'}).map(([name,host])=>
+          name!==portalName && <a key={name} className={link} href={'https://'+host+'.mkash.co.ke/?reset='+(name==='Sales'?switchMode.sales:switchMode.app)}>{name}</a>)}
       </div>
     </details>}
     <p className="text-xs text-white/85">No email access? Call <a className="font-semibold text-[#7BE495]" href="tel:+254722592592">0722 592 592</a>.</p>
