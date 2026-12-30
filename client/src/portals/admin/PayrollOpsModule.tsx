@@ -185,7 +185,7 @@ export const PayrollOpsModule: React.FC<PayrollOpsModuleProps> = ({
     if(!b)return '';
     if(b.status==='PREPARED'){
       const who=batchDetail?.employerApprovers||[];
-      return (who.length?who.join(' or '):'The employer')+' must approve this payroll first: Payroll portal → Payroll → Batches → Approve & Lock Batch.'
+      return (who.length?who.join(' or '):'The employer')+' must approve this payroll first. This is done in the Payroll portal with their Payroll login, not in Main: open Payroll → Batches, then click Approve & Lock Batch.'
         +(who.length?'':' No one at this company can approve yet. Add an owner, director or payroll approver login.');
     }
     if(!user||user.isPreview)return 'Preview is view only. Sign in directly to pay.';
@@ -425,9 +425,11 @@ export const PayrollOpsModule: React.FC<PayrollOpsModuleProps> = ({
                       <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
                         <div className="min-w-0 flex-1 basis-60"><strong>{unpaid.length} unpaid · {formatKes(unpaid.reduce((n,l)=>n+l.net_payout_cents,0))}</strong>
                           <p id="pay-reason" className={payBlocked?'mt-1 font-medium text-amber-900':'mt-1'}>{payBlocked||'Sends the salaries to M-Pesa from 4201785. You confirm each name first.'}</p></div>
-                        <button type="button" aria-describedby="pay-reason" className="min-h-11 rounded-xl bg-[#14692F] px-4 py-2 font-bold text-white disabled:opacity-50"
+                        {batchDetail.batch.status==='PREPARED'?<a href="https://payroll.mkash.co.ke" target="_blank" rel="noopener noreferrer" aria-describedby="pay-reason"
+                          className="inline-flex min-h-11 items-center rounded-xl bg-[#0149C5] px-4 py-2 font-bold text-white">Open Payroll portal</a>
+                        :<button type="button" aria-describedby="pay-reason" className="min-h-11 rounded-xl bg-[#14692F] px-4 py-2 font-bold text-white disabled:opacity-50"
                           disabled={!!payBlocked||releasing||refreshingBatches}
-                          onClick={()=>confirmPayouts({batch:batchDetail.batch,lines:unpaid})}>Approve &amp; disburse salaries</button>
+                          onClick={()=>confirmPayouts({batch:batchDetail.batch,lines:unpaid})}>Approve &amp; disburse salaries</button>}
                       </div>
                     </section>
                     <Modal open={!!confirmation} title="Confirm M-Pesa payroll" onClose={()=>!releasing&&confirmPayouts(null)}>
