@@ -5,7 +5,7 @@ import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { AuthUser, PersonaItem, PortalType } from './types';
 import { apiFetch, clearStoredAuth, endSession, getDeadline, getStoredToken, setDeadline, setStoredAuth } from './api/client';
 import { SessionActivity } from './SessionActivity';
-import { canOpenNav, siblingTabs } from './components/layout/navConfig';
+import { canOpenNav, isOpenTab, siblingTabs } from './components/layout/navConfig';
 import { LoginPage } from './pages/LoginPage';
 import { getPortalMode, isUserAllowedInMode, tabTitle } from './portalMode';
 
@@ -75,10 +75,10 @@ function SubmoduleTabs({ activeNav, allowed, onSelect }: {
   return (
     <nav aria-label="Submodule tabs" className="mb-3 inline-flex max-w-full flex-wrap gap-1 rounded-xl border border-[#DCE4F2] bg-white p-1">
       {tabs.map((tab) => (
-        <button key={tab.id} type="button" aria-current={tab.id === activeNav ? 'page' : undefined}
+        <button key={tab.id} type="button" aria-current={isOpenTab(tab, activeNav, tabs) ? 'page' : undefined}
           onClick={() => onSelect(tab.id)}
           className={'min-h-11 flex-1 whitespace-nowrap rounded-lg px-3 py-2 text-sm font-semibold sm:flex-auto ' +
-            (tab.id === activeNav ? 'bg-[#162E6E] text-white' : 'text-[#4A5878] hover:bg-blue-50')}>
+            (isOpenTab(tab, activeNav, tabs) ? 'bg-[#162E6E] text-white' : 'text-[#4A5878] hover:bg-blue-50')}>
           {tab.label}
         </button>
       ))}

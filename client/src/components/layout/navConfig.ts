@@ -6,8 +6,8 @@ export interface NavTab {
   label: string;
   /** Module key its permission is stored under, when it differs from the menu it appears in. */
   moduleKey?: string;
-  /** Shown as part of the main screen rather than as a separate tab. */
-  inline?: boolean;
+  /** Screen that already shows or opens this one, so it needs no tab beside that screen. */
+  partOf?: string;
 }
 
 export interface NavChild {
@@ -42,14 +42,30 @@ export function openTabs(child: NavChild, allowed?: readonly string[]): NavTab[]
   return allowed?.length ? all.filter((tab) => canOpenNav(tab.id, allowed)) : all;
 }
 
+/** Tabs to show for these screens: leaves out any that another open screen already contains. */
+function visibleTabs(open: NavTab[]): NavTab[] {
+  const tabs = open.filter((tab) => !tab.partOf || !open.some((other) => other.id === tab.partOf));
+  return tabs.length > 1 ? tabs : [];
+}
+
+/** Tabs of a whole menu area, for the portals whose sidebar lists areas only. */
+export function moduleTabs(module?: NavModule): NavTab[] {
+  return module ? visibleTabs(module.children.flatMap((child) => openTabs(child))) : [];
+}
+
+/** Whether this tab is the open screen, or contains it. */
+export function isOpenTab(tab: NavTab, activeNav: string, tabs: NavTab[]): boolean {
+  if (tab.id === activeNav) return true;
+  if (tabs.some((other) => other.id === activeNav)) return false;
+  const all = [...ADMIN_NAV_MODULES, ...Object.values(PORTAL_NAVS).flat()].flatMap((m) => m.children).flatMap((c) => c.tabs || []);
+  return all.some((other) => other.id === activeNav && other.partOf === tab.id);
+}
+
 /** Tabs to offer beside the open screen; empty when there is nothing to switch to. */
 export function siblingTabs(activeNav: string, allowed?: readonly string[]): NavTab[] {
   const child = ADMIN_NAV_MODULES.flatMap((m) => m.children)
     .find((c) => c.id === activeNav || c.tabs?.some((tab) => tab.id === activeNav));
-  if (!child) return [];
-  const open = openTabs(child, allowed);
-  const tabs = open[0]?.id === child.id ? open.filter((tab) => !tab.inline) : open;
-  return tabs.length > 1 ? tabs : [];
+  return child ? visibleTabs(openTabs(child, allowed)) : [];
 }
 
 export const ADMIN_NAV_MODULES: NavModule[] = [
@@ -62,7 +78,7 @@ export const ADMIN_NAV_MODULES: NavModule[] = [
         id: 'dashboard:overview',
         label: 'Overview',
         tabs: [
-          { id: 'dashboard:quick-stats', label: 'Quick Stats', inline: true },
+          { id: 'dashboard:quick-stats', label: 'Quick Stats', partOf: 'dashboard:overview' },
         ],
       },
       { id: 'dashboard:quick-search', label: 'Quick Search' },
@@ -74,17 +90,25 @@ export const ADMIN_NAV_MODULES: NavModule[] = [
     label: 'Registration',
     iconName: 'Building2',
     children: [
-      { id: 'registration:smes', label: 'SMEs' },
+      {
+        id: 'registration:smes',
+        label: 'SMEs',
+        tabLabel: 'Companies',
+        tabs: [
+          { id: 'registration:branches', label: 'Sites & Directors' },
+          { id: 'registration:customer360', label: 'Customer 360' },
+        ],
+      },
       { id: 'registration:individuals', label: 'Individuals' },
-      { id: 'registration:branches', label: 'Branches' },
-      { id: 'registration:customer360', label: 'Customer 360' },
       {
         id: 'kyc:verification',
         label: 'Verification',
         tabLabel: 'Customers',
-        tabs: [{ id: 'kyc:documents', label: 'Documents' }],
+        tabs: [
+          { id: 'kyc:documents', label: 'Documents' },
+          { id: 'kyc:compliance', label: 'Compliance' },
+        ],
       },
-      { id: 'kyc:compliance', label: 'Compliance' },
     ],
   },
   {
@@ -92,12 +116,17 @@ export const ADMIN_NAV_MODULES: NavModule[] = [
     label: 'CRM',
     iconName: 'Handshake',
     children: [
-      { id: 'crm:sales-team', label: 'Sales Team' },
-      { id: 'crm:enquiries', label: 'Enquiries' },
-      { id: 'crm:leads', label: 'Leads' },
+      {
+        id: 'crm:leads',
+        label: 'Leads',
+        tabs: [
+          { id: 'crm:enquiries', label: 'Enquiries' },
+          { id: 'crm:opportunities', label: 'Opportunities' },
+          { id: 'crm:timeline', label: 'Timeline' },
+        ],
+      },
       { id: 'crm:campaigns', label: 'Campaigns' },
-      { id: 'crm:opportunities', label: 'Opportunities' },
-      { id: 'crm:timeline', label: 'Timeline' },
+      { id: 'crm:sales-team', label: 'Sales Team' },
     ],
   },
   {
@@ -120,16 +149,18 @@ export const ADMIN_NAV_MODULES: NavModule[] = [
         tabLabel: 'Products',
         tabs: [{ id: 'loans:register', label: 'Loan Register', moduleKey: 'loans' }],
       },
-      { id: 'loans:salary-advance', label: 'Salary Advance', moduleKey: 'loans' },
       {
-        id: 'loans:payroll-financing',
-        label: 'Payroll Credit',
+        id: 'loans:salary-advance',
+        label: 'Loans',
         moduleKey: 'loans',
-        tabLabel: 'Facilities',
-        tabs: [{ id: 'payroll:maturity', label: 'Maturities', moduleKey: 'payroll' }],
+        tabLabel: 'Salary Advance',
+        tabs: [
+          { id: 'loans:payroll-financing', label: 'Payroll Credit', moduleKey: 'loans' },
+          { id: 'payroll:maturity', label: 'Payroll Maturities', moduleKey: 'payroll' },
+          { id: 'loans:working-capital', label: 'Working Capital', moduleKey: 'loans' },
+          { id: 'loans:digital-infra', label: 'Digital Infra', moduleKey: 'loans' },
+        ],
       },
-      { id: 'loans:working-capital', label: 'Working Capital', moduleKey: 'loans' },
-      { id: 'loans:digital-infra', label: 'Digital Infra', moduleKey: 'loans' },
     ],
   },
   {
@@ -137,8 +168,7 @@ export const ADMIN_NAV_MODULES: NavModule[] = [
     label: 'External Payroll',
     iconName: 'Users',
     children: [
-      { id: 'payroll:batches', label: 'Batches' },
-      { id: 'payroll:rosters', label: 'Rosters' },
+      { id: 'payroll:batches', label: 'Batches', tabs: [{ id: 'payroll:rosters', label: 'Rosters' }] },
     ],
   },
   {
@@ -161,10 +191,12 @@ export const ADMIN_NAV_MODULES: NavModule[] = [
         id: 'collections:arrears',
         label: 'Arrears',
         tabLabel: 'Facilities',
-        tabs: [{ id: 'collections:employer-followups', label: 'Employers' }],
+        tabs: [
+          { id: 'collections:employer-followups', label: 'Employers' },
+          { id: 'collections:ptp', label: 'Promises' },
+          { id: 'collections:legal', label: 'Legal Recovery' },
+        ],
       },
-      { id: 'collections:ptp', label: 'Promises' },
-      { id: 'collections:legal', label: 'Legal Recovery' },
     ],
   },
   {
@@ -176,10 +208,12 @@ export const ADMIN_NAV_MODULES: NavModule[] = [
         id: 'operations:queues',
         label: 'Work Queues',
         tabLabel: 'Queues',
-        tabs: [{ id: 'support:tasks', label: 'Support Tasks', moduleKey: 'support' }],
+        tabs: [
+          { id: 'operations:exceptions', label: 'Exceptions' },
+          { id: 'support:tasks', label: 'Support Tasks', moduleKey: 'support' },
+        ],
       },
       { id: 'operations:approvals', label: 'Approvals' },
-      { id: 'operations:exceptions', label: 'Exceptions' },
       { id: 'operations:controls', label: 'End of Day' },
     ],
   },
@@ -192,9 +226,11 @@ export const ADMIN_NAV_MODULES: NavModule[] = [
         id: 'assets:registry',
         label: 'Register',
         tabLabel: 'Assets',
-        tabs: [{ id: 'assets:coverage', label: 'Coverage' }],
+        tabs: [
+          { id: 'assets:coverage', label: 'Coverage' },
+          { id: 'assets:compliance', label: 'Perfection' },
+        ],
       },
-      { id: 'assets:compliance', label: 'Perfection' },
     ],
   },
   {
@@ -202,9 +238,8 @@ export const ADMIN_NAV_MODULES: NavModule[] = [
     label: 'Accounting',
     iconName: 'BookOpen',
     children: [
-      { id: 'accounting:trial-balance', label: 'Trial Balance' },
+      { id: 'accounting:statements', label: 'Statements', tabs: [{ id: 'accounting:trial-balance', label: 'Trial Balance' }] },
       { id: 'accounting:journals', label: 'Journals' },
-      { id: 'accounting:statements', label: 'Statements' },
       { id: 'accounting:periods', label: 'Period Close' },
     ],
   },
@@ -215,8 +250,7 @@ export const ADMIN_NAV_MODULES: NavModule[] = [
     children: [
       { id: 'hr:staff', label: 'Staff' },
       { id: 'hr:advances', label: 'Advances' },
-      { id: 'hr:payroll', label: 'Payroll Runs' },
-      { id: 'hr:statutory', label: 'Statutory' },
+      { id: 'hr:payroll', label: 'Payroll Runs', tabs: [{ id: 'hr:statutory', label: 'Statutory' }] },
     ],
   },
   {
@@ -239,8 +273,7 @@ export const ADMIN_NAV_MODULES: NavModule[] = [
     label: 'Support',
     iconName: 'LifeBuoy',
     children: [
-      { id: 'support:cases', label: 'Cases' },
-      { id: 'support:communications', label: 'Messages' },
+      { id: 'support:cases', label: 'Cases', tabs: [{ id: 'support:communications', label: 'Messages' }] },
     ],
   },
   {
@@ -248,9 +281,14 @@ export const ADMIN_NAV_MODULES: NavModule[] = [
     label: 'Reports',
     iconName: 'BarChart3',
     children: [
-      { id: 'reports:portfolio', label: 'Portfolio' },
-      { id: 'reports:risk-payroll', label: 'Risk' },
-      { id: 'reports:treasury-compliance', label: 'Compliance' },
+      {
+        id: 'reports:portfolio',
+        label: 'Portfolio',
+        tabs: [
+          { id: 'reports:risk-payroll', label: 'Risk' },
+          { id: 'reports:treasury-compliance', label: 'Compliance' },
+        ],
+      },
       { id: 'reports:archive', label: 'Archive' },
     ],
   },
@@ -263,9 +301,12 @@ export const ADMIN_NAV_MODULES: NavModule[] = [
       {
         id: 'settings:roles',
         label: 'Roles',
+        tabs: [
+          { id: 'settings:widgets', label: 'Widgets' },
+          { id: 'settings:permissions', label: 'Permissions', partOf: 'settings:widgets' },
+        ],
       },
       { id: 'settings:approvals', label: 'Approval Rules' },
-      { id: 'settings:widgets', label: 'Widgets', tabs: [{ id: 'settings:permissions', label: 'Permissions', inline: true }] },
       { id: 'settings:rates-rules', label: 'Rates & Rules' },
       { id: 'settings:constants', label: 'Constants' },
       { id: 'settings:audit-trail', label: 'Audit Trail' },
@@ -288,8 +329,7 @@ export const PORTAL_NAVS: Record<Exclude<PortalType, 'ADMIN'>, NavModule[]> = {
       label: 'Dashboard',
       iconName: 'LayoutDashboard',
       children: [
-        { id: 'client:dashboard', label: 'Overview' },
-        { id: 'client:analytics', label: 'Analytics' },
+        { id: 'client:dashboard', label: 'Overview', tabs: [{ id: 'client:analytics', label: 'Analytics' }] },
       ],
     },
     {
@@ -297,8 +337,7 @@ export const PORTAL_NAVS: Record<Exclude<PortalType, 'ADMIN'>, NavModule[]> = {
       label: 'Credit Scoring',
       iconName: 'Scale',
       children: [
-        { id: 'client:ai-scoring', label: 'AI Assessment' },
-        { id: 'client:scoring-history', label: 'Score History' },
+        { id: 'client:ai-scoring', label: 'AI Assessment', tabs: [{ id: 'client:scoring-history', label: 'Score History' }] },
       ],
     },
     {
@@ -306,8 +345,7 @@ export const PORTAL_NAVS: Record<Exclude<PortalType, 'ADMIN'>, NavModule[]> = {
       label: 'Split Payments',
       iconName: 'GitBranch',
       children: [
-        { id: 'client:split-setup', label: 'Paybill & APIs' },
-        { id: 'client:split-ledger', label: 'Daily Deductions' },
+        { id: 'client:split-setup', label: 'Paybill & APIs', tabs: [{ id: 'client:split-ledger', label: 'Daily Deductions' }] },
       ],
     },
     {
@@ -315,8 +353,7 @@ export const PORTAL_NAVS: Record<Exclude<PortalType, 'ADMIN'>, NavModule[]> = {
       label: 'Products',
       iconName: 'Layers',
       children: [
-        { id: 'client:products', label: 'Catalogue' },
-        { id: 'client:apply', label: 'Apply Now' },
+        { id: 'client:products', label: 'Catalogue', tabs: [{ id: 'client:apply', label: 'Apply Now' }] },
         { id: 'client:applications', label: 'Applications' },
       ],
     },
@@ -325,8 +362,7 @@ export const PORTAL_NAVS: Record<Exclude<PortalType, 'ADMIN'>, NavModule[]> = {
       label: 'Facilities',
       iconName: 'Landmark',
       children: [
-        { id: 'client:facilities', label: 'Loans & Statements' },
-        { id: 'client:schedules', label: 'Schedules' },
+        { id: 'client:facilities', label: 'Loans & Statements', tabs: [{ id: 'client:schedules', label: 'Schedules' }] },
       ],
     },
     {
@@ -334,8 +370,7 @@ export const PORTAL_NAVS: Record<Exclude<PortalType, 'ADMIN'>, NavModule[]> = {
       label: 'Payments',
       iconName: 'ArrowLeftRight',
       children: [
-        { id: 'client:pay', label: 'Make Payment' },
-        { id: 'client:receipts', label: 'Receipts' },
+        { id: 'client:pay', label: 'Make Payment', tabs: [{ id: 'client:receipts', label: 'Receipts' }] },
       ],
     },
     {
@@ -343,8 +378,7 @@ export const PORTAL_NAVS: Record<Exclude<PortalType, 'ADMIN'>, NavModule[]> = {
       label: 'KYC & Docs',
       iconName: 'ShieldCheck',
       children: [
-        { id: 'client:kyc', label: 'Profile KYC' },
-        { id: 'client:documents', label: 'Documents' },
+        { id: 'client:kyc', label: 'Profile KYC', tabs: [{ id: 'client:documents', label: 'Documents' }] },
       ],
     },
     {
@@ -372,8 +406,7 @@ export const PORTAL_NAVS: Record<Exclude<PortalType, 'ADMIN'>, NavModule[]> = {
       label: 'Dashboard',
       iconName: 'LayoutDashboard',
       children: [
-        { id: 'sme:dashboard', label: 'Overview' },
-        { id: 'sme:analytics', label: 'Analytics' },
+        { id: 'sme:dashboard', label: 'Overview', tabs: [{ id: 'sme:analytics', label: 'Analytics' }] },
       ],
     },
     {
@@ -381,8 +414,14 @@ export const PORTAL_NAVS: Record<Exclude<PortalType, 'ADMIN'>, NavModule[]> = {
       label: 'Workforce',
       iconName: 'Users',
       children: [
-        { id: 'sme:roster', label: 'Roster', tabs: [{ id: 'sme:roster-history', label: 'History', inline: true }] },
-        { id: 'sme:roster-upload', label: 'Monthly roll call' },
+        {
+          id: 'sme:roster',
+          label: 'Roster',
+          tabs: [
+            { id: 'sme:roster-history', label: 'History', partOf: 'sme:roster' },
+            { id: 'sme:roster-upload', label: 'Monthly roll call' },
+          ],
+        },
       ],
     },
     {
@@ -390,8 +429,7 @@ export const PORTAL_NAVS: Record<Exclude<PortalType, 'ADMIN'>, NavModule[]> = {
       label: 'Payroll',
       iconName: 'Wallet',
       children: [
-        { id: 'sme:payroll-prepare', label: 'New Batch' },
-        { id: 'sme:payroll', label: 'Batches' },
+        { id: 'sme:payroll', label: 'Batches', tabs: [{ id: 'sme:payroll-prepare', label: 'New Batch', partOf: 'sme:payroll' }] },
       ],
     },
     {
@@ -399,8 +437,7 @@ export const PORTAL_NAVS: Record<Exclude<PortalType, 'ADMIN'>, NavModule[]> = {
       label: 'Advances',
       iconName: 'Briefcase',
       children: [
-        { id: 'sme:sa-ledger', label: 'SA Ledger' },
-        { id: 'sme:sa-remit', label: 'Remittances' },
+        { id: 'sme:sa-ledger', label: 'SA Ledger', tabs: [{ id: 'sme:sa-remit', label: 'Remittances' }] },
       ],
     },
     {
@@ -408,8 +445,7 @@ export const PORTAL_NAVS: Record<Exclude<PortalType, 'ADMIN'>, NavModule[]> = {
       label: 'Facilities',
       iconName: 'Landmark',
       children: [
-        { id: 'sme:facilities', label: 'Credit Lines' },
-        { id: 'sme:apply', label: 'Apply Credit' },
+        { id: 'sme:facilities', label: 'Credit Lines', tabs: [{ id: 'sme:apply', label: 'Apply Credit', partOf: 'sme:facilities' }] },
       ],
     },
     {
@@ -417,8 +453,7 @@ export const PORTAL_NAVS: Record<Exclude<PortalType, 'ADMIN'>, NavModule[]> = {
       label: 'Repayments',
       iconName: 'ArrowLeftRight',
       children: [
-        { id: 'sme:repayments', label: 'Pay Now' },
-        { id: 'sme:receipts', label: 'Receipts' },
+        { id: 'sme:repayments', label: 'Pay Now', tabs: [{ id: 'sme:receipts', label: 'Receipts' }] },
       ],
     },
     {
@@ -452,8 +487,7 @@ export const PORTAL_NAVS: Record<Exclude<PortalType, 'ADMIN'>, NavModule[]> = {
     {
       id: 'emp-adv', label: 'Advance', iconName: 'Wallet',
       children: [
-        { id: 'employee:eligibility', label: 'Request in app' },
-        { id: 'employee:ussd', label: 'USSD' },
+        { id: 'employee:eligibility', label: 'Request in app', tabs: [{ id: 'employee:ussd', label: 'USSD' }] },
       ],
     },
     {
@@ -463,8 +497,7 @@ export const PORTAL_NAVS: Record<Exclude<PortalType, 'ADMIN'>, NavModule[]> = {
     {
       id: 'emp-profile', label: 'Profile', iconName: 'Users',
       children: [
-        { id: 'employee:profile', label: 'Employment' },
-        { id: 'employee:security', label: 'Security' },
+        { id: 'employee:profile', label: 'Employment', tabs: [{ id: 'employee:security', label: 'Security', partOf: 'employee:profile' }] },
       ],
     },
     {

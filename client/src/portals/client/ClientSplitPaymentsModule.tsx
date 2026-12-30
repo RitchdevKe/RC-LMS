@@ -1459,7 +1459,7 @@ export const ClientSplitPaymentsModule: React.FC<ClientSplitPaymentsModuleProps>
                   <p className="text-amber-800">
                     {payload?.mandate
                       ? `Activate your mandate right here (whitelisting ${ritchPaybill}) to start auto-deducting daily inflows.`
-                      : `Configure your Paybill & Daraja credentials in Paybill & APIs from the sidebar before activating.`}
+                      : `Configure your Paybill & Daraja credentials in the Paybill & APIs tab before activating.`}
                   </p>
                 </div>
               </div>

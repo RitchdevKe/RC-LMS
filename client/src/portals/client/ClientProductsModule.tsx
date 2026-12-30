@@ -1544,7 +1544,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                   <p className="text-emerald-800 mt-0.5">
                     {submittedApp.product_family.replace(/_/g, ' ')} • Requested{' '}
                     <strong>{formatKes(submittedApp.requested_amount_cents)}</strong> ({submittedApp.tenor_days} days) • Status:{' '}
-                    <strong>{submittedApp.status}</strong>. Track progress anytime under Applications in the sidebar.
+                    <strong>{submittedApp.status}</strong>. Track progress anytime under Products, in the Applications tab.
                   </p>
                 </div>
               </div>

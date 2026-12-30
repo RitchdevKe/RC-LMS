@@ -464,7 +464,7 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
         </>
       )}
 
-      {activeNav === 'employee:profile' && (
+      {(activeNav === 'employee:profile' || activeNav === 'employee:security') && (<>
         <div className="grid gap-5 text-xs">
           <button type="button" className="justify-self-start rounded-lg border px-3 py-2" onClick={() => loadData()}>Refresh profile</button>
           <div className="rounded-2xl border border-[#DCE4F2] bg-white p-5 space-y-3">
@@ -546,9 +546,6 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
             ))}
           </div>
         </div>
-      )}
-
-      {activeNav === 'employee:security' && (
         <section className="rounded-2xl border border-[#DCE4F2] bg-white p-5 text-xs">
           <h2 className="font-display text-sm font-bold">Security &amp; sign-in activity</h2>
           <p className="my-2">Enter your password, then verify your sign-in with a six-digit code. Never share your code.</p>
@@ -566,7 +563,7 @@ export const EmployeePortal: React.FC<{ user: AuthUser; activeNav: string; onNav
               </article>
             ))}
         </section>
-      )}
+      </>)}
 
       {/* 7. SUPPORT & FAQs */}
       {activeNav === 'employee:support' && (

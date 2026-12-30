@@ -31,7 +31,7 @@ import {
   X,
 } from 'lucide-react';
 import { AuthUser, NotificationItem } from '../../types';
-import { ADMIN_NAV_MODULES, NavModule, PORTAL_NAVS, openTabs } from './navConfig';
+import { ADMIN_NAV_MODULES, NavModule, PORTAL_NAVS, isOpenTab, moduleTabs, openTabs } from './navConfig';
 import { apiFetch } from '../../api/client';
 import { Badge } from '../common/Badge';
 
@@ -114,8 +114,9 @@ export const AppShell: React.FC<{
     c.id === activeNav || Boolean(c.tabs?.some((tab) => tab.id === activeNav));
   const activeParentId = modules.find((m) => m.children.some(isActiveChild))?.id || modules[0]?.id;
 
-  const directNavigation = user.portal === 'SME' || user.portal === 'EMPLOYEE';
+  const directNavigation = ['CLIENT', 'SME', 'EMPLOYEE'].includes(user.portal);
   const features = directNavigation ? modules.find(m => m.id === activeParentId) : undefined;
+  const featureTabs = moduleTabs(features);
   const workspace = React.useRef<HTMLElement>(null);
   React.useLayoutEffect(() => {
     if (workspace.current && ['SME','CLIENT','EMPLOYEE'].includes(user.portal)) workspace.current.scrollTop = 0;
@@ -223,23 +224,21 @@ export const AppShell: React.FC<{
         {modules.map((mod) => {
           const IconComp = ICON_MAP[mod.iconName] || LayoutDashboard;
           const isParentActive = mod.id === activeParentId;
-          const isExpanded = !directNavigation && !!expandedModules[mod.id];
+          // An area with a single screen opens it directly instead of listing it again underneath.
+          const opensDirectly = directNavigation || mod.children.length === 1;
+          const isExpanded = !opensDirectly && !!expandedModules[mod.id];
 
           return (
             <div key={mod.id} className="space-y-0.5">
               <button
                 type="button"
-                aria-current={directNavigation && isParentActive ? 'page' : undefined}
+                aria-current={opensDirectly && isParentActive ? 'page' : undefined}
                 onClick={() => {
-                  if (directNavigation) {
+                  if (opensDirectly) {
                     if (!isParentActive) onSelectNav(mod.children[0].id);
                     else if (workspace.current) workspace.current.scrollTop = 0;
                     if (isMobile) setMobileMenuOpen(false);
                     return;
-                  }
-                  if (mod.children.length === 1 && (!isExpanded || !isActiveChild(mod.children[0]))) {
-                    onSelectNav(mod.children[0].id);
-                    if (isMobile) setMobileMenuOpen(false);
                   }
                   toggleModule(mod.id);
                 }}
@@ -256,7 +255,7 @@ export const AppShell: React.FC<{
                     <span className="truncate">{mod.label}</span>
                   )}
                 </span>
-                {!directNavigation && (!sidebarCollapsed || isMobile) && (
+                {!opensDirectly && (!sidebarCollapsed || isMobile) && (
                   <span className="flex items-center gap-1.5 shrink-0">
                     {mod.badge && (
                       <span className="rounded bg-[#7BE495] px-1.5 py-0.5 text-[9px] font-bold text-[#162E6E]">
@@ -572,16 +571,16 @@ export const AppShell: React.FC<{
                 {previewError && <p role="alert" className="w-full text-rose-800">{previewError}</p>}
               </div>
             )}
-            {features && features.children.length > 1 && (
+            {features && featureTabs.length > 1 && (
               <nav aria-label={features.label + ' features'}
                 className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#D9E1EF] bg-white p-2 shadow-sm sm:pl-5">
                 <h2 className="px-2 py-1 text-base font-bold text-[#162E6E] sm:px-0">{features.label}</h2>
                 <div className="flex w-full min-w-0 flex-wrap gap-1 rounded-xl bg-[#EFF3FC] p-1 sm:w-auto">
-                  {features.children.map(feature => (
-                    <button key={feature.id} type="button" aria-current={isActiveChild(feature) ? 'page' : undefined}
+                  {featureTabs.map(feature => (
+                    <button key={feature.id} type="button" aria-current={isOpenTab(feature, activeNav, featureTabs) ? 'page' : undefined}
                       onClick={() => onSelectNav(feature.id)}
                       className={`min-h-11 grow rounded-lg px-3 py-2 text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700 ${
-                        isActiveChild(feature) ? 'bg-[#03227F] text-white shadow-sm' : 'text-[#3D4E71] hover:bg-white hover:text-[#162E6E]'
+                        isOpenTab(feature, activeNav, featureTabs) ? 'bg-[#03227F] text-white shadow-sm' : 'text-[#3D4E71] hover:bg-white hover:text-[#162E6E]'
                       }`}>
                       {feature.label}
                     </button>

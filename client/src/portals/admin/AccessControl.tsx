@@ -16,7 +16,7 @@ type State = 'on' | 'off' | 'part';
 const FOLLOWS: Record<string, string> = { 'crm:sales-team': 'affiliates:partners' };
 const NOTES: Record<string, string> = {
   'crm:sales-team': 'Opens with Affiliates › Partners. Change it there.',
-  'payments:outbound': 'People with Credit › Salary Advance also see salary advance payouts here.',
+  'payments:outbound': 'People with Credit › Loans › Salary Advance also see salary advance payouts here.',
 };
 
 // Column holding each general action on a role.
@@ -180,7 +180,7 @@ export function AccessControl({ data, currentUser, canEdit, onReload, onNotify, 
   return (
     <div className="space-y-4">
       <header className="rounded-2xl bg-gradient-to-r from-[#162E6E] via-[#1E3F96] to-[#0149C5] p-5 text-white shadow-sm">
-        <div className="flex items-center gap-2 text-xs font-semibold text-[#7BE495]"><LayoutGrid className="h-4 w-4" /> Settings › Widgets</div>
+        <div className="flex items-center gap-2 text-xs font-semibold text-[#7BE495]"><LayoutGrid className="h-4 w-4" /> Settings › Roles › Widgets</div>
         <h1 className="mt-1 font-display text-xl font-extrabold">Modules and features</h1>
         <p className="mt-1 max-w-2xl text-sm text-white/85">Allow or deny a whole module, one submodule, or a single feature inside it. Changes take effect immediately.</p>
       </header>
