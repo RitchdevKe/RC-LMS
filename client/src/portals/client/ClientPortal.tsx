@@ -15,6 +15,7 @@ import {
   Wallet,
 } from 'lucide-react';
 import { apiFetch, downloadKycOriginal } from '../../api/client';
+import { PageHead } from '../../components/common/PortalPanels';
 import { AuthUser, formatKes } from '../../types';
 import { Badge } from '../../components/common/Badge';
 import { mpesaKes } from '../../utils/mpesa';
@@ -31,6 +32,11 @@ import { COMPANY_DOCUMENTS, CompanyDocument, DOCUMENT_FILES, REQUIRED_DOCUMENTS,
 // The employer mandate belongs to the Payroll portal.
 const SME_PAPERS = Object.entries(COMPANY_DOCUMENTS).filter(([kind]) => kind !== 'EMPLOYER_MANDATE');
 
+const PAGE_TITLES: Record<string, string> = {
+  'client:pay': 'Make a payment', 'client:receipts': 'Payment receipts', 'client:kyc': 'Profile and verification',
+  'client:documents': 'Documents', 'client:contracts': 'Contracts', 'client:support': 'Support',
+};
+
 export const ClientPortal: React.FC<{
   user: AuthUser;
   activeNav: string;
@@ -38,6 +44,7 @@ export const ClientPortal: React.FC<{
 }> = ({
   user,
   activeNav,
+  onNavigate,
 }) => {
   const [facData, setFacData] = useState<{ facilities: any[]; receipts: any[]; drawdowns: any[]; stkAvailable?: boolean; payTo?: PayTo }>({
     facilities: [],
@@ -357,19 +364,9 @@ export const ClientPortal: React.FC<{
         'client:schedules',
         'client:team',
       ].includes(activeNav) && (
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h1 className="font-display text-xl font-extrabold text-[#162E6E]">
-              {user.smeId ? (kyc.profile?.full_name || 'SME Portal') : user.fullName}
-            </h1>
-            <p className="text-xs text-[#4A5878]">
-              {user.smeId ? 'Company workspace' : 'Individual & Sole-Proprietor Workspace'} • Activity:{' '}
-              <strong>{kyc.profile?.business_activity || (user.smeId ? 'Company' : 'Individual Borrower')}</strong> • KRA:{' '}
-              <strong>{kyc.profile?.kra_pin || '—'}</strong>
-            </p>
-          </div>
-          <Badge tone="teal">KYC {kyc.profile?.kyc_status || 'Unavailable'}</Badge>
-        </div>
+        <PageHead title={PAGE_TITLES[activeNav] ?? 'My account'}
+          tone={kyc.profile?.kyc_status === 'VERIFIED' ? 'good' : 'warn'} status={`KYC ${String(kyc.profile?.kyc_status || 'unavailable').toLowerCase().replace(/_/g, ' ')}`}
+          note={[user.smeId ? kyc.profile?.full_name : user.fullName, kyc.profile?.business_activity, kyc.profile?.kra_pin && `KRA ${kyc.profile.kra_pin}`].filter(Boolean).join(' · ')} />
       )}
 
       {readOnly && <p role="status" className="rounded-xl bg-amber-50 p-3 text-sm">Read-only access. You can view records and download reports.</p>}
@@ -396,6 +393,7 @@ export const ClientPortal: React.FC<{
           cases={cases}
           onReload={loadAll}
           repayment={repayment}
+          onNavigate={onNavigate}
           onPay={canPay ? id => {
             chooseFacility(id);
             const desk = document.getElementById('repayment-desk');
@@ -635,7 +633,6 @@ export const ClientPortal: React.FC<{
           <h2 className="flex items-center gap-2 text-sm font-bold text-[#162E6E]">
             <ShieldCheck className="h-4 w-4 text-[#17803A]" /> KYC &amp; Compliance Profile
           </h2>
-          <p>KYC status · {kyc.profile?.kyc_status ?? 'Unavailable'}</p>
           {kyc.profile && (
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 rounded-xl bg-[#F7F9FE] p-4 border border-[#DCE4F2]">
               <div>

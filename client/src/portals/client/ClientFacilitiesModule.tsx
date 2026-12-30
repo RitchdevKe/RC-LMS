@@ -3,8 +3,8 @@ import { StatementButton } from '../../components/LoanStatement';
 import { NumberField } from '../../components/common/NumberField';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  AlertTriangle,
   ArrowRight,
+  Banknote,
   Calendar,
   CalendarPlus,
   CheckCircle2,
@@ -22,6 +22,8 @@ import {
 } from 'lucide-react';
 import { apiFetch } from '../../api/client';
 import { FacilityRequest, PayTo, PayToDetails, RequestFunds, RequestList } from './FacilityRequests';
+import { isLate } from './ClientBalances';
+import { PageHead, SummaryCards } from '../../components/common/PortalPanels';
 import { AuthUser, formatKes } from '../../types';
 import { Badge } from '../../components/common/Badge';
 import { mpesaKes } from '../../utils/mpesa';
@@ -335,7 +337,7 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
     const totalRepaidPrincipalCents = Math.max(0, totalDisbursedCents - totalOutstandingPrincipalCents);
     const repaidPct =
       totalDisbursedCents > 0 ? Math.min(100, Math.round((totalRepaidPrincipalCents / totalDisbursedCents) * 100)) : 0;
-    const overdueCount = facilities.filter((f) => f.status === 'OVERDUE' || Number(f.days_past_due || 0) > 0).length;
+    const overdueCount = facilities.filter(isLate).length;
 
     const upcomingDueDates = facilities
       .filter((f) => f.status !== 'SETTLED' && f.next_due_date)
@@ -361,7 +363,7 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
   const filteredFacilities = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return facilities.filter((f) => {
-      if (statusFilter === 'OVERDUE' && !(f.status === 'OVERDUE' || f.days_past_due > 0)) return false;
+      if (statusFilter === 'OVERDUE' && !isLate(f)) return false;
       if (statusFilter !== 'ALL' && statusFilter !== 'OVERDUE' && f.status !== statusFilter) return false;
       if (!q) return true;
       return (
@@ -541,102 +543,19 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
     <div className="space-y-6">
       {isFacilitiesView ? (
         <>
-          {/* ACTIVE LOANS EXECUTIVE HERO */}
-          <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#051A57] via-[#162E6E] to-[#0B3093] p-6 sm:p-7 text-white shadow-xl">
-            <div className="absolute -right-12 -top-12 h-56 w-56 rounded-full bg-[#7BE495]/20 blur-3xl pointer-events-none" />
-            <div className="relative flex flex-col lg:flex-row lg:items-center lg:justify-between gap-5">
-              <div className="space-y-2 max-w-2xl">
-                <div className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3 py-1 text-xs font-semibold uppercase tracking-wider text-amber-200">
-                  <Landmark className="w-3.5 h-3.5" />
-                  Client Facility Portfolio • {user.fullName}
-                </div>
-                <h2 className="text-2xl sm:text-3xl font-bold tracking-tight">
-                  My Loans
-                </h2>
-                <p className="text-sm text-blue-100/90 leading-relaxed">
-                  See every monthly instalment, what you have paid and what is left. Download your statement or pay by M-Pesa.
-                </p>
-              </div>
+          <PageHead title="My loans" note="See every monthly instalment, what you have paid and what is left. Download your statement or pay by M-Pesa."
+            tone={portfolioStats.overdueCount > 0 ? 'bad' : 'good'}
+            status={portfolioStats.overdueCount > 0 ? `${portfolioStats.overdueCount} overdue` : facilities.length > 0 && 'Up to date'}
+            actions={<button type="button" className="pay-plain" onClick={onReload} disabled={loadingSchedules}>
+              <RefreshCw className={`h-4 w-4 ${loadingSchedules ? 'animate-spin' : ''}`} /> Refresh
+            </button>} />
 
-              <div className="flex flex-wrap items-center gap-3 shrink-0">
-                <div className="rounded-2xl bg-white/10 border border-white/15 px-4 py-3">
-                  <p className="text-[11px] uppercase tracking-wider text-blue-200 font-semibold">
-                    Portfolio Health
-                  </p>
-                  <p className="mt-0.5 text-base font-bold flex items-center gap-1.5">
-                    {portfolioStats.overdueCount > 0 ? (
-                      <>
-                        <AlertTriangle className="w-4 h-4 text-rose-300" />
-                        {portfolioStats.overdueCount} Overdue
-                      </>
-                    ) : (
-                      <>
-                        <CheckCircle2 className="w-4 h-4 text-emerald-300" />
-                        Current •{' '}
-                        {portfolioStats.nearestDueDate
-                          ? `Due ${portfolioStats.nearestDueDate} (${
-                              portfolioStats.daysToNextDue !== null && portfolioStats.daysToNextDue >= 0
-                                ? `in ${portfolioStats.daysToNextDue}d`
-                                : 'due'
-                            })`
-                          : 'No active due date'}
-                      </>
-                    )}
-                  </p>
-                </div>
-                <div className="flex flex-col gap-2">
-                  <button
-                    type="button"
-                    onClick={onReload}
-                    disabled={loadingSchedules}
-                    className="inline-flex items-center justify-center gap-2 rounded-xl bg-white text-[#162E6E] hover:bg-blue-50 px-4 py-2 text-xs font-bold shadow-xs"
-                  >
-                    <RefreshCw className={`w-3.5 h-3.5 ${loadingSchedules ? 'animate-spin' : ''}`} />
-                    Refresh Portfolio
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* 4-CARD PORTFOLIO KPI STRIP */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="rounded-2xl border border-[#DCE4F2] bg-white p-5 shadow-xs">
-              <p className="text-xs font-semibold text-[#4A5878]">Total Approved Limits</p>
-              <p className="mt-1.5 text-2xl font-bold font-mono text-[#0F1B3D]">
-                {formatKes(portfolioStats.totalApprovedCents)}
-              </p>
-              <p className="mt-1 text-[11px] text-[#4A5878]">{facilities.length} facility line(s)</p>
-            </div>
-            <div className="rounded-2xl border border-blue-200 bg-blue-50/40 p-5 shadow-xs">
-              <p className="text-xs font-semibold text-blue-800">Total Disbursed Principal</p>
-              <p className="mt-1.5 text-2xl font-bold font-mono text-blue-950">
-                {formatKes(portfolioStats.totalDisbursedCents)}
-              </p>
-              <p className="mt-1 text-[11px] text-blue-700">
-                Principal repaid: {formatKes(portfolioStats.totalRepaidPrincipalCents)}
-              </p>
-            </div>
-            <div className="rounded-2xl border border-amber-200 bg-amber-50/40 p-5 shadow-xs">
-              <p className="text-xs font-semibold text-amber-900">Outstanding (Principal + Accrued)</p>
-              <p className="mt-1.5 text-2xl font-bold font-mono text-amber-950">
-                {formatKes(portfolioStats.totalExposureCents)}
-              </p>
-              <p className="mt-1 text-[11px] text-amber-800">
-                Incl. {formatKes(portfolioStats.totalAccruedCents)} accrued interest/fees
-              </p>
-            </div>
-            <div className="rounded-2xl border border-emerald-200 bg-emerald-50/50 p-5 shadow-xs">
-              <p className="text-xs font-semibold text-emerald-800">Repaid to Date</p>
-              <p className="mt-1.5 text-2xl font-bold font-mono text-emerald-950">{portfolioStats.repaidPct}%</p>
-              <div className="mt-2 h-2 w-full rounded-full bg-emerald-200/70 overflow-hidden">
-                <div
-                  className="h-full rounded-full bg-emerald-600 transition-all"
-                  style={{ width: `${portfolioStats.repaidPct}%` }}
-                />
-              </div>
-            </div>
-          </div>
+          <SummaryCards cards={[
+            { label: 'Approved limits', value: formatKes(portfolioStats.totalApprovedCents), note: `${facilities.length} ${facilities.length === 1 ? 'loan' : 'loans'}`, Icon: Landmark },
+            { label: 'Disbursed principal', value: formatKes(portfolioStats.totalDisbursedCents), note: `Repaid: ${formatKes(portfolioStats.totalRepaidPrincipalCents)}`, Icon: Banknote },
+            { label: 'Balance to pay', value: formatKes(portfolioStats.totalExposureCents), note: `Includes ${formatKes(portfolioStats.totalAccruedCents)} interest and fees`, Icon: Wallet },
+            { label: 'Repaid to date', value: `${portfolioStats.repaidPct}%`, note: 'Of the principal you received', Icon: CheckCircle2, progress: portfolioStats.repaidPct },
+          ]} />
 
           {/* SEARCH & STATUS FILTER BAR */}
           <div className="rounded-2xl border border-[#DCE4F2] bg-white p-4 shadow-xs flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 text-xs">
@@ -721,91 +640,22 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
         </>
       ) : (
         <>
-          {/* SCHEDULES — DEEP TEAL HERO */}
-          <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#254F2E] via-[#126430] to-[#126430] p-6 sm:p-7 text-white shadow-xl">
-            <div className="relative flex flex-col lg:flex-row lg:items-center lg:justify-between gap-5">
-              <div className="space-y-2 max-w-2xl">
-                <div className="inline-flex items-center gap-2 rounded-full bg-white/15 px-3 py-1 text-xs font-semibold uppercase tracking-wider text-emerald-50">
-                  <Calendar className="w-3.5 h-3.5" />
-                  Amortization Calendar &amp; Prepayment Planner
-                </div>
-                <h2 className="text-2xl sm:text-3xl font-bold tracking-tight">
-                  Repayment Schedules &amp; Daily Split Equivalents
-                </h2>
-                <p className="text-sm text-emerald-50/90">
-                  Inspect itemized principal and interest instalments, test lump-sum prepayments, or export due dates directly to your calendar.
-                </p>
-              </div>
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
-                <select
-                  value={selectedFacilityId}
-                  onChange={(e) => setSelectedFacilityId(e.target.value)}
-                  className="rounded-xl bg-white text-[#254F2E] px-3.5 py-2 text-xs font-bold shadow-xs focus:outline-none"
-                >
-                  <option value="ALL">All Facilities ({facilities.length})</option>
-                  {facilities.map((f) => (
-                    <option key={f.id} value={f.id}>
-                      {f.facility_no} — {f.product_family.replace(/_/g, ' ')}
-                    </option>
-                  ))}
-                </select>
-                <button
-                  type="button"
-                  onClick={exportScheduleCsv}
-                  disabled={scheduleRowsCombined.length === 0}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/20 px-3.5 py-2 text-xs font-semibold text-white disabled:opacity-40"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  CSV
-                </button>
-                <button
-                  type="button"
-                  onClick={exportCalendarIcs}
-                  disabled={scheduleRowsCombined.length === 0}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-white text-[#254F2E] hover:bg-emerald-50 px-3.5 py-2 text-xs font-bold shadow-xs disabled:opacity-40"
-                >
-                  <CalendarPlus className="w-3.5 h-3.5" />
-                  Add to Calendar (.ics)
-                </button>
-              </div>
-            </div>
-          </div>
+          <PageHead title="Repayment schedule" note="See each instalment, test an early payment, or add the due dates to your calendar."
+            actions={<>
+              <select aria-label="Loan" value={selectedFacilityId} onChange={(e) => setSelectedFacilityId(e.target.value)}>
+                <option value="ALL">All loans ({facilities.length})</option>
+                {facilities.map((f) => <option key={f.id} value={f.id}>{f.facility_no} — {f.product_family.replace(/_/g, ' ')}</option>)}
+              </select>
+              <button type="button" onClick={exportCalendarIcs} disabled={scheduleRowsCombined.length === 0}><CalendarPlus className="h-4 w-4" /> Add to calendar</button>
+              <button type="button" onClick={exportScheduleCsv} disabled={scheduleRowsCombined.length === 0}><Download className="h-4 w-4" /> CSV</button>
+            </>} />
 
-          {/* 4-CARD SCHEDULE KPI STRIP */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="rounded-2xl border border-[#DCE4F2] bg-white p-5 shadow-xs">
-              <p className="text-xs font-semibold text-[#4A5878]">Next Instalment Due</p>
-              <p className="mt-1.5 text-2xl font-bold font-mono text-[#0F1B3D]">
-                {formatKes(scheduleKpis.nextDueAmountCents)}
-              </p>
-              <p className="mt-1 text-[11px] text-[#4A5878]">
-                Due date: <strong>{scheduleKpis.nextDueDate || 'All Settled'}</strong>
-              </p>
-            </div>
-            <div className="rounded-2xl border border-emerald-200 bg-emerald-50/40 p-5 shadow-xs">
-              <p className="text-xs font-semibold text-emerald-800">Instalments Completed</p>
-              <p className="mt-1.5 text-2xl font-bold font-mono text-emerald-950">
-                {scheduleKpis.paidCount} / {scheduleKpis.paidCount + scheduleKpis.remainingCount}
-              </p>
-              <p className="mt-1 text-[11px] text-emerald-700">{scheduleKpis.remainingCount} remaining</p>
-            </div>
-            <div className="rounded-2xl border border-emerald-200 bg-emerald-50/40 p-5 shadow-xs">
-              <p className="text-xs font-semibold text-emerald-800">Early Payoff Today</p>
-              <p className="mt-1.5 text-2xl font-bold font-mono text-emerald-950">
-                {formatKes(scheduleKpis.earlyPayoffTotalCents)}
-              </p>
-              <p className="mt-1 text-[11px] text-emerald-700">Principal + accrued to {todayIso}</p>
-            </div>
-            <div className="rounded-2xl border border-blue-200 bg-blue-50/40 p-5 shadow-xs">
-              <p className="text-xs font-semibold text-blue-800">Est. Daily Split Target</p>
-              <p className="mt-1.5 text-2xl font-bold font-mono text-blue-950">
-                {formatKes(scheduleKpis.totalDailyTargetCents)}
-              </p>
-              <p className="mt-1 text-[11px] text-blue-700">
-                +{formatKes(scheduleKpis.totalDailyFeeCents)} M-Pesa B2B tariff
-              </p>
-            </div>
-          </div>
+          <SummaryCards cards={[
+            { label: 'Next instalment', value: formatKes(scheduleKpis.nextDueAmountCents), note: scheduleKpis.nextDueDate ? `Due ${scheduleKpis.nextDueDate}` : 'All settled', Icon: Calendar },
+            { label: 'Instalments paid', value: `${scheduleKpis.paidCount} / ${scheduleKpis.paidCount + scheduleKpis.remainingCount}`, note: `${scheduleKpis.remainingCount} remaining`, Icon: CheckCircle2 },
+            { label: 'Pay off today', value: formatKes(scheduleKpis.earlyPayoffTotalCents), note: `Principal and interest to ${todayIso}`, Icon: Wallet },
+            { label: 'Daily split target', value: formatKes(scheduleKpis.totalDailyTargetCents), note: `Plus ${formatKes(scheduleKpis.totalDailyFeeCents)} M-Pesa fee`, Icon: Banknote },
+          ]} />
 
           {/* INTERACTIVE WHAT-IF PREPAYMENT SIMULATOR + MODE TOGGLE */}
           <div className="rounded-2xl border border-[#DCE4F2] bg-white p-6 shadow-xs space-y-4 text-xs">
@@ -813,7 +663,7 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
               <div>
                 <h3 className="text-base font-bold text-[#0F1B3D] flex items-center gap-2">
                   <Sliders className="w-4 h-4 text-[#17803A]" />
-                  {fixedInterest ? 'Paying early' : <>&ldquo;What-If&rdquo; Extra Prepayment Simulator</>}
+                  {fixedInterest ? 'Paying early' : <>Extra payment calculator</>}
                 </h3>
                 <p className="text-[#4A5878] mt-0.5">
                   {fixedInterest ? 'Interest is a fixed amount each month. An extra payment covers your next instalments early. Clearing the whole loan saves the interest for the months you do not use.' : 'Simulate an extra lump-sum payment today to estimate interest saved and months reduced.'}
@@ -905,7 +755,7 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
               <div>
                 <h3 className="text-sm font-bold text-[#0F1B3D]">
                   {scheduleMode === 'MONTHLY'
-                    ? 'Itemized Principal & Interest Schedule'
+                    ? 'All instalments'
                     : 'Daily Split-Paybill Collection Equivalents'}
                 </h3>
                 <p className="text-xs text-[#4A5878]">
@@ -964,30 +814,30 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
                       return (
                         <tr key={`${r.facilityId}-${r.instalmentNo}`} className="hover:bg-slate-50/70">
                           <td data-label="Instalment" className="py-3 px-4 font-mono font-bold text-[#162E6E]">#{r.instalmentNo}</td>
-                          <td data-label="Facility" className="py-3 px-4 font-mono font-semibold">{r.facilityNo}</td>
-                          <td data-label="Due date" className="py-3 px-4 font-mono">{r.dueDate}</td>
+                          <td data-label="Facility" className="py-3 px-4 font-mono font-semibold md:whitespace-nowrap">{r.facilityNo}</td>
+                          <td data-label="Due date" className="py-3 px-4 font-mono md:whitespace-nowrap">{r.dueDate}</td>
                           {scheduleMode === 'MONTHLY' ? (
                             <>
-                              <td data-label="Principal" className="py-3 px-4 text-right font-mono">{formatKes(r.principalCents)}</td>
-                              <td data-label="Interest and fees" className="py-3 px-4 text-right font-mono text-[#4A5878]">
+                              <td data-label="Principal" className="py-3 px-2 text-right font-mono md:whitespace-nowrap">{formatKes(r.principalCents)}</td>
+                              <td data-label="Interest and fees" className="py-3 px-2 text-right font-mono md:whitespace-nowrap text-[#4A5878]">
                                 {formatKes(r.interestCents)}
                               </td>
-                              <td data-label="Total due" className="py-3 px-4 text-right font-mono font-bold text-[#0F1B3D]">
+                              <td data-label="Total due" className="py-3 px-2 text-right font-mono md:whitespace-nowrap font-bold text-[#0F1B3D]">
                                 {formatKes(r.totalDueCents)}
                                 {r.paidCents > 0 && r.status !== 'PAID' && <span className="block text-[11px] font-semibold text-amber-800">Paid {formatKes(r.paidCents)}, {formatKes(r.shortfallCents ?? r.totalDueCents - r.paidCents)} left</span>}
                               </td>
-                              <td data-label="Ending balance" className="py-3 px-4 text-right font-mono text-slate-600">
+                              <td data-label="Ending balance" className="py-3 px-2 text-right font-mono md:whitespace-nowrap text-slate-600">
                                 {formatKes(r.closingBalanceCents)}
                               </td>
                             </>
                           ) : (
                             <>
-                              <td data-label="Monthly total" className="py-3 px-4 text-right font-mono">{formatKes(r.totalDueCents)}</td>
-                              <td data-label="Daily target (÷30)" className="py-3 px-4 text-right font-mono font-bold text-[#17803A]">
+                              <td data-label="Monthly total" className="py-3 px-2 text-right font-mono md:whitespace-nowrap">{formatKes(r.totalDueCents)}</td>
+                              <td data-label="Daily target (÷30)" className="py-3 px-2 text-right font-mono md:whitespace-nowrap font-bold text-[#17803A]">
                                 {formatKes(dailySlice)}
                               </td>
-                              <td data-label="Est. M-Pesa fee" className="py-3 px-4 text-right font-mono text-slate-500">{formatKes(dailyFee)}</td>
-                              <td data-label="Daily trigger" className="py-3 px-4 text-right font-mono font-bold text-[#162E6E]">
+                              <td data-label="Est. M-Pesa fee" className="py-3 px-2 text-right font-mono md:whitespace-nowrap text-slate-500">{formatKes(dailyFee)}</td>
+                              <td data-label="Daily trigger" className="py-3 px-2 text-right font-mono md:whitespace-nowrap font-bold text-[#162E6E]">
                                 {formatKes(dailySlice + dailyFee)}
                               </td>
                             </>

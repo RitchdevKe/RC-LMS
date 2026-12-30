@@ -432,16 +432,12 @@ export const SmeCollateralModule: React.FC<SmeCollateralModuleProps> = ({
         <div className="relative flex flex-wrap items-start justify-between gap-4">
           <div className="space-y-2.5">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-white/25 bg-white/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-blue-100">
-                <Server className="h-3.5 w-3.5 text-amber-300" />
-                AST-01 FSV &amp; MPSR Collateral Vault
-              </span>
               <span className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-3 py-1 text-[11px] font-semibold text-blue-100">
                 <ShieldCheck className="h-3.5 w-3.5 text-emerald-300" />
-                {metrics.perfectedCount} MPSR Perfected
+                {metrics.perfectedCount} registered with MPSR
               </span>
               <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-300/30 bg-emerald-400/20 px-3 py-1 text-[11px] font-bold text-emerald-200">
-                Coverage: {metrics.totalDebtCents ? metrics.coverageRatioPct + '% FSV/Debt' : 'No outstanding debt'}
+                Coverage: {metrics.totalDebtCents ? metrics.coverageRatioPct + '% of debt' : 'No outstanding debt'}
               </span>
             </div>
             <h1 className="font-display font-bold">Assets and rights</h1>

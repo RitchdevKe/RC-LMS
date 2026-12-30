@@ -1,19 +1,16 @@
 import { NumberField } from '../../components/common/NumberField';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  Activity,
   AlertTriangle,
   ArrowRight,
   BadgeCheck,
   Bell,
   Calendar,
   CheckCircle2,
-  Clock,
   Copy,
   Download,
   Eye,
   FileCode2,
-  GitBranch,
   KeyRound,
   Link2,
   Lock,
@@ -31,6 +28,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { apiFetch } from '../../api/client';
+import { PageHead } from '../../components/common/PortalPanels';
 import { AuthUser, formatKes } from '../../types';
 import { Badge } from '../../components/common/Badge';
 
@@ -803,56 +801,14 @@ export const ClientSplitPaymentsModule: React.FC<ClientSplitPaymentsModuleProps>
       </p>}
       {isSetupView ? (
         <>
-          {/* COMPACT EXECUTIVE STATUS BAR */}
-          <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#051A57] via-[#162E6E] to-[#0B3FA8] p-6 text-white shadow-xl">
-            <div className="absolute -right-12 -top-12 h-52 w-52 rounded-full bg-[#7BE495]/15 blur-3xl pointer-events-none" />
-            <div className="relative flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-              <div className="space-y-1.5 max-w-2xl">
-                <div className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-blue-100">
-                  <GitBranch className="w-3.5 h-3.5 text-amber-300" />
-                  Split-Paybill Onboarding Studio &bull; {companyPaybillNo || 'Unlinked'} &rarr; Ritch {ritchPaybill}
-                </div>
-                <h2 className="text-2xl font-bold tracking-tight">Paybill Whitelisting &amp; Daraja API Studio</h2>
-                <p className="text-xs sm:text-sm text-blue-100/90">
-                  Complete the 3 guided steps below to link your Paybill, whitelist MKASH (`{ritchPaybill}`), and
-                  protect excess inflows with one daily auto-split.
-                </p>
-              </div>
-              <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-                <div className="rounded-2xl bg-white/10 border border-white/15 px-3.5 py-2 text-right">
-                  <span className="text-[10px] uppercase tracking-wider text-blue-200 font-semibold block">
-                    Mandate
-                  </span>
-                  <span className="text-sm font-bold flex items-center gap-1.5 justify-end">
-                    {mandateStatus === 'ACTIVE' ? (
-                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-300" />
-                    ) : (
-                      <Clock className="w-3.5 h-3.5 text-amber-300" />
-                    )}
-                    {mandateStatus === 'ACTIVE' && !payload?.simulationEnabled ? 'Activation unverified' : mandateStatus}
-                  </span>
-                </div>
-                {payload?.mandate && (mandateStatus === 'ACTIVE' || mandateStatus === 'PAUSED') && (
-                  <button
-                    type="button"
-                    disabled={restricted || togglingPause || (mandateStatus === 'PAUSED' && !payload?.simulationEnabled)}
-                    onClick={handleTogglePauseResume}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 px-3.5 py-2.5 text-xs font-bold text-white"
-                  >
-                    {mandateStatus === 'ACTIVE' ? (
-                      <>
-                        <Pause className="w-3.5 h-3.5" /> Pause
-                      </>
-                    ) : (
-                      <>
-                        <Play className="w-3.5 h-3.5" /> Resume
-                      </>
-                    )}
-                  </button>
-                )}
-              </div>
-            </div>
-          </div>
+          <PageHead title="Link your Paybill" note={<>Three steps to connect {companyPaybillNo ? `Paybill ${companyPaybillNo}` : 'your Paybill'} to MKASH ({ritchPaybill}), so your loan is repaid from daily sales.</>}
+            tone={mandateStatus === 'ACTIVE' && payload?.simulationEnabled ? 'good' : 'warn'}
+            status={mandateStatus === 'ACTIVE' && !payload?.simulationEnabled ? 'Activation unverified' : mandateStatus.replace(/_/g, ' ')}
+            actions={payload?.mandate && (mandateStatus === 'ACTIVE' || mandateStatus === 'PAUSED') && (
+              <button type="button" className="pay-plain" disabled={restricted || togglingPause || (mandateStatus === 'PAUSED' && !payload?.simulationEnabled)} onClick={handleTogglePauseResume}>
+                {mandateStatus === 'ACTIVE' ? <><Pause className="h-4 w-4" /> Pause</> : <><Play className="h-4 w-4" /> Resume</>}
+              </button>
+            )} />
 
           {/* 3-STEP ONBOARDING WIZARD (7 COLS) + STICKY DAY SIMULATOR (5 COLS) */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -1403,52 +1359,12 @@ export const ClientSplitPaymentsModule: React.FC<ClientSplitPaymentsModuleProps>
         </>
       ) : (
         <>
-          {/* DAILY DEDUCTIONS TELEMETRY HERO */}
-          <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#254F2E] via-[#126430] to-[#126430] p-6 sm:p-7 text-white shadow-xl">
-            <div className="absolute -right-12 -top-12 h-56 w-56 rounded-full bg-emerald-300/15 blur-3xl pointer-events-none" />
-            <div className="relative flex flex-col lg:flex-row lg:items-center lg:justify-between gap-5">
-              <div className="space-y-2 max-w-2xl">
-                <div className="inline-flex items-center gap-2 rounded-full bg-white/15 px-3 py-1 text-xs font-semibold uppercase tracking-wider text-emerald-50">
-                  <Activity className="w-3.5 h-3.5" />
-                  Live Revenue Shield &amp; Split Collector
-                </div>
-                <h2 className="text-2xl sm:text-3xl font-bold tracking-tight">
-                  Daily Deductions, Heatmap &amp; Carry-Forward Console
-                </h2>
-                <p className="text-sm text-emerald-50/90 leading-relaxed">
-                  Listening on Paybill{' '}
-                  <span className="font-mono font-bold text-white">
-                    {payload?.mandate?.company_paybill_no || 'Not Linked'}
-                  </span>{' '}
-                  &rarr; Ritch Paybill <span className="font-mono font-bold text-white">{ritchPaybill}</span>.
-                </p>
-              </div>
-              <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-                <div className="rounded-2xl bg-white/15 border border-white/20 px-4 py-2 text-right">
-                  <p className="text-[10px] uppercase tracking-wider text-emerald-100 font-semibold">
-                    23:00 EAT Sweep In
-                  </p>
-                  <p className="font-mono text-lg font-extrabold text-white">{eatCountdown}</p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => window.print()}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/20 px-3.5 py-2.5 text-xs font-semibold text-white"
-                >
-                  <Printer className="w-3.5 h-3.5" /> Print Pack
-                </button>
-                <button
-                  type="button"
-                  aria-label="Refresh split ledger"
-                  onClick={loadData}
-                  disabled={loading}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/20 px-3.5 py-2.5 text-xs font-semibold text-white"
-                >
-                  <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-                </button>
-              </div>
-            </div>
-          </div>
+          <PageHead title="Daily deductions" status={<>Next collection in <span className="font-mono-num">{eatCountdown}</span></>}
+            note={payload?.mandate?.company_paybill_no ? `From Paybill ${payload.mandate.company_paybill_no} to MKASH ${ritchPaybill}, every day at 11 PM.` : 'No Paybill linked yet.'}
+            actions={<>
+              <button type="button" className="pay-plain" onClick={() => window.print()}><Printer className="h-4 w-4" /> Print</button>
+              <button type="button" aria-label="Refresh split ledger" onClick={loadData} disabled={loading}><RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} /></button>
+            </>} />
 
           {mandateStatus !== 'ACTIVE' && (
             <div className="rounded-2xl border border-amber-300 bg-amber-50 p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 text-xs">
@@ -1598,7 +1514,7 @@ export const ClientSplitPaymentsModule: React.FC<ClientSplitPaymentsModuleProps>
                 <div>
                   <h3 className="font-bold text-sm text-[#162E6E] flex items-center gap-1.5">
                     <Calendar className="w-4 h-4 text-[#17803A]" />
-                    30-Day Paybill Collection Heatmap
+                    Last 30 days
                   </h3>
                   <p className="text-[11px] text-[#4A5878]">Click any highlighted day tile to open its Split Audit.</p>
                 </div>
@@ -1653,7 +1569,7 @@ export const ClientSplitPaymentsModule: React.FC<ClientSplitPaymentsModuleProps>
                 <div>
                   <h3 className="font-bold text-sm text-[#162E6E] flex items-center gap-1.5">
                     <Wallet className="w-4 h-4 text-[#0149C5]" />
-                    1-Click Scenario Runner &amp; C2B Simulator
+                    Test a day of sales
                   </h3>
                   <p className="text-[11px] text-[#4A5878]">{payload?.simulationEnabled ? 'Run scenarios against isolated seed data.' : 'Scenario posting is available only in an isolated test database.'}</p>
                 </div>

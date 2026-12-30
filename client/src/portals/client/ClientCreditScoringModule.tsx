@@ -3,7 +3,6 @@ import { DocumentReview } from '../../components/common/DocumentReview';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
-  ArrowRight,
   Award,
   BadgeCheck,
   Bot,
@@ -28,6 +27,7 @@ import {
   Upload,
   X,
 } from 'lucide-react';
+import { PageHead, SummaryCards } from '../../components/common/PortalPanels';
 import { AuthUser, formatKes } from '../../types';
 import { Badge } from '../../components/common/Badge';
 import { apiFetch, getStoredToken } from '../../api/client';
@@ -471,76 +471,21 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
     <div className="space-y-6">
       {isAiView ? (
         <>
-          {/* 1A. AI CREDIT STUDIO HERO BANNER */}
-          <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#051A57] via-[#162E6E] to-[#0B3FA8] p-6 sm:p-7 text-white shadow-xl">
-            <div className="pointer-events-none absolute -right-12 -top-12 h-52 w-52 rounded-full bg-white/10 blur-3xl" />
-            <div className="pointer-events-none absolute -bottom-16 left-1/3 h-44 w-44 rounded-full bg-[#F59E0B]/20 blur-3xl" />
-            <div className="relative flex flex-wrap items-start justify-between gap-4">
-              <div className="space-y-2.5 max-w-2xl">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-white/25 bg-white/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-blue-100">
-                    <Bot className="h-3.5 w-3.5 text-amber-300" />
-                    Autonomous AI Credit Studio &bull; Policy v1.0
-                  </span>
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-3 py-1 text-[11px] font-semibold text-blue-100">
-                    {pillarProgress.count} / 4 Core Pillars ({pillarProgress.pct}%)
-                  </span>
-                </div>
-                <h1 className="font-display text-2xl sm:text-3xl font-extrabold tracking-tight">
-                  AI Credit Assessment &amp; Qualifying Limit — {user.fullName}
-                </h1>
-                <p className="text-xs sm:text-sm text-blue-100/90 leading-relaxed">
-                  Drop M-Pesa &amp; Bank CSV statements, CR12, KRA TCC, financials, and CRB reports into the pillar
-                  vault. Review cash flow, missing evidence and an indicative borrowing limit before applying.
-                </p>
-              </div>
-
-              <div className="flex max-w-full flex-wrap items-center gap-2 sm:shrink-0">
-                <button
-                  type="button"
-                  disabled={readOnly || failed || runningAssess || (scoringData.documents.length === 0 && !declaredMonthlyRevKes)}
-                  onClick={handleRunAutonomousAiAssessment}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#17803A] hover:bg-[#126430] px-4 py-2.5 text-xs font-bold text-white shadow-md transition disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  <Sparkles className="h-4 w-4" />
-                  {runningAssess ? 'AI Analyzing...' : 'Run Autonomous AI Assessment'}
-                </button>
-                <button
-                  type="button"
-                  onClick={downloadStatementTemplate}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-white/25 bg-white/10 px-3 py-2.5 text-xs font-semibold text-white transition hover:bg-white/20"
-                >
-                  <Download className="h-3.5 w-3.5" /> CSV Template
-                </button>
-                <button
-                  type="button"
-                  aria-label="Refresh scoring" onClick={loadScoring}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-white/25 bg-white/10 px-3 py-2.5 text-xs font-semibold text-white transition hover:bg-white/20"
-                >
-                  <RefreshCw className="h-3.5 w-3.5" />
-                </button>
-              </div>
-            </div>
-
-            {/* LIVE 4-STAGE PIPELINE STEPPER WHEN RUNNING */}
-            {runningAssess && (
-              <div className="relative mt-5 rounded-2xl border border-white/20 bg-white/10 p-3.5">
-                <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 text-[11px]">
-                  {PIPELINE_STAGES.map((lbl, i) => (
-                    <div
-                      key={lbl}
-                      className={`flex items-center gap-2 rounded-xl px-3 py-2 font-semibold transition-all ${
-                        i <= pipelineStageIdx ? 'bg-white text-[#162E6E]' : 'bg-white/10 text-blue-100'
-                      }`}
-                    >
-                      <RefreshCw className={`h-3.5 w-3.5 shrink-0 ${i === pipelineStageIdx ? 'animate-spin' : ''}`} />
-                      <span className="truncate">{lbl}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-          </div>
+          <PageHead title="AI credit assessment" note="Upload your statements and company papers to see your score, what is missing and how much you may be able to borrow."
+            tone={pillarProgress.count === 4 ? 'good' : 'info'} status={`${pillarProgress.count} of 4 document groups ready`}
+            actions={<>
+              <button type="button" disabled={readOnly || failed || runningAssess || (scoringData.documents.length === 0 && !declaredMonthlyRevKes)} onClick={handleRunAutonomousAiAssessment}>
+                <Sparkles className="h-4 w-4" /> {runningAssess ? 'Checking…' : 'Run assessment'}
+              </button>
+              <button type="button" onClick={downloadStatementTemplate}><Download className="h-4 w-4" /> CSV template</button>
+              <button type="button" aria-label="Refresh scoring" onClick={loadScoring}><RefreshCw className="h-4 w-4" /></button>
+            </>}>
+            {runningAssess && <ol className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-4">
+              {PIPELINE_STAGES.map((lbl, i) => <li key={lbl} className={`flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold ${i <= pipelineStageIdx ? 'bg-[#162E6E] text-white' : 'bg-[#EFF4FE] text-[#3D4E71]'}`}>
+                <RefreshCw className={`h-3.5 w-3.5 ${i === pipelineStageIdx ? 'animate-spin' : ''}`} />{lbl}
+              </li>)}
+            </ol>}
+          </PageHead>
 
           {/* 1B. VISUAL GAUGE DASHBOARD + QUALIFYING OFFER */}
           {latest ? (
@@ -793,7 +738,7 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <h2 className="font-display text-base font-extrabold text-[#162E6E]">
-                      1. Interactive 4-Pillar Evidence Vault
+                      Upload documents
                     </h2>
                     <p className="text-[11px] text-[#4A5878]">
                       Click or drop files directly onto any pillar slot, or upload multiple evidence files at once.
@@ -981,7 +926,7 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
               {/* Uploaded Docs List with AI Extraction X-Ray */}
               <div className="rounded-2xl border border-[#DCE4F2] bg-white p-5 shadow-sm space-y-3">
                 <h3 className="font-display text-sm font-extrabold text-[#162E6E]">
-                  Uploaded &amp; Parsed Scoring Documents ({scoringData.documents.length})
+                  Your uploaded documents ({scoringData.documents.length})
                 </h3>
                 {loading ? (
                   <div className="py-6 text-center text-xs text-[#4A5878]">
@@ -1171,40 +1116,12 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
         </>
       ) : (
         <>
-          {/* 2A. SCORE HISTORY HERO BANNER */}
-          <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#254F2E] via-[#126430] to-[#126430] p-6 text-white shadow-xl">
-            <div className="pointer-events-none absolute -right-10 -top-12 h-48 w-48 rounded-full bg-white/10 blur-2xl" />
-            <div className="relative flex flex-wrap items-start justify-between gap-4">
-              <div className="space-y-2">
-                <div className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-emerald-100">
-                  <History className="h-3.5 w-3.5 text-emerald-300" />
-                  Immutable Versioned AI Assessment Ledger
-                </div>
-                <h1 className="font-display text-2xl font-extrabold tracking-tight">
-                  Credit Score Progression &amp; Version Diffs — {user.fullName}
-                </h1>
-                <p className="max-w-2xl text-xs text-emerald-50/90">
-                  Track how score bands and borrowing limits evolve as you upload new financial &amp; compliance proof,
-                  compare snapshots side-by-side, and export CBK/DPA compliant dossiers.
-                </p>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                {scoringData.runs.length >= 2 && (
-                  <button
-                    type="button"
-                    onClick={() => setCompareMode((v) => !v)}
-                    className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
-                      compareMode
-                        ? 'bg-[#17803A] text-white shadow-sm'
-                        : 'border border-white/25 bg-white/15 text-white hover:bg-white/25'
-                    }`}
-                  >
-                    <GitCompare className="h-3.5 w-3.5" />
-                    {compareMode ? 'Close Version Diff' : 'Compare Versions'}
-                  </button>
-                )}
-                <button
-                  type="button"
+          <PageHead title="Score history" note="See how your score and borrowing limit change as you add documents."
+            actions={<>
+              {scoringData.runs.length >= 2 && <button type="button" aria-pressed={compareMode} onClick={() => setCompareMode((v) => !v)}>
+                <GitCompare className="h-4 w-4" /> {compareMode ? 'Close comparison' : 'Compare versions'}
+              </button>}
+              <button type="button" className="pay-plain"
                   onClick={() =>
                     downloadCsv(
                       `ai-credit-score-history-${user.userId}.csv`,
@@ -1232,50 +1149,17 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
                       ])
                     )
                   }
-                  disabled={scoringData.runs.length === 0}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-white/25 bg-white/10 px-3 py-2 text-xs font-semibold text-white hover:bg-white/20 disabled:opacity-50"
-                >
-                  <FileSpreadsheet className="h-3.5 w-3.5" /> Export CSV
-                </button>
-              </div>
-            </div>
-          </div>
+                  disabled={scoringData.runs.length === 0}>
+                <FileSpreadsheet className="h-4 w-4" /> Export CSV
+              </button>
+            </>} />
 
-          {/* 4-CARD PROGRESSION KPI STRIP */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="rounded-2xl border border-[#DCE4F2] bg-white p-4 shadow-xs">
-              <p className="text-xs font-semibold text-[#4A5878]">Latest Policy Score</p>
-              <div className="mt-1.5 flex items-baseline gap-2">
-                <span className="text-2xl font-bold font-mono text-[#162E6E]">{historyKpis.latestScore}/100</span>
-                {historyKpis.scoreDelta !== null && (
-                  <Badge tone={historyKpis.scoreDelta >= 0 ? 'green' : 'red'}>
-                    {historyKpis.scoreDelta >= 0 ? `+${historyKpis.scoreDelta}` : historyKpis.scoreDelta} pts
-                  </Badge>
-                )}
-              </div>
-            </div>
-            <div className="rounded-2xl border border-emerald-200 bg-emerald-50/40 p-4 shadow-xs">
-              <p className="text-xs font-semibold text-emerald-800">Peak Qualifying Limit</p>
-              <p className="mt-1.5 text-2xl font-bold font-mono text-emerald-950">
-                {formatKes(historyKpis.peakLimitCents)}
-              </p>
-            </div>
-            <div className="rounded-2xl border border-emerald-200 bg-emerald-50/40 p-4 shadow-xs">
-              <p className="text-xs font-semibold text-emerald-800">Data Confidence</p>
-              <div className="mt-1.5 flex items-baseline gap-2">
-                <span className="text-2xl font-bold font-mono text-emerald-950">{historyKpis.latestConf}%</span>
-                {historyKpis.confDelta !== null && (
-                  <Badge tone={historyKpis.confDelta >= 0 ? 'teal' : 'gold'}>
-                    {historyKpis.confDelta >= 0 ? `+${historyKpis.confDelta}` : historyKpis.confDelta}%
-                  </Badge>
-                )}
-              </div>
-            </div>
-            <div className="rounded-2xl border border-blue-200 bg-blue-50/40 p-4 shadow-xs">
-              <p className="text-xs font-semibold text-blue-800">Saved Snapshots</p>
-              <p className="mt-1.5 text-2xl font-bold font-mono text-blue-950">{historyKpis.totalRuns}</p>
-            </div>
-          </div>
+          <SummaryCards cards={[
+            { label: 'Latest score', value: historyKpis.totalRuns ? `${historyKpis.latestScore}/100` : '—', note: !historyKpis.totalRuns ? 'No assessment yet' : historyKpis.scoreDelta === null ? 'Your first assessment' : `${historyKpis.scoreDelta >= 0 ? '+' : ''}${historyKpis.scoreDelta} points since the last one`, Icon: Sparkles },
+            { label: 'Highest limit', value: historyKpis.totalRuns ? formatKes(historyKpis.peakLimitCents) : '—', note: 'Best estimate so far', Icon: TrendingUp },
+            { label: 'Data confidence', value: historyKpis.totalRuns ? `${historyKpis.latestConf}%` : '—', note: historyKpis.confDelta === null ? 'From your documents' : `${historyKpis.confDelta >= 0 ? '+' : ''}${historyKpis.confDelta}% since the last one`, Icon: ShieldCheck },
+            { label: 'Assessments', value: historyKpis.totalRuns, note: 'Saved to your history', Icon: History },
+          ]} />
 
           {/* ZERO-DEPENDENCY SVG PROGRESSION TREND CHART */}
           {chronologicalRuns.length > 0 && (
@@ -1756,7 +1640,7 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
                   MKASH Limited &bull; Assessment Summary
                 </p>
                 <h3 className="font-display text-xl font-extrabold text-[#162E6E] mt-1">
-                  Autonomous AI Credit Assessment — {certificateRun.assessment_no}
+                  AI credit assessment — {certificateRun.assessment_no}
                 </h3>
                 <p className="text-[#4A5878] mt-0.5">
                   Indicative only. Credit approval is separate. Borrower {certificateRun.owner_id} on {formatDateShort(certificateRun.created_at)}

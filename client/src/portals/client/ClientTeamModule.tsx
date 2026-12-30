@@ -16,6 +16,7 @@ import {
   Users,
 } from 'lucide-react';
 import { apiFetch } from '../../api/client';
+import { PageHead, SummaryCards } from '../../components/common/PortalPanels';
 import { AuthUser } from '../../types';
 import { Badge } from '../../components/common/Badge';
 import { Modal } from '../../components/common/Modal';
@@ -252,78 +253,15 @@ export const ClientTeamModule: React.FC<{
 
   return (
     <div className="space-y-5">
-      {/* Hero */}
-      <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#162E6E] via-[#1E3F96] to-[#0149C5] p-6 text-white shadow-lg">
-        <div className="relative flex flex-wrap items-start justify-between gap-4">
-          <div className="space-y-2">
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-white/25 bg-white/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-[#BDF1C5]">
-              <Users className="h-3.5 w-3.5" /> Team &amp; Access Governance
-            </span>
-            <h1 className="font-display text-2xl font-extrabold tracking-tight">
-              SME Portal Users &amp; Role Permissions
-            </h1>
-            <p className="max-w-xl text-xs text-white/85">
-              Provision additional logins for your finance, operations, and leadership team on{' '}
-              <strong>sme.mkash.co.ke</strong>, assign roles, reset passwords, or revoke access in place.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={loadTeam}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-white/25 bg-white/10 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-white/20"
-          >
-            <RefreshCw className="h-3.5 w-3.5" /> Refresh
-          </button>
-        </div>
-      </div>
+      <PageHead title="Team and access" note="Add logins for your team, choose what each person can do, reset passwords or remove access."
+        actions={<button type="button" className="pay-plain" onClick={loadTeam}><RefreshCw className="h-4 w-4" /> Refresh</button>} />
 
-      {/* KPI Strip */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="rounded-2xl border border-[#DCE4F2] bg-white p-4 shadow-sm">
-          <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[#4A5878]">
-            <span>Active Portal Users</span>
-            <Users className="h-4 w-4 text-[#0B3FA8]" />
-          </div>
-          <div className="mt-2 font-display text-2xl font-extrabold tabular-nums text-[#162E6E]">
-            {metrics.activeCount}{' '}
-            <span className="text-sm font-semibold text-[#4A5878]">/ {teamUsers.length}</span>
-          </div>
-          <div className="mt-1 text-[11px] text-[#4A5878]">Enabled SME portal accounts</div>
-        </div>
-
-        <div className="rounded-2xl border border-emerald-200 bg-emerald-50/40 p-4 shadow-sm">
-          <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-emerald-800">
-            <span>Account Admins</span>
-            <ShieldCheck className="h-4 w-4 text-emerald-600" />
-          </div>
-          <div className="mt-2 font-display text-2xl font-extrabold tabular-nums text-emerald-700">
-            {metrics.adminCount}
-          </div>
-          <div className="mt-1 text-[11px] text-emerald-800/90">Can provision users &amp; roles</div>
-        </div>
-
-        <div className="rounded-2xl border border-[#DCE4F2] bg-white p-4 shadow-sm">
-          <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[#4A5878]">
-            <span>Finance &amp; Ops</span>
-            <UserCheck className="h-4 w-4 text-[#0B3FA8]" />
-          </div>
-          <div className="mt-2 font-display text-2xl font-extrabold tabular-nums text-[#162E6E]">
-            {metrics.opsCount}
-          </div>
-          <div className="mt-1 text-[11px] text-[#4A5878]">Finance, Operations &amp; Viewers</div>
-        </div>
-
-        <div className="rounded-2xl border border-amber-200 bg-amber-50/40 p-4 shadow-sm">
-          <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-amber-800">
-            <span>Suspended</span>
-            <KeyRound className="h-4 w-4 text-amber-700" />
-          </div>
-          <div className="mt-2 font-display text-2xl font-extrabold tabular-nums text-amber-800">
-            {metrics.suspendedCount}
-          </div>
-          <div className="mt-1 text-[11px] text-amber-900/80">Revoked portal sessions</div>
-        </div>
-      </div>
+      <SummaryCards cards={[
+        { label: 'Active users', value: `${metrics.activeCount} / ${teamUsers.length}`, note: 'Can sign in to this portal', Icon: Users },
+        { label: 'Account admins', value: metrics.adminCount, note: 'Can add and manage users', Icon: ShieldCheck },
+        { label: 'Finance and operations', value: metrics.opsCount, note: 'Includes view-only users', Icon: UserCheck },
+        { label: 'Suspended', value: metrics.suspendedCount, note: 'Cannot sign in', Icon: KeyRound },
+      ]} />
 
       {/* Main Split Workbench */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
@@ -333,7 +271,7 @@ export const ClientTeamModule: React.FC<{
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h2 className="font-display text-base font-extrabold text-[#162E6E]">
-                  SME Portal Team Directory
+                  Your team
                 </h2>
                 <p className="text-xs text-[#4A5878]">
                   {canManageTeam
@@ -496,7 +434,7 @@ export const ClientTeamModule: React.FC<{
           {/* Role Permission Matrix */}
           <div className="rounded-2xl border border-[#DCE4F2] bg-white p-5 shadow-sm">
             <h3 className="mb-3 font-display text-sm font-extrabold text-[#162E6E]">
-              SME Portal Role Permission Matrix
+              What each role can do
             </h3>
             <div className="overflow-x-auto">
               <table className="w-full text-left text-[11px]">
@@ -520,7 +458,7 @@ export const ClientTeamModule: React.FC<{
                               className={`inline-block rounded-full px-2 py-0.5 text-[10px] font-bold ${
                                 allowed
                                   ? 'bg-emerald-50 text-emerald-700'
-                                  : 'bg-slate-100 text-slate-400'
+                                  : 'bg-slate-100 text-slate-600'
                               }`}
                             >
                               {allowed ? 'Yes' : '—'}
@@ -542,7 +480,7 @@ export const ClientTeamModule: React.FC<{
             <div>
               <h2 className="flex items-center gap-1.5 font-display text-base font-extrabold text-[#162E6E]">
                 <UserPlus className="h-4 w-4 text-[#0B3FA8]" />
-                Add SME Portal User
+                Add a user
               </h2>
               <p className="text-[11px] text-[#4A5878]">
                 Signed in as <strong>{user.fullName}</strong> ({user.role})

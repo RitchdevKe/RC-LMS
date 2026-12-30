@@ -14,6 +14,7 @@ import {
   Sliders,
   Users,
 } from 'lucide-react';
+import { dueRuleLabel } from '../../utils/loanLabels';
 import { AuthUser, formatKes } from '../../types';
 import { Badge } from '../../components/common/Badge';
 import { PayrollBalances } from './PayrollBalances';
@@ -314,13 +315,13 @@ export const SmeDashboardModule: React.FC<SmeDashboardModuleProps> = ({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h2 className="text-sm font-extrabold text-[#162E6E]">
-                    Payroll Financing Drawdowns &amp; 3-Constraint Maturity Engine
+                    Payroll loans
                   </h2>
                   <p className="text-[11px] text-[#4A5878]">
                     New payroll loans are due 30 days after release. Earlier batches keep their agreed due dates.
                   </p>
                 </div>
-                <Badge tone="magenta">No Auto-Debit</Badge>
+                <Badge tone="magenta">No automatic deductions</Badge>
               </div>
               {drawdowns.length === 0 ? (
                 <div className="rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-6 text-center text-xs text-[#4A5878]">
@@ -334,14 +335,14 @@ export const SmeDashboardModule: React.FC<SmeDashboardModuleProps> = ({
                     const outstanding = Number(d.outstanding_cents || 0);
                     const repaidPct =
                       totalDrawn > 0 ? Math.min(100, Math.max(0, Math.round(((totalDrawn - outstanding) / totalDrawn) * 100))) : 0;
-                    const ctrl = d.controlling_constraint || 'STANDARD';
+                    const ctrl = dueRuleLabel(d.controlling_constraint);
                     return (
                       <div key={d.id} className="rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-3.5 text-xs space-y-2.5">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="flex flex-wrap items-center gap-2">
                             <span className="font-mono-num font-extrabold text-[#162E6E]">{d.drawdown_no}</span>
-                            <Badge tone="orange">{ctrl}</Badge>
-                            {daysLeft !== null && (
+                            {outstanding > 0 ? <Badge tone="orange">{ctrl}</Badge> : <Badge tone="green">Paid off</Badge>}
+                            {outstanding > 0 && daysLeft !== null && (
                               <Badge tone={daysLeft < 0 ? 'red' : daysLeft <= 5 ? 'gold' : 'teal'}>
                                 {daysLeft >= 0 ? `Due in ${daysLeft}d` : `${Math.abs(daysLeft)}d overdue`}
                               </Badge>
@@ -398,7 +399,7 @@ export const SmeDashboardModule: React.FC<SmeDashboardModuleProps> = ({
               <div className="flex items-center justify-between gap-2">
                 <div>
                   <h2 className="text-sm font-extrabold text-[#162E6E]">
-                    Workforce Net Salary &amp; Advance Limit
+                    Staff pay and advance limits
                   </h2>
                   <p className="text-[11px] text-[#4A5878]">
                     Based on active staff net pay bands and approved manual limits

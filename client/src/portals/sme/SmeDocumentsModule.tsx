@@ -20,6 +20,7 @@ import {
   UserCheck,
 } from 'lucide-react';
 import { apiFetch, downloadKycOriginal } from '../../api/client';
+import { repaymentModeLabel } from '../../utils/loanLabels';
 import { AuthUser } from '../../types';
 import { Badge } from '../../components/common/Badge';
 
@@ -396,10 +397,6 @@ export const SmeDocumentsModule: React.FC<SmeDocumentsModuleProps> = ({
         <div className="relative flex flex-wrap items-start justify-between gap-4">
           <div className="space-y-2.5">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-white/25 bg-white/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-blue-100">
-                <ShieldCheck className="h-3.5 w-3.5 text-amber-300" />
-                KYB &amp; Compliance Vault
-              </span>
               <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-300/30 bg-emerald-400/20 px-3 py-1 text-[11px] font-bold text-emerald-200">
                 KYB: {sme?.kyb_status || 'UNKNOWN'}
               </span>
@@ -538,7 +535,7 @@ export const SmeDocumentsModule: React.FC<SmeDocumentsModuleProps> = ({
       <div className="rounded-2xl border border-[#DCE4F2] bg-white p-4 shadow-sm">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <div className="text-xs font-bold uppercase tracking-wider text-[#162E6E]">
-            Mandatory 6-Pillar SME KYB Checklist
+            Company documents checklist
           </div>
           <div className="text-[11px] text-[#4A5878]">
             Choose a category to upload an original. Only the latest version counts. It must be verified and current.
@@ -593,7 +590,7 @@ export const SmeDocumentsModule: React.FC<SmeDocumentsModuleProps> = ({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h2 className="font-display text-base font-extrabold text-[#162E6E]">
-                  Versioned KYB &amp; Financial Evidence Repository
+                  Your documents
                 </h2>
                 <p className="text-xs text-[#4A5878]">
                   Select any document to inspect verification audit metadata or upload a newer
@@ -694,7 +691,7 @@ export const SmeDocumentsModule: React.FC<SmeDocumentsModuleProps> = ({
           {/* Card 2: Executed Credit Facility Agreements & Authorised Signatories */}
           <div className="rounded-2xl border border-[#DCE4F2] bg-white p-5 shadow-sm space-y-4">
             <h2 className="font-display text-base font-extrabold text-[#162E6E]">
-              Executed Facility Agreements &amp; Authorised Signatories
+              Signed loan agreements
             </h2>
 
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2 text-xs">
@@ -723,7 +720,7 @@ export const SmeDocumentsModule: React.FC<SmeDocumentsModuleProps> = ({
                         Agreement: <code className="break-all">{f.agreement_ref || 'Pending'}</code>
                       </div>
                       <div className="text-[10px] text-[#4A5878]">
-                        {f.product_family} &bull; {f.repayment_mode}
+                        {f.product_family} &bull; {repaymentModeLabel(f.repayment_mode)}
                       </div>
                     </div>
                   ))
@@ -763,7 +760,7 @@ export const SmeDocumentsModule: React.FC<SmeDocumentsModuleProps> = ({
         {/* Right Sticky Pane: Document Dossier + Drag-and-Drop Uploader + Verification Checks */}
         <div className="space-y-4 lg:col-span-5">
           <div className="sticky top-4 space-y-4">
-            {/* Card 1: Selected Document Audit Dossier */}
+            {/* Card 1: Selected Document details */}
             <div className="rounded-2xl border border-[#DCE4F2] bg-white p-5 shadow-sm">
               {!selectedDoc ? (
                 <div className="py-6 text-center text-xs text-[#4A5878]">
@@ -775,7 +772,7 @@ export const SmeDocumentsModule: React.FC<SmeDocumentsModuleProps> = ({
                   <div className="flex flex-wrap items-start justify-between gap-2 border-b border-[#DCE4F2] pb-3">
                     <div>
                       <div className="text-[10px] font-bold uppercase tracking-wider text-[#0B3FA8]">
-                        Document Audit Dossier
+                        Document details
                       </div>
                       <h3 className="mt-0.5 font-display text-sm font-extrabold text-[#162E6E]">
                         {selectedDoc.title}
@@ -857,7 +854,7 @@ export const SmeDocumentsModule: React.FC<SmeDocumentsModuleProps> = ({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h3 className="font-display text-sm font-extrabold text-[#162E6E]">
-                    Upload KYB / Financial Evidence
+                    Upload a document
                   </h3>
                   <p className="text-[11px] text-[#4A5878]">
                     Uploader: <strong>{user.fullName}</strong> ({user.role})
@@ -968,7 +965,7 @@ export const SmeDocumentsModule: React.FC<SmeDocumentsModuleProps> = ({
                 className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#162E6E] px-4 py-3 text-xs font-bold text-white shadow-sm transition hover:bg-[#032695] disabled:opacity-50"
               >
                 <CheckCircle2 className="h-3.5 w-3.5" />
-                {uploading ? 'Uploading Evidence...' : 'Upload Evidence to KYB Repository'}
+                {uploading ? 'Uploading…' : 'Upload document'}
               </button>
               </fieldset>
             </form>

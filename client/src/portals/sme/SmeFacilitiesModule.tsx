@@ -26,6 +26,7 @@ import {
   Wallet,
 } from 'lucide-react';
 import { apiFetch } from '../../api/client';
+import { dueRuleLabel, repaymentModeLabel } from '../../utils/loanLabels';
 import { AuthUser, formatKes } from '../../types';
 import { Badge } from '../../components/common/Badge';
 
@@ -529,10 +530,6 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
             <div className="relative flex flex-wrap items-start justify-between gap-4">
               <div className="space-y-2.5">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-white/25 bg-white/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-blue-100">
-                    <Landmark className="h-3.5 w-3.5 text-amber-300" />
-                    Credit Lines &amp; Drawdown Maturity Dossier
-                  </span>
                   <span className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-3 py-1 text-[11px] font-semibold text-blue-100">
                     KYB: {sme?.kyb_status || 'UNKNOWN'}
                   </span>
@@ -855,7 +852,7 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
                     <div>
                       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                         <span className="text-[11px] font-bold uppercase tracking-wider text-[#4A5878]">
-                          Contractual Pricing &amp; Mandate Governance
+                          Pricing and repayment terms
                         </span>
                         <span
                           className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10px] font-bold ${
@@ -895,7 +892,7 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
                             Repayment Mode
                           </div>
                           <div className="mt-1 font-bold text-[#162E6E]">
-                            {selectedFacility.repayment_mode}
+                            {repaymentModeLabel(selectedFacility.repayment_mode)}
                           </div>
                         </div>
                         <div className="rounded-xl bg-[#F7F9FE] p-3">
@@ -932,7 +929,7 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
                       <div className="mb-2 flex items-center justify-between">
                         <h3 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#162E6E]">
                           <Layers className="h-3.5 w-3.5 text-[#0B3FA8]" />
-                          Drawdowns &amp; 3-Constraint Maturity Schedule
+                          Drawdowns and due dates
                         </h3>
                         <span className="text-[11px] text-[#4A5878]">
                           {selectedFacilityDrawdowns.length} drawdown
@@ -964,7 +961,7 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
                                     <Badge>{d.status}</Badge>
                                     {d.controlling_constraint && (
                                       <Badge tone="purple">
-                                        Gate: {d.controlling_constraint}
+                                        {dueRuleLabel(d.controlling_constraint)}
                                       </Badge>
                                     )}
                                   </div>
@@ -1202,7 +1199,7 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h2 className="font-display text-base font-extrabold text-[#162E6E]">
-                    Guided Financing Application Composer
+                    Your application
                   </h2>
                   <p className="text-xs text-[#4A5878]">
                     Applicant: <strong>{user.fullName}</strong> ({user.role})
@@ -1587,7 +1584,7 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <h2 className="font-display text-base font-extrabold text-[#162E6E]">
-                      Application Pipeline &amp; Decisions
+                      Applications and decisions
                     </h2>
                     <p className="text-xs text-[#4A5878]">
                       Track underwriting scores, affordability checks, and committee outcomes.

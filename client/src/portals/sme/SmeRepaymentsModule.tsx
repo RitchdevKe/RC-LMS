@@ -22,6 +22,7 @@ import {
   Wallet,
 } from 'lucide-react';
 import { apiFetch } from '../../api/client';
+import { dueRuleLabel } from '../../utils/loanLabels';
 import { AuthUser, formatKes } from '../../types';
 import { Badge } from '../../components/common/Badge';
 import { MpesaStkPushModal, StkPushSession } from '../../components/common/MpesaStkPushModal';
@@ -431,10 +432,7 @@ export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="inline-flex items-center gap-1.5 rounded-full border border-white/25 bg-white/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-blue-100">
                     <ShieldCheck className="h-3.5 w-3.5 text-emerald-300" />
-                    Manual Settlement Only (No Auto-Debit on PF)
-                  </span>
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-3 py-1 text-[11px] font-semibold text-blue-100">
-                    PF-06 Cheque Clearing Control
+                    No automatic deductions
                   </span>
                 </div>
                 <h1 className="font-display font-bold">Make a repayment</h1>{sme.payroll_account&&sme.payroll_financing_enabled!==0&&<p>Payroll financing account <strong>{sme.payroll_account}</strong></p>}
@@ -525,7 +523,7 @@ export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
               </div>
               <div className="mt-1 text-[11px] text-amber-800/90">
                 {metrics.pendingChequesCount} uncleared cheque
-                {metrics.pendingChequesCount === 1 ? '' : 's'} (PF-06)
+                {metrics.pendingChequesCount === 1 ? '' : 's'}
               </div>
             </div>
 
@@ -551,7 +549,7 @@ export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
               <div className="rounded-2xl border border-[#DCE4F2] bg-white p-5 shadow-sm space-y-3">
                 <div>
                   <h2 className="font-display text-base font-extrabold text-[#162E6E]">
-                    1. Pick Due Facility or Specific Drawdown
+                    1. Choose what to pay
                   </h2>
                   <p className="text-xs text-[#4A5878]">
                     Click a facility card to settle general principal, or click an open drawdown chip
@@ -646,7 +644,7 @@ export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
                                         >
                                           &bull; Due {d.effective_due_date}
                                           {d.controlling_constraint
-                                            ? ` (${d.controlling_constraint})`
+                                            ? ` · ${dueRuleLabel(d.controlling_constraint)}`
                                             : ''}
                                         </span>
                                       </div>
@@ -676,7 +674,7 @@ export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
                   <p>For bank transfers, enter the reference, amount and value date from the employer’s inbound statement recorded in Main Payments.</p>
                   <p>For M-Pesa, use the phone number receiving the payment prompt.</p>
                   <div className="flex justify-between gap-2">
-                    <span>Cheque Clearing (PF-06):</span>
+                    <span>Cheques clearing:</span>
                     <strong>Suspense 2200 (PENDING_CLEARING) until Finance clears</strong>
                   </div>
                 </div>
@@ -693,14 +691,14 @@ export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <h2 className="font-display text-base font-extrabold text-[#162E6E]">
-                        2. Manual SME Repayment Capture
+                        2. Payment details
                       </h2>
                       <p className="text-[11px] text-[#4A5878]">
                         Submitted by <strong>{user.fullName}</strong> ({user.role})
                       </p>
                     </div>
                     <Badge tone={channel === 'CHEQUE' ? 'gold' : 'green'}>
-                      {channel === 'CHEQUE' ? 'PF-06 Pending Clearing' : 'Instant Balance Update'}
+                      {channel === 'CHEQUE' ? 'Clears later' : 'Instant Balance Update'}
                     </Badge>
                   </div>
 
@@ -758,7 +756,7 @@ export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
                         [
                           ['BANK_TRANSFER', 'Bank Transfer', 'Instant Clear', Building2],
                           ['MPESA', 'M-Pesa STK Push', 'Phone PIN Prompt', Smartphone],
-                          ['CHEQUE', 'Cheque', 'PF-06 Pending', Banknote],
+                          ['CHEQUE', 'Cheque', 'Clears later', Banknote],
                         ] as [PayChannel, string, string, React.FC<{ className?: string }>][]
                       ).map(([key, title, sub, Icon]) => {
                         const active = channel === key;
@@ -1402,7 +1400,7 @@ export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
                         {/* 3-Step PF-06 Clearing Timeline */}
                         <div className="border-t border-[#DCE4F2] pt-3">
                           <div className="mb-2 text-[10px] font-bold uppercase tracking-wider text-[#4A5878]">
-                            PF-06 Clearing Lifecycle
+                            Cheque clearing
                           </div>
                           <div className="flex items-center gap-1.5 text-[10px] font-semibold">
                             <div className="flex-1">

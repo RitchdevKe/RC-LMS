@@ -7,6 +7,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
   BadgeCheck,
+  Banknote,
   Bot,
   Calculator,
   CheckCircle2,
@@ -24,18 +25,18 @@ import {
   LayoutGrid,
   List,
   Printer,
+  RefreshCw,
   RotateCcw,
   Search,
   Server,
-  ShieldCheck,
   Sliders,
-  Sparkles,
   TrendingUp,
   Wallet,
   X,
   XCircle,
 } from 'lucide-react';
 import { apiFetch } from '../../api/client';
+import { PageHead, SummaryCards } from '../../components/common/PortalPanels';
 import { AuthUser, formatKes } from '../../types';
 import { Badge } from '../../components/common/Badge';
 
@@ -912,67 +913,12 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
     <div className="space-y-6">
       {isCatalogueView ? (
         <>
-          {/* CATALOGUE HERO WITH AI PRE-QUALIFICATION */}
-          <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#051A57] via-[#162E6E] to-[#0B3093] p-6 sm:p-7 text-white shadow-xl">
-            <div className="absolute -right-10 -top-12 h-56 w-56 rounded-full bg-[#7BE495]/20 blur-3xl pointer-events-none" />
-            <div className="relative flex flex-col lg:flex-row lg:items-center lg:justify-between gap-5">
-              <div className="space-y-2 max-w-2xl">
-                <div className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3 py-1 text-xs font-semibold uppercase tracking-wider text-amber-200">
-                  <Layers className="w-3.5 h-3.5" />
-                  MKASH Product Catalogue &bull; Smart Deal Desk
-                </div>
-                <h2 className="text-2xl sm:text-3xl font-bold tracking-tight">
-                  Match the Right Credit Facility to Your Cashflow
-                </h2>
-                <p className="text-sm text-blue-100/90 leading-relaxed">
-                  Filter by your business goal, preview itemized amortization and daily Paybill split instalments with an
-                  interactive SVG cost ring, and launch fast-track financing calibrated to your AI Credit Score.
-                </p>
-              </div>
-              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 shrink-0">
-                <div className="rounded-2xl bg-white/10 border border-white/15 px-4 py-3">
-                  <p className="text-[11px] uppercase tracking-wider text-blue-200 font-semibold flex items-center gap-1.5">
-                    <Bot className="w-3.5 h-3.5 text-amber-300" />
-                    AI Pre-Qualified Limit
-                  </p>
-                  {aiRun && aiLimitKes > 0 ? (
-                    <div className="mt-1">
-                      <p className="text-xl font-bold font-mono text-white">{formatKes(aiRun.qualifying_limit_cents)}</p>
-                      <p className="text-[11px] text-emerald-300 font-medium">
-                        {aiRun.assessment_no} &bull; Grade {aiRun.risk_grade} &bull; {docReadinessCount}/4 Pillars
-                      </p>
-                    </div>
-                  ) : (
-                    <div className="mt-1">
-                      <p className="text-sm font-semibold text-amber-200">Not Yet Scored ({docReadinessCount}/4 Docs)</p>
-                      <p className="mt-1 text-[11px] text-blue-200">
-                        Upload docs in AI Credit Scoring anytime for pre-qualification.
-                      </p>
-                    </div>
-                  )}
-                </div>
-                <div className="flex flex-col gap-2">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      startApplicationWith({
-                        product: simProduct,
-                        structure: simStructure,
-                        amountKes: simAmountKes,
-                        tenor: simTenor,
-                      })
-                    }
-                    className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#17803A] hover:bg-[#126430] px-4 py-2.5 text-xs font-bold text-white shadow-sm"
-                  >
-                    Quick Apply Now <ArrowRight className="w-4 h-4" />
-                  </button>
-                  <div className="rounded-xl bg-white/10 border border-white/20 px-4 py-2 text-center text-xs font-semibold text-white">
-                    {apps.length} Application{apps.length === 1 ? '' : 's'} on Record
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
+          <PageHead title="Find the right loan" note="Choose what you are financing, see what it costs each month, then apply."
+            tone={aiRun && aiLimitKes > 0 ? 'good' : 'info'}
+            status={aiRun && aiLimitKes > 0 ? `Estimated limit ${formatKes(aiRun.qualifying_limit_cents)} · Grade ${aiRun.risk_grade}` : 'Not scored yet'}
+            actions={<button type="button" onClick={() => startApplicationWith({ product: simProduct, structure: simStructure, amountKes: simAmountKes, tenor: simTenor })}>
+              Apply now <ArrowRight className="h-4 w-4" />
+            </button>} />
 
           {/* SMART USE-CASE MATCHMAKER PILLS */}
           <div className="rounded-2xl border border-[#DCE4F2] bg-white p-4 shadow-xs flex flex-wrap items-center justify-between gap-3 text-xs">
@@ -1096,7 +1042,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                         </div>
                         <div className="rounded-xl bg-[#F7F9FE] border border-[#DCE4F2]/70 p-3">
                           <p className="text-[11px] text-[#4A5878]">Loan amount</p>
-                          <p className="mt-0.5 font-mono font-bold text-[#0F1B3D] truncate">
+                          <p className="mt-0.5 font-mono font-bold text-[#0F1B3D]">
                             {amountRange(p)}
                           </p>
                         </div>
@@ -1135,7 +1081,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                       </button>
                       {docReadinessCount < 4 && (
                         <span className="text-[11px] font-medium text-[#17803A]">
-                          {docReadinessCount}/4 Pillars Ready
+                          {docReadinessCount}/4 documents ready
                         </span>
                       )}
                     </div>
@@ -1163,7 +1109,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
               <div>
                 <h3 className="text-lg font-bold text-[#0F1B3D] flex items-center gap-2">
                   <Sliders className="w-5 h-5 text-[#0149C5]" />
-                  Interactive Deal &amp; Daily Split Simulator
+                  Loan calculator
                 </h3>
                 <p className="text-xs text-[#4A5878] mt-0.5">
                   Visualize Principal vs. Interest vs. Fee cost, inspect monthly schedules, or print an indicative offer.
@@ -1487,60 +1433,13 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
         </>
       ) : isApplyView ? (
         <>
-          {/* APPLY NOW — 3-STEP WIZARD HERO WITH DRAFT AUTO-SAVE */}
-          <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#254F2E] via-[#126430] to-[#126430] p-6 sm:p-7 text-white shadow-xl">
-            <div className="relative flex flex-col lg:flex-row lg:items-center lg:justify-between gap-5">
-              <div className="space-y-2 max-w-2xl">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="inline-flex items-center gap-2 rounded-full bg-white/15 px-3 py-1 text-xs font-semibold uppercase tracking-wider text-emerald-50">
-                    <Sparkles className="w-3.5 h-3.5" />
-                    3-Step Guided Wizard &bull; Real-Time Approval Readiness
-                  </span>
-                  {draftSavedAt && (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-400/20 border border-emerald-200/30 px-2.5 py-1 text-[11px] font-semibold text-emerald-100">
-                      Draft Auto-Saved {draftSavedAt}
-                    </span>
-                  )}
-                </div>
-                <h2 className="text-2xl sm:text-3xl font-bold tracking-tight">
-                  Apply for Business Credit
-                </h2>
-                <p className="text-sm text-emerald-50/90">
-                  Progress saves automatically as you complete product terms, cashflow metrics, and final review.
-                </p>
-              </div>
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
-                {[
-                  { step: 1 as const, label: '1. Terms' },
-                  { step: 2 as const, label: '2. Cashflow' },
-                  { step: 3 as const, label: '3. Submit' },
-                ].map((item) => (
-                  <button
-                    key={item.step}
-                    type="button"
-                    onClick={() => setWizardStep(item.step)}
-                    className={`rounded-xl px-3.5 py-2 text-xs font-bold transition-all ${
-                      wizardStep === item.step
-                        ? 'bg-white text-[#17803A] shadow-sm'
-                        : wizardStep > item.step
-                        ? 'bg-emerald-400/25 text-white border border-emerald-200/40'
-                        : 'bg-white/10 text-emerald-100 hover:bg-white/20'
-                    }`}
-                  >
-                    {item.label}
-                  </button>
-                ))}
-                <button
-                  type="button"
-                  onClick={handleResetDraft}
-                  className="inline-flex items-center gap-1 rounded-xl border border-white/25 bg-white/10 hover:bg-white/20 px-3 py-2 text-xs font-semibold text-white"
-                  title="Reset Application Draft"
-                >
-                  <RotateCcw className="w-3.5 h-3.5" /> Reset
-                </button>
-              </div>
-            </div>
-          </div>
+          <PageHead title="Apply for a loan" note="Your progress saves as you go." tone="good" status={draftSavedAt && `Draft saved ${draftSavedAt}`}
+            actions={<button type="button" className="pay-plain" onClick={handleResetDraft}><RotateCcw className="h-4 w-4" /> Start again</button>}>
+            <nav className="pay-steps" aria-label="Application steps">
+              {([[1, 'Terms'], [2, 'Cashflow'], [3, 'Submit']] as const).map(([step, label]) => <button key={step} type="button"
+                aria-current={wizardStep === step ? 'step' : undefined} data-done={wizardStep > step} onClick={() => setWizardStep(step)}>{step}. {label}</button>)}
+            </nav>
+          </PageHead>
 
           {submittedApp && (
             <div className="rounded-2xl border-2 border-emerald-300 bg-emerald-50 p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 text-xs shadow-sm">
@@ -1653,7 +1552,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                           }`}
                         >
                           <div className="flex items-center justify-between">
-                            <Icon className={`w-5 h-5 ${active ? 'text-[#17803A]' : 'text-slate-400'}`} />
+                            <Icon className={`w-5 h-5 ${active ? 'text-[#17803A]' : 'text-slate-600'}`} />
                             {active && <Badge tone="teal">Selected</Badge>}
                           </div>
                           <p className="mt-2 font-bold text-sm text-[#0F1B3D]">{p.name}</p>
@@ -1995,7 +1894,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
               <div className="flex items-center justify-between">
                 <h3 className="text-sm font-bold text-[#162E6E] flex items-center gap-2">
                   <TrendingUp className="w-4 h-4 text-[#17803A]" />
-                  Live Term Sheet &amp; Readiness
+                  Your loan so far
                 </h3>
                 <Badge tone={applyMetrics.dscr >= 1.25 ? 'green' : applyMetrics.dscr >= 1.0 ? 'gold' : 'red'}>
                   DSCR {applyMetrics.dscr.toFixed(2)}x
@@ -2073,7 +1972,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                       <CheckCircle2
                         className={`w-3.5 h-3.5 shrink-0 ${c.ok ? 'text-emerald-600' : 'text-slate-300'}`}
                       />
-                      <span className={c.ok ? 'text-[#0F1B3D] font-medium' : 'text-slate-400'}>{c.label}</span>
+                      <span className={c.ok ? 'text-[#0F1B3D] font-medium' : 'text-slate-600'}>{c.label}</span>
                     </div>
                   ))}
                 </div>
@@ -2083,54 +1982,15 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
         </>
       ) : (
         <>
-          {/* APPLICATIONS PIPELINE HERO */}
-          <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#0A1C48] via-[#162E6E] to-[#092B8B] p-6 sm:p-7 text-white shadow-xl">
-            <div className="relative flex flex-col lg:flex-row lg:items-center lg:justify-between gap-5">
-              <div className="space-y-1.5">
-                <div className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3 py-1 text-xs font-semibold uppercase tracking-wider text-blue-200">
-                  <ShieldCheck className="w-3.5 h-3.5" />
-                  Live Underwriting Pipeline &amp; Decision Audit
-                </div>
-                <h2 className="text-2xl sm:text-3xl font-bold tracking-tight">My Financing Applications</h2>
-                <p className="text-sm text-blue-100/90">
-                  Switch between Cards, Kanban Board, or Table view to monitor underwriting milestones and export dossiers.
-                </p>
-              </div>
-              <div className="flex flex-wrap items-center gap-3 shrink-0">
-                <button
-                  type="button"
-                  onClick={exportAppsCsv}
-                  disabled={filteredApps.length === 0}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 px-4 py-2.5 text-xs font-semibold text-white disabled:opacity-40"
-                >
-                  <Download className="w-4 h-4" />
-                  Export CSV
-                </button>
-              </div>
-            </div>
-          </div>
+          <PageHead title="My applications" note="Follow each application from review to payout."
+            actions={<button type="button" className="pay-plain" onClick={exportAppsCsv} disabled={filteredApps.length === 0}><Download className="h-4 w-4" /> Export CSV</button>} />
 
-          {/* 4-CARD KPI STRIP */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="rounded-2xl border border-[#DCE4F2] bg-white p-4 shadow-xs">
-              <p className="text-xs font-semibold text-[#4A5878]">Total Applications</p>
-              <p className="mt-1.5 text-2xl font-bold font-mono text-[#0F1B3D]">{appStats.total}</p>
-            </div>
-            <div className="rounded-2xl border border-blue-200 bg-blue-50/40 p-4 shadow-xs">
-              <p className="text-xs font-semibold text-blue-800">In Underwriting</p>
-              <p className="mt-1.5 text-2xl font-bold font-mono text-blue-950">{appStats.inReview}</p>
-            </div>
-            <div className="rounded-2xl border border-emerald-200 bg-emerald-50/40 p-4 shadow-xs">
-              <p className="text-xs font-semibold text-emerald-800">Approved / Disbursed</p>
-              <p className="mt-1.5 text-2xl font-bold font-mono text-emerald-950">{appStats.approvedOrFunded}</p>
-            </div>
-            <div className="rounded-2xl border border-emerald-200 bg-emerald-50/40 p-4 shadow-xs">
-              <p className="text-xs font-semibold text-emerald-800">Total Requested Volume</p>
-              <p className="mt-1.5 text-2xl font-bold font-mono text-emerald-950">
-                {formatKes(appStats.totalRequestedCents)}
-              </p>
-            </div>
-          </div>
+          <SummaryCards cards={[
+            { label: 'All applications', value: appStats.total, note: 'Sent to MKASH', Icon: Layers },
+            { label: 'In review', value: appStats.inReview, note: 'Waiting for a decision', Icon: RefreshCw },
+            { label: 'Approved or paid out', value: appStats.approvedOrFunded, note: 'Successful applications', Icon: CheckCircle2 },
+            { label: 'Total requested', value: formatKes(appStats.totalRequestedCents), note: 'Across all applications', Icon: Banknote },
+          ]} />
 
           {/* SEARCH, STATUS FILTER PILLS & 3-MODE VIEW SWITCHER */}
           <div className="rounded-2xl border border-[#DCE4F2] bg-white p-4 shadow-xs flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 text-xs">
@@ -2250,7 +2110,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                                   done ? 'bg-gradient-to-r from-[#162E6E] to-[#126430]' : 'bg-slate-200'
                                 }`}
                               />
-                              <p className={`text-[10px] font-semibold truncate ${done ? 'text-[#162E6E]' : 'text-slate-400'}`}>
+                              <p className={`text-[10px] font-semibold truncate ${done ? 'text-[#162E6E]' : 'text-slate-600'}`}>
                                 {label}
                               </p>
                             </div>

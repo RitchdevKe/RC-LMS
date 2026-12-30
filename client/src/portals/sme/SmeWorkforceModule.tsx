@@ -291,7 +291,7 @@ export const SmeWorkforceModule: React.FC<SmeWorkforceModuleProps> = ({
             </div>
 
             <div className="rounded-2xl border border-[#DCE4F2] bg-white p-4 shadow-2xs">
-              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#4A5878]">Total Advance Limitacity</div>
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-[#4A5878]">Total advance limits</div>
               <div className="mt-1 font-mono-num text-xl font-extrabold text-[#17803A]">
                 {formatKes(rosterSummary.totalSaCapCents)}
               </div>

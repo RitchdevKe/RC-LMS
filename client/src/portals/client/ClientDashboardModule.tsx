@@ -1,8 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
-  Banknote,
-  Building2,
+  ArrowRight,
   CalendarClock,
   CheckCircle2,
   CreditCard,
@@ -12,17 +11,14 @@ import {
   Printer,
   Receipt,
   RefreshCw,
-  Send,
   ShieldAlert,
-  ShieldCheck,
-  Smartphone,
-  Sparkles,
-  TrendingUp,
   Wallet,
 } from 'lucide-react';
+import { PageHead, SummaryCards } from '../../components/common/PortalPanels';
+import { repaymentModeLabel } from '../../utils/loanLabels';
 import { AuthUser, formatKes } from '../../types';
 import { Badge } from '../../components/common/Badge';
-import { MetricCard } from '../../components/common/MetricCard';
+import { ClientBalances, longDate, nextPayment } from './ClientBalances';
 interface ClientDashboardModuleProps {
   user: AuthUser;
   activeNav: string;
@@ -34,6 +30,7 @@ interface ClientDashboardModuleProps {
   onReload: () => void;
   repayment: React.ReactNode;
   onPay?: (id: string) => void;
+  onNavigate?: (id: string) => void;
 }
 
 type PayChannel = 'MPESA' | 'BANK_TRANSFER' | 'CHEQUE';
@@ -78,6 +75,7 @@ export const ClientDashboardModule: React.FC<ClientDashboardModuleProps> = ({
   onReload,
   repayment,
   onPay,
+  onNavigate,
 }) => {
   // Early-Payoff Simulator state (Analytics)
   const [monthlyPlanKes, setMonthlyPlanKes] = useState<number>(50000);
@@ -287,132 +285,51 @@ export const ClientDashboardModule: React.FC<ClientDashboardModuleProps> = ({
   };
 
   const isOverview = activeNav === 'client:dashboard';
+  const due = nextPayment(facilities);
+
+  const blue = 'border-[#0149C5]/30 bg-[#F1F6FF] text-[#162E6E] hover:border-[#0149C5]';
+  const amber = 'border-amber-300 bg-amber-50 text-amber-900 hover:border-amber-500';
+  const attention = [
+    due && { text: due.late ? `${due.no} was due ${longDate(due.date)}` : `${due.no} is due ${longDate(due.date)}`, id: 'client:pay', Icon: CalendarClock,
+      style: due.late ? 'border-rose-300 bg-rose-50 text-rose-900 hover:border-rose-500' : blue },
+    metrics.pendingChequesCount > 0 && { text: `${metrics.pendingChequesCount} cheque${metrics.pendingChequesCount === 1 ? '' : 's'} clearing (${formatKes(metrics.pendingChequesCents)})`, id: 'client:receipts', Icon: ShieldAlert, style: amber },
+    metrics.pendingDocsCount > 0 && { text: `${metrics.pendingDocsCount} document${metrics.pendingDocsCount === 1 ? '' : 's'} under review`, id: 'client:documents', Icon: CheckCircle2, style: blue },
+    metrics.openCasesCount > 0 && { text: `${metrics.openCasesCount} open support case${metrics.openCasesCount === 1 ? '' : 's'}`, id: 'client:support', Icon: AlertTriangle, style: blue },
+  ].filter(item => !!item);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       {isOverview ? (
         <>
-          {/* 1A. BORROWER HERO BANNER */}
-          <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#162E6E] via-[#032695] to-[#0B3FA8] p-6 text-white shadow-lg">
-            <div className="pointer-events-none absolute -right-12 -top-12 h-48 w-48 rounded-full bg-white/10 blur-2xl" />
-            <div className="pointer-events-none absolute -bottom-16 left-1/3 h-40 w-40 rounded-full bg-[#F59E0B]/20 blur-2xl" />
-            <div className="relative flex flex-wrap items-start justify-between gap-4">
-              <div className="space-y-2.5">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-white/25 bg-white/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-blue-100">
-                    <Sparkles className="h-3.5 w-3.5 text-amber-300" />
-                    {user.smeId ? 'SME workspace' : 'Individual & sole-proprietor workspace'}
-                  </span>
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-300/30 bg-emerald-400/20 px-3 py-1 text-[11px] font-bold text-emerald-200">
-                    <ShieldCheck className="h-3.5 w-3.5" />
-                    KYC: {kyc.profile?.kyc_status || 'Not verified'}
-                  </span>
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-3 py-1 text-[11px] font-semibold text-blue-100">
-                    KRA: {kyc.profile?.kra_pin || '—'}
-                  </span>
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-3 py-1 text-[11px] font-semibold text-blue-100">
-                    RM: {kyc.profile?.relationship_manager || 'Client Desk'}
-                  </span>
-                </div>
+          <ClientBalances
+            name={(user.smeId && kyc.profile?.full_name) || user.fullName}
+            kyc={kyc.profile?.kyc_status || 'Not verified'} risk={kyc.profile?.risk_rating || 'Not assessed'}
+            facilities={facilities} openApplications={metrics.inReviewAppsCount}
+            limit={metrics.totalLimit} disbursed={metrics.totalDisbursed} balance={metrics.totalOut} repaid={metrics.totalPaid}
+            navigate={onNavigate} refresh={onReload}
+          />
 
-                <h1 className="font-display text-2xl font-extrabold tracking-tight">
-                  Welcome back, {user.fullName}
-                </h1>
-                <p className="max-w-2xl text-xs text-blue-100/90">
-                  {user.smeId ? kyc.profile?.full_name : (kyc.profile?.business_activity || 'Individual Credit Portfolio')} &bull;{' '}
-                  {metrics.earliestDueDate
-                    ? `Earliest upcoming instalment due ${metrics.earliestDueDate}`
-                    : 'All facilities in good standing'}
-                </p>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={onReload}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-white/25 bg-white/10 px-3 py-2 text-xs font-semibold text-white transition hover:bg-white/20"
-                >
-                  <RefreshCw className="h-3.5 w-3.5" /> Refresh
-                </button>
-              </div>
-            </div>
-          </div>
-
-          {/* 1B. ALL 6 DASHBOARD METRIC CARDS PRESERVED */}
-          <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
-            <MetricCard
-              label="Approved Credit Limit"
-              value={formatKes(metrics.totalLimit)}
-              tone="purple"
-            />
-            <MetricCard
-              label="Disbursed Principal"
-              value={formatKes(metrics.totalDisbursed)}
-              tone="magenta"
-            />
-            <MetricCard
-              label="Outstanding Principal"
-              value={formatKes(metrics.totalOut)}
-              tone="orange"
-            />
-            <MetricCard
-              label="Principal Repaid"
-              value={formatKes(metrics.totalPaid)}
-              tone="teal"
-            />
-            <MetricCard
-              label="Open Applications"
-              value={String(apps.length)}
-              tone="purple"
-            />
-            <MetricCard
-              label="Risk Rating"
-              value={kyc.profile?.risk_rating || 'Not assessed'}
-              tone="teal"
-            />
-          </div>
-
-          {/* 1C. SMART ACTION & COMPLIANCE STRIP */}
-          <h2 className="font-bold text-[#162E6E]">Priority Actions</h2>
-          <div className="flex flex-wrap items-center gap-2.5">
-            {!metrics.earliestDueDate && !metrics.pendingChequesCount && !metrics.pendingDocsCount && !metrics.openCasesCount &&
-              <p className="text-sm text-[#3D4B67]">No upcoming payments or pending actions.</p>}
-            {metrics.earliestDueDate && (
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-blue-200 bg-[#EEF3FD] px-3 py-1.5 text-xs font-semibold text-[#162E6E]">
-                <CalendarClock className="h-3.5 w-3.5 text-[#0B3FA8]" />
-                Next instalment due {metrics.earliestDueDate}
-              </span>
-            )}
-            {metrics.pendingChequesCount > 0 && (
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-800">
-                <ShieldAlert className="h-3.5 w-3.5 text-amber-600" />
-                {metrics.pendingChequesCount} cheque(s) pending clearing (
-                {formatKes(metrics.pendingChequesCents)})
-              </span>
-            )}
-            {metrics.pendingDocsCount > 0 && (
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-[#14692F]">
-                <CheckCircle2 className="h-3.5 w-3.5" />
-                {metrics.pendingDocsCount} KYC document(s) pending compliance review
-              </span>
-            )}
-            {metrics.openCasesCount > 0 && (
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-[#DCE4F2] bg-white px-3 py-1.5 text-xs font-semibold text-[#162E6E]">
-                <AlertTriangle className="h-3.5 w-3.5 text-[#0149C5]" />
-                {metrics.openCasesCount} open support case(s)
-              </span>
-            )}
-          </div>
+          {/* What needs the borrower's attention, each with a way to act on it. */}
+          <div className="pay-workspace pay-block"><section className="pay-attention">
+            <h2 className="font-bold text-[#162E6E]">Priority Actions</h2>
+            {attention.length === 0 ? <p className="text-sm text-[#3D4B67]">Nothing needs your attention.</p> :
+              <div className="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-4">
+                {attention.map(({ text, id, Icon, style }) => <button key={text} type="button" onClick={() => onNavigate?.(id)}
+                  className={`flex items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-left font-semibold ${style}`}>
+                  <span className="flex items-center gap-2"><Icon className="h-4 w-4" />{text}</span><ArrowRight className="h-4 w-4" />
+                </button>)}
+              </div>}
+          </section></div>
 
           {/* 1D. TWO-COLUMN COMMAND WORKBENCH */}
           <div className="grid gap-5 lg:grid-cols-12">
-            {/* Left Pane: My Active Facilities + Recent Activity Feed */}
+            {/* Left Pane: My loans + Recent activity */}
             <div className="space-y-5 lg:col-span-7">
               <div className="rounded-2xl border border-[#DCE4F2] bg-white p-5 shadow-sm space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <h2 className="font-display text-base font-extrabold text-[#162E6E]">
-                      My Active Facilities
+                      My loans
                     </h2>
                     <p className="text-xs text-[#4A5878]">
                       Principal progress, pricing terms, and quick repayment selection.
@@ -490,7 +407,7 @@ export const ClientDashboardModule: React.FC<ClientDashboardModuleProps> = ({
 
                           <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[#DCE4F2] pt-2.5 text-[11px]">
                             <span className="text-[#4A5878]">
-                              Mode: <strong>{f.repayment_mode}</strong>
+                              Pay by: <strong>{repaymentModeLabel(f.repayment_mode)}</strong>
                             </span>
                             <div className="flex items-center gap-2">
                               {onPay && f.outstanding_principal_cents > 0 && !['SETTLED','WRITTEN_OFF'].includes(f.status) &&
@@ -508,7 +425,7 @@ export const ClientDashboardModule: React.FC<ClientDashboardModuleProps> = ({
               <div className="rounded-2xl border border-[#DCE4F2] bg-white p-5 shadow-sm space-y-3">
                 <div className="flex items-center justify-between">
                   <h2 className="font-display text-base font-extrabold text-[#162E6E]">
-                    Recent Activity Feed
+                    Recent activity
                   </h2>
                 </div>
 
@@ -554,104 +471,19 @@ export const ClientDashboardModule: React.FC<ClientDashboardModuleProps> = ({
         </>
       ) : (
         <>
-          {/* 2A. CLIENT ANALYTICS HERO BANNER */}
-          <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#126430] via-[#126430] to-[#2E5E38] p-6 text-white shadow-lg">
-            <div className="pointer-events-none absolute -right-10 -top-12 h-48 w-48 rounded-full bg-white/10 blur-2xl" />
-            <div className="pointer-events-none absolute -bottom-14 left-1/4 h-40 w-40 rounded-full bg-emerald-300/15 blur-2xl" />
-            <div className="relative flex flex-wrap items-start justify-between gap-4">
-              <div className="space-y-2">
-                <div className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-emerald-100">
-                  <TrendingUp className="h-3.5 w-3.5 text-emerald-300" />
-                  Credit and repayments
-                </div>
-                <h1 className="font-display text-2xl font-extrabold tracking-tight">
-                  Credit &amp; Payoff Analytics — {user.smeId ? kyc.profile?.full_name : user.fullName}
-                </h1>
-                <p className="max-w-2xl text-xs text-emerald-50/90">
-                  Review repayments, payment channels, estimated early repayment savings and verification status.
-                </p>
-              </div>
+          <PageHead title="Credit and repayments" note="Your repayments, payment channels, early repayment savings and verification status."
+            actions={<>
+              <button type="button" onClick={handleExportAnalyticsCsv}><FileSpreadsheet className="h-4 w-4" /> Export CSV</button>
+              <button type="button" onClick={() => window.print()}><Printer className="h-4 w-4" /> Print report</button>
+              <button type="button" onClick={onReload}><RefreshCw className="h-4 w-4" /> Refresh</button>
+            </>} />
 
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={handleExportAnalyticsCsv}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3.5 py-2 text-xs font-bold text-[#14692F] shadow-sm transition hover:bg-emerald-50"
-                >
-                  <FileSpreadsheet className="h-3.5 w-3.5" /> Export Credit Analytics CSV
-                </button>
-                <button
-                  type="button"
-                  onClick={() => window.print()}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-white/25 bg-white/10 px-3 py-2 text-xs font-semibold text-white transition hover:bg-white/20"
-                >
-                  <Printer className="h-3.5 w-3.5" /> Print Credit Report
-                </button>
-                <button
-                  type="button"
-                  onClick={onReload}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-white/25 bg-white/10 px-3 py-2 text-xs font-semibold text-white transition hover:bg-white/20"
-                >
-                  <RefreshCw className="h-3.5 w-3.5" /> Refresh
-                </button>
-              </div>
-            </div>
-          </div>
-
-          {/* 2B. ANALYTICS 4-CARD KPI STRIP */}
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <div className="rounded-2xl border border-emerald-200 bg-emerald-50/40 p-4 shadow-sm">
-              <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-emerald-800">
-                <span>Repayment Completion</span>
-                <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-              </div>
-              <div className="mt-2 font-display text-2xl font-extrabold tabular-nums text-emerald-700">
-                {metrics.repaidPct.toFixed(1)}%
-              </div>
-              <div className="mt-1 text-[11px] tabular-nums text-emerald-800/90">
-                {formatKes(metrics.totalPaid)} of {formatKes(metrics.totalDisbursed)}
-              </div>
-            </div>
-
-            <div className="rounded-2xl border border-[#DCE4F2] bg-white p-4 shadow-sm">
-              <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[#4A5878]">
-                <span>Credit Limit Utilization</span>
-                <CreditCard className="h-4 w-4 text-[#0B3FA8]" />
-              </div>
-              <div className="mt-2 font-display text-2xl font-extrabold tabular-nums text-[#162E6E]">
-                {metrics.utilizationPct.toFixed(1)}%
-              </div>
-              <div className="mt-1 text-[11px] tabular-nums text-[#4A5878]">
-                Headroom: {formatKes(Math.max(0, metrics.totalLimit - metrics.totalOut))}
-              </div>
-            </div>
-
-            <div className="rounded-2xl border border-emerald-200 bg-emerald-50/40 p-4 shadow-sm">
-              <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-emerald-800">
-                <span>Cleared vs. Pending</span>
-                <Wallet className="h-4 w-4 text-[#14692F]" />
-              </div>
-              <div className="mt-2 font-display text-2xl font-extrabold tabular-nums text-[#14692F]">
-                {formatKes(metrics.clearedReceiptsCents)}
-              </div>
-              <div className="mt-1 text-[11px] tabular-nums text-emerald-800/90">
-                Pending cheques: {formatKes(metrics.pendingChequesCents)}
-              </div>
-            </div>
-
-            <div className="rounded-2xl border border-[#DCE4F2] bg-white p-4 shadow-sm">
-              <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[#4A5878]">
-                <span>Weighted Facility Rate</span>
-                <Percent className="h-4 w-4 text-[#0149C5]" />
-              </div>
-              <div className="mt-2 font-display text-2xl font-extrabold tabular-nums text-[#162E6E]">
-                {formatBpsPct(metrics.weightedRateBps)}
-              </div>
-              <div className="mt-1 text-[11px] tabular-nums text-[#4A5878]">
-                Accrued fees/interest: {formatKes(metrics.totalAccrued)}
-              </div>
-            </div>
-          </div>
+          <SummaryCards cards={[
+            { label: 'Repaid so far', value: `${metrics.repaidPct.toFixed(1)}%`, note: `${formatKes(metrics.totalPaid)} of ${formatKes(metrics.totalDisbursed)}`, Icon: CheckCircle2, progress: metrics.repaidPct },
+            { label: 'Credit limit used', value: `${metrics.utilizationPct.toFixed(1)}%`, note: `Not in use: ${formatKes(Math.max(0, metrics.totalLimit - metrics.totalOut))}`, Icon: CreditCard, progress: metrics.utilizationPct },
+            { label: 'Cleared payments', value: formatKes(metrics.clearedReceiptsCents), note: `Cheques clearing: ${formatKes(metrics.pendingChequesCents)}`, Icon: Wallet },
+            { label: 'Average loan rate', value: formatBpsPct(metrics.weightedRateBps), note: `Interest and fees due: ${formatKes(metrics.totalAccrued)}`, Icon: Percent },
+          ]} />
 
           {/* 2C. VISUAL ANALYTICS GRID */}
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
@@ -735,7 +567,7 @@ export const ClientDashboardModule: React.FC<ClientDashboardModuleProps> = ({
             <div className="rounded-2xl border border-[#DCE4F2] bg-white p-5 shadow-sm space-y-4 lg:col-span-5">
               <div>
                 <h2 className="font-display text-base font-extrabold text-[#162E6E]">
-                  Payment Channel &amp; Clearing Mix
+                  How you pay
                 </h2>
                 <p className="text-xs text-[#4A5878]">
                   Settlement distribution across M-Pesa PayBill, Bank EFT, and Cheque.
@@ -775,11 +607,11 @@ export const ClientDashboardModule: React.FC<ClientDashboardModuleProps> = ({
               </div>
             </div>
 
-            {/* Card 3: Interactive Early-Payoff Simulator */}
+            {/* Card 3: Early payoff calculator */}
             <div className="rounded-2xl border border-[#DCE4F2] bg-white p-5 shadow-sm space-y-4 lg:col-span-6">
               <div>
                 <h2 className="font-display text-base font-extrabold text-[#162E6E]">
-                  Interactive Early-Payoff Simulator
+                  Early payoff calculator
                 </h2>
                 <p className="text-xs text-[#4A5878]">
                   Model how a monthly instalment plan or one-time lump sum accelerates zero-debt
@@ -860,7 +692,7 @@ export const ClientDashboardModule: React.FC<ClientDashboardModuleProps> = ({
               <div className="flex items-center justify-between">
                 <div>
                   <h2 className="font-display text-base font-extrabold text-[#162E6E]">
-                    Credit Standing &amp; Registry Checks
+                    Credit standing and checks
                   </h2>
                   <p className="text-xs text-[#4A5878]">
                     IPRS, KRA PIN, CRB Metropole &amp; document compliance summary.

@@ -78,7 +78,7 @@
 .pay-section > .flex {align-items:center; gap:12px;}
 .pay-section > .flex > div:first-child {flex:1 1 310px;}
 .pay-section > .flex > div:last-child {max-width:100%;gap:8px;}
-.pay-section > .flex > div:first-child > div:first-child:not(:has(span)) {display:none;}
+.pay-section > .flex > div:first-child > div:first-child:not(:has(span,h1)) {display:none;}
 
 .pay-section .pay-subtitle {color:var(--muted); margin-top:5px; font-size:14px; line-height:1.5;}
 .pay-section :is(.rounded-full,label) {border-color:#C9D7F3; color:#193476;background:#EFF4FE;}
@@ -202,3 +202,26 @@ body:has(.pay-workspace) > .fixed:has(article[aria-label^="Loan statement "]) {
   }
 }
 .pay-tools > .flex {padding-block:0; max-width:100%;}
+
+/* Shared title panels and cards (components/common/PortalPanels). */
+.pay-block { padding-bottom:0; }
+.pay-status { border:1px solid #C9D7F3; border-radius:20px; background:#EFF4FE; color:#193476; font-size:13px; font-weight:650; padding:3px 10px; }
+.pay-status[data-tone=good] { border-color:#B7E3C3; background:#EAF8EE; color:#14592B; }
+.pay-status[data-tone=warn] { border-color:#F5D08A; background:#FFF7E6; color:#7A4300; }
+.pay-status[data-tone=bad] { border-color:#F3B9B3; background:#FEF1F0; color:#96190F; }
+.pay-section button { display:inline-flex; align-items:center; gap:6px; }
+.pay-section button:disabled { opacity:.55; cursor:not-allowed; }
+.pay-section > .flex > div:last-child > button.pay-plain { background:#fff; color:#0A2A80; border-color:#CBD8F2; }
+.pay-section > .flex > div:last-child > button.pay-plain:hover { background:#EFF4FE; border-color:#7193DB; }
+.pay-section select { background:white; color:var(--plum); border:1px solid #CBD8F2; border-radius:12px; padding:9px 12px; font-weight:650; }
+.pay-steps { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; margin-top:14px; padding:5px; border-radius:15px; background:#EFF3FC; }
+.pay-section .pay-steps button { justify-content:center; border-color:transparent; background:transparent; color:#3D4E71; }
+.pay-section .pay-steps button:hover { background:#fff; }
+.pay-section .pay-steps button[data-done=true] { color:#14592B; }
+.pay-section .pay-steps button[aria-current=step] { background:#062B94; color:#fff; }
+.pay-card[data-late] { background:linear-gradient(115deg,#7A1710,#9A2418 68%,#7A1710); }
+.pay-metrics > :has(> .overflow-hidden)::before { display:none; }
+/* The title comes first; any status labels follow it. */
+.pay-section > .flex > div:first-child { display:flex; flex-direction:column; align-items:flex-start; gap:6px; }
+.pay-section > .flex > div:first-child > * { margin:0; }
+.pay-section > .flex > div:first-child > div:first-child:has(> .rounded-full) { order:9; margin-top:3px; }

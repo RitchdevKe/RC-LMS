@@ -26,6 +26,7 @@ import {
   Wallet,
 } from 'lucide-react';
 import { apiFetch } from '../../api/client';
+import { longDate } from '../client/ClientBalances';
 import { AuthUser, formatKes } from '../../types';
 import { Badge } from '../../components/common/Badge';
 
@@ -627,7 +628,7 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h2 className="font-display text-base font-extrabold text-[#162E6E]">
-                    Active Workforce Inclusion Matrix
+                    Choose who to pay
                   </h2>
                   <p className="text-xs text-[#4A5878]">
                     Toggle staff in this run or adjust net pay overrides; SA deductions recalculate
@@ -822,7 +823,7 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
                 <div className="rounded-2xl border border-[#DCE4F2] bg-white p-5 shadow-sm">
                   <div className="flex items-center justify-between">
                     <h3 className="font-display text-sm font-extrabold text-[#162E6E]">
-                      Payroll Funding Waterfall
+                      Payroll summary
                     </h3>
                     <Badge tone="purple">{periodLabel}</Badge>
                   </div>
@@ -903,7 +904,7 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
                   <div className="mt-4 rounded-xl border border-blue-200 bg-[#EEF3FD] p-3 text-[11px] text-[#162E6E]">
                     <div className="flex items-center gap-1.5 font-bold">
                       <ShieldCheck className="h-3.5 w-3.5 text-[#0B3FA8]" />
-                      Maker-Checker Governance
+                      Two people must approve
                     </div>
                     <p className="mt-1 text-[#4A5878]">
                       {isBlockedAccountOfficer
@@ -1174,9 +1175,8 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
                           )}
                         </div>
                         <p className="mt-1 text-xs text-[#4A5878]">
-                          Period <strong>{activeBatch.period_label}</strong> &bull; Facility{' '}
-                          <strong>{activeBatch.facility_id}</strong> &bull; Effective Maturity{' '}
-                          <strong>{activeBatch.effective_maturity_date || 'N/A'}</strong>
+                          Period <strong>{activeBatch.period_label}</strong> &bull; Repayment due{' '}
+                          <strong>{activeBatch.effective_maturity_date ? longDate(activeBatch.effective_maturity_date) : 'after the salaries are paid'}</strong>
                         </p>
                       </div>
 
@@ -1284,10 +1284,9 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
                         <div className="flex items-center gap-2">
                           <Lock className="h-3.5 w-3.5 text-emerald-700" />
                           <span>
-                            {activeBatch.approved_by_sme ? 'Employer approved' : batchLabel(activeBatch.status)}{activeBatch.locked_at ? ` on ${activeBatch.locked_at}` : ''}
+                            {activeBatch.approved_by_sme ? 'Employer approved' : batchLabel(activeBatch.status)}{activeBatch.locked_at ? ` on ${longDate(activeBatch.locked_at)}` : ''}
                             {activeBatch.approved_by_sme
-                              ? ` (Approver: ${activeBatch.approved_by_sme})`
-                              : ''}
+                              && activeBatch.approved_by_sme === user.userId ? ' by you' : ''}
                           </span>
                         </div>
                         {activeBatch.disbursement_date && (
