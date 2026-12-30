@@ -1,3 +1,4 @@
+import { PASSWORD_HINT, PASSWORD_INPUT } from '../../utils/password';
 import React, { useEffect, useState } from 'react';
 import { useVisibleRefresh } from '../../api/useVisibleRefresh';
 import { apiFetch } from '../../api/client';
@@ -332,14 +333,16 @@ export const AdminModulesPart1: React.FC<{creditStart?:{id:string;family:string}
             {indForm.createPortalUser && (
               <input
                 required
-                minLength={12}
+                {...PASSWORD_INPUT}
                 type="password"
-                placeholder="Initial Client Portal password (min 12 chars)"
+                aria-label="First SME portal password"
+                placeholder="First password (min 8 characters)"
                 value={indForm.portalPassword}
                 onChange={(e) => setIndForm({ ...indForm, portalPassword: e.target.value })}
                 className="w-full rounded-xl border border-[#DCE4F2] bg-white px-3 py-2"
               />
             )}
+            {indForm.createPortalUser && <p className="text-xs text-[#4A5878]">{PASSWORD_HINT}</p>}
           </div>
           <button type="submit" className="rc-btn-orange w-full rounded-xl py-2.5 font-semibold">Register Individual</button>
         </form>

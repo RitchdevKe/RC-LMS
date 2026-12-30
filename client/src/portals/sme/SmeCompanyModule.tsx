@@ -1,3 +1,4 @@
+import { PASSWORD_HINT, PASSWORD_INPUT } from '../../utils/password';
 import { employerTeamRoles as ROLE_OPTIONS } from './teamRoles';
 import React, { useMemo, useState } from 'react';
 import {
@@ -312,8 +313,8 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
   const handleCreateTeamUser = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!canCreateUser || creatingUser || !mayManageRole(teamForm.role)) return;
-    if (teamForm.password.trim().length < 6) {
-      onError('Password must be at least 6 characters.');
+    if (teamForm.password.trim() !== teamForm.password) {
+      onError('Remove the space at the start or end of the password.');
       return;
     }
     setCreatingUser(true);
@@ -380,13 +381,13 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
   const handleResetUserPassword = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!pwModalUser || !canEditUser || savingPwReset) return;
-    if (pwResetValue.trim().length < 6) {
-      onError('New password must be at least 6 characters.');
+    if (pwResetValue.trim() !== pwResetValue) {
+      onError('Remove the space at the start or end of the password.');
       return;
     }
     setSavingPwReset(true);
     try {
-      const saved = await handleUpdateTeamMember(pwModalUser.id, { password: pwResetValue.trim() });
+      const saved = await handleUpdateTeamMember(pwModalUser.id, { password: pwResetValue });
       if (!saved) return;
       setPwModalUser(null);
       setPwResetValue('');
@@ -898,12 +899,13 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
                   </div>
                   <div>
                     <label className="mb-1 block font-bold text-[#162E6E]">Login Password</label>
+                    <p className="mb-1 text-[#4A5878]">{PASSWORD_HINT}</p>
                     <div className="relative">
                       <input
                         required
-                        minLength={6}
+                        {...PASSWORD_INPUT}
                         type={showNewUserPw ? 'text' : 'password'}
-                        placeholder="Minimum 6 characters"
+                        placeholder="Minimum 8 characters"
                         value={teamForm.password}
                         onChange={(e) => setTeamForm({ ...teamForm, password: e.target.value })}
                         className="w-full rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] py-2 pl-3 pr-9 text-[#162E6E]"
@@ -953,11 +955,12 @@ export const SmeCompanyModule: React.FC<SmeCompanyModuleProps> = ({
             <form onSubmit={handleResetUserPassword} className="space-y-4 text-xs">
               <div>
                 <label className="mb-1 block font-bold text-[#162E6E]">New Password</label>
+                <p className="mb-1 text-[#4A5878]">{PASSWORD_HINT}</p>
                 <input
                   required
-                  minLength={6}
+                  {...PASSWORD_INPUT}
                   type="password"
-                  placeholder="Enter new password (min 6 chars)"
+                  placeholder="Enter new password (min 8 characters)"
                   value={pwResetValue}
                   onChange={(e) => setPwResetValue(e.target.value)}
                   className="w-full rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] px-3 py-2.5 text-[#162E6E]"

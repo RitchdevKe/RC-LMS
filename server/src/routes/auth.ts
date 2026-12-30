@@ -6,6 +6,7 @@ import { Router, type Response, type Request } from 'express';
 import { getDb, newId, runInTx } from '../db/index.js';
 import { firstPasswordExpiry, startReplacement, sendAccountMail, passwordProof, portalHost, begin, current, end, limited, loginPortal, loginUser, mobile, emailEnabled, sendEmailCode, validMailbox, sendCode, checkSms, checkApp, setupKey, type LoginUser } from '../domain/loginMfa.js';
 import { checkPassword, hashPassword } from '../db/seed.js';
+import { passwordPolicyError } from '../domain/passwords.js';
 import { previewWithinOwnerAccess, resolveUserAccess } from '../domain/rbac.js';
 import { sessionKey, IDLE_LIMIT_MS, createSessionForUser, requireAuth, requirePortal, requireSubmodule } from '../middleware/auth.js';
 import { nowNairobiISO, validateKenyanPhone } from '../domain/money.js';
@@ -263,9 +264,8 @@ authRouter.post('/mfa/password',(req,res)=>{
   if (!state?.user.must_change_password) return void res.status(401).json({error:'Sign in again to set your password.'});
   const {item,user,id}=state;
   const value=req.body.newPassword;
-  if (typeof value!=='string' || value.trim().length<12 || value.length>128 ||
-      value.trim().toLowerCase()===user.email.toLowerCase() || new Set(value).size<5)
-    return void res.status(400).json({error:'Use 12 to 128 characters with at least five different characters.'});
+  const weak=passwordPolicyError(value,user.email);
+  if (weak) return void res.status(400).json({error:weak});
   if (limited(db,'reset:'+user.id,10,300000)) return void res.status(429).json({error:'Too many attempts. Please try later.'});
   if (checkPassword(value,user.password_hash))
     return void res.status(400).json({error:'Choose a different password from your previous one.'});

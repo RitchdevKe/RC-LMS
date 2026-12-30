@@ -6,7 +6,7 @@ import { withProvenanceActor } from '../db/provenance.js';
 import { clearPasswordAttempts, emailEnabled, fingerprint, limited, loginPortal, loginUser,
   sendAccountMail, validMailbox, type LoginUser } from '../domain/loginMfa.js';
 import { nowNairobiISO } from '../domain/money.js';
-import { checkPassword, hashPassword } from '../domain/passwords.js';
+import { checkPassword, hashPassword, passwordPolicyError } from '../domain/passwords.js';
 
 // Recovery proofs cannot be used as MFA challenges or portal sessions.
 type Recovery = { binding:string; expires:number; code?:Buffer; proof?:Buffer };
@@ -82,9 +82,8 @@ export function passwordRecovery(clientIp:(req:Request)=>string) {
     if (step!=='complete' || !user || !item?.proof || item.binding!==fingerprint(user) ||
         typeof proof!=='string' || !/^[0-9a-f]{64}$/.test(proof) || !timingSafeEqual(item.proof,digest(proof)))
       return void res.status(400).json({error:'Password reset expired. Start again and request a new code.'});
-    if (typeof newPassword!=='string' || newPassword.trim().length<12 || newPassword.length>128 ||
-        newPassword.trim().toLowerCase()===email || new Set(newPassword).size<5)
-      return void res.status(400).json({error:'Use 12 to 128 characters with at least five different characters. Avoid your email address.'});
+    const weak=passwordPolicyError(newPassword,email);
+    if (weak) return void res.status(400).json({error:weak});
     if (checkPassword(newPassword,user.password_hash))
       return void res.status(400).json({error:'Choose a different password from your previous one.'});
     const next=hashPassword(newPassword);

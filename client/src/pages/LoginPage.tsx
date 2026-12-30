@@ -1,3 +1,4 @@
+import { PASSWORD_HINT, PASSWORD_INPUT } from '../utils/password';
 import { CustomerCare } from '../components/common/CustomerCare';
 import { QRCodeSVG } from 'qrcode.react';
 import React, { useEffect, useRef, useState } from 'react';
@@ -282,11 +283,11 @@ export const LoginPage: React.FC<{
                 onBack={email=>{reset(); setIdentifier(email);}} />
             ) : changing ? (
               <form key="new-password" onSubmit={changePassword} className="mt-5 space-y-4 text-sm">
-                <p>Use 12 to 128 characters with at least five different characters. Choose a new password you only use for MKASH.</p>
+                <p>{PASSWORD_HINT} Choose a new password you only use for MKASH.</p>
                 <div>
                   <label htmlFor="new-password" className="block font-semibold">New password</label>
                   <div className="relative mt-1">
-                    <input id="new-password" type={showNext ? 'text' : 'password'} minLength={12} maxLength={128} required autoFocus autoComplete="new-password"
+                    <input id="new-password" type={showNext ? 'text' : 'password'} {...PASSWORD_INPUT} required autoFocus autoComplete="new-password"
                       className="w-full rounded-xl bg-[#e8f0fe] p-3 pr-11 text-base text-[#132a47]" value={nextPassword} readOnly={busy}
                       onChange={e=>setNextPassword(e.target.value)}/>
                     <button type="button" onClick={()=>setShowNext(v=>!v)} aria-controls="new-password"
@@ -299,7 +300,7 @@ export const LoginPage: React.FC<{
                 <div>
                   <label htmlFor="confirm-password" className="block font-semibold">Confirm new password</label>
                   <div className="relative mt-1">
-                    <input id="confirm-password" type={showRepeat ? 'text' : 'password'} minLength={12} maxLength={128} required autoComplete="new-password"
+                    <input id="confirm-password" type={showRepeat ? 'text' : 'password'} {...PASSWORD_INPUT} required autoComplete="new-password"
                       className="w-full rounded-xl bg-[#e8f0fe] p-3 pr-11 text-base text-[#132a47]" value={repeat} readOnly={busy}
                       onChange={e=>setRepeat(e.target.value)}/>
                     <button type="button" onClick={()=>setShowRepeat(v=>!v)} aria-controls="confirm-password"

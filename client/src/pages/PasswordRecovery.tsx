@@ -1,3 +1,4 @@
+import { PASSWORD_HINT, PASSWORD_INPUT } from '../utils/password';
 import React, {useEffect, useState} from 'react';
 import {ArrowLeft, Eye, EyeOff} from 'lucide-react';
 import {apiFetch} from '../api/client';
@@ -13,7 +14,7 @@ function PasswordField({label,value,set}:{label:string;value:string;set:(v:strin
     <label htmlFor={id} className="mb-1 block">{label}</label>
     <div className="relative">
       <input id={id} className={field+' pr-12'} type={visible?'text':'password'} value={value}
-        onChange={e=>set(e.target.value)} required minLength={12} maxLength={128} autoComplete="new-password"/>
+        onChange={e=>set(e.target.value)} required {...PASSWORD_INPUT} autoComplete="new-password"/>
       <button type="button" className="absolute inset-y-0 right-0 px-3 text-slate-600"
         aria-label={(visible?'Hide ':'Show ')+label.toLowerCase()} onClick={()=>toggle(!visible)}>
         {visible?<EyeOff size={18}/>:<Eye size={18}/>}
@@ -80,7 +81,7 @@ export function PasswordRecovery({initial,portal,onBack}:{initial:string;portal:
         <input id="recovery-code" className={field+' text-center tracking-[.25em]'} inputMode="numeric"
           autoComplete="one-time-code" required autoFocus value={code} onChange={e=>setCode(e.target.value.replace(/\D/g,'').slice(0,6))}/>
       </>:<>
-        <p>Use 12 to 128 characters with at least five different characters. Changing your password signs you out on all devices.</p>
+        <p>{PASSWORD_HINT} Changing your password signs you out on all devices.</p>
         <PasswordField label="New password" value={password} set={setPassword}/>
         <PasswordField label="Confirm password" value={confirmation} set={setConfirmation}/>
       </>}

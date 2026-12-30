@@ -1,3 +1,4 @@
+import { PASSWORD_HINT } from '../utils/password';
 import React, { useState } from 'react';
 import { CustomerCare } from '../components/common/CustomerCare';
 import { SetupPassword } from './StaffSetup';
@@ -56,7 +57,7 @@ export function PasswordSetup({ token }: { token: string }) {
           : <form className="space-y-3" onSubmit={e => { e.preventDefault(); void save(); }}>
             <p>Choose the password for <strong className="break-all">{account.email}</strong>.</p>
             <SetupPassword label="New password" value={password} onChange={setPassword} />
-            <p className="text-xs text-white/80">Use 12 to 128 characters with at least five different characters, and no spaces at the start or end.</p>
+            <p className="text-xs text-white/80">{PASSWORD_HINT}</p>
             <SetupPassword label="Confirm password" value={confirm} onChange={setConfirm} />
             {confirm && password !== confirm && <p className="text-xs text-amber-200">The passwords do not match yet.</p>}
             <button className={button} disabled={busy || !password || password !== confirm} type="submit">{busy ? 'Saving…' : 'Verify and set password'}</button>

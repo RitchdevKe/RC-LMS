@@ -1,3 +1,4 @@
+import { PASSWORD_HINT, PASSWORD_INPUT } from '../../utils/password';
 import React, { useId, useState } from 'react';
 import { CheckCircle2, Eye, EyeOff, Plus, Trash2 } from 'lucide-react';
 import { apiFetch } from '../../api/client';
@@ -244,9 +245,10 @@ export function RegisterCompany({ user, affiliates, close, done }: {
                     <p>On first sign-in, the owner verifies by SMS and sets a private password.</p>
                   </div> : <div>
                     <p className="mb-3 text-sm text-[#4A5878]">They sign in at payroll.mkash.co.ke with {form.primaryContactEmail}.</p>
-                    <label htmlFor={id + 'pw'} className={label}>First password (at least 12 characters)</label>
+                    <label htmlFor={id + 'pw'} className={label}>First password</label>
+                    <p className="mb-1 text-xs text-[#4A5878]">{PASSWORD_HINT}</p>
                     <div className="relative">
-                      <input id={id + 'pw'} required minLength={12} type={show ? 'text' : 'password'} autoComplete="new-password" className={input + ' pr-12'}
+                      <input id={id + 'pw'} required {...PASSWORD_INPUT} type={show ? 'text' : 'password'} autoComplete="new-password" className={input + ' pr-12'}
                         value={form.portalPassword} onChange={(e) => setForm({ ...form, portalPassword: e.target.value })} />
                       <button type="button" onClick={() => setShow(!show)} aria-label={show ? 'Hide password' : 'Show password'}
                         className="absolute right-0 top-0 grid h-11 w-11 place-items-center text-[#4A5878]">{show ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}</button>

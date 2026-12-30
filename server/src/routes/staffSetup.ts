@@ -5,7 +5,7 @@ import { withProvenanceActor } from '../db/provenance.js';
 import { activateVerifiedStaff, invitationDigest, pendingStaff,recordRegistration } from '../domain/staffRegistration.js';
 import { checkSms, limited, portalHost, sendCode, type Challenge } from '../domain/loginMfa.js';
 import { nowNairobiISO } from '../domain/money.js';
-import { hashPassword } from '../domain/passwords.js';
+import { hashPassword, passwordPolicyError } from '../domain/passwords.js';
 
 export const staffSetup=Router();
 const codes=new Map<string,Challenge>();
@@ -47,12 +47,9 @@ staffSetup.post(['/code','/complete'],async(req,res)=>{
   const docs=acceptance(req.body);
   if(!prior&&!docs)return void res.status(400).json({error:'Review and accept both current policies before continuing.'});
   const {code,password,confirm}=req.body;
-  if(typeof password!=='string'||password.trim().length<12||password.length>128)
-    return void res.status(400).json({error:'Use 12 to 128 characters for your password.'});
+  const weak=passwordPolicyError(password,String(row.email));
+  if(weak) return void res.status(400).json({error:weak});
   if(password!==confirm) return void res.status(400).json({error:'The passwords do not match. Re-enter the confirmation.'});
-  if(password.trim().toLowerCase()===row.email)
-    return void res.status(400).json({error:'Choose a password different from your email address.'});
-  if(new Set(password).size<5) return void res.status(400).json({error:'Use at least five different characters in your password.'});
   const item=codes.get(digest);
   if(!item || item.userId!==id || item.expires<=Date.now())
     return void res.status(400).json({error:'Your SMS code has expired. Select Resend code to get a new one.'});

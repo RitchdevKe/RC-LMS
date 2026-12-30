@@ -1,3 +1,4 @@
+import { PASSWORD_HINT, PASSWORD_INPUT } from '../utils/password';
 import {useConsent} from '../components/common/EmailConsent';
 import { CustomerCare } from '../components/common/CustomerCare';
 import React, { useState } from 'react';
@@ -13,7 +14,7 @@ export function SetupPassword({label,value,onChange}:{label:string;value:string;
     <label htmlFor={id} className="block">{label}</label>
     <div className="relative">
       <input id={id} className={field+' pr-12 [&::-ms-reveal]:hidden'} type={visible?'text':'password'}
-        required minLength={12} maxLength={128} autoComplete="new-password" autoCapitalize="none"
+        required {...PASSWORD_INPUT} autoComplete="new-password" autoCapitalize="none"
         spellCheck={false} value={value} onChange={e=>onChange(e.target.value)}/>
       <button type="button" aria-controls={id} aria-label={(visible?'Hide ':'Show ')+label.toLowerCase()}
         className="absolute inset-y-0 right-0 flex w-12 items-center justify-center rounded-xl text-[#415675] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-700"
@@ -79,7 +80,7 @@ export function StaffSetup({token}:{token:string}) {
             <button type="button" className="text-xs font-semibold text-amber-300 disabled:text-white/70" disabled={busy||cooldown>0} onClick={()=>send('code')}>
               {cooldown?'Resend code in '+cooldown+'s':'Resend code'}</button>
             <SetupPassword label="New password" value={password} onChange={setPassword}/>
-            <p className="text-xs text-white/80">Use 12 to 128 characters with at least five different characters.</p>
+            <p className="text-xs text-white/80">{PASSWORD_HINT}</p>
             <SetupPassword label="Confirm password" value={confirm} onChange={setConfirm}/>
             {!prior&&consent.controls}
             <button className={button} disabled={busy||(!prior&&!consent.ready)} type="submit">{busy?'Verifying…':'Verify and set password'}</button>

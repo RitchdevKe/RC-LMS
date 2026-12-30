@@ -1,3 +1,4 @@
+import { PASSWORD_HINT, PASSWORD_INPUT } from '../../utils/password';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Eye,
@@ -174,8 +175,8 @@ export const ClientTeamModule: React.FC<{
 
   const handleCreateUser = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (form.password.trim().length < 6) {
-      onError('Password must be at least 6 characters long.');
+    if (form.password.trim() !== form.password) {
+      onError('Remove the space at the start or end of the password.');
       return;
     }
     setCreating(true);
@@ -235,13 +236,13 @@ export const ClientTeamModule: React.FC<{
   const handleResetPassword = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!pwModalUser) return;
-    if (pwResetValue.trim().length < 6) {
-      onError('New password must be at least 6 characters.');
+    if (pwResetValue.trim() !== pwResetValue) {
+      onError('Remove the space at the start or end of the password.');
       return;
     }
     setSavingPwReset(true);
     try {
-      if (!await handleUpdateUser(pwModalUser.id, { password: pwResetValue.trim() })) return;
+      if (!await handleUpdateUser(pwModalUser.id, { password: pwResetValue })) return;
       setPwModalUser(null);
       setPwResetValue('');
     } finally {
@@ -605,12 +606,13 @@ export const ClientTeamModule: React.FC<{
               </div>
               <div>
                 <label className="mb-1 block font-bold text-[#162E6E]">Login Password</label>
+                <p className="mb-1 text-[#4A5878]">{PASSWORD_HINT}</p>
                 <div className="relative">
                   <input
                     required
-                    minLength={6}
+                    {...PASSWORD_INPUT}
                     type={showPassword ? 'text' : 'password'}
-                    placeholder="Minimum 6 characters"
+                    placeholder="Minimum 8 characters"
                     value={form.password}
                     onChange={(e) => setForm({ ...form, password: e.target.value })}
                     className="w-full rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] py-2 pl-3 pr-9 text-[#162E6E]"
@@ -658,11 +660,12 @@ export const ClientTeamModule: React.FC<{
         <form onSubmit={handleResetPassword} className="space-y-4 text-xs">
           <div>
             <label className="mb-1 block font-bold text-[#162E6E]">New Password</label>
+            <p className="mb-1 text-[#4A5878]">{PASSWORD_HINT}</p>
             <input
               required
-              minLength={6}
+              {...PASSWORD_INPUT}
               type="password"
-              placeholder="Enter new password (min 6 chars)"
+              placeholder="Enter new password (min 8 characters)"
               value={pwResetValue}
               onChange={(e) => setPwResetValue(e.target.value)}
               className="w-full rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] px-3 py-2.5 text-[#162E6E]"

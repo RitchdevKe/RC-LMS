@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { getDb, newId, runInTx } from '../db/index.js';
 import { hashPassword } from '../db/seed.js';
-import { passwordPolicyError } from '../domain/passwords.js';
+import { PASSWORD_RULE, passwordPolicyError } from '../domain/passwords.js';
 import { requirePortal, requireSubmodule, requireCapability, type AuthContext } from '../middleware/auth.js';
 import { resolveRoleIdForCode, isSubmoduleAllowed, hasCapability } from '../domain/rbac.js';
 import { nowNairobiISO, todayNairobiISO, validateKenyanPhone } from '../domain/money.js';
@@ -110,7 +110,7 @@ salesRouter.post('/', team, accounts, requireCapability('canAdd'), (req, res) =>
   )
     return void res
       .status(400)
-      .json({ error: 'Check the name, email, Kenyan phone, staff number and password (12–128 characters, at least five different).' });
+      .json({ error: 'Check the name, email, Kenyan phone, staff number and password. ' + PASSWORD_RULE });
   if (
     duplicate(email, 'new') ||
     (staff && db.prepare('SELECT 1 FROM sales_profiles WHERE staff_number=?').get(staff))
@@ -192,7 +192,7 @@ salesRouter.patch('/:id/login', team, accounts, (req, res) => {
   )
     return void res
       .status(400)
-      .json({ error: 'Check the login email, mobile and password (12+ characters, at least five different).' });
+      .json({ error: 'Check the login email, mobile and password. ' + PASSWORD_RULE });
   if (duplicate(email, id)) return void res.status(409).json({ error: 'Login email is already in use.' });
   const uid = String(u?.id || newId('usr')),
     hash = password ? hashPassword(password) : null;

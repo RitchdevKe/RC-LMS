@@ -103,7 +103,7 @@ test('Recovery emails are private, single-use, portal-bound and leave existing M
   const {begin,loginUser,setupKey,checkApp,current,totp}=await import('../src/domain/loginMfa.js');
   const original=globalThis.fetch, oldEnv=process.env, clock=Date.now;
   const sent:{to:string[];subject:string;text:string}[]=[];
-  const email='admin@ritchcapital.co.ke', previous=crypto.randomUUID(), next=crypto.randomUUID();
+  const email='admin@ritchcapital.co.ke', previous='Aa#'+crypto.randomUUID()+'1', next='Aa#'+crypto.randomUUID()+'1';
   db.prepare("UPDATE users SET password_hash=? WHERE id='usr_admin_1'").run(hashPassword(previous));
   createSessionForUser('usr_admin_1');
   createSessionForUser('usr_emp_1');
@@ -181,7 +181,7 @@ test('A verified OTP grants a one-use password change before any portal session'
   const db=setupFreshDb();
   const {createHash}=await import('node:crypto');
   const {hashPassword,checkPassword}=await import('../src/domain/passwords.js');
-  const previous=crypto.randomUUID(), next=crypto.randomUUID();
+  const previous='Aa#'+crypto.randomUUID()+'1', next='Aa#'+crypto.randomUUID()+'1';
   const digest=createHash('sha256').update('ritch_salt_'+previous).digest('hex');
   db.prepare("UPDATE users SET must_change_password=1,password_hash=? WHERE id='usr_admin_1'")
     .run('legacy-'+hashPassword(digest));
@@ -393,7 +393,7 @@ test('One administrator signs in under explicit portal grants with separate audi
   const db=setupFreshDb();
   const {loginUser,mobile}=await import('../src/domain/loginMfa.js');
   const {hashPassword}=await import('../src/db/seed.js');
-  const password='test-only-'+crypto.randomUUID();
+  const password='Test-only-1'+crypto.randomUUID();
   const email='operator@example.invalid';
   const id='usr_cross_portal';
   db.prepare(`INSERT INTO users(id,email,phone,full_name,password_hash,portal,role,status,created_at)
@@ -8777,7 +8777,7 @@ test('Employer team and branch changes retain their owner and actor while enforc
     const ownerResponse = await call(admin,'/operations/settings/users','POST',{...account,email:'qa-owner@example.test',smeId:'sme_1',portal:'SME',role:'PRIMARY_OWNER'});
     assert.equal(ownerResponse.status,201);
     const ownerId = ((await ownerResponse.json()) as {user:{id:string}}).user.id;
-    assert.equal((await call(employer,'/sme/team/'+ownerId,'PATCH',{password:'REJECTED-RESET'})).status,403);
+    assert.equal((await call(employer,'/sme/team/'+ownerId,'PATCH',{password:'Rejected-Reset-1'})).status,403);
     const made = await call(employer,'/sme/team','POST',account);
     assert.equal(made.status,201);
     const member = ((await made.json()) as {user:{id:string;created_by_user_id:string;sme_id:string}}).user;
@@ -9250,13 +9250,13 @@ test('SEC-LIVE-REVIEW: IDs masked with audited reveal, one password policy, real
     assert.equal((await call('/crm/directors/dir_1', 'PATCH', { nationalId: '****' + fullDir.slice(-4), capacity: 'DIRECTOR' })).status, 200);
     assert.equal(db.prepare("SELECT national_id FROM directors_signatories WHERE id='dir_1'").get()?.national_id, fullDir);
 
-    // 4. One password policy: 12+ characters, checked untrimmed, never the login email.
+    // 4. One password policy: 8+ characters with upper and lower case, a number and a special character, checked untrimmed, never the login email.
     const person = (n: number, portalPassword: string) => call('/crm/individuals', 'POST', {
       fullName: 'Policy ' + n, nationalId: 'POL-' + n, phone: '0712000' + (100 + n), email: `policy${n}@example.invalid`, createPortalUser: true, portalPassword });
-    for (const [n, weak] of [[1, 'Short#2027'], [2, ' Padded#Password1 '], [3, 'aaaaaaaaaaaaaa'], [4, 'policy4@example.invalid']] as const)
+    for (const [n, weak] of [[1, 'Sho#t27'], [10, 'lower#case27'], [11, 'UPPER#CASE27'], [12, 'NoNumber#here'], [13, 'NoSpecial2027'], [2, ' Padded#Password1 '], [3, 'aaaaaaaaaaaaaa'], [4, 'policy4@example.invalid']] as const)
       assert.equal((await person(n, weak)).status, 400, weak);
-    assert.equal((await person(5, 'Strong#Initial27')).status, 201);
-    assert.equal((await call('/operations/settings/users/usr_credit_1', 'PATCH', { password: 'Short#2027' })).status, 400);
+    assert.equal((await person(5, 'Str#ng27')).status, 201, 'eight characters are enough');
+    assert.equal((await call('/operations/settings/users/usr_credit_1', 'PATCH', { password: 'Sho#t27' })).status, 400);
 
     // 8. KYC documents need a real file from every portal, and only intact originals can be verified.
     const kyc = { subjectType: 'SME', subjectId: 'sme_1', docType: 'CR12', title: 'CR12', fileName: 'cr12.pdf' };

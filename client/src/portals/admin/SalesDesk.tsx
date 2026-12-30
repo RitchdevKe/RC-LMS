@@ -1,3 +1,4 @@
+import { PASSWORD_INPUT } from '../../utils/password';
 import React, { useEffect, useState } from 'react';
 import { UserPlus, Eye, EyeOff, MoreHorizontal } from 'lucide-react';
 import type { AuthUser } from '../../types';
@@ -35,10 +36,10 @@ function Password({ name, label, required }: { name: string; label: string; requ
           type={show ? 'text' : 'password'}
           style={{ paddingRight: 48 }}
           name={name}
-          minLength={8}
+          {...PASSWORD_INPUT}
           required={required}
           autoComplete="new-password"
-          placeholder={required ? 'Min. 12 characters' : 'Leave blank to keep password'}
+          placeholder={required ? 'Min. 8 characters' : 'Leave blank to keep password'}
         />
       </label>
       <button

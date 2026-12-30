@@ -1,3 +1,4 @@
+import { PASSWORD_HINT, PASSWORD_INPUT } from '../../utils/password';
 import { SalaryBands } from '../../components/SalaryBands';
 import { employerTeamRoles } from '../sme/teamRoles';
 import React, { useEffect, useMemo, useState } from 'react';
@@ -1354,14 +1355,15 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
                   </label>
                 )}
                 <div>
-                  <label className="mb-1 block font-bold text-[#162E6E]">Initial Login Password (min 12 chars)</label>
+                  <label className="mb-1 block font-bold text-[#162E6E]">Initial Login Password</label>
+                  <p className="mb-1 text-[#4A5878]">{PASSWORD_HINT}</p>
                   <input
                     required
-                    minLength={12}
+                    {...PASSWORD_INPUT}
                     type="password"
                     value={newUserForm.password}
                     onChange={(e) => setNewUserForm({ ...newUserForm, password: e.target.value })}
-                    placeholder="Enter secure login password (min 12 characters)"
+                    placeholder="Enter secure login password (min 8 characters)"
                     className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
                   />
                 </div>
@@ -1398,8 +1400,8 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
                 onSubmit={(e) => {
                   e.preventDefault();
                   const cleanPw = pwModal.password;
-                  if (cleanPw.length < 12 || cleanPw.trim() !== cleanPw) {
-                    onError('Use 12 to 128 characters with no leading or trailing spaces.');
+                  if (cleanPw.trim() !== cleanPw) {
+                    onError('Remove the space at the start or end of the password.');
                     return;
                   }
                   const target = pwModal;
@@ -1418,10 +1420,11 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
                   Account: <strong className="text-[#162E6E]">{pwModal.email}</strong>
                 </div>
                 <div>
-                  <label className="mb-1 block font-bold text-[#162E6E]">New Password (min 12 characters)</label>
+                  <label className="mb-1 block font-bold text-[#162E6E]">New Password</label>
+                  <p className="mb-1 text-[#4A5878]">{PASSWORD_HINT}</p>
                   <input
                     required
-                    minLength={12}
+                    {...PASSWORD_INPUT}
                     type="password"
                     value={pwModal.password}
                     onChange={(e) => setPwModal({ ...pwModal, password: e.target.value })}
