@@ -98,7 +98,7 @@ export const DashboardOverview: React.FC<{
 
   // Quick Search & Seer AI states
   const [aiPrompt, setAiPrompt] = useState('Which facilities are overdue or have pending cheques?');
-  const [aiResponse, setAiResponse] = useState<{ answer: string; basis: string; guardrail: string } | null>(null);
+  const [aiResponse, setAiResponse] = useState<{ answer: string; basis: string; guardrail: string; source: string; tables: Array<{ title: string; count: number; columns: string[]; rows: string[][]; total?: string }> } | null>(null);
   const [aiLoading, setAiLoading] = useState(false);
 
   const fetching = React.useRef(false);
@@ -175,7 +175,7 @@ export const DashboardOverview: React.FC<{
     setAiError('');
     setAiResponse(null);
     try {
-      const res = await apiFetch<{ answer: string; basis: string; guardrail: string }>(
+      const res = await apiFetch<{ answer: string; basis: string; guardrail: string; source: string; tables: Array<{ title: string; count: number; columns: string[]; rows: string[][]; total?: string }> }>(
         '/dashboard/seer-ai',
         { method: 'POST', body: JSON.stringify({ prompt: aiPrompt }) }
       );
@@ -198,9 +198,9 @@ export const DashboardOverview: React.FC<{
               <Bot className="h-5 w-5" />
             </div>
             <div>
-              <h2 className="text-lg font-bold text-[#162E6E]">Seer AI — Portfolio Decision Support</h2>
+              <h2 className="text-lg font-bold text-[#162E6E]">Seer AI</h2>
               <p className="text-xs text-[#4A5878]">
-                Queries live permission-filtered portfolio data with source transparency. Cannot approve or disburse autonomously.
+                Ask in your own words. Answers come from live records your role can view. Seer AI cannot approve or change anything.
               </p>
             </div>
           </div>
@@ -210,7 +210,8 @@ export const DashboardOverview: React.FC<{
               aria-label="Portfolio question"
               value={aiPrompt}
               onChange={(e) => setAiPrompt(e.target.value)}
-              placeholder="Ask about overdue facilities, pending cheques, or product exposure..."
+              maxLength={500}
+              placeholder="For example: how much has a company paid this month?"
               className="flex-1 rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] px-4 py-2.5 text-sm focus:border-[#0149C5] focus:outline-none"
             />
             <button
@@ -219,15 +220,16 @@ export const DashboardOverview: React.FC<{
               className="rc-btn-orange inline-flex items-center justify-center gap-2 rounded-xl px-5 py-2.5 text-sm font-semibold"
             >
               <Send className="h-4 w-4" />
-              {aiLoading ? 'Analyzing...' : 'Ask Seer AI'}
+              {aiLoading ? 'Checking records…' : 'Ask Seer AI'}
             </button>
           </form>
 
           <div className="mt-3 flex flex-wrap gap-2">
             {[
-              'Which facilities are overdue or at risk?',
-              'Show pending clearing cheques and reconciliation status',
-              'Summarize exposure across all 4 product families',
+              'Which loans are overdue, and by how much?',
+              'How much was paid this month?',
+              'Which instalments are due in the next 30 days?',
+              'Summarise the loan balance for each product',
             ].map((q) => (
               <button
                 key={q}
@@ -246,9 +248,21 @@ export const DashboardOverview: React.FC<{
             <div className="mt-6 space-y-3 rounded-xl border border-[#0149C5]/25 bg-[#F1F6FF] p-5">
               <div className="text-sm font-medium text-[#0F1B3D] leading-relaxed">{aiResponse.answer}</div>
               <div className="border-t border-[#DCE4F2] pt-3 text-xs text-[#4A5878]">
-                <div><strong className="text-[#162E6E]">Data Basis:</strong> {aiResponse.basis}</div>
-                <div className="mt-1"><strong className="text-[#B42318]">Control Guardrail:</strong> {aiResponse.guardrail}</div>
+                <p>{aiResponse.basis}</p>
+                <p className="mt-1">{aiResponse.source === 'GROQ' ? 'Worded by Groq AI from the records below. Check important figures. ' : ''}{aiResponse.guardrail}</p>
               </div>
+              {aiResponse.tables.filter((t) => t.rows.length > 0).map((t, i) => (
+                <details key={i} open={aiResponse.tables.length === 1 || undefined} className="min-w-0 rounded-xl border border-[#DCE4F2] bg-white p-3 text-xs">
+                  <summary className="cursor-pointer font-bold text-[#162E6E]">{t.title} ({t.count}){t.total && <span className="font-normal"> · {t.total}</span>}</summary>
+                  <div className="mt-2 overflow-x-auto">
+                    <table className="w-full text-left">
+                      <thead><tr>{t.columns.map((h) => <th key={h} scope="col" className="whitespace-nowrap px-2 py-1.5 font-semibold text-[#4A5878]">{h}</th>)}</tr></thead>
+                      <tbody>{t.rows.map((r, i) => <tr key={i} className="border-t border-[#E8EEF9]">{r.map((v, n) => <td key={n} className="whitespace-nowrap px-2 py-1.5">{v}</td>)}</tr>)}</tbody>
+                    </table>
+                  </div>
+                  {t.count > t.rows.length && <p className="mt-2">Showing the first {t.rows.length} of {t.count}.</p>}
+                </details>
+              ))}
             </div>
           )}
         </div>

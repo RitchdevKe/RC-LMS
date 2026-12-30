@@ -67,7 +67,7 @@ export interface SettingsHubPayload {
     senderEmail: string;
     replyEmail: string;
     emailPassword: string;
-    botKey: string;
+    seerAiReady?: boolean;
     firebaseKey: string;
     companyWebsite: string;
     currencySymbol: string;
@@ -406,7 +406,6 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
     senderEmail: settingsData.constants?.senderEmail || '',
     replyEmail: settingsData.constants?.replyEmail || '',
     emailPassword: settingsData.constants?.emailPassword || '',
-    botKey: settingsData.constants?.botKey || '',
     firebaseKey: settingsData.constants?.firebaseKey || '',
     companyWebsite: settingsData.constants?.companyWebsite || '',
     currencySymbol: settingsData.constants?.currencySymbol || 'KES',
@@ -436,7 +435,6 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
         senderEmail: settingsData.constants.senderEmail || '',
         replyEmail: settingsData.constants.replyEmail || '',
         emailPassword: settingsData.constants.emailPassword || '',
-        botKey: settingsData.constants.botKey || '',
         firebaseKey: settingsData.constants.firebaseKey || '',
         companyWebsite: settingsData.constants.companyWebsite || '',
         currencySymbol: settingsData.constants.currencySymbol || 'KES',
@@ -2071,16 +2069,6 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
             </div>
 
             <div>
-              <label className="mb-1 block font-bold text-[#162E6E]">Seer AI Bot Key</label>
-              <input
-                type={showSecrets ? 'text' : 'password'}
-                value={constForm.botKey}
-                onChange={(e) => setConstForm({ ...constForm, botKey: e.target.value })}
-                className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2 font-mono-num"
-              />
-            </div>
-
-            <div>
               <label className="mb-1 block font-bold text-[#162E6E]">Firebase Push Key</label>
               <input
                 type={showSecrets ? 'text' : 'password'}
@@ -2303,8 +2291,8 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
               },
               {
                 name: 'Seer AI Portfolio Assistant',
-                mode: 'Permission-Filtered Query Engine',
-                configured: Boolean(constForm.botKey),
+                mode: 'Groq, set on the server',
+                configured: Boolean(settingsData.constants?.seerAiReady),
               },
               {
                 name: 'SMS / WhatsApp / Email Dispatcher',

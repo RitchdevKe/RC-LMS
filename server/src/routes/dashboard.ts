@@ -1,5 +1,7 @@
 import {ADVANCE_REMAINING_CENTS_SQL} from '../domain/payrollEngine.js';
 import { OPEN_LOAN_DEMAND } from '../domain/loanDemand.js';
+import { limited } from '../domain/loginMfa.js';
+import { askSeer, SeerDenied } from '../domain/seerAi.js';
 import { Router } from 'express';
 import { getDb, newId } from '../db/index.js';
 import { capabilityIn, isSubmoduleAllowed } from '../domain/rbac.js';
@@ -542,78 +544,23 @@ dashboardRouter.get('/quick-search', requireSubmodule('dashboard:quick-search'),
   res.json({ results:results.slice(0,100), ...(results.length>100?{truncated:true}:{}) });
 });
 
-/**
- * Seer AI / Decision Support (Section 5.1)
- * Queries live permission-filtered SQLite records, returns transparent basis & source data.
- * Never approves, disburses, or alters ledger entries autonomously.
- */
-dashboardRouter.post('/seer-ai', requireSubmodule('dashboard:seer-ai'), (req, res) => {
-  const { prompt } = req.body as { prompt?: string };
-  if (typeof prompt !== 'string' || !prompt.trim()) {
-    res.status(400).json({error:'Enter a question.'});
-    return;
-  }
+/** Seer AI: read-only answers from live records the asker may view. See domain/seerAi.ts. */
+dashboardRouter.post('/seer-ai', requireSubmodule('dashboard:seer-ai'), async (req, res) => {
+  const { prompt } = (req.body ?? {}) as { prompt?: unknown };
+  if (typeof prompt !== 'string' || !prompt.trim()) return void res.status(400).json({ error: 'Enter a question.' });
   if (prompt.length > 500) return void res.status(400).json({ error: 'Questions must be 500 characters or fewer.' });
-  const text = prompt.toLowerCase();
-  const can = (id: string) => isSubmoduleAllowed(req.auth!.access, id);
-  const wantsRisk = /overdue|par\b|arrears|risk/.test(text);
-  const wantsCheques = /cheque|pending|reconcil/.test(text);
-  if (((wantsRisk || !wantsCheques) && !can('loans:register')) ||
-      ((wantsCheques || !wantsRisk) && !can('payments:inbound'))) {
-    res.status(403).json({error:'Your role cannot view the records needed for this question.'});
-    return;
-  }
   const db = getDb();
-
-  const facSummary = db
-    .prepare(
-      `SELECT product_family, COUNT(*) AS cnt, SUM(outstanding_principal_cents) AS out_cents
-       FROM facilities GROUP BY product_family`
-    )
-    .all() as Array<{ product_family: string; cnt: number; out_cents: number }>;
-
-  const overdue = db
-    .prepare(`SELECT facility_no, obligor_name, days_past_due, outstanding_principal_cents FROM facilities WHERE days_past_due > 0`)
-    .all() as Array<{ facility_no: string; obligor_name: string; days_past_due: number; outstanding_principal_cents: number }>;
-
-  const pendingCheques = db
-    .prepare(`SELECT receipt_no, obligor_name, amount_cents FROM payment_receipts WHERE clearing_status = 'PENDING_CLEARING'`)
-    .all() as Array<{ receipt_no: string; obligor_name: string; amount_cents: number }>;
-
-  let answer = '';
-  let basis = '';
-
-  if (wantsRisk) {
-    answer =
-      overdue.length > 0
-        ? `There ${overdue.length === 1 ? 'is' : 'are'} ${overdue.length} overdue facilit${overdue.length === 1 ? 'y' : 'ies'}: ${overdue
-            .map((o) => `${o.facility_no} (${o.obligor_name}) at ${o.days_past_due} DPD with ${formatKes(o.outstanding_principal_cents)} outstanding`)
-            .join('; ')}.`
-        : 'All facilities are currently 0 DPD (performing).';
-    basis = 'Live facilities table (days_past_due > 0), Africa/Nairobi reporting date.';
-    if (wantsCheques) {
-      answer += ' Pending clearing cheques: ' + pendingCheques.length + '.';
-      basis += ' Also includes payment receipts pending clearing.';
-    }
-  } else if (wantsCheques) {
-    answer =
-      pendingCheques.length > 0
-        ? `Pending clearing cheques: ${pendingCheques
-            .map((c) => `${c.receipt_no} from ${c.obligor_name} (${formatKes(c.amount_cents)})`)
-            .join(', ')}. Per Section 10 control, uncleared cheques do not settle facility balances until Finance marks them CLEARED.`
-        : 'No uncleared cheques are currently pending.';
-    basis = 'payment_receipts where clearing_status = PENDING_CLEARING.';
-  } else {
-    answer = `Live MKASH portfolio breakdown: ${facSummary
-      .map((f) => `${f.product_family.replace(/_/g, ' ')}: ${f.cnt} facilit${f.cnt === 1 ? 'y' : 'ies'} (${formatKes(f.out_cents)})`)
-      .join(' | ')}. ${pendingCheques.length} cheque(s) pending clearing; ${overdue.length} account(s) in arrears.`;
-    basis = 'Aggregated live facilities & payment_receipts subledgers. Advisory only — human approval required for credit or disbursement actions.';
+  if (limited(db, 'seer:' + req.auth!.userId, 20, 300000)) return void res.status(429).json({ error: 'You have asked a lot of questions. Wait a few minutes and try again.' });
+  try {
+    const { lookups, ...reply } = await askSeer(db, (id) => !!id && capabilityIn(req.auth!.access, 'canView', id), prompt.trim());
+    // Records what was looked up, not the question, which can hold personal details.
+    db.prepare(`INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, action, entity_type, entity_id, after_json, reason, created_at)
+      VALUES (?, ?, ?, ?, 'ADMIN', 'SEER_AI_QUESTION', 'SEARCH', 'seer-ai', ?, 'Seer AI question', ?)`)
+      .run(newId('aud'), newId('seer'), req.auth!.userId, req.auth!.role, JSON.stringify({ lookups, source: reply.source }), nowNairobiISO());
+    res.set('Cache-Control', 'no-store').json({ ...reply, guardrail: 'Seer AI only reads records. It cannot approve credit, send money or change accounts.', generatedAt: nowNairobiISO() });
+  } catch (e) {
+    if (e instanceof SeerDenied) return void res.status(403).json({ error: 'Your role cannot view the records needed for this question.' });
+    console.error('Seer AI failed', e instanceof Error ? e.message : e);
+    res.status(500).json({ error: 'Seer AI could not answer. Please try again.' });
   }
-
-  res.json({
-    answer,
-    basis,
-    guardrail: 'Seer AI is read-only decision support. It cannot approve credit, release disbursements, or modify accounting journals.',
-    generatedAt: nowNairobiISO(),
-  });
 });
