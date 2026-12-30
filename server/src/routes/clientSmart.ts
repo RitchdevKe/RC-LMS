@@ -1,3 +1,5 @@
+import { MAX_UPLOAD_BYTES, MAX_UPLOAD_MB } from '../domain/uploadLimit.js';
+import { compressUpload } from '../domain/compressUpload.js';
 import { companyClient } from '../domain/clientOwner.js';
 import { queuedReview, startPageReviews } from '../domain/pageReviewQueue.js';
 import { reviewDocument, readPdfStatement } from '../domain/documentReview.js';
@@ -26,7 +28,7 @@ export const clientSmartRouter = Router();
 // MKASH staff need credit access; customer roles need the right for each change.
 clientSmartRouter.use(requireAuth, requirePortal('CLIENT', 'SME', 'ADMIN'), requireSubmodule('credit:applications', 'credit:affordability', 'credit:decisions'));
 
-const MAX_DOC_BYTES = 12 * 1024 * 1024;
+const MAX_DOC_BYTES = MAX_UPLOAD_BYTES;
 const SECRET_MASK = '••••••••••••';
 
 const DOC_CATEGORY_TO_PILLAR: Record<
@@ -190,7 +192,7 @@ clientSmartRouter.post('/scoring/documents', requireCapability('canAdd'), async 
     return;
   }
   if (buf.length > MAX_DOC_BYTES) {
-    res.status(400).json({ error: 'File exceeds maximum size of 12 MB.' });
+    res.status(400).json({ error: `Choose a file of up to ${MAX_UPLOAD_MB} MB.` });
     return;
   }
 
@@ -202,7 +204,6 @@ clientSmartRouter.post('/scoring/documents', requireCapability('canAdd'), async 
       : safeName.toLowerCase().endsWith('.pdf')
       ? 'application/pdf'
       : 'application/octet-stream');
-  const sha256Hash = crypto.createHash('sha256').update(buf).digest('hex');
 
   const isCsv =
     safeName.toLowerCase().endsWith('.csv') ||
@@ -222,12 +223,14 @@ clientSmartRouter.post('/scoring/documents', requireCapability('canAdd'), async 
     ? await readPdfStatement(buf) : null;
   const isPdf = buf.subarray(0,5).toString() === '%PDF-';
   const documentReview = isPdf ? queuedReview : await reviewDocument(buf, resolvedMime, safeName);
+  const { bytes: stored, compressedFrom } = await compressUpload(buf);
+  const sha256Hash = crypto.createHash('sha256').update(stored).digest('hex');
   const extractedObj = parsedStatement
     ? {
         type: 'PARSED_STATEMENT_CSV',
         ...parsedStatement, documentReview,
       }
-    : { ...pdfStatement, type: 'NON_CSV_DOCUMENT', documentReview, summaryNote: 'Uploaded for evidence review.', detectedSignals: [] };
+    : { ...pdfStatement, type: 'NON_CSV_DOCUMENT', documentReview, compressedFrom, summaryNote: 'Uploaded for evidence review.', detectedSignals: [] };
 
   const effectiveCoverage =
     parsedStatement?.monthsCovered ?? pdfStatement?.monthsCovered ?? Number(coverageMonths || 0);
@@ -252,7 +255,7 @@ clientSmartRouter.post('/scoring/documents', requireCapability('canAdd'), async 
     title.trim(),
     safeName,
     resolvedMime,
-    buf.length,
+    stored.length,
     sha256Hash,
     effectiveCoverage,
     JSON.stringify(extractedObj),
@@ -261,7 +264,7 @@ clientSmartRouter.post('/scoring/documents', requireCapability('canAdd'), async 
   );
 
   // Keep every original: evidence nobody can open again cannot be checked.
-  db.prepare('INSERT INTO scoring_pdf_sources(document_id,content) VALUES (?,?)').run(id,buf);
+  db.prepare('INSERT INTO scoring_pdf_sources(document_id,content) VALUES (?,?)').run(id,stored);
   });
   if (isPdf) startPageReviews(db);
   const row = db.prepare(`SELECT * FROM client_ai_scoring_docs WHERE id = ?`).get(id);

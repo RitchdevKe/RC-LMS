@@ -1,3 +1,4 @@
+import { MAX_UPLOAD_BYTES, MAX_UPLOAD_MB, readUpload } from '../../utils/uploads';
 import { NumberField } from '../../components/common/NumberField';
 import { downloadCollateralEvidence } from '../../api/collateralEvidence';
 import React, { useMemo, useState } from 'react';
@@ -504,20 +505,15 @@ export const CollateralModule: React.FC<CollateralModuleProps> = ({
     e.preventDefault();
     if (!docModal) return;
     const file = new FormData(e.currentTarget as HTMLFormElement).get('evidence');
-    if (!(file instanceof File) || file.size === 0 || file.size > 12 * 1024 * 1024) {
-      onError('Select a non-empty evidence file up to 12 MB.');
+    if (!(file instanceof File) || file.size === 0 || file.size > MAX_UPLOAD_BYTES) {
+      onError(`Select a non-empty evidence file up to ${MAX_UPLOAD_MB} MB.`);
       return;
     }
     await runAction(docModal.id, async () => {
-      const fileBase64 = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(String(reader.result).split(',')[1]);
-        reader.onerror = () => reject(new Error('Unable to read the selected file.'));
-        reader.readAsDataURL(file);
-      });
+      const sent = await readUpload(file);
       await apiFetch(`/credit/assets/${docModal.id}/documents`, {
         method: 'POST',
-        body: JSON.stringify({ ...docForm, fileName: file.name, fileBase64 }),
+        body: JSON.stringify({ ...docForm, fileName: sent.fileName, fileBase64: sent.contentBase64 }),
       });
       setDocModal(null);
       setDocForm({ docType: 'MPSR_CERTIFICATE', title: '', fileName: '', expiryDate: '' });

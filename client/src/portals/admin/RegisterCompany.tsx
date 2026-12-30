@@ -1,3 +1,4 @@
+import { MAX_UPLOAD_MB } from '../../utils/uploads';
 import { PASSWORD_HINT, PASSWORD_INPUT } from '../../utils/password';
 import React, { useId, useState } from 'react';
 import { CheckCircle2, Eye, EyeOff, Plus, Trash2 } from 'lucide-react';
@@ -156,7 +157,7 @@ export function RegisterCompany({ user, affiliates, close, done }: {
               <input id={id + doc.key + 't'} className={input} maxLength={120} value={doc.title || ''} onChange={(e) => change(doc.key, { title: e.target.value })} /></div>
           )}
           <div className={doc.kind === 'CR12_OWNERSHIP' || extra ? '' : 'sm:col-span-2'}>
-            <label htmlFor={id + doc.key} className={label}>{doc.file ? 'Selected: ' + doc.file.name : 'File (PDF, Word, JPG or PNG, up to 8 MB)'}</label>
+            <label htmlFor={id + doc.key} className={label}>{doc.file ? 'Selected: ' + doc.file.name : `File (PDF, Word, JPG or PNG, up to ${MAX_UPLOAD_MB} MB)`}</label>
             <input id={id + doc.key} type="file" accept={DOCUMENT_FILES} className={fileInput} onChange={(e) => change(doc.key, { file: e.target.files?.[0] })} />
           </div>
           {doc.kind === 'CR12_OWNERSHIP' && (

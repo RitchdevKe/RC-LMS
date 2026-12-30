@@ -1,3 +1,4 @@
+import { MAX_UPLOAD_BYTES, MAX_UPLOAD_MB, readUpload } from '../../utils/uploads';
 import { NumberField } from '../../components/common/NumberField';
 import { DocumentReview } from '../../components/common/DocumentReview';
 import React, { useMemo, useRef, useState } from 'react';
@@ -211,8 +212,8 @@ export const RiskEvidencePanel: React.FC<RiskEvidencePanelProps> = ({
 
   const handleFilePicked = (file: File | null) => {
     if (!file) return;
-    if (file.size > 12 * 1024 * 1024) {
-      onError('File exceeds maximum allowed size of 12 MB.');
+    if (file.size > MAX_UPLOAD_BYTES) {
+      onError(`Choose a file of up to ${MAX_UPLOAD_MB} MB.`);
       return;
     }
     setSelectedFile(file);
@@ -233,12 +234,7 @@ export const RiskEvidencePanel: React.FC<RiskEvidencePanelProps> = ({
     }
     setUploading(true);
     try {
-      const contentBase64 = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(String(reader.result || ''));
-        reader.onerror = () => reject(new Error('Failed to read selected file'));
-        reader.readAsDataURL(selectedFile);
-      });
+      const sent = await readUpload(selectedFile);
 
       const res = await apiFetch<{ document: any; extractedMetrics: any }>(
         `/credit/applications/${applicationId}/documents`,
@@ -247,9 +243,7 @@ export const RiskEvidencePanel: React.FC<RiskEvidencePanelProps> = ({
           body: JSON.stringify({
             docCategory: form.docCategory,
             title: form.title.trim() || selectedFile.name,
-            fileName: selectedFile.name,
-            mimeType: selectedFile.type || 'application/octet-stream',
-            contentBase64,
+            ...sent,
             coverageMonths: form.coverageMonths,
             sourceProvenance: form.sourceProvenance,
             notes: form.notes,
@@ -444,7 +438,7 @@ export const RiskEvidencePanel: React.FC<RiskEvidencePanelProps> = ({
                   <Upload className="mx-auto h-6 w-6 text-[#0149C5]" />
                   <div className="font-bold text-[#162E6E]">Drop file here or click to browse</div>
                   <div className="text-[10px] text-[#4A5878]">
-                    Supports PDF, CSV (auto-parses 6-window cash flows), Excel, PNG/JPG, Word • Max 12 MB
+                    Supports PDF, CSV (auto-parses 6-window cash flows), Excel, PNG/JPG, Word • Max {MAX_UPLOAD_MB} MB
                   </div>
                 </div>
               )}

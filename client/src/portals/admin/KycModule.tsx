@@ -1,3 +1,4 @@
+import { MAX_UPLOAD_BYTES, MAX_UPLOAD_MB, readUpload } from '../../utils/uploads';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
@@ -1059,22 +1060,22 @@ export const KycModule: React.FC<KycModuleProps> = ({
           />
           {/* The original file is required: a document nobody can open cannot be verified. */}
           <label className="block font-bold text-[#162E6E]">
-            Original file (up to 8 MB)
+            Original file (up to {MAX_UPLOAD_MB} MB)
             <input
               required
               type="file"
               onChange={(e) => {
                 const file = e.target.files?.[0];
                 if (!file) return setUploadForm({ ...uploadForm, fileName: '', contentBase64: '' });
-                if (file.size > 8 * 1024 * 1024) {
+                if (file.size > MAX_UPLOAD_BYTES) {
                   e.target.value = '';
-                  onError('Choose a file of up to 8 MB.');
+                  onError(`Choose a file of up to ${MAX_UPLOAD_MB} MB.`);
                   return;
                 }
-                const reader = new FileReader();
-                reader.onload = () =>
-                  setUploadForm((prev) => ({ ...prev, fileName: file.name, contentBase64: String(reader.result).split(',')[1] || '' }));
-                reader.readAsDataURL(file);
+                setUploadForm((prev) => ({ ...prev, fileName: '', contentBase64: '' }));
+                readUpload(file)
+                  .then((sent) => setUploadForm((prev) => ({ ...prev, fileName: sent.fileName, contentBase64: sent.contentBase64 })))
+                  .catch((err) => onError(err.message));
               }}
               className="mt-1 w-full rounded-xl border border-[#DCE4F2] px-3 py-2 font-normal"
             />

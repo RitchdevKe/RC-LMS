@@ -1,3 +1,4 @@
+import { MAX_UPLOAD_BYTES, MAX_UPLOAD_MB, readUpload } from '../../utils/uploads';
 import { ClientHelpDesk } from './ClientHelpDesk';
 import React, { useEffect, useState } from 'react';
 import {
@@ -748,7 +749,7 @@ export const ClientPortal: React.FC<{
                 <input type="date" min={nairobiToday()} value={paper.expiry || ''} onChange={(e) => setPaper({ ...paper, expiry: e.target.value })} className="mt-1 w-full rounded-xl border border-[#DCE4F2] px-3 py-2 font-normal" />
               </label>}
               <input required type="file" aria-label="Document file" accept={DOCUMENT_FILES} onChange={(e) => setPaper({ ...paper, file: e.target.files?.[0] })} className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2" />
-              <p className="text-[#4A5878]">PDF, Word, JPG or PNG, up to 8 MB.</p>
+              <p className="text-[#4A5878]">PDF, Word, JPG or PNG, up to {MAX_UPLOAD_MB} MB.</p>
               <button type="submit" disabled={uploadingDoc || Boolean(readOnly)} className="rc-btn-primary w-full rounded-xl py-2.5 font-semibold disabled:opacity-50">{uploadingDoc ? 'Uploading…' : 'Upload document'}</button>
             </form>
             ) : (
@@ -759,21 +760,16 @@ export const ClientPortal: React.FC<{
                 const file = new FormData(form).get('original');
                 setMsg(null);
                 setErr(null);
-                if (!(file instanceof File) || !file.size || file.size > 8 * 1024 * 1024) {
-                  setErr('Select a non-empty original file of up to 8 MiB.');
+                if (!(file instanceof File) || !file.size || file.size > MAX_UPLOAD_BYTES) {
+                  setErr(`Select a non-empty original file of up to ${MAX_UPLOAD_MB} MB.`);
                   return;
                 }
                 setUploadingDoc(true);
                 try {
-                  const contentBase64 = await new Promise<string>((resolve, reject) => {
-                    const reader = new FileReader();
-                    reader.onload = () => resolve(String(reader.result).split(',')[1]);
-                    reader.onerror = () => reject(new Error('Could not read the selected file.'));
-                    reader.readAsDataURL(file);
-                  });
+                  const sent = await readUpload(file);
                   await apiFetch('/crm/kyc/documents', {
                     method: 'POST',
-                    body: JSON.stringify({...docForm, fileName:file.name, contentBase64}),
+                    body: JSON.stringify({...docForm, fileName: sent.fileName, contentBase64: sent.contentBase64}),
                   });
                   form.reset();
                   setDocForm({docType:'MPESA_STATEMENT', title:'', expiryDate:''});
@@ -821,7 +817,7 @@ export const ClientPortal: React.FC<{
               </label>
               <input
                 required
-                type="file" name="original" accept={DOCUMENT_FILES + ',.csv,.xls,.xlsx'} aria-label="Original file (up to 8 MiB)"
+                type="file" name="original" accept={DOCUMENT_FILES + ',.csv,.xls,.xlsx'} aria-label="Original file "
                 className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
               />
               <button

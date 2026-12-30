@@ -1,3 +1,4 @@
+import { MAX_UPLOAD_BYTES, MAX_UPLOAD_MB, readUpload } from '../../utils/uploads';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
@@ -312,9 +313,9 @@ export const SmeDocumentsModule: React.FC<SmeDocumentsModuleProps> = ({
 
   const applyLocalFile = (file: File | undefined) => {
     if (!file || !canUpload || uploading) return;
-    if (!file.size || file.size > 8 * 1024 * 1024 || !/\.(pdf|csv|png|jpe?g)$/i.test(file.name)) {
+    if (!file.size || file.size > MAX_UPLOAD_BYTES || !/\.(pdf|csv|png|jpe?g)$/i.test(file.name)) {
       setOriginal(null);
-      onError('Choose a non-empty PDF, CSV, PNG or JPEG up to 8 MiB.');
+      onError(`Choose a non-empty PDF, CSV, PNG or JPEG up to ${MAX_UPLOAD_MB} MB.`);
       return;
     }
     setOriginal(file);
@@ -333,19 +334,14 @@ export const SmeDocumentsModule: React.FC<SmeDocumentsModuleProps> = ({
     }
     setUploading(true);
     try {
-      const contentBase64 = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onerror = () => reject(new Error('Cannot read this file. Choose it again.'));
-        reader.onload = () => resolve(String(reader.result).split(',')[1]);
-        reader.readAsDataURL(original);
-      });
+      const sent = await readUpload(original);
       const res = await apiFetch<{ document: any }>('/crm/kyc/documents', {
         method: 'POST',
         body: JSON.stringify({
           docType,
           title: title.trim(),
-          fileName: fileName.trim(),
-          contentBase64,
+          fileName: sent.fileName === original.name ? fileName.trim() : sent.fileName,
+          contentBase64: sent.contentBase64,
           expiryDate: expiryDate.trim() || undefined,
         }),
       });
@@ -897,7 +893,7 @@ export const SmeDocumentsModule: React.FC<SmeDocumentsModuleProps> = ({
                 <div className="mt-0.5 text-[11px] text-[#4A5878]">
                   {original
                     ? `Selected ${fileName} (${formatBytes(original.size)})`
-                    : 'Up to 8 MiB · Original saved for Main review'}
+                    : `Up to ${MAX_UPLOAD_MB} MB · Large scans and photos are compressed`}
                 </div>
                 <input
                   type="file"

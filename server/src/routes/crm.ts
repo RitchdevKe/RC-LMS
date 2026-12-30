@@ -1,3 +1,5 @@
+import { MAX_UPLOAD_BYTES, MAX_UPLOAD_MB } from '../domain/uploadLimit.js';
+import { compressUpload } from '../domain/compressUpload.js';
 import { COMPANY_FEE_PREFIX, companyFeeError } from '../domain/advanceFee.js';
 import {payrollEmployees,forPayroll} from '../domain/payrollDestinations.js';
 import { productError } from '../domain/borrowerProducts.js';
@@ -1762,7 +1764,7 @@ crmRouter.get('/kyc/documents/:id/original', requirePortal('ADMIN', 'CLIENT', 'S
   res.set({'Cache-Control':'private, no-store','Content-Disposition':'attachment','X-Content-Type-Options':'nosniff'}).type('application/octet-stream').send(bytes);
 });
 
-crmRouter.post('/kyc/documents', requirePortal('ADMIN', 'CLIENT', 'SME'), (req, res) => {
+crmRouter.post('/kyc/documents', requirePortal('ADMIN', 'CLIENT', 'SME'), async (req, res) => {
   if (req.auth!.portal === 'SME' && !req.auth!.access.capabilities.canAdd) return void res.status(403).json({ error: 'Your role cannot upload documents.' });
   if (
     req.auth!.portal === 'ADMIN' &&
@@ -1816,17 +1818,19 @@ crmRouter.post('/kyc/documents', requirePortal('ADMIN', 'CLIENT', 'SME'), (req, 
   }
 
   const encoded = req.body.contentBase64;
-  const maxBytes = 8 * 1024 * 1024;
+  const maxBytes = MAX_UPLOAD_BYTES;
   let bytes: Buffer | null = null;
+  let compressedFrom: { bytes: number; sha256: string } | undefined;
   // Every portal must attach the original: a document nobody can open cannot be verified.
   {
-    if (typeof encoded !== 'string' || !encoded || encoded.length > 4 * Math.ceil(maxBytes / 3)) {
-      return void res.status(400).json({error:'Select a non-empty original file of up to 8 MiB.'});
+    if (typeof encoded !== 'string' || !encoded || Buffer.byteLength(encoded, 'base64') > maxBytes) {
+      return void res.status(400).json({error:`Select a non-empty original file of up to ${MAX_UPLOAD_MB} MB.`});
     }
     bytes = Buffer.from(encoded,'base64');
-    if (!bytes.length || bytes.length > maxBytes || bytes.toString('base64') !== encoded) {
+    if (!bytes.length || encoded.length % 4 || Buffer.byteLength(encoded, 'base64') !== bytes.length) {
       return void res.status(400).json({error:'Invalid original file content.'});
     }
+    ({ bytes, compressedFrom } = await compressUpload(bytes));
   }
   const sha256 = bytes ? createHash('sha256').update(bytes).digest('hex') : null;
   const document = runInTx(db, () => {
@@ -1866,7 +1870,7 @@ crmRouter.post('/kyc/documents', requirePortal('ADMIN', 'CLIENT', 'SME'), (req, 
       req.auth!.portal,
       resolvedType === 'SME' ? resolvedId : null,
       id,
-      JSON.stringify({ subjectType: resolvedType, subjectId: resolvedId, sha256, docType, fileName: safeFileName, version: nextVersion }),
+      JSON.stringify({ subjectType: resolvedType, subjectId: resolvedId, sha256, docType, fileName: safeFileName, version: nextVersion, compressedFrom }),
       now
     );
     if (bytes) db.prepare('INSERT INTO kyc_document_files(document_id, sha256, content) VALUES(?,?,?)').run(id,sha256,bytes);

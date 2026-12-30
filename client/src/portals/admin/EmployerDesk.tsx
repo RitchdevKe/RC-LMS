@@ -1,3 +1,4 @@
+import { MAX_UPLOAD_MB } from '../../utils/uploads';
 import { mayDo } from '../../utils/access';
 import { CompanyCreditActions } from './CompanyCreditActions';
 import React, { useState, useEffect, useRef } from 'react';
@@ -651,7 +652,7 @@ function Evidence({
               </label>
             )}
             <label>
-              Click or drop a PDF, Word, JPG or PNG file here (max 8 MB)
+              Click or drop a PDF, Word, JPG or PNG file here (max {MAX_UPLOAD_MB} MB)
               <input
                 key={file?.name || 'none'}
                 type="file"

@@ -1,3 +1,5 @@
+import { MAX_UPLOAD_MB, UPLOAD_BODY_LIMIT, UPLOAD_PATHS } from './domain/uploadLimit.js';
+import { requireAuth } from './middleware/auth.js';
 import { activateExistingStaff } from './domain/staffRegistration.js';
 import { withProvenanceActor } from './db/provenance.js';
 import express, {type RequestHandler} from 'express';
@@ -47,16 +49,22 @@ export function createApp(options?: { skipSeed?: boolean }) {
     app.use(cors({origin:/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/}));
   }
   app.use(securityHeaders);
-  app.use(express.json({ limit: '20mb' }));
+  const readJson = express.json({ limit: '20mb' });
+  const readUpload = express.json({ limit: UPLOAD_BODY_LIMIT });
+  app.use((req, res, next) => {
+    if (!UPLOAD_PATHS.test(req.path)) return readJson(req, res, next);
+    // Nobody signed out can make the server read a file this large.
+    requireAuth(req, res, () => readUpload(req, res, next));
+  });
 
   app.use('/api', (_req, _res, next) => withProvenanceActor('SERVICE:unauthenticated-request', next), apiRouter);
 
   // Never return stack traces or SQL messages: Express's default handler prints them unless NODE_ENV=production.
-  app.use('/api', (err: any, _req: express.Request, res: express.Response, next: express.NextFunction) => {
+  app.use('/api', (err: any, req: express.Request, res: express.Response, next: express.NextFunction) => {
     if (res.headersSent) return next(err);
     const status = Number(err?.status || err?.statusCode);
     if (status >= 400 && status < 500) {
-      res.status(status).json({ error: status === 413 ? 'Request is too large.' : 'The request could not be read.' });
+      res.status(status).json({ error: status !== 413 ? 'The request could not be read.' : UPLOAD_PATHS.test(req.originalUrl.split('?')[0]) ? `Choose a file of up to ${MAX_UPLOAD_MB} MB.` : 'Request is too large.' });
       return;
     }
     const constraint = /UNIQUE constraint failed/i.test(String(err?.message || ''));

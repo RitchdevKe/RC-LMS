@@ -1,3 +1,4 @@
+import { MAX_UPLOAD_BYTES, MAX_UPLOAD_MB, readUpload } from '../../utils/uploads';
 import { apiFetch } from '../../api/client';
 
 /** Company papers, using the same types as the SME and Payroll portals. The first three are needed to approve a company. */
@@ -38,8 +39,8 @@ export function documentError(doc: CompanyDocument): string | null {
   const name = COMPANY_DOCUMENTS[doc.kind];
   const today = nairobiToday();
   if (!doc.file) return `Choose a file for ${name}.`;
-  if (!doc.file.size || doc.file.size > 8388608 || !/\.(pdf|docx?|jpe?g|png)$/i.test(doc.file.name))
-    return `${name}: choose a PDF, Word, JPG or PNG file up to 8 MB.`;
+  if (!doc.file.size || doc.file.size > MAX_UPLOAD_BYTES || !/\.(pdf|docx?|jpe?g|png)$/i.test(doc.file.name))
+    return `${name}: choose a PDF, Word, JPG or PNG file up to ${MAX_UPLOAD_MB} MB.`;
   if (doc.kind === 'CR12_OWNERSHIP') {
     if (!doc.issued || doc.issued > today) return 'Enter the date the CR12 was issued.';
     if (cr12Expiry(doc.issued) < today) return 'The CR12 must have been issued in the last six months.';
@@ -51,17 +52,12 @@ export function documentError(doc: CompanyDocument): string | null {
 export async function uploadCompanyDocument(smeId: string, doc: CompanyDocument): Promise<void> {
   const problem = documentError(doc);
   if (problem) throw new Error(problem);
-  const contentBase64 = await new Promise<string>((ok, fail) => {
-    const reader = new FileReader();
-    reader.onerror = () => fail(new Error('Could not read ' + doc.file!.name + '.'));
-    reader.onload = () => ok(String(reader.result).split(',')[1]);
-    reader.readAsDataURL(doc.file!);
-  });
+  const sent = await readUpload(doc.file!);
   const cr12 = doc.kind === 'CR12_OWNERSHIP';
   await apiFetch('/crm/kyc/documents', {
     method: 'POST',
     body: JSON.stringify({
-      subjectType: 'SME', subjectId: smeId, docType: doc.kind, fileName: doc.file!.name, contentBase64,
+      subjectType: 'SME', subjectId: smeId, docType: doc.kind, fileName: sent.fileName, contentBase64: sent.contentBase64,
       title: doc.title?.trim() || (cr12 ? 'CR12 · issued ' + doc.issued : COMPANY_DOCUMENTS[doc.kind]),
       expiryDate: cr12 ? cr12Expiry(doc.issued!) : doc.expiry || undefined,
     }),

@@ -1,3 +1,5 @@
+import { MAX_UPLOAD_BYTES, MAX_UPLOAD_MB } from '../domain/uploadLimit.js';
+import { compressUpload } from '../domain/compressUpload.js';
 import { payrollBills,payrollCeiling } from '../domain/payrollBilling.js';
 import { payrollRateBps } from '../domain/advanceFee.js';
 import { OPEN_LOAN_DEMAND } from '../domain/loanDemand.js';
@@ -44,7 +46,7 @@ import {
 } from '../domain/creditScoringEngine.js';
 import { parseStatementCsv } from '../domain/statementParser.js';
 
-const MAX_RISK_DOC_BYTES = 12 * 1024 * 1024; // 12 MB
+const MAX_RISK_DOC_BYTES = MAX_UPLOAD_BYTES;
 // Risk documents: the stored type comes from the file name, never from the uploader, and only
 // PDFs and images are ever shown inline. Anything else downloads, so an uploaded page cannot run.
 const RISK_DOC_TYPES: Record<string, string> = {
@@ -1560,7 +1562,7 @@ creditRouter.post(
     return;
   }
   if (buf.length > MAX_RISK_DOC_BYTES) {
-    res.status(400).json({ error: 'File exceeds maximum allowed size of 12 MB.' });
+    res.status(400).json({ error: `Choose a file of up to ${MAX_UPLOAD_MB} MB.` });
     return;
   }
 
@@ -1569,8 +1571,6 @@ creditRouter.post(
   const uploadsDir = getRiskUploadsDir();
   const storedPath = path.join(uploadsDir, `${id}_${safeOriginal}`);
 
-
-  const sha256Hash = crypto.createHash('sha256').update(buf).digest('hex');
   const resolvedMime = RISK_DOC_TYPES[path.extname(safeOriginal).toLowerCase()];
   if (!resolvedMime) {
     res.status(400).json({ error: 'Upload a PDF, CSV, TXT, image, Excel or Word file.' });
@@ -1589,8 +1589,10 @@ creditRouter.post(
   }
   const isPdf = buf.subarray(0,5).toString() === '%PDF-';
   const documentReview = isPdf ? queuedReview : await reviewDocument(buf, resolvedMime, safeOriginal);
+  const { bytes: stored, compressedFrom } = await compressUpload(buf);
+  const sha256Hash = crypto.createHash('sha256').update(stored).digest('hex');
   const summary = { ...extractedSummary, documentReview };
-  fs.writeFileSync(storedPath, buf);
+  fs.writeFileSync(storedPath, stored);
   const effectiveCoverage =
     Number(coverageMonths || 0) > 0
       ? Number(coverageMonths)
@@ -1613,7 +1615,7 @@ creditRouter.post(
     safeOriginal,
     storedPath,
     resolvedMime,
-    buf.length,
+    stored.length,
     sha256Hash,
     effectiveCoverage,
     sourceProvenance || 'OFFICIAL_DIGITAL_EXPORT',
@@ -1632,7 +1634,7 @@ creditRouter.post(
     req.auth!.userId,
     req.auth!.role,
     appId,
-    JSON.stringify({ docCategory, fileName: safeOriginal, bytes: buf.length, sha256: sha256Hash.slice(0, 16) }),
+    JSON.stringify({ docCategory, fileName: safeOriginal, bytes: stored.length, sha256: sha256Hash.slice(0, 16), compressedFrom }),
     `Uploaded ${docCategory} for risk analysis review`,
     now
   );
@@ -3594,7 +3596,7 @@ creditRouter.post(
   requirePortal('ADMIN'),
   requireSubmodule('assets:registry', 'assets:compliance'),
   requireCapability('canEdit'),
-  (req, res) => {
+  async (req, res) => {
     const assetId = String(req.params.id);
     const { docType, title, fileName, expiryDate, fileBase64 } = req.body as {
       fileBase64?: string;
@@ -3608,16 +3610,18 @@ creditRouter.post(
       return;
     }
     let bytes: Buffer | null = null;
+    let compressedFrom: { bytes: number; sha256: string } | undefined;
     if (fileBase64 !== undefined) {
-      if (typeof fileBase64 !== 'string' || !fileBase64.length || fileBase64.length > 4 * Math.ceil(MAX_RISK_DOC_BYTES / 3)) {
-        res.status(400).json({ error: 'Select a non-empty file up to 12 MB.' });
+      if (typeof fileBase64 !== 'string' || !fileBase64.length || Buffer.byteLength(fileBase64, 'base64') > MAX_RISK_DOC_BYTES) {
+        res.status(400).json({ error: `Select a non-empty file up to ${MAX_UPLOAD_MB} MB.` });
         return;
       }
       bytes = Buffer.from(fileBase64, 'base64');
-      if (bytes.length === 0 || bytes.length > MAX_RISK_DOC_BYTES || bytes.toString('base64') !== fileBase64) {
+      if (bytes.length === 0 || fileBase64.length % 4 || Buffer.byteLength(fileBase64, 'base64') !== bytes.length) {
         res.status(400).json({ error: 'Invalid evidence file encoding.' });
         return;
       }
+      ({ bytes, compressedFrom } = await compressUpload(bytes));
     }
     if (typeof title !== 'string' || typeof fileName !== 'string' || !title.trim() || !fileName.trim()) {
       res.status(400).json({ error: 'title and fileName are required' });
@@ -3655,7 +3659,7 @@ creditRouter.post(
         action: 'COLLATERAL_DOCUMENT_ADDED',
         entityType: 'ASSET_COLLATERAL',
         entityId: assetId,
-        after: { docId, docType: docType || 'VALUATION_REPORT', fileName: storedName, sha256, byteLength: bytes?.length || 0 },
+        after: { docId, docType: docType || 'VALUATION_REPORT', fileName: storedName, sha256, byteLength: bytes?.length || 0, compressedFrom },
         reason: `Attached "${title.trim()}" to collateral dossier.`,
       });
     });

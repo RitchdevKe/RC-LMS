@@ -1,3 +1,4 @@
+import { MAX_UPLOAD_BYTES, MAX_UPLOAD_MB, readUpload } from '../../utils/uploads';
 import { DocumentReview } from '../../components/common/DocumentReview';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -42,9 +43,8 @@ interface ClientCreditScoringModuleProps {
 interface QueuedUploadFile {
   id: string;
   name: string;
-  mimeType: string;
+  file: File;
   size: number;
-  base64: string;
   category: string;
   title: string;
 }
@@ -334,13 +334,10 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
     const filesArr = Array.from(fileList);
     const cat = overrideCat || docCategory;
     filesArr.forEach((file) => {
-      if (file.size > 12 * 1024 * 1024) {
-        onError(`${file.name} exceeds 12 MB limit.`);
+      if (file.size > MAX_UPLOAD_BYTES) {
+        onError(`${file.name} is over the ${MAX_UPLOAD_MB} MB limit.`);
         return;
       }
-      const reader = new FileReader();
-      reader.onload = () => {
-        const result = typeof reader.result === 'string' ? reader.result : '';
         const cleanTitle =
           filesArr.length === 1 && title.trim() && !overrideCat
             ? title.trim()
@@ -350,15 +347,12 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
           {
             id: `${file.name}-${file.size}-${Math.random().toString(36).slice(2, 7)}`,
             name: file.name,
-            mimeType: file.type || 'application/octet-stream',
+            file,
             size: file.size,
-            base64: result,
             category: cat,
             title: cleanTitle,
           },
         ]);
-      };
-      reader.readAsDataURL(file);
     });
     if (overrideCat) {
       setDocCategory(overrideCat);
@@ -388,9 +382,7 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
           body: JSON.stringify({
             docCategory: qf.category || docCategory,
             title: (queuedFiles.length === 1 && title.trim() ? title.trim() : qf.title) || qf.name,
-            fileName: qf.name,
-            mimeType: qf.mimeType,
-            contentBase64: qf.base64,
+            ...(await readUpload(qf.file)),
             coverageMonths,
           }),
         });
@@ -880,7 +872,7 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
                   <div className="mt-0.5 text-[11px] text-[#4A5878]">
                     {queuedFiles.length > 0
                       ? `${queuedFiles.length} file(s) staged for SHA-256 verification & AI extraction`
-                      : 'Max 12 MB per file • Supports multi-file batch upload'}
+                      : `Max ${MAX_UPLOAD_MB} MB per file • Supports multi-file batch upload`}
                   </div>
                   <input
                     type="file"
