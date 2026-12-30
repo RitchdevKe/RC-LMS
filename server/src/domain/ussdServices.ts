@@ -120,6 +120,10 @@ export function registeredCaller(db:DatabaseSync,phone:string,nationalId?:string
   return caller;
 }
 
+// Demo records have short numbers (emp_1). newId() makes 12 random characters,
+// which can all be digits, so a long number is a real record.
+const isDemoId=(id:string)=>/^(?:sme|ind|dir|emp)_\d{1,6}$|(?:^|_)(?:qa|demo|test|seed|training)(?:_|$)/i.test(id);
+
 // Historical demo records can be marked VERIFIED and linked to a new login.
 // Require the underlying profile to originate in an attributable registration.
 function hasLiveRegistration(db:DatabaseSync,caller:Caller) {
@@ -128,7 +132,7 @@ function hasLiveRegistration(db:DatabaseSync,caller:Caller) {
     WHERE p.record_table=? AND p.record_key=? AND p.operation='insert'
     ORDER BY p.sequence DESC LIMIT 1`);
   function registered(table:string,id:string) {
-    if (/^(?:sme|ind|dir|emp)_\d+$|(?:^|_)(?:qa|demo|test|seed|training)(?:_|$)/i.test(id)) return false;
+    if (isDemoId(id)) return false;
     const creator=inserted.get(table,id);
     return creator?.portal==='ADMIN' || creator?.portal==='SME';
   }
@@ -139,7 +143,7 @@ function hasLiveRegistration(db:DatabaseSync,caller:Caller) {
 }
 
 export function liveEmployer(db:DatabaseSync,id:string) {
-  if (/^sme_\d+$|(?:^|_)(?:qa|demo|test|seed|training)(?:_|$)/i.test(id)) return false;
+  if (isDemoId(id)) return false;
   return !!lookup(db,`SELECT 1 FROM smes s JOIN record_provenance p ON p.record_table='smes'
     AND p.record_key=s.id AND p.operation='insert'
     LEFT JOIN users u ON u.id=p.actor LEFT JOIN users v ON v.id=s.verified_by

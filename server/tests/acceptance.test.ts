@@ -8131,8 +8131,13 @@ test('December late payroll requires distinct ordered signers, a reason and one 
     assert.match((await legacyApproval()).body.error,/Reload payroll/);
     assert.equal(db.prepare("SELECT COUNT(*) n FROM ussd_salary_permits").get()?.n,0);
     assert.equal(db.prepare("SELECT COUNT(*) n FROM net_salary_snapshots WHERE sme_id='sme_cafed012'").get()?.n,0);
+    // Random IDs can be all digits. Those employees are real, not demo records like emp_1.
+    let digits=0;
+    const ids=t.mock.method((await import('node:crypto')).default,'randomUUID',()=>(10000000+ ++digits)+'-1111-4111-8111-111111111111' as any);
     const accepted=await send(admin,'APPROVED',1);
+    ids.mock.restore();
     assert.equal(accepted.status,200,accepted.body.error);
+    assert.equal(db.prepare("SELECT COUNT(*) n FROM sme_employees WHERE sme_id='sme_cafed012' AND id NOT GLOB 'emp_*[^0-9]*'").get()?.n,2);
     assert.equal(db.prepare("SELECT COUNT(*) n FROM ussd_salary_permits").get()?.n,0);
     assert.equal((await send(hr,'SUBMITTED',2)).status,409);
     assert.equal(db.prepare('SELECT COUNT(*) n FROM late_payroll_approvals').get()?.n,1);
