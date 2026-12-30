@@ -10,14 +10,15 @@ interface Props {
   employer: { id: string; trading_name: string };
   user: AuthUser;
   initialReview?: {period:string;revision:number;late:boolean};
+  startUpload?: boolean;
   close: () => void;
   reload: () => void;
   notify: (message: string) => void;
   error: (message: string) => void;
 }
 
-export function EmployerWorkforce({ employer, user, initialReview, close, reload, notify, error }: Props) {
-  const [section, setSection] = useState(initialReview ? 'sme:roster-upload' : 'sme:roster');
+export function EmployerWorkforce({ employer, user, initialReview, startUpload, close, reload, notify, error }: Props) {
+  const [section, setSection] = useState(initialReview || startUpload ? 'sme:roster-upload' : 'sme:roster');
   const [review, setReview] = useState(initialReview);
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(()=>{
@@ -63,7 +64,7 @@ export function EmployerWorkforce({ employer, user, initialReview, close, reload
         </button>)}
     </nav>
     {section==='limits'?<EmployerCreditLimits employerId={employer.id} changed={reload}/> : failure ? <p role="alert">{failure} <button onClick={() => setRevision(n=>n+1)}>Retry</button></p> :
-      data ? <fieldset disabled={refreshing} aria-busy={refreshing} className="min-w-0 border-0 p-0"><SmeWorkforceModule activeNav={section} data={data} user={user} employerScope={employer.id} initialReview={review}
+      data ? <fieldset disabled={refreshing} aria-busy={refreshing} className="min-w-0 border-0 p-0"><SmeWorkforceModule activeNav={section} data={data} user={user} employerScope={employer.id} initialReview={review} startUpload={startUpload}
         onNavigate={setSection} onReload={() => {setRevision(n=>n+1); reload();}} onNotify={notify} onError={error}/></fieldset> :
         <p>Loading workforce…</p>}
   </section>;

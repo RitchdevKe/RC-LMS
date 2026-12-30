@@ -25,7 +25,8 @@ const primary=button+' rc-btn-primary border-transparent text-white';
 type Action='DRAFT'|'SUBMITTED'|'RETURNED'|'APPROVED';
 
 export function MonthlyRoster({scope,focus,onReload,initialReview}:{scope?:string;focus:string;onReload:()=>void;initialReview?:{period:string;revision:number;late:boolean}}){
-  const assist=['new','upload'].includes(focus)&&!!scope;
+  // MKASH staff may add entries to HR's draft. The server decides who, and when.
+  const assist=!!scope;
   const picker=useRef<HTMLInputElement>(null);
   const [fileNotice,setFileNotice]=useState<{error:boolean;text:string}>();
   const reason=useRef<HTMLTextAreaElement>(null);
@@ -81,11 +82,10 @@ export function MonthlyRoster({scope,focus,onReload,initialReview}:{scope?:strin
   async function upload(file:File){
     wait(true);fail('');setFileNotice(undefined);
     try{
-      const next=await importRollCall(file,rows,canAdd);
-      const added=next.length-rows.length;
+      const {rows:next,added,updated,salaryHeading}=await importRollCall(file,rows,canAdd);
       if(review?.assisted&&!added)throw Error('No new employees found. Existing employees can only be updated by HR.');
       change(review?.assisted?[...rows,...next.slice(rows.length)]:next);search('');go(review?.assisted?Math.floor(rows.length/limit):0);
-      setFileNotice({error:false,text:'Imported for review · '+next.length+' staff in this roll call, '+added+' added. Check the entries, then save your draft.'});
+      setFileNotice({error:false,text:'Nothing is saved yet. '+added+' new'+(review?.assisted?'':' and '+updated+' existing')+' staff read from '+file.name+', with net salary from the “'+salaryHeading+'” column. Check the entries below, then save the draft.'});
     }catch(e){setFileNotice({error:true,text:(e as Error).message});}
     finally{wait(false);}
   }
@@ -134,7 +134,7 @@ export function MonthlyRoster({scope,focus,onReload,initialReview}:{scope?:strin
       <p className="mt-2 break-words">Submission note &middot; {timeline[0]?.note||'None'}</p>
     </section>}
     <div id="roll-file-panel" className="space-y-3 rounded-2xl border bg-white p-4">
-      {assist&&<p className="rounded-xl bg-blue-50 p-3 font-semibold">{review.assisted?'Additions only. Existing rows are protected. Employer HR must review and submit this draft before another MKASH user approves.':state==='SUBMITTED'?'This roster is awaiting review. HR can add staff once the roster is returned.':'This roster is read-only. Check the payroll period and your permissions.'}</p>}
+      {review.assisted&&<p className="rounded-xl bg-blue-50 p-3 font-semibold">You can add new staff here. Existing staff are protected. The employer’s HR must review and submit this draft, then a different MKASH user approves it.</p>}
       <div className="flex flex-wrap gap-3 font-semibold">
         <span>{rows.length} staff</span><span className="text-emerald-800">{active.length} active</span>
         <span>{rows.length-active.length-unmarked} inactive</span><span className="text-amber-800">{unmarked} unmarked</span>
@@ -157,9 +157,13 @@ export function MonthlyRoster({scope,focus,onReload,initialReview}:{scope?:strin
           <RefreshCw aria-hidden="true" size={17}/>Reload
         </button>
       </div>
+      {!canEdit&&!canReview&&<p className="rounded-lg bg-amber-50 p-3 font-semibold text-amber-900">{review.closed||state==='APPROVED'?period+' is already approved, so staff cannot be uploaded for it.':state==='SUBMITTED'?'Upload is locked while '+period+' waits for MKASH approval. MKASH can return it for changes.':'Your role can view this roll call but cannot upload staff.'}</p>}
       {fileNotice&&<p role={fileNotice.error?'alert':'status'} className={'rounded-lg p-3 text-sm font-semibold '+(fileNotice.error?'bg-red-50 text-red-800':'bg-emerald-50 text-emerald-900')}>{fileNotice.text}</p>}
       {!rows.length&&review.lateAvailable&&!review.late&&<p className="text-amber-800">This month has no entries. For {review.current}, select “Late payroll for {review.current}” above before downloading.</p>}
-      {canEdit&&<p className="text-xs leading-5 text-slate-600">Use the template for {period} (.xlsx or .csv, up to 5 MB). Keep the column headings and existing employee references. Leave the reference blank for new staff. Mark staff ACTIVE or LEFT. Omitted employees stay on the list.</p>}
+      {canEdit&&<p className="text-xs leading-5 text-slate-600">Upload the template or your own staff list (.xlsx or .csv, up to 5 MB). It needs columns for full name, National ID, phone number and net salary. Email, status, payment method, bank name and account number are optional. Employees missing from the file stay on the list.</p>}
+      {canEdit&&!review.assisted&&unmarked>0&&<button type="button" className={secondary+' sm:w-auto'} onClick={()=>change(rows.map(r=>r.status?r:{...r,status:'ACTIVE'}))}>
+        <Check aria-hidden="true" size={18}/>Mark all {unmarked} unmarked as active
+      </button>}
       {timeline[0]?.note&&state!=='DRAFT'&&<p className="break-words rounded-lg bg-amber-50 p-3">{timeline[0].actor} &middot; {timeline[0].note}</p>}
       <input type="search" className={input} aria-label="Find employees" placeholder="Search name, ID, phone or unmarked" value={query} onChange={e=>{search(e.target.value);go(0);}}/>
     </div>

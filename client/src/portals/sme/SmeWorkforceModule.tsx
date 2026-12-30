@@ -21,12 +21,14 @@ import {
   X,
 } from 'lucide-react';
 import { formatKes, type AuthUser } from '../../types';
+import { mayDo } from '../../utils/access';
 import { Badge } from '../../components/common/Badge';
 
 interface SmeWorkforceModuleProps {
   activeNav: string;
   user: AuthUser;
   employerScope?: string;
+  startUpload?: boolean;
   initialReview?: {period:string;revision:number;late:boolean};
   data: any;
   onReload: () => void;
@@ -58,6 +60,7 @@ export const SmeWorkforceModule: React.FC<SmeWorkforceModuleProps> = ({
   onNotify,
   employerScope,
   initialReview,
+  startUpload,
   data,
   onReload,
   onNavigate,
@@ -69,6 +72,8 @@ export const SmeWorkforceModule: React.FC<SmeWorkforceModuleProps> = ({
   const managesRoster = !user.isPreview && (user.portal === 'SME' && ['PRIMARY_OWNER','HR_MANAGER','PAYROLL_PREPARER','PAYROLL_APPROVER','DIRECTOR'].includes(user.role));
   const canAdd = managesRoster && !!user.access?.capabilities.canAdd;
   const canEdit = managesRoster && !!user.access?.capabilities.canEdit;
+  // MKASH staff can prepare new entries for an employer. The employer's HR still reviews and submits them.
+  const canPrepare = canAdd || !user.isPreview && user.portal === 'ADMIN' && !!employerScope && mayDo(user, 'canAdd', 'payroll:rosters') && mayDo(user, 'canEdit', 'payroll:rosters');
   const employees = data.employees || [];
   const salaryAdvances = data.salaryAdvances || [];
   const rosterPeriods = data.rosterPeriods || [];
@@ -87,7 +92,7 @@ export const SmeWorkforceModule: React.FC<SmeWorkforceModuleProps> = ({
   );
 
   // Roster filters & inspector
-  const [focus,setFocus]=useState('');
+  const [focus,setFocus]=useState(startUpload ? 'upload' : '');
   function openMonthly(id=''){setFocus(id);onNavigate?.('sme:roster-upload');}
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
@@ -225,9 +230,18 @@ export const SmeWorkforceModule: React.FC<SmeWorkforceModuleProps> = ({
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
-                  disabled={!canAdd}
+                  disabled={!canPrepare && !canEdit}
+                  title={canPrepare || canEdit ? undefined : 'Your role cannot upload staff.'}
+                  onClick={() => openMonthly('upload')}
+                  className="inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-[#17803A] px-4 py-2 text-sm font-bold text-white shadow-xs transition hover:bg-[#126430] disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  <Upload className="h-4 w-4" /> Upload staff Excel
+                </button>
+                <button
+                  type="button"
+                  disabled={!canPrepare}
                   onClick={() => openMonthly('new')}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#17803A] px-3.5 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-[#126430]"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-white/25 bg-white/10 px-3 py-2 text-xs font-semibold text-white transition hover:bg-white/20 disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   <UserPlus className="h-3.5 w-3.5" /> Add Employee
                 </button>
@@ -244,7 +258,7 @@ export const SmeWorkforceModule: React.FC<SmeWorkforceModuleProps> = ({
                     onClick={() => openMonthly()}
                     className="inline-flex items-center gap-1.5 rounded-xl border border-white/25 bg-white/10 px-3 py-2 text-xs font-semibold text-white transition hover:bg-white/20"
                   >
-                    <Upload className="h-3.5 w-3.5" /> Open monthly roll call
+                    <CheckCircle2 className="h-3.5 w-3.5" /> Open monthly roll call
                   </button>
                 )}
                 <button

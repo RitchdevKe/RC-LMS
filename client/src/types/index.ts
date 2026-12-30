@@ -38,6 +38,7 @@ export interface AuthUser {
   role: string;
   roleId?: string | null;
   smeId: string | null;
+  companyName?: string | null;
   individualId: string | null;
   employeeId: string | null;
   affiliateId: string | null;

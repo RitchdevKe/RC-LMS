@@ -192,6 +192,7 @@ export const AppShell: React.FC<{
     setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, is_read: 1 } : n)));
   };
 
+  const company = ['SME', 'CLIENT'].includes(user.portal) ? user.companyName : null;
   const portalLabel =
     user.portal === 'ADMIN'
       ? 'ADMIN COMMAND PORTAL'
@@ -369,10 +370,10 @@ export const AppShell: React.FC<{
         </div>
 
         {/* Center: Application Identity / Watermark */}
-        <div className="hidden lg:flex items-center gap-2 rounded-full border border-white/25 bg-white/12 px-4 py-1">
-          <span className="h-2 w-2 rounded-full bg-[#7BE495]" />
-          <span className="text-[11px] font-bold tracking-widest text-white">
-            {portalLabel}
+        <div className="hidden min-w-0 lg:flex items-center gap-2 rounded-full border border-white/25 bg-white/12 px-4 py-1">
+          <span className="h-2 w-2 shrink-0 rounded-full bg-[#7BE495]" />
+          <span title={company || undefined} className={'max-w-xs truncate font-bold text-white ' + (company ? 'text-sm' : 'text-[11px] tracking-widest')}>
+            {company || portalLabel}
           </span>
         </div>
 

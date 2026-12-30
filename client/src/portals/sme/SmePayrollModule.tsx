@@ -533,7 +533,7 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
                       onClick={() => onNavigate('sme:roster')}
                       className="inline-flex items-center gap-1.5 rounded-xl border border-white/25 bg-white/10 px-3 py-2 text-xs font-semibold text-white transition hover:bg-white/20"
                     >
-                      <Users className="h-3.5 w-3.5" /> Manage Roster
+                      <Users className="h-3.5 w-3.5" /> Roster &amp; staff upload
                     </button>
                     <button
                       type="button"

@@ -16,7 +16,7 @@ export function WorkforceActions({company,user,reload}:{company:string;user?:Aut
  const canView=mayDo(user,'canView','payroll:rosters');
  const add=canView&&!user?.isPreview&&mayDo(user,'canAdd','payroll:rosters')&&mayDo(user,'canEdit','payroll:rosters');
  const show=(key:string)=>{
-   if(['new','upload'].includes(panel)&&!confirm('Close employee preparation? Unsaved entries will be lost.'))return;
+   if(['new','upload','monthly'].includes(panel)&&!confirm('Close employee preparation? Unsaved entries will be lost.'))return;
    fail('');open(key);
  };
  async function download(){

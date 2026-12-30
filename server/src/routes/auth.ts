@@ -15,6 +15,12 @@ import { passwordRecovery } from './passwordRecovery.js';
 import { listApprovalControls } from '../domain/approvalControls.js';
 
 export const authRouter = Router();
+
+/** The company a login belongs to, shown at the top of the SME and Payroll portals. */
+function companyName(smeId: string | null | undefined): string | null {
+  const row = smeId ? getDb().prepare('SELECT trading_name, legal_name FROM smes WHERE id=?').get(smeId) : undefined;
+  return row ? String(row.trading_name || '').trim() || String(row.legal_name || '').trim() || null : null;
+}
 authRouter.use('/recovery',passwordRecovery(clientIp));
 
 // Pause setup and sign-in together without changing stored device keys.
@@ -325,6 +331,7 @@ function completeLogin(req:Request,res:Response,user:LoginUser,method:string,upd
       role: user.role,
       roleId: access.roleId,
       smeId: user.sme_id,
+      companyName: companyName(user.sme_id),
       individualId: user.individual_id,
       employeeId: user.employee_id,
       affiliateId: user.affiliate_id,
@@ -412,6 +419,7 @@ authRouter.post(
         role: user.role,
         roleId: access.roleId,
         smeId: user.sme_id,
+        companyName: companyName(user.sme_id),
         individualId: user.individual_id,
         employeeId: user.employee_id,
         affiliateId: user.affiliate_id,
@@ -503,7 +511,7 @@ authRouter.delete('/sessions/:ref',(req,res)=>{
 });
 
 authRouter.get('/me', requireAuth, (req, res) => {
-  res.set('Cache-Control','no-store').json({ user: req.auth, remainingMs: res.locals.sessionRemainingMs });
+  res.set('Cache-Control','no-store').json({ user: { ...req.auth, companyName: companyName(req.auth!.smeId) }, remainingMs: res.locals.sessionRemainingMs });
 });
 
 // Polling, dashboards and other API requests must never extend a session.

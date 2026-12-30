@@ -13,9 +13,11 @@ import {
   CreditCard,
   RefreshCw,
   ShieldCheck,
+  Upload,
 } from 'lucide-react';
 import { useInitiatorMayApprove } from '../../hooks/useApprovalControls';
 import { apiFetch } from '../../api/client';
+import { mayDo } from '../../utils/access';
 import { AuthUser, formatKes } from '../../types';
 import { Badge } from '../../components/common/Badge';
 import { MetricCard } from '../../components/common/MetricCard';
@@ -99,7 +101,7 @@ export const PayrollOpsModule: React.FC<PayrollOpsModuleProps> = ({
   onNotify,
   onError,
 }) => {
-  const [workspace,setWorkspace] = useState<{id:string;review?:{period:string;revision:number;late:boolean}}>();
+  const [workspace,setWorkspace] = useState<{id:string;upload?:boolean;review?:{period:string;revision:number;late:boolean}}>();
   const caps = user?.access?.capabilities;
   const canApprove = caps ? caps.canApprove : true;
   const canPay = caps ? caps.canPay : true;
@@ -192,7 +194,7 @@ export const PayrollOpsModule: React.FC<PayrollOpsModuleProps> = ({
 
   const employer = employerProfiles.find(item => item.id === workspace?.id);
   if (sub === 'rosters' && employer && user) return <EmployerWorkforce key={employer.id} employer={employer} user={user}
-    initialReview={workspace?.review} close={() => setWorkspace(undefined)} reload={onReload} notify={onNotify} error={onError}/>;
+    initialReview={workspace?.review} startUpload={workspace?.upload} close={() => setWorkspace(undefined)} reload={onReload} notify={onNotify} error={onError}/>;
   return (
     <div className="space-y-5">
       {payOpen&&batchDetail&&<PayrollPayout batchId={batchDetail.batch.id} user={user} onClose={()=>setPayOpen(false)}
@@ -640,6 +642,11 @@ export const PayrollOpsModule: React.FC<PayrollOpsModuleProps> = ({
                       onClick={()=>setWorkspace({id:emp.id})}>
                       <Users size={17} aria-hidden="true"/>Open workforce
                     </button>
+                    {!user.isPreview && mayDo(user,'canAdd','payroll:rosters') && mayDo(user,'canEdit','payroll:rosters') &&
+                      <button type="button" className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-[#9BB2DF] bg-[#F4F8FF] px-4 py-2 text-sm font-bold text-[#062B98] shadow-sm hover:bg-[#E0EAFF] focus-visible:outline-offset-2"
+                        onClick={()=>setWorkspace({id:emp.id,upload:true})}>
+                        <Upload size={17} aria-hidden="true"/>Upload staff Excel
+                      </button>}
                   </div>}
                   <div className="mt-3 flex flex-wrap gap-x-3 gap-y-1 text-xs text-[#4A5878]">
                     <span>Payroll day <strong>Day {emp.payroll_day_of_month}</strong></span>
