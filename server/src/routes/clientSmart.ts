@@ -3,6 +3,7 @@ import { queuedReview, startPageReviews } from '../domain/pageReviewQueue.js';
 import { reviewDocument, readPdfStatement } from '../domain/documentReview.js';
 import { explainCredit } from '../domain/creditExplanation.js';
 import { latestCrbEvidence } from '../domain/crbEvidence.js';
+import { checklistHas, scoringChecklist } from '../domain/scoringChecklist.js';
 import crypto from 'node:crypto';
 import { Router, type Request, type Response } from 'express';
 import { getDb, newId, runInTx } from '../db/index.js';
@@ -39,7 +40,11 @@ const DOC_CATEGORY_TO_PILLAR: Record<
   MRR_CONTRACTS: 'CAT2_FINANCIALS',
   COMPANY_CR12: 'CAT3_COMPANY',
   CERT_INCORPORATION: 'CAT3_COMPANY',
+  KRA_PIN: 'CAT3_COMPANY',
+  KRA_TCC: 'CAT3_COMPANY',
   KRA_PIN_TCC: 'CAT3_COMPANY',
+  NATIONAL_ID: 'CAT3_COMPANY',
+  BUSINESS_PERMIT: 'CAT3_COMPANY',
   ISP_CAK_LICENCE: 'CAT3_COMPANY',
   CRB_REPORT: 'CAT4_CRB',
   COLLATERAL_DOC: 'COLLATERAL',
@@ -135,13 +140,14 @@ clientSmartRouter.get('/scoring', (req, res) => {
     .all(owner.ownerType, owner.ownerId)
     .map(formatScoringRun);
 
-  const pillarsCovered = new Set(docs.map((d: any) => d.policy_pillar));
+  const checklist = scoringChecklist(db, owner);
+  const complete = (key: string) => checklist.some((p) => p.key === key && p.done);
   const checklistCoverage = {
-    statements: pillarsCovered.has('CAT1_STATEMENTS'),
-    financials: pillarsCovered.has('CAT2_FINANCIALS'),
-    companyCompliance: pillarsCovered.has('CAT3_COMPANY'),
-    crb: Boolean(latestCrbEvidence(db, owner.ownerType === 'SME' ? 'SME' : 'INDIVIDUAL', owner.ownerId)),
-    collateral: pillarsCovered.has('COLLATERAL'),
+    statements: complete('statements'),
+    financials: complete('financials'),
+    companyCompliance: complete('companyCompliance'),
+    crb: complete('crb'),
+    collateral: docs.some((d: any) => d.policy_pillar === 'COLLATERAL'),
     totalDocs: docs.length,
   };
 
@@ -151,6 +157,7 @@ clientSmartRouter.get('/scoring', (req, res) => {
     runs,
     latestRun: runs[0] || null,
     checklistCoverage,
+    checklist,
   });
 });
 
@@ -253,7 +260,8 @@ clientSmartRouter.post('/scoring/documents', requireCapability('canAdd'), async 
     now
   );
 
-  if (isPdf) db.prepare('INSERT INTO scoring_pdf_sources(document_id,content) VALUES (?,?)').run(id,buf);
+  // Keep every original: evidence nobody can open again cannot be checked.
+  db.prepare('INSERT INTO scoring_pdf_sources(document_id,content) VALUES (?,?)').run(id,buf);
   });
   if (isPdf) startPageReviews(db);
   const row = db.prepare(`SELECT * FROM client_ai_scoring_docs WHERE id = ?`).get(id);
@@ -272,8 +280,12 @@ clientSmartRouter.get('/scoring/documents/:docId/source', (req,res) => {
   const owner = resolveSmartOwner(req,res);
   if (!owner) return;
   const row = getDb().prepare('SELECT s.content FROM scoring_pdf_sources s JOIN client_ai_scoring_docs d ON d.id=s.document_id WHERE d.id=? AND d.owner_type=? AND d.owner_id=?').get(String(req.params.docId),owner.ownerType,owner.ownerId);
-  if (!(row?.content instanceof Uint8Array)) { res.status(404).json({error:'PDF unavailable'}); return; }
-  res.set('Cache-Control','private, no-store').type('application/pdf').send(Buffer.from(row.content));
+  if (!(row?.content instanceof Uint8Array)) { res.status(404).json({error:'The original of this file was not kept. Upload it again.'}); return; }
+  const original = Buffer.from(row.content);
+  res.set({'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'});
+  if (original.subarray(0,5).toString() === '%PDF-') res.type('application/pdf');
+  else res.set('Content-Disposition','attachment').type('application/octet-stream');
+  res.send(original);
 });
 
 clientSmartRouter.delete('/scoring/documents/:docId', requireCapability('canEdit'), (req, res) => {
@@ -383,13 +395,10 @@ clientSmartRouter.post('/scoring/assess', requireCapability('canAdd'), async (re
   const hasBankStmt = statementDocs.some((d: any) => d.doc_category === 'BANK_STATEMENT');
   const hasStatements = statementDocs.length > 0;
   const hasFinancialDocs = docs.some((d: any) => d.policy_pillar === 'CAT2_FINANCIALS');
-
-
-  const hasCr12 = docs.some((d: any) => d.doc_category === 'COMPANY_CR12');
-  const hasIncorp = docs.some((d: any) => d.doc_category === 'CERT_INCORPORATION');
-  const hasKraTcc = docs.some((d: any) => d.doc_category === 'KRA_PIN_TCC');
-
-
+  const checklist = scoringChecklist(db, owner);
+  const hasRegistration = checklistHas(checklist, 'COMPANY_CR12', 'CERT_INCORPORATION', 'NATIONAL_ID') ||
+    docs.some((d: any) => ['COMPANY_CR12', 'CERT_INCORPORATION'].includes(d.doc_category));
+  const hasKraTcc = checklistHas(checklist, 'KRA_TCC');
 
   const bureau = latestCrbEvidence(db, owner.ownerType === 'SME' ? 'SME' : 'INDIVIDUAL', owner.ownerId);
   const kraCheckMatched = checks.some(
@@ -514,7 +523,7 @@ clientSmartRouter.post('/scoring/assess', requireCapability('canAdd'), async (re
       reconciliation: reconciledWithinTolerance ? 18 : 0,
       transactionClassification: parsedStatements.length > 0 ? 13 : hasFinancialDocs ? 10 : 5,
       crossSourceConsistency: hasMpesaStmt && (hasBankStmt || hasFinancialDocs) ? 9 : hasStatements ? 6 : 3,
-      identityDocumentConsistency: (hasCr12 || hasIncorp ? 5 : 0) + (hasKraTcc || kraCheckMatched ? 5 : 2),
+      identityDocumentConsistency: (hasRegistration ? 5 : 0) + (hasKraTcc || kraCheckMatched ? 5 : 2),
     },
 
     requestedAmountKes: targetReqKes,
@@ -562,6 +571,7 @@ clientSmartRouter.post('/scoring/assess', requireCapability('canAdd'), async (re
   const source = {
     actorId:req.auth!.userId, ownerId:owner.ownerId, ownerType:owner.ownerType,
     documents:docs.map(d=>({id:d.id,sha256:d.sha256_hash,category:d.doc_category})),
+    checklist:checklist.flatMap(p=>p.items.map(i=>({key:i.key,state:i.state,source:i.source}))),
     bureauId:bureau?.id ?? null, declared:{yearsOperating,declaredMonthlyRevenueKes,declaredMonthlyExpenseKes,requestedAmountKes},
     existingMonthlyDebtServiceEstimateKes:existingMonthlyDebtServiceKes, facilities:activeFacs,
   };

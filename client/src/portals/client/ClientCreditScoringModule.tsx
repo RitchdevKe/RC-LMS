@@ -27,9 +27,10 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import { apiFetch } from '../../api/client';
 import { AuthUser, formatKes } from '../../types';
 import { Badge } from '../../components/common/Badge';
+import { apiFetch, getStoredToken } from '../../api/client';
+import { DocumentChecklist, pillarCount, stillNeeded, type ChecklistPillar } from './DocumentChecklist';
 
 interface ClientCreditScoringModuleProps {
   user: AuthUser;
@@ -48,15 +49,19 @@ interface QueuedUploadFile {
   title: string;
 }
 
-const DOC_CATEGORIES: Array<{ value: string; label: string; pillar: string }> = [
+const DOC_CATEGORIES: Array<{ value: string; label: string; pillar: string; only?: 'COMPANY' | 'PERSON' }> = [
   { value: 'MPESA_STATEMENT', label: 'M-Pesa Paybill / Till Statement (CSV / PDF)', pillar: 'Statements (40 pts)' },
   { value: 'BANK_STATEMENT', label: 'Bank Account Statement (CSV / PDF)', pillar: 'Statements (40 pts)' },
   { value: 'MANAGEMENT_ACCOUNTS', label: 'Management Accounts', pillar: 'Financials (25 pts)' },
   { value: 'AUDITED_FINANCIALS', label: 'Audited Financial Statements', pillar: 'Financials (25 pts)' },
   { value: 'MRR_CONTRACTS', label: 'MRR / Recurring Customer Contracts', pillar: 'Financials (25 pts)' },
-  { value: 'COMPANY_CR12', label: 'BRS CR12 & Shareholding', pillar: 'Compliance (20 pts)' },
-  { value: 'CERT_INCORPORATION', label: 'Certificate of Incorporation', pillar: 'Compliance (20 pts)' },
-  { value: 'KRA_PIN_TCC', label: 'KRA PIN & Tax Compliance Certificate (TCC)', pillar: 'Compliance (20 pts)' },
+  { value: 'COMPANY_CR12', label: 'BRS CR12', pillar: 'Compliance (20 pts)', only: 'COMPANY' },
+  { value: 'CERT_INCORPORATION', label: 'Company registration certificate', pillar: 'Compliance (20 pts)' },
+  { value: 'KRA_PIN', label: 'KRA PIN certificate', pillar: 'Compliance (20 pts)' },
+  { value: 'KRA_TCC', label: 'KRA Tax Compliance Certificate (TCC)', pillar: 'Compliance (20 pts)' },
+  { value: 'KRA_PIN_TCC', label: 'KRA PIN and TCC in one file', pillar: 'Compliance (20 pts)' },
+  { value: 'NATIONAL_ID', label: 'National ID', pillar: 'Compliance (20 pts)', only: 'PERSON' },
+  { value: 'BUSINESS_PERMIT', label: 'Business permit', pillar: 'Compliance (20 pts)' },
   { value: 'ISP_CAK_LICENCE', label: 'CAK / Sector Operating Licence', pillar: 'Compliance (20 pts)' },
   { value: 'CRB_REPORT', label: 'Metropole / TransUnion CRB Report', pillar: 'CRB Bureau (10 pts)' },
   { value: 'COLLATERAL_DOC', label: 'Collateral Valuation / Title / Asset Schedule', pillar: 'Collateral' },
@@ -72,6 +77,20 @@ const PIPELINE_STAGES = [
 
 function docCategoryLabel(cat: string): string {
   return DOC_CATEGORIES.find((c) => c.value === cat)?.label || cat.replace(/_/g, ' ');
+}
+
+const PILLAR_NAMES: Record<string, string> = {
+  CAT1_STATEMENTS: 'Statements', CAT2_FINANCIALS: 'Financials', CAT3_COMPANY: 'Compliance', CAT4_CRB: 'CRB', COLLATERAL: 'Supporting',
+};
+
+/** What has really happened to an uploaded file, rather than a blanket "parsed". */
+function docStatus(doc: any): { label: string; tone: 'green' | 'gold' | 'teal' } {
+  if (doc.extracted?.type === 'PARSED_STATEMENT_CSV')
+    return doc.extracted.reconciledWithinTolerance ? { label: 'Statement balances', tone: 'green' } : { label: 'Balances need checking', tone: 'gold' };
+  const review = doc.extracted?.documentReview?.status;
+  if (review === 'QUEUED') return { label: 'Being read', tone: 'teal' };
+  if (review === 'REVIEWED') return { label: 'Read by AI', tone: 'green' };
+  return { label: 'Needs manual check', tone: 'gold' };
 }
 
 function formatDateShort(iso?: string | null): string {
@@ -144,6 +163,7 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
     documents: any[];
     runs: any[];
     latestRun: any | null;
+    checklist: ChecklistPillar[];
     checklistCoverage: {
       statements: boolean;
       financials: boolean;
@@ -156,6 +176,7 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
     documents: [],
     runs: [],
     latestRun: null,
+    checklist: [],
     checklistCoverage: {
       statements: false,
       financials: false,
@@ -206,6 +227,7 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
         documents: res.documents || [],
         runs: res.runs || [],
         latestRun: res.latestRun || null,
+        checklist: res.checklist || [],
         checklistCoverage: res.checklistCoverage || {
           statements: false,
           financials: false,
@@ -268,58 +290,8 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
     };
   }, [scoringData.checklistCoverage]);
 
-  const missingCoachItems = useMemo(() => {
-    const c = scoringData.checklistCoverage;
-    const list: Array<{
-      key: string;
-      pillarLabel: string;
-      category: string;
-      defaultTitle: string;
-      points: string;
-      hint: string;
-    }> = [];
-    if (!c.statements) {
-      list.push({
-        key: 'stmt',
-        pillarLabel: 'Bank / M-Pesa Statements',
-        category: 'MPESA_STATEMENT',
-        defaultTitle: '6-Month M-Pesa Paybill Statement',
-        points: '+40 pts',
-        hint: 'Upload 6–12m M-Pesa or Bank CSV so AI verifies operating cashflow & 6 timing windows.',
-      });
-    }
-    if (!c.financials) {
-      list.push({
-        key: 'fin',
-        pillarLabel: 'Financials & MRR Contracts',
-        category: 'MANAGEMENT_ACCOUNTS',
-        defaultTitle: 'YTD Management Accounts 2026',
-        points: '+25 pts',
-        hint: 'Evidence operating margins & recurring customer contracts to strengthen DSCR sizing.',
-      });
-    }
-    if (!c.companyCompliance) {
-      list.push({
-        key: 'comp',
-        pillarLabel: 'BRS CR12 & KRA Tax Compliance',
-        category: 'COMPANY_CR12',
-        defaultTitle: 'BRS CR12 & KRA TCC Certificate',
-        points: '+20 pts',
-        hint: 'Verify registration, directorship & KRA tax standing to unlock higher tier multipliers.',
-      });
-    }
-    if (!c.crb) {
-      list.push({
-        key: 'crb',
-        pillarLabel: 'CRB Bureau Clearance',
-        category: 'CRB_REPORT',
-        defaultTitle: 'Metropole / TransUnion CRB Report',
-        points: '+10 pts',
-        hint: 'A reviewer must record the bureau reference and findings before CRB points are awarded.',
-      });
-    }
-    return list;
-  }, [scoringData.checklistCoverage]);
+  const neededDocs = useMemo(() => scoringData.checklist.flatMap(stillNeeded), [scoringData.checklist]);
+  const categories = DOC_CATEGORIES.filter((c) => !c.only || c.only === (user.smeId ? 'COMPANY' : 'PERSON'));
 
   const filteredHistoryRuns = useMemo(() => {
     const q = historySearch.trim().toLowerCase();
@@ -398,7 +370,7 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
     setDocCategory(cat);
     setTitle(defaultTitle);
     uploadFormRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    onNotify(`Selected "${defaultTitle}" — drop or browse your file below to upload.`);
+    onNotify(`Choose your ${defaultTitle} file below, then press Upload.`);
   };
 
   const handleUploadQueuedDocs = async (e: React.FormEvent) => {
@@ -432,6 +404,21 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
       onError(err instanceof Error ? err.message : 'Document upload failed');
     } finally {
       setUploadingDoc(false);
+    }
+  };
+
+  const openOriginal = async (doc: any) => {
+    try {
+      const res = await fetch(`/api/client-smart/scoring/documents/${doc.id}/source`, { headers: { Authorization: 'Bearer ' + getStoredToken() } });
+      if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || 'Could not open the original file.');
+      const url = URL.createObjectURL(await res.blob());
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = doc.file_name;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (err: unknown) {
+      onError(err instanceof Error ? err.message : 'Could not open the original file.');
     }
   };
 
@@ -574,7 +561,7 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
                     Qualified Offer ({latest.assessment_no})
                   </span>
                   <div className="flex items-center gap-1.5">
-                    {latest.is_provisional && <p className="text-xs">Missing evidence is unscored. Any limit is indicative and requires credit review.</p>}
+                    {latest.is_provisional ? <p className="text-xs">Missing evidence is unscored. Any limit is indicative and requires credit review.</p> : null}
                     {latest.is_provisional ? <Badge tone="gold">Provisional</Badge> : <Badge tone="teal">Full Score</Badge>}
                     <Badge tone={gradeBadgeTone(latest.risk_grade)}>Grade {latest.risk_grade}</Badge>
                   </div>
@@ -769,24 +756,19 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
                   </div>
                 </div>
 
-                {/* Coach banner inside card if pillars missing */}
-                {missingCoachItems.length > 0 && (
-                  <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
-                    <div className="flex items-center gap-2 text-amber-950">
-                      <TrendingUp className="h-4 w-4 text-amber-700 shrink-0" />
-                      <span>
-                        <strong>Boost Your Limit:</strong> {missingCoachItems.length} core pillar(s) still missing (
-                        {missingCoachItems.map((m) => m.points).join(', ')} available).
-                      </span>
+                {neededDocs.length > 0 && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50/70 p-3 text-xs">
+                    <div className="flex min-w-0 flex-1 items-start gap-2 text-amber-950">
+                      <TrendingUp className="h-4 w-4 shrink-0 text-amber-700" />
+                      <span><strong>Still needed:</strong> {neededDocs.map((n) => n.label).join(', ')}.</span>
                     </div>
                     <button
                       type="button"
-                      onClick={() =>
-                        focusUploadForCategory(missingCoachItems[0].category, missingCoachItems[0].defaultTitle)
-                      }
-                      className="rounded-lg bg-amber-700 hover:bg-amber-800 px-3 py-1.5 text-[11px] font-bold text-white shrink-0"
+                      disabled={readOnly}
+                      onClick={() => focusUploadForCategory(neededDocs[0].category, neededDocs[0].label)}
+                      className="shrink-0 rounded-lg bg-amber-700 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-amber-800 disabled:opacity-50"
                     >
-                      Unlock {missingCoachItems[0].pillarLabel} &rarr;
+                      Upload {neededDocs[0].label}
                     </button>
                   </div>
                 )}
@@ -803,31 +785,8 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
             </div>
           )}
 
-          {/* BOOST YOUR SCORE & LIMIT COACH CARDS */}
-          {missingCoachItems.length > 0 && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-              {missingCoachItems.map((item) => (
-                <div
-                  key={item.key}
-                  className="rounded-2xl border border-amber-200/80 bg-white p-4 shadow-xs flex flex-col justify-between gap-3 text-xs"
-                >
-                  <div>
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-bold text-[#162E6E]">{item.pillarLabel}</span>
-                      <Badge tone="gold">{item.points}</Badge>
-                    </div>
-                    <p className="mt-1.5 text-[11px] text-[#4A5878] leading-relaxed">{item.hint}</p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => focusUploadForCategory(item.category, item.defaultTitle)}
-                    className="inline-flex items-center justify-center gap-1 rounded-xl border border-[#162E6E]/20 bg-[#F7F9FE] hover:bg-blue-50 py-1.5 font-semibold text-[#162E6E]"
-                  >
-                    Upload to Unlock <ArrowRight className="w-3 h-3" />
-                  </button>
-                </div>
-              ))}
-            </div>
+          {scoringData.checklist.length > 0 && (
+            <DocumentChecklist pillars={scoringData.checklist} disabled={Boolean(readOnly)} onUpload={focusUploadForCategory} />
           )}
 
           {/* 1C. WORKBENCH: INTERACTIVE EVIDENCE VAULT + AI CONTEXT & TIMING INTELLIGENCE */}
@@ -853,32 +812,15 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
 
                 {/* Click + Drag-Drop Interactive 4 Pillar Tiles */}
                 <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 text-[11px]">
-                  {[
-                    {
-                      label: 'Statements (40pt)',
-                      ok: scoringData.checklistCoverage.statements,
-                      cat: 'MPESA_STATEMENT',
-                      defTitle: '6-Month M-Pesa Paybill Statement',
-                    },
-                    {
-                      label: 'Financials (25pt)',
-                      ok: scoringData.checklistCoverage.financials,
-                      cat: 'MANAGEMENT_ACCOUNTS',
-                      defTitle: 'Management Accounts YTD',
-                    },
-                    {
-                      label: 'Company Docs (20pt)',
-                      ok: scoringData.checklistCoverage.companyCompliance,
-                      cat: 'COMPANY_CR12',
-                      defTitle: 'BRS CR12 & KRA TCC',
-                    },
-                    {
-                      label: 'CRB Report (10pt)',
-                      ok: scoringData.checklistCoverage.crb,
-                      cat: 'CRB_REPORT',
-                      defTitle: 'Metropole CRB Clearance',
-                    },
-                  ].map((slot) => {
+                  {scoringData.checklist.map((pillar) => {
+                    const next = stillNeeded(pillar)[0];
+                    const slot = {
+                      label: { statements: 'Statements', financials: 'Financials', companyCompliance: user.smeId ? 'Company docs' : 'ID & KRA', crb: 'CRB report' }[pillar.key] || pillar.label,
+                      count: pillarCount(pillar),
+                      ok: pillar.done,
+                      cat: next?.category || pillar.items[0].category,
+                      defTitle: docCategoryLabel(next?.category || pillar.items[0].category),
+                    };
                     const isSelected =
                       docCategory === slot.cat ||
                       (slot.cat === 'MPESA_STATEMENT' && docCategory === 'BANK_STATEMENT');
@@ -907,7 +849,7 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
                         <CheckCircle2
                           className={`h-3.5 w-3.5 shrink-0 ${slot.ok ? 'text-emerald-600' : 'text-slate-300'}`}
                         />
-                        <span className="truncate">{slot.label}</span>
+                        <span className="min-w-0"><span className="block truncate">{slot.label}</span><span className="block text-[10px] font-normal">{slot.count}</span></span>
                       </div>
                     );
                   })}
@@ -967,8 +909,13 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
                         className="flex items-center justify-between gap-2 rounded-lg bg-white border border-blue-100 px-2.5 py-1.5 text-[11px]"
                       >
                         <span className="truncate font-mono text-[#0F1B3D]">
-                          {qf.name} ({formatBytes(qf.size)}) &rarr; {qf.category}
+                          {qf.name} ({formatBytes(qf.size)})
                         </span>
+                        <select aria-label={'Document type for ' + qf.name} value={qf.category}
+                          onChange={(e) => setQueuedFiles((prev) => prev.map((f) => (f.id === qf.id ? { ...f, category: e.target.value } : f)))}
+                          className="ml-auto w-44 rounded-lg border border-[#DCE4F2] bg-[#F7F9FE] px-2 py-1 font-semibold text-[#162E6E]">
+                          {categories.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
+                        </select>
                         <button
                           type="button"
                           aria-label={'Remove ' + qf.name} onClick={() => setQueuedFiles((prev) => prev.filter((item) => item.id !== qf.id))}
@@ -994,7 +941,7 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
                       }}
                       className="w-full rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] px-3 py-2 font-semibold text-[#162E6E]"
                     >
-                      {DOC_CATEGORIES.map((c) => (
+                      {categories.map((c) => (
                         <option key={c.value} value={c.value}>
                           {c.label}
                         </option>
@@ -1064,7 +1011,7 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
                           <div className="min-w-0">
                             <div className="font-bold text-[#162E6E] truncate">{d.title}</div>
                             <div className="text-[11px] text-[#4A5878]">
-                              <code>{d.file_name}</code> &bull; {d.policy_pillar} &bull; {d.coverage_months || 0} mo
+                              <code>{d.file_name}</code> &bull; {docCategoryLabel(d.doc_category)}{d.coverage_months && d.policy_pillar === 'CAT1_STATEMENTS' ? <> &bull; {d.coverage_months} mo</> : null}
                               &bull; SHA <code>{String(d.sha256_hash).slice(0, 8)}</code>
                             </div>
                             {d.extracted?.type === 'PARSED_STATEMENT_CSV' && (
@@ -1076,7 +1023,7 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
                           </div>
                         </div>
                         <div className="flex items-center gap-1.5">
-                          <Badge tone="teal">{d.ai_status}</Badge>
+                          <Badge tone={docStatus(d).tone}>{docStatus(d).label}</Badge>
                           <button
                             type="button"
                             onClick={() => setInspectedDoc(d)}
@@ -1112,8 +1059,8 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
                     2. Run Autonomous AI Assessment
                   </div>
                   <p className="text-[11px] text-[#4A5878]">
-                    If statements are PDFs without CSV rows, optionally enter monthly cashflow averages below so the
-                    AI sizes your limit accurately.
+                    Upload your statement as a CSV with running balances to get a limit. Amounts typed below are only a
+                    guide: they are not verified and do not give a limit on their own.
                   </p>
 
                   <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
@@ -1696,7 +1643,7 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
                 <div>
                   <div className="flex items-center gap-2">
                     <span className="font-bold text-base text-[#162E6E]">AI Document Extraction X-Ray</span>
-                    <Badge tone="teal">{inspectedDoc.ai_status}</Badge>
+                    <Badge tone={docStatus(inspectedDoc).tone}>{docStatus(inspectedDoc).label}</Badge>
                   </div>
                   <p className="text-[#4A5878] mt-1">{inspectedDoc.title}</p>
                 </div>
@@ -1716,7 +1663,7 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-[#4A5878]">Policy v1.0 Pillar</span>
-                  <span className="font-semibold text-[#162E6E]">{inspectedDoc.policy_pillar}</span>
+                  <span className="font-semibold text-[#162E6E]">{PILLAR_NAMES[inspectedDoc.policy_pillar] || inspectedDoc.policy_pillar}</span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-[#4A5878]">Coverage &amp; Size</span>
@@ -1773,7 +1720,7 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
                     AI Compliance &amp; Document Signals
                   </h4>
                   <p className="rounded-xl border border-slate-200 p-3 text-[#0F1B3D]">
-                    {inspectedDoc.extracted?.summaryNote || 'Document verified and indexed for underwriting.'}
+                    {inspectedDoc.extracted?.summaryNote || 'Uploaded for evidence review.'}
                   </p>
                   <div className="flex flex-wrap gap-1.5">
                     {(inspectedDoc.extracted?.detectedSignals || []).length > 0 ? (
@@ -1790,7 +1737,11 @@ export const ClientCreditScoringModule: React.FC<ClientCreditScoringModuleProps>
               )}
             </div>
 
-            <div className="border-t border-slate-100 pt-4 flex justify-end">
+            <div className="border-t border-slate-100 pt-4 flex flex-wrap justify-end gap-2">
+              <button type="button" onClick={() => openOriginal(inspectedDoc)}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[#0149C5]/30 px-4 py-2 font-semibold text-[#0149C5] hover:bg-blue-50">
+                <Download className="h-3.5 w-3.5" /> Download original
+              </button>
               <button
                 type="button"
                 onClick={() => setInspectedDoc(null)}

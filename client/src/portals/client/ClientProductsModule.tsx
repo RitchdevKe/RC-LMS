@@ -283,6 +283,8 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
   const [includeMrr, setIncludeMrr] = useState<boolean>(applyForm.mrrKes > 0);
   const [preferSplitRepay, setPreferSplitRepay] = useState<boolean>(false);
   const [declaredTruth, setDeclaredTruth] = useState<boolean>(false);
+  // A second tap arrives before the button is redrawn as disabled.
+  const sending = React.useRef(false);
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [draftSavedAt, setDraftSavedAt] = useState<string | null>(null);
   const [storedDraftAvailable, setStoredDraftAvailable] = useState<ClientApplyFormState | null>(null);
@@ -615,6 +617,8 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
     }
     const chosen = clientProducts.find((p) => p.id === quickApplyModal.productId);
     if (!chosen) return onError('This product is not currently available. Refresh the catalogue.');
+    if (sending.current) return;
+    sending.current = true;
     setQuickApplySubmitting(true);
     try {
       const res = await apiFetch<{ application: ApplicationRow }>('/credit/applications', {
@@ -636,6 +640,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
     } catch (err: unknown) {
       onError(err instanceof Error ? err.message : 'Quick application submission failed');
     } finally {
+      sending.current = false;
       setQuickApplySubmitting(false);
     }
   };
@@ -694,6 +699,8 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
       onError('Confirm the borrower accuracy declaration to submit.');
       return;
     }
+    if (sending.current) return;
+    sending.current = true;
     setSubmitting(true);
     try {
       const notesMerged = [
@@ -735,6 +742,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
     } catch (err: unknown) {
       onError(err instanceof Error ? err.message : 'Application submission failed');
     } finally {
+      sending.current = false;
       setSubmitting(false);
     }
   };
@@ -788,6 +796,8 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
     }
     const chosen = clientProducts.find((p) => p.id === cloneModal.productId);
     if (!chosen) return onError('This product is not currently available. Refresh the catalogue.');
+    if (sending.current) return;
+    sending.current = true;
     setCloneSubmitting(true);
     try {
       const res = await apiFetch<{ application: ApplicationRow }>('/credit/applications', {
@@ -810,6 +820,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
     } catch (err: unknown) {
       onError(err instanceof Error ? err.message : 'Failed to submit cloned application');
     } finally {
+      sending.current = false;
       setCloneSubmitting(false);
     }
   };
@@ -839,8 +850,8 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
       a.tenor_days,
       (Number(a.monthly_revenue_cents || 0) / 100).toFixed(2),
       (Number(a.monthly_expense_cents || 0) / 100).toFixed(2),
-      a.affordability_status || 'PASS',
-      a.risk_grade || 'B',
+      a.affordability_status || 'Pending',
+      a.risk_grade || 'Pending',
       a.created_at.slice(0, 10),
       `"${(a.purpose || '').replace(/"/g, '""')}"`,
     ]);
@@ -1959,7 +1970,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                     />
                     <span className="text-slate-600 leading-relaxed">
                       I confirm that the financial disclosures above reflect true business operations for{' '}
-                      <strong>{user.fullName}</strong> and authorize MKASH underwriting verification.
+                      <strong>{kyc?.profile?.full_name || user.fullName}</strong> and authorize MKASH underwriting verification.
                     </span>
                   </label>
 
@@ -2286,7 +2297,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
 
                     <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
                       <div className="flex items-center gap-3 text-[11px] text-[#4A5878]">
-                        <span>Affordability: <strong>{app.affordability_status || 'PASS'}</strong></span>
+                        <span>Affordability: <strong>{(app.affordability_status || 'Pending').replace(/_/g, ' ')}</strong></span>
                         <span>Risk Grade: <strong>{app.risk_grade || 'Pending'}</strong></span>
                       </div>
                       <div className="flex flex-wrap items-center gap-2">
@@ -2557,7 +2568,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                 </div>
                 <div>
                   <span className="text-[#4A5878]">Affordability Check</span>
-                  <p className="font-bold text-emerald-800 mt-0.5">{selectedApp.affordability_status || 'PASS'}</p>
+                  <p className="font-bold text-emerald-800 mt-0.5">{(selectedApp.affordability_status || 'Pending').replace(/_/g, ' ')}</p>
                 </div>
               </div>
 

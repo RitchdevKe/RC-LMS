@@ -1,6 +1,7 @@
 import { SalaryStatement } from '../../components/SalaryStatement';
 import { mayDo } from '../../utils/access';
 import {StatementButton} from '../../components/LoanStatement';
+import { BorrowerRequests } from './BorrowerRequests';
 import { useEffect, useState } from 'react';
 import { apiFetch } from '../../api/client';
 import { formatKes, type AuthUser } from '../../types';
@@ -303,6 +304,7 @@ export function RepaymentCards({family,user,facilities=emptyRows,advances=emptyR
  return <div className="space-y-3 text-xs text-[#162E6E]">
   {notice&&<p className="rounded-xl bg-emerald-50 p-3 font-semibold text-emerald-900" role="status">{notice}</p>}
   {error&&<p role="alert">{error}</p>}
+  {!selected&&<BorrowerRequests family={family} version={ctx}/>}
   <Review rows={pending} refresh={()=>{message('Payment request updated.');reload()}}/>
   {!queueOnly&&<>
     <div className="flex flex-wrap items-center justify-between gap-2">

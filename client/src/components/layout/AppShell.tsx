@@ -199,7 +199,7 @@ export const AppShell: React.FC<{
       : user.portal === 'EMPLOYEE'
       ? 'EMPLOYEE SALARY ADVANCE'
       : user.portal === 'CLIENT'
-      ? 'CLIENT BORROWER PORTAL'
+      ? 'SME PORTAL'
       : 'AFFILIATE PARTNER PORTAL';
 
   const SidebarBody = (isMobile: boolean) => (

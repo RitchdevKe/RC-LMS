@@ -27,6 +27,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { canSettleStk, resolveDarajaConfig } from '../domain/mpesaStk.js';
+import { resolveC2bConfig } from '../domain/mpesaDaraja.js';
+import { completeDrawdownRequest } from './facilityRequests.js';
 import { allowsDemoData, getDb, newId, runInTx } from '../db/index.js';
 import { requireAuth, requireCapability, requirePortal, requireSubmodule } from '../middleware/auth.js';
 import { hasCapability } from '../domain/rbac.js';
@@ -534,7 +536,7 @@ creditRouter.post(
       res.status(400).json({ error: 'structure must be TERM, REVOLVING, or ADVANCE' });
       return;
     }
-    if (b.tenorDays !== undefined && (typeof b.tenorDays !== 'number' || !Number.isFinite(b.tenorDays) || b.tenorDays < 1 || b.tenorDays > 3650)) {
+    if (b.tenorDays !== undefined && (typeof b.tenorDays !== 'number' || !Number.isInteger(b.tenorDays) || b.tenorDays < 1 || b.tenorDays > 3650)) {
       res.status(400).json({ error: 'tenorDays must be between 1 and 3650 days' });
       return;
     }
@@ -572,6 +574,8 @@ creditRouter.post(
     const reqCents = kesToCents(b.requestedAmountKes);
     if (b.productFamily==='PAYROLL_FINANCING' && (!Number.isSafeInteger(reqCents) || reqCents<1 || reqCents/100!==b.requestedAmountKes))
       return void res.status(400).json({error:'Enter a positive loan amount with at most two decimal places.'});
+    if (!Number.isSafeInteger(reqCents) || reqCents / 100 !== b.requestedAmountKes)
+      return void res.status(400).json({ error: 'Enter an amount with at most two decimal places.' });
     // Product minimum sets the size of the line, not a minimum payroll draw.
     if (b.productFamily!=='PAYROLL_FINANCING' && reqCents < product.min_amount_cents) {
       res.status(400).json({
@@ -659,9 +663,19 @@ creditRouter.post(
         return void res.status(409).json({error:'Payroll request exceeds the available limit.'});
       }
     }
-    const cnt = (db.prepare(`SELECT COUNT(*) AS cnt FROM credit_applications`).get() as { cnt: number }).cnt;
+    if (req.auth!.portal !== 'ADMIN') {
+      // A double tap or a resend on a slow connection must not create a second application.
+      const repeat = db.prepare(`SELECT application_no, created_at FROM credit_applications WHERE borrower_type=? AND borrower_id=? AND product_id=?
+        AND requested_amount_cents=? AND tenor_days=? AND structure=? AND purpose=? AND status='SUBMITTED' ORDER BY rowid DESC LIMIT 1`)
+        .get(borrowerType, borrowerId, product.id, reqCents, b.tenorDays || 180, b.structure || 'TERM', b.purpose.trim());
+      if (repeat && Date.now() - Date.parse(String(repeat.created_at)) < 120_000)
+        return void res.status(409).json({ error: `This application was already received as ${repeat.application_no}.` });
+    }
+    let seq = (db.prepare(`SELECT COUNT(*) AS cnt FROM credit_applications`).get() as { cnt: number }).cnt + 104;
+    const number = () => `APP-${todayNairobiISO().slice(0, 4)}-${String(seq).padStart(4, '0')}`;
+    while (db.prepare('SELECT 1 FROM credit_applications WHERE application_no=?').get(number())) seq += 1;
     const id = newId('app');
-    const appNo = `APP-${todayNairobiISO().slice(0, 4)}-${String(cnt + 104).padStart(4, '0')}`;
+    const appNo = number();
     const now = nowNairobiISO();
 
     const arrCents = kesToCents(b.arrKes || (b.mrrKes ? b.mrrKes * 12 : 0));
@@ -2138,7 +2152,12 @@ creditRouter.get(
       ).all(owner.type, owner.id);
       const gateway = resolveDarajaConfig(db);
       const stkAvailable = allowsDemoData(db) || (gateway.baseUrl === 'https://api.safaricom.co.ke' && canSettleStk(gateway, 'FACILITY_REPAYMENT'));
-      res.json({ facilities, receipts, drawdowns, stkAvailable });
+      // Only offer the Paybill while payments to it reach MKASH on their own.
+      const c2b = resolveC2bConfig(db);
+      const paybillOn = allowsDemoData(db) || (c2b.env === 'production' && c2b.isC2bLiveConfigured && Boolean(c2b.webhookSecret) &&
+        Boolean(db.prepare("SELECT 1 FROM audit_events WHERE action='MPESA_C2B_URLS_REGISTERED' AND entity_id=? AND json_extract(after_json,'$.mode')='LIVE_DARAJA'").get(c2b.shortcode)));
+      const company = companyDetails(db);
+      res.json({ facilities, receipts, drawdowns, stkAvailable, payTo: { paybill: paybillOn ? company.paybill || null : null, bank: company.settlementBank || null } });
       return;
     }
     if (req.auth!.portal === 'SME') {
@@ -2327,6 +2346,7 @@ creditRouter.post(
       );
 
       matchFacilityStatement(db,String(statement.id),'PAYMENT_INSTRUCTION',instructionId,drwNo,req.auth!.userId);
+      completeDrawdownRequest(db, fac.id, amtCents, req.auth!.userId);
       const recAcct =
         fac.product_family === 'DIGITAL_INFRASTRUCTURE'
           ? '1240'

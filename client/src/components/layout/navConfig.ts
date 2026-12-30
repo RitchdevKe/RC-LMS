@@ -325,7 +325,7 @@ export const PORTAL_NAVS: Record<Exclude<PortalType, 'ADMIN'>, NavModule[]> = {
       label: 'Facilities',
       iconName: 'Landmark',
       children: [
-        { id: 'client:facilities', label: 'Active Loans' },
+        { id: 'client:facilities', label: 'Loans & Statements' },
         { id: 'client:schedules', label: 'Schedules' },
       ],
     },

@@ -1180,6 +1180,25 @@ CREATE TABLE IF NOT EXISTS manual_repayments (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS manual_repayment_pending ON manual_repayments(channel,reference) WHERE status='PENDING';
 
+-- Payments a borrower says they sent, and money they ask for from an approved credit line.
+CREATE TABLE IF NOT EXISTS facility_requests (
+  id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL CHECK(kind IN ('PAYMENT','DRAWDOWN')),
+  facility_id TEXT NOT NULL REFERENCES facilities(id),
+  amount_cents INTEGER NOT NULL CHECK(amount_cents>0),
+  channel TEXT,
+  reference TEXT COLLATE NOCASE,
+  value_date TEXT,
+  note TEXT,
+  status TEXT NOT NULL DEFAULT 'PENDING' CHECK(status IN ('PENDING','DONE','DECLINED','WITHDRAWN')),
+  decision_note TEXT,
+  created_by TEXT NOT NULL REFERENCES users(id),
+  created_at TEXT NOT NULL,
+  decided_by TEXT REFERENCES users(id),
+  decided_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS facility_request_payment ON facility_requests(channel,reference) WHERE kind='PAYMENT' AND status='PENDING';
+
 -- One inbound payment may clear several advances or cover part of one.
 CREATE TABLE IF NOT EXISTS advance_payment_allocations (
   statement_id TEXT NOT NULL REFERENCES reconciliation_entries(id),

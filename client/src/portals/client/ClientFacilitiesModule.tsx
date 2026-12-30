@@ -22,6 +22,7 @@ import {
   X,
 } from 'lucide-react';
 import { apiFetch } from '../../api/client';
+import { FacilityRequest, PayTo, PayToDetails, RequestFunds, RequestList } from './FacilityRequests';
 import { AuthUser, formatKes } from '../../types';
 import { Badge } from '../../components/common/Badge';
 import { MpesaStkPushModal, StkPushSession } from '../../components/common/MpesaStkPushModal';
@@ -126,6 +127,9 @@ interface ClientFacilitiesModuleProps {
   activeNav: string;
   facilities: FacilityRow[];
   receipts: ReceiptRow[];
+  payTo?: PayTo;
+  requests: FacilityRequest[];
+  canRequest: boolean;
   drawdowns: Array<{id:string; drawdown_no:string; facility_id:string; outstanding_cents:number}>;
   defaultPhone?: string;
   canPay: boolean;
@@ -180,6 +184,9 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
   canPay,
   stkAvailable,
   drawdowns,
+  payTo,
+  requests,
+  canRequest,
   onReload,
   onNotify,
   onError,
@@ -201,7 +208,7 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
     facilityNo: string;
     drawdownId: string;
     amountKes: number;
-    channel: 'MPESA' | 'BANK_TRANSFER' | 'CHEQUE';
+    channel: 'MPESA' | 'MPESA_CODE' | 'BANK_TRANSFER' | 'CHEQUE';
     externalRef: string;
     phone: string;
     label: string;
@@ -253,17 +260,21 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
     return () => { current = false; };
   }, [user.userId, facilities]);
 
+  const [payError, setPayError] = useState('');
   const openInPlacePayModal = (facId: string, amountKes: number, label: string) => {
     const fac = facilities.find((item) => item.id === facId);
     if (!fac || fac.outstanding_principal_cents <= 0) return;
     const open = drawdowns.filter(d => d.facility_id === facId && d.outstanding_cents > 0);
     const unassigned = Math.max(0, fac.outstanding_principal_cents - open.reduce((sum,d)=>sum+d.outstanding_cents,0));
     const target = unassigned === 0 ? open[0] : undefined;
+    // Finance confirms bank and M-PESA code payments, so those may include interest.
+    const interest = stkAvailable ? 0 : fac.accrued_interest_fees_cents;
+    setPayError('');
     setPayModal({
       drawdownId: target?.id || '',
       facilityId: facId,
       facilityNo: fac?.facility_no || 'Facility',
-      amountKes: Math.min(amountKes,(target?.outstanding_cents ?? unassigned)/100),
+      amountKes: Math.min(amountKes,((target?.outstanding_cents ?? unassigned)+interest)/100),
       channel: stkAvailable ? 'MPESA' : 'BANK_TRANSFER',
       externalRef: '',
       phone: defaultPhone || '',
@@ -277,6 +288,7 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
   const handleSubmitInPlacePayment = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!payModal) return;
+    setPayError('');
     setPayingInPlace(true);
     try {
       if (payModal.channel === 'MPESA') {
@@ -297,24 +309,24 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
         );
         return;
       }
-      await apiFetch('/sme/repayments/manual', {
+      const { message } = await apiFetch<{ message?: string }>('/sme/repayments/manual', {
         method: 'POST',
         body: JSON.stringify({
           facilityId: payModal.facilityId,
             drawdownId: payModal.drawdownId || undefined,
-          channel: payModal.channel,
+          channel: payModal.channel === 'MPESA_CODE' ? 'MPESA' : payModal.channel,
           externalRef: payModal.externalRef.trim(),
           amountKes: Number(payModal.amountKes),
         }),
       });
-      onNotify(
+      onNotify(message ||
         `Repayment of ${formatKes(Number(payModal.amountKes) * 100)} recorded against ${payModal.facilityNo}.`
       );
       setPayModal(null);
       await onReload();
 
     } catch (err: unknown) {
-      onError(err instanceof Error ? err.message : 'Repayment submission failed');
+      setPayError(err instanceof Error ? err.message : 'Repayment submission failed');
     } finally {
       setPayingInPlace(false);
     }
@@ -707,6 +719,8 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
             </div>
           </div>
 
+          <RequestList kind="DRAWDOWN" requests={requests} canChange={canRequest} onReload={onReload} onError={onError} />
+
           {/* UPGRADED FACILITY CARDS */}
           {filteredFacilities.length === 0 ? (
             <div className="rounded-2xl border border-[#DCE4F2] bg-white p-10 text-center space-y-3">
@@ -870,6 +884,8 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
                           </button>
                         </div>
                       )}
+
+                      {canRequest && <RequestFunds facility={f} requests={requests} onReload={onReload} onNotify={onNotify} />}
 
                       {/* Action Footer */}
                       <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
@@ -1501,7 +1517,7 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
                 <h3 className="text-base font-bold text-[#162E6E]">
                   Pay {payModal.facilityNo} ({payModal.label})
                 </h3>
-                <p className="text-[#4A5878]">Record repayment immediately without leaving this view.</p>
+                <p className="text-[#4A5878]">{payModal.channel === 'MPESA' ? 'We send a prompt to your phone.' : payModal.channel === 'CHEQUE' ? 'Your balance changes once the cheque clears.' : 'Pay first, then enter the reference. Finance confirms it and your balance updates.'}</p>
               </div>
               <button
                 type="button"
@@ -1528,13 +1544,14 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
                 onChange={(e) =>
                   setPayModal({
                     ...payModal,
-                    channel: e.target.value as 'MPESA' | 'BANK_TRANSFER' | 'CHEQUE',
+                    channel: e.target.value as 'MPESA' | 'MPESA_CODE' | 'BANK_TRANSFER' | 'CHEQUE',
                   })
                 }
                 className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2 font-semibold"
               >
                 {stkAvailable && <option value="MPESA">M-Pesa STK Push</option>}
-                <option value="BANK_TRANSFER">Bank Transfer</option>
+                <option value="BANK_TRANSFER">I have paid by bank transfer</option>
+                <option value="MPESA_CODE">I have paid by M-PESA</option>
                 <option value="CHEQUE">Cheque</option>
               </select>
             </div>
@@ -1544,13 +1561,15 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
                 type="number"
                 min={0.01}
                 step={0.01}
-                max={allocationBalance}
+                max={allocationBalance + (['BANK_TRANSFER', 'MPESA_CODE'].includes(payModal.channel) ? Number(facilities.find(f => f.id === payModal.facilityId)?.accrued_interest_fees_cents || 0) / 100 : 0)}
                 required
                 value={payModal.amountKes}
                 onChange={(e) => setPayModal({ ...payModal, amountKes: Number(e.target.value) })}
                 className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2 font-mono font-bold"
               />
             </div>
+            {payModal.channel !== 'MPESA' && <PayToDetails payTo={payTo} account={(facilities.find(f => f.id === payModal.facilityId) as any)?.account_no} />}
+            {payError && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 font-semibold text-rose-800">{payError}</p>}
             {payModal.channel === 'MPESA' ? (
               <div>
                 <label className="block font-semibold text-slate-600 mb-1">

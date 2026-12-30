@@ -1761,6 +1761,15 @@ crmRouter.post('/kyc/documents', requirePortal('ADMIN', 'CLIENT', 'SME'), (req, 
     res.status(400).json({ error: 'docType, title, and fileName are required' });
     return;
   }
+  if (!/^[A-Z0-9_]{2,60}$/.test(docType) || title.length > 200) return void res.status(400).json({ error: 'Choose a document type and a title of up to 200 characters.' });
+  if (!/\.(pdf|docx?|xlsx?|csv|txt|jpe?g|png|webp)$/i.test(fileName.trim())) return void res.status(400).json({ error: 'Upload a PDF, Word, Excel, CSV, JPG or PNG file.' });
+  if (expiryDate) {
+    const day = typeof expiryDate === 'string' && /^\d{4}-\d\d-\d\d$/.test(expiryDate) ? new Date(expiryDate + 'T00:00:00Z') : null;
+    if (!day || !Number.isFinite(day.getTime()) || day.toISOString().slice(0, 10) !== expiryDate) return void res.status(400).json({ error: 'Enter a valid expiry date.' });
+    if (req.auth!.portal !== 'ADMIN' && expiryDate < todayNairobiISO()) return void res.status(400).json({ error: 'This document has expired. Upload a current one.' });
+  } else if (req.auth!.portal === 'CLIENT' && docType === 'CR12_OWNERSHIP') {
+    return void res.status(400).json({ error: 'Enter the date the CR12 was issued.' });
+  }
   const resolvedType =
     req.auth!.portal === 'CLIENT' ? clientOwner(req.auth!).type : req.auth!.portal === 'SME' ? 'SME' : subjectType || 'SME';
   const resolvedId =

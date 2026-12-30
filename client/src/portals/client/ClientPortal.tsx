@@ -23,6 +23,11 @@ import { ClientSplitPaymentsModule } from './ClientSplitPaymentsModule';
 import { ClientApplyFormState, ClientProductsModule } from './ClientProductsModule';
 import { ClientFacilitiesModule } from './ClientFacilitiesModule';
 import { ClientTeamModule } from './ClientTeamModule';
+import { FacilityRequest, PayTo, PayToDetails, RequestList } from './FacilityRequests';
+import { COMPANY_DOCUMENTS, CompanyDocument, DOCUMENT_FILES, REQUIRED_DOCUMENTS, documentError, nairobiToday, uploadCompanyDocument } from '../admin/companyDocuments';
+
+// The employer mandate belongs to the Payroll portal.
+const SME_PAPERS = Object.entries(COMPANY_DOCUMENTS).filter(([kind]) => kind !== 'EMPLOYER_MANDATE');
 
 export const ClientPortal: React.FC<{
   user: AuthUser;
@@ -32,7 +37,7 @@ export const ClientPortal: React.FC<{
   user,
   activeNav,
 }) => {
-  const [facData, setFacData] = useState<{ facilities: any[]; receipts: any[]; drawdowns: any[]; stkAvailable?: boolean }>({
+  const [facData, setFacData] = useState<{ facilities: any[]; receipts: any[]; drawdowns: any[]; stkAvailable?: boolean; payTo?: PayTo }>({
     facilities: [],
     drawdowns: [],
     receipts: [],
@@ -61,6 +66,8 @@ export const ClientPortal: React.FC<{
     technicalNotes: '',
   });
 
+  const [requests, setRequests] = useState<FacilityRequest[]>([]);
+  const [paper, setPaper] = useState<CompanyDocument>({ kind: 'BUSINESS_CERTIFICATE' });
   const [payForm, setPayForm] = useState({
     facilityId: '',
     channel: 'MPESA',
@@ -73,7 +80,7 @@ export const ClientPortal: React.FC<{
   const [stkSession, setStkSession] = useState<StkPushSession | null>(null);
   const [submittingPayment, setSubmittingPayment] = useState(false);
   const [docForm, setDocForm] = useState({
-    docType: user.smeId ? 'BUSINESS_CERTIFICATE' : 'MPESA_STATEMENT',
+    docType: 'MPESA_STATEMENT',
     title: '',
     expiryDate: '',
   });
@@ -93,12 +100,13 @@ export const ClientPortal: React.FC<{
     setAgreementsReady(false);
     setAgreementsFailed(false);
     try {
-      const [f, p, a, k, c] = await Promise.all([
-        apiFetch<{ facilities: any[]; receipts: any[]; drawdowns: any[]; stkAvailable?: boolean }>('/credit/facilities'),
+      const [f, p, a, k, c, r] = await Promise.all([
+        apiFetch<{ facilities: any[]; receipts: any[]; drawdowns: any[]; stkAvailable?: boolean; payTo?: PayTo }>('/credit/facilities'),
         apiFetch<{ products: any[] }>('/credit/products'),
         apiFetch<{ applications: any[] }>('/credit/applications'),
         apiFetch<{ profile: any; documents: any[]; checks: any[] }>('/crm/kyc'),
         apiFetch<{ cases: any[] }>('/operations/support-cases'),
+        apiFetch<{ requests: FacilityRequest[] }>('/facility-requests'),
       ]);
       if (request !== loadRequest.current) return;
       setLoaded(true);
@@ -113,6 +121,7 @@ export const ClientPortal: React.FC<{
         setMpesaPhone((prev) => (!prev ? k.profile.phone : prev));
       }
       setCases(c.cases || []);
+      setRequests(r.requests || []);
 
     } catch (e: unknown) {
       if (request === loadRequest.current) {
@@ -140,6 +149,8 @@ export const ClientPortal: React.FC<{
   };
   const allocations = allocationsFor(facility);
   const allocation = payForm.allocation ? allocations.find(a => a.id === payForm.allocation) : (allocations.length === 1 ? allocations[0] : undefined);
+  // Payments that Finance confirms may include interest; the others are applied to principal straight away.
+  const payable = allocation && allocation.cents + (['BANK_TRANSFER', 'MPESA_CODE'].includes(payForm.channel) ? Number(facility?.accrued_interest_fees_cents || 0) : 0);
   const chooseFacility = (id: string, pct?: number) => {
     const options = allocationsFor(payableFacilities.find(f => f.id === id));
     const target = (facility?.id === id ? options.find(a => a.id === allocation?.id) : undefined) ?? (options.length === 1 ? options[0] : undefined);
@@ -169,11 +180,11 @@ export const ClientPortal: React.FC<{
         setStkSession(res.stkRequest);
         setMsg(`M-Pesa STK Push sent to ${mpesaPhone}. Enter your M-Pesa PIN on your handset.`);
       } else {
-        const {receipt} = await apiFetch<{receipt: {receipt_no: string; clearing_status: string}}>('/sme/repayments/manual', {
+        const {receipt, message} = await apiFetch<{receipt?: {receipt_no: string; clearing_status: string}; message?: string}>('/sme/repayments/manual', {
           method: 'POST',
-          body: JSON.stringify({...payment, channel: payForm.channel, externalRef: payForm.externalRef.trim(), valueDate: payForm.valueDate || undefined}),
+          body: JSON.stringify({...payment, channel: payForm.channel === 'MPESA_CODE' ? 'MPESA' : payForm.channel, externalRef: payForm.externalRef.trim(), valueDate: payForm.valueDate || undefined}),
         });
-        setMsg(`Receipt ${receipt.receipt_no} · ${receipt.clearing_status.replace(/_/g, ' ')}`);
+        setMsg(receipt ? `Receipt ${receipt.receipt_no} · ${receipt.clearing_status.replace(/_/g, ' ')}` : message || 'Payment sent to Finance to confirm.');
         setPayForm(prev => ({...prev, allocation: '', amountKes: '', externalRef: '', valueDate: ''}));
         await loadAll();
       }
@@ -226,7 +237,8 @@ export const ClientPortal: React.FC<{
                   className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
                 >
                   {facData.stkAvailable && <option value="MPESA">M-Pesa STK Push</option>}
-                  <option value="BANK_TRANSFER">Bank Transfer</option>
+                  <option value="BANK_TRANSFER">I have paid by bank transfer</option>
+                  <option value="MPESA_CODE">I have paid by M-PESA</option>
                   <option value="CHEQUE">Cheque</option>
                 </select>
               </div>
@@ -237,7 +249,7 @@ export const ClientPortal: React.FC<{
                   required
                   min={0.01}
                   step={0.01}
-                  max={allocation ? allocation.cents / 100 : undefined}
+                  max={payable ? payable / 100 : undefined}
                   aria-label="Amount in KES"
                   value={payForm.amountKes}
                   onChange={(e) => setPayForm({ ...payForm, amountKes: e.target.value })}
@@ -248,7 +260,8 @@ export const ClientPortal: React.FC<{
                 {[25,50,100].map(pct=><button type="button" key={pct} className="rounded-xl border px-3 py-3" onClick={()=>chooseFacility(facility.id,pct/100)}>{pct===100?'Full Balance':pct+'%'}</button>)}
                 {allocation.cents>=5000000 && <button type="button" className="rounded-xl border px-3 py-3" onClick={()=>setPayForm({...payForm,amountKes:'50000'})}>KES 50k</button>}
               </div>}
-              {!facData.stkAvailable && <p>M-PESA prompts are unavailable. Use a bank reference or cheque.</p>}
+              <PayToDetails payTo={facData.payTo} account={facility?.account_no} />
+              {!facData.stkAvailable && <p>M-PESA prompts are not available right now. Pay first, then enter the M-PESA code or bank reference here.</p>}
               {payForm.channel === 'MPESA' ? (
                 <div>
                   <label className="mb-1 block font-semibold text-[#4A5878]">M-Pesa Phone Number</label>
@@ -265,7 +278,7 @@ export const ClientPortal: React.FC<{
                 </div>
               ) : (
                 <div>
-                  <label className="mb-1 block font-semibold text-[#4A5878]">External Reference</label>
+                  <label className="mb-1 block font-semibold text-[#4A5878]">{payForm.channel === 'MPESA_CODE' ? 'M-PESA code' : payForm.channel === 'CHEQUE' ? 'Cheque number' : 'Bank reference'}</label>
                   <input
                     required
                     aria-label="Payment reference" value={payForm.externalRef}
@@ -274,14 +287,14 @@ export const ClientPortal: React.FC<{
                   />
                 </div>
               )}
-              {payForm.channel !== 'MPESA' && <label className="block font-semibold">Value date (defaults to today)
-                <input type="date" className="block w-full rounded-xl border p-2" value={payForm.valueDate}
+              {payForm.channel !== 'MPESA' && <label className="block font-semibold">{payForm.channel === 'CHEQUE' ? 'Cheque date' : 'Date paid'} (defaults to today)
+                <input type="date" max={nairobiToday()} className="block w-full rounded-xl border p-2" value={payForm.valueDate}
                   onChange={e=>setPayForm({...payForm,valueDate:e.target.value})} />
               </label>}
-              {allocation && Number(payForm.amountKes)>0 && Number(payForm.amountKes)*100 <= allocation.cents && <p className="rounded-xl bg-[#F1F6FF] p-3">
+              {allocation && Number(payForm.amountKes)>0 && payForm.channel === 'CHEQUE' && Number(payForm.amountKes)*100 <= allocation.cents && <p className="rounded-xl bg-[#F1F6FF] p-3">
                 Balance after clearing · <strong>{formatKes(allocation.cents - Math.round(Number(payForm.amountKes)*100))}</strong>
               </p>}
-              <p>Bank transfers require matching statement evidence. Cheques remain pending until cleared.</p>
+              {payForm.channel !== 'MPESA' && <p>{payForm.channel === 'CHEQUE' ? 'Your balance changes once the cheque clears.' : 'Finance checks the payment against the bank statement, then your balance updates. You can follow it under Payments.'}</p>}
               <button
                 type="submit"
                 disabled={submittingPayment || !allocation || !agreementsReady || (payForm.channel==='MPESA' && !facData.stkAvailable)}
@@ -327,7 +340,7 @@ export const ClientPortal: React.FC<{
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h1 className="font-display text-xl font-extrabold text-[#162E6E]">
-              {user.smeId ? (kyc.profile?.full_name || 'SME Portal') : 'Client Borrower Portal - '+user.fullName}
+              {user.smeId ? (kyc.profile?.full_name || 'SME Portal') : user.fullName}
             </h1>
             <p className="text-xs text-[#4A5878]">
               {user.smeId ? 'Company workspace' : 'Individual & Sole-Proprietor Workspace'} • Activity:{' '}
@@ -405,6 +418,9 @@ export const ClientPortal: React.FC<{
           receipts={facData.receipts}
           canPay={Boolean(canPay)}
           stkAvailable={Boolean(facData.stkAvailable)}
+          payTo={facData.payTo}
+          requests={requests}
+          canRequest={!readOnly && user.role !== 'OPERATIONS_OFFICER'}
           defaultPhone={kyc.profile?.phone}
           drawdowns={facData.drawdowns}
           onReload={loadAll}
@@ -418,6 +434,8 @@ export const ClientPortal: React.FC<{
           }}
         />
       )}
+
+      {(activeNav === 'client:pay' || activeNav === 'client:receipts') && <RequestList kind="PAYMENT" requests={requests} canChange={canPay} onReload={loadAll} onError={setErr} />}
 
       {/* 4A. PAYMENTS > MAKE PAYMENT (DEDICATED REPAYMENT DESK) */}
       {activeNav === 'client:pay' && (
@@ -652,6 +670,15 @@ export const ClientPortal: React.FC<{
             <h2 className="flex items-center gap-2 text-sm font-bold text-[#162E6E]">
               <FileText className="h-4 w-4 text-[#0149C5]" /> Compliance Document Vault ({kyc.documents.length})
             </h2>
+            {user.smeId && (() => {
+              const today = nairobiToday();
+              const held = new Set(kyc.documents.filter((d) => !['REJECTED', 'EXPIRED'].includes(d.status) && !(d.expiry_date && d.expiry_date < today)).map((d) => d.doc_type === 'KRA_TCC' ? 'KRA_TAX_COMPLIANCE' : d.doc_type));
+              const missing = SME_PAPERS.filter(([kind]) => (REQUIRED_DOCUMENTS.includes(kind) || ['KRA_PIN', 'KRA_TAX_COMPLIANCE'].includes(kind)) && !held.has(kind));
+              return missing.length ? <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-amber-950">
+                <p className="font-bold">Still needed</p>
+                <div className="mt-2 flex flex-wrap gap-2">{missing.map(([kind, name]) => <button key={kind} type="button" disabled={Boolean(readOnly)} onClick={() => setPaper({ kind, file: paper.file })} className="rounded-xl border border-amber-300 bg-white px-3 py-1.5 font-semibold">{name}</button>)}</div>
+              </div> : <p className="rounded-xl bg-emerald-50 p-3 font-semibold text-emerald-900">All the main company documents are on file.</p>;
+            })()}
             {kyc.documents.length === 0 ? (
               <div className="rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-6 text-center text-[#4A5878]">
                 No KYC or statement documents uploaded yet.
@@ -665,7 +692,7 @@ export const ClientPortal: React.FC<{
                   <div>
                     <div className="font-bold text-[#162E6E]">{d.title}</div>
                     <div className="text-[11px] text-[#4A5878]">
-                      {d.doc_type} &bull; {d.file_name} · v{d.version}
+                      {COMPANY_DOCUMENTS[d.doc_type] || String(d.doc_type).replace(/_/g, ' ')} &bull; {d.file_name} · v{d.version}{d.expiry_date && <> · expires {d.expiry_date}</>}
                       {d.notes && <p>Review notes · {d.notes}</p>}
                       {d.sha256 ? <button type="button" className="block underline" onClick={() =>
                         downloadKycOriginal(d.id,d.file_name).catch(error => setErr(error.message))
@@ -682,6 +709,48 @@ export const ClientPortal: React.FC<{
             <h2 className="mb-3 flex items-center gap-2 text-sm font-bold text-[#162E6E]">
               <Upload className="h-4 w-4 text-[#17803A]" /> Upload KYC / Statement
             </h2>
+            {user.smeId ? (
+            <form
+              className="space-y-3"
+              onSubmit={async (e) => {
+                e.preventDefault();
+                const form = e.currentTarget;
+                setMsg(null);
+                setErr(null);
+                const problem = documentError(paper);
+                if (problem) return setErr(problem);
+                setUploadingDoc(true);
+                try {
+                  await uploadCompanyDocument(user.smeId!, paper);
+                  form.reset();
+                  setMsg(`${paper.title?.trim() || COMPANY_DOCUMENTS[paper.kind]} uploaded for review.`);
+                  setPaper({ kind: paper.kind });
+                  await loadAll();
+                } catch (error) {
+                  setErr(error instanceof Error ? error.message : 'Document upload failed.');
+                } finally {
+                  setUploadingDoc(false);
+                }
+              }}
+            >
+              <label className="block font-semibold text-[#4A5878]">Document
+                <select value={paper.kind} onChange={(e) => setPaper({ kind: e.target.value, file: paper.file })} className="mt-1 w-full rounded-xl border border-[#DCE4F2] px-3 py-2 font-normal">
+                  {SME_PAPERS.map(([kind, name]) => <option key={kind} value={kind}>{name}</option>)}
+                </select>
+              </label>
+              {paper.kind === 'OTHER' && <label className="block font-semibold text-[#4A5878]">Document name
+                <input required maxLength={120} value={paper.title || ''} onChange={(e) => setPaper({ ...paper, title: e.target.value })} className="mt-1 w-full rounded-xl border border-[#DCE4F2] px-3 py-2 font-normal" />
+              </label>}
+              {paper.kind === 'CR12_OWNERSHIP' ? <label className="block font-semibold text-[#4A5878]">Date issued
+                <input required type="date" max={nairobiToday()} value={paper.issued || ''} onChange={(e) => setPaper({ ...paper, issued: e.target.value })} className="mt-1 w-full rounded-xl border border-[#DCE4F2] px-3 py-2 font-normal" />
+              </label> : <label className="block font-semibold text-[#4A5878]">Expiry date (optional)
+                <input type="date" min={nairobiToday()} value={paper.expiry || ''} onChange={(e) => setPaper({ ...paper, expiry: e.target.value })} className="mt-1 w-full rounded-xl border border-[#DCE4F2] px-3 py-2 font-normal" />
+              </label>}
+              <input required type="file" aria-label="Document file" accept={DOCUMENT_FILES} onChange={(e) => setPaper({ ...paper, file: e.target.files?.[0] })} className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2" />
+              <p className="text-[#4A5878]">PDF, Word, JPG or PNG, up to 8 MB.</p>
+              <button type="submit" disabled={uploadingDoc || Boolean(readOnly)} className="rc-btn-primary w-full rounded-xl py-2.5 font-semibold disabled:opacity-50">{uploadingDoc ? 'Uploading…' : 'Upload document'}</button>
+            </form>
+            ) : (
             <form
               onSubmit={async (e) => {
                 e.preventDefault();
@@ -706,7 +775,7 @@ export const ClientPortal: React.FC<{
                     body: JSON.stringify({...docForm, fileName:file.name, contentBase64}),
                   });
                   form.reset();
-                  setDocForm({docType:user.smeId?'BUSINESS_CERTIFICATE':'MPESA_STATEMENT', title:'', expiryDate:''});
+                  setDocForm({docType:'MPESA_STATEMENT', title:'', expiryDate:''});
                   setMsg(`Document "${docForm.title}" uploaded for review.`);
                   await loadAll();
                 } catch (error) {
@@ -724,12 +793,8 @@ export const ClientPortal: React.FC<{
                   onChange={(e) => setDocForm({ ...docForm, docType: e.target.value })}
                   className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
                 >
-                  {user.smeId && <>
-                    <option value="BUSINESS_CERTIFICATE">Company registration certificate</option>
-                    <option value="CR12_OWNERSHIP">CR12 and ownership</option>
-                    <option value="OWNER_ID">Owner ID</option>
-                  </>}
                   <option value="MPESA_STATEMENT">M-Pesa Statement</option>
+                  <option value="KRA_PIN">KRA PIN certificate</option>
                   <option value="BANK_STATEMENT">Bank Statement</option>
                   <option value="KRA_TAX_COMPLIANCE">KRA Tax Compliance (TCC)</option>
                   <option value="NATIONAL_ID">National ID</option>
@@ -743,12 +808,11 @@ export const ClientPortal: React.FC<{
                 onChange={(e) => setDocForm({ ...docForm, title: e.target.value })}
                 className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
               />
-              {/* MKASH can only verify a CR12 that shows when it expires. */}
               <label className="block font-semibold text-[#4A5878]">
-                Expiry date {docForm.docType === 'CR12_OWNERSHIP' ? '(required for a CR12)' : '(optional)'}
+                Expiry date (optional)
                 <input
                   type="date"
-                  required={docForm.docType === 'CR12_OWNERSHIP'}
+                  min={nairobiToday()}
                   value={docForm.expiryDate}
                   onChange={(e) => setDocForm({ ...docForm, expiryDate: e.target.value })}
                   className="mt-1 w-full rounded-xl border border-[#DCE4F2] px-3 py-2 font-normal"
@@ -756,7 +820,7 @@ export const ClientPortal: React.FC<{
               </label>
               <input
                 required
-                type="file" name="original" aria-label="Original file (up to 8 MiB)"
+                type="file" name="original" accept={DOCUMENT_FILES + ',.csv,.xls,.xlsx'} aria-label="Original file (up to 8 MiB)"
                 className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
               />
               <button
@@ -767,6 +831,7 @@ export const ClientPortal: React.FC<{
                 {uploadingDoc ? 'Uploading…' : 'Upload Document'}
               </button>
             </form>
+            )}
           </div>
         </div>
       )}

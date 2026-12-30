@@ -152,5 +152,17 @@ export function approvalTasksFor(db: DatabaseSync, auth: AuthContext): ApprovalT
     const link = onPayments ? 'payments:inbound' : REPAYMENT_TABS[mine[0]?.family];
     if (mine.length) tasks.push(task('repayments', ['repayment', 'repayments'], mine, link));
   }
+  // Borrowers' payment notices and requests for funds need Finance to act, not a second signature.
+  {
+    const rows = safeAll(db, `SELECT r.id, r.kind, f.product_family AS family, r.created_at, f.obligor_name || ' · ' || f.facility_no AS label
+      FROM facility_requests r JOIN facilities f ON f.id=r.facility_id WHERE r.status='PENDING' AND NOT EXISTS (SELECT 1 FROM payment_receipts p
+        WHERE r.kind='PAYMENT' AND p.facility_id=r.facility_id AND p.channel=r.channel AND upper(trim(p.external_ref))=upper(r.reference))`) as Array<Row & { family: string; kind: string }>;
+    const onPayments = isSubmoduleAllowed(access, 'payments:inbound');
+    const mine = rows.filter((r) => capabilityIn(access, 'canPay', 'payments:inbound', 'loans:register', REPAYMENT_TABS[r.family] || 'loans:register') &&
+      (onPayments || isSubmoduleAllowed(access, REPAYMENT_TABS[r.family])));
+    const paid = mine.filter((r) => r.kind === 'PAYMENT').length, funds = mine.length - paid;
+    if (mine.length) tasks.push({ ...task('borrower-requests', ['', ''], mine, onPayments ? 'payments:inbound' : REPAYMENT_TABS[mine[0].family]),
+      title: [paid && `${paid} ${paid === 1 ? 'payment' : 'payments'} to confirm`, funds && `${funds} ${funds === 1 ? 'request' : 'requests'} for funds`].filter(Boolean).join(' and ') + ' from borrowers' });
+  }
   return tasks.sort((a, b) => b.created_at.localeCompare(a.created_at));
 }

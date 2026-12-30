@@ -14,6 +14,7 @@ import { COLLATERAL_SELECT, computeFsvCents, defaultHaircutFor, effectiveFsvCent
 import { RECEIPT_EVIDENCE_SELECT } from '../domain/receiptEvidence.js';
 import { applyDrawdownPayment, drawdownPaymentError, facilityStatement, matchFacilityStatement } from '../domain/drawdownSettlement.js';
 import { selfImportedEvidence } from '../domain/outboundEvidence.js';
+import { reportPayment } from './facilityRequests.js';
 import { Router } from 'express';
 import { getDb, newId, runInTx } from '../db/index.js';
 import { hashPassword } from '../db/seed.js';
@@ -778,7 +779,11 @@ smeRouter.post(
           obligor_id: string;
           obligor_name: string;
           product_family: string;
+          structure: string;
+          approved_limit_cents: number;
           outstanding_principal_cents: number;
+          accrued_interest_fees_cents: number;
+          maturity_date: string | null;
           status: string;
         }
       | undefined;
@@ -803,6 +808,19 @@ smeRouter.post(
 
     const amountCents = kesToCents(amountKes);
     const isCheque = channel === 'CHEQUE';
+    if (req.auth!.portal === 'CLIENT' && !isCheque) {
+      // A borrower cannot import MKASH's bank statement, so a payment that is not on one yet goes to Finance to confirm.
+      const reference = externalRef.trim(), paid = valueDate || todayNairobiISO(), day = new Date(`${paid}T00:00:00Z`);
+      if (!Number.isSafeInteger(amountCents) || Math.abs(amountKes * 100 - amountCents) > 0.000001
+          || !Number.isFinite(day.getTime()) || day.toISOString().slice(0, 10) !== paid || paid > todayNairobiISO())
+        return void res.status(400).json({ error: 'Use an amount accurate to cents and a valid value date on or before today.' });
+      if (db.prepare('SELECT 1 FROM payment_receipts WHERE channel = ? AND UPPER(TRIM(external_ref)) = UPPER(?)').get(channel, reference))
+        return void res.status(409).json({ error: 'This payment reference is already recorded for the selected channel.' });
+      if (!facilityStatement(db, fac.id, 'INBOUND', channel, reference, amountCents, paid, undefined, req.auth!.userId)) {
+        const out = reportPayment(db, req.auth!, fac, { channel, reference, cents: amountCents, date: paid, note: proofNotes });
+        return void res.status(out.status).json(out.body);
+      }
+    }
     const linked=payrollInvoice(db,fac.id,drawdownId);
     const invalid=linked&&invoicePaymentError(linked,fac.id,amountCents);
     if(invalid)return void res.status(400).json({error:invalid});
