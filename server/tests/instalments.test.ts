@@ -14,7 +14,17 @@ test('Agreed instalments: fixed monthly interest, exact totals, part months by t
   const rows = agreedInstalments({ start: '2026-10-13', end: '2027-10-13', principal: 22000000, rateBps: 275, months: true });
   assert.equal(rows.length, 12);
   assert.ok(rows.every((r) => r.interestCents === 605000));
-  assert.deepEqual([rows[0].dueDate, rows[0].totalDueCents, rows[0].closingBalanceCents, rows[11].dueDate, rows[11].closingBalanceCents], ['2026-11-13', 2438333, 20166667, '2027-10-13', 0]);
+  assert.deepEqual([rows[0].dueDate, rows[0].totalDueCents, rows[0].closingBalanceCents, rows[11].dueDate, rows[11].closingBalanceCents], ['2026-11-13', 2438400, 20166600, '2027-10-13', 0]);
+  // Rounded up to a whole shilling. The extra comes off the last instalment, so the total does not change.
+  assert.ok(rows.slice(0, 11).every((r) => r.totalDueCents === 2438400));
+  assert.equal(rows[11].totalDueCents, 2437600);
+  for (const [principal, rateBps, end] of [[10000100, 275, '2027-04-13'], [12345600, 333, '2027-08-13'], [100000, 0, '2027-05-13'], [77777700, 1000, '2026-12-13'], [1000, 300, '2028-10-13']] as Array<[number, number, string]>) {
+    const list = agreedInstalments({ start: '2026-10-13', end, principal, rateBps, months: true }), total = list.reduce((n, r) => n + r.totalDueCents, 0);
+    assert.ok(list.slice(0, -1).every((r) => r.principalCents >= 0 && (r.totalDueCents % 100 === 0 || r.openingBalanceCents === r.principalCents || !r.principalCents)), JSON.stringify(list));
+    assert.equal(list.reduce((n, r) => n + r.principalCents, 0), principal);
+    const agreed = principal + list.length * Math.round((principal * rateBps) / 10000);
+    assert.ok(total <= agreed && agreed - total < 100, principal + ': ' + total + ' of ' + agreed);
+  }
   assert.equal(rows.reduce((n, r) => n + r.totalDueCents, 0), 29260000);
   // An agreed repayment day: the first is the one nearest to a month in, short months use their last day, the count stays the same.
   const due = (day: number, start = '2026-10-13') => Array.from({ length: 5 }, (_, i) => monthlyDue(start, i + 1, day));
@@ -69,31 +79,31 @@ test('Company loan instalments: underpayments, ageing, default, rate, restructur
     assert.equal((await call(checker, `credit/facilities/${id}/rate`, { interestRateBps: 275 })).status, 400);
     assert.equal((await call(checker, `credit/facilities/${id}/rate`, { interestRateBps: 275, reason: 'Agreed at 2.75%' })).status, 200);
     let p = plan(id);
-    assert.deepEqual([p.monthlyInstalmentCents, p.arrearsCents, p.nextDueCents, p.daysLate > 60], [2438333, 3 * 2438333, 2438333, true]);
+    assert.deepEqual([p.monthlyInstalmentCents, p.arrearsCents, p.nextDueCents, p.daysLate > 60], [2438400, 3 * 2438400, 2438400, true]);
     assert.equal(p.ageing.d1to30 + p.ageing.d31to60 + p.ageing.d61to89 + p.ageing.over90, p.arrearsCents);
 
     // An underpayment covers interest first, stays on its instalment and is written on the receipt.
     const first = dueMonth(start, 1);
     const under = await pay(id, 1000000, first);
     assert.ok(under.status < 300, under.json.error);
-    assert.deepEqual((under as any).summary.instalment, { expected: 2438333, interest: 605000, principal: 395000 });
+    assert.deepEqual((under as any).summary.instalment, { expected: 2438400, interest: 605000, principal: 395000 });
     const receipt = db.prepare("SELECT * FROM payment_receipts WHERE facility_id=? ORDER BY rowid DESC").get(id)!;
-    assert.match(String(receipt.proof_notes), /Underpayment: KES 14383\.33 short of KES 24383\.33 due/);
+    assert.match(String(receipt.proof_notes), /Underpayment: KES 14384\.00 short of KES 24384\.00 due/);
     assert.deepEqual({ ...db.prepare('SELECT principal_cents p,charges_cents c FROM loan_payment_splits WHERE receipt_id=?').get(receipt.id) }, { p: 395000, c: 605000 });
     p = plan(id);
-    assert.deepEqual([p.rows[0].status, p.rows[0].paidCents, p.rows[0].shortfallCents, p.outstandingPrincipalCents], ['OVERDUE', 1000000, 1438333, 21605000]);
+    assert.deepEqual([p.rows[0].status, p.rows[0].paidCents, p.rows[0].shortfallCents, p.outstandingPrincipalCents], ['OVERDUE', 1000000, 1438400, 21605000]);
     assert.equal((await call(checker, `credit/facilities/${id}/rate`, { interestRateBps: 300, reason: 'Late' })).status, 409);
 
     // Both portals and the statement show the same figures.
     for (const user of [co, admin]) {
       const s = (await call(user, `credit/facilities/${id}/schedule`)).json;
-      assert.deepEqual([s.plan.arrearsCents, s.instalments[0].shortfallCents, s.payoffQuote.earlySettlementTotalCents], [p.arrearsCents, 1438333, p.payoffCents]);
+      assert.deepEqual([s.plan.arrearsCents, s.instalments[0].shortfallCents, s.payoffQuote.earlySettlementTotalCents], [p.arrearsCents, 1438400, p.payoffCents]);
       const st = (await call(user, `credit/facilities/${id}/statement`)).json.statement;
       assert.equal(st.plan.rows.length, 12);
       assert.equal(st.entries.filter((e: any) => e.detail.startsWith('Interest ')).length, 3);
     }
     const listed = (await call(co, 'credit/facilities')).json.facilities.find((f: any) => f.id === id);
-    assert.equal(listed.instalment.nextDueCents, 1438333);
+    assert.equal(listed.instalment.nextDueCents, 1438400);
 
     // A default needs arrears and a reason, shows in arrears, and clears itself once they are paid.
     assert.equal((await call(checker, `credit/facilities/${id}/default`, {})).status, 400);
@@ -163,7 +173,7 @@ test('Company loan instalments: underpayments, ageing, default, rate, restructur
     const over = await pay(third.id, d.expectedNowCents + 1000000);
     assert.ok(over.status < 300, over.json.error);
     const ahead = plan(third.id);
-    assert.deepEqual([ahead.arrearsCents, ahead.advanceCents, ahead.nextDueCents], [0, 1000000, 1438333]);
+    assert.deepEqual([ahead.arrearsCents, ahead.advanceCents, ahead.nextDueCents], [0, 1000000, 1438400]);
     assert.match(String(db.prepare('SELECT proof_notes n FROM payment_receipts WHERE facility_id=? ORDER BY rowid DESC').get(third.id)!.n), /Overpayment: KES 10000\.00 carried forward/);
     assert.equal((await move(checker, { repaymentDay: 1, all: true, reason: 'No' })).status, 409);
     // With two approvers, the second must agree to the same rate and dates as the first.
@@ -235,7 +245,7 @@ test('An SME pays an instalment by M-Pesa prompt: recorded only on success, whol
     const mine = await schedule(), main = (await call('usr_admin_1', `credit/facilities/${fac.id}/schedule`)).json;
     assert.equal(mine.instalments.length, 12);
     assert.deepEqual(mine.instalments, main.instalments);
-    assert.equal(mine.plan.monthlyInstalmentCents, 2438333);
+    assert.equal(mine.plan.monthlyInstalmentCents, 2438400);
 
     const cents = await prompt(24383.33);
     assert.equal(cents.status, 400);
@@ -248,12 +258,12 @@ test('An SME pays an instalment by M-Pesa prompt: recorded only on success, whol
     assert.equal(receipts(), 0);
     assert.equal((await schedule()).plan.totalPaidCents, 0);
 
-    // Success records it at once, and the extra shilling part goes to the next instalment.
+    // Success records it at once, and exactly covers the instalment.
     const paid = (await prompt(24384)).json.stkRequest;
     assert.equal((await result(paid.id, 'ACCEPT', 'SLK9PAY001')).json.stkRequest.status, 'COMPLETED');
     const after = await schedule();
     assert.equal(receipts(), 1);
-    assert.deepEqual([after.plan.totalPaidCents, after.instalments[0].status, after.instalments[1].paidCents], [2438400, 'PAID', 67]);
+    assert.deepEqual([after.plan.totalPaidCents, after.instalments[0].status, after.instalments[1].paidCents], [2438400, 'PAID', 0]);
     assert.equal((await result(paid.id, 'ACCEPT', 'SLK9PAY001')).json.alreadyProcessed, true);
     assert.equal(receipts(), 1);
 

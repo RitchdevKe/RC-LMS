@@ -1107,7 +1107,6 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
               {paidNow > payPlan.expectedNowCents && paidNow < payPlan.payoffCents && <p className="font-semibold text-[#126430]">{formatKes(paidNow - payPlan.expectedNowCents)} extra is carried forward to your next instalment.</p>}
               <div className="flex flex-wrap gap-2">{([['Instalment', payPlan.nextDueCents], ...(payPlan.arrearsCents > payPlan.nextDueCents ? [['All overdue', payPlan.arrearsCents]] : []), ['Full balance', payPlan.payoffCents]] as Array<[string, number]>)
                 .map(([name, cents]) => <button key={name} type="button" className="min-h-10 rounded-xl border bg-white px-3 py-2 font-semibold" onClick={() => setPayModal({ ...payModal, amountKes: mpesaKes(cents, payPlan.payoffCents) })}>{name}</button>)}</div>
-              <p>M-Pesa takes whole shillings, so cents are rounded up.</p>
             </div>}
             {payModal.channel === 'MPESA' && !stkAvailable && <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-3 font-semibold text-amber-900">M-Pesa prompts are not switched on yet.{payTo?.paybill ? ' You can still pay with the Paybill below.' : ' Please use another way to pay under Payments.'}</p>}
             {(payModal.channel !== 'MPESA' || !stkAvailable) && <PayToDetails payTo={payTo} account={(facilities.find(f => f.id === payModal.facilityId) as any)?.account_no} />}

@@ -53,7 +53,7 @@ export function InstalmentTable({ rows, onPay }: { rows: InstalmentRow[]; onPay?
         </tbody>
       </table>
     </div>
-    <p className="text-[11px] text-[#4A5878]">Amounts in KES. Loan balance is the principal left if every instalment is paid on time.</p>
+    <p className="text-[11px] text-[#4A5878]">Amounts in KES. Loan balance is the principal left if every instalment is paid on time. Instalments are rounded up to a whole shilling, and the extra comes off the last one.</p>
   </>;
 }
 

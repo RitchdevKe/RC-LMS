@@ -35,7 +35,10 @@ export function installInstalments(db: DatabaseSync) {
   `);
 }
 
-/** The agreed instalments, before any payment. */
+/**
+ * The agreed instalments, before any payment. Each is rounded up to a whole shilling, and the extra comes off the last one.
+ * The last never charges more than agreed: any cents left on it are dropped from its interest.
+ */
 export function agreedInstalments(t: Terms) {
   const step = (i: number) => (t.months ? monthlyDue(t.start, i, t.day) : addCalendarDaysISO(t.start, i * 30));
   const dates: string[] = [];
@@ -44,14 +47,16 @@ export function agreedInstalments(t: Terms) {
     for (let i = 1; i <= 600 && step(i) < t.end; i++) dates.push(step(i));
     dates.push(t.end);
   }
-  const full = (t.principal * t.rateBps) / 10000, share = Math.floor(t.principal / dates.length);
+  const full = (t.principal * t.rateBps) / 10000, count = dates.length;
   let balance = t.principal;
   return dates.map((dueDate, i) => {
     const startDate = i ? dates[i - 1] : t.start, last = i === dates.length - 1;
     // A final part-month is charged by the day; every other month carries the full fixed interest.
     const days = t.set ? t.set[i].days : !last || dueDate === step(i + 1) ? 30 : Math.min(30, Math.max(0, Math.round((Date.parse(dueDate) - Date.parse(startDate)) / 86400000)));
-    const interestCents = Math.round((full * days) / 30) + (i ? 0 : t.carried ?? 0);
-    const principalCents = last ? balance : share, openingBalanceCents = balance;
+    let interestCents = Math.round((full * days) / 30) + (i ? 0 : t.carried ?? 0);
+    if (last) interestCents -= Math.min(interestCents, (balance + interestCents) % 100);
+    const whole = Math.ceil((t.principal + interestCents * count) / (count * 100)) * 100;
+    const principalCents = last ? balance : Math.min(balance, whole - interestCents), openingBalanceCents = balance;
     balance -= principalCents;
     return { instalmentNo: i + 1, startDate, dueDate, openingBalanceCents, principalCents, interestCents, totalDueCents: principalCents + interestCents, closingBalanceCents: balance, interestDays: days };
   });
@@ -90,7 +95,9 @@ export function loanPlan(db: DatabaseSync, facilityId: string, asOf = todayNairo
   const owedInterest = (r: Instalment) => (settled ? 0 : r.interestCents - r.paidInterestCents);
   const sum = (list: Instalment[], of: (r: Instalment) => number) => list.reduce((n, r) => n + of(r), 0);
   const late = rows.filter((r) => r.daysLate > 0), next = rows.find((r) => r.shortfallCents > 0);
-  const interestToDate = sum(rows.filter((r) => r.instalmentNo === 1 || r.startDate < asOf), owedInterest);
+  const accrued = sum(rows.filter((r) => r.instalmentNo === 1 || r.startDate < asOf), owedInterest);
+  // Clearing the loan early is a whole-shilling amount too, never more than what is owed.
+  const interestToDate = accrued - Math.min(accrued, (outstanding + accrued) % 100);
   const between = (from: number, to: number) => sum(late.filter((r) => r.daysLate >= from && r.daysLate <= to), (r) => r.shortfallCents);
   const arrearsCents = sum(late, (r) => r.shortfallCents), daysLate = late[0]?.daysLate ?? 0;
   const mark = db.prepare('SELECT d.*, u.full_name marked_by_name FROM loan_defaults d LEFT JOIN users u ON u.id=d.marked_by WHERE d.facility_id=? AND d.cleared_at IS NULL').get(f.id) as Row | undefined;
@@ -99,7 +106,7 @@ export function loanPlan(db: DatabaseSync, facilityId: string, asOf = todayNairo
     // Paid towards instalments that are not due yet, so carried forward to them.
     advanceCents: settled ? 0 : sum(rows.filter((r) => r.dueDate > asOf), (r) => r.paidCents),
     rateBps: Number(f.interest_rate_bps), startDate: start, principalCents: principal, outstandingPrincipalCents: outstanding, interestPaidCents: interestPaid,
-    monthlyInterestCents: Math.round((principal * Number(f.interest_rate_bps)) / 10000), monthlyInstalmentCents: rows[1]?.totalDueCents ?? rows[0].totalDueCents,
+    monthlyInterestCents: Math.round((principal * Number(f.interest_rate_bps)) / 10000), monthlyInstalmentCents: (rows.length > 2 || fresh ? rows[1] ?? rows[0] : rows[0]).totalDueCents,
     totalExpectedCents: sum(rows, (r) => r.totalDueCents), totalPaidCents: sum(rows, (r) => r.paidCents), remainingCents: sum(rows, (r) => r.shortfallCents),
     nextDueDate: next?.dueDate ?? null, nextDueCents: next?.shortfallCents ?? 0, arrearsCents, daysLate, oldestDueDate: late[0]?.dueDate ?? null,
     // What is due by now, or the next instalment when nothing is.

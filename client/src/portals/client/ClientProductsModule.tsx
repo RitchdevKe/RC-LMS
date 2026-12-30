@@ -421,15 +421,16 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
     const totalInterestKes = Math.round(simAmountKes * (rateBps / 10000) * months);
     const totalRepayableKes = simAmountKes + totalInterestKes;
     const netDisbursementKes = Math.max(0, simAmountKes - feeKes);
-    const monthlyInstalmentKes = Math.round(totalRepayableKes / months);
+    // Rounded up to a whole shilling; the extra comes off the last instalment.
+    const monthlyInstalmentKes = Math.ceil(totalRepayableKes / months);
     const dailySplitKes = Math.ceil(monthlyInstalmentKes / 30);
     const dailyMpesaFeeKes = estimateMpesaB2bFeeKes(dailySplitKes);
     const withinAiLimit = aiLimitKes > 0 ? simAmountKes <= aiLimitKes : null;
     const denom = Math.max(1, totalRepayableKes + feeKes);
 
     // Build month-by-month preview
-    const monthlySlicePrincipal = Math.round(simAmountKes / months);
     const monthlySliceInt = Math.round(totalInterestKes / months);
+    const monthlySlicePrincipal = monthlyInstalmentKes - monthlySliceInt;
     const schedulePreview: Array<{ m: number; principal: number; interest: number; total: number; endingBal: number }> = [];
     let bal = simAmountKes;
     for (let m = 1; m <= months; m++) {
@@ -478,7 +479,8 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
     const feeKes = Math.round((amt * feeBps) / 10000);
     const totalInterestKes = Math.round(amt * (rateBps / 10000) * months);
     const totalRepayableKes = amt + totalInterestKes;
-    const monthlyInstalmentKes = Math.round(totalRepayableKes / months);
+    // Rounded up to a whole shilling; the extra comes off the last instalment.
+    const monthlyInstalmentKes = Math.ceil(totalRepayableKes / months);
     const dailySplitKes = Math.ceil(monthlyInstalmentKes / 30);
     const netSurplusKes = (applyForm.monthlyRevenueKes || 0) - (applyForm.monthlyExpenseKes || 0);
     const dscr = monthlyInstalmentKes > 0 ? Number((netSurplusKes / monthlyInstalmentKes).toFixed(2)) : 0;
@@ -499,9 +501,9 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
       .filter((m) => m <= months)
       .map((m) => ({
         m,
-        principal: Math.round(amt / months),
+        principal: monthlyInstalmentKes - Math.round(totalInterestKes / months),
         interest: Math.round(totalInterestKes / months),
-        total: Math.round(amt / months) + Math.round(totalInterestKes / months),
+        total: monthlyInstalmentKes,
       }));
 
     return {
