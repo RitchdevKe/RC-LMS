@@ -1,3 +1,4 @@
+import { bankReferenceError, REFERENCE_ONLY } from './drawdownSettlement.js';
 import { payrollReleaseBlocked } from './approvalControls.js';
 import {revisionPlan,revisePreparedPayroll,type Revision} from './payrollPaymentReview.js';
 import {queueNotice} from './paymentNotices.js';
@@ -859,6 +860,8 @@ export function processEmployerSalaryAdvanceRemittance(
     reviseDraft?:boolean;
     externalRef: string;
     actorUserId: string;
+    /** A bank payment recorded from its reference, when its statement line has not been imported. */
+    bankPayment?: { date: string; recordedBy: string };
     /** A paybill payment already banked in suspense (2200), matched here by a person. */
     paybill?: { id: string; reconciliation_id: string; automatic?:boolean; priorReview?:boolean };
   }
@@ -913,7 +916,13 @@ export function processEmployerSalaryAdvanceRemittance(
       WHERE j.status='POSTED' AND jl.account_code=? AND jl.debit_cents>0 AND upper(trim(jl.subledger_ref))=upper(?) LIMIT 1`).get(accountCode,externalRef);
     const total = candidates.reduce((sum, adv) => sum + adv.amountCents, 0);
     let evidenceError = '';
-    if (results.length) evidenceError = 'Review the rejected selections and resubmit the outstanding advances.';
+    const byReference = !statement.length && !params.paybill && !params.statementId && channel === 'BANK_TRANSFER' && params.bankPayment;
+    if (byReference) {
+      evidenceError = bankReferenceError(db, externalRef) || '';
+      statement.push({ id: '', amount_cents: total, value_date: byReference.date });
+    }
+    if (evidenceError) { /* keep the clearer reason */ }
+    else if (results.length) evidenceError = 'Review the rejected selections and resubmit the outstanding advances.';
     else if (used) evidenceError = 'Payment reference already posted to the ledger.';
     else if (statement.length !== 1) evidenceError = params.paybill ? 'This payment is no longer waiting to be matched.' : 'Main Payments must have one unmatched inbound statement for this employer, channel and reference.';
     else if(params.statementId && statement[0].id!==params.statementId)evidenceError='Statement changed. Refresh and review the payment.';
@@ -927,6 +936,12 @@ export function processEmployerSalaryAdvanceRemittance(
     const evidence = statement[0]; // Matched in full before any balance is changed.
     const revisions=(params.reviseDraft||params.paybill&&!params.paybill.automatic)&&params.hold?revisionPlan(db,smeId,candidates):[];
     if(params.hold?.(evidence,candidates,revisions.length?revisions:undefined))return [];
+    if(byReference){
+      evidence.id=newId('rec');
+      db.prepare(`INSERT INTO reconciliation_entries(id,statement_ref,channel,direction,value_date,counterparty,amount_cents,match_status,notes,imported_by,created_at)
+        SELECT ?,?,'BANK_TRANSFER','INBOUND',?,legal_name,?,'UNMATCHED',?,?,? FROM smes WHERE id=?`)
+        .run(evidence.id,externalRef,evidence.value_date,total,REFERENCE_ONLY,byReference.recordedBy,now,smeId);
+    }
     const ref = params.allocations?'REM-ALLOC-'+evidence.id:'REM-' + externalRef + '-' + candidates[0].id;
     const journalId = postJournal(db, {
       sourceModule:'PAYMENTS', sourceEventId:ref,

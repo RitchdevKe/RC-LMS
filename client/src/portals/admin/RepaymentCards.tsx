@@ -7,9 +7,11 @@ import { useEffect, useState } from 'react';
 import { apiFetch, getStoredToken } from '../../api/client';
 import { formatKes, type AuthUser } from '../../types';
 import { DrawdownAllocation } from './DrawdownAllocation';
+import { readUpload } from '../../utils/uploads';
 import { Modal } from '../../components/common/Modal';
 import { CheckCircle2, Download, ChevronDown } from 'lucide-react';
 
+const MAX_SLIP_MB=10;
 const field='block min-h-11 min-w-0 w-full rounded-xl border border-[#CED9EF] bg-white px-3 py-2 text-sm font-normal text-[#152549]';
 const secondary='min-h-10 rounded-xl border border-[#CED9EF] bg-white px-3 py-2 font-semibold text-[#052585] hover:bg-blue-50';
 const primary='rc-btn-primary min-h-11 rounded-xl px-5 py-2 text-sm font-bold disabled:opacity-50';
@@ -78,12 +80,13 @@ function Review({rows,refresh,current,setCurrent}:{
  const [receipt,setReceipt]=useState<Receipt>();
  const pending=rows.filter(r=>r.status==='PENDING');
  const s=current?.summary;
- async function downloadSlip(){
+ async function downloadSlip(request:Row){
    try{
-     const response=await fetch('/api'+endpoint+'/'+current!.id+'/slip',{headers:{Authorization:'Bearer '+getStoredToken()}});
+     setError('');
+     const response=await fetch('/api'+endpoint+'/'+request.id+'/slip',{headers:{Authorization:'Bearer '+getStoredToken()}});
      if(!response.ok)throw Error('The bank slip is unavailable to this login.');
      const url=URL.createObjectURL(await response.blob());
-     const a=document.createElement('a');a.href=url;a.download='bank-slip.'+s.slip.ext;a.click();
+     const a=document.createElement('a');a.href=url;a.download='bank-slip.'+request.summary.slip.ext;a.click();
      setTimeout(()=>URL.revokeObjectURL(url),3000);
    }catch(e:any){setError(e.message)}
  }
@@ -115,6 +118,7 @@ function Review({rows,refresh,current,setCurrent}:{
        <div className="min-w-0 break-words"><b>{x.borrower} &middot; {formatKes(x.amount)}</b>
          <p>{x.reference} &middot; {r.status} &middot; {r.decided_by} &middot; {r.decided_at?.slice(0,10)}</p>
          <p>{r.note}</p></div>
+       {x.slip&&<button className={secondary} onClick={()=>downloadSlip(r)}>Bank slip</button>}
        {r.status==='APPROVED'&&x.family==='SALARY_ADVANCE'&&<button className={secondary} onClick={()=>setReceipt({
          company:x.borrower,reference:x.reference,number:r.id,date:x.date,channel:x.channel,rows:x.items.map((i:Row)=>({
            advance_no:i.ref,employee_name:i.name,amount_cents:i.amount,remaining_cents:i.balance-i.amount
@@ -122,14 +126,16 @@ function Review({rows,refresh,current,setCurrent}:{
      </div>
    })}
   </details>
+  {error&&!current&&<p role="alert" className="text-red-800">{error}</p>}
   {receipt&&<ReceiptView receipt={receipt} close={()=>setReceipt(undefined)}/>}
   <Modal open={!!current} title="Review payment" onClose={()=>{if(!saving)setCurrent(undefined)}}>
     {current&&<div className="space-y-3 break-words text-sm">
      {current.mine&&<p className="rounded-xl bg-blue-50 p-3">You submitted this payment. Another authorised staff member must approve it before the balance changes.</p>}
-     {s.slip&&<button className={secondary} onClick={downloadSlip}>Download bank slip ({s.slip.ext.toUpperCase()})</button>}
+     {s.slip&&<button className={secondary} onClick={()=>downloadSlip(current)}>Download bank slip ({s.slip.ext.toUpperCase()})</button>}
+     {s.channel==='BANK_TRANSFER'&&!s.statement&&current.canReview&&<p className="rounded-xl bg-amber-50 p-3 text-amber-950">Check that this money is in the bank account before you approve. {s.slip?'':'No bank slip was attached.'}</p>}
      <strong>{s.borrower} &middot; {labels[s.family]}</strong>
      <div className="rounded-xl bg-[#F1F5FC] p-3"><b>{formatKes(s.amount)}</b> &middot; {s.channel} &middot; {s.reference}
-       <p>{s.invoice&&!s.statement?'Invoice':'Value date'} {s.invoice&&!s.statement?s.invoice:s.date} &middot; {s.statement?'Statement linked':s.channel==='CHEQUE'?'Subject to clearing':'Manual entry'}</p>
+       <p>{s.invoice&&!s.statement?'Invoice':'Value date'} {s.invoice&&!s.statement?s.invoice:s.date} &middot; {s.statement?'Statement linked':s.channel==='CHEQUE'?'Subject to clearing':s.channel==='BANK_TRANSFER'?'Recorded by bank reference':'Manual entry'}</p>
        <p>Submitted by {current.submitted_by}</p>{s.drawdown&&<p>Drawdown {s.drawdown}</p>}{s.promise&&<p>Promise {s.promise}</p>}{s.invoice&&<p>{s.invoice}</p>}
      </div>
      {s.revisions?.map((c:Row)=><div key={c.line} className="rounded-xl bg-amber-50 p-3 text-amber-950">
@@ -234,23 +240,28 @@ function Pay({target,context,drawdowns,close,done,user}:{target:Target;context:C
  const statement=lines.find(r=>normalize(r.statement_ref)===normalize(reference));
  const cheque=channel==='CHEQUE'&&!salary;
  const [cleared,setCleared]=useState(false);
- const [slip,setSlip]=useState<File>();
+ const [slip,setSlip]=useState<{name:string;data:string}>();
+ const [slipInput,resetSlip]=useState(0);
  const needsClearance=salary&&channel==='CHEQUE';
- const needsSlip=salary&&channel==='BANK_TRANSFER';
- async function readSlip(file:File){
-   return new Promise<string>((resolve,reject)=>{
-     const reader=new FileReader();
-     reader.onload=()=>resolve(String(reader.result));reader.onerror=()=>reject(Error('Could not read the selected slip.'));
-     reader.readAsDataURL(file);
-   });
+ const bank=channel==='BANK_TRANSFER';
+ async function chooseSlip(file?:File){
+   setSlip(undefined);setError('');
+   if(!file)return;
+   setBusy(true);
+   try{
+     if(!/\.(pdf|jpe?g|png)$/i.test(file.name))throw Error('Choose a PDF, JPG or PNG bank slip.');
+     const {fileName,mimeType,contentBase64}=await readUpload(file);
+     if(!contentBase64||contentBase64.length*0.75>MAX_SLIP_MB*1024*1024)throw Error('Choose a bank slip of up to '+MAX_SLIP_MB+' MB.');
+     setSlip({name:fileName,data:'data:'+mimeType+';base64,'+contentBase64});
+   }catch(e:any){setError(e.message);resetSlip(n=>n+1)}finally{setBusy(false)}
  }
  const selected=advances.filter(a=>money(values[a.id]||'')>0);
  const allocated=selected.reduce((n,a)=>n+money(values[a.id]),0);
  const balanced=!salary||(total===allocated&&advances.every(a=>{
    const n=money(values[a.id]||'');return Number.isSafeInteger(n)&&n>=0&&n<=due(a)&&(!a.reserved_batch||!n)
  }));
- const valid=(!needsClearance||cleared)&&(!needsSlip||slip&&slip.size>0&&slip.size<=3145728)&&Number.isSafeInteger(total)&&total>0&&total<=max&&balanced&&reference.trim()&&date&&
-   (cheque||(statement&&statement.amount_cents===total&&statement.value_date===date));
+ const valid=(!needsClearance||cleared)&&Number.isSafeInteger(total)&&total>0&&total<=max&&balanced&&reference.trim()&&date&&
+   (cheque||(statement?statement.amount_cents===total&&statement.value_date===date:bank));
  const canImport=mayDo(user,'canImport','payments:reconciliations');
  function enter(s:string){
    change(s);setError('');
@@ -275,10 +286,10 @@ function Pay({target,context,drawdowns,close,done,user}:{target:Target;context:C
    if(!valid||busy)return;
    setBusy(true);setError('');
    try{
-     const base={channel,externalRef:reference.trim(),statementId:statement?.id};
-     const body=salary?{...base,reviseDraft:true,cleared:needsClearance&&cleared,bankSlip:needsSlip&&slip?await readSlip(slip):undefined,smeId:owner.id,advanceIds:selected.map(a=>a.id),allocations:selected.map(a=>({
+     const base={channel,externalRef:reference.trim(),statementId:statement?.id,valueDate:date,bankSlip:bank?slip?.data:undefined};
+     const body=salary?{...base,reviseDraft:true,cleared:needsClearance&&cleared,smeId:owner.id,advanceIds:selected.map(a=>a.id),allocations:selected.map(a=>({
        advanceId:a.id,balanceCents:due(a),amountCents:money(values[a.id])
-     }))}:{...base,facilityId:loan!.id,amountKes:total/100,valueDate:date,invoiceId:bill?.id||undefined,drawdownId:drawdown||undefined};
+     }))}:{...base,facilityId:loan!.id,amountKes:total/100,invoiceId:bill?.id||undefined,drawdownId:drawdown||undefined};
      const response=await apiFetch<{message:string;pendingApproval:boolean}>(salary?'/finance/salary-advance-remittance':'/finance/payments/inbound',
        {method:'POST',body:JSON.stringify(body)});
      done(response.message||'Check payment status in Payments.');
@@ -289,14 +300,11 @@ function Pay({target,context,drawdowns,close,done,user}:{target:Target;context:C
    <div className="rounded-xl bg-[#F2F6FD] p-3"><strong>{owner.legal_name}</strong><p>{target.title}</p>
     <p>Available to repay <b>{formatKes(max)}</b></p></div>
    {!review?<><div className="grid gap-3 sm:grid-cols-2">
-     <label>Payment method<select className={field} value={channel} onChange={e=>{setSlip(undefined);setCleared(false);method(e.target.value);ref('');setDate('');enter('')}}>
+     <label>Payment method<select className={field} value={channel} onChange={e=>{setSlip(undefined);setError('');setCleared(false);method(e.target.value);ref('');setDate('');enter('')}}>
        <option value="BANK_TRANSFER">Bank transfer</option><option value="MPESA">M-Pesa</option><option value="CHEQUE">{salary?'Cleared cheque':'Cheque'}</option>
      </select></label>
      <label>Amount (KES)<input className={field} type="number" inputMode="decimal" min="0.01" step="0.01" max={max/100} value={value} onChange={e=>enter(e.target.value)}/></label>
     </div>
-    {needsSlip&&<label className="block font-semibold">Upload bank slip (PDF, JPG or PNG, up to 3 MB)
-       <input className={field} type="file" accept="application/pdf,image/jpeg,image/png" onChange={e=>setSlip(e.target.files?.[0])}/>
-       {slip&&<span className="break-all">{slip.name}{slip.size>3145728?' exceeds 3 MB':''}</span>}</label>}
     {needsClearance&&<label className="block rounded-xl bg-amber-50 p-3"><input type="checkbox" checked={cleared} onChange={e=>setCleared(e.target.checked)}/> I verified this cheque has cleared on the bank statement. Use the clearing date below.</label>}
     {salary&&channel==='MPESA'&&<p>Use employer account <strong>{owner.salary_account}</strong>. For an existing paybill receipt, match it in Payments → Reconciliations instead of recording it twice.</p>}
     <button className={secondary} onClick={()=>enter(amount(max))}>Pay full balance</button>
@@ -307,10 +315,13 @@ function Pay({target,context,drawdowns,close,done,user}:{target:Target;context:C
     {lines.length>0&&<label className="block">Unmatched payment<select className={field} value={statement?.statement_ref||''} onChange={e=>selectRef(e.target.value)}>
       <option value="">Choose a statement line</option>{lines.map(r=><option key={r.id} value={r.statement_ref}>{r.statement_ref} &middot; {formatKes(r.amount_cents)} &middot; {r.value_date}</option>)}</select></label>}
     <div className="grid gap-3 sm:grid-cols-2">
-      <label>Payment reference<input className={field} value={reference} maxLength={80} onChange={e=>selectRef(e.target.value)}/></label>
+      <label>{bank?'Bank reference code (required)':'Payment reference'}<input required className={field} value={reference} maxLength={80} onChange={e=>selectRef(e.target.value)}/></label>
       <label className="min-w-0">Date paid (past dates allowed)<input type="date" className={field} min={loan?.start_date||undefined} max={nairobiToday()} value={date} onChange={e=>setDate(e.target.value)}/></label>
     </div>
-    {!cheque&&!statement&&<div className="space-y-2 rounded-xl bg-amber-50 p-3 text-xs text-amber-950">
+    {bank&&<label className="block">Bank slip (optional)
+      <input key={slipInput} className={field} type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" onChange={e=>void chooseSlip(e.target.files?.[0])}/>
+      <span className="block break-all text-xs text-[#4B5B7C]">{slip?'Attached: '+slip.name:'PDF, JPG or PNG, up to '+MAX_SLIP_MB+' MB.'}</span></label>}
+    {!cheque&&!bank&&!statement&&<div className="space-y-2 rounded-xl bg-amber-50 p-3 text-xs text-amber-950">
       Use an unmatched statement for this borrower. Only import a line you have verified on the actual statement.
       {canImport&&<button disabled={!reference.trim()||!date||!(total>0&&total<=max)} className={'block '+secondary} onClick={addLine}>Import statement line</button>}
     </div>}
@@ -318,8 +329,8 @@ function Pay({target,context,drawdowns,close,done,user}:{target:Target;context:C
       {statement.amount_cents!==total||statement.value_date!==date?' — amount and date must match.':''}</p>}
     {total>max&&<p role="alert" className="text-red-800">Amount exceeds the outstanding balance.</p>}
    </>:<p>{channel.replace('_',' ')} &middot; {reference} &middot; {date} {currentDraw&&' · '+currentDraw.drawdown_no} {bill&&' · '+bill.invoice_no} &middot; <strong>{formatKes(total)}</strong></p>}
+   {review&&bank&&<p className="break-all">Bank slip: {slip?.name||'none attached'}</p>}
    {salary&&<>
-    {needsSlip&&review&&<p className="break-all">Bank slip: {slip?.name}</p>}
     {advances.some(a=>a.revision_batch)&&<p>Approval revises the prepared payroll deductions and employee payouts. Review the updated batch before locking.</p>}
     {!review&&<div className="flex flex-wrap items-center justify-between gap-2"><b>Oldest advances first</b>
       <span>Allocated automatically</span></div>}

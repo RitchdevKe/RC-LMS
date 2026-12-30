@@ -1,5 +1,5 @@
-import { beforeLoanError, closedPeriodError } from '../domain/loanDates.js';
-import {bankSlip} from '../domain/bankSlip.js';
+import { beforeLoanError, closedPeriodError, pastDateError } from '../domain/loanDates.js';
+import {bankSlip,MAX_SLIP_MB} from '../domain/bankSlip.js';
 import {capabilityIn as canRevise} from '../domain/rbac.js';
 import {payrollInvoice} from '../domain/payrollBilling.js';
 import {paymentRegister} from '../domain/paymentRegister.js';
@@ -10,7 +10,7 @@ import { gateDecision } from '../domain/approvalControls.js';
 import { RECEIPT_EVIDENCE_SELECT } from '../domain/receiptEvidence.js';
 import { resolveDarajaConfig } from '../domain/mpesaStk.js';
 import { settleSalaryAdvance } from '../domain/salaryAdvance.js';
-import { FACILITY_COUNTERPARTY_SQL, applyDrawdownPayment, drawdownPaymentError, facilityStatement, matchFacilityStatement } from '../domain/drawdownSettlement.js';
+import { FACILITY_COUNTERPARTY_SQL, REFERENCE_ONLY, applyDrawdownPayment, bankReferenceError, drawdownPaymentError, facilityStatement, matchFacilityStatement } from '../domain/drawdownSettlement.js';
 import { payoutForBankLine, findOutboundEvidence, matchOutboundEvidence, reconResolveError, selfImportedEvidence } from '../domain/outboundEvidence.js';
 import { approvalAccess } from '../middleware/approvalAccess.js';
 import { facilityAgeing } from '../domain/facilityAgeing.js';
@@ -341,6 +341,8 @@ financeRouter.post(
       });
       return;
     }
+    const slip=bankSlip(req.body.bankSlip)?.meta;
+    if(req.body.bankSlip!==undefined&&(!slip||channel!=='BANK_TRANSFER'))return void res.status(400).json({error:`Use a valid PDF, JPG or PNG bank slip up to ${MAX_SLIP_MB} MB.`});
     const now = nowNairobiISO();
     const vDate = valueDate || todayNairobiISO();
     if(!/^\d{4}-\d\d-\d\d$/.test(vDate)||!Number.isFinite(Date.parse(vDate))||new Date(vDate).toISOString().slice(0,10)!==vDate||vDate>todayNairobiISO())return void res.status(400).json({error:'Enter a valid payment date no later than today.'});
@@ -355,11 +357,15 @@ financeRouter.post(
         res.status(409).json({ error: 'This payment reference is already recorded on receipt ' + existing.receipt_no + '.' });
         return;
       }
-      const statement = isCheque ? undefined : facilityStatement(db,fac.id,'INBOUND',channel,externalRef.trim(),amountCents,vDate,undefined,review||!req.body.statementId?req.auth!.userId:undefined);
-      if (!isCheque && !statement) return void res.status(409).json({error:selfImportedEvidence(db,externalRef,req.auth!.userId) || 'Import one unmatched inbound statement with this reference, borrower, channel, value date and amount in Main Payments.'});
+      const statement = isCheque ? undefined : facilityStatement(db,fac.id,'INBOUND',channel,externalRef.trim(),amountCents,vDate,undefined,
+        channel==='BANK_TRANSFER'&&!req.body.statementId?undefined:review||!req.body.statementId?req.auth!.userId:undefined);
+      // A bank payment needs its reference and a second person's approval. Its statement line can be imported later.
+      const refIssue = channel==='BANK_TRANSFER' && !statement && !req.body.statementId ? bankReferenceError(db,externalRef) : null;
+      if (refIssue) return void res.status(409).json({error:refIssue});
+      if (!isCheque && !statement && (channel!=='BANK_TRANSFER' || req.body.statementId)) return void res.status(409).json({error:selfImportedEvidence(db,externalRef,req.auth!.userId) || 'Import one unmatched inbound statement with this reference, borrower, channel, value date and amount in Main Payments.'});
       if(req.body.statementId&&statement?.id!==req.body.statementId)return void res.status(409).json({error:'Statement changed. Review the payment.'});
       req.body.valueDate=vDate;
-      if(hold({reference:externalRef.trim(),channel,amount:amountCents,date:vDate,borrowerId:fac.obligor_id,borrower:fac.obligor_name,
+      if(hold({...(slip?{slip}:{}),reference:externalRef.trim(),channel,amount:amountCents,date:vDate,borrowerId:fac.obligor_id,borrower:fac.obligor_name,
         family:fac.product_family,statement:statement?String(statement.id):undefined,invoice:invoice?String(invoice.invoice_no):undefined,
         drawdown:drawdownId?String(db.prepare('SELECT drawdown_no FROM facility_drawdowns WHERE id=?').get(drawdownId)?.drawdown_no):undefined,
         items:[{ref:fac.facility_no,name:fac.obligor_name,amount:amountCents,balance:outstandingCents}]}))return;
@@ -1165,6 +1171,21 @@ financeRouter.post(
         `SELECT id FROM reconciliation_entries WHERE UPPER(statement_ref) = UPPER(?) AND channel = ? AND direction = ?`
       )
       .get(ref, ch, dir) as { id: string } | undefined;
+    if (dup && ch === 'BANK_TRANSFER' && dir === 'INBOUND') {
+      // The bank's own line for a payment already recorded from its reference confirms that payment.
+      const kept = db.prepare('SELECT * FROM reconciliation_entries WHERE id=? AND notes=?').get(dup.id, REFERENCE_ONLY);
+      if (kept) {
+        const same = kept.amount_cents === kesToCents(parsedAmt) && db.prepare(`SELECT 1 FROM smes s JOIN smes p ON p.id=s.id WHERE lower(trim(s.legal_name))=lower(trim(?))
+          AND lower(trim(?)) IN (lower(trim(p.legal_name)),lower(trim(p.trading_name)))`).get(String(kept.counterparty), counterparty.trim());
+        if (!same) return void res.status(409).json({ error: `${ref} is already recorded as KES ${Number(kept.amount_cents) / 100} from ${kept.counterparty}. The bank line is different, so review that payment.` });
+        runInTx(db, () => {
+          db.prepare('UPDATE reconciliation_entries SET notes=?,imported_by=? WHERE id=?').run('Confirmed by the imported bank line dated ' + (valueDate || todayNairobiISO()) + '.', req.auth!.userId, dup.id);
+          logFinanceAudit(db, req, { correlationId: ref, action: 'RECONCILIATION_IMPORTED', entityType: 'RECONCILIATION_ENTRY', entityId: dup.id,
+            after: { statementRef: ref, matchStatus: 'MATCHED', varianceCents: 0 }, reason: 'Bank line confirms payment ' + ref });
+        });
+        return void res.status(201).json({ entry: db.prepare('SELECT * FROM reconciliation_entries WHERE id=?').get(dup.id) });
+      }
+    }
     if (dup) {
       res.status(409).json({ error: `Duplicate statement entry: ${ref} (${ch}/${dir}) was already imported.` });
       return;
@@ -1545,14 +1566,19 @@ financeRouter.post(
     const {allocations,statementId}=req.body;
     const slip=bankSlip(req.body.bankSlip)?.meta;
     if(req.body.bankSlip!==undefined && (!slip || channel!=='BANK_TRANSFER'))
-      return void res.status(400).json({error:'Use a valid PDF, JPG or PNG bank slip up to 3 MB.'});
+      return void res.status(400).json({error:`Use a valid PDF, JPG or PNG bank slip up to ${MAX_SLIP_MB} MB.`});
     if(channel==='CHEQUE' && (!statementId||!allocations||req.body.cleared!==true))
       return void res.status(400).json({error:'Confirm the cheque has cleared against a bank statement before crediting advances.'});
+    const byReference=allocations!==undefined&&!statementId&&channel==='BANK_TRANSFER';
+    if(byReference){
+      const issue=pastDateError(req.body.valueDate,'payment date')||closedPeriodError(getDb(),req.body.valueDate);
+      if(issue)return void res.status(400).json({error:issue});
+    }
     const ids=advanceIds.map(id=>id.trim());
     const amounts=new Map<string,{amountCents:number;balanceCents:number}>();
     if(allocations!==undefined){
       if(!Array.isArray(allocations)||allocations.length!==ids.length||new Set(ids).size!==ids.length||
-          typeof statementId!=='string'||!statementId.trim()||!channel)
+          !byReference&&(typeof statementId!=='string'||!statementId.trim())||!channel)
         return void res.status(400).json({error:'Select one statement and one allocation per advance.'});
       for(const row of allocations){
         if(!row||!ids.includes(row.advanceId)||amounts.has(row.advanceId)||!Number.isSafeInteger(row.amountCents)||
@@ -1563,6 +1589,7 @@ financeRouter.post(
     }
     const results = processEmployerSalaryAdvanceRemittance(getDb(), {
       ...(allocations!==undefined?{allocations:amounts,statementId}:{}),
+      ...(byReference?{bankPayment:{date:req.body.valueDate,recordedBy:review||req.auth!.userId}}:{}),
       reviseDraft:!!allocations && req.body.reviseDraft===true,
       hold:(statement,items,revisions)=>{
         if(revisions&&!canRevise(req.auth!.access,review?'canApprove':'canEdit','payroll:batches')){
@@ -1577,11 +1604,11 @@ financeRouter.post(
           res.status(409).json({error:'Review the existing payment for this payroll before adding another.'});return true;
         }
         const company=String(db.prepare('SELECT legal_name FROM smes WHERE id=?').get(smeId)!.legal_name);
-        if(review&&db.prepare('SELECT 1 FROM reconciliation_entries WHERE id=? AND imported_by=?').get(statement.id,req.auth!.userId)){
+        if(review&&!byReference&&db.prepare('SELECT 1 FROM reconciliation_entries WHERE id=? AND imported_by=?').get(statement.id,req.auth!.userId)){
           res.status(403).json({error:'Someone other than the statement importer must approve.'});return true;
         }
         return hold({...(slip?{slip}:{}),...(revisions?{revisions}:{}),reference:externalRef.trim(),channel:channel||'BANK_TRANSFER',amount:statement.amount_cents,date:statement.value_date,
-          borrowerId:smeId,borrower:company,family:'SALARY_ADVANCE',statement:statement.id,
+          borrowerId:smeId,borrower:company,family:'SALARY_ADVANCE',statement:statement.id||undefined,
           items:items.map(row=>({ref:row.advance_no,name:String(db.prepare('SELECT employee_name FROM salary_advances WHERE id=?').get(row.id)!.employee_name),
             amount:row.amountCents,balance:row.remaining+row.amountCents}))});
       },

@@ -48,6 +48,18 @@ export function facilityStatement(db: DatabaseSync, facilityId: string, directio
   return entries.length===1 ? entries[0] : undefined;
 }
 
+/** Why a bank reference with no matching statement line cannot be used, or null. */
+export function bankReferenceError(db: DatabaseSync, ref: string): string | null {
+  if (db.prepare("SELECT 1 FROM reconciliation_entries WHERE direction='INBOUND' AND channel='BANK_TRANSFER' AND upper(trim(statement_ref))=upper(trim(?))").get(ref))
+    return 'A bank line with this reference was already imported, but its borrower, amount or date is different, or it is already used. Check the details.';
+  if (db.prepare(`SELECT 1 FROM journal_lines l JOIN journals j ON j.id=l.journal_id WHERE j.status='POSTED' AND l.account_code='1010'
+      AND l.debit_cents>0 AND upper(trim(l.subledger_ref))=upper(trim(?))`).get(ref)) return 'This bank reference is already recorded on another payment.';
+  return null;
+}
+
+/** Marks a salary advance payment recorded from its bank reference, until the bank's own line is imported. */
+export const REFERENCE_ONLY = 'Recorded from the bank reference. Not yet on an imported statement.';
+
 export function matchFacilityStatement(db: DatabaseSync, statementId: string, entity: 'PAYMENT_INSTRUCTION' | 'PAYMENT_RECEIPT', id: string, ref: string, actor: string) {
   const changed = db.prepare(`UPDATE reconciliation_entries SET match_status='MATCHED', matched_entity_type=?,
     matched_entity_id=?, matched_ref=?, variance_cents=0, reconciled_by=? WHERE id=? AND match_status='UNMATCHED' AND matched_entity_id IS NULL`)

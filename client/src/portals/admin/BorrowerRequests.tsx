@@ -34,7 +34,7 @@ export function BorrowerRequests({ family, version }: { family?: string; version
               <p>{r.kind === 'PAYMENT' ? `Says it paid by ${r.channel === 'MPESA' ? 'M-PESA' : 'bank transfer'}, reference ${r.reference}, on ${r.value_date}.` : 'Asks for funds from its credit line.'} Sent by {r.submitted_by}.</p>
               {r.note && <p>Note: {r.note}</p>}
               <p className="font-semibold">{r.kind === 'DRAWDOWN' ? 'Next: send the money, import the bank statement, then use Post Drawdown under Loans.'
-                : r.on_statement ? 'Found on the bank statement. Next: record the repayment on this loan.' : 'Not on an imported statement yet. Next: import the statement, then record the repayment.'}</p>
+                : r.on_statement ? 'Found on the bank statement. Next: record the repayment on this loan.' : r.channel !== 'MPESA' ? 'Next: check the money is in the bank account, then record the repayment on this loan with this reference.' : 'Not on an imported statement yet. Next: import the statement, then record the repayment.'}</p>
             </div>
             {r.canDecide && declining !== r.id && <button className={button} onClick={() => { setDeclining(r.id); setNote(''); setError(''); }}>Decline</button>}
           </div>

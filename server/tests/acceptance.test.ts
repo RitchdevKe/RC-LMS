@@ -9739,9 +9739,16 @@ test('SEC-PAYMENTS: self-keyed statements are not evidence, makers cannot approv
     assert.equal(imported.status, 201);
     assert.equal(db.prepare("SELECT imported_by FROM reconciliation_entries WHERE statement_ref='QA-SELF-1'").get()?.imported_by, 'usr_admin_1');
     const pay = { facilityId: 'fac_ind_1', channel: 'BANK_TRANSFER', externalRef: 'QA-SELF-1', amountKes: 1000, valueDate: today };
-    const own = await admin('/finance/payments/inbound', pay);
+    // M-Pesa still rests on the line itself; a bank payment rests on its reference and someone else's approval.
+    assert.equal((await admin('/finance/reconciliations/import', { statementRef: 'QA-SELF-M', channel: 'MPESA', direction: 'INBOUND', valueDate: today, counterparty: payer, amountKes: 1000 })).status, 201);
+    const own = await admin('/finance/payments/inbound', { ...pay, channel: 'MPESA', externalRef: 'QA-SELF-M' });
     assert.equal(own.status, 409);
     assert.match((await own.json() as { error: string }).error, /imported this statement line yourself/);
+    const held = await admin('/finance/payments/inbound', pay);
+    assert.equal(held.status, 202);
+    const heldId = (await held.json() as { id: string }).id;
+    assert.equal((await admin('/finance/repayments/' + heldId, { decision: 'APPROVE', note: 'Mine' })).status, 403);
+    assert.equal((await admin('/finance/repayments/' + heldId, { decision: 'WITHDRAW', note: 'Finance will record it' })).status, 200);
     const byOther = await approveRecordedPayment(await finance('/finance/payments/inbound', pay));
     assert.equal(byOther.status, 201, await byOther.clone().text());
 

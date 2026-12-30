@@ -13,7 +13,7 @@ type Summary={
   slip?:{ext:string;bytes:number;sha256:string};
   statement?:string;invoice?:string;drawdown?:string;promise?:string;
 };
-type Stored={id:string;kind:Kind;record_id:string;reference:string;family:string;maker:string;summary_json:string;payload_json:string;status:string};
+type Stored={id:string;kind:Kind;record_id:string;reference:string;channel:string;family:string;maker:string;summary_json:string;payload_json:string;status:string};
 type Action=(req:Request,res:Response,hold:(summary:Summary)=>boolean,review?:string)=>void;
 const actions=new Map<Kind|'C2B',Action>();
 const tabs=REPAYMENT_TABS;
@@ -59,9 +59,9 @@ export function manualPayment(kind:Kind,action:Action,source?:'C2B'):RequestHand
 export const repaymentReview=Router();
 repaymentReview.get('/:id/slip',(req,res)=>{
   const a=req.auth!;
-  if(a.isPreview || !hasCapability(a.access,'canView')|| !visible(a,'SALARY_ADVANCE'))return void res.sendStatus(403);
-  const row=getDb().prepare("SELECT * FROM manual_repayments WHERE id=? AND kind='ADVANCES' AND channel='BANK_TRANSFER'").get(req.params.id) as Stored|undefined;
-  if(!row || (a.userId!==row.maker&&!approves(a,row.family)))return void res.sendStatus(403);
+  if(a.isPreview || !hasCapability(a.access,'canView'))return void res.sendStatus(403);
+  const row=getDb().prepare("SELECT * FROM manual_repayments WHERE id=? AND kind IN ('ADVANCES','LOAN') AND channel='BANK_TRANSFER'").get(req.params.id) as Stored|undefined;
+  if(!row || !visible(a,row.family) || (a.userId!==row.maker&&!approves(a,row.family)))return void res.sendStatus(403);
   const slip=bankSlip(JSON.parse(row.payload_json).bankSlip);
   if(!slip||slip.meta.sha256!==JSON.parse(row.summary_json).slip?.sha256)return void res.sendStatus(404);
   res.set({'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Content-Type':'application/octet-stream',
@@ -130,6 +130,8 @@ repaymentReview.post('/:id',(req,res)=>{
       req.params.id=isC2b?r.record_id.slice(4):r.record_id;
       let checked=false;
       handler(req,reply,current=>{
+        // The bank line may be imported while the payment waits for approval. It is matched, not a change.
+        if(!summary.statement&&r.channel==='BANK_TRANSFER')delete current.statement;
         if(JSON.stringify(current)!==r.summary_json){
           reply.status(409).json({error:'Balances or payment details changed. Reject and submit a fresh payment.'});return true;
         }
