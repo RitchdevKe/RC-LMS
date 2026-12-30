@@ -1,3 +1,4 @@
+import { nairobiToday } from './companyDocuments';
 import {LoanStatement} from '../../components/LoanStatement';
 import { RepaymentCards } from './RepaymentCards';
 import { NumberField } from '../../components/common/NumberField';
@@ -85,6 +86,7 @@ export const FacilitiesModule: React.FC<FacilitiesModuleProps> = ({
   // Servicing Modals
   const [drawdownModal, setDrawdownModal] = useState<any | null>(null);
   const [drawdownStatementRef, setDrawdownStatementRef] = useState('');
+  const [drawdownDate, setDrawdownDate] = useState('');
   const [drawdownAmtKes, setDrawdownAmtKes] = useState(250000);
   const [statementModal, setStatementModal] = useState<any | null>(null);
   const [restructureModal, setRestructureModal] = useState<any | null>(null);
@@ -110,6 +112,7 @@ export const FacilitiesModule: React.FC<FacilitiesModuleProps> = ({
     );
     setDrawdownAmtKes(headroomKes > 0 ? Math.min(250000, headroomKes) : 0);
     setDrawdownStatementRef('');
+    setDrawdownDate(nairobiToday());
     setDrawdownModal({ ...fac, requestId: crypto.randomUUID() });
   };
 
@@ -898,7 +901,7 @@ export const FacilitiesModule: React.FC<FacilitiesModuleProps> = ({
                 try {
                   await apiFetch(`/credit/facilities/${drawdownModal.id}/drawdown`, {
                     method: 'POST',
-                    body: JSON.stringify({ amountKes: drawdownAmtKes, statementRef: drawdownStatementRef.trim(), requestId: drawdownModal.requestId }),
+                    body: JSON.stringify({ amountKes: drawdownAmtKes, statementRef: drawdownStatementRef.trim(), drawdownDate, requestId: drawdownModal.requestId }),
                   });
                   setDrawdownModal(null);
                   onNotify(`Posted KES ${drawdownAmtKes.toLocaleString()} drawdown on ${drawdownModal.facility_no} with balanced GL journal.`);
@@ -930,6 +933,12 @@ export const FacilitiesModule: React.FC<FacilitiesModuleProps> = ({
                 Outbound bank statement reference
                 <input required value={drawdownStatementRef} onChange={e => setDrawdownStatementRef(e.target.value)}
                   className="mt-1 w-full rounded-xl border border-[#DCE4F2] px-3 py-2 font-mono-num" />
+              </label>
+              <label className="block font-bold text-[#162E6E]">
+                Date the money was sent
+                <input type="date" required min={drawdownModal.start_date || undefined} max={nairobiToday()} value={drawdownDate} onChange={e => setDrawdownDate(e.target.value)}
+                  className="mt-1 w-full rounded-xl border border-[#DCE4F2] px-3 py-2" />
+                <span className="mt-1 block font-normal text-[#4A5878]">Past dates are allowed. It must be the date on the bank line.</span>
               </label>
               <button
                 type="submit"

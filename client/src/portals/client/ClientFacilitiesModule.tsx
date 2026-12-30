@@ -50,6 +50,7 @@ interface FacilityRow {
   status: string;
   agreement_ref?: string | null;
   created_at: string;
+  start_date?: string | null;
 }
 
 interface ReceiptRow {
@@ -63,6 +64,7 @@ interface ReceiptRow {
   clearing_status: string;
   proof_notes?: string | null;
   created_at: string;
+  start_date?: string | null;
 }
 
 interface ScheduleInstalment {
@@ -1300,7 +1302,7 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
                     </h4>
                     {statementData.drawdowns.length === 0 ? (
                       <p className="rounded-xl border border-slate-200 p-3 text-slate-500">
-                        Single term disbursement on origination ({statementData.facility.created_at.slice(0, 10)}):{' '}
+                        Single term disbursement on origination ({(statementData.facility.start_date || statementData.facility.created_at).slice(0, 10)}):{' '}
                         <strong className="font-mono text-[#0F1B3D]">
                           {formatKes(statementData.facility.disbursed_principal_cents)}
                         </strong>

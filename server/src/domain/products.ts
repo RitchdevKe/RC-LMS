@@ -13,6 +13,9 @@ export interface ProductChanges extends Terms {
   family?: string;
 }
 
+/** Companies may apply for any amount, so these loan types have a maximum but no minimum. */
+export const NO_MINIMUM = new Set(['WORKING_CAPITAL', 'DIGITAL_INFRASTRUCTURE']);
+
 /** Newest-first order that always puts the standard product of a loan type on top. */
 export const STANDARD_FIRST = 'is_default DESC, version DESC, id';
 
@@ -78,14 +81,14 @@ export function termsError(family: string, c: ProductChanges, current?: Row): st
     return 'Individual Loans use monthly interest only. Three months must leave a positive payout.';
   const min = c.minAmountKes !== undefined ? kesToCents(c.minAmountKes) : Number(current?.min_amount_cents ?? 0);
   const max = c.maxAmountKes !== undefined ? kesToCents(c.maxAmountKes) : Number(current?.max_amount_cents ?? 0);
-  return min > max ? 'Minimum amount cannot exceed maximum amount' : null;
+  return !NO_MINIMUM.has(family) && min > max ? 'Minimum amount cannot exceed maximum amount' : null;
 }
 
 /** A new product's own checks, repeated when it is approved because another product may have been added meanwhile. */
 export function createError(db: DatabaseSync, c: ProductChanges): string | null {
   if (!c.family || !Object.hasOwn(FAMILY_RULES, c.family)) return 'Choose a loan type.';
   if (typeof c.code !== 'string' || !/^[A-Z0-9][A-Z0-9-]{1,19}$/.test(c.code)) return 'Product code must be 2 to 20 capital letters, numbers or dashes.';
-  if (c.name === undefined || c.structure === undefined || c.interestRateBps === undefined || c.minAmountKes === undefined || c.maxAmountKes === undefined)
+  if (c.name === undefined || c.structure === undefined || c.interestRateBps === undefined || (c.minAmountKes === undefined && !NO_MINIMUM.has(c.family)) || c.maxAmountKes === undefined)
     return 'Name, repayment structure, interest rate and limits are required.';
   if (c.family === 'DIGITAL_INFRASTRUCTURE') return 'Digital infrastructure is closed to new applications. Register a Working Capital product instead.';
   const issue = termsError(c.family, c);

@@ -10,6 +10,6 @@ export function productError(db:DatabaseSync,type:string,id:string,family:string
 }
 export function dueMonth(today:string,months:number){
   const [year,month,day]=today.split('-').map(Number);
-  const last=new Date(Date.UTC(year,month+months-1,0)).getUTCDate();
+  const last=new Date(Date.UTC(year,month+months,0)).getUTCDate();
   return new Date(Date.UTC(year,month+months-1,Math.min(day,last))).toISOString().slice(0,10);
 }

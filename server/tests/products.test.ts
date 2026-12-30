@@ -34,7 +34,7 @@ test('Products can be registered, edited and deleted, each loan keeps its own pr
     await api('POST', 'products', { ...fresh, family: 'toString' }, 400);
     await api('POST', 'products', { ...fresh, code: 'WC-ISP-V1' }, 400);
     await api('POST', 'products', { ...fresh, structure: 'ADVANCE' }, 400);
-    await api('POST', 'products', { ...fresh, minAmountKes: 1000000 }, 400);
+    await api('POST', 'products', { ...fresh, family: 'PAYROLL_FINANCING', structure: 'REVOLVING', minAmountKes: 1000000 }, 400);
     await api('POST', 'products', { ...fresh, reason: '' }, 400);
     await api('POST', 'products', { ...fresh, family: 'SALARY_ADVANCE', structure: 'ADVANCE' }, 400);
     await api('POST', 'products', fresh, 403, createSessionForUser('usr_sme1_app'));
@@ -52,7 +52,7 @@ test('Products can be registered, edited and deleted, each loan keeps its own pr
       requestedAmountKes: 6000, tenorDays: 60, purpose: 'Two motorcycles' };
     await api('POST', 'applications', { ...ask, productId: 'prd_pf' }, 400);
     await api('POST', 'applications', { ...ask, structure: 'REVOLVING' }, 400);
-    await api('POST', 'applications', { ...ask, productId: 'prd_wc' }, 400); // below the standard product's minimum
+    await api('POST', 'applications', { ...ask, productId: 'prd_wc', requestedAmountKes: 60000000 }, 400); // above the standard product's maximum
     const { application } = await api('POST', 'applications', ask, 201);
     assert.equal(application.product_id, product.id);
     assert.match((await api('DELETE', `products/${product.id}`, { reason: 'Not needed' }, 409)).error, /open application/);

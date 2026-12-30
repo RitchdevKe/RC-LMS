@@ -21,10 +21,12 @@ export function facilityAgeing(db: DatabaseSync) {
     if (due.due_date && !oldestDueByFacility.has(due.facility_id)) oldestDueByFacility.set(due.facility_id, due);
   }
 
-  return (f: { id: string; status: string; facility_no: string; next_due_date: string | null; days_past_due: number; outstanding_principal_cents: number }) => {
+  return (f: { id: string; status: string; facility_no: string; next_due_date: string | null; maturity_date?: string | null; days_past_due: number; outstanding_principal_cents: number }) => {
     const due = f.status === 'RESTRUCTURED' && f.next_due_date
       ? { due_date: f.next_due_date, source_ref: f.facility_no }
-      : oldestDueByFacility.get(f.id);
+      // A loan past its end date with money still owed is late, even when nobody has billed it.
+      : oldestDueByFacility.get(f.id) ?? (f.maturity_date && f.maturity_date < asOf && Number(f.outstanding_principal_cents) > 0
+        ? { due_date: f.maturity_date, source_ref: f.facility_no } : undefined);
     const daysPastDue = due ? Math.max(0, Math.floor((Date.parse(asOf) - Date.parse(due.due_date)) / 86400000)) : Number(f.days_past_due || 0);
     const bucket = parBucketFor(daysPastDue);
     const recommendedProvisionCents = Math.round(

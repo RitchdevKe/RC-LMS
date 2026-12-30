@@ -99,7 +99,7 @@ dashboardRouter.get('/overview', requireSubmodule('dashboard:overview', 'dashboa
 
   const facRowsAll = db
     .prepare(
-      `SELECT substr(created_at, 1, 7) AS ym, product_family, status, approved_limit_cents,
+      `SELECT substr(COALESCE(start_date, created_at), 1, 7) AS ym, product_family, status, approved_limit_cents,
               disbursed_principal_cents, outstanding_principal_cents, accrued_interest_fees_cents
        FROM facilities`
     )

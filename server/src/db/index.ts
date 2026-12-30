@@ -1253,6 +1253,10 @@ function openDatabase(resolved: string): DatabaseSync {
   applyIdempotentMigrations(db);
   followUpOwnershipReview(db);
   installProductLinks(db);
+  // The day a loan began, which can be earlier than the day it was recorded.
+  if (!hasColumn(db, 'facilities', 'start_date')) db.exec('ALTER TABLE facilities ADD COLUMN start_date TEXT');
+  // Set when the borrower chose months: the loan then ends on the same day of the month, not after 30-day blocks.
+  if (!hasColumn(db, 'credit_applications', 'tenor_months')) db.exec('ALTER TABLE credit_applications ADD COLUMN tenor_months INTEGER');
   db.exec(APPLICATION_SOURCE_TRIGGER);
   installRecordProvenance(db);
   installLoanAccounts(db);

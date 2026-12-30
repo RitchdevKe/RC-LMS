@@ -2,11 +2,12 @@ import { payrollBills,payrollCeiling } from '../domain/payrollBilling.js';
 import { payrollRateBps } from '../domain/advanceFee.js';
 import { OPEN_LOAN_DEMAND } from '../domain/loanDemand.js';
 import { isSubmoduleAllowed } from '../domain/rbac.js';
-import { applicationProduct, createError, deleteBlocker, familyProduct, FAMILY_RULES, makeStandard, productLoanCount, termsError, type ProductChanges } from '../domain/products.js';
+import { applicationProduct, createError, deleteBlocker, familyProduct, FAMILY_RULES, makeStandard, NO_MINIMUM, productLoanCount, termsError, type ProductChanges } from '../domain/products.js';
 import {salaryStatement} from '../domain/salaryStatement.js';
 import {statement as loanStatement} from '../domain/loanStatement.js';
 import {companyDetails,facilityAccounts} from '../domain/loanAccounts.js';
 import { dueMonth, productError } from '../domain/borrowerProducts.js';
+import { closedPeriodError, firstDueOf, maturityOf, pastDateError } from '../domain/loanDates.js';
 import { confirmedNetPayroll, payrollCapacity, withPayrollCapacity } from '../domain/employerLimits.js';
 import { companyClient, clientOwner, ownsClientRecord } from '../domain/clientOwner.js';
 import { queuedReview, startPageReviews } from '../domain/pageReviewQueue.js';
@@ -322,7 +323,7 @@ creditRouter.post(
           fee_bps, access_fee_bps, maintenance_fee_bps, interest_rate_bps, interest_period, rules_json, status)
           VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, 'MONTHLY', ?, ?)`)
           .run(prodId, changes.code!, family, changes.name!, FAMILY_RULES[family].audience, changes.structure!,
-            kesToCents(changes.minAmountKes!), kesToCents(changes.maxAmountKes!), changes.feeBps ?? 0, changes.accessFeeBps ?? 0,
+            kesToCents(changes.minAmountKes ?? 1), kesToCents(changes.maxAmountKes!), changes.feeBps ?? 0, changes.accessFeeBps ?? 0,
             changes.maintenanceFeeBps ?? 0, changes.interestRateBps!, JSON.stringify(FAMILY_RULES[family].rules), changes.status ?? 'ACTIVE');
         if (changes.isDefault) makeStandard(db, prodId, family);
         if (family === 'SALARY_ADVANCE') db.prepare("UPDATE config_register SET value = ?, version = version + 1, updated_by = ?, updated_at = ? WHERE key = 'SA_PROCESSING_FEE_BPS'")
@@ -508,6 +509,7 @@ creditRouter.post(
       borrowerId?: string;
       requestedAmountKes: number;
       tenorDays?: number;
+      tenorMonths?: number;
       purpose: string;
       drrKes?: number;
       mrrKes?: number;
@@ -539,6 +541,13 @@ creditRouter.post(
     if (b.tenorDays !== undefined && (typeof b.tenorDays !== 'number' || !Number.isInteger(b.tenorDays) || b.tenorDays < 1 || b.tenorDays > 3650)) {
       res.status(400).json({ error: 'tenorDays must be between 1 and 3650 days' });
       return;
+    }
+    const months = b.tenorMonths;
+    if (months !== undefined) {
+      if (typeof months !== 'number' || !Number.isInteger(months) || months < 1 || months > 120)
+        return void res.status(400).json({ error: 'Choose a term of 1 to 120 months.' });
+      if (b.productFamily === 'PAYROLL_FINANCING') return void res.status(400).json({ error: 'Payroll financing terms are set in days.' });
+      b.tenorDays = months * 30;
     }
     for (const [label, val] of [
       ['drrKes', b.drrKes],
@@ -576,8 +585,8 @@ creditRouter.post(
       return void res.status(400).json({error:'Enter a positive loan amount with at most two decimal places.'});
     if (!Number.isSafeInteger(reqCents) || reqCents / 100 !== b.requestedAmountKes)
       return void res.status(400).json({ error: 'Enter an amount with at most two decimal places.' });
-    // Product minimum sets the size of the line, not a minimum payroll draw.
-    if (b.productFamily!=='PAYROLL_FINANCING' && reqCents < product.min_amount_cents) {
+    // Product minimum sets the size of the line, not a minimum payroll draw. Company loans have no minimum.
+    if (b.productFamily!=='PAYROLL_FINANCING' && !NO_MINIMUM.has(b.productFamily) && reqCents < product.min_amount_cents) {
       res.status(400).json({
         error: `Requested amount is below the minimum product limit of KES ${Math.round(product.min_amount_cents / 100).toLocaleString()}.`,
       });
@@ -666,8 +675,8 @@ creditRouter.post(
     if (req.auth!.portal !== 'ADMIN') {
       // A double tap or a resend on a slow connection must not create a second application.
       const repeat = db.prepare(`SELECT application_no, created_at FROM credit_applications WHERE borrower_type=? AND borrower_id=? AND product_id=?
-        AND requested_amount_cents=? AND tenor_days=? AND structure=? AND purpose=? AND status='SUBMITTED' ORDER BY rowid DESC LIMIT 1`)
-        .get(borrowerType, borrowerId, product.id, reqCents, b.tenorDays || 180, b.structure || 'TERM', b.purpose.trim());
+        AND requested_amount_cents=? AND tenor_days=? AND tenor_months IS ? AND structure=? AND purpose=? AND status='SUBMITTED' ORDER BY rowid DESC LIMIT 1`)
+        .get(borrowerType, borrowerId, product.id, reqCents, b.tenorDays || 180, months ?? null, b.structure || 'TERM', b.purpose.trim());
       if (repeat && Date.now() - Date.parse(String(repeat.created_at)) < 120_000)
         return void res.status(409).json({ error: `This application was already received as ${repeat.application_no}.` });
     }
@@ -700,8 +709,8 @@ creditRouter.post(
         id, application_no, product_family, product_subtype, structure, borrower_type, borrower_id, borrower_name,
         requested_amount_cents, tenor_days, purpose, drr_cents, mrr_cents, arr_cents,
         monthly_revenue_cents, monthly_expense_cents, collateral_summary, technical_notes,
-        risk_score, risk_grade, affordability_status, assigned_officer, status, created_at, product_id
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'SUBMITTED', ?, ?)`
+        risk_score, risk_grade, affordability_status, assigned_officer, status, created_at, product_id, tenor_months
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'SUBMITTED', ?, ?, ?)`
     ).run(
       id,
       appNo,
@@ -726,7 +735,8 @@ creditRouter.post(
       affordabilityStatus,
       assignedOfficer,
       now,
-      product.id
+      product.id,
+      months ?? null
     );
 
     if (payrollKind) db.prepare('INSERT INTO payroll_application_intents(application_id,kind,limit_facility_id) VALUES(?,?,?)')
@@ -1823,6 +1833,7 @@ creditRouter.post(
       disburseImmediately?: boolean;
       conditions?: string[];
     };
+    const loanDate = req.body.loanDate as unknown;
     const validDecisions = ['APPROVE', 'CONDITIONALLY_APPROVE', 'DECLINE', 'RETURN_TO_UNDERWRITING'];
     if (!decision || !validDecisions.includes(decision)) {
       res.status(400).json({ error: `Invalid decision. Must be one of: ${validDecisions.join(', ')}.` });
@@ -1852,6 +1863,7 @@ creditRouter.post(
           borrower_name: string;
           requested_amount_cents: number;
           tenor_days: number;
+          tenor_months: number | null;
           status: string;
           assigned_officer: string | null;
         }
@@ -1922,6 +1934,21 @@ creditRouter.post(
     if (immediatePayment && !evidence) {
       res.status(400).json({ error: selfImportedEvidence(db, String(req.body.statementRef || ''), req.auth!.userId) || 'To disburse now, enter the reference of an unmatched outbound bank statement line for this borrower and amount, or approve without disbursing.' });
       return;
+    }
+    // A company loan starts on the date staff give, or on the day the bank line shows the money left.
+    const companyLoan = app.borrower_type === 'SME' && app.product_family !== 'PAYROLL_FINANCING';
+    let start = today;
+    if (decision === 'APPROVE' && loanDate) {
+      if (!companyLoan) return void res.status(400).json({ error: 'Only SME loans can be backdated.' });
+      const issue = pastDateError(loanDate);
+      if (issue) return void res.status(400).json({ error: issue });
+      if (evidence && evidence.value_date !== loanDate)
+        return void res.status(400).json({ error: `The bank statement shows this payout on ${evidence.value_date}. Use that as the loan date.` });
+      start = String(loanDate);
+    } else if (evidence && companyLoan) start = evidence.value_date;
+    if (evidence) {
+      const closed = pastDateError(start) || closedPeriodError(db, start);
+      if (closed) return void res.status(400).json({ error: closed });
     }
     return runInTx(db, () => {
       if (decision === 'RETURN_TO_UNDERWRITING') {
@@ -1998,8 +2025,8 @@ creditRouter.post(
       }
     const shouldDisburse = disburseImmediately !== false && app.product_family !== 'PAYROLL_FINANCING';
     const disbursed = shouldDisburse ? app.requested_amount_cents : 0;
-    const maturityDate = app.product_family==='PAYROLL_FINANCING'?null:individual?dueMonth(today,app.tenor_days/30):addCalendarDaysISO(today, app.tenor_days || 180);
-    const nextDue = app.product_family==='PAYROLL_FINANCING'?null:individual?maturityDate:addCalendarDaysISO(today, 30);
+    const maturityDate = app.product_family==='PAYROLL_FINANCING'?null:individual?dueMonth(today,app.tenor_days/30):maturityOf(start, app);
+    const nextDue = app.product_family==='PAYROLL_FINANCING'?null:individual?maturityDate:firstDueOf(start, app);
 
     const prodCfg = applicationProduct(db, app) as
       | { interest_rate_bps: number; fee_bps: number; access_fee_bps: number; maintenance_fee_bps: number; version: number }
@@ -2018,8 +2045,8 @@ creditRouter.post(
         id, facility_no, application_id, product_family, product_subtype, structure,
         obligor_type, obligor_id, obligor_name, approved_limit_cents, disbursed_principal_cents,
         outstanding_principal_cents, accrued_interest_fees_cents, interest_rate_bps, interest_period, fee_bps, access_fee_bps, maintenance_fee_bps,
-        repayment_mode, auto_debit_allowed, next_due_date, maturity_date, days_past_due, status, product_version, agreement_ref, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 'MONTHLY', ?, ?, ?, ?, ?, ?, ?, 0, 'ACTIVE', ?, ?, ?)`
+        repayment_mode, auto_debit_allowed, next_due_date, maturity_date, days_past_due, status, product_version, agreement_ref, created_at, start_date
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 'MONTHLY', ?, ?, ?, ?, ?, ?, ?, 0, 'ACTIVE', ?, ?, ?, ?)`
     ).run(
       facId,
       facNo,
@@ -2043,7 +2070,8 @@ creditRouter.post(
       maturityDate,
       prodVersion,
       `AGR-${facNo}`,
-      now
+      now,
+      start
     );
 
     db.prepare(
@@ -2062,6 +2090,7 @@ creditRouter.post(
         sourceEventId: facId,
         description: `Disbursement of ${facNo} to ${app.borrower_name}`,
         postedBy: req.auth!.userId,
+        postingDate: start,
         lines: [
           { accountCode: recAcct, debitCents: disbursed, subledgerRef: `FAC:${facId}`, memo: 'Facility principal disbursed' },
           { accountCode: '1010', creditCents: netPayout, subledgerRef: facNo, memo: 'Bank transfer disbursement' },
@@ -2099,7 +2128,7 @@ creditRouter.post(
           facilityId: facId,
           productFamily: app.product_family,
           disbursedPrincipalCents: disbursed,
-          disbursementDateISO: today,
+          disbursementDateISO: start,
           actorUserId: req.auth!.userId,
         });
       }
@@ -2112,7 +2141,7 @@ creditRouter.post(
       entityType: 'CREDIT_APPLICATION',
       entityId: app.id,
       before: { status: app.status },
-      after: { status: shouldDisburse ? 'DISBURSED' : 'APPROVED', decision, facilityId: facId, facilityNo: facNo, disbursedCents: disbursed },
+      after: { status: shouldDisburse ? 'DISBURSED' : 'APPROVED', decision, facilityId: facId, facilityNo: facNo, disbursedCents: disbursed, loanDate: start, ...(start < today ? { backdated: true } : {}) },
       reason: fullRationale,
     });
 
@@ -2236,7 +2265,7 @@ creditRouter.post(
   requireCapability('canPay'),
   (req, res) => {
     const facId = String(req.params.id);
-    const { amountKes, requestId, statementRef } = req.body as { amountKes: number; requestId?: string; statementRef?: string };
+    const { amountKes, requestId, statementRef, drawdownDate } = req.body as { amountKes: number; requestId?: string; statementRef?: string; drawdownDate?: unknown };
     if (typeof amountKes !== 'number' || !Number.isFinite(amountKes) || amountKes <= 0) {
       res.status(400).json({ error: 'Positive finite amountKes is required' });
       return;
@@ -2252,6 +2281,9 @@ creditRouter.post(
       res.status(400).json({ error: 'Invalid drawdown request identifier' });
       return;
     }
+    const drawn = drawdownDate ? String(drawdownDate) : todayNairobiISO();
+    const dateIssue = pastDateError(drawn, 'drawdown date') || closedPeriodError(db, drawn);
+    if (dateIssue) return void res.status(400).json({ error: dateIssue });
     const paymentKey = requestId && `fac_req:${req.auth!.userId}:${facId}:${requestId}`;
     return runInTx(db, () => {
       const fac = db.prepare(`SELECT * FROM facilities WHERE id = ?`).get(facId) as
@@ -2266,6 +2298,8 @@ creditRouter.post(
             obligor_name: string;
             approved_limit_cents: number;
             outstanding_principal_cents: number;
+            maturity_date: string | null;
+            start_date: string | null;
           }
         | undefined;
       if (!fac) {
@@ -2287,7 +2321,9 @@ creditRouter.post(
         res.status(400).json({ error: `Cannot post drawdown on facility with status ${fac.status}.` });
         return;
       }
-      if ((fac as { maturity_date?: string | null }).maturity_date && String((fac as { maturity_date?: string | null }).maturity_date) < todayNairobiISO()) {
+      if (fac.start_date && drawn < fac.start_date)
+        return void res.status(400).json({ error: `${fac.facility_no} started on ${fac.start_date}. The drawdown date cannot be earlier.` });
+      if (fac.maturity_date && fac.maturity_date < drawn) {
         res.status(400).json({ error: 'This facility has matured. Renew or restructure it before drawing again.' });
         return;
       }
@@ -2304,9 +2340,8 @@ creditRouter.post(
         return;
       }
 
-      const today = todayNairobiISO();
-      const statement = typeof statementRef === 'string' && facilityStatement(db,fac.id,'OUTBOUND','BANK_TRANSFER',statementRef,amtCents,today,undefined,req.auth!.userId);
-      if (!statement) return void res.status(409).json({error:'Import one unmatched outbound bank statement for today with this reference, borrower and amount in Main Payments.'});
+      const statement = typeof statementRef === 'string' && facilityStatement(db,fac.id,'OUTBOUND','BANK_TRANSFER',statementRef,amtCents,drawn,undefined,req.auth!.userId);
+      if (!statement) return void res.status(409).json({error:`Import one unmatched outbound bank statement dated ${drawn} with this reference, borrower and amount in Main Payments.`});
       const instructionId = newId('pay');
       db.prepare(
         `UPDATE facilities SET disbursed_principal_cents = disbursed_principal_cents + ?, outstanding_principal_cents = outstanding_principal_cents + ? WHERE id = ?`
@@ -2321,11 +2356,12 @@ creditRouter.post(
       const drwId = newId('drw');
       const now = nowNairobiISO();
 
-      const due = addCalendarDaysISO(today, 30);
+      const month = addCalendarDaysISO(drawn, 30);
+      const due = fac.maturity_date && fac.maturity_date < month ? fac.maturity_date : month;
       db.prepare(
         `INSERT INTO facility_drawdowns (id, drawdown_no, facility_id, sme_id, principal_cents, outstanding_cents, disbursement_date, effective_due_date, status)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE')`
-      ).run(drwId, drwNo, fac.id, fac.obligor_type === 'SME' ? fac.obligor_id : null, amtCents, amtCents, today, due);
+      ).run(drwId, drwNo, fac.id, fac.obligor_type === 'SME' ? fac.obligor_id : null, amtCents, amtCents, drawn, due);
 
       db.prepare(
         `INSERT INTO payment_instructions (
@@ -2358,6 +2394,7 @@ creditRouter.post(
         sourceEventId: drwId,
         description: `Revolving drawdown ${drwNo} on ${fac.facility_no} (${fac.obligor_name})`,
         postedBy: req.auth!.userId,
+        postingDate: drawn,
         lines: [
           { accountCode: recAcct, debitCents: amtCents, subledgerRef: `FAC:${fac.id}`, memo: 'Revolving drawdown' },
           { accountCode: '1010', creditCents: amtCents, subledgerRef: drwNo, memo: 'Bank transfer' },
@@ -2371,7 +2408,7 @@ creditRouter.post(
         entityType: 'FACILITY',
         entityId: fac.id,
         before: { outstandingPrincipalCents: fac.outstanding_principal_cents },
-        after: { drawdownId: drwId, drawdownNo: drwNo, drawdownCents: amtCents, outstandingPrincipalCents: fac.outstanding_principal_cents + amtCents },
+        after: { drawdownId: drwId, drawdownNo: drwNo, drawdownDate: drawn, drawdownCents: amtCents, outstandingPrincipalCents: fac.outstanding_principal_cents + amtCents },
         reason: `Revolving drawdown ${drwNo} disbursed`,
       });
 
@@ -2571,8 +2608,13 @@ creditRouter.get(
     return Math.max(1, Math.min(120, diff));
   };
 
-  const nextDueBase = facility.next_due_date || addCalendarDaysISO(today, 30);
-  const maturityBase = facility.maturity_date || addMonthsISO(nextDueBase, 5);
+  const firstDue = facility.next_due_date || addCalendarDaysISO(today, 30);
+  const maturityBase = facility.maturity_date || addMonthsISO(firstDue, 5);
+  // Principal already repaid covers the earliest instalments, so a paid month is never shown as overdue.
+  const planned = monthDiffInclusive(firstDue, maturityBase);
+  const covered = facility.structure === 'TERM' && disbursedCents > 0
+    ? Math.min(planned - 1, Math.floor((repaidPrincipalCents * planned) / disbursedCents)) : 0;
+  const nextDueBase = addMonthsISO(firstDue, covered);
   const remainingMonths =
     facility.status === 'SETTLED' || outstandingCents === 0 ? 0 : monthDiffInclusive(nextDueBase, maturityBase);
 
@@ -2631,7 +2673,9 @@ creditRouter.get(
     const interestCents = j === 0 && accruedCents > 0 ? Math.max(accruedCents, monthlyInterest) : monthlyInterest;
     const totalDueCents = principalCents + interestCents;
     const closingBalanceCents = Math.max(0, runningOpening - principalCents);
-    const dueDate = addMonthsISO(nextDueBase, j);
+    // Count from the first due date so a short month does not move the later ones, and never run past the end date.
+    const planDate = addMonthsISO(firstDue, covered + j);
+    const dueDate = facility.maturity_date && planDate > facility.maturity_date ? facility.maturity_date : planDate;
     const status: 'OVERDUE' | 'DUE_SOON' | 'UPCOMING' =
       dueDate < today ? 'OVERDUE' : dueDate <= dueSoonCutoff ? 'DUE_SOON' : 'UPCOMING';
     instalments.push({

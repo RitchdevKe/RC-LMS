@@ -1,3 +1,4 @@
+import { hasMinimum } from '../../utils/loanTerms';
 import {IndividualQuote} from './IndividualQuote';
 import {ProductForm, LOAN_TYPES} from './ProductForm';
 import { NumberField } from '../../components/common/NumberField';
@@ -147,7 +148,7 @@ export const ProductsSubmodule: React.FC<ProductsSubmoduleProps> = ({
 
   const openQuote = (p: any) => {
     setQuoteProd(p);
-    const minK = Math.round(Number(p.min_amount_cents || 0) / 100);
+    const minK = hasMinimum(p.family) ? Math.round(Number(p.min_amount_cents || 0) / 100) : 0;
     const maxK = Math.round(Number(p.max_amount_cents || 0) / 100);
     setQuotePrincipalKes(Math.min(maxK, Math.max(minK, p.family === 'SALARY_ADVANCE' ? 20000 : 1500000)));
     setQuoteTenorDays(p.family==='INDIVIDUAL_LOAN'||p.family === 'SALARY_ADVANCE' || p.family === 'PAYROLL_FINANCING' ? 30 : 180);
@@ -297,7 +298,7 @@ export const ProductsSubmodule: React.FC<ProductsSubmoduleProps> = ({
                   </div>
                   <div className="rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-2.5">
                     <div className="text-[10px] text-[#4A5878]">Min Limit</div>
-                    <div className="font-mono-num font-bold text-[#162E6E]">{formatKes(p.min_amount_cents)}</div>
+                    <div className="font-mono-num font-bold text-[#162E6E]">{hasMinimum(p.family) ? formatKes(p.min_amount_cents) : 'No minimum'}</div>
                   </div>
                   <div className="rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-2.5">
                     <div className="text-[10px] text-[#4A5878]">Max Limit</div>
@@ -658,7 +659,7 @@ export const ProductsSubmodule: React.FC<ProductsSubmoduleProps> = ({
             <div className="flex justify-end gap-2">
               <button
                 type="button"
-                disabled={!selectedContractParty||contractAmountKes*100<contractProd.min_amount_cents||contractAmountKes*100>contractProd.max_amount_cents}
+                disabled={!selectedContractParty||contractAmountKes<=0||(hasMinimum(contractProd.family)&&contractAmountKes*100<contractProd.min_amount_cents)||contractAmountKes*100>contractProd.max_amount_cents}
                 onClick={() => window.print()}
                 className="rc-btn-primary inline-flex items-center gap-1.5 rounded-xl px-4 py-2 font-semibold"
               >

@@ -890,6 +890,7 @@ export const SmeRepaymentsModule: React.FC<SmeRepaymentsModuleProps> = ({
                       </label>
                       <input
                         type="date"
+                        max={todayIsoDate()}
                         disabled={channel === 'MPESA'}
                         required={channel !== 'MPESA'}
                         value={channel === 'MPESA' ? todayIsoDate() : valueDate}

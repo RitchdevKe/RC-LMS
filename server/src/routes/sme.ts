@@ -1,3 +1,4 @@
+import { beforeLoanError, closedPeriodError } from '../domain/loanDates.js';
 import { salaryLimitCents } from '../domain/salaryBands.js';
 import { todayNairobiISO as bandDate } from '../domain/money.js';
 import {changeDestination,DestinationError,payrollEmployees,forPayroll} from '../domain/payrollDestinations.js';
@@ -784,6 +785,7 @@ smeRouter.post(
           outstanding_principal_cents: number;
           accrued_interest_fees_cents: number;
           maturity_date: string | null;
+          start_date: string | null;
           status: string;
         }
       | undefined;
@@ -808,6 +810,8 @@ smeRouter.post(
 
     const amountCents = kesToCents(amountKes);
     const isCheque = channel === 'CHEQUE';
+    const early = beforeLoanError(fac, valueDate || todayNairobiISO());
+    if (early) return void res.status(400).json({ error: early });
     if (req.auth!.portal === 'CLIENT' && !isCheque) {
       // A borrower cannot import MKASH's bank statement, so a payment that is not on one yet goes to Finance to confirm.
       const reference = externalRef.trim(), paid = valueDate || todayNairobiISO(), day = new Date(`${paid}T00:00:00Z`);
@@ -846,6 +850,8 @@ smeRouter.post(
         || !Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== vDate || vDate > todayNairobiISO()) {
       return void res.status(400).json({ error: 'Use an amount accurate to cents and a valid value date on or before today.' });
     }
+    const closed = closedPeriodError(db, vDate);
+    if (closed) return void res.status(400).json({ error: closed });
     const clearingStatus = isCheque ? 'PENDING_CLEARING' : 'CLEARED';
 
     return runInTx(db, () => {

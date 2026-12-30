@@ -1,3 +1,4 @@
+import { hasMinimum } from '../../utils/loanTerms';
 import { useState, type FormEvent } from 'react';
 import { apiFetch } from '../../api/client';
 import { Modal } from '../../components/common/Modal';
@@ -58,7 +59,7 @@ export function ProductForm({ product, products, close, done }: {
       name: form.name, structure: form.structure, interestRateBps: bps(form.rate),
       feeBps: interestOnly ? 0 : bps(form.fee), accessFeeBps: interestOnly ? 0 : bps(form.access),
       maintenanceFeeBps: interestOnly ? 0 : bps(form.maintenance),
-      minAmountKes: form.min, maxAmountKes: form.max, status: form.status, reason: form.reason,
+      ...(hasMinimum(form.family) ? { minAmountKes: form.min } : {}), maxAmountKes: form.max, status: form.status, reason: form.reason,
       ...(form.isDefault && !product?.is_default ? { isDefault: true } : {}),
     };
     try {
@@ -103,7 +104,7 @@ export function ProductForm({ product, products, close, done }: {
           {!interestOnly && number('Processing fee (%)', 'fee')}
           {!interestOnly && number('Access fee (%)', 'access')}
           {!interestOnly && number('Maintenance fee (% a month)', 'maintenance')}
-          {number('Minimum amount (KES)', 'min', '1')}
+          {hasMinimum(form.family) && number('Minimum amount (KES)', 'min', '1')}
           {number('Maximum amount (KES)', 'max', '1')}
           <label className={label}>Status
             <select value={form.status} onChange={(e) => set({ status: e.target.value })} className={input}>

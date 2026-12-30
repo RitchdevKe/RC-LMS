@@ -1,3 +1,5 @@
+import { TenorField, type Tenor } from '../../components/common/TenorField';
+import { amountRange, tenorLabel } from '../../utils/loanTerms';
 import {IndividualProduct} from './IndividualProduct';
 import { NumberField } from '../../components/common/NumberField';
 import React, { useEffect, useMemo, useState } from 'react';
@@ -43,6 +45,7 @@ export interface ClientApplyFormState {
   structure: 'TERM' | 'REVOLVING';
   requestedAmountKes: number;
   tenorDays: number;
+  tenorMonths?: number;
   purpose: string;
   monthlyRevenueKes: number;
   monthlyExpenseKes: number;
@@ -84,6 +87,7 @@ interface ApplicationRow {
   structure: string;
   requested_amount_cents: number;
   tenor_days: number;
+  tenor_months?: number | null;
   purpose: string;
   drr_cents?: number;
   mrr_cents?: number;
@@ -214,13 +218,12 @@ function appNextActionHint(app: ApplicationRow): string {
     case 'DISBURSED':
       return 'Funds disbursed — track active balances in Facilities or configure Daily Split Paybill.';
     case 'DECLINED':
-      return 'Closed — clone and lower requested ticket size or upload extra cashflow proof.';
+      return 'Closed — clone and lower requested amount or upload extra cashflow proof.';
     default:
       return 'Pending update.';
   }
 }
 
-const TENOR_OPTIONS = [60, 90, 180, 270, 360];
 
 const PURPOSE_TEMPLATES = [
   'Inventory & Working Capital Stock Expansion',
@@ -274,7 +277,8 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
   const [simProductId, setSimProductId] = useState('');
   const [simStructure, setSimStructure] = useState<'TERM' | 'REVOLVING'>('TERM');
   const [simAmountKes, setSimAmountKes] = useState<number>(350000);
-  const [simTenorDays, setSimTenorDays] = useState<number>(180);
+  const [simTenor, setSimTenor] = useState<Tenor>({ tenorDays: 180, tenorMonths: 6 });
+  const simTenorDays = simTenor.tenorDays;
   const [showSimSchedule, setShowSimSchedule] = useState(false);
   const [showIndicativeModal, setShowIndicativeModal] = useState(false);
 
@@ -304,6 +308,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
     structure: 'TERM' | 'REVOLVING';
     amountKes: number;
     tenorDays: number;
+  tenorMonths?: number;
     purpose: string;
     monthlyRevenueKes: number;
     monthlyExpenseKes: number;
@@ -316,6 +321,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
     structure: 'TERM' | 'REVOLVING';
     amountKes: number;
     tenorDays: number;
+  tenorMonths?: number;
     purpose: string;
     monthlyRevenueKes: number;
     monthlyExpenseKes: number;
@@ -461,7 +467,6 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
   const applyMetrics = useMemo(() => {
     const rateBps = applyProduct?.interest_rate_bps ?? 0;
     const feeBps = applyProduct?.fee_bps ?? 0;
-    const minKes = applyProduct ? Math.round(applyProduct.min_amount_cents / 100) : 100000;
     const maxKes = applyProduct ? Math.round(applyProduct.max_amount_cents / 100) : 50000000;
     const months = Math.max(1, Math.round((applyForm.tenorDays || 180) / 30));
     const amt = Math.max(0, applyForm.requestedAmountKes || 0);
@@ -472,11 +477,11 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
     const dailySplitKes = Math.ceil(monthlyInstalmentKes / 30);
     const netSurplusKes = (applyForm.monthlyRevenueKes || 0) - (applyForm.monthlyExpenseKes || 0);
     const dscr = monthlyInstalmentKes > 0 ? Number((netSurplusKes / monthlyInstalmentKes).toFixed(2)) : 0;
-    const outOfRange = amt < minKes || amt > maxKes;
+    const outOfRange = amt <= 0 || amt > maxKes;
 
     const readinessChecks = [
       { label: 'KYC Identity Verified', ok: kyc.profile?.kyc_status === 'VERIFIED' },
-      { label: 'Within Ticket Guardrails', ok: !outOfRange && amt > 0 },
+      { label: 'Within Maximum Amount', ok: !outOfRange && amt > 0 },
       { label: 'Healthy DSCR (>= 1.25x)', ok: dscr >= 1.25 },
       { label: 'AI Credit Score Linked', ok: Boolean(aiRun) },
       { label: 'Purpose & Cashflow Provided', ok: Boolean(applyForm.purpose.trim()) && applyForm.monthlyRevenueKes > 0 },
@@ -498,7 +503,6 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
       months,
       ratePct: (rateBps / 100).toFixed(2),
       feePct: (feeBps / 100).toFixed(2),
-      minKes,
       maxKes,
       feeKes,
       totalInterestKes,
@@ -581,7 +585,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
         setSimProductId(pick.id);
         setSimStructure(fitStructure(pick, match.structure));
       }
-      setSimTenorDays(match.tenor);
+      setSimTenor({ tenorDays: match.tenor, tenorMonths: match.tenor / 30 });
     }
   };
 
@@ -589,19 +593,19 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
     product?: ProductRow;
     structure: 'TERM' | 'REVOLVING';
     amountKes?: number;
-    tenorDays?: number;
+    tenor?: Tenor;
   }) => {
     const prod = opts.product;
     if (!prod) return onError('This product is not currently available. Refresh the catalogue.');
-    const minKes = prod.min_amount_cents / 100;
     const maxKes = prod.max_amount_cents / 100;
-    const fallbackAmt = aiLimitKes > 0 ? Math.min(maxKes, Math.max(minKes, aiLimitKes)) : Math.max(minKes, 350000);
-    const nextAmt = opts.amountKes !== undefined ? Math.min(maxKes, Math.max(minKes, opts.amountKes)) : fallbackAmt;
+    const fallbackAmt = aiLimitKes > 0 ? Math.min(maxKes, aiLimitKes) : Math.min(maxKes, 350000);
+    const nextAmt = opts.amountKes !== undefined ? Math.min(maxKes, opts.amountKes) : fallbackAmt;
     setQuickApplyModal({
       productId: prod.id,
       structure: fitStructure(prod, opts.structure),
       amountKes: nextAmt,
-      tenorDays: opts.tenorDays || applyForm.tenorDays || 180,
+      tenorDays: (opts.tenor || applyForm).tenorDays,
+      tenorMonths: (opts.tenor || applyForm).tenorMonths,
       purpose: applyForm.purpose,
       monthlyRevenueKes: applyForm.monthlyRevenueKes,
       monthlyExpenseKes: applyForm.monthlyExpenseKes,
@@ -629,6 +633,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
           structure: quickApplyModal.structure,
           requestedAmountKes: quickApplyModal.amountKes,
           tenorDays: quickApplyModal.tenorDays,
+          tenorMonths: quickApplyModal.tenorMonths,
           purpose: quickApplyModal.purpose.trim(),
           monthlyRevenueKes: quickApplyModal.monthlyRevenueKes,
           monthlyExpenseKes: quickApplyModal.monthlyExpenseKes,
@@ -651,6 +656,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
       ...prev,
       requestedAmountKes: aiLimitKes > 0 ? aiLimitKes : prev.requestedAmountKes,
       tenorDays: aiRun.recommended_tenor_days || prev.tenorDays,
+      tenorMonths: aiRun.recommended_tenor_days ? undefined : prev.tenorMonths,
     }));
     onNotify(`Applied recommended limit and tenor from AI Assessment ${aiRun.assessment_no}.`);
   };
@@ -668,6 +674,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
       structure: 'TERM',
       requestedAmountKes: 350000,
       tenorDays: 180,
+      tenorMonths: 6,
       purpose: '',
       monthlyRevenueKes: 0,
       monthlyExpenseKes: 0,
@@ -688,7 +695,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
     e.preventDefault();
     if (!applyProduct || applyMetrics.outOfRange || !Number.isFinite(applyForm.requestedAmountKes) || !Number.isInteger(applyForm.tenorDays) || applyForm.tenorDays < 1) {
       setWizardStep(1);
-      onError('Choose an available product and enter valid financing terms within its ticket range.');
+      onError('Choose an available product and enter an amount and a loan tenure.');
       return;
     }
     if (!applyForm.purpose.trim()) {
@@ -718,6 +725,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
           structure: fitStructure(applyProduct, applyForm.structure),
           requestedAmountKes: applyForm.requestedAmountKes,
           tenorDays: applyForm.tenorDays,
+          tenorMonths: applyForm.tenorMonths,
           purpose: applyForm.purpose.trim(),
           monthlyRevenueKes: applyForm.monthlyRevenueKes,
           monthlyExpenseKes: applyForm.monthlyExpenseKes,
@@ -780,6 +788,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
       structure,
       amountKes: Math.round(Number(app.requested_amount_cents || 0) / 100),
       tenorDays: app.tenor_days || 180,
+      tenorMonths: app.tenor_months || undefined,
       purpose: app.purpose || '',
       monthlyRevenueKes: Math.round(Number(app.monthly_revenue_cents || 0) / 100),
       monthlyExpenseKes: Math.round(Number(app.monthly_expense_cents || 0) / 100),
@@ -808,6 +817,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
           structure: cloneModal.structure,
           requestedAmountKes: cloneModal.amountKes,
           tenorDays: cloneModal.tenorDays,
+          tenorMonths: cloneModal.tenorMonths,
           purpose: cloneModal.purpose.trim(),
           monthlyRevenueKes: cloneModal.monthlyRevenueKes,
           monthlyExpenseKes: cloneModal.monthlyExpenseKes,
@@ -847,7 +857,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
       a.structure,
       isWithdrawnApp(a) ? 'WITHDRAWN' : a.status,
       (Number(a.requested_amount_cents || 0) / 100).toFixed(2),
-      a.tenor_days,
+      tenorLabel(a.tenor_days, a.tenor_months),
       (Number(a.monthly_revenue_cents || 0) / 100).toFixed(2),
       (Number(a.monthly_expense_cents || 0) / 100).toFixed(2),
       a.affordability_status || 'Pending',
@@ -934,7 +944,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                         product: simProduct,
                         structure: simStructure,
                         amountKes: simAmountKes,
-                        tenorDays: simTenorDays,
+                        tenor: simTenor,
                       })
                     }
                     className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#17803A] hover:bg-[#126430] px-4 py-2.5 text-xs font-bold text-white shadow-sm"
@@ -990,8 +1000,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
           <div className="grid gap-5 lg:grid-cols-2">
             {clientProducts.map((p) => {
               const isInfra = p.family === 'DIGITAL_INFRASTRUCTURE';
-              const minKes = Math.round(p.min_amount_cents / 100);
-              const isPreQual = aiLimitKes >= minKes && aiLimitKes > 0;
+              const isPreQual = aiLimitKes > 0;
               const isBestMatch = recommendedFamily === p.family;
               const rules = parseRulesJson(p.rules_json);
 
@@ -1071,9 +1080,9 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                           </p>
                         </div>
                         <div className="rounded-xl bg-[#F7F9FE] border border-[#DCE4F2]/70 p-3">
-                          <p className="text-[11px] text-[#4A5878]">Ticket Range</p>
+                          <p className="text-[11px] text-[#4A5878]">Loan amount</p>
                           <p className="mt-0.5 font-mono font-bold text-[#0F1B3D] truncate">
-                            {formatKes(p.min_amount_cents)} – {formatKes(p.max_amount_cents)}
+                            {amountRange(p)}
                           </p>
                         </div>
                       </div>
@@ -1208,15 +1217,15 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                   </div>
                   <input
                     type="range"
-                    min={100000}
+                    min={5000}
                     max={5000000}
-                    step={50000}
+                    step={5000}
                     value={Math.min(5000000, simAmountKes)}
                     onChange={(e) => setSimAmountKes(Number(e.target.value))}
                     className="w-full accent-[#162E6E]"
                   />
                   <div className="mt-2 flex flex-wrap gap-2">
-                    {[250000, 500000, 1000000, 2500000].map((preset) => (
+                    {[50000, 250000, 1000000, 2500000].map((preset) => (
                       <button
                         key={preset}
                         type="button"
@@ -1243,23 +1252,8 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                 </div>
 
                 <div>
-                  <label className="block font-semibold text-slate-600 mb-1.5">Repayment Tenor</label>
-                  <div className="flex flex-wrap gap-2">
-                    {TENOR_OPTIONS.map((t) => (
-                      <button
-                        key={t}
-                        type="button"
-                        onClick={() => setSimTenorDays(t)}
-                        className={`rounded-xl border px-3.5 py-2 font-semibold transition-colors ${
-                          simTenorDays === t
-                            ? 'border-[#17803A] bg-[#17803A] text-white'
-                            : 'border-[#DCE4F2] bg-white text-slate-700 hover:bg-slate-50'
-                        }`}
-                      >
-                        {t}d ({Math.round(t / 30)}m)
-                      </button>
-                    ))}
-                  </div>
+                  <label className="block font-semibold text-slate-600 mb-1.5">Loan tenure</label>
+                  <TenorField value={simTenor} onChange={setSimTenor} />
                 </div>
               </div>
 
@@ -1353,7 +1347,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                         product: simProduct,
                         structure: simStructure,
                         amountKes: simAmountKes,
-                        tenorDays: simTenorDays,
+                        tenor: simTenor,
                       })
                     }
                     className="inline-flex items-center gap-2 rounded-xl bg-[#17803A] hover:bg-[#126430] px-4 py-2.5 text-xs font-bold text-white shadow-xs"
@@ -1414,7 +1408,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                 <h3 className="text-sm font-bold text-[#0F1B3D]">Side-by-Side Product Comparison Matrix</h3>
               </div>
               <span className="text-xs text-[#4A5878]">
-                {showCompareMatrix ? 'Click to collapse' : 'Expand to compare rates, tickets & Paybill split rules'}
+                {showCompareMatrix ? 'Click to collapse' : 'Expand to compare rates, amounts & Paybill split rules'}
               </span>
             </div>
 
@@ -1437,7 +1431,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                       <tr className="bg-[#F7F9FE] border-b border-[#DCE4F2] text-[#4A5878] uppercase tracking-wider">
                         <th className="py-3 px-4 font-semibold">Product</th>
                         <th className="py-3 px-4 font-semibold">Structure</th>
-                        <th className="py-3 px-4 font-semibold">Ticket Range</th>
+                        <th className="py-3 px-4 font-semibold">Loan amount</th>
                         <th className="py-3 px-4 font-semibold">Monthly Rate</th>
                         <th className="py-3 px-4 font-semibold">Upfront Fee</th>
                         <th className="py-3 px-4 font-semibold">Split Paybill</th>
@@ -1454,7 +1448,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                             <Badge tone="teal">{p.structure.replace(/_/g, ' ')}</Badge>
                           </td>
                           <td className="py-3 px-4 font-mono">
-                            {formatKes(p.min_amount_cents)} – {formatKes(p.max_amount_cents)}
+                            {amountRange(p)}
                           </td>
                           <td className="py-3 px-4 font-mono font-semibold text-[#162E6E]">
                             {(p.interest_rate_bps / 100).toFixed(2)}% / mo
@@ -1543,7 +1537,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                   </p>
                   <p className="text-emerald-800 mt-0.5">
                     {submittedApp.product_family.replace(/_/g, ' ')} • Requested{' '}
-                    <strong>{formatKes(submittedApp.requested_amount_cents)}</strong> ({submittedApp.tenor_days} days) • Status:{' '}
+                    <strong>{formatKes(submittedApp.requested_amount_cents)}</strong> ({tenorLabel(submittedApp.tenor_days, submittedApp.tenor_months)}) • Status:{' '}
                     <strong>{submittedApp.status}</strong>. Track progress anytime under Products, in the Applications tab.
                   </p>
                 </div>
@@ -1648,7 +1642,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                             {active && <Badge tone="teal">Selected</Badge>}
                           </div>
                           <p className="mt-2 font-bold text-sm text-[#0F1B3D]">{p.name}</p>
-                          <p className="mt-0.5 text-[11px] text-[#4A5878]">{(p.interest_rate_bps / 100).toFixed(2)}% a month &bull; {formatKes(p.min_amount_cents)} to {formatKes(p.max_amount_cents)}</p>
+                          <p className="mt-0.5 text-[11px] text-[#4A5878]">{(p.interest_rate_bps / 100).toFixed(2)}% a month &bull; {amountRange(p)}</p>
                         </button>
                       );
                     })}
@@ -1676,7 +1670,8 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                       <label className="block font-semibold text-slate-600 mb-1.5">Requested Amount (KES)</label>
                       <NumberField
                         type="number"
-                        min={10000}
+                        min={0.01}
+                        step={0.01}
                         value={applyForm.requestedAmountKes}
                         onChange={(e) =>
                           setApplyForm((prev) => ({ ...prev, requestedAmountKes: Number(e.target.value) }))
@@ -1689,17 +1684,18 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                   <div>
                     <input
                       type="range"
-                      min={applyMetrics.minKes}
+                      aria-label="Requested amount slider"
+                      min={0}
                       max={Math.min(5000000, applyMetrics.maxKes)}
-                      step={25000}
-                      value={Math.min(5000000, Math.max(applyMetrics.minKes, applyForm.requestedAmountKes))}
+                      step={5000}
+                      value={Math.min(5000000, applyForm.requestedAmountKes)}
                       onChange={(e) =>
                         setApplyForm((prev) => ({ ...prev, requestedAmountKes: Number(e.target.value) }))
                       }
                       className="w-full accent-[#17803A]"
                     />
                     <div className="mt-2 flex flex-wrap gap-2">
-                      {[250000, 500000, 1000000, 2000000].map((amt) => (
+                      {[50000, 250000, 1000000, 2000000].map((amt) => (
                         <button
                           key={amt}
                           type="button"
@@ -1721,30 +1717,14 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                     </div>
                     {applyMetrics.outOfRange && (
                       <p className="mt-2 text-[11px] font-semibold text-amber-700">
-                        Note: Standard product ticket range is {formatKes(applyMetrics.minKes * 100)} –{' '}
-                        {formatKes(applyMetrics.maxKes * 100)}.
+                        Enter an amount above zero, up to {formatKes(applyMetrics.maxKes * 100)}.
                       </p>
                     )}
                   </div>
 
                   <div>
-                    <label className="block font-semibold text-slate-600 mb-1.5">Repayment Tenor</label>
-                    <div className="flex flex-wrap gap-2">
-                      {TENOR_OPTIONS.map((t) => (
-                        <button
-                          key={t}
-                          type="button"
-                          onClick={() => setApplyForm((prev) => ({ ...prev, tenorDays: t }))}
-                          className={`rounded-xl border px-3.5 py-2 font-semibold ${
-                            applyForm.tenorDays === t
-                              ? 'border-[#17803A] bg-[#17803A] text-white'
-                              : 'border-[#DCE4F2] bg-white text-slate-700'
-                          }`}
-                        >
-                          {t} days
-                        </button>
-                      ))}
-                    </div>
+                    <label className="block font-semibold text-slate-600 mb-1.5">Loan tenure</label>
+                    <TenorField value={applyForm} onChange={(next) => setApplyForm((prev) => ({ ...prev, ...next }))} />
                   </div>
 
                   <div className="flex justify-end pt-2 border-t border-slate-100">
@@ -1919,7 +1899,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                     <div>
                       <span className="text-[#4A5878]">Requested Principal</span>
                       <p className="font-mono font-bold text-[#162E6E] mt-0.5">
-                        {formatKes(applyForm.requestedAmountKes * 100)} ({applyForm.tenorDays} days)
+                        {formatKes(applyForm.requestedAmountKes * 100)} ({tenorLabel(applyForm.tenorDays, applyForm.tenorMonths)})
                       </p>
                     </div>
                     <div>
@@ -2228,7 +2208,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                           {formatKes(app.requested_amount_cents)}
                         </p>
                         <p className="text-[11px] text-[#4A5878]">
-                          {app.tenor_days} days &bull; Applied {app.created_at.slice(0, 10)}
+                          {tenorLabel(app.tenor_days, app.tenor_months)} &bull; Applied {app.created_at.slice(0, 10)}
                         </p>
                       </div>
                     </div>
@@ -2393,7 +2373,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                       <td className="py-3 px-4 text-right font-mono font-bold">
                         {formatKes(a.requested_amount_cents)}
                       </td>
-                      <td className="py-3 px-4 text-right font-mono">{a.tenor_days}d</td>
+                      <td className="py-3 px-4 text-right font-mono">{tenorLabel(a.tenor_days, a.tenor_months)}</td>
                       <td className="py-3 px-4">
                         <Badge tone={appBadgeInfo(a).tone}>{appBadgeInfo(a).label}</Badge>
                       </td>
@@ -2454,7 +2434,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
               <div>
                 <span className="text-[#4A5878]">Tenor &amp; Rate</span>
                 <p className="font-mono font-bold text-[#0F1B3D]">
-                  {simTenorDays} days &bull; {simMetrics.ratePct}% / mo
+                  {tenorLabel(simTenor.tenorDays, simTenor.tenorMonths)} &bull; {simMetrics.ratePct}% / mo
                 </p>
               </div>
               <div>
@@ -2529,7 +2509,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                 <div>
                   <span className="text-[#4A5878]">Tenor &amp; Submission Date</span>
                   <p className="font-mono font-bold text-[#0F1B3D] mt-0.5">
-                    {selectedApp.tenor_days} days &bull; {selectedApp.created_at.slice(0, 10)}
+                    {tenorLabel(selectedApp.tenor_days, selectedApp.tenor_months)} &bull; {selectedApp.created_at.slice(0, 10)}
                   </p>
                 </div>
                 <div>
@@ -2694,7 +2674,8 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                 <label className="block font-semibold text-slate-600 mb-1">Requested Amount (KES)</label>
                 <NumberField
                   type="number"
-                  min={50000}
+                  min={0.01}
+                  step={0.01}
                   required
                   value={quickApplyModal.amountKes}
                   onChange={(e) => setQuickApplyModal({ ...quickApplyModal, amountKes: Number(e.target.value) })}
@@ -2702,16 +2683,8 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                 />
               </div>
               <div>
-                <label className="block font-semibold text-slate-600 mb-1">Tenor (Days)</label>
-                <select
-                  value={quickApplyModal.tenorDays}
-                  onChange={(e) => setQuickApplyModal({ ...quickApplyModal, tenorDays: Number(e.target.value) })}
-                  className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2 font-semibold"
-                >
-                  {TENOR_OPTIONS.map((t) => (
-                    <option key={t} value={t}>{t} days</option>
-                  ))}
-                </select>
+                <label className="block font-semibold text-slate-600 mb-1">Loan tenure</label>
+                <TenorField value={quickApplyModal} onChange={(next) => setQuickApplyModal({ ...quickApplyModal, ...next })} />
               </div>
               <div>
                 <label className="block font-semibold text-slate-600 mb-1">Monthly Revenue (KES)</label>
@@ -2828,7 +2801,8 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                 <label className="block font-semibold text-slate-600 mb-1">Requested Amount (KES)</label>
                 <NumberField
                   type="number"
-                  min={50000}
+                  min={0.01}
+                  step={0.01}
                   required
                   value={cloneModal.amountKes}
                   onChange={(e) => setCloneModal({ ...cloneModal, amountKes: Number(e.target.value) })}
@@ -2836,16 +2810,8 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                 />
               </div>
               <div>
-                <label className="block font-semibold text-slate-600 mb-1">Tenor (Days)</label>
-                <select
-                  value={cloneModal.tenorDays}
-                  onChange={(e) => setCloneModal({ ...cloneModal, tenorDays: Number(e.target.value) })}
-                  className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2 font-semibold"
-                >
-                  {TENOR_OPTIONS.map((t) => (
-                    <option key={t} value={t}>{t} days</option>
-                  ))}
-                </select>
+                <label className="block font-semibold text-slate-600 mb-1">Loan tenure</label>
+                <TenorField value={cloneModal} onChange={(next) => setCloneModal({ ...cloneModal, ...next })} />
               </div>
               <div>
                 <label className="block font-semibold text-slate-600 mb-1">Monthly Revenue (KES)</label>

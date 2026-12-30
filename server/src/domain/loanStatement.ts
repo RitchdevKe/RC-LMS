@@ -32,7 +32,7 @@ export function statement(db:DatabaseSync,id:string,advance=false){
  }else{
    const draws=db.prepare('SELECT * FROM facility_drawdowns WHERE facility_id=? ORDER BY disbursement_date,drawdown_no').all(id) as any[];
    const first=loan.disbursed_principal_cents-draws.reduce((n,r)=>n+r.principal_cents,0);
-   if(first>0)add(loan.created_at,loan.facility_no,'Initial principal',first);
+   if(first>0)add(loan.start_date||loan.created_at,loan.facility_no,'Initial principal',first);
    for(const d of draws)add(d.disbursement_date,d.drawdown_no,'Drawdown',d.principal_cents);
    for(const i of bills)add(i.issue_date,i.invoice_no,'Interest and charges',Math.max(0,i.total_amount_cents-i.principal_due_cents));
    for(const r of db.prepare(`SELECT r.*,c.available_cents,c.original_cents,c.period FROM payment_receipts r LEFT JOIN loan_customer_credits c ON c.receipt_id=r.id

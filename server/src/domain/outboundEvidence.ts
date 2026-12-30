@@ -3,7 +3,7 @@ import type { DatabaseSync } from 'node:sqlite';
 // actorId: whoever is using the evidence. A statement line they keyed in themselves never counts as evidence for them.
 export function findOutboundEvidence(db: DatabaseSync, ref: string, rail: string, cents: number, payee: string, account?: string, actorId?: string) {
   const rows = db.prepare(
-    `SELECT id, statement_ref FROM reconciliation_entries
+    `SELECT id, statement_ref, value_date FROM reconciliation_entries
      WHERE direction='OUTBOUND' AND channel=? AND amount_cents=? AND UPPER(statement_ref)=UPPER(?)
        AND match_status='UNMATCHED' AND matched_entity_id IS NULL
        AND (imported_by IS NULL OR imported_by <> ?)
@@ -11,7 +11,7 @@ export function findOutboundEvidence(db: DatabaseSync, ref: string, rail: string
        AND NOT EXISTS (SELECT 1 FROM payment_instructions p WHERE p.direction='OUTBOUND' AND p.channel=?
                        AND UPPER(p.provider_ref)=UPPER(reconciliation_entries.statement_ref))`
   ).all(rail, cents, ref.trim(), actorId ?? '', payee, account || payee, rail === 'MPESA' ? 'MPESA_B2C' : rail);
-  return rows.length === 1 ? rows[0] as { id: string; statement_ref: string } : null;
+  return rows.length === 1 ? rows[0] as { id: string; statement_ref: string; value_date: string } : null;
 }
 
 /** The refusal to show when the only matching line was keyed in by the person now trying to use it. */

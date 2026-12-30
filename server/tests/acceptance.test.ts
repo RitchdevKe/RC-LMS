@@ -9507,10 +9507,11 @@ test('SEC-CREDIT: uploads cannot run as pages, decided applications are frozen, 
       assert.equal(person.phone, undefined);
     }
 
-    // 2. Submissions: product minimum enforced, current-year number, no grade from self-reported figures.
+    // 2. Submissions: amounts must be positive and within the maximum, current-year number, no grade from self-reported figures.
     const apply = { productFamily: 'WORKING_CAPITAL', borrowerType: 'SME', borrowerId: 'sme_1', requestedAmountKes: 1_000_000,
       purpose: 'Stock for Q1', monthlyRevenueKes: 9_000_000, monthlyExpenseKes: 1 };
-    assert.equal((await call('/credit/applications', 'POST', { ...apply, requestedAmountKes: 1 })).status, 400);
+    assert.equal((await call('/credit/applications', 'POST', { ...apply, requestedAmountKes: 0 })).status, 400);
+    assert.equal((await call('/credit/applications', 'POST', { ...apply, requestedAmountKes: 50_000_001 })).status, 400);
     assert.equal((await call('/credit/applications', 'POST', { ...apply, purpose: { toString: 1 } })).status, 400);
     const made = await call('/credit/applications', 'POST', apply);
     assert.equal(made.status, 201);

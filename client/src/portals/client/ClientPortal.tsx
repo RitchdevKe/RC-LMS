@@ -58,6 +58,7 @@ export const ClientPortal: React.FC<{
     structure: 'TERM',
     requestedAmountKes: 350000,
     tenorDays: 180,
+    tenorMonths: 6,
     purpose: '',
     monthlyRevenueKes: 0,
     monthlyExpenseKes: 0,
@@ -287,7 +288,7 @@ export const ClientPortal: React.FC<{
                   />
                 </div>
               )}
-              {payForm.channel !== 'MPESA' && <label className="block font-semibold">{payForm.channel === 'CHEQUE' ? 'Cheque date' : 'Date paid'} (defaults to today)
+              {payForm.channel !== 'MPESA' && <label className="block font-semibold">{payForm.channel === 'CHEQUE' ? 'Cheque date' : 'Date paid'} (any past date, or leave empty for today)
                 <input type="date" max={nairobiToday()} className="block w-full rounded-xl border p-2" value={payForm.valueDate}
                   onChange={e=>setPayForm({...payForm,valueDate:e.target.value})} />
               </label>}

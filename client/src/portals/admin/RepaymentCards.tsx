@@ -1,3 +1,4 @@
+import { nairobiToday } from './companyDocuments';
 import { SalaryStatement } from '../../components/SalaryStatement';
 import { mayDo } from '../../utils/access';
 import {StatementButton} from '../../components/LoanStatement';
@@ -251,7 +252,7 @@ function Pay({target,context,drawdowns,close,done,user}:{target:Target;context:C
       <option value="">Choose a statement line</option>{lines.map(r=><option key={r.id} value={r.statement_ref}>{r.statement_ref} &middot; {formatKes(r.amount_cents)} &middot; {r.value_date}</option>)}</select></label>}
     <div className="grid gap-3 sm:grid-cols-2">
       <label>Payment reference<input className={field} value={reference} maxLength={80} onChange={e=>selectRef(e.target.value)}/></label>
-      <label className="min-w-0">Value date<input type="date" className={field} value={date} onChange={e=>setDate(e.target.value)}/></label>
+      <label className="min-w-0">Date paid (past dates allowed)<input type="date" className={field} min={loan?.start_date||undefined} max={nairobiToday()} value={date} onChange={e=>setDate(e.target.value)}/></label>
     </div>
     {!cheque&&!statement&&<div className="space-y-2 rounded-xl bg-amber-50 p-3 text-xs text-amber-950">
       Use an unmatched statement for this borrower. Only import a line you have verified on the actual statement.

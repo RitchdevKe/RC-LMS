@@ -1,3 +1,5 @@
+import { TenorField } from '../../components/common/TenorField';
+import { tenorLabel } from '../../utils/loanTerms';
 import { ceiling, PayrollQuote } from '../../components/PayrollQuote';
 import {StatementButton} from '../../components/LoanStatement';
 import React, { useEffect, useMemo, useState } from 'react';
@@ -176,6 +178,7 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
     structure: 'TERM' as 'TERM' | 'REVOLVING',
     requestedAmountKes: '',
     tenorDays: 360,
+    tenorMonths: undefined as number | undefined,
     purpose: '',
     mrrKes: '',
     monthlyRevenueKes: '',
@@ -365,6 +368,7 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
       productSubtype: meta.defaultSubtype,
       structure: meta.defaultStructure,
       tenorDays: family==='PAYROLL_FINANCING'?30:meta.defaultTenor,
+      tenorMonths: undefined,
     }));
   };
 
@@ -413,6 +417,7 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
           structure: appForm.structure,
           requestedAmountKes: appForm.requestedAmountKes === '' ? undefined : Number(appForm.requestedAmountKes),
           tenorDays: appForm.tenorDays,
+          tenorMonths: appForm.tenorMonths,
           purpose: appForm.purpose.trim(),
           drrKes: policyPreview.drrKes,
           mrrKes: appForm.mrrKes === '' ? undefined : Number(appForm.mrrKes),
@@ -498,7 +503,7 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
         a.product_subtype || '',
         a.structure,
         (Number(a.requested_amount_cents || 0) / 100).toFixed(2),
-        a.tenor_days,
+        tenorLabel(a.tenor_days, a.tenor_months),
         a.status,
         a.risk_score ?? '',
         a.risk_grade ?? '',
@@ -1292,9 +1297,12 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
 
                 <div>
                   <label className="mb-1 block text-xs font-bold text-[#162E6E]">
-                    Tenor (Days)
+                    {appForm.productFamily === 'PAYROLL_FINANCING' ? 'Tenure (days)' : 'Loan tenure'}
                   </label>
-                  <div className="flex items-center gap-1.5">
+                  {appForm.productFamily !== 'PAYROLL_FINANCING' ? (
+                    <TenorField value={appForm} onChange={(next) => setAppForm((prev) => ({ ...prev, ...next }))}
+                      className="rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] px-3 py-2 text-xs font-bold text-[#162E6E]" />
+                  ) : <><div className="flex items-center gap-1.5">
                     <input
                       type="number"
                       min={1}
@@ -1322,7 +1330,7 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
                         {d}d
                       </button>
                     ))}
-                  </div>
+                  </div></>}
                 </div>
               </div>
 
@@ -1631,7 +1639,7 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
                               </div>
                               <div className="text-[11px] text-[#4A5878]">
                                 <strong>{productLabel(a.product_family)}</strong> &bull;{' '}
-                                {a.structure} &bull; {a.tenor_days}d
+                                {a.structure} &bull; {tenorLabel(a.tenor_days, a.tenor_months)}
                               </div>
                             </div>
                             <Badge>{a.status}</Badge>

@@ -1,3 +1,4 @@
+import { beforeLoanError, closedPeriodError } from '../domain/loanDates.js';
 import {payrollInvoice} from '../domain/payrollBilling.js';
 import {paymentRegister} from '../domain/paymentRegister.js';
 import {issueCredit} from '../domain/loanAccounts.js';
@@ -341,6 +342,8 @@ financeRouter.post(
     const now = nowNairobiISO();
     const vDate = valueDate || todayNairobiISO();
     if(!/^\d{4}-\d\d-\d\d$/.test(vDate)||!Number.isFinite(Date.parse(vDate))||new Date(vDate).toISOString().slice(0,10)!==vDate||vDate>todayNairobiISO())return void res.status(400).json({error:'Enter a valid payment date no later than today.'});
+    const dateIssue=beforeLoanError(fac,vDate)||closedPeriodError(db,vDate);
+    if(dateIssue)return void res.status(400).json({error:dateIssue});
     req.body.valueDate=vDate;
     const isCheque = channel === 'CHEQUE';
 
@@ -2034,7 +2037,7 @@ financeRouter.patch(
         res.status(400).json({ error: 'Settlement payment amount must be greater than zero.' });
         return;
       }
-      const facCheck = db.prepare(`SELECT id, facility_no, status, outstanding_principal_cents FROM facilities WHERE id = ?`).get(ptp.facility_id) as any;
+      const facCheck = db.prepare(`SELECT id, facility_no, status, outstanding_principal_cents, start_date FROM facilities WHERE id = ?`).get(ptp.facility_id) as any;
       if (!facCheck || facCheck.status === 'WRITTEN_OFF' || facCheck.status === 'SETTLED') {
         res.status(400).json({ error: `Facility is ${facCheck?.status || 'unavailable'} and cannot record PTP payment.` });
         return;
@@ -2052,6 +2055,8 @@ financeRouter.patch(
         return;
       }
       ptpValueDate = typeof requestedDate === 'string' ? requestedDate : todayNairobiISO();
+      const dateIssue = beforeLoanError(facCheck as any, ptpValueDate) || closedPeriodError(db, ptpValueDate);
+      if (dateIssue) return void res.status(400).json({ error: dateIssue });
       ptpChannel = channel || (ptp.expected_channel === 'MPESA' ? 'MPESA' : 'BANK_TRANSFER');
       ptpStatement = facilityStatement(db, String(ptp.facility_id), 'INBOUND', ptpChannel, externalRef!.trim(), payAmtCents, ptpValueDate, undefined, req.auth!.userId);
       if (!ptpStatement) {

@@ -171,7 +171,7 @@ function evaluateLiveControls(db: ReturnType<typeof getDb>) {
 
   // 6. IFRS-9 / CBK Provision Coverage (GL 1290 vs Recommended)
   const ageFacility = facilityAgeing(db);
-  const openFacilities = db.prepare(`SELECT id, status, facility_no, next_due_date, days_past_due, outstanding_principal_cents
+  const openFacilities = db.prepare(`SELECT id, status, facility_no, next_due_date, maturity_date, days_past_due, outstanding_principal_cents
     FROM facilities WHERE status IN ('ACTIVE','OVERDUE','RESTRUCTURED')`).all() as Array<Parameters<typeof ageFacility>[0]>;
   const recommendedProv = openFacilities.reduce((total, facility) => total + ageFacility(facility).recommendedProvisionCents, 0);
   const bookedProv = tb.accounts.find((a) => a.code === '1290')?.net_balance_cents ?? 0;
@@ -275,7 +275,7 @@ operationsRouter.get(
     .prepare(
       `SELECT id, application_no, product_family, product_subtype, borrower_name, requested_amount_cents,
               (SELECT interest_rate_bps FROM application_submission_sources src WHERE src.application_id=credit_applications.id) AS submission_interest_bps,
-              tenor_days, risk_score, risk_grade, affordability_status, assigned_officer, status, created_at
+              tenor_days, tenor_months, risk_score, risk_grade, affordability_status, assigned_officer, status, created_at
        FROM credit_applications
        WHERE status IN ('SUBMITTED','UNDERWRITING','CONDITIONALLY_APPROVED')
        ORDER BY created_at DESC`
@@ -4537,7 +4537,7 @@ function buildReportsHubPayload(
               approved_limit_cents, disbursed_principal_cents, outstanding_principal_cents,
               accrued_interest_fees_cents, interest_rate_bps, fee_bps, access_fee_bps, maintenance_fee_bps,
               next_due_date, maturity_date, days_past_due, status, created_at
-       FROM facilities WHERE substr(created_at, 1, 10) <= ?
+       FROM facilities WHERE substr(COALESCE(start_date, created_at), 1, 10) <= ?
        ORDER BY outstanding_principal_cents DESC, facility_no ASC`
     )
     .all(asOfDate) as any[];
@@ -4718,7 +4718,7 @@ function buildReportsHubPayload(
     .reduce((a, b) => a + b.exposureCents, 0);
   const totalRequiredProvisionCents = parBuckets.reduce((a, b) => a + b.requiredProvisionCents, 0);
   const bookedProvisionCents = (
-    db.prepare(`SELECT COALESCE(SUM(cc.provision_cents), 0) AS total FROM collection_cases cc JOIN facilities f ON f.id = cc.facility_id WHERE substr(f.created_at,1,10) <= ? AND (? = 'ALL' OR f.product_family = ?)`).get(asOfDate, productFamily, productFamily) as { total: number }
+    db.prepare(`SELECT COALESCE(SUM(cc.provision_cents), 0) AS total FROM collection_cases cc JOIN facilities f ON f.id = cc.facility_id WHERE substr(COALESCE(f.start_date,f.created_at),1,10) <= ? AND (? = 'ALL' OR f.product_family = ?)`).get(asOfDate, productFamily, productFamily) as { total: number }
   ).total;
   const par30Pct = totalFacOutstanding > 0 ? Number(((par30ExposureCents / totalFacOutstanding) * 100).toFixed(2)) : 0;
 
@@ -4739,7 +4739,7 @@ function buildReportsHubPayload(
 
   const collateralAssets = db.prepare(`SELECT ac.* FROM assets_collateral ac JOIN facilities f ON f.id = ac.facility_id AND f.obligor_type = 'SME' AND f.obligor_id = ac.sme_id
     WHERE ac.status = 'ACTIVE' AND f.status IN ('ACTIVE','OVERDUE','RESTRUCTURED') AND f.outstanding_principal_cents > 0
-    AND substr(ac.created_at,1,10) <= ? AND substr(f.created_at,1,10) <= ? AND (? = 'ALL' OR f.product_family = ?)`).all(asOfDate, asOfDate, productFamily, productFamily) as any[];
+    AND substr(ac.created_at,1,10) <= ? AND substr(COALESCE(f.start_date,f.created_at),1,10) <= ? AND (? = 'ALL' OR f.product_family = ?)`).all(asOfDate, asOfDate, productFamily, productFamily) as any[];
   const eligibleAssets = collateralAssets.filter((a) => a.pledgeable_legal_status === 'PLEDGEABLE_PERFECTED');
   const totalOmvCents = sumBy(collateralAssets, 'valuation_cents');
   const eligibleFsvCents = sumBy(eligibleAssets, 'fsv_cents');
