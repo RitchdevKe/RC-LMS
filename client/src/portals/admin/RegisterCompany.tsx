@@ -37,11 +37,15 @@ export function RegisterCompany({ user, affiliates, close, done }: {
   const [error, setError] = useState('');
   const [company, setCompany] = useState<any>(null);
 
+  const isSme = form.borrowerCategory==='SME';
+  const title = isSme ? 'Register SME' : form.borrowerCategory==='EMPLOYER' ? 'Register Employer' : 'Register SME / Employer';
+  const loginLabel = isSme ? 'an SME portal login' : 'a Payroll portal login';
   const chosen = docs.filter((d) => d.file);
   const change = (key: string, next: Partial<Doc>) => setDocs((all) => all.map((d) => d.key === key ? { ...d, error: undefined, ...next } : d));
-  const message = (sent: number) => `${form.legalName.trim()} registered`
-    + (form.createPortalUser ? ' with a Payroll portal login' : '')
-    + (sent ? `. ${sent} document${sent === 1 ? '' : 's'} uploaded for review.` : '.');
+  const message = (sent: number, saved = company) => `${form.legalName.trim()} registered`
+    + (form.createPortalUser ? ' with ' + loginLabel : '')
+    + (sent ? `. ${sent} document${sent === 1 ? '' : 's'} uploaded for review.` : '.')
+    + (saved?.welcomeEmail==='accepted' ? ' Welcome email sent to ' + form.primaryContactEmail.trim() + '.' : saved?.welcomeEmail==='failed' ? ' Welcome email unconfirmed. The owner can use Forgot password at sme.mkash.co.ke.' : '');
   const leave = () => {
     if (busy) return;
     if (company) return done(company, message(docs.filter((d) => d.sent).length));
@@ -55,7 +59,7 @@ export function RegisterCompany({ user, affiliates, close, done }: {
     try {
       if (!saved) {
         setBusy('Registering the company…');
-        saved = (await apiFetch<{ sme: any }>('/crm/smes', {
+        const registration = await apiFetch<{ sme: any; welcomeEmail?: 'accepted'|'failed' }>('/crm/smes', {
           method: 'POST',
           body: JSON.stringify({
             ...form,
@@ -67,9 +71,10 @@ export function RegisterCompany({ user, affiliates, close, done }: {
             payrollDayOfMonth: form.borrowerCategory==='SME' ? undefined : Number(form.nextPayrollDate.slice(-2)),
             referredByAffiliateId: form.referredByAffiliateId || undefined,
             relationshipManager: affiliates.find((a) => a.id === form.referredByAffiliateId)?.full_name,
-            portalPassword: form.createPortalUser ? form.portalPassword : undefined,
+            portalPassword: !isSme && form.createPortalUser ? form.portalPassword : undefined,
           }),
-        })).sme;
+        });
+        saved = { ...registration.sme, welcomeEmail: registration.welcomeEmail };
         setCompany(saved);
       }
       const waiting = docs.filter((d) => d.file && !d.sent);
@@ -84,7 +89,7 @@ export function RegisterCompany({ user, affiliates, close, done }: {
           change(doc.key, { error: e instanceof Error ? e.message : 'Upload failed.' });
         }
       }
-      if (!failed) return done(saved, message(chosen.length));
+      if (!failed && saved.welcomeEmail!=='failed') return done(saved, message(chosen.length, saved));
     } catch (e) {
       setError(e instanceof Error ? e.message : 'The company could not be registered.');
     } finally {
@@ -113,7 +118,12 @@ export function RegisterCompany({ user, affiliates, close, done }: {
   const select = (key: keyof typeof form, text: string, options: Array<[string, string]>, required = true) => (
     <div>
       <label htmlFor={id + key} className={label}>{text}</label>
-      <select id={id + key} required={required} className={input} value={String(form[key])} onChange={(e) => setForm({ ...form, [key]: e.target.value, ...(key==='borrowerCategory' && e.target.value==='SME'?{nextPayrollDate:'',advanceFeePct:''}:{}) })}>
+      <select id={id + key} required={required} className={input} value={String(form[key])} onChange={(e) => {
+        const categoryChanged = key === 'borrowerCategory';
+        if (categoryChanged) setShow(false);
+        setForm({ ...form, [key]: e.target.value, ...(categoryChanged && e.target.value === 'SME'
+          ? { nextPayrollDate: '', advanceFeePct: '', portalPassword: '' } : {}) });
+      }}>
         {options.map(([value, name]) => <option key={value} value={value}>{name}</option>)}
       </select>
     </div>
@@ -162,10 +172,14 @@ export function RegisterCompany({ user, affiliates, close, done }: {
   };
 
   if (company && !busy) {
-    // Saved, but at least one document did not go through.
+    const incomplete=chosen.some(d=>!d.sent);
     return (
       <Modal open onClose={leave} title={company.legal_name + ' is registered'}>
-        <p className="text-sm text-[#0F1B3D]">The company is saved. Some documents were not uploaded:</p>
+        {company.welcomeEmail==='failed' && <div role="alert" className="mb-4 rounded-xl bg-amber-50 p-4 text-sm text-amber-950">
+          <strong>Welcome email unconfirmed</strong>
+          <p className="mt-1 break-words">The SME login was created. If the email does not arrive, ask the owner to select Forgot password at sme.mkash.co.ke with {form.primaryContactEmail}. There is no need to register again.</p>
+        </div>}
+        {incomplete && <p className="text-sm text-[#0F1B3D]">Some documents were not uploaded.</p>}
         <ul className="my-4 space-y-2">
           {docs.filter((d) => d.file).map((d) => (
             <li key={d.key} className={'rounded-xl border p-3 text-sm ' + (d.sent ? 'border-emerald-200 bg-emerald-50 text-emerald-900' : 'border-rose-200 bg-rose-50 text-rose-900')}>
@@ -175,14 +189,14 @@ export function RegisterCompany({ user, affiliates, close, done }: {
         </ul>
         <div className="flex flex-wrap justify-end gap-2">
           <button type="button" onClick={leave} className="min-h-11 rounded-xl border border-[#C1CFEB] px-4 text-sm font-semibold text-[#052A95]">Open company</button>
-          <button type="button" onClick={() => void register()} className="rc-btn-primary min-h-11 rounded-xl px-5 text-sm font-bold">Try again</button>
+          {incomplete && <button type="button" onClick={() => void register()} className="rc-btn-primary min-h-11 rounded-xl px-5 text-sm font-bold">Retry uploads</button>}
         </div>
       </Modal>
     );
   }
 
   return (
-    <Modal open onClose={leave} title="Register SME / Employer" subtitle={`Step ${step + 1} of ${steps.length} · ${steps[step]}`}>
+    <Modal open onClose={leave} title={title} subtitle={`Step ${step + 1} of ${steps.length} · ${steps[step]}`}>
       <form key={step} onSubmit={next}>
         <fieldset disabled={!!busy} className="min-w-0 space-y-4">
           {steps[step] === 'Company details' && (
@@ -222,10 +236,13 @@ export function RegisterCompany({ user, affiliates, close, done }: {
               <div className="space-y-3 rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] p-4">
                 <label className="flex cursor-pointer items-center gap-2 text-sm font-semibold text-[#162E6E]">
                   <input type="checkbox" checked={form.createPortalUser} onChange={(e) => setForm({ ...form, createPortalUser: e.target.checked })} className="h-4 w-4 accent-[#162E6E]" />
-                  Create a Payroll portal login for {form.primaryContactName}
+                  Create {loginLabel} for {form.primaryContactName}
                 </label>
                 {form.createPortalUser && (
-                  <div>
+                  isSme ? <div className="space-y-2 break-words text-sm text-[#4A5878]">
+                    <p>We’ll email <strong>{form.primaryContactEmail.trim()}</strong> a link to <strong>sme.mkash.co.ke</strong> and a temporary password valid for 24 hours.</p>
+                    <p>On first sign-in, the owner verifies by SMS and sets a private password.</p>
+                  </div> : <div>
                     <p className="mb-3 text-sm text-[#4A5878]">They sign in at payroll.mkash.co.ke with {form.primaryContactEmail}.</p>
                     <label htmlFor={id + 'pw'} className={label}>First password (at least 12 characters)</label>
                     <div className="relative">

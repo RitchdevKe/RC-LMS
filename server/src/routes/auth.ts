@@ -4,7 +4,7 @@ import { withProvenanceActor } from '../db/provenance.js';
 import { isIP } from 'node:net';
 import { Router, type Response, type Request } from 'express';
 import { getDb, newId, runInTx } from '../db/index.js';
-import { startReplacement, sendAccountMail, passwordProof, portalHost, begin, current, end, limited, loginPortal, loginUser, mobile, emailEnabled, sendEmailCode, validMailbox, sendCode, checkSms, checkApp, setupKey, type LoginUser } from '../domain/loginMfa.js';
+import { firstPasswordExpiry, startReplacement, sendAccountMail, passwordProof, portalHost, begin, current, end, limited, loginPortal, loginUser, mobile, emailEnabled, sendEmailCode, validMailbox, sendCode, checkSms, checkApp, setupKey, type LoginUser } from '../domain/loginMfa.js';
 import { checkPassword, hashPassword } from '../db/seed.js';
 import { previewWithinOwnerAccess, resolveUserAccess } from '../domain/rbac.js';
 import { sessionKey, IDLE_LIMIT_MS, createSessionForUser, requireAuth, requirePortal, requireSubmodule } from '../middleware/auth.js';
@@ -118,9 +118,14 @@ authRouter.post('/login', (req, res) => {
     return;
   }
 
+  const expiry=firstPasswordExpiry(db,user);
+  if (expiry!==undefined && expiry<=Date.now())
+    return void res.status(401).json({error:'Your first SME password expired. Choose Forgot password on the SME portal to set a new one.'});
+  if (expiry!==undefined && !mobile(user))
+    return void res.status(409).json({error:'Contact MKASH to confirm your registered mobile number.'});
   const challenge=begin(db,user,user.must_change_password || user.password_hash.startsWith('scrypt:')?undefined:hashPassword(password));
   const appEnabled=authenticatorEnabled();
-  res.json({...challenge,passwordRequired:!!user.must_change_password,appEnabled,enrolled:appEnabled && challenge.enrolled,account:user.email,portal:user.portal});
+  res.json({...challenge,firstPassword:expiry!==undefined,passwordRequired:!!user.must_change_password,appEnabled,enrolled:appEnabled && challenge.enrolled,account:user.email,portal:user.portal});
 });
 
 function recordFactor(user:LoginUser,action:string,method:string) {
@@ -152,6 +157,8 @@ authRouter.post('/mfa/send',async(req,res)=>{
   const state=current(db,req);
   if (!state) return void res.status(401).json({error:'This sign-in expired. Start again.'});
   const {item,user}=state;
+  if(state.firstPassword && req.body.method!=='sms')
+    return void res.status(400).json({error:'Choose SMS to verify your first SME sign-in.'});
   const rescan=req.body.rescan===true;
   if(item.replacingIv || (rescan && (!authenticatorEnabled() || user.must_change_password ||
       !['sms','email'].includes(req.body.method) || !db.prepare('SELECT 1 FROM login_authenticators WHERE user_id=?').get(user.id))))
@@ -195,6 +202,8 @@ authRouter.post('/mfa/verify',(req,res)=>{
   if (!state) return void res.status(401).json({error:'This sign-in expired. Start again.'});
   const {user,item,id}=state;
   const {code,method}=req.body;
+  if(state.firstPassword && method!=='sms')
+    return void res.status(400).json({error:'Verify your first SME sign-in by SMS.'});
   const rescan=req.body.rescan===true;
   if ((rescan && (method==='app'||user.must_change_password)) || (item.replacingIv && method!=='app'))
     return void res.status(400).json({error:'Use the requested verification method.'});

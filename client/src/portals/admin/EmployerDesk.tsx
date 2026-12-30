@@ -408,11 +408,27 @@ function Roster({ profile }: { profile: Row }) {
     </>
   );
 }
+function smeOnly(s: Row) {
+  return !!s.working_capital_enabled && !s.payroll_financing_enabled && !s.salary_advance_enabled;
+}
+
 function Login({ profile, save, user }: { profile: Row; save: Save; user: AuthUser }) {
   const s = profile.sme,
     owner = profile.portalUsers.find((u: Row) => u.portal === 'SME' && u.role === 'PRIMARY_OWNER');
   const [show, set] = useState(false),
     [err, error] = useState('');
+  if (smeOnly(s)) {
+    const admin=profile.portalUsers.find((u: Row)=>u.portal==='CLIENT' && u.role==='CLIENT_ADMIN');
+    return <details>
+      <summary>SME portal login
+        <small className="break-words">{admin ? admin.email + ' · ' + admin.status : 'No SME administrator login'}</small>
+      </summary>
+      <p className="p-3 text-sm">
+        {admin ? <>Sign in at <a className="underline" href="https://sme.mkash.co.ke/" target="_blank" rel="noopener noreferrer">sme.mkash.co.ke</a>. If the first password expires, choose Forgot password.</> :
+          'Check portal access with a MKASH administrator before creating another account.'}
+      </p>
+    </details>;
+  }
   const can =
     mayDo(user, owner ? 'canEdit' : 'canAdd', 'settings:roles') &&
     !user.isPreview &&
@@ -918,7 +934,7 @@ export default function EmployerDesk({ user, page, navigate, apply, companyId, a
                       />
                     </label>
                   ))}
-                  <p>Use Employer portal login to change the login email or OTP number separately.</p>
+                  <p>{smeOnly(s) ? 'Changing the primary contact does not change the SME sign-in email or OTP number.' : 'Use Employer portal login to change the login email or OTP number separately.'}</p>
                   {error && <p role="alert">{error}</p>}
                   <button className="primary">Save changes</button>
                 </form>

@@ -176,6 +176,12 @@ export function passwordProof(db:DatabaseSync,id:string,item:Challenge,method:st
   return {challenge,expires,passwordRequired:true};
 }
 
+export function firstPasswordExpiry(db:DatabaseSync,user:LoginUser) {
+  if (!user.must_change_password || user.portal!=='CLIENT') return;
+  const row=db.prepare('SELECT expires_ms FROM sme_first_passwords WHERE user_id=?').get(user.id);
+  return row ? Number(row.expires_ms) : undefined;
+}
+
 export function current(db:DatabaseSync,req:Request,verified=false) {
   const id=req.body?.challenge;
   const item=store(db).challenges.get(id);
@@ -185,7 +191,9 @@ export function current(db:DatabaseSync,req:Request,verified=false) {
   const identity=base && staffContact(db,base);
   const user=identity && scopedLogin(db,identity,item.portal);
   if (!user || (portal && portal!==user.portal) || item.fingerprint!==fingerprint(user)) return;
-  return {item,user,id};
+  const expiry=firstPasswordExpiry(db,user);
+  if (expiry!==undefined && expiry<=Date.now()) return;
+  return {item,user,id,firstPassword:expiry!==undefined};
 }
 export function end(db:DatabaseSync,id:string) {store(db).challenges.delete(id);}
 
@@ -198,7 +206,7 @@ export function validMailbox(value:string) {
   return value.length<=254 && /^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(value);
 }
 
-export async function sendAccountMail(user:LoginUser,subject:string,text:string) {
+export async function sendAccountMail(user:Pick<LoginUser,'email'>,subject:string,text:string) {
   if (!emailEnabled() || !validMailbox(user.email)) throw Error('Email unavailable');
   const response=await fetch('https://api.resend.com/emails',{
     method:'POST',redirect:'error',signal:AbortSignal.timeout(12000),

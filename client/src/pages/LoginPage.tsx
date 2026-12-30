@@ -13,6 +13,7 @@ type Method = 'sms' | 'app' | 'email';
 type Challenge = {
   challenge: string;
   passwordRequired?: boolean;
+  firstPassword?: boolean;
   account: string;
   phone: string | null;
   appEnabled: boolean;
@@ -123,6 +124,10 @@ export const LoginPage: React.FC<{
         portal: sales ? 'AFFILIATE' : window.location.hostname === 'app.mkash.co.ke' ? 'ADMIN' : portalMode,
       });
       if (!isUserAllowedInMode(c.portal, portalMode)) throw new Error('Please use the portal assigned to this account.');
+      if(c.firstPassword && method!=='sms') {
+        setMethod('sms');
+        throw new Error('Your first SME sign-in requires SMS verification. Choose Continue to send the code to your registered phone.');
+      }
       setPassword('');
       if (method === 'app') {
         if (!c.appEnabled) {

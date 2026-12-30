@@ -136,3 +136,93 @@ test('Salary bands use exact cents and never grant an unapproved manual limit',(
   req(500000);assert.equal(eligibility().availableLimitCents,0);
   assert.throws(()=>req(100000));
 });
+
+test('SME registration emails only the owner, binds the SME login and requires SMS and a private password', async () => {
+  const db=resetDbForTests(':memory:');
+  seedDatabase(db);
+  const server=createApp({skipSeed:true}).listen(0,'127.0.0.1');
+  await new Promise<void>(ok=>server.once('listening',ok));
+  const base='http://127.0.0.1:'+(server.address() as {port:number}).port+'/api/';
+  const token=createSessionForUser('usr_admin_1');
+  const realFetch=globalThis.fetch, env={...process.env};
+  const sent:any[]=[];
+  let sms='',fail=false;
+  try {
+    Object.assign(process.env,{MKASH_EMAIL_OTP_ENABLED:'true',RESEND_API_KEY:'re_'+'x'.repeat(24),TILIL_API_KEY:'mock',TILIL_API_URL:'https://sms.example.invalid'});
+    globalThis.fetch=async(url,opts)=>{
+      if(String(url).startsWith(base))return realFetch(url,opts);
+      const body=JSON.parse(String(opts!.body));
+      if(String(url)==='https://sms.example.invalid'){
+        sms=body.message.match(/\b\d{6}\b/)[0];
+        return Response.json([{status_code:1000}]);
+      }
+      assert.equal(url,'https://api.resend.com/emails');
+      sent.push(body);
+      return fail?Response.json({},{status:503}):Response.json({id:'mail'});
+    };
+    async function post(path:string,body:object,status:number){
+      const res=await fetch(base+path,{method:'POST',headers:{'Content-Type':'application/json',
+        ...(path==='crm/smes'?{Authorization:'Bearer '+token}:{})},body:JSON.stringify(body)});
+      const data=await res.json() as any;
+      assert.equal(res.status,status,path+' '+(data.error||''));
+      return data;
+    }
+    const company={borrowerCategory:'SME',legalName:'Example SME',registrationNumber:'SME-EMAIL',kraPin:'P000000901A',county:'Nairobi',sector:'Services',address:'Test office',primaryContactName:'Test Owner',primaryContactEmail:'owner@example.invalid',primaryContactPhone:'0712345088',createPortalUser:true};
+    const created=await post('crm/smes',company,201);
+    assert.equal(created.portalUser.portal,'CLIENT');
+    assert.equal(created.portalUser.role,'CLIENT_ADMIN');
+    assert.equal(created.welcomeEmail,'accepted');
+    assert.equal(created.sme.payroll_financing_enabled,0);
+    assert.equal(created.sme.working_capital_enabled,1);
+    assert.equal(sent.length,1);
+    assert.deepEqual(sent[0].to,[company.primaryContactEmail]);
+    assert.match(sent[0].text,/https:\/\/sme\.mkash\.co\.ke\//);
+    assert.doesNotMatch(sent[0].text,/payroll\.mkash/);
+    const password=sent[0].text.match(/Temporary password: (\S+)/)[1];
+    assert.ok(password.length>=12);
+    assert.ok(!JSON.stringify(created).includes(password));
+    assert.ok(!JSON.stringify(db.prepare('SELECT * FROM audit_events').all()).includes(password));
+    const login={identifier:company.primaryContactEmail,password,portal:'CLIENT'};
+    await post('auth/login',{...login,portal:'SME'},401);
+    const start=await post('auth/login',login,200);
+    assert.ok(start.firstPassword&&start.passwordRequired&&!start.token);
+    const factor={portal:'CLIENT',challenge:start.challenge,method:'sms'};
+    await post('auth/mfa/send',{...factor,method:'email'},400);
+    await post('auth/mfa/send',factor,200);
+    const proof=await post('auth/mfa/verify',{...factor,code:sms},200);
+    assert.ok(proof.passwordRequired&&!proof.token);
+    const finish={portal:'CLIENT',challenge:proof.challenge};
+    await post('auth/mfa/password',{...finish,newPassword:password},400);
+    const privatePassword='Example-Only-Private-888';
+    const session=await post('auth/mfa/password',{...finish,newPassword:privatePassword},200);
+    assert.equal(session.user.smeId,created.sme.id);
+    assert.equal(session.user.portal,'CLIENT');
+    assert.ok(session.token);
+    await post('auth/login',login,401);
+    assert.equal((await post('auth/login',{...login,password:privatePassword},200)).passwordRequired,false);
+    await post('crm/smes',company,409);
+    const noLogin=await post('crm/smes',{...company,registrationNumber:'NO-LOGIN',kraPin:'P000000902A',createPortalUser:false},201);
+    assert.equal(noLogin.portalUser,null);
+    for(const borrowerCategory of ['EMPLOYER','BOTH']){
+      const payroll=await post('crm/smes',{...company,borrowerCategory,registrationNumber:'QA-'+borrowerCategory,
+        kraPin:borrowerCategory==='BOTH'?'P000000903A':'P000000904A',primaryContactEmail:borrowerCategory+'@example.invalid',
+        advanceFeePct:5,nextPayrollDate:'2027-03-28',portalPassword:'Example-Only-Payroll-123'},201);
+      assert.equal(payroll.portalUser.portal,'SME');
+      assert.equal(payroll.portalUser.role,'PRIMARY_OWNER');
+    }
+    assert.equal(sent.length,1);
+    fail=true;
+    const email='delayed@example.invalid';
+    const delayed=await post('crm/smes',{...company,registrationNumber:'DELAYED',kraPin:'P000000905A',primaryContactEmail:email},201);
+    assert.equal(delayed.welcomeEmail,'failed');
+    assert.equal(sent.length,2);
+    const pass2=sent[1].text.match(/Temporary password: (\S+)/)[1];
+    assert.ok(pass2!==password);
+    db.prepare('UPDATE sme_first_passwords SET expires_ms=0 WHERE user_id=?').run(delayed.portalUser.id);
+    await post('auth/login',{...login,identifier:email,password:pass2},401);
+  }finally{
+    globalThis.fetch=realFetch;
+    process.env=env;
+    server.close();
+  }
+});

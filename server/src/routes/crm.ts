@@ -5,6 +5,8 @@ import { clientOwner, ownsClientRecord } from '../domain/clientOwner.js';
 import { safeUploadName } from '../domain/uploadNames.js';
 import { ADVANCE_REMAINING_CENTS_SQL } from '../domain/payrollEngine.js';
 import { createHash } from 'node:crypto';
+import { newFirstPassword, requireFirstSignIn, sendSmeWelcome } from '../domain/smeWelcome.js';
+import { validMailbox, emailEnabled } from '../domain/loginMfa.js';
 import { validCrbFindings } from '../domain/crbEvidence.js';
 import { BRANCH_SELECT, TEAM_SELECT } from '../domain/employerOrganisation.js';
 import { approveRegistration } from '../domain/emailLinks.js';
@@ -875,7 +877,7 @@ crmRouter.post('/individuals', requirePortal('ADMIN'), requireSubmodule('registr
   res.status(201).json(result);
 });
 
-crmRouter.post('/smes', requirePortal('ADMIN'), requireSubmodule('registration:smes'), requireCapability('canAdd'), (req, res) => {
+crmRouter.post('/smes', requirePortal('ADMIN'), requireSubmodule('registration:smes'), requireCapability('canAdd'), async (req, res) => {
   const b = req.body as {
     legalName: string;
     tradingName: string;
@@ -895,6 +897,7 @@ crmRouter.post('/smes', requirePortal('ADMIN'), requireSubmodule('registration:s
     createPortalUser?: boolean;
     portalPassword?: string;
   };
+  if(req.auth!.isPreview) return void res.sendStatus(403);
   const category=req.body.borrowerCategory??'BOTH';
   const rate=category==='SME'?'':String(req.body.advanceFeePct??'').trim();
   if(category!=='SME' && (!rate || companyFeeError(rate) || !(Number(rate)>0)))
@@ -904,7 +907,7 @@ crmRouter.post('/smes', requirePortal('ADMIN'), requireSubmodule('registration:s
   if(category!=='SME' && (!/^\d{4}-\d{2}-\d{2}$/.test(nextPayroll) || !Number.isFinite(Date.parse(nextPayroll)) || new Date(nextPayroll).toISOString().slice(0,10)!==nextPayroll))
     return void res.status(400).json({error:'Enter a valid next payroll date for this employer.'});
   if (![b.legalName, b.registrationNumber, b.kraPin, b.county, b.address, b.sector, b.primaryContactName, b.primaryContactPhone, b.primaryContactEmail].every(v => typeof v === 'string' && v.trim())) {
-    res.status(400).json({ error: 'Enter legal name, registration number, KRA PIN, sector, county, physical address, contact details and next payroll date' });
+    res.status(400).json({ error: 'Enter legal name, registration number, KRA PIN, sector, county, physical address, contact details' });
     return;
   }
   if (!validateKenyanPhone(b.primaryContactPhone)) {
@@ -912,11 +915,11 @@ crmRouter.post('/smes', requirePortal('ADMIN'), requireSubmodule('registration:s
     return;
   }
   if (b.createPortalUser) {
-    if (!b.primaryContactEmail?.trim()) {
-      res.status(400).json({ error: 'Primary contact email is required to create an Employer Portal admin login.' });
-      return;
-    }
-    if (passwordPolicyError(b.portalPassword, b.primaryContactEmail)) {
+    if (!validMailbox(b.primaryContactEmail.trim()))
+      return void res.status(400).json({error:'Enter a valid primary contact email for portal access.'});
+    if (category==='SME' && !emailEnabled())
+      return void res.status(503).json({error:'Welcome emails are unavailable. Retry later or uncheck portal login to register the company without access.'});
+    if (category!=='SME' && passwordPolicyError(b.portalPassword, b.primaryContactEmail)) {
       res.status(400).json({ error: PASSWORD_RULE });
       return;
     }
@@ -924,6 +927,8 @@ crmRouter.post('/smes', requirePortal('ADMIN'), requireSubmodule('registration:s
   const db = getDb();
   if(db.prepare('SELECT 1 FROM smes WHERE lower(registration_number)=lower(?)').get(b.registrationNumber.trim()))
     return void res.status(409).json({error:'Registration number already in use.'});
+  // CLIENT is the SME website. The internal SME portal code belongs to Payroll.
+  const firstPassword = category==='SME' && b.createPortalUser ? newFirstPassword() : undefined;
   const contactEmail = b.primaryContactEmail?.trim().toLowerCase();
   if (b.createPortalUser && contactEmail && db.prepare(`SELECT id FROM users WHERE LOWER(email) = ?`).get(contactEmail)) {
     res.status(409).json({ error: 'A portal user with this email already exists.' });
@@ -978,13 +983,16 @@ crmRouter.post('/smes', requirePortal('ADMIN'), requireSubmodule('registration:s
         .run(newId('aud'),id,req.auth!.userId,req.auth!.role,id,requestId,JSON.stringify(summary),now);
     }
     let portalUser: any = null;
-    if (b.createPortalUser && contactEmail && b.portalPassword) {
+    if (b.createPortalUser && contactEmail && (firstPassword || b.portalPassword)) {
       const uid = newId('usr');
-      const roleId = resolveRoleIdForCode(db, 'PRIMARY_OWNER');
+      const role = category==='SME' ? 'CLIENT_ADMIN' : 'PRIMARY_OWNER';
+      const portal = category==='SME' ? 'CLIENT' : 'SME';
+      const roleId = resolveRoleIdForCode(db, role);
       db.prepare(
         `INSERT INTO users (id, email, phone, full_name, password_hash, portal, role, role_id, sme_id, mfa_enabled, status, created_at)
-         VALUES (?, ?, ?, ?, ?, 'SME', 'PRIMARY_OWNER', ?, ?, 1, 'ACTIVE', ?)`
-      ).run(uid, contactEmail, b.primaryContactPhone, b.primaryContactName, hashPassword(b.portalPassword), roleId, id, now);
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 'ACTIVE', ?)`
+      ).run(uid, contactEmail, b.primaryContactPhone, b.primaryContactName, hashPassword(firstPassword ?? b.portalPassword!), portal, role, roleId, id, now);
+      if (firstPassword) requireFirstSignIn(db,uid);
       portalUser = db.prepare(`SELECT id, email, full_name, portal, role, status FROM users WHERE id = ?`).get(uid);
     }
 
@@ -1011,11 +1019,25 @@ crmRouter.post('/smes', requirePortal('ADMIN'), requireSubmodule('registration:s
     db.prepare(
       `INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, sme_id, action, entity_type, entity_id, after_json, reason, created_at)
        VALUES (?, ?, ?, ?, 'ADMIN', ?, 'SME_REGISTERED', 'SME', ?, ?, 'Registered corporate SME / Employer', ?)`
-    ).run(newId('aud'), id, req.auth!.userId, req.auth!.role, id, id, JSON.stringify({ legalName: b.legalName, advanceFeePct:rate||null, portalUser: portalUser?.email || null }), now);
+    ).run(newId('aud'), id, req.auth!.userId, req.auth!.role, id, id, JSON.stringify({ legalName: b.legalName, borrowerCategory:category, advanceFeePct:rate||null, portal:portalUser?.portal, portalUser: portalUser?.email || null }), now);
 
     return { sme: db.prepare(`SELECT * FROM smes WHERE id = ?`).get(id), portalUser };
   });
-  res.status(201).json(result);
+  // Send only after the company and owner have committed. Never include credentials in the API response or audit.
+  let welcomeEmail: 'accepted'|'failed'|undefined;
+  if (firstPassword && result.portalUser) {
+    try {
+      await sendSmeWelcome(contactEmail,firstPassword);
+      welcomeEmail='accepted';
+    } catch {
+      welcomeEmail='failed';
+    }
+    db.prepare(`INSERT INTO audit_events(id,correlation_id,actor_user_id,actor_role,portal,sme_id,action,entity_type,entity_id,reason,created_at)
+      VALUES(?,?,?,?,'ADMIN',?,?,'USER',?,'SME owner welcome email',?)`)
+      .run(newId('aud'),result.sme!.id,req.auth!.userId,req.auth!.role,result.sme!.id,
+        welcomeEmail==='accepted'?'SME_WELCOME_EMAIL_ACCEPTED':'SME_WELCOME_EMAIL_UNCONFIRMED',result.portalUser.id,nowNairobiISO());
+  }
+  res.status(201).json({...result,welcomeEmail});
 });
 
 crmRouter.patch('/smes/:id/employees/:employeeId/branch', requirePortal('ADMIN'),

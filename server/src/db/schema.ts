@@ -44,6 +44,15 @@ CREATE TABLE IF NOT EXISTS users (
   created_at TEXT NOT NULL
 );
 
+-- A first password is usable only for a short period, until changed or reset.
+CREATE TABLE IF NOT EXISTS sme_first_passwords (
+  user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  expires_ms INTEGER NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS clear_sme_first_password AFTER UPDATE OF password_hash ON users
+WHEN OLD.password_hash<>NEW.password_hash
+BEGIN DELETE FROM sme_first_passwords WHERE user_id=NEW.id; END;
+
 -- An additional portal shares the administrator's credentials, never the profile's password.
 -- Pin both the role and tenant, so a moved profile cannot silently change the grant.
 CREATE TABLE IF NOT EXISTS portal_access_grants (
