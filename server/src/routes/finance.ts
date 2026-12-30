@@ -15,7 +15,8 @@ import { payoutForBankLine, findOutboundEvidence, matchOutboundEvidence, reconRe
 import { approvalAccess } from '../middleware/approvalAccess.js';
 import { facilityAgeing } from '../domain/facilityAgeing.js';
 import { recordFacilityWriteOff } from './recordFacilityWriteOff.js';
-import { receivableAccountFor, receiptAllocation, applyFacilityPayment, invoicePaymentError, applyInvoicePayment } from '../domain/invoiceSettlement.js';
+import { allocateReceipt, recordInstalmentReceipt } from '../domain/instalments.js';
+import { receiptAllocation, applyFacilityPayment, invoicePaymentError, applyInvoicePayment } from '../domain/invoiceSettlement.js';
 import { Router } from 'express';
 import crypto from 'node:crypto';
 import { allowsDemoData, getDb, newId, runInTx } from '../db/index.js';
@@ -327,7 +328,7 @@ financeRouter.post(
     const invoice = invoiceId ? db.prepare('SELECT * FROM invoices WHERE id = ?').get(invoiceId) : null;
     const error = invoiceId && invoicePaymentError(invoice, fac.id, amountCents);
     if (error) return void res.status(400).json({ error });
-    const allocation = receiptAllocation(fac, invoice, amountCents);
+    const allocation = allocateReceipt(db, fac, invoice, amountCents, valueDate && /^\d{4}-\d\d-\d\d$/.test(valueDate) ? valueDate : undefined);
     if (!Number.isSafeInteger(amountCents) || amountCents < 1 || parsedAmt !== amountCents / 100) {
       res.status(400).json({ error: 'Enter a positive amount in whole cents.' });
       return;
@@ -337,7 +338,8 @@ financeRouter.post(
     const outstandingCents = Number(fac.outstanding_principal_cents || 0);
     if (allocation.principalCents > outstandingCents) {
       res.status(400).json({
-        error: `Inbound amount (${parsedAmt} KES) exceeds facility outstanding principal (${outstandingCents / 100} KES).`,
+        error: allocation.plan ? `Clearing this loan on that date takes KES ${(allocation.plan.payoffCents / 100).toFixed(2)}, which is less than the amount entered.`
+          : `Inbound amount (${parsedAmt} KES) exceeds facility outstanding principal (${outstandingCents / 100} KES).`,
       });
       return;
     }
@@ -368,6 +370,7 @@ financeRouter.post(
       if(hold({...(slip?{slip}:{}),reference:externalRef.trim(),channel,amount:amountCents,date:vDate,borrowerId:fac.obligor_id,borrower:fac.obligor_name,
         family:fac.product_family,statement:statement?String(statement.id):undefined,invoice:invoice?String(invoice.invoice_no):undefined,
         drawdown:drawdownId?String(db.prepare('SELECT drawdown_no FROM facility_drawdowns WHERE id=?').get(drawdownId)?.drawdown_no):undefined,
+        ...(allocation.plan?{instalment:{expected:allocation.plan.expectedNowCents,interest:allocation.interestCents,principal:allocation.principalCents}}:{}),
         items:[{ref:fac.facility_no,name:fac.obligor_name,amount:amountCents,balance:outstandingCents}]}))return;
       const cnt = (db.prepare(`SELECT COUNT(*) AS cnt FROM payment_receipts`).get() as { cnt: number }).cnt;
       const rcpId = newId('rcp');
@@ -416,6 +419,7 @@ financeRouter.post(
       } else {
         applyFacilityPayment(db, fac, allocation);
         if (drawdownId && allocation.principalCents) applyDrawdownPayment(db,fac.id,drawdownId,allocation.principalCents);
+        recordInstalmentReceipt(db, fac.id, rcpId, allocation, amountCents, vDate);
         const cashAcct = channel === 'MPESA' ? '1020' : '1010';
         postJournal(db, {
           sourceModule: 'PAYMENTS',
@@ -1479,14 +1483,14 @@ financeRouter.post(
       const invoice = taggedInvId ? db.prepare('SELECT * FROM invoices WHERE id = ?').get(taggedInvId) : null;
       const error = taggedInvId && invoicePaymentError(invoice, fac.id, receipt.amount_cents);
       if (error) return void res.status(400).json({ error });
-      const allocation = receiptAllocation(fac, invoice, receipt.amount_cents);
+      const allocation = allocateReceipt(db, fac, invoice, receipt.amount_cents, receipt.value_date);
       {
         const error = drawdownPaymentError(db, fac.id, receipt.drawdown_id, allocation.principalCents);
         if (error) return void res.status(400).json({ error });
       }
       if (allocation.principalCents > Number(fac.outstanding_principal_cents || 0)) {
         res.status(400).json({
-          error: `Cheque amount (${Number(receipt.amount_cents) / 100} KES) exceeds remaining facility principal (${Number(fac.outstanding_principal_cents || 0) / 100} KES).`,
+          error: `Cheque amount (${Number(receipt.amount_cents) / 100} KES) exceeds the ${allocation.plan ? 'full loan balance' : 'remaining facility principal'} (${Number(allocation.plan?.payoffCents ?? fac.outstanding_principal_cents ?? 0) / 100} KES).`,
         });
         return;
       }
@@ -1502,6 +1506,7 @@ financeRouter.post(
       ).run(receipt.amount_cents, receipt.amount_cents, req.auth!.userId, receipt.receipt_no,receipt.id,evidence.id);
 
       applyFacilityPayment(db, fac, allocation);
+      recordInstalmentReceipt(db, fac.id, receipt.id, allocation, receipt.amount_cents, receipt.value_date);
 
       if (receipt.drawdown_id && allocation.principalCents) {
         applyDrawdownPayment(db, fac.id, receipt.drawdown_id, allocation.principalCents);
@@ -1665,7 +1670,7 @@ financeRouter.get(
   const enrichFacility = (f: any) => {
     const sme = f.obligor_type === 'SME' ? smesMap.get(f.obligor_id) : null;
     const ind = f.obligor_type === 'INDIVIDUAL' ? indMap.get(f.obligor_id) : null;
-    const { due, daysPastDue, bucket, recommendedProvisionCents } = ageFacility(f);
+    const { due, daysPastDue, bucket, recommendedProvisionCents, plan } = ageFacility(f);
     const colCase = casesMap.get(f.id) || null;
     const openInv = openInvoicesByFac.get(f.id) || null;
     const collateralCount = (
@@ -1677,6 +1682,10 @@ financeRouter.get(
       contact_email: sme?.primary_contact_email || ind?.email || '',
       contact_phone: sme?.primary_contact_phone || ind?.phone || '',
       days_past_due: daysPastDue,
+      instalment_arrears_cents: plan?.arrearsCents ?? null,
+      monthly_instalment_cents: plan?.monthlyInstalmentCents ?? null,
+      instalment_ageing: plan?.ageing ?? null,
+      in_default: plan?.inDefault ?? false,
       ageing_due_date: due?.due_date,
       ageing_source_ref: due?.source_ref,
       ageing_invoice: due ? invoicesByNumber.get(due.source_ref) ?? null : null,
@@ -2090,14 +2099,16 @@ financeRouter.patch(
         res.status(400).json({ error: 'Settlement payment amount must be greater than zero.' });
         return;
       }
-      const facCheck = db.prepare(`SELECT id, facility_no, status, outstanding_principal_cents, start_date FROM facilities WHERE id = ?`).get(ptp.facility_id) as any;
+      const facCheck = db.prepare(`SELECT * FROM facilities WHERE id = ?`).get(ptp.facility_id) as any;
       if (!facCheck || facCheck.status === 'WRITTEN_OFF' || facCheck.status === 'SETTLED') {
         res.status(400).json({ error: `Facility is ${facCheck?.status || 'unavailable'} and cannot record PTP payment.` });
         return;
       }
-      if (payAmtCents > Number(facCheck.outstanding_principal_cents || 0)) {
+      const paidOn = (req.body as { valueDate?: unknown }).valueDate;
+      const ptpSplit = allocateReceipt(db, facCheck, null, payAmtCents, typeof paidOn === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(paidOn) ? paidOn : undefined);
+      if (ptpSplit.principalCents > Number(facCheck.outstanding_principal_cents || 0)) {
         res.status(400).json({
-          error: `PTP settlement (${payAmtCents / 100} KES) exceeds remaining facility principal (${Number(facCheck.outstanding_principal_cents || 0) / 100} KES).`,
+          error: `PTP settlement (${payAmtCents / 100} KES) exceeds the ${ptpSplit.plan ? 'full loan balance' : 'remaining facility principal'} (${Number(ptpSplit.plan?.payoffCents ?? facCheck.outstanding_principal_cents ?? 0) / 100} KES).`,
         });
         return;
       }
@@ -2175,8 +2186,9 @@ financeRouter.patch(
           );
 
           matchFacilityStatement(db, String(ptpStatement!.id), 'PAYMENT_RECEIPT', rcpId, rcpNo, req.auth!.userId);
-          const allocation = receiptAllocation(fac, null, payAmtCents);
+          const allocation = allocateReceipt(db, fac, null, payAmtCents, ptpValueDate);
           applyFacilityPayment(db, fac, allocation);
+          recordInstalmentReceipt(db, fac.id, rcpId, allocation, payAmtCents, ptpValueDate);
 
           postJournal(db, {
             sourceModule: 'COLLECTIONS_RECOVERY',
@@ -2186,7 +2198,7 @@ financeRouter.patch(
             postingDate: ptpValueDate,
             lines: [
               { accountCode: ch === 'MPESA' ? '1020' : '1010', debitCents: payAmtCents, subledgerRef: extRef, memo: `PTP ${ptp.ptp_no} recovery cash` },
-              { accountCode: receivableAccountFor(fac), creditCents: payAmtCents, subledgerRef: `FAC:${fac.id}`, memo: 'Reduce overdue facility receivable' },
+              ...allocation.credits,
             ],
           });
 

@@ -1,3 +1,4 @@
+import type { InstalmentRow, PlanTotals } from '../InstalmentPlan';
 import { formatKes } from '../../types';
 
 /** One description of a loan statement, drawn the same way on screen and in the PDF. */
@@ -25,7 +26,7 @@ export function statementModel(s: any) {
   const add = (kind: string, side: 'debit' | 'credit') => s.entries.filter((e: any) => e.kind === kind).reduce((n: number, e: any) => n + e[side], 0) as number;
   const advanced = add('ADVANCE', 'debit'), charges = add('CHARGE', 'debit'), paid = add('PAYMENT', 'credit');
   const billed = advanced + charges, balance = billed - paid;
-  const settled = /^SETTLED/.test(s.status), late = /OVERDUE/.test(s.status), writtenOff = s.status === 'WRITTEN_OFF';
+  const settled = /^SETTLED/.test(s.status), late = /OVERDUE/.test(s.status) || s.plan?.arrearsCents > 0, writtenOff = s.status === 'WRITTEN_OFF';
   const status: { text: string; tone: Tone } = writtenOff ? { text: 'WRITTEN OFF', tone: 'bad' }
     : !s.entries.length ? { text: String(s.status).replaceAll('_', ' '), tone: 'plain' }
     : settled || balance <= 0 ? { text: 'PAID', tone: 'good' }
@@ -45,12 +46,13 @@ export function statementModel(s: any) {
   const share = (part: number, whole: number) => (whole > 0 ? Math.max(0, Math.min(100, Math.floor((part / whole) * 100))) : 0);
   const used = share(s.principal, s.limit || 0);
   const question = s.family==="SALARY_ADVANCE"?"Employee subaccount for tracking only. Payments go to the employer account.":`Quote loan account ${s.account} for any question.`;
+  const dueNow = s.plan && balance > 0 ? s.plan.expectedNowCents : balance;
   const how = writtenOff ? { lead: 'Contact us about this account.', text: question }
     : balance < 0 ? { lead: `Your account is ${formatKes(-balance)} in credit.`, text: question }
     : balance === 0 ? { lead: 'Nothing is due on this account.', text: question }
     : s.family === 'SALARY_ADVANCE' ? { lead: `${formatKes(balance)} is recovered from salary by the employer.`, text: question }
-    : s.family === 'WORKING_CAPITAL' && c.paybill ? { lead: `M-Pesa Paybill ${c.paybill}, account ${s.account}`, text: `Pay ${formatKes(balance)} using these exact details so the payment reaches this loan.` }
-    : { lead: `Quote loan account ${s.account} with every payment.`, text: [`Balance due ${formatKes(balance)}.`, c.settlementBank].filter(Boolean).join(' ') };
+    : s.family === 'WORKING_CAPITAL' && c.paybill ? { lead: `M-Pesa Paybill ${c.paybill}, account ${s.account}`, text: `Pay ${formatKes(dueNow)} using these exact details so the payment reaches this loan.` }
+    : { lead: `Quote loan account ${s.account} with every payment.`, text: [s.plan ? `Amount due ${formatKes(dueNow)}.` : `Balance due ${formatKes(balance)}.`, c.settlementBank].filter(Boolean).join(' ') };
 
   return {
     company: statementCompany(c),
@@ -59,6 +61,7 @@ export function statementModel(s: any) {
     owner: s.owner as string, ownerLines: [s.employer, s.email, s.phone].filter(Boolean) as string[],
     details: ([['Issued', day(s.asOf)], [s.family==='SALARY_ADVANCE'?'Employee subaccount':'Loan account', s.account], ['Loan number', s.loan],
       ['Net payout', s.net != null ? `${formatKes(s.net)} after ${formatKes(s.fee || 0)} fee` : ''],
+      ['Monthly instalment', s.plan && balance > 0 ? formatKes(s.plan.monthlyInstalmentCents) : ''], ['Overdue now', s.plan?.arrearsCents ? formatKes(s.plan.arrearsCents) : ''],
       ['Payment due', balance > 0 ? day(s.nextDue) : ''], ['Customer credit', s.creditHeld ? formatKes(s.creditHeld) : ''], ['Currency', 'KES']] as Array<[string, string]>).filter(([, v]) => v),
     tiles: [['Amount advanced', formatKes(advanced)], s.fee != null && !charges ? ['Fee included', formatKes(s.fee)] : ['Interest and charges', formatKes(charges)], ['Paid to date', formatKes(paid)],
       [balance < 0 ? 'In credit' : 'Balance due', formatKes(Math.abs(balance))]] as Array<[string, string]>,
@@ -70,6 +73,7 @@ export function statementModel(s: any) {
     totals: [['Total advanced and charged', plain(billed)], ['Total payments received', paid ? `(${plain(paid)})` : '0']] as Array<[string, string]>,
     result: [balance < 0 ? 'In credit' : 'Balance due', formatKes(Math.abs(balance))] as [string, string],
     owing: balance > 0,
+    plan: (s.plan && s.status !== 'WRITTEN_OFF' ? s.plan : undefined) as (PlanTotals & { rows: InstalmentRow[] }) | undefined,
     uses: (s.uses || []).map((u: any) => `${day(u.posting_date)}: ${formatKes(u.amount_cents)} of customer credit from ${u.external_ref} was used for invoice ${u.invoice_no}.`) as string[],
     how,
     file: `Loan Statement - ${s.owner} - ${s.account} - ${month(s.asOf)}`.replace(/[\\/:*?"<>|]/g, ''),

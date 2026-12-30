@@ -152,15 +152,22 @@ export const ClientPortal: React.FC<{
   const allocations = allocationsFor(facility);
   const allocation = payForm.allocation ? allocations.find(a => a.id === payForm.allocation) : (allocations.length === 1 ? allocations[0] : undefined);
   // Payments that Finance confirms may include interest; the others are applied to principal straight away.
-  const payable = allocation && allocation.cents + (['BANK_TRANSFER', 'MPESA_CODE'].includes(payForm.channel) ? Number(facility?.accrued_interest_fees_cents || 0) : 0);
+  const payable = allocation && allocation.cents + (facility?.instalment || ['BANK_TRANSFER', 'MPESA_CODE'].includes(payForm.channel) ? Number(facility?.accrued_interest_fees_cents || 0) : 0);
   const chooseFacility = (id: string, pct?: number) => {
-    const options = allocationsFor(payableFacilities.find(f => f.id === id));
+    const chosen = payableFacilities.find(f => f.id === id);
+    const options = allocationsFor(chosen);
     const target = (facility?.id === id ? options.find(a => a.id === allocation?.id) : undefined) ?? (options.length === 1 ? options[0] : undefined);
     setPayForm(prev => ({...prev, facilityId: id, allocation: target?.id ?? '', externalRef: '',
-      amountKes: pct && target ? String(Math.max(1, Math.round(target.cents * pct)) / 100) : ''}));
+      amountKes: pct && target ? String((pct === 1 && chosen?.instalment ? chosen.instalment.payoffCents : Math.max(1, Math.round(target.cents * pct))) / 100) : chosen?.instalment?.nextDueCents ? String(chosen.instalment.nextDueCents / 100) : ''}));
     setMsg(null);
     setErr(null);
   };
+
+  // Start with this month's instalment. The borrower can clear it and type another amount.
+  useEffect(() => {
+    const next = Number(facility?.instalment?.nextDueCents || 0);
+    if (next) setPayForm(prev => prev.amountKes === '' ? {...prev, amountKes: String(next / 100)} : prev);
+  }, [facData]);
 
   const submitRepayment = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -258,7 +265,14 @@ export const ClientPortal: React.FC<{
                   className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2 font-mono font-bold"
                 />
               </div>
-              {activeNav === 'client:dashboard' && allocation && <div className="flex flex-wrap gap-2">
+              {facility?.instalment && <div className="space-y-1 rounded-xl bg-[#F1F6FF] p-3">
+                <p>Monthly instalment <b>{formatKes(facility.instalment.monthlyInstalmentCents)}</b>{facility.instalment.nextDueDate && !facility.instalment.arrearsCents ? ' · next due ' + facility.instalment.nextDueDate : ''}</p>
+                {facility.instalment.arrearsCents > 0 && <p className="text-red-800">Overdue <b>{formatKes(facility.instalment.arrearsCents)}</b> · {facility.instalment.daysLate} days late</p>}
+                {Number(payForm.amountKes) > 0 && Math.round(Number(payForm.amountKes) * 100) < facility.instalment.expectedNowCents && <p className="font-semibold text-amber-900">{formatKes(facility.instalment.expectedNowCents - Math.round(Number(payForm.amountKes) * 100))} will still be due after this payment.</p>}
+                <div className="flex flex-wrap gap-2 pt-1">{([['Instalment', facility.instalment.nextDueCents], ...(facility.instalment.arrearsCents > facility.instalment.nextDueCents ? [['All overdue', facility.instalment.arrearsCents]] : []), ['Full balance', facility.instalment.payoffCents]] as Array<[string, number]>)
+                  .map(([name, cents]) => <button key={name} type="button" className="rounded-xl border bg-white px-3 py-2 font-semibold" onClick={() => setPayForm({...payForm, amountKes: String(cents / 100)})}>{name}</button>)}</div>
+              </div>}
+              {activeNav === 'client:dashboard' && allocation && !facility?.instalment && <div className="flex flex-wrap gap-2">
                 {[25,50,100].map(pct=><button type="button" key={pct} className="rounded-xl border px-3 py-3" onClick={()=>chooseFacility(facility.id,pct/100)}>{pct===100?'Full Balance':pct+'%'}</button>)}
                 {allocation.cents>=5000000 && <button type="button" className="rounded-xl border px-3 py-3" onClick={()=>setPayForm({...payForm,amountKes:'50000'})}>KES 50k</button>}
               </div>}
@@ -293,7 +307,7 @@ export const ClientPortal: React.FC<{
                 <input type="date" max={nairobiToday()} className="block w-full rounded-xl border p-2" value={payForm.valueDate}
                   onChange={e=>setPayForm({...payForm,valueDate:e.target.value})} />
               </label>}
-              {allocation && Number(payForm.amountKes)>0 && payForm.channel === 'CHEQUE' && Number(payForm.amountKes)*100 <= allocation.cents && <p className="rounded-xl bg-[#F1F6FF] p-3">
+              {allocation && Number(payForm.amountKes)>0 && payForm.channel === 'CHEQUE' && Number(payForm.amountKes)*100 <= allocation.cents && !facility?.instalment && <p className="rounded-xl bg-[#F1F6FF] p-3">
                 Balance after clearing · <strong>{formatKes(allocation.cents - Math.round(Number(payForm.amountKes)*100))}</strong>
               </p>}
               {payForm.channel !== 'MPESA' && <p>{payForm.channel === 'CHEQUE' ? 'Your balance changes once the cheque clears.' : 'Finance checks the payment against the bank statement, then your balance updates. You can follow it under Payments.'}</p>}

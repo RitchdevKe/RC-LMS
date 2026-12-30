@@ -1,3 +1,5 @@
+import { allocateReceipt, recordInstalmentReceipt } from './instalments.js';
+import { applyFacilityPayment } from './invoiceSettlement.js';
 import { applyDrawdownPayment, drawdownPaymentError, facilityStatement, matchFacilityStatement } from './drawdownSettlement.js';
 import type { DatabaseSync } from 'node:sqlite';
 import { newId, runInTx } from '../db/index.js';
@@ -312,7 +314,8 @@ export function applyStkPushCallback(
         throw new Error(`Facility ${fac.facility_no} is WRITTEN_OFF and cannot accept STK repayment.`);
       }
 
-      if (fac.status === 'SETTLED' || row.amount_cents > fac.outstanding_principal_cents) throw new Error('Payment exceeds the current facility balance.');
+      const allocation = allocateReceipt(db, fac, null, row.amount_cents, vDate);
+      if (fac.status === 'SETTLED' || allocation.principalCents > fac.outstanding_principal_cents) throw new Error('Payment exceeds the current facility balance.');
       {
         const error = drawdownPaymentError(db,fac.id,row.drawdown_id,row.amount_cents);
         if (error) throw new Error(error);
@@ -353,26 +356,12 @@ export function applyStkPushCallback(
         now
       );
 
-      const nextOut = Math.max(0, Number(fac.outstanding_principal_cents || 0) - row.amount_cents);
-      db.prepare(
-        `UPDATE facilities
-         SET outstanding_principal_cents = ?,
-             status = CASE WHEN ? = 0 AND accrued_interest_fees_cents=0 THEN 'SETTLED' ELSE status END
-         WHERE id = ?`
-      ).run(nextOut, nextOut, fac.id);
+      applyFacilityPayment(db, fac, allocation);
 
       if (row.drawdown_id) {
         applyDrawdownPayment(db,fac.id,row.drawdown_id,row.amount_cents);
       }
-
-      const recAcct =
-        fac.product_family === 'PAYROLL_FINANCING'
-          ? '1220'
-          : fac.product_family === 'DIGITAL_INFRASTRUCTURE'
-          ? '1240'
-          : fac.obligor_type === 'INDIVIDUAL'
-          ? '1250'
-          : '1230';
+      recordInstalmentReceipt(db, fac.id, rcpId, allocation, row.amount_cents, vDate);
 
       postJournal(db, {
         sourceModule: 'PAYMENTS',
@@ -387,12 +376,7 @@ export function applyStkPushCallback(
             subledgerRef: receiptCode,
             memo: `M-Pesa STK Push (+${row.phone_msisdn})`,
           },
-          {
-            accountCode: recAcct,
-            creditCents: row.amount_cents,
-            subledgerRef: `FAC:${fac.id}`,
-            memo: 'Facility principal repayment allocated via STK Push',
-          },
+          ...allocation.credits,
         ],
       });
 

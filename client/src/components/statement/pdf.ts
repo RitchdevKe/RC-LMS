@@ -1,5 +1,7 @@
 import type { jsPDF as Doc } from 'jspdf';
 import { barcode, type StatementModel } from './model';
+import { instalmentStatus, type InstalmentRow } from '../InstalmentPlan';
+import { formatKes } from '../../types';
 
 type Rgb = [number, number, number];
 const INK: Rgb = [15, 27, 61], MUTED: Rgb = [74, 88, 120], LINE: Rgb = [220, 228, 242], SOFT: Rgb = [247, 249, 254], WHITE: Rgb = [255, 255, 255];
@@ -129,6 +131,22 @@ export async function statementPdf(m: StatementModel): Promise<Doc> {
     columnStyles: { 0: { cellWidth: 58 }, 2: { cellWidth: 101 }, 3: { cellWidth: 70 }, 4: { cellWidth: 74 }, 5: { cellWidth: 74 } },
   });
   y = (doc as any).lastAutoTable.finalY + 12;
+  if (m.plan) {
+    const kes = (cents: number) => formatKes(cents).slice(4), rows: InstalmentRow[] = m.plan.rows;
+    if (y + 110 > H - FOOT - 8) { doc.addPage(); y = 54; }
+    label('Monthly instalments (KES)', X, y + 8, NAVY);
+    autoTable(doc, {
+      startY: y + 15, margin: { left: X, right: X, top: 50, bottom: FOOT + 10 }, theme: 'plain', rowPageBreak: 'avoid', showHead: 'everyPage',
+      head: [['#', 'DUE DATE', 'LOAN BALANCE', 'PRINCIPAL', 'INTEREST', 'EXPECTED', 'PAID', 'STILL DUE', 'STATUS'].map((content, i) => ({ content, styles: i > 1 && i < 8 ? right : {} }))],
+      body: [...rows.map((r) => [String(r.instalmentNo), r.dueDate.split('-').reverse().join('/'), ...[r.openingBalanceCents, r.principalCents, r.interestCents, r.totalDueCents, r.paidCents, r.shortfallCents ?? 0].map((v) => ({ content: kes(v), styles: right })),
+        { content: safe(instalmentStatus(r).text), styles: { textColor: r.status === 'PAID' ? GOOD : r.daysLate ? BAD : INK } }]),
+        ['', 'Total', '', '', '', ...[m.plan.totalExpectedCents, m.plan.totalPaidCents, m.plan.remainingCents].map((v) => ({ content: kes(v), styles: right })), ''].map((c: any) => (typeof c === 'string' ? { content: c, styles: { fontStyle: 'bold', fillColor: SOFT } } : { ...c, styles: { ...c.styles, fontStyle: 'bold', fillColor: SOFT } }))] as any,
+      headStyles: { fillColor: SOFT, textColor: MUTED, fontStyle: 'bold', fontSize: 6.5 },
+      styles: { font: 'helvetica', fontSize: 7.5, cellPadding: { top: 4, bottom: 4, left: 4, right: 4 }, textColor: INK, lineColor: LINE, lineWidth: { bottom: 0.6 }, valign: 'middle' },
+      columnStyles: { 0: { cellWidth: 18 }, 8: { cellWidth: 92 } },
+    });
+    y = (doc as any).lastAutoTable.finalY + 12;
+  }
   const need = (h: number) => { if (y + h > H - FOOT - 8) { doc.addPage(); y = 54; } };
   for (const use of m.uses) {
     const lines = wrap(use, FULL, 8);

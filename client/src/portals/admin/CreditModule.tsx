@@ -1,6 +1,6 @@
 import { TenorField } from '../../components/common/TenorField';
 import { hasMinimum, tenorLabel } from '../../utils/loanTerms';
-import { canBackdate, LoanDateField, PayoutNote } from './LoanDateField';
+import { canBackdate, LoanDateField, LoanRateField, PayoutNote, rateBps } from './LoanDateField';
 import { ceiling, PayrollQuote } from '../../components/PayrollQuote';
 import {IndividualQuote} from './IndividualQuote';
 import { NumberField } from '../../components/common/NumberField';
@@ -130,6 +130,8 @@ export const CreditModule: React.FC<CreditModuleProps> = ({
   const [rationale, setRationale] = useState('Cash flow, KYB/KYC, and collateral verified per MKASH credit policy.');
   const [disburseImmediately, setDisburseImmediately] = useState(true);
   const [loanDate, setLoanDate] = useState('');
+  const [loanRate, setLoanRate] = useState('');
+  useEffect(() => setLoanRate(''), [decisionModal?.id]);
   // Each product's own limits, so the form checks the same minimum and maximum as the server.
   const [products, setProducts] = useState<Array<{ id: string; name: string; family: string; structure: string; status: string; is_default: number;
     version: number; fee_bps:number; interest_rate_bps: number; min_amount_cents: number; max_amount_cents: number }>>([]);
@@ -250,6 +252,7 @@ export const CreditModule: React.FC<CreditModuleProps> = ({
           rationale,
           disburseImmediately:decision==='APPROVE'&&disburseImmediately&&decisionModal.product_family!=='PAYROLL_FINANCING',
           loanDate: decision==='APPROVE'&&canBackdate(decisionModal)&&loanDate||undefined,
+          interestRateBps: decision==='APPROVE'&&canBackdate(decisionModal)?rateBps(loanRate):undefined,
           conditions: decision === 'CONDITIONALLY_APPROVE' ? selectedConditions : [],
         }),
       });
@@ -972,7 +975,7 @@ export const CreditModule: React.FC<CreditModuleProps> = ({
             {decisionModal.product_family!=='INDIVIDUAL_LOAN' && decisionModal.product_family !== 'PAYROLL_FINANCING' && disburseImmediately && (
               <PayoutNote />
             )}
-            {canBackdate(decisionModal)&&<LoanDateField value={loanDate} onChange={setLoanDate}/>}
+            {canBackdate(decisionModal)&&<><LoanDateField value={loanDate} onChange={setLoanDate}/><LoanRateField value={loanRate} onChange={setLoanRate}/></>}
 
             <div className="grid grid-cols-2 gap-2">
               {decisionModal.product_family==='INDIVIDUAL_LOAN'?

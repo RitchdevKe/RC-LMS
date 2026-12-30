@@ -1,3 +1,4 @@
+import { installInstalments } from '../domain/instalments.js';
 import {installPaymentNotices} from '../domain/paymentNotices.js';
 import {installLoanAccounts} from '../domain/loanAccounts.js';
 import { hashPassword } from '../domain/passwords.js';
@@ -1260,6 +1261,7 @@ function openDatabase(resolved: string): DatabaseSync {
   db.exec(APPLICATION_SOURCE_TRIGGER);
   installRecordProvenance(db);
   installLoanAccounts(db);
+  installInstalments(db);
   installPaymentNotices(db);
   return db;
 }

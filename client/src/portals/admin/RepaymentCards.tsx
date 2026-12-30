@@ -2,6 +2,7 @@ import { nairobiToday } from './companyDocuments';
 import { SalaryStatement } from '../../components/SalaryStatement';
 import { mayDo } from '../../utils/access';
 import {StatementButton} from '../../components/LoanStatement';
+import {LoanInstalments} from '../../components/InstalmentPlan';
 import { BorrowerRequests } from './BorrowerRequests';
 import { useEffect, useState } from 'react';
 import { apiFetch, getStoredToken } from '../../api/client';
@@ -136,7 +137,8 @@ function Review({rows,refresh,current,setCurrent}:{
      <strong>{s.borrower} &middot; {labels[s.family]}</strong>
      <div className="rounded-xl bg-[#F1F5FC] p-3"><b>{formatKes(s.amount)}</b> &middot; {s.channel} &middot; {s.reference}
        <p>{s.invoice&&!s.statement?'Invoice':'Value date'} {s.invoice&&!s.statement?s.invoice:s.date} &middot; {s.statement?'Statement linked':s.channel==='CHEQUE'?'Subject to clearing':s.channel==='BANK_TRANSFER'?'Recorded by bank reference':'Manual entry'}</p>
-       <p>Submitted by {current.submitted_by}</p>{s.drawdown&&<p>Drawdown {s.drawdown}</p>}{s.promise&&<p>Promise {s.promise}</p>}{s.invoice&&<p>{s.invoice}</p>}
+       <p>Submitted by {current.submitted_by}</p>{s.drawdown&&<p>Drawdown {s.drawdown}</p>}{s.promise&&<p>Promise {s.promise}</p>}{s.instalment&&<><p>Interest {formatKes(s.instalment.interest)} &middot; Principal {formatKes(s.instalment.principal)}</p>
+         {s.instalment.expected>s.amount&&<p className="font-semibold text-amber-900">Underpayment: {formatKes(s.instalment.expected-s.amount)} short of the {formatKes(s.instalment.expected)} due.</p>}</>}{s.invoice&&<p>{s.invoice}</p>}
      </div>
      {s.revisions?.map((c:Row)=><div key={c.line} className="rounded-xl bg-amber-50 p-3 text-amber-950">
        <strong>{c.batch} · Prepared payroll adjustment</strong>
@@ -219,12 +221,15 @@ function FacilityPayment({salary,rows,canPay,preview,start}:{
 }
 
 function Pay({target,context,drawdowns,close,done,user}:{target:Target;context:Context;drawdowns:any[];close:()=>void;done:(m:string)=>void;user?:AuthUser}){
- const [channel,method]=useState('BANK_TRANSFER'),[reference,ref]=useState(''),[value,change]=useState(''),[date,setDate]=useState('');
+ const [channel,method]=useState('BANK_TRANSFER'),[reference,ref]=useState(''),[value,change]=useState(target.loan?.instalment?.nextDueCents?amount(target.loan.instalment.nextDueCents):''),[date,setDate]=useState('');
  const draws=drawdowns.filter(d=>d.facility_id===target.loan?.id);
  const outside=target.loan?Math.max(0,target.loan.outstanding_principal_cents-draws.reduce((n,d)=>n+d.outstanding_cents,0)):0;
  const [values,setValues]=useState<Record<string,string>>({}),[invoice,setInvoice]=useState('');
  const [drawdown,setDrawdown]=useState(draws.length===1&&!outside?draws[0].id:'');
  const currentDraw=draws.find(d=>d.id===drawdown);
+ // The month's instalment is filled in to start with. Staff may clear it and type what was actually paid.
+ const plan=target.loan?.instalment;
+ const monthly=plan?.nextDueCents?amount(plan.nextDueCents):'';
  const [error,setError]=useState(''),[busy,setBusy]=useState(false),[review,setReview]=useState(false);
  const [imported,setImported]=useState<Row>();
  const {owner,loan}=target;
@@ -233,7 +238,7 @@ function Pay({target,context,drawdowns,close,done,user}:{target:Target;context:C
  const available=sum(advances.filter(a=>!a.reserved_batch));
  const bills=context.invoices.filter(i=>i.facility_id===loan?.id);
  const bill=bills.find(i=>i.id===(currentDraw?.loan_invoice_id||invoice));
- const max=salary?available:bill?bill.total_amount_cents-bill.paid_amount_cents:currentDraw?.outstanding_cents??outside;
+ const max=salary?available:bill?bill.total_amount_cents-bill.paid_amount_cents:plan&&!bills.length?plan.payoffCents:currentDraw?.outstanding_cents??outside;
  const total=money(value);
  const names=[owner.legal_name,owner.trading_name,loan?.obligor_name].filter(Boolean).map(normalize);
  const lines=[...(imported?[imported]:[]),...context.statements].filter(r=>r.channel===channel&&names.includes(normalize(r.counterparty)));
@@ -300,14 +305,23 @@ function Pay({target,context,drawdowns,close,done,user}:{target:Target;context:C
    <div className="rounded-xl bg-[#F2F6FD] p-3"><strong>{owner.legal_name}</strong><p>{target.title}</p>
     <p>Available to repay <b>{formatKes(max)}</b></p></div>
    {!review?<><div className="grid gap-3 sm:grid-cols-2">
-     <label>Payment method<select className={field} value={channel} onChange={e=>{setSlip(undefined);setError('');setCleared(false);method(e.target.value);ref('');setDate('');enter('')}}>
+     <label>Payment method<select className={field} value={channel} onChange={e=>{setSlip(undefined);setError('');setCleared(false);method(e.target.value);ref('');setDate('');enter(monthly)}}>
        <option value="BANK_TRANSFER">Bank transfer</option><option value="MPESA">M-Pesa</option><option value="CHEQUE">{salary?'Cleared cheque':'Cheque'}</option>
      </select></label>
      <label>Amount (KES)<input className={field} type="number" inputMode="decimal" min="0.01" step="0.01" max={max/100} value={value} onChange={e=>enter(e.target.value)}/></label>
     </div>
     {needsClearance&&<label className="block rounded-xl bg-amber-50 p-3"><input type="checkbox" checked={cleared} onChange={e=>setCleared(e.target.checked)}/> I verified this cheque has cleared on the bank statement. Use the clearing date below.</label>}
     {salary&&channel==='MPESA'&&<p>Use employer account <strong>{owner.salary_account}</strong>. For an existing paybill receipt, match it in Payments → Reconciliations instead of recording it twice.</p>}
-    <button className={secondary} onClick={()=>enter(amount(max))}>Pay full balance</button>
+    <div className="flex flex-wrap gap-2">
+     {plan&&plan.nextDueCents>0&&<button className={secondary} onClick={()=>enter(monthly)}>Instalment {formatKes(plan.nextDueCents)}</button>}
+     {plan&&plan.arrearsCents>plan.nextDueCents&&<button className={secondary} onClick={()=>enter(amount(plan.arrearsCents))}>All overdue {formatKes(plan.arrearsCents)}</button>}
+     <button className={secondary} onClick={()=>enter(amount(max))}>Pay full balance{plan?' '+formatKes(max):''}</button>
+    </div>
+    {plan&&<div className="rounded-xl border border-[#D9E3F6] p-3 text-xs">
+      <p>Monthly instalment <b>{formatKes(plan.monthlyInstalmentCents)}</b>{plan.nextDueDate&&<> · {plan.arrearsCents>0?'oldest unpaid was due':'next due'} {plan.nextDueDate}</>}</p>
+      {plan.arrearsCents>0&&<p className="text-red-800">Overdue <b>{formatKes(plan.arrearsCents)}</b> · {plan.daysLate} days late</p>}
+      {total>0&&total<plan.expectedNowCents&&<p className="font-semibold text-amber-900">{formatKes(plan.expectedNowCents-total)} will still be due after this payment.</p>}
+    </div>}
     {!!bills.length&&<label className="block">Apply to<select className={field} value={bill?.id||''} onChange={e=>{setInvoice(e.target.value);const d=draws.find(d=>d.loan_invoice_id===e.target.value);if(d)setDrawdown(d.id)}}>
       <option value="" disabled={!!currentDraw?.loan_invoice_id}>Facility principal</option>{bills.map(i=><option key={i.id} value={i.id}>{i.invoice_no} &middot; {formatKes(i.total_amount_cents-i.paid_amount_cents)}</option>)}</select></label>}
     {loan&&<DrawdownAllocation rows={drawdowns} facilityId={loan.id} value={drawdown} onChange={setDrawdown}/>}
@@ -426,6 +440,10 @@ export function RepaymentCards({family,user,facilities=emptyRows,advances=emptyR
             [salary?'Total advanced':'Credit limit']:formatKes(active.reduce((n,r)=>n+Number(salary?r.requested_amount_cents:r.approved_limit_cents),0))}).map(([label,value])=>
             <div key={label} className="min-w-0 break-words"><p className="text-[#4D5E81]">{label}</p><strong className="text-sm">{value}</strong></div>)}
         </div>
+        {!salary&&openRows.filter(f=>f.instalment).map(f=><p key={f.id} className="flex flex-wrap gap-x-3 rounded-xl bg-[#F1F6FF] p-3 text-sm">
+          <span>Monthly instalment <b>{formatKes(f.instalment.monthlyInstalmentCents)}</b></span>
+          {f.instalment.arrearsCents>0?<span className="text-red-800">Overdue <b>{formatKes(f.instalment.arrearsCents)}</b>, {f.instalment.daysLate} days late</span>:f.instalment.nextDueDate&&<span>Next due {f.instalment.nextDueDate}</span>}
+        </p>)}
         {!c.individual&&<div className="flex flex-wrap gap-2 text-[#4E5D7C]">
           <b className="rounded-full bg-emerald-50 px-2 text-emerald-800">{c.staff} staff</b>
           {c.next_payroll_date&&<span>Next payroll {c.next_payroll_date}</span>}
@@ -462,9 +480,10 @@ export function RepaymentCards({family,user,facilities=emptyRows,advances=emptyR
              </div>)}
             </div>
            </details>
-         }):rows.map(f=><details className="group rounded-xl border p-3" key={f.id}>
-           <summary className="flex cursor-pointer flex-wrap items-center gap-2"><ChevronDown className="h-4 w-4 group-open:rotate-180"/><strong>{f.facility_no}</strong> · Loan account {f.account_no} · {f.status}<b className="ml-auto">Due {formatKes(due(f))}</b></summary>
+         }):rows.map(f=><details className="group rounded-xl border p-3" key={f.id} open={rows.length===1&&!!f.instalment||undefined}>
+           <summary className="flex cursor-pointer flex-wrap items-center gap-2"><ChevronDown className="h-4 w-4 group-open:rotate-180"/><strong>{f.facility_no}</strong> · Loan account {f.account_no} · {f.status}{f.instalment?.inDefault&&<b className="rounded-full bg-red-50 px-2 text-red-800">In default</b>}{f.instalment?.arrearsCents>0&&<span className="text-red-800">Overdue {formatKes(f.instalment.arrearsCents)}</span>}<b className="ml-auto">Due {formatKes(due(f))}</b></summary>
            <div className="mt-3 space-y-2 border-t pt-3"><StatementButton id={f.id}/><p>Limit {formatKes(f.approved_limit_cents)} &middot; Drawn {formatKes(f.disbursed_principal_cents)} &middot; Maturity {f.maturity_date||'Unset'}</p>
+           {f.instalment&&<LoanInstalments id={f.id} version={facilities} manage={!!user?.access?.capabilities.canApprove&&!user?.isPreview} onChanged={reload}/>}
            {drawdowns.filter(d=>d.facility_id===f.id).map(d=><p key={d.id}>{d.drawdown_no} &middot; {formatKes(d.loan_due??d.outstanding_cents)} outstanding{d.loan_invoice_id&&' including interest'}</p>)}
            {canPay&&payable.length>1&&payable.includes(f)&&<button className={secondary} onClick={()=>start([f],f.facility_no)}>Pay this facility</button>}</div>
          </details>)}

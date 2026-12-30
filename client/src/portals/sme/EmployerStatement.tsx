@@ -47,7 +47,7 @@ function employerModel(report:SalaryReport, rows:Map<string,Source>, selected?:E
   const pct=t.gross?Math.min(100,Math.floor(t.recovered*100/t.gross)):0;
   const reference=(selected?'EMP-':'ORG-')+(selected?people[0].batches[0].account_no:people[0].batches[0].salary_account)+'-'+asOf.replaceAll('-','');
   return {
-    combined:true, company:statementCompany(issuer), product:selected?'Employee salary advances':'Employer salary advances',
+    combined:true,plan:undefined, company:statementCompany(issuer), product:selected?'Employee salary advances':'Employer salary advances',
     owner:selected?.name || people[0].company, ownerLines:selected?[selected.company]:[people.length+' '+(people.length===1?'employee':'employees')+' with paid advances'],
     asOf:date(asOf), account:people[0].batches[0].salary_account,reference,
     status:!owing?{text:'PAID',tone:'good'}:overdue?{text:'OVERDUE',tone:'bad'}:{text:t.recovered?'PART PAID':'UNPAID',tone:'plain'},

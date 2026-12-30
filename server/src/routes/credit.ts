@@ -1,3 +1,4 @@
+import type { DatabaseSync } from 'node:sqlite';
 import { MAX_UPLOAD_BYTES, MAX_UPLOAD_MB } from '../domain/uploadLimit.js';
 import { compressUpload } from '../domain/compressUpload.js';
 import { payrollBills,payrollCeiling } from '../domain/payrollBilling.js';
@@ -9,6 +10,7 @@ import {salaryStatement} from '../domain/salaryStatement.js';
 import {statement as loanStatement} from '../domain/loanStatement.js';
 import {companyDetails,facilityAccounts} from '../domain/loanAccounts.js';
 import { dueMonth, productError } from '../domain/borrowerProducts.js';
+import { loanPlan, restartPlan } from '../domain/instalments.js';
 import { closedPeriodError, firstDueOf, maturityOf, pastDateError } from '../domain/loanDates.js';
 import { confirmedNetPayroll, payrollCapacity, withPayrollCapacity } from '../domain/employerLimits.js';
 import { companyClient, clientOwner, ownsClientRecord } from '../domain/clientOwner.js';
@@ -1836,6 +1838,8 @@ creditRouter.post(
       conditions?: string[];
     };
     const loanDate = req.body.loanDate as unknown;
+    const agreedRate = req.body.interestRateBps as unknown;
+    if (agreedRate !== undefined && !validRate(agreedRate)) return void res.status(400).json({ error: RATE_RULE });
     const validDecisions = ['APPROVE', 'CONDITIONALLY_APPROVE', 'DECLINE', 'RETURN_TO_UNDERWRITING'];
     if (!decision || !validDecisions.includes(decision)) {
       res.status(400).json({ error: `Invalid decision. Must be one of: ${validDecisions.join(', ')}.` });
@@ -1940,6 +1944,8 @@ creditRouter.post(
     }
     // A company loan starts on the date staff give, or on the day the bank line shows the money left.
     const companyLoan = app.borrower_type === 'SME' && app.product_family !== 'PAYROLL_FINANCING';
+    if (decision === 'APPROVE' && agreedRate !== undefined && !companyLoan)
+      return void res.status(400).json({ error: 'Only SME loans can have their own interest rate.' });
     let start = today;
     if (decision === 'APPROVE' && loanDate) {
       if (!companyLoan) return void res.status(400).json({ error: 'Only SME loans can be backdated.' });
@@ -2038,7 +2044,7 @@ creditRouter.post(
 
     const baseRateBps = source ?Number(source.interest_rate_bps):prodCfg?.interest_rate_bps ?? (app.product_family === 'PAYROLL_FINANCING' ? 350 : app.product_family === 'SALARY_ADVANCE' ? 0 : 300);
     const payrollLine=db.prepare("SELECT f.fee_bps,f.interest_rate_bps FROM payroll_application_intents i JOIN facilities f ON f.id=i.limit_facility_id WHERE i.application_id=? AND i.kind='LOAN'").get(app.id);
-    const facRateBps = app.product_family==='PAYROLL_FINANCING' ? payrollRateBps(db,app.borrower_id,Number(payrollLine?.interest_rate_bps??baseRateBps)) : baseRateBps;
+    const facRateBps = app.product_family==='PAYROLL_FINANCING' ? payrollRateBps(db,app.borrower_id,Number(payrollLine?.interest_rate_bps??baseRateBps)) : agreedRate !== undefined ? Number(agreedRate) : baseRateBps;
     const facFeeBps = payrollLine ? Number(payrollLine.fee_bps) : prodCfg?.fee_bps ?? (app.product_family === 'SALARY_ADVANCE' ? 1000 : 200);
     const facAccessFeeBps = prodCfg?.access_fee_bps ?? 0;
     const facMaintFeeBps = prodCfg?.maintenance_fee_bps ?? 0;
@@ -2146,7 +2152,7 @@ creditRouter.post(
       entityType: 'CREDIT_APPLICATION',
       entityId: app.id,
       before: { status: app.status },
-      after: { status: shouldDisburse ? 'DISBURSED' : 'APPROVED', decision, facilityId: facId, facilityNo: facNo, disbursedCents: disbursed, ...(payoutRef ? { payoutRef, automaticRef: !evidence } : {}), loanDate: start, ...(start < today ? { backdated: true } : {}) },
+      after: { status: shouldDisburse ? 'DISBURSED' : 'APPROVED', decision, facilityId: facId, facilityNo: facNo, disbursedCents: disbursed, ...(agreedRate !== undefined ? { interestRateBps: facRateBps, productRateBps: baseRateBps } : {}), ...(payoutRef ? { payoutRef, automaticRef: !evidence } : {}), loanDate: start, ...(start < today ? { backdated: true } : {}) },
       reason: fullRationale,
     });
 
@@ -2178,7 +2184,7 @@ creditRouter.get(
       const owner = clientOwner(req.auth!);
       const facilities = db
         .prepare(`SELECT * FROM ${facilityAccounts} WHERE obligor_type = ? AND obligor_id = ? ORDER BY created_at DESC`)
-        .all(owner.type, owner.id).map(f=>withPayrollCapacity(db,f));
+        .all(owner.type, owner.id).map(f=>withInstalments(db,withPayrollCapacity(db,f),true));
       const receipts = db
         .prepare(`SELECT * FROM payment_receipts WHERE obligor_type = ? AND obligor_id = ? ORDER BY created_at DESC`)
         .all(owner.type, owner.id);
@@ -2199,7 +2205,7 @@ creditRouter.get(
       const smeId = req.auth!.smeId || '';
       const facilities = db
         .prepare(`SELECT * FROM ${facilityAccounts} WHERE obligor_type = 'SME' AND obligor_id = ? ORDER BY created_at DESC`)
-        .all(smeId).map(f=>withPayrollCapacity(db,f));
+        .all(smeId).map(f=>withInstalments(db,withPayrollCapacity(db,f),true));
       const drawdowns = db
         .prepare(
           `SELECT d.*
@@ -2212,7 +2218,7 @@ creditRouter.get(
       res.json({ facilities, drawdowns });
       return;
     }
-    const facilities = db.prepare(`SELECT * FROM ${facilityAccounts} ORDER BY created_at DESC`).all().map(f=>withPayrollCapacity(db,f));
+    const facilities = db.prepare(`SELECT * FROM ${facilityAccounts} ORDER BY created_at DESC`).all().map(f=>withInstalments(db,withPayrollCapacity(db,f)));
     const drawdowns = db
       .prepare(
         `SELECT d.*, f.facility_no, f.obligor_name, f.product_family,t.loan_due,t.interest_cents,t.loan_invoice_id
@@ -2464,9 +2470,11 @@ creditRouter.post(
         res.status(400).json({ error: `Cannot restructure a ${fac.status} facility.` });
         return;
       }
+      const restarted = restartPlan(db, facId);
       db.prepare(
         `UPDATE facilities SET maturity_date = ?, next_due_date = ?, interest_rate_bps = COALESCE(?, interest_rate_bps), status = 'RESTRUCTURED', days_past_due = 0 WHERE id = ?`
       ).run(newMaturityDate.trim(), newMaturityDate.trim(), newInterestRateBps ?? null, facId);
+      if (restarted) db.prepare('UPDATE facilities SET next_due_date = ? WHERE id = ?').run(loanPlan(db, facId)?.nextDueDate ?? newMaturityDate, facId);
 
       logCreditAudit(db, req, {
         correlationId: fac.facility_no,
@@ -2528,10 +2536,77 @@ creditRouter.get(
   }
 );
 
+/** Adds live instalment figures to a loan in a list. Borrowers also see the interest owed to date. */
+function withInstalments(db: DatabaseSync, f: any, borrower = false) {
+  const plan = ['SETTLED', 'WRITTEN_OFF'].includes(f.status) ? null : loanPlan(db, f.id);
+  if (!plan) return f;
+  const { rows: _rows, ...totals } = plan;
+  return { ...f, days_past_due: plan.daysLate, next_due_date: plan.nextDueDate ?? f.next_due_date, instalment: totals, ...(borrower ? { accrued_interest_fees_cents: plan.interestToDateCents } : {}) };
+}
+
+const splitFee = (cents: number) => (cents <= 0 ? 0 : cents <= 50000 ? 1500 : cents <= 250000 ? 3500 : cents <= 1000000 ? 7500 : cents <= 3500000 ? 10500 : 11000);
+const RATE_RULE = 'Enter a monthly interest rate from 0% to 100%, with at most two decimal places.';
+const validRate = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 10000;
+
+/** Corrects the agreed monthly rate before the first payment. After that, restructure the loan instead. */
+creditRouter.post(
+  '/facilities/:id/rate',
+  requirePortal('ADMIN'),
+  requireSubmodule('loans:register', 'loans:working-capital', 'loans:digital-infra'),
+  requireCapability('canApprove'),
+  (req, res) => {
+    const { interestRateBps, reason } = (req.body || {}) as { interestRateBps?: unknown; reason?: unknown };
+    if (!validRate(interestRateBps)) return void res.status(400).json({ error: RATE_RULE });
+    if (typeof reason !== 'string' || !reason.trim() || reason.length > 500) return void res.status(400).json({ error: 'Give a reason of up to 500 characters.' });
+    const db = getDb(), id = String(req.params.id);
+    return runInTx(db, () => {
+      const plan = loanPlan(db, id);
+      const fac = db.prepare('SELECT facility_no, obligor_id, status FROM facilities WHERE id=?').get(id);
+      if (!fac || !plan) return void res.status(404).json({ error: 'This loan has no monthly instalments to change.' });
+      if (['SETTLED', 'WRITTEN_OFF'].includes(String(fac.status)) || db.prepare("SELECT 1 FROM payment_receipts WHERE facility_id=? AND clearing_status<>'RETURNED'").get(id))
+        return void res.status(409).json({ error: 'A payment is already recorded on this loan. Use Restructure to change its rate from today.' });
+      db.prepare('UPDATE facilities SET interest_rate_bps=? WHERE id=?').run(interestRateBps, id);
+      logCreditAudit(db, req, { correlationId: String(fac.facility_no), smeId: String(fac.obligor_id), action: 'FACILITY_RATE_CHANGED', entityType: 'FACILITY', entityId: id,
+        before: { rateBps: plan.rateBps }, after: { rateBps: interestRateBps }, reason: reason.trim() });
+      res.json({ plan: loanPlan(db, id) });
+    });
+  }
+);
+
+/** Records that a borrower with missed instalments is in default, or takes that back. It clears itself once the arrears are paid. */
+creditRouter.post(
+  '/facilities/:id/default',
+  requirePortal('ADMIN'),
+  requireSubmodule('loans:register', 'loans:working-capital', 'loans:digital-infra', 'collections:arrears', 'collections:legal'),
+  requireCapability('canApprove'),
+  (req, res) => {
+    const { clear, reason } = (req.body || {}) as { clear?: unknown; reason?: unknown };
+    if (typeof reason !== 'string' || !reason.trim() || reason.length > 500) return void res.status(400).json({ error: 'Give a reason of up to 500 characters.' });
+    const db = getDb(), id = String(req.params.id), now = nowNairobiISO();
+    return runInTx(db, () => {
+      const plan = loanPlan(db, id);
+      const fac = db.prepare('SELECT facility_no, obligor_id, status FROM facilities WHERE id=?').get(id);
+      if (!fac || !plan || !['ACTIVE', 'OVERDUE', 'RESTRUCTURED'].includes(String(fac.status))) return void res.status(404).json({ error: 'This loan has no open instalments.' });
+      const open = db.prepare('SELECT id FROM loan_defaults WHERE facility_id=? AND cleared_at IS NULL').get(id);
+      if (clear === true) {
+        if (!open) return void res.status(409).json({ error: 'This loan is not marked as in default.' });
+        db.prepare('UPDATE loan_defaults SET cleared_at=?, cleared_by=?, clear_reason=? WHERE id=?').run(now, req.auth!.userId, reason.trim(), Number(open.id));
+      } else {
+        if (open) return void res.status(409).json({ error: 'This loan is already marked as in default.' });
+        if (!plan.arrearsCents) return void res.status(409).json({ error: 'Nothing is overdue on this loan, so it cannot be marked as in default.' });
+        db.prepare('INSERT INTO loan_defaults(facility_id,arrears_cents,reason,marked_by,marked_at) VALUES(?,?,?,?,?)').run(id, plan.arrearsCents, reason.trim(), req.auth!.userId, now);
+      }
+      logCreditAudit(db, req, { correlationId: String(fac.facility_no), smeId: String(fac.obligor_id), action: clear === true ? 'LOAN_DEFAULT_CLEARED' : 'LOAN_DEFAULT_RECORDED', entityType: 'FACILITY', entityId: id,
+        after: { arrearsCents: plan.arrearsCents, daysLate: plan.daysLate }, reason: reason.trim() });
+      res.json({ plan: loanPlan(db, id) });
+    });
+  }
+);
+
 creditRouter.get(
   '/facilities/:id/schedule',
   requirePortal('ADMIN', 'CLIENT', 'SME'),
-  requireSubmodule('loans:register', 'loans:payroll-financing', 'loans:working-capital', 'loans:digital-infra'),
+  requireSubmodule('loans:register', 'loans:payroll-financing', 'loans:working-capital', 'loans:digital-infra', 'collections:arrears', 'collections:legal'),
   (req, res) => {
   const facId = String(req.params.id);
   const db = getDb();
@@ -2582,6 +2657,31 @@ creditRouter.get(
     .all(facId);
 
   const today = todayNairobiISO();
+  const plan = loanPlan(db, facId);
+  if (plan) {
+    const { rows, ...totals } = plan;
+    const paidRows = rows.filter((r) => r.status === 'PAID').length;
+    const scheduledInterest = rows.reduce((n, r) => n + (r.shortfallCents ? r.interestCents - r.paidInterestCents : 0), 0);
+    const dailyTargetCents = Math.ceil(plan.nextDueCents / 30);
+    return void res.json({
+      facility,
+      plan: totals,
+      summary: {
+        totalInstalments: rows.length, paidInstalments: paidRows, remainingInstalments: rows.length - paidRows,
+        disbursedPrincipalCents: Number(facility.disbursed_principal_cents), repaidPrincipalCents: Number(facility.disbursed_principal_cents) - plan.outstandingPrincipalCents,
+        outstandingPrincipalCents: plan.outstandingPrincipalCents, accruedInterestFeesCents: plan.interestToDateCents,
+        repaymentProgressPct: Math.min(100, Math.floor((1 - plan.outstandingPrincipalCents / Number(facility.disbursed_principal_cents)) * 100)),
+      },
+      payoffQuote: {
+        asOfDate: today, outstandingPrincipalCents: plan.outstandingPrincipalCents, accruedInterestFeesCents: plan.interestToDateCents, customerCreditCents: 0,
+        earlySettlementTotalCents: plan.payoffCents, remainingScheduledInterestCents: scheduledInterest,
+        estimatedInterestSavingsCents: Math.max(0, scheduledInterest - plan.interestToDateCents),
+      },
+      dailySplit: { nextMonthlyInstalmentCents: plan.nextDueCents, dailyTargetCents, estimatedMpesaFeeCents: splitFee(dailyTargetCents) },
+      instalments: rows,
+      receipts,
+    });
+  }
   const outstandingCents = Number(facility.outstanding_principal_cents || 0);
   const rawDisbursed = Number(facility.disbursed_principal_cents || 0);
   const disbursedCents =
@@ -2705,18 +2805,7 @@ creditRouter.get(
   const firstUnpaid = instalments.find((row) => row.status !== 'PAID');
   const nextMonthlyInstalmentCents = firstUnpaid ? Math.max(0,firstUnpaid.totalDueCents-held) : 0;
   const dailyTargetCents = nextMonthlyInstalmentCents > 0 ? Math.ceil(nextMonthlyInstalmentCents / 30) : 0;
-  const estimatedMpesaFeeCents =
-    dailyTargetCents <= 0
-      ? 0
-      : dailyTargetCents <= 50000
-      ? 1500
-      : dailyTargetCents <= 250000
-      ? 3500
-      : dailyTargetCents <= 1000000
-      ? 7500
-      : dailyTargetCents <= 3500000
-      ? 10500
-      : 11000;
+  const estimatedMpesaFeeCents = splitFee(dailyTargetCents);
 
   const repaymentProgressPct =
     disbursedCents > 0 ? Math.min(100, Math.round((repaidPrincipalCents / disbursedCents) * 100)) : 100;

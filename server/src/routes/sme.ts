@@ -3,7 +3,8 @@ import {reservePayroll} from '../domain/payrollB2c.js';
 import { salaryLimitCents } from '../domain/salaryBands.js';
 import { todayNairobiISO as bandDate } from '../domain/money.js';
 import {changeDestination,DestinationError,payrollEmployees,forPayroll} from '../domain/payrollDestinations.js';
-import {receiptAllocation,applyFacilityPayment,applyInvoicePayment,invoicePaymentError} from '../domain/invoiceSettlement.js';
+import { allocateReceipt, recordInstalmentReceipt } from '../domain/instalments.js';
+import {applyFacilityPayment,applyInvoicePayment,invoicePaymentError} from '../domain/invoiceSettlement.js';
 import { payrollBills,payrollInvoice } from '../domain/payrollBilling.js';
 import {facilityAccounts} from '../domain/loanAccounts.js';
 import { confirmedNetPayroll, payrollCapacity, withPayrollCapacity } from '../domain/employerLimits.js';
@@ -856,10 +857,10 @@ smeRouter.post(
     const linked=payrollInvoice(db,fac.id,drawdownId);
     const invalid=linked&&invoicePaymentError(linked,fac.id,amountCents);
     if(invalid)return void res.status(400).json({error:invalid});
-    const allocation=receiptAllocation(fac,linked,amountCents);
+    const allocation=allocateReceipt(db,fac,linked,amountCents,valueDate&&/^\d{4}-\d\d-\d\d$/.test(valueDate)?valueDate:undefined);
     if (allocation.principalCents > fac.outstanding_principal_cents) {
       res.status(400).json({
-        error: `Repayment amount exceeds outstanding facility principal of KES ${Math.round(fac.outstanding_principal_cents / 100).toLocaleString()}.`,
+        error: `Repayment amount exceeds ${allocation.plan ? 'the full loan balance' : 'outstanding facility principal'} of KES ${Math.round((allocation.plan?.payoffCents ?? fac.outstanding_principal_cents) / 100).toLocaleString()}.`,
       });
       return;
     }
@@ -940,6 +941,7 @@ smeRouter.post(
         });
       } else {
         applyFacilityPayment(db,fac,allocation);
+        recordInstalmentReceipt(db,fac.id,rcpId,allocation,amountCents,vDate);
         if(drawdownId&&allocation.principalCents)applyDrawdownPayment(db,fac.id,drawdownId,allocation.principalCents);
         if(linked)applyInvoicePayment(db,linked,amountCents);
         postJournal(db, {

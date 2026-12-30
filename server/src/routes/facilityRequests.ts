@@ -4,6 +4,7 @@ import { getDb, newId, runInTx } from '../db/index.js';
 import { clientOwner, ownsClientRecord } from '../domain/clientOwner.js';
 import { REPAYMENT_TABS } from '../domain/approvalTasks.js';
 import { capabilityIn, isSubmoduleAllowed } from '../domain/rbac.js';
+import { loanPlan } from '../domain/instalments.js';
 import { formatKes, kesToCents, nowNairobiISO, todayNairobiISO } from '../domain/money.js';
 import { requireAuth, requireCapability, requirePortal, type AuthContext } from '../middleware/auth.js';
 
@@ -33,7 +34,7 @@ function audit(db: DatabaseSync, a: AuthContext, action: string, id: string, fac
 
 /** Tells Finance about a payment that is not on an imported statement yet. The caller has checked who owns the facility. */
 export function reportPayment(db: DatabaseSync, a: AuthContext, fac: Facility, p: { channel: string; reference: string; cents: number; date: string; note?: string | null }) {
-  const owed = fac.outstanding_principal_cents + fac.accrued_interest_fees_cents;
+  const owed = loanPlan(db, fac.id, p.date)?.payoffCents ?? fac.outstanding_principal_cents + fac.accrued_interest_fees_cents;
   if (p.cents > owed) return { status: 400, body: { error: `This is more than the ${formatKes(owed)} owed on ${fac.facility_no}. Check the amount.` } };
   return runInTx(db, () => {
     if (db.prepare("SELECT 1 FROM facility_requests WHERE kind='PAYMENT' AND channel=? AND reference=? AND status='PENDING'").get(p.channel, p.reference))

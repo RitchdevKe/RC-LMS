@@ -37,7 +37,7 @@ const ACTIONS: Record<string, Partial<Record<Action, string>>> = {
   'payments:invoices': { canAdd: 'Create invoices', canEdit: 'Update and share invoices', canPay: 'Record invoice payments', canApprove: 'Approve write-offs' },
   'payments:reconciliations': { canImport: 'Import statements', canResolve: 'Match and resolve entries', canEdit: 'Query M-Pesa records', canPay: 'Allocate paybill payments', canApprove: 'Clear cheques' },
   'payments:commissions': { canEdit: 'Change commission rates', canApprove: 'Approve commissions', canPay: 'Pay commissions' },
-  'collections:arrears': { canAdd: 'Log actions and promises', canEdit: 'Update cases', canPay: 'Collect payments' },
+  'collections:arrears': { canAdd: 'Log actions and promises', canEdit: 'Update cases', canPay: 'Collect payments', canApprove: 'Record defaults' },
   'collections:employer-followups': { canAdd: 'Log follow-ups', canPay: 'Record remittances', canApprove: 'Approve write-offs' },
   'collections:ptp': { canAdd: 'Record promises', canEdit: 'Update promises', canPay: 'Send M-Pesa prompts' },
   'collections:legal': { canAdd: 'Log legal actions', canEdit: 'Update legal cases', canApprove: 'Provision and write off' },

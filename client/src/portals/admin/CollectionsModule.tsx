@@ -26,6 +26,7 @@ import {
 import { apiFetch } from '../../api/client';
 import { AuthUser, formatKes } from '../../types';
 import { Badge } from '../../components/common/Badge';
+import { LoanInstalments } from '../../components/InstalmentPlan';
 import { MetricCard } from '../../components/common/MetricCard';
 import { Modal } from '../../components/common/Modal';
 
@@ -487,6 +488,7 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
                           <div className="flex flex-wrap items-center gap-1.5">
                             <span className="font-mono-num text-xs font-extrabold text-[#162E6E]">{f.facility_no}</span>
                             <Badge tone={colTone(f.par_bucket)}>{f.days_past_due} DPD</Badge>
+                            {f.in_default && <Badge tone="red">IN DEFAULT</Badge>}
                             {f.product_family === 'PAYROLL_FINANCING' && (
                               <Badge tone="purple">NO AUTO-DEBIT</Badge>
                             )}
@@ -494,6 +496,7 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
                           <div className="mt-1 text-sm font-bold text-[#0F1B3D]">{f.obligor_name}</div>
                           <div className="text-[11px] text-[#4A5878]">
                             {f.par_label} • {f.product_family}
+                            {f.instalment_arrears_cents > 0 && <b className="block text-[#B42318]">Overdue instalments {formatKes(f.instalment_arrears_cents)}</b>}
                           </div>
                         </div>
                         <div className="text-right shrink-0">
@@ -542,7 +545,7 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
                         </div>
                       </div>
                       <div className="text-right">
-                        <div className="text-[10px] uppercase text-white/75">Overdue Principal</div>
+                        <div className="text-[10px] uppercase text-white/75">{selectedFac.monthly_instalment_cents > 0 ? 'Loan balance' : 'Overdue Principal'}</div>
                         <div className="font-mono-num text-xl font-extrabold text-[#7BE495]">
                           {formatKes(selectedFac.outstanding_principal_cents)}
                         </div>
@@ -602,7 +605,7 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
                             setRecoveryPayForm({
                               channel: 'BANK_TRANSFER',
                               externalRef: '',
-                              amountKes: '',
+                              amountKes: selectedFac.instalment_arrears_cents > 0 ? String(selectedFac.instalment_arrears_cents / 100) : '',
                               proofNotes: 'Collections recovery payment',
                             });
                           }}
@@ -612,6 +615,8 @@ export const CollectionsModule: React.FC<CollectionsModuleProps> = ({
                         </button>
                       )}
                     </div>
+
+                    {selectedFac.monthly_instalment_cents > 0 && <LoanInstalments id={selectedFac.id} version={selectedFac} manage={canApprove && !user?.isPreview} onChanged={onReload} />}
 
                     {/* Key Risk & Legal Strip */}
                     <div className="grid gap-3 sm:grid-cols-3">

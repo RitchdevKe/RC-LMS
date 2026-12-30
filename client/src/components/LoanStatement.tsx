@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { Download, FileText, Printer } from 'lucide-react';
 import { apiFetch } from '../api/client';
 import { Modal } from './common/Modal';
+import { InstalmentTable, PlanSummary } from './InstalmentPlan';
 import { barcode, statementModel, type StatementModel } from './statement/model';
 
 const label = 'text-[11px] font-bold uppercase tracking-wide';
@@ -124,6 +125,7 @@ export function StatementSheet({ m, children }: { m: StatementModel; children?: 
           </table>
         </div>
         </>}
+        {m.plan && <section className="space-y-3"><h3 className={label + ' text-[#052585]'}>Monthly instalments</h3><PlanSummary plan={m.plan} /><InstalmentTable rows={m.plan.rows} /></section>}
         {m.uses.map((u) => <p key={u} className="text-xs text-[#4B5B7C]">{u}</p>)}
         <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_230px]">
           <section className={soft}>

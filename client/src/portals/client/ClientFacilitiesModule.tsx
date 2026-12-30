@@ -1,3 +1,5 @@
+import { InstalmentTable, PlanSummary, type PlanTotals } from '../../components/InstalmentPlan';
+import { StatementButton } from '../../components/LoanStatement';
 import {LoanStatement} from '../../components/LoanStatement';
 import { NumberField } from '../../components/common/NumberField';
 import React, { useEffect, useMemo, useState } from 'react';
@@ -76,11 +78,14 @@ interface ScheduleInstalment {
   totalDueCents: number;
   closingBalanceCents: number;
   paidCents: number;
-  status: 'PAID' | 'OVERDUE' | 'DUE_SOON' | 'UPCOMING';
+  shortfallCents?: number;
+  daysLate?: number;
+  status: 'PAID' | 'PART_PAID' | 'OVERDUE' | 'DUE_SOON' | 'UPCOMING';
 }
 
 interface SchedulePayload {
   facility: FacilityRow;
+  plan?: PlanTotals;
   summary: {
     totalInstalments: number;
     paidInstalments: number;
@@ -162,6 +167,7 @@ function instalmentTone(status: string): 'green' | 'red' | 'gold' | 'purple' {
       return 'green';
     case 'OVERDUE':
       return 'red';
+    case 'PART_PAID':
     case 'DUE_SOON':
       return 'gold';
     default:
@@ -270,7 +276,7 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
     const unassigned = Math.max(0, fac.outstanding_principal_cents - open.reduce((sum,d)=>sum+d.outstanding_cents,0));
     const target = unassigned === 0 ? open[0] : undefined;
     // Finance confirms bank and M-PESA code payments, so those may include interest.
-    const interest = stkAvailable ? 0 : fac.accrued_interest_fees_cents;
+    const interest = stkAvailable && !schedulesByFac[facId]?.plan ? 0 : fac.accrued_interest_fees_cents;
     setPayError('');
     setPayModal({
       drawdownId: target?.id || '',
@@ -446,7 +452,7 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
     );
 
     return {
-      nextDueAmountCents: nextRow ? nextRow.totalDueCents : 0,
+      nextDueAmountCents: nextRow ? nextRow.shortfallCents ?? nextRow.totalDueCents : 0,
       nextDueDate: nextRow ? nextRow.dueDate : null,
       nextDueFacilityId: nextRow ? nextRow.facilityId : activeScheduleTargetFac?.id || '',
       paidCount: paid.length,
@@ -457,6 +463,9 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
       totalRemainingPrincipalCents,
     };
   }, [scheduleRowsCombined, selectedFacilityId, facilities, schedulesByFac, activeScheduleTargetFac]);
+
+  // Fixed-interest instalment loans save nothing from a partial early payment, so the estimate does not apply to them.
+  const fixedInterest = !!(activeScheduleTargetFac && schedulesByFac[activeScheduleTargetFac.id]?.plan);
 
   const whatIfImpact = useMemo(() => {
     const outKes = (activeScheduleTargetFac?.outstanding_principal_cents ?? 0) / 100;
@@ -1035,10 +1044,10 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
               <div>
                 <h3 className="text-base font-bold text-[#0F1B3D] flex items-center gap-2">
                   <Sliders className="w-4 h-4 text-[#17803A]" />
-                  &ldquo;What-If&rdquo; Extra Prepayment Simulator
+                  {fixedInterest ? 'Paying early' : <>&ldquo;What-If&rdquo; Extra Prepayment Simulator</>}
                 </h3>
                 <p className="text-[#4A5878] mt-0.5">
-                  Simulate an extra lump-sum payment today to estimate interest saved and months reduced.
+                  {fixedInterest ? 'Interest is a fixed amount each month. An extra payment covers your next instalments early. Clearing the whole loan saves the interest for the months you do not use.' : 'Simulate an extra lump-sum payment today to estimate interest saved and months reduced.'}
                 </p>
               </div>
               <div className="inline-flex rounded-xl bg-slate-100 p-1">
@@ -1063,7 +1072,7 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
               </div>
             </div>
 
-            {whatIfImpact.outKes > 0 && (
+            {!fixedInterest && whatIfImpact.outKes > 0 && (
               <div className="grid gap-4 lg:grid-cols-12 items-center rounded-2xl bg-[#F7F9FE] border border-[#DCE4F2] p-4">
                 <div className="lg:col-span-5 space-y-2">
                   <div className="flex justify-between font-semibold">
@@ -1196,6 +1205,7 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
                               </td>
                               <td data-label="Total due" className="py-3 px-4 text-right font-mono font-bold text-[#0F1B3D]">
                                 {formatKes(r.totalDueCents)}
+                                {r.paidCents > 0 && r.status !== 'PAID' && <span className="block text-[11px] font-semibold text-amber-800">Paid {formatKes(r.paidCents)}, {formatKes(r.shortfallCents ?? r.totalDueCents - r.paidCents)} left</span>}
                               </td>
                               <td data-label="Ending balance" className="py-3 px-4 text-right font-mono text-slate-600">
                                 {formatKes(r.closingBalanceCents)}
@@ -1223,7 +1233,7 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
                                 onClick={() =>
                                   openInPlacePayModal(
                                     r.facilityId,
-                                    Math.max(0, r.totalDueCents - r.paidCents) / 100,
+                                    (r.shortfallCents ?? Math.max(0, r.totalDueCents - r.paidCents)) / 100,
                                     `Instalment #${r.instalmentNo}`
                                   )
                                 }
@@ -1391,7 +1401,7 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
       {/* IN-PLACE SCHEDULE PREVIEW DRAWER (ACTIVE LOANS) */}
       {scheduleDrawerFacId && (
         <div className="fixed inset-0 z-50 flex justify-end bg-slate-900/45 backdrop-blur-xs">
-          <div className="w-full max-w-2xl bg-white h-full shadow-2xl border-l border-[#DCE4F2] p-6 overflow-y-auto flex flex-col justify-between space-y-5 text-xs">
+          <div className="w-full max-w-4xl bg-white h-full shadow-2xl border-l border-[#DCE4F2] p-4 sm:p-6 overflow-y-auto flex flex-col justify-between space-y-5 text-xs">
             {(() => {
               const drawerSched = schedulesByFac[scheduleDrawerFacId];
               const drawerFac = facilities.find((f) => f.id === scheduleDrawerFacId);
@@ -1437,6 +1447,8 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
                       </button>
                     </div>
 
+                    <StatementButton id={drawerSched.facility.id} />
+                    {drawerSched.plan ? <><PlanSummary plan={drawerSched.plan} /><InstalmentTable rows={drawerSched.instalments} onPay={canPay ? (r) => openInPlacePayModal(drawerSched.facility.id, (r.shortfallCents ?? 0) / 100, `Instalment #${r.instalmentNo}`) : undefined} /></> :
                     <div className="overflow-x-auto rounded-xl border border-[#DCE4F2]">
                       <table data-instalments className="w-full text-left border-collapse text-xs">
                         <thead>
@@ -1488,7 +1500,7 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
                           ))}
                         </tbody>
                       </table>
-                    </div>
+                    </div>}
                   </div>
 
                   <div className="border-t border-slate-100 pt-4 flex justify-end">
@@ -1563,7 +1575,7 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
                 type="number"
                 min={0.01}
                 step={0.01}
-                max={allocationBalance + (['BANK_TRANSFER', 'MPESA_CODE'].includes(payModal.channel) ? Number(facilities.find(f => f.id === payModal.facilityId)?.accrued_interest_fees_cents || 0) / 100 : 0)}
+                max={allocationBalance + (schedulesByFac[payModal.facilityId]?.plan || ['BANK_TRANSFER', 'MPESA_CODE'].includes(payModal.channel) ? Number(facilities.find(f => f.id === payModal.facilityId)?.accrued_interest_fees_cents || 0) / 100 : 0)}
                 required
                 value={payModal.amountKes}
                 onChange={(e) => setPayModal({ ...payModal, amountKes: Number(e.target.value) })}

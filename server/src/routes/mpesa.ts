@@ -1,3 +1,4 @@
+import { allocateReceipt, loanPlan } from '../domain/instalments.js';
 import {capabilityIn as mayRevise} from '../domain/rbac.js';
 import {manualPayment} from './manualRepayments.js';
 import {planPayment} from '../domain/loanAccounts.js';
@@ -632,7 +633,7 @@ mpesaRouter.post(
       if (!canSettleStk(cfg,paymentPurpose)) return void res.status(503).json({error:'Facility repayments require a configured production M-Pesa gateway. Use a statement-backed repayment.'});
       const reqCents = kesToCents(parsedAmountKes);
       if (!Number.isSafeInteger(reqCents) || reqCents<=0 || reqCents/100!==parsedAmountKes) return void res.status(400).json({error:'Enter a positive amount in whole cents.'});
-      const outCents = Number(fac.outstanding_principal_cents || 0);
+      const outCents = allocateReceipt(db, fac, null, reqCents).plan?.payoffCents ?? Number(fac.outstanding_principal_cents || 0);
       if (outCents <= 0 || reqCents > outCents) {
         res.status(400).json({
           error: `STK Push amount (${parsedAmountKes} KES) exceeds facility outstanding balance (${outCents / 100} KES).`,
@@ -963,6 +964,7 @@ mpesaRouter.get(
     const loans = db.prepare(`SELECT f.id, f.obligor_name name, f.facility_no ref, f.product_family family, l.account_no account, f.outstanding_principal_cents owes
       FROM facilities f JOIN facility_payment_accounts l ON l.facility_id=f.id
       WHERE f.status IN ('ACTIVE','OVERDUE','RESTRUCTURED') AND f.outstanding_principal_cents>0 ORDER BY f.obligor_name, f.created_at`).all() as any[];
+    for (const f of loans) f.owes = loanPlan(db, f.id)?.payoffCents ?? f.owes;
     const advances = (db.prepare(`SELECT a.id, a.sme_id, a.advance_no ref, a.employee_name name, s.legal_name company, l.account_no account, ${ADVANCE_REMAINING_CENTS_SQL} AS owes
       FROM salary_advances a JOIN smes s ON s.id=a.sme_id JOIN salary_payment_accounts l ON l.advance_id=a.id
       WHERE a.status IN ('DISBURSED','EMPLOYER_OVERDUE') ORDER BY a.requested_at,a.advance_no,a.id`).all() as any[])

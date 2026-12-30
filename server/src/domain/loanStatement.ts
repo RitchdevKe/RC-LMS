@@ -1,5 +1,6 @@
 import type {DatabaseSync} from 'node:sqlite';
 import {companyDetails} from './loanAccounts.js';
+import {interestCharges,loanPlan} from './instalments.js';
 import {todayNairobiISO} from './money.js';
 type Kind='ADVANCE'|'CHARGE'|'PAYMENT';
 type Entry={kind:Kind;date:string;ref:string;detail:string;debit:number;credit:number;balance:number};
@@ -12,9 +13,10 @@ export function statement(db:DatabaseSync,id:string,advance=false){
  if(!loan||!account)return;
  const entries:Entry[]=[];
  const add=(date:string,ref:string,detail:string,debit=0,credit=0)=>{
-   if(debit||credit)entries.push({kind:credit?'PAYMENT':detail==='Interest and charges'?'CHARGE':'ADVANCE',date:date.slice(0,10),ref,detail,debit,credit,balance:0});
+   if(debit||credit)entries.push({kind:credit?'PAYMENT':detail.startsWith('Interest ')?'CHARGE':'ADVANCE',date:date.slice(0,10),ref,detail,debit,credit,balance:0});
  };
  let creditHeld=0;
+ const plan=advance?null:loanPlan(db,id);
  const bills=db.prepare('SELECT * FROM invoices WHERE '+(advance?'salary_advance_id':'facility_id')+"=? AND status NOT IN ('DRAFT','VOID') ORDER BY due_date,id").all(id) as any[];
  if(advance){
    const issued=['DISBURSED','EMPLOYER_OVERDUE','SETTLED_BY_EMPLOYER_REMITTANCE','SETTLED_BY_PAYROLL_NETTING'].includes(loan.status);
@@ -35,6 +37,8 @@ export function statement(db:DatabaseSync,id:string,advance=false){
    if(first>0)add(loan.start_date||loan.created_at,loan.facility_no,'Initial principal',first);
    for(const d of draws)add(d.disbursement_date,d.drawdown_no,'Drawdown',d.principal_cents);
    for(const i of bills)add(i.issue_date,i.invoice_no,'Interest and charges',Math.max(0,i.total_amount_cents-i.principal_due_cents));
+   if(plan)for(const c of interestCharges(db,id,plan,bills.reduce((n,i)=>n+Math.max(0,i.total_amount_cents-i.principal_due_cents),0)))
+     add(c.date,loan.facility_no,c.detail,c.cents);
    for(const r of db.prepare(`SELECT r.*,c.available_cents,c.original_cents,c.period FROM payment_receipts r LEFT JOIN loan_customer_credits c ON c.receipt_id=r.id
       WHERE r.facility_id=? AND r.clearing_status='CLEARED' ORDER BY r.value_date,r.created_at`).all(id) as any[]){
      const parts=db.prepare(`SELECT s.*,i.invoice_no FROM loan_payment_splits s JOIN invoices i ON i.id=s.invoice_id WHERE s.receipt_id=?`).all(r.id) as any[];
@@ -53,9 +57,9 @@ export function statement(db:DatabaseSync,id:string,advance=false){
  const contact=(advance?db.prepare('SELECT phone,NULL email FROM sme_employees WHERE id=?').get(loan.employee_id)
    :loan.obligor_type==='SME'?db.prepare('SELECT primary_contact_phone phone,primary_contact_email email FROM smes WHERE id=?').get(loan.obligor_id)
    :db.prepare('SELECT phone,email FROM individual_customers WHERE id=?').get(loan.obligor_id)) as any;
- const nextDue=bills.filter(b=>b.total_amount_cents>b.paid_amount_cents).map(b=>b.due_date)[0]||(advance?null:loan.next_due_date||loan.maturity_date);
+ const nextDue=plan?.nextDueDate||bills.filter(b=>b.total_amount_cents>b.paid_amount_cents).map(b=>b.due_date)[0]||(advance?null:loan.next_due_date||loan.maturity_date);
  return {account:account.account_no,loan:loan.advance_no||loan.facility_no,owner:advance?loan.employee_name:loan.obligor_name,employer:advance?loan.legal_name:undefined,
    phone:contact?.phone||undefined,email:contact?.email||undefined,limit:advance?undefined:loan.approved_limit_cents,nextDue:nextDue||undefined,
-   family:advance?'SALARY_ADVANCE':loan.product_family,asOf:todayNairobiISO(),status:loan.status,entries,creditHeld,principal,uses,company:companyDetails(db),
+   family:advance?'SALARY_ADVANCE':loan.product_family,asOf:todayNairobiISO(),status:loan.status,entries,creditHeld,principal,uses,company:companyDetails(db),plan,
    fee:advance?loan.processing_fee_cents:undefined,net:advance?loan.net_payout_cents:undefined};
 }

@@ -42,7 +42,7 @@ export function combinedStatement(report:SalaryReport, rows:RecordRow[]): Statem
   const stamp=asOf.replaceAll('-','');
   const reference='SA-'+batches[0].account_no+'-'+stamp;
   return {
-    combined:true,company:statementCompany(issuer),product:'Salary advance · All batches',
+    combined:true,plan:undefined,company:statementCompany(issuer),product:'Salary advance · All batches',
     owner:name,ownerLines:[company],account:'',reference,asOf:date(asOf),
     status:!owing ? {text:'PAID',tone:'good'} : overdue ? {text:'OVERDUE',tone:'bad'} :
       {text:t.recovered?'PART PAID':'UNPAID',tone:'plain'},

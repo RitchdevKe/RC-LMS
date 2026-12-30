@@ -1,3 +1,5 @@
+import { allocateReceipt, recordInstalmentReceipt } from '../domain/instalments.js';
+import { applyFacilityPayment } from '../domain/invoiceSettlement.js';
 import { MAX_UPLOAD_BYTES, MAX_UPLOAD_MB } from '../domain/uploadLimit.js';
 import { compressUpload } from '../domain/compressUpload.js';
 import { companyClient } from '../domain/clientOwner.js';
@@ -734,6 +736,7 @@ function recordSplitPaymentToFacilityAndGl(
   if (!params.facilityId || params.amountCents <= 0) return null;
   const fac = db.prepare(`SELECT * FROM facilities WHERE id = ?`).get(params.facilityId) as any;
   if (!fac) return null;
+  const allocation = allocateReceipt(db, fac, null, params.amountCents, params.valueDate);
 
   const rcpId = newId('rcp');
   const cnt = (db.prepare(`SELECT COUNT(*) AS cnt FROM payment_receipts`).get() as { cnt: number }).cnt;
@@ -763,21 +766,8 @@ function recordSplitPaymentToFacilityAndGl(
     now
   );
 
-  const nextOut = Math.max(0, Number(fac.outstanding_principal_cents || 0) - params.amountCents);
-  db.prepare(
-    `UPDATE facilities
-     SET outstanding_principal_cents = ?, status = CASE WHEN ? = 0 THEN 'SETTLED' ELSE status END
-     WHERE id = ?`
-  ).run(nextOut, nextOut, fac.id);
-
-  const recAcct =
-    fac.product_family === 'PAYROLL_FINANCING'
-      ? '1220'
-      : fac.product_family === 'DIGITAL_INFRASTRUCTURE'
-      ? '1240'
-      : fac.obligor_type === 'INDIVIDUAL'
-      ? '1250'
-      : '1230';
+  applyFacilityPayment(db, fac, { ...allocation, principalCents: Math.min(allocation.principalCents, Number(fac.outstanding_principal_cents || 0)) });
+  recordInstalmentReceipt(db, fac.id, rcpId, allocation, params.amountCents, params.valueDate);
 
   postJournal(db, {
     sourceModule: 'PAYMENTS',
@@ -792,12 +782,7 @@ function recordSplitPaymentToFacilityAndGl(
         subledgerRef: params.externalRef,
         memo: 'M-Pesa Paybill split deduction settled',
       },
-      {
-        accountCode: recAcct,
-        creditCents: params.amountCents,
-        subledgerRef: `FAC:${fac.id}`,
-        memo: 'Split Payment facility principal reduction',
-      },
+      ...allocation.credits,
     ],
   });
 

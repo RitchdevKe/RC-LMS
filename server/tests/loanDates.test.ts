@@ -66,8 +66,8 @@ test('SME loans: any amount, tenure in days or months, backdated loans, drawdown
     const early = addCalendarDaysISO(past, -1), paid = dueMonth(past, 1);
     assert.match((await call(co, 'sme/repayments/manual', { facilityId: loan.id, channel: 'BANK_TRANSFER', externalRef: 'IN-0', amountKes: 15000, valueDate: early })).json.error, /started on/);
     const receive = async (ref: string, date: string) => {
-      line(ref, 'INBOUND', 1500000, date);
-      const held = await call(finance, 'finance/payments/inbound', { facilityId: loan.id, channel: 'BANK_TRANSFER', externalRef: ref, amountKes: 15000, valueDate: date });
+      line(ref, 'INBOUND', 1770000, date); // 15,000 principal and 2,700 interest
+      const held = await call(finance, 'finance/payments/inbound', { facilityId: loan.id, channel: 'BANK_TRANSFER', externalRef: ref, amountKes: 17700, valueDate: date });
       if (held.status !== 202) return held;
       return call(admin, `finance/repayments/${held.json.id}`, { decision: 'APPROVE', note: 'On statement' });
     };
@@ -79,9 +79,9 @@ test('SME loans: any amount, tenure in days or months, backdated loans, drawdown
     const rows = (await call(co, `credit/facilities/${loan.id}/schedule`)).json.instalments;
     assert.deepEqual([rows.length, rows[0].status, rows[1].dueDate, rows.at(-1).dueDate], [6, 'PAID', dueMonth(past, 2), dueMonth(past, 6)]);
 
-    // Past its end date with money owed, a loan counts as late without waiting for an invoice.
+    // With a shorter term the instalments grow, so the first one is short again and sets how late the loan is.
     db.prepare('UPDATE facilities SET maturity_date=? WHERE id=?').run(addCalendarDaysISO(today, -5), loan.id);
-    assert.equal(facilityAgeing(db)(db.prepare('SELECT * FROM facilities WHERE id=?').get(loan.id) as any).daysPastDue, 5);
+    assert.equal(facilityAgeing(db)(db.prepare('SELECT * FROM facilities WHERE id=?').get(loan.id) as any).daysPastDue, Math.round((Date.parse(today) - Date.parse(paid)) / 86400000));
 
     // Drawdowns on a credit line can be backdated too, but not to before the line started.
     const credit = (await apply({ structure: 'REVOLVING', tenorMonths: 12 })).json.application;

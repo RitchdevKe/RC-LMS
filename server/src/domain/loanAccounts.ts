@@ -1,6 +1,7 @@
 import {postJournal} from './ledgerEngine.js';
 import {todayNairobiISO} from './money.js';
 import type {DatabaseSync} from 'node:sqlite';
+import {allocateReceipt,planCredits,recordInstalmentReceipt,type ReceiptSplit} from './instalments.js';
 import {applyDrawdownPayment} from './drawdownSettlement.js';
 import {receiptAllocation,applyFacilityPayment,applyInvoicePayment} from './invoiceSettlement.js';
 
@@ -136,6 +137,11 @@ export function planPayment(db:DatabaseSync,fac:Row,cents:number,date:string,onl
    parts.push({invoice:bill,amount,principal:p,charges:amount-p,period:month,prepaid:month>period?amount:0});
    left-=amount;principal+=p;charges+=amount-p;
  }
+ const split=left&&!bills.length&&!onlyInvoice?allocateReceipt(db,fac,null,left,date):null;
+ if(split?.plan){
+   parts.push({invoice:null,amount:left,principal:split.principalCents,charges:split.interestCents,period,prepaid:0});
+   principal+=split.principalCents;charges+=split.interestCents;left=0;
+ }
  if(left&&fac.product_family!=='WORKING_CAPITAL'){
    parts.push({invoice:null,amount:left,principal:left,charges:0,period,prepaid:0});
    principal+=left;left=0;
@@ -155,7 +161,7 @@ export function planPayment(db:DatabaseSync,fac:Row,cents:number,date:string,onl
  }
  const invoice=!left&&parts.length===1?parts[0].invoice:null;
  const drawdownId=drawdowns.length===1&&!applied?drawdowns[0].id:null;
- return {principal,charges,held:left,creditPeriod,parts,drawdowns,invoice,drawdownId};
+ return {split:split?.plan?split as ReceiptSplit:null,date,principal,charges,held:left,creditPeriod,parts,drawdowns,invoice,drawdownId};
 }
 export function postPlan(db:DatabaseSync,fac:Row,receiptId:string,plan:NonNullable<ReturnType<typeof planPayment>>,usingCredit=false){
  const credits:ReturnType<typeof receiptAllocation>['credits']=[];
@@ -165,7 +171,7 @@ export function postPlan(db:DatabaseSync,fac:Row,receiptId:string,plan:NonNullab
  }
  const current={...fac};
  for(const p of plan.parts){
-   const a=receiptAllocation(current,p.invoice,p.amount);
+   const a=!p.invoice&&p.charges?{principalCents:p.principal,accruedReduction:0,credits:planCredits(fac,p.principal,p.charges)}:receiptAllocation(current,p.invoice,p.amount);
    if(a.principalCents!==p.principal)throw Error('Invoice allocation changed.');
    current.accrued_interest_fees_cents-=a.accruedReduction;
    credits.push(...a.credits);
@@ -179,6 +185,7 @@ export function postPlan(db:DatabaseSync,fac:Row,receiptId:string,plan:NonNullab
  }
  for(const p of plan.parts)if(p.invoice)applyInvoicePayment(db,p.invoice,p.amount);
  applyFacilityPayment(db,fac,{principalCents:plan.principal,accruedReduction:fac.accrued_interest_fees_cents-current.accrued_interest_fees_cents,credits});
+ if(plan.split)recordInstalmentReceipt(db,fac.id,receiptId,plan.split,plan.principal+plan.charges,plan.date);
  return credits;
 }
 
