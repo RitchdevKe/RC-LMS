@@ -42,6 +42,29 @@ export function endSession(token: string, idle = false) {
   window.location.reload();
 }
 
+const signInUnavailable = 'Sign-in is temporarily unavailable. Try again shortly.';
+
+function authError(path: string, status: number, error: unknown): string {
+  if (status === 429 && (path === '/auth/login' || !error)) return 'Too many attempts. Try again later.';
+  if (path === '/auth/login') {
+    if (status === 401) {
+      if (typeof error === 'string' && error.startsWith('Your first SME password expired.')) {
+        return 'Your first password expired. Choose Forgot password.';
+      }
+      return 'Check your email or phone number and password.';
+    }
+    if (status === 400) return 'Enter your email or phone number and password.';
+    if (status === 409) return 'Contact MKASH to confirm your mobile number.';
+    return signInUnavailable;
+  }
+  // Preserve actionable OTP and recovery guidance, never gateway pages or stack traces.
+  if ((status < 500 || status === 503) && typeof error === 'string' &&
+      error.length <= 240 && error.trim() && !/[<>\r\n]|&lt;|\bat \S+\s*\(/i.test(error)) {
+    return error;
+  }
+  return signInUnavailable;
+}
+
 export class ApprovalPending extends Error {}
 export async function apiFetch<T = unknown>(
   path: string,
@@ -56,20 +79,33 @@ export async function apiFetch<T = unknown>(
     headers['Authorization'] = `Bearer ${token}`;
   }
 
-  const res = await fetch(`/api${path}`, {
-    ...options,
-    headers,
-  });
+  const auth = path === '/auth/login' || path.startsWith('/auth/mfa/') || path.startsWith('/auth/recovery/');
+  let res: Response;
+  let text: string;
+  try {
+    res = await fetch(`/api${path}`, { ...options, headers });
+    text = await res.text();
+  } catch (error) {
+    if (auth && !options.signal?.aborted) throw new Error('Unable to connect. Check your connection and try again.');
+    throw error;
+  }
 
   if (res.status === 401 && token && path !== '/auth/logout') {
     endSession(token, Date.now() >= getDeadline());
   }
-  const text = await res.text();
   let data: unknown = {};
   try {
     data = text ? JSON.parse(text) : {};
   } catch {
+    if (auth) throw new Error(res.status === 429 ? 'Too many attempts. Try again later.' : signInUnavailable);
     data = { error: text };
+  }
+  if (auth && !res.ok) {
+    const error = data && typeof data === 'object' && 'error' in data ? data.error : undefined;
+    throw new Error(authError(path, res.status, error));
+  }
+  if (auth && res.status !== 204 && (!text || !data || typeof data !== 'object' || Array.isArray(data))) {
+    throw new Error(signInUnavailable);
   }
 
   if(res.status===202 && (data as any)?.approvalPending)throw new ApprovalPending((data as any).message);
