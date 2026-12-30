@@ -100,16 +100,16 @@ function Review({rows,refresh,current,setCurrent}:{
    }catch(e:any){setError(e.message)}finally{wait(false)}
  }
  if(!rows.length)return null;
- return <section className="space-y-2 rounded-2xl border border-[#D9E3F6] bg-white p-4 text-xs">
-  <h3 className="text-sm font-bold text-[#162E6E]">Payment approvals &middot; {pending.length} pending</h3>
+ return <section className={'space-y-2 rounded-2xl border p-4 text-xs '+(pending.length?'border-[#1F9D45] bg-[#E6F6EB] shadow-sm':'border-[#D9E3F6] bg-white')}>
+  <h3 className={'text-sm font-bold '+(pending.length?'text-[#0D4F25]':'text-[#162E6E]')}>Payment approvals &middot; {pending.length?<span className="ml-1 inline-block rounded-full bg-[#17803A] px-2.5 py-0.5 text-xs text-white">{pending.length} pending</span>:'0 pending'}</h3>
   {rows.map(r=>{
     const x=r.summary;
     if(r.status!=='PENDING')return null;
-    return <div key={r.id} className="flex flex-wrap items-center justify-between gap-2 border-t py-2">
-      <div className="min-w-0 break-words"><strong>{x.borrower} &middot; {formatKes(x.amount)}</strong>
+    return <div key={r.id} className="flex flex-wrap items-center justify-between gap-2 border-t border-[#A9DDB8] py-2">
+      <div className="min-w-0 break-words text-[#0D4F25]"><strong>{x.borrower} &middot; {formatKes(x.amount)}</strong>
         <p>{labels[x.family]} &middot; {x.reference} &middot; Submitted by {r.submitted_by}</p>
       </div>
-      <button className={secondary} onClick={()=>{setCurrent(r);setError('');setNote('')}}>{r.canReview?'Review payment':r.mine?'Awaiting another staff member':'View request'}</button>
+      <button className={r.canReview?'rc-btn-orange min-h-11 rounded-xl px-4 py-2 font-bold':secondary} onClick={()=>{setCurrent(r);setError('');setNote('')}}>{r.canReview?'Review payment':r.mine?'Awaiting another staff member':'View request'}</button>
     </div>
   })}
   <details><summary className="cursor-pointer font-semibold">Payment history ({rows.length-pending.length})</summary>
