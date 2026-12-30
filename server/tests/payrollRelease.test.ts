@@ -36,11 +36,17 @@ test('A payroll prepared in Main waits for the employer, then follows the Approv
     assert.equal((await call('usr_sme1_app', String(batch.id))).body.employerApprovers, undefined);
 
     rule(0);
+    // The preparer is told who else can send it, and is not on the list until the rule allows it.
+    const admin = String((db.prepare("SELECT full_name FROM users WHERE id='usr_admin_1'").get() as { full_name: string }).full_name);
+    db.exec(`INSERT INTO users(id,email,phone,full_name,password_hash,portal,role,role_id,status,created_at) SELECT 'usr_second','second@example.test','+254711111112','Second Sender',password_hash,portal,role,role_id,status,created_at FROM users WHERE id='usr_admin_1'`);
+    const asked = (await call('usr_admin_1', String(batch.id))).body.senders;
+    assert.ok(asked.includes('Second Sender') && !asked.includes(admin));
     assert.equal((await call('usr_admin_1', `${batch.id}/disburse-mpesa`, send)).status, 403);
     assert.equal((await call('usr_admin_1', `${batch.id}/release`, {})).status, 403);
     assert.equal(db.prepare("SELECT count(*) n FROM payment_instructions WHERE source_type='PAYROLL_LINE' AND source_id IN (SELECT id FROM payroll_lines WHERE batch_id=?)").get(batch.id)!.n, 0);
 
     rule(1);
+    assert.ok((await call('usr_admin_1', String(batch.id))).body.senders.includes(admin));
     const sent = await call('usr_admin_1', `${batch.id}/disburse-mpesa`, send);
     assert.equal(sent.status, 200, sent.body.error);
     assert.equal((await call('usr_admin_1', `${batch.id}/disburse-mpesa`, send)).status, 409);

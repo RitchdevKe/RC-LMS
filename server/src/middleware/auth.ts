@@ -83,6 +83,14 @@ export function requireAuth(req: Request, res: Response, next: NextFunction): vo
       }
     | undefined;
 
+  if (!row) {
+    const replaced = db.prepare('SELECT device FROM replaced_sessions WHERE token=?').get(token) as { device: string } | undefined;
+    if (replaced) {
+      res.status(401).json({ reason: 'OTHER_DEVICE', error: `You were signed out because your account signed in on another device: ${replaced.device}. If this was not you, choose Forgot password and call MKASH.` });
+      return;
+    }
+  }
+
   if (row) {
     const now = Date.now();
     const deadline = Math.min(Date.parse(row.expires_at || ''), row.last_activity_ms + IDLE_LIMIT_MS);

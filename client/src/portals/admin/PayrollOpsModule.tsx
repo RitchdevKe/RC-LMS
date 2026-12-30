@@ -112,7 +112,7 @@ export const PayrollOpsModule: React.FC<PayrollOpsModuleProps> = ({
   // 1. Batches Workbench State
   const [batchStatusFilter, setBatchStatusFilter] = useState('ALL');
   const [selectedBatchId, setSelectedBatchId] = useState<string>('');
-  const [batchDetail, setBatchDetail] = useState<{ batch: any; lines: any[]; employerApprovers?: string[] } | null>(null);
+  const [batchDetail, setBatchDetail] = useState<{ batch: any; lines: any[]; employerApprovers?: string[]; senders?: string[] } | null>(null);
   const [loadingLines, setLoadingLines] = useState(false);
   const [releasing, setReleasing] = useState(false);
   const [refreshingBatches, setRefreshingBatches] = useState(false);
@@ -191,7 +191,7 @@ export const PayrollOpsModule: React.FC<PayrollOpsModuleProps> = ({
     if(!user||user.isPreview)return 'Preview is view only. Sign in directly to pay.';
     if(!user.access?.capabilities.canApprove||!user.access?.capabilities.canPay)return 'Your role needs approve and pay permissions to send salaries.';
     if(user.userId===b.approved_by_sme)return 'You approved this payroll for the employer. Another Main approver must send it.';
-    if(user.userId===b.prepared_by&&!preparerOk)return 'You prepared this payroll, so another Main approver must send it. A Super Admin can change this in Settings → Approval Rules → Employer payroll batch release.';
+    if(user.userId===b.prepared_by&&!preparerOk)return 'You prepared this payroll, so someone else must send it. '+(batchDetail?.senders?.length?batchDetail.senders.join(' or ')+' can do it now: sign in to Main, open this batch and click Approve & disburse salaries. ':'No one else in Main can send it yet. ')+'To send it yourself, a Super Admin can allow this in Settings → Approval Rules → Employer payroll batch release.';
     if(Number(b.pending_payment_reviews)>0)return 'Review the pending employer receipt first.';
     if(!mobileOnly)return 'M-Pesa can only pay whole-shilling amounts of KES 10 or more to M-Pesa numbers. Pay the others outside MKASH and record them below.';
     return '';
@@ -210,6 +210,25 @@ export const PayrollOpsModule: React.FC<PayrollOpsModuleProps> = ({
     },8000);
     return ()=>{active=false;clearInterval(timer)};
   },[inFlight,selectedBatchId,releasing]);
+  // A batch waiting on someone else moves on by itself: no need to reload the page.
+  const waiting=!inFlight&&!releasing&&!confirmation&&['PREPARED','SME_APPROVED','RELEASE_PENDING'].includes(batchDetail?.batch.status);
+  useEffect(()=>{
+    if(!waiting||!selectedBatchId)return;
+    let active=true;
+    const refresh=async()=>{
+      if(document.hidden)return;
+      try{
+        const result=await apiFetch<{batch:any;lines:any[]}>('/sme/payroll-batches/'+selectedBatchId);
+        if(!active)return;
+        const changed=result.batch.status!==batchDetail?.batch.status;
+        setBatchDetail(result);
+        if(changed)void onReload();
+      }catch{/* The next check tries again. */}
+    };
+    const timer=setInterval(refresh,15000);
+    window.addEventListener('focus',refresh);document.addEventListener('visibilitychange',refresh);
+    return ()=>{active=false;clearInterval(timer);window.removeEventListener('focus',refresh);document.removeEventListener('visibilitychange',refresh)};
+  },[waiting,selectedBatchId,batchDetail?.batch.status]);
   async function disburse(){
     if(!confirmation||releasing)return;
     const {batch,lines}=confirmation;

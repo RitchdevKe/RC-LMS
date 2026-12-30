@@ -78,6 +78,12 @@ CREATE TABLE IF NOT EXISTS login_authenticators (
   last_step INTEGER NOT NULL
 );
 
+-- Why a session stopped working: its owner signed in somewhere else. Kept for a day.
+CREATE TABLE IF NOT EXISTS replaced_sessions (
+  token TEXT PRIMARY KEY,
+  device TEXT NOT NULL,
+  replaced_ms INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS sessions (
   token TEXT PRIMARY KEY,
   user_id TEXT NOT NULL REFERENCES users(id),

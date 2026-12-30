@@ -284,6 +284,10 @@ function completeLogin(req:Request,res:Response,user:LoginUser,method:string,upd
       db.prepare('UPDATE users SET password_hash=?,must_change_password=0 WHERE id=?').run(updatedHash,user.id);
       recordFactor(user,user.must_change_password?'USER_PASSWORD_CHANGED':'PASSWORD_HASH_UPGRADED',method);
     }
+    // One device at a time: this sign-in ends the earlier one, which is told why.
+    db.prepare('DELETE FROM replaced_sessions WHERE replaced_ms<?').run(Date.now()-86400000);
+    db.prepare(`INSERT OR REPLACE INTO replaced_sessions(token,device,replaced_ms)
+      SELECT token,?,? FROM sessions WHERE COALESCE(preview_owner_id,user_id)=? AND last_activity_ms>?`).run(deviceLabel,Date.now(),user.id,Date.now()-IDLE_LIMIT_MS);
     const sessionToken = createSessionForUser(user.id,undefined,user.grant_id ? {id:user.grant_id,portal:user.portal} : undefined);
     const roleRow = db.prepare(`SELECT name FROM system_roles WHERE code = ?`).get(user.role) as { name?: string } | undefined;
     db.prepare(

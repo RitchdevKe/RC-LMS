@@ -22,7 +22,8 @@ import { Router } from 'express';
 import { getDb, newId, runInTx } from '../db/index.js';
 import { hashPassword } from '../db/seed.js';
 import { PASSWORD_RULE, passwordPolicyError } from '../domain/passwords.js';
-import { isSubmoduleAllowed, resolveUserAccess, resolveRoleIdForCode } from '../domain/rbac.js';
+import { payrollReleaseBlocked } from '../domain/approvalControls.js';
+import { capabilityIn, isSubmoduleAllowed, resolveUserAccess, resolveRoleIdForCode } from '../domain/rbac.js';
 import { requireAuth, requireCapability, requirePortal, requireSubmodule, resolveScopedSmeId } from '../middleware/auth.js';
 import { kesToCents, nowNairobiISO, todayNairobiISO, validateKenyanPhone } from '../domain/money.js';
 import { monthlyRosterRouter, pendingRosterReviews } from './monthlyRoster.js';
@@ -616,7 +617,13 @@ smeRouter.get(
     WHERE portal='SME' AND sme_id=? AND status='ACTIVE' AND id<>?`).all(batchSmeId, String((details.batch as { prepared_by?: string }).prepared_by || ''))
     .filter((u) => SME_MANAGERS.includes(String(u.role)) && resolveUserAccess(db, u as unknown as Parameters<typeof resolveUserAccess>[1]).capabilities.canApprove)
     .map((u) => String(u.full_name));
-  res.json({ ...details, employerApprovers });
+  // And who in Main may send it, so the preparer knows whom to ask.
+  const senders = req.auth!.portal !== 'ADMIN' ? undefined : db.prepare("SELECT id,full_name,portal,role,role_id FROM users WHERE portal='ADMIN' AND status='ACTIVE'").all()
+    .filter((u) => {
+      const caps = resolveUserAccess(db, u as unknown as Parameters<typeof resolveUserAccess>[1]);
+      return capabilityIn(caps, 'canApprove', 'payroll:batches') && capabilityIn(caps, 'canPay', 'payroll:batches') && !payrollReleaseBlocked(db, details.batch as { prepared_by?: unknown; approved_by_sme?: unknown }, String(u.id));
+    }).map((u) => String(u.full_name));
+  res.json({ ...details, employerApprovers, senders });
 });
 
 smeRouter.put('/payroll-destinations/:employeeId',requirePortal('SME','ADMIN'),requireSubmodule('payroll:batches'),requireCapability('canEdit'),(req,res)=>{

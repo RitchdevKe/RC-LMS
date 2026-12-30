@@ -32,10 +32,10 @@ export function clearStoredAuth(): void {
   sessionStorage.removeItem(DEADLINE_KEY);
 }
 
-export function endSession(token: string, idle = false) {
+export function endSession(token: string, idle = false, why = '') {
   if (token !== getStoredToken()) return;
   clearStoredAuth();
-  sessionStorage.setItem(NOTICE_KEY, idle ? 'Signed out after 10 minutes of inactivity.' : 'Your session ended. Please sign in again.');
+  sessionStorage.setItem(NOTICE_KEY, why || (idle ? 'Signed out after 10 minutes of inactivity.' : 'Your session ended. Please sign in again.'));
   if (idle) {
     void fetch('/api/auth/logout', {method:'POST',keepalive:true,headers:{Authorization:'Bearer '+token}}).catch(() => {});
   }
@@ -91,7 +91,9 @@ export async function apiFetch<T = unknown>(
   }
 
   if (res.status === 401 && token && path !== '/auth/logout') {
-    endSession(token, Date.now() >= getDeadline());
+    let why = '';
+    try { const body = JSON.parse(text); if (body.reason === 'OTHER_DEVICE') why = String(body.error); } catch { /* The usual notice is shown. */ }
+    endSession(token, !why && Date.now() >= getDeadline(), why);
   }
   let data: unknown = {};
   try {
