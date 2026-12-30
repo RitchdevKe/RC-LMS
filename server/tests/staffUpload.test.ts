@@ -38,12 +38,23 @@ test('Staff upload explains what is wrong and never guesses', () => {
   fails(/Two columns look the same/, [['Name', 'ID No', 'Phone', 'Mobile', 'Net Pay'], good]);
   fails(/Row 3 - repeated National ID/, [head, good, good]);
   fails(/Row 2 - enter the National ID/, [head, ['1', 'Test Two', '', '0700000002', '1', '20000']]);
-  fails(/positive net salary/, [head, ['1', 'Test Two', '22222222', '0700000002', '1', '-5']]);
+  fails(/below zero/, [head, ['1', 'Test Two', '22222222', '0700000002', '1', '-5']]);
+  fails(/positive net salary/, [head, ['1', 'Test Two', '22222222', '0700000002', '1', '0']]);
   fails(/formula/, [head, ['1', 'Test Two', '22222222', '0700000002', '1', NO_VALUE]]);
   fails(/cannot add/, [head, good], [], false);
   fails(/another employee/, [[...head, 'Employee ref'], [...good, 'emp_a']], [person(), person({ id: 'emp_b', idNo: '22222222' })]);
   fails(/rounded/, [[...head, 'Bank', 'Account Number'], [...good, 'KCB', TOO_LONG]]);
   fails(/payment method/, [[...head, 'Payment Method'], [...good, 'Cowries']]);
+  // Everything wrong is listed together, and one phone can never collect several salaries.
+  const marked = [...head, 'Status'], on = (r: string[]) => [...r, 'ACTIVE'];
+  fails(/3 problems[\s\S]*Rows 2, 3 have the same M-Pesa number[\s\S]*Row 4 - the net salary is below zero[\s\S]*Row 5 - enter the National ID/, [marked, on(good), on(['', 'B', '33333333', '0700000002', '', '100']), ['', 'C', '44444444', '0700000004', '', '-12900'], ['', 'D', 'x', '0700000005', '', '5']]);
+  fails(/unknown employee reference/, [[...head, 'Employee ref'], [...good, 'emp_gone']]);
+  const pair = [good, ['', 'B', '33333333', '0700000002', '', '100']];
+  assert.match(staffFromTable(table(head, ...pair), [], true).warning, /Rows 2, 3 have the same/);
+  fails(/Rows 2, 3 have the same/, [[...head, 'Status'], ...pair.map((r) => [...r, 'Active'])]);
+  // A company's own staff numbers are not our references.
+  const own = staffFromTable(table([...head, 'Employee ref'], [...good, 'TT001']), [person({ idNo: '22222222' })], true);
+  assert.deepEqual([own.updated, own.ownRefs, own.rows[0].id], [1, 1, 'emp_a']);
   fails(/No employees/, [head, ['', 'Total', '', '', '', '20000']]);
 });
 

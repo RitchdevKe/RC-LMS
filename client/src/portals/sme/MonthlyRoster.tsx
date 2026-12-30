@@ -82,10 +82,10 @@ export function MonthlyRoster({scope,focus,onReload,initialReview}:{scope?:strin
   async function upload(file:File){
     wait(true);fail('');setFileNotice(undefined);
     try{
-      const {rows:next,added,updated,salaryHeading}=await importRollCall(file,rows,canAdd);
+      const {rows:next,added,updated,ownRefs,warning,salaryHeading}=await importRollCall(file,rows,canAdd);
       if(review?.assisted&&!added)throw Error('No new employees found. Existing employees can only be updated by HR.');
       change(review?.assisted?[...rows,...next.slice(rows.length)]:next);search('');go(review?.assisted?Math.floor(rows.length/limit):0);
-      setFileNotice({error:false,text:'Nothing is saved yet. '+added+' new'+(review?.assisted?'':' and '+updated+' existing')+' staff read from '+file.name+', with net salary from the “'+salaryHeading+'” column. Check the entries below, then save the draft.'});
+      setFileNotice({error:false,text:'Nothing is saved yet. '+added+' new'+(review?.assisted?'':' and '+updated+' existing')+' staff read from '+file.name+', with net salary from the “'+salaryHeading+'” column.'+(ownRefs?' Your own staff numbers were not needed, so staff are matched by National ID.':'')+warning+' Check the entries below, then save the draft.'});
     }catch(e){setFileNotice({error:true,text:(e as Error).message});}
     finally{wait(false);}
   }
@@ -158,7 +158,7 @@ export function MonthlyRoster({scope,focus,onReload,initialReview}:{scope?:strin
         </button>
       </div>
       {!canEdit&&!canReview&&<p className="rounded-lg bg-amber-50 p-3 font-semibold text-amber-900">{review.closed||state==='APPROVED'?period+' is already approved, so staff cannot be uploaded for it.':state==='SUBMITTED'?'Upload is locked while '+period+' waits for MKASH approval. MKASH can return it for changes.':'Your role can view this roll call but cannot upload staff.'}</p>}
-      {fileNotice&&<p role={fileNotice.error?'alert':'status'} className={'rounded-lg p-3 text-sm font-semibold '+(fileNotice.error?'bg-red-50 text-red-800':'bg-emerald-50 text-emerald-900')}>{fileNotice.text}</p>}
+      {fileNotice&&<p role={fileNotice.error?'alert':'status'} className={'whitespace-pre-line break-words rounded-lg p-3 text-sm font-semibold '+(fileNotice.error?'bg-red-50 text-red-800':'bg-emerald-50 text-emerald-900')}>{fileNotice.text}</p>}
       {!rows.length&&review.lateAvailable&&!review.late&&<p className="text-amber-800">This month has no entries. For {review.current}, select “Late payroll for {review.current}” above before downloading.</p>}
       {canEdit&&<p className="text-xs leading-5 text-slate-600">Upload the template or your own staff list (.xlsx or .csv, up to 5 MB). It needs columns for full name, National ID, phone number and net salary. Email, status, payment method, bank name and account number are optional. Employees missing from the file stay on the list.</p>}
       {canEdit&&!review.assisted&&unmarked>0&&<button type="button" className={secondary+' sm:w-auto'} onClick={()=>change(rows.map(r=>r.status?r:{...r,status:'ACTIVE'}))}>
