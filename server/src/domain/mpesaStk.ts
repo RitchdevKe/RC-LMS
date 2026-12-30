@@ -314,6 +314,16 @@ export function applyStkPushCallback(
         throw new Error(`Facility ${fac.facility_no} is WRITTEN_OFF and cannot accept STK repayment.`);
       }
 
+      // A prompt paid to our Paybill can also arrive as a Paybill payment. If that came first, link it and post nothing twice.
+      const paid = db.prepare("SELECT * FROM payment_receipts WHERE channel='MPESA' AND upper(trim(external_ref))=?").get(receiptCode);
+      if (paid && paid.facility_id === fac.id && paid.amount_cents === row.amount_cents && paid.clearing_status === 'CLEARED' &&
+          !db.prepare('SELECT 1 FROM mpesa_stk_requests WHERE receipt_id=?').get(String(paid.id))) {
+        db.prepare(`UPDATE mpesa_stk_requests SET status='COMPLETED', result_code=0, result_desc=?, mpesa_receipt_no=?, receipt_id=?, settlement_summary_json=?, completed_at=? WHERE id=?`)
+          .run(params.resultDesc, receiptCode, paid.id, JSON.stringify({ receipt: paid, facility: fac }), now, row.id);
+        return { alreadyProcessed: false, stkRequest: db.prepare('SELECT * FROM mpesa_stk_requests WHERE id=?').get(row.id) as unknown as StkPushRecord };
+      }
+      if (!paid && db.prepare("SELECT 1 FROM mpesa_c2b_transactions WHERE upper(trans_id)=?").get(receiptCode)) throw new Error('This payment is already held in suspense. Allocate it there.');
+
       const allocation = allocateReceipt(db, fac, null, row.amount_cents, vDate);
       if (fac.status === 'SETTLED' || allocation.principalCents > fac.outstanding_principal_cents) throw new Error('Payment exceeds the current facility balance.');
       {

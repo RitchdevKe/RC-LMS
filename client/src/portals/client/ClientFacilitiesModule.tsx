@@ -1,24 +1,21 @@
 import { InstalmentTable, PlanSummary, type PlanTotals } from '../../components/InstalmentPlan';
 import { StatementButton } from '../../components/LoanStatement';
-import {LoanStatement} from '../../components/LoanStatement';
 import { NumberField } from '../../components/common/NumberField';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
-  Calculator,
   Calendar,
   CalendarPlus,
   CheckCircle2,
   Clock,
   Download,
-  FileText,
   Filter,
   Landmark,
   RefreshCw,
   Search,
-  ShieldCheck,
   Sliders,
+  Smartphone,
   Sparkles,
   Wallet,
   X,
@@ -27,6 +24,7 @@ import { apiFetch } from '../../api/client';
 import { FacilityRequest, PayTo, PayToDetails, RequestFunds, RequestList } from './FacilityRequests';
 import { AuthUser, formatKes } from '../../types';
 import { Badge } from '../../components/common/Badge';
+import { mpesaKes } from '../../utils/mpesa';
 import { MpesaStkPushModal, StkPushSession } from '../../components/common/MpesaStkPushModal';
 
 interface FacilityRow {
@@ -113,22 +111,6 @@ interface SchedulePayload {
   receipts: ReceiptRow[];
 }
 
-interface StatementPayload {
-  statement?:any;
-  facility: FacilityRow;
-  drawdowns: Array<{
-    id: string;
-    drawdown_no: string;
-    principal_cents: number;
-    journal_no?: string;
-    outbound_statement_refs?: string;
-    disbursement_date: string;
-    maturity_date?: string | null;
-    status: string;
-  }>;
-  receipts: ReceiptRow[];
-}
-
 interface ClientFacilitiesModuleProps {
   user: AuthUser;
   activeNav: string;
@@ -201,14 +183,9 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
 }) => {
   const [schedulesByFac, setSchedulesByFac] = useState<Record<string, SchedulePayload>>({});
   const [loadingSchedules, setLoadingSchedules] = useState<boolean>(false);
-  const [splitMandate, setSplitMandate] = useState<{ facility_id: string | null; status: string; company_paybill_no: string } | null>(
-    null
-  );
-
   // Active Loans filters & UI state
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'ACTIVE' | 'OVERDUE' | 'SETTLED'>('ALL');
-  const [expandedPayoffId, setExpandedPayoffId] = useState<string | null>(null);
 
   // In-place Quick Repayment Modal & In-place Schedule Preview Drawer
   const [payModal, setPayModal] = useState<{
@@ -220,14 +197,10 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
     externalRef: string;
     phone: string;
     label: string;
+    mpesaOnly: boolean;
   } | null>(null);
   const [stkSession, setStkSession] = useState<StkPushSession | null>(null);
   const [payingInPlace, setPayingInPlace] = useState<boolean>(false);
-  const [scheduleDrawerFacId, setScheduleDrawerFacId] = useState<string | null>(null);
-
-  // Statement Drawer state
-  const [statementData, setStatementData] = useState<StatementPayload | null>(null);
-  const [loadingStatement, setLoadingStatement] = useState<boolean>(false);
 
   // Schedules view state
   const [selectedFacilityId, setSelectedFacilityId] = useState<string>('ALL');
@@ -239,10 +212,6 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
     const load = async () => {
       setLoadingSchedules(true);
       try {
-        const splitPromise = apiFetch<{ mandate?: { facility_id: string | null; status: string; company_paybill_no: string } | null }>(
-          '/client-smart/split-payments'
-        ).catch(() => null);
-
         const schedResults = await Promise.allSettled(
           facilities.map((f) => apiFetch<SchedulePayload>(`/credit/facilities/${f.id}/schedule`))
         );
@@ -253,10 +222,8 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
             nextMap[res.value.facility.id] = res.value;
           }
         }
-        const splitRes = await splitPromise;
         if (!current) return;
         setSchedulesByFac(nextMap);
-        setSplitMandate(splitRes?.mandate ?? null);
         if (schedResults.some(r => r.status === 'rejected')) onError('Some schedules could not be loaded. Refresh to retry.');
       } catch {
         if (current) onError('Unable to load facility schedules. Refresh to retry.');
@@ -269,30 +236,44 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
   }, [user.userId, facilities]);
 
   const [payError, setPayError] = useState('');
-  const openInPlacePayModal = (facId: string, amountKes: number, label: string) => {
+  const openInPlacePayModal = (facId: string, amountKes: number, label: string, mpesaOnly = false) => {
     const fac = facilities.find((item) => item.id === facId);
     if (!fac || fac.outstanding_principal_cents <= 0) return;
     const open = drawdowns.filter(d => d.facility_id === facId && d.outstanding_cents > 0);
     const unassigned = Math.max(0, fac.outstanding_principal_cents - open.reduce((sum,d)=>sum+d.outstanding_cents,0));
     const target = unassigned === 0 ? open[0] : undefined;
     // Finance confirms bank and M-PESA code payments, so those may include interest.
-    const interest = stkAvailable && !schedulesByFac[facId]?.plan ? 0 : fac.accrued_interest_fees_cents;
+    const plan = schedulesByFac[facId]?.plan;
+    const interest = stkAvailable || mpesaOnly ? 0 : fac.accrued_interest_fees_cents;
+    const owed = plan ? plan.payoffCents : (target?.outstanding_cents ?? unassigned) + interest;
+    const cents = Math.min(Math.round(amountKes * 100), owed);
     setPayError('');
     setPayModal({
       drawdownId: target?.id || '',
       facilityId: facId,
       facilityNo: fac?.facility_no || 'Facility',
-      amountKes: Math.min(amountKes,((target?.outstanding_cents ?? unassigned)+interest)/100),
-      channel: stkAvailable ? 'MPESA' : 'BANK_TRANSFER',
+      amountKes: stkAvailable || mpesaOnly ? mpesaKes(cents, owed) : cents / 100,
+      channel: stkAvailable || mpesaOnly ? 'MPESA' : 'BANK_TRANSFER',
+      mpesaOnly,
       externalRef: '',
       phone: defaultPhone || '',
       label,
     });
   };
 
+  /** The loan card pays by M-Pesa only, starting with the instalment due. */
+  const openMpesa = (f: FacilityRow) => {
+    const plan = schedulesByFac[f.id]?.plan;
+    openInPlacePayModal(f.id, (plan ? plan.nextDueCents : f.outstanding_principal_cents) / 100, 'M-Pesa', true);
+  };
+
   const openDrawdowns = drawdowns.filter(d => d.facility_id === payModal?.facilityId && d.outstanding_cents > 0);
   const unassignedBalance = Math.max(0, (facilities.find(f=>f.id===payModal?.facilityId)?.outstanding_principal_cents || 0) - openDrawdowns.reduce((sum,d)=>sum+d.outstanding_cents,0));
   const allocationBalance = (openDrawdowns.find(d=>d.id===payModal?.drawdownId)?.outstanding_cents ?? unassignedBalance)/100;
+  const payPlan = payModal ? schedulesByFac[payModal.facilityId]?.plan : undefined;
+  const paidNow = Math.round(Number(payModal?.amountKes || 0) * 100);
+  const payMaxCents = payPlan ? payPlan.payoffCents : Math.round(allocationBalance * 100) +
+    (payModal && ['BANK_TRANSFER', 'MPESA_CODE'].includes(payModal.channel) ? Number(facilities.find((f) => f.id === payModal.facilityId)?.accrued_interest_fees_cents || 0) : 0);
   const handleSubmitInPlacePayment = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!payModal) return;
@@ -313,7 +294,7 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
         setPayModal(null);
         setStkSession(res.stkRequest);
         onNotify(
-          `M-Pesa STK Push sent to ${payModal.phone} for ${payModal.facilityNo}. Enter PIN to confirm.`
+          `M-Pesa prompt sent to ${payModal.phone} for ${payModal.facilityNo}. Enter your PIN to pay.`
         );
         return;
       }
@@ -480,18 +461,6 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
     return { outKes, clampedPrepay, interestSavedKes, newRemainingKes, monthsSaved };
   }, [scheduleKpis, whatIfPrepayKes, activeScheduleTargetFac]);
 
-  const openStatementDrawer = async (facId: string) => {
-    setLoadingStatement(true);
-    try {
-      const data = await apiFetch<StatementPayload>(`/credit/facilities/${facId}/statement`);
-      setStatementData(data);
-    } catch (e: unknown) {
-      onError(e instanceof Error ? e.message : 'Failed to load facility statement');
-    } finally {
-      setLoadingStatement(false);
-    }
-  };
-
   const exportScheduleCsv = () => {
     if (scheduleRowsCombined.length === 0) return;
     const header = [
@@ -566,35 +535,6 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
     onNotify(`Exported ${unpaid.length} upcoming payment reminder(s) to calendar (.ics).`);
   };
 
-  const exportStatementCsv = () => {
-    if (!statementData) return;
-    const header = ['Type', 'Reference', 'Date', 'Channel / Status', 'Amount KES'];
-    const rows = [
-      ...statementData.drawdowns.map((d) => [
-        'DRAWDOWN',
-        d.drawdown_no,
-        d.disbursement_date,
-        d.status,
-        (d.principal_cents / 100).toFixed(2),
-      ]),
-      ...statementData.receipts.map((r) => [
-        'REPAYMENT',
-        r.receipt_no,
-        r.value_date,
-        `${r.channel} (${r.clearing_status})`,
-        `-${(r.amount_cents / 100).toFixed(2)}`,
-      ]),
-    ];
-    const csv = [header.join(','), ...rows.map((r) => r.join(','))].join('\n');
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${statementData.facility.facility_no}_statement_${todayIso}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
-  };
-
   const isFacilitiesView = activeNav === 'client:facilities';
 
   return (
@@ -611,11 +551,10 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
                   Client Facility Portfolio • {user.fullName}
                 </div>
                 <h2 className="text-2xl sm:text-3xl font-bold tracking-tight">
-                  Active Loans, Payoff Quotes &amp; Facility Statements
+                  My Loans
                 </h2>
                 <p className="text-sm text-blue-100/90 leading-relaxed">
-                  Monitor principal amortization, inspect full loan ledgers, generate instant early settlement quotes,
-                  or trigger manual and Paybill split repayments.
+                  See every monthly instalment, what you have paid and what is left. Download your statement or pay by M-Pesa.
                 </p>
               </div>
 
@@ -744,207 +683,37 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
           ) : (
             <div className="space-y-4">
               {filteredFacilities.map((f) => {
-                const sched = schedulesByFac[f.id];
-                const disbursed = Number(f.disbursed_principal_cents || f.approved_limit_cents || 0);
-                const outstanding = Number(f.outstanding_principal_cents || 0);
-                const repaid = Math.max(0, disbursed - outstanding);
-                const progressPct = disbursed > 0 ? Math.min(100, Math.round((repaid / disbursed) * 100)) : 0;
-                const daysToMaturity = daysBetween(todayIso, f.maturity_date);
-                const isPayoffOpen = expandedPayoffId === f.id;
-                const splitLinked =
-                  splitMandate?.status === 'ACTIVE' &&
-                  (!splitMandate.facility_id || splitMandate.facility_id === f.id);
-                const suggestedPayKes = sched?.dailySplit?.nextMonthlyInstalmentCents
-                  ? sched.dailySplit.nextMonthlyInstalmentCents / 100
-                  : Math.min(50000, outstanding / 100);
-
+                const plan = schedulesByFac[f.id]?.plan;
+                const open = f.outstanding_principal_cents > 0 && !['SETTLED', 'WRITTEN_OFF'].includes(f.status);
                 return (
-                  <div
-                    key={f.id}
-                    className="rounded-2xl border border-[#DCE4F2] bg-white shadow-sm overflow-hidden text-xs"
-                  >
-                    <div
-                      className={`h-1.5 w-full ${
-                        f.status === 'OVERDUE'
-                          ? 'bg-rose-600'
-                          : f.status === 'SETTLED'
-                          ? 'bg-[#17803A]'
-                          : 'bg-gradient-to-r from-[#162E6E] via-[#0149C5] to-[#126430]'
-                      }`}
-                    />
-                    <div className="p-6 space-y-5">
-                      <div className="flex flex-col md:flex-row md:items-start md:justify-between gap-3">
-                        <div className="space-y-1.5">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="font-mono font-bold text-base text-[#162E6E]">{f.facility_no} {(f as any).account_no&&' · Loan account '+(f as any).account_no}</span>
-                            <Badge tone="purple">{f.product_family.replace(/_/g, ' ')}</Badge>
-                            <Badge tone="slate">{f.structure}</Badge>
-                            <Badge tone={facilityBadgeTone(f.status)}>{f.status}</Badge>
-                            {f.days_past_due > 0 && <Badge tone="red">{f.days_past_due} DPD</Badge>}
-                            {splitLinked && (
-                              <Badge tone="teal">Split Paybill Active ({splitMandate?.company_paybill_no})</Badge>
-                            )}
-                          </div>
-                          <p className="text-[#4A5878]">
-                            Obligor: <strong>{f.obligor_name}</strong> • Rate:{' '}
-                            <strong className="font-mono">{(f.interest_rate_bps / 100).toFixed(2)}% / mo</strong> •
-                            Agreement: <span className="font-mono">{f.agreement_ref || 'Standard'}</span>
-                          </p>
-                        </div>
-
-                        <div className="text-left md:text-right shrink-0">
-                          <p className="text-[11px] uppercase tracking-wider text-[#4A5878] font-semibold">
-                            Maturity Date
-                          </p>
-                          <p className="font-mono font-bold text-sm text-[#0F1B3D]">
-                            {f.maturity_date || '—'}
-                            {daysToMaturity !== null && (
-                              <span className="ml-1.5 text-[11px] font-normal text-[#4A5878]">
-                                ({daysToMaturity >= 0 ? `${daysToMaturity}d left` : `${Math.abs(daysToMaturity)}d past`})
-                              </span>
-                            )}
-                          </p>
-                        </div>
-                      </div>
-
-                      {/* Repayment Progress Bar */}
-                      <div className="space-y-1.5">
-                        <div className="flex justify-between font-semibold text-[#4A5878]">
-                          <span>Principal Amortization Progress</span>
-                          <span className="font-mono text-[#162E6E]">
-                            {formatKes(repaid)} repaid ({progressPct}%)
-                          </span>
-                        </div>
-                        <div className="h-3 w-full rounded-full bg-slate-100 border border-slate-200 overflow-hidden">
-                          <div
-                            className="h-full rounded-full bg-gradient-to-r from-[#162E6E] to-[#126430] transition-all duration-500"
-                            style={{ width: `${progressPct}%` }}
-                          />
-                        </div>
-                      </div>
-
-                      {/* 4-Metric Balance Grid */}
-                      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-                        <div className="rounded-xl bg-[#F7F9FE] border border-[#DCE4F2] p-3">
-                          <p className="text-[11px] text-[#4A5878]">Approved Limit</p>
-                          <p className="mt-0.5 font-mono font-bold text-sm text-[#0F1B3D]">
-                            {formatKes(f.approved_limit_cents)}
-                          </p>
-                        </div>
-                        <div className="rounded-xl bg-[#F7F9FE] border border-[#DCE4F2] p-3">
-                          <p className="text-[11px] text-[#4A5878]">Disbursed Principal</p>
-                          <p className="mt-0.5 font-mono font-bold text-sm text-[#0F1B3D]">
-                            {formatKes(disbursed)}
-                          </p>
-                        </div>
-                        <div className="rounded-xl bg-amber-50/50 border border-amber-200 p-3">
-                          <p className="text-[11px] text-amber-900">Outstanding Principal</p>
-                          <p className="mt-0.5 font-mono font-bold text-sm text-[#0149C5]">
-                            {formatKes(outstanding)}
-                          </p>
-                        </div>
-                        <div className="rounded-xl bg-emerald-50/50 border border-emerald-200 p-3">
-                          <p className="text-[11px] text-emerald-800">Accrued &amp; Next Due</p>
-                          <p className="mt-0.5 font-mono font-bold text-sm text-emerald-950">
-                            {formatKes(f.accrued_interest_fees_cents)}
-                          </p>
-                          <p className="text-[10px] text-emerald-700">Due: {f.next_due_date || '—'}</p>
-                        </div>
-                      </div>
-
-                      {/* Inline Expandable Early Payoff Quote */}
-                      {isPayoffOpen && sched && (
-                        <div className="rounded-2xl border border-emerald-200 bg-emerald-50/60 p-4 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-                          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 flex-1">
-                            <div>
-                              <span className="text-[11px] text-emerald-800 font-semibold">Payoff As Of</span>
-                              <p className="font-mono font-bold text-emerald-950">{sched.payoffQuote.asOfDate}</p>
-                            </div>
-                            <div>
-                              <span className="text-[11px] text-emerald-800 font-semibold">Early Settlement Total</span>
-                              <p className="font-mono font-bold text-sm text-emerald-950">
-                                {formatKes(sched.payoffQuote.earlySettlementTotalCents)}
-                              </p>
-                            </div>
-                            <div>
-                              <span className="text-[11px] text-emerald-800 font-semibold">Scheduled Future Int.</span>
-                              <p className="font-mono font-semibold text-slate-700">
-                                {formatKes(sched.payoffQuote.remainingScheduledInterestCents)}
-                              </p>
-                            </div>
-                            <div>
-                              <span className="text-[11px] text-emerald-800 font-semibold">Est. Interest Saved</span>
-                              <p className="font-mono font-bold text-emerald-700">
-                                {formatKes(sched.payoffQuote.estimatedInterestSavingsCents)}
-                              </p>
-                            </div>
-                          </div>
-                          <button
-                            type="button"
-                            disabled={!canPay || outstanding <= 0 || f.status === 'WRITTEN_OFF'}
-                            onClick={() =>
-                              openInPlacePayModal(
-                                f.id,
-                                f.outstanding_principal_cents / 100,
-                                'Principal Repayment'
-                              )
-                            }
-                            className="rounded-xl bg-emerald-700 hover:bg-emerald-800 px-4 py-2.5 font-bold text-white shrink-0"
-                          >
-                            Pay Outstanding Principal &rarr;
-                          </button>
-                        </div>
-                      )}
-
-                      {canRequest && <RequestFunds facility={f} requests={requests} onReload={onReload} onNotify={onNotify} />}
-
-                      {/* Action Footer */}
-                      <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
-                        <div className="text-[11px] text-[#4A5878]">
-                          Mode: <strong>{f.repayment_mode.replace(/_/g, ' ')}</strong> • Cleared Receipts:{' '}
-                          <strong>{receipts.filter((r) => r.facility_id === f.id && r.clearing_status === 'CLEARED').length}</strong>
-                        </div>
-                        <div className="flex flex-wrap items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => openStatementDrawer(f.id)}
-                            className="inline-flex items-center gap-1.5 rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] hover:bg-blue-50 px-3 py-1.5 font-semibold text-[#162E6E]"
-                          >
-                            <FileText className="w-3.5 h-3.5" />
-                            Statement &amp; Ledger
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setExpandedPayoffId(isPayoffOpen ? null : f.id)}
-                            className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 px-3 py-1.5 font-semibold text-emerald-800"
-                          >
-                            <Calculator className="w-3.5 h-3.5" />
-                            {isPayoffOpen ? 'Hide Payoff Quote' : 'Early Payoff Quote'}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setScheduleDrawerFacId(f.id)}
-                            className="inline-flex items-center gap-1.5 rounded-xl border border-[#DCE4F2] bg-white hover:bg-slate-50 px-3 py-1.5 font-semibold text-slate-700"
-                          >
-                            <Calendar className="w-3.5 h-3.5" />
-                            View Schedule
-                          </button>
-                          {outstanding > 0 && !['SETTLED','WRITTEN_OFF'].includes(f.status) && (
-                            <button
-                              disabled={!canPay} type="button"
-                              onClick={() =>
-                                openInPlacePayModal(f.id, suggestedPayKes, 'Instalment Repayment')
-                              }
-                              className="inline-flex items-center gap-1.5 rounded-xl bg-[#17803A] hover:bg-[#126430] px-3.5 py-1.5 font-bold text-white"
-                            >
-                              Pay Now
-                              <ArrowRight className="w-3.5 h-3.5" />
-                            </button>
-                          )}
-                        </div>
-                      </div>
+                  <article key={f.id} aria-label={'Loan ' + f.facility_no} className="min-w-0 space-y-4 rounded-2xl border border-[#8FB4FF] bg-white p-4 text-xs shadow-sm sm:p-5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="text-base font-bold text-[#162E6E]">{f.facility_no}</h3>
+                      {(f as any).account_no && <span>Loan account <b>{(f as any).account_no}</b></span>}
+                      <Badge tone="purple">{f.product_family.replace(/_/g, ' ')}</Badge>
+                      <Badge tone={facilityBadgeTone(f.status)}>{f.status}</Badge>
+                      {plan?.inDefault && <Badge tone="red">In default</Badge>}
+                      <b className="text-sm sm:ml-auto">Due {formatKes(plan ? plan.payoffCents : f.outstanding_principal_cents + f.accrued_interest_fees_cents)}</b>
                     </div>
-                  </div>
+                    {plan && <p className="flex flex-wrap gap-x-3 rounded-xl bg-[#F1F6FF] p-3 text-sm">
+                      <span>Monthly instalment <b>{formatKes(plan.monthlyInstalmentCents)}</b></span>
+                      {plan.arrearsCents > 0 ? <span className="text-red-800">Overdue <b>{formatKes(plan.arrearsCents)}</b>, {plan.daysLate} days late</span>
+                        : plan.nextDueDate && <span>Next due {plan.nextDueDate.split('-').reverse().join('/')}</span>}
+                    </p>}
+                    <div className="flex flex-wrap items-center gap-2">
+                      <StatementButton id={f.id} />
+                      {open && canPay && <button type="button" onClick={() => openMpesa(f)}
+                        className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-[#17803A] px-4 py-2 font-bold text-white hover:bg-[#126430]">
+                        <Smartphone className="h-4 w-4" /> Pay via M-Pesa
+                      </button>}
+                    </div>
+                    <p>Limit {formatKes(f.approved_limit_cents)} · Drawn {formatKes(f.disbursed_principal_cents)} · Maturity {f.maturity_date?.split('-').reverse().join('/') || 'Unset'}</p>
+                    {plan ? <section aria-label="Monthly instalments" className="space-y-3"><PlanSummary plan={plan} /><InstalmentTable rows={schedulesByFac[f.id].instalments} /></section>
+                      : (f as any).instalment ? <p role="status">{loadingSchedules ? 'Loading instalments…' : 'Instalments could not be loaded. Refresh to try again.'}</p>
+                      : <p>Outstanding <b>{formatKes(f.outstanding_principal_cents)}</b> · Interest and fees <b>{formatKes(f.accrued_interest_fees_cents)}</b>{f.next_due_date && <> · Next due {f.next_due_date.split('-').reverse().join('/')}</>}</p>}
+                    {drawdowns.filter((d) => d.facility_id === f.id).map((d) => <p key={d.id}>{d.drawdown_no} · {formatKes(d.outstanding_cents)} outstanding</p>)}
+                    {canRequest && <RequestFunds facility={f} requests={requests} onReload={onReload} onNotify={onNotify} />}
+                  </article>
                 );
               })}
             </div>
@@ -1268,257 +1037,6 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
         </>
       )}
 
-      {/* SLIDE-OVER FACILITY STATEMENT DRAWER */}
-      {(statementData || loadingStatement) && (
-        <div className="fixed inset-0 z-50 flex justify-end bg-slate-900/45 backdrop-blur-xs">
-          <div className="w-full max-w-4xl bg-white h-full shadow-2xl border-l border-[#DCE4F2] p-4 sm:p-6 overflow-y-auto flex flex-col justify-between space-y-6 text-xs">
-            {loadingStatement || !statementData ? (
-              <div className="py-20 text-center space-y-2">
-                <RefreshCw className="w-6 h-6 animate-spin text-[#162E6E] mx-auto" />
-                <p className="font-semibold text-[#162E6E]">Generating Facility Statement...</p>
-              </div>
-            ) : (
-              <>
-                <div className="space-y-5">
-                  <div className="flex flex-nowrap items-start justify-between gap-3 border-b border-slate-100 pb-4">
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <span className="font-mono font-bold text-base text-[#162E6E]">
-                          {statementData.facility.facility_no} — Statement
-                        </span>
-                        <Badge tone={facilityBadgeTone(statementData.facility.status)}>
-                          {statementData.facility.status}
-                        </Badge>
-                      </div>
-                      <p className="text-[#4A5878] mt-1">
-                        {statementData.facility.obligor_name} • {statementData.facility.product_family.replace(/_/g, ' ')}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      aria-label="Close statement"
-                      onClick={() => setStatementData(null)}
-                      className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-                    >
-                      <X className="w-5 h-5" />
-                    </button>
-                  </div>
-
-                  <LoanStatement data={statementData.statement}/>
-
-                  <div>
-                    <h4 className="font-bold text-[#162E6E] uppercase tracking-wider mb-2">
-                      Disbursements &amp; Drawdowns ({statementData.drawdowns.length})
-                    </h4>
-                    {statementData.drawdowns.length === 0 ? (
-                      <p className="rounded-xl border border-slate-200 p-3 text-slate-500">
-                        Single term disbursement on origination ({(statementData.facility.start_date || statementData.facility.created_at).slice(0, 10)}):{' '}
-                        <strong className="font-mono text-[#0F1B3D]">
-                          {formatKes(statementData.facility.disbursed_principal_cents)}
-                        </strong>
-                      </p>
-                    ) : (
-                      <div className="space-y-2">
-                        {statementData.drawdowns.map((d) => (
-                          <div
-                            key={d.id}
-                            className="flex items-center justify-between rounded-xl border border-slate-200 p-3"
-                          >
-                            <div>
-                              <p className="font-mono font-bold text-[#0F1B3D]">{d.drawdown_no}</p>
-                              <p className="text-[11px] text-slate-500">Disbursed {d.disbursement_date}</p>
-                              <p className="text-xs">{[d.outbound_statement_refs,d.journal_no].filter(Boolean).join(' · ')}</p>
-                            </div>
-                            <span className="font-mono font-bold text-[#162E6E]">{formatKes(d.principal_cents)}</span>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-
-                  <div>
-                    <h4 className="font-bold text-[#162E6E] uppercase tracking-wider mb-2 flex items-center gap-1.5">
-                      <ShieldCheck className="w-3.5 h-3.5 text-[#17803A]" />
-                      Repayment Receipts ({statementData.receipts.length})
-                    </h4>
-                    {statementData.receipts.length === 0 ? (
-                      <p className="rounded-xl border border-slate-200 p-3 text-slate-500">
-                        No receipts posted yet on this facility.
-                      </p>
-                    ) : (
-                      <div className="space-y-2">
-                        {statementData.receipts.map((r) => (
-                          <div
-                            key={r.id}
-                            className="flex items-center justify-between rounded-xl border border-slate-200 p-3"
-                          >
-                            <div>
-                              <p className="font-mono font-bold text-[#0F1B3D]">
-                                {r.receipt_no} • {r.channel}
-                              </p>
-                              <p className="text-[11px] text-slate-500">
-                                {r.value_date} • Ref: {r.external_ref}
-                              </p>
-                            </div>
-                            <div className="text-right">
-                              <p className="font-mono font-bold text-emerald-700">{formatKes(r.amount_cents)}</p>
-                              <Badge tone={r.clearing_status === 'CLEARED' ? 'green' : 'gold'}>
-                                {r.clearing_status}
-                              </Badge>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                <div className="border-t border-slate-100 pt-4 flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={exportStatementCsv}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#162E6E] hover:bg-[#032798] px-3.5 py-2 font-semibold text-white"
-                    >
-                      <Download className="w-3.5 h-3.5" />
-                      Export CSV
-                    </button>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setStatementData(null)}
-                    className="rounded-xl border border-slate-300 px-4 py-2 font-semibold text-slate-700 hover:bg-slate-50"
-                  >
-                    Close
-                  </button>
-                </div>
-              </>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* IN-PLACE SCHEDULE PREVIEW DRAWER (ACTIVE LOANS) */}
-      {scheduleDrawerFacId && (
-        <div className="fixed inset-0 z-50 flex justify-end bg-slate-900/45 backdrop-blur-xs">
-          <div className="w-full max-w-4xl bg-white h-full shadow-2xl border-l border-[#DCE4F2] p-4 sm:p-6 overflow-y-auto flex flex-col justify-between space-y-5 text-xs">
-            {(() => {
-              const drawerSched = schedulesByFac[scheduleDrawerFacId];
-              const drawerFac = facilities.find((f) => f.id === scheduleDrawerFacId);
-              if (!drawerSched) {
-                return (
-                  <div className="py-20 text-center space-y-3">
-                    <p className="font-semibold text-[#162E6E]">
-                      Schedule data is loading or unavailable for {drawerFac?.facility_no || 'this facility'}.
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => setScheduleDrawerFacId(null)}
-                      className="rounded-xl border border-slate-300 px-4 py-2 font-semibold text-slate-700"
-                    >
-                      Close
-                    </button>
-                  </div>
-                );
-              }
-              return (
-                <>
-                  <div className="space-y-4">
-                    <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-4">
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <span className="font-mono font-bold text-base text-[#162E6E]">
-                            {drawerSched.facility.facility_no} — Repayment Schedule
-                          </span>
-                          <Badge tone={facilityBadgeTone(drawerSched.facility.status)}>
-                            {drawerSched.facility.status}
-                          </Badge>
-                        </div>
-                        <p className="text-[#4A5878] mt-0.5">
-                          {drawerSched.summary.paidInstalments} of {drawerSched.summary.totalInstalments} instalments completed
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => setScheduleDrawerFacId(null)}
-                        className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100"
-                      >
-                        <X className="w-4 h-4" />
-                      </button>
-                    </div>
-
-                    <StatementButton id={drawerSched.facility.id} />
-                    {drawerSched.plan ? <><PlanSummary plan={drawerSched.plan} /><InstalmentTable rows={drawerSched.instalments} onPay={canPay ? (r) => openInPlacePayModal(drawerSched.facility.id, (r.shortfallCents ?? 0) / 100, `Instalment #${r.instalmentNo}`) : undefined} /></> :
-                    <div className="overflow-x-auto rounded-xl border border-[#DCE4F2]">
-                      <table data-instalments className="w-full text-left border-collapse text-xs">
-                        <thead>
-                          <tr className="bg-[#F7F9FE] border-b border-[#DCE4F2] text-[#4A5878] uppercase">
-                            <th className="py-2.5 px-3 font-semibold">#</th>
-                            <th className="py-2.5 px-3 font-semibold">Due Date</th>
-                            <th className="py-2.5 px-3 font-semibold text-right">Principal</th>
-                            <th className="py-2.5 px-3 font-semibold text-right">Interest</th>
-                            <th className="py-2.5 px-3 font-semibold text-right">Total Due</th>
-                            <th className="py-2.5 px-3 font-semibold">Status</th>
-                            <th className="py-2.5 px-3 font-semibold text-right">Action</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-[#DCE4F2]/70">
-                          {drawerSched.instalments.map((inst) => (
-                            <tr key={inst.instalmentNo} className="hover:bg-slate-50/70">
-                              <td data-label="Instalment" className="py-2.5 px-3 font-mono font-bold text-[#162E6E]">#{inst.instalmentNo}</td>
-                              <td data-label="Due date" className="py-2.5 px-3 font-mono">{inst.dueDate}</td>
-                              <td data-label="Principal" className="py-2.5 px-3 text-right font-mono">{formatKes(inst.principalCents)}</td>
-                              <td data-label="Interest" className="py-2.5 px-3 text-right font-mono text-[#4A5878]">
-                                {formatKes(inst.interestCents)}
-                              </td>
-                              <td data-label="Total due" className="py-2.5 px-3 text-right font-mono font-bold">
-                                {formatKes(inst.totalDueCents)}
-                              </td>
-                              <td data-label="Status" className="py-2.5 px-3">
-                                <Badge tone={instalmentTone(inst.status)}>{inst.status.replace(/_/g, ' ')}</Badge>
-                              </td>
-                              <td data-label="Action" className="py-2.5 px-3 text-right">
-                                {inst.status !== 'PAID' ? (
-                                  <button
-                                    disabled={!canPay} type="button"
-                                    onClick={() =>
-                                      openInPlacePayModal(
-                                        drawerSched.facility.id,
-                                        Math.max(0, inst.totalDueCents - inst.paidCents) / 100,
-                                        `Instalment #${inst.instalmentNo}`
-                                      )
-                                    }
-                                    className="rounded-lg bg-[#17803A] hover:bg-[#126430] px-2.5 py-1 text-[11px] font-bold text-white"
-                                  >
-                                    Pay
-                                  </button>
-                                ) : (
-                                  <span className="text-[11px] font-semibold text-emerald-700">Paid</span>
-                                )}
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>}
-                  </div>
-
-                  <div className="border-t border-slate-100 pt-4 flex justify-end">
-                    <button
-                      type="button"
-                      onClick={() => setScheduleDrawerFacId(null)}
-                      className="rounded-xl border border-slate-300 px-4 py-2 font-semibold text-slate-700 hover:bg-slate-50"
-                    >
-                      Close Schedule
-                    </button>
-                  </div>
-                </>
-              );
-            })()}
-          </div>
-        </div>
-      )}
-
       {/* IN-PLACE QUICK REPAYMENT MODAL (ACTIVE LOANS & SCHEDULES) */}
       {payModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4">
@@ -1529,7 +1047,7 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
             <div className="flex items-start justify-between gap-2 border-b border-slate-100 pb-3">
               <div>
                 <h3 className="text-base font-bold text-[#162E6E]">
-                  Pay {payModal.facilityNo} ({payModal.label})
+                  {payModal.mpesaOnly ? `Pay ${payModal.facilityNo} via M-Pesa` : `Pay ${payModal.facilityNo} (${payModal.label})`}
                 </h3>
                 <p className="text-[#4A5878]">{payModal.channel === 'MPESA' ? 'We send a prompt to your phone.' : payModal.channel === 'CHEQUE' ? 'Your balance changes once the cheque clears.' : 'Pay first, then enter the reference. Finance confirms it and your balance updates.'}</p>
               </div>
@@ -1551,7 +1069,7 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
                 {openDrawdowns.map(d=><option key={d.id} value={d.id}>{d.drawdown_no} · {formatKes(d.outstanding_cents)}</option>)}
               </select>
             </label>}
-            <div>
+            {!payModal.mpesaOnly && <div>
               <label className="block font-semibold text-slate-600 mb-1">Payment Channel</label>
               <select
                 value={payModal.channel}
@@ -1559,6 +1077,7 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
                   setPayModal({
                     ...payModal,
                     channel: e.target.value as 'MPESA' | 'MPESA_CODE' | 'BANK_TRANSFER' | 'CHEQUE',
+                    amountKes: e.target.value === 'MPESA' ? mpesaKes(payModal.amountKes * 100, payMaxCents) : payModal.amountKes,
                   })
                 }
                 className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2 font-semibold"
@@ -1568,29 +1087,40 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
                 <option value="MPESA_CODE">I have paid by M-PESA</option>
                 <option value="CHEQUE">Cheque</option>
               </select>
-            </div>
+            </div>}
             <div>
               <label className="block font-semibold text-slate-600 mb-1">Amount (KES)</label>
               <NumberField
                 type="number"
-                min={0.01}
-                step={0.01}
-                max={allocationBalance + (schedulesByFac[payModal.facilityId]?.plan || ['BANK_TRANSFER', 'MPESA_CODE'].includes(payModal.channel) ? Number(facilities.find(f => f.id === payModal.facilityId)?.accrued_interest_fees_cents || 0) / 100 : 0)}
+                aria-label="Amount in KES"
+                min={payModal.channel === 'MPESA' ? 1 : 0.01}
+                step={payModal.channel === 'MPESA' ? 1 : 0.01}
+                max={payModal.channel === 'MPESA' ? Math.floor(payMaxCents / 100) : payMaxCents / 100}
                 required
                 value={payModal.amountKes}
                 onChange={(e) => setPayModal({ ...payModal, amountKes: Number(e.target.value) })}
                 className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2 font-mono font-bold"
               />
             </div>
-            {payModal.channel !== 'MPESA' && <PayToDetails payTo={payTo} account={(facilities.find(f => f.id === payModal.facilityId) as any)?.account_no} />}
+            {payModal.channel === 'MPESA' && payPlan && <div className="space-y-2 rounded-xl bg-[#F1F6FF] p-3">
+              {paidNow > 0 && paidNow < payPlan.expectedNowCents && <p className="font-semibold text-amber-900">{formatKes(payPlan.expectedNowCents - paidNow)} will still be due after this payment.</p>}
+              {paidNow > payPlan.expectedNowCents && paidNow < payPlan.payoffCents && <p className="font-semibold text-[#126430]">{formatKes(paidNow - payPlan.expectedNowCents)} extra is carried forward to your next instalment.</p>}
+              <div className="flex flex-wrap gap-2">{([['Instalment', payPlan.nextDueCents], ...(payPlan.arrearsCents > payPlan.nextDueCents ? [['All overdue', payPlan.arrearsCents]] : []), ['Full balance', payPlan.payoffCents]] as Array<[string, number]>)
+                .map(([name, cents]) => <button key={name} type="button" className="min-h-10 rounded-xl border bg-white px-3 py-2 font-semibold" onClick={() => setPayModal({ ...payModal, amountKes: mpesaKes(cents, payPlan.payoffCents) })}>{name}</button>)}</div>
+              <p>M-Pesa takes whole shillings, so cents are rounded up.</p>
+            </div>}
+            {payModal.channel === 'MPESA' && !stkAvailable && <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-3 font-semibold text-amber-900">M-Pesa prompts are not switched on yet.{payTo?.paybill ? ' You can still pay with the Paybill below.' : ' Please use another way to pay under Payments.'}</p>}
+            {(payModal.channel !== 'MPESA' || !stkAvailable) && <PayToDetails payTo={payTo} account={(facilities.find(f => f.id === payModal.facilityId) as any)?.account_no} />}
             {payError && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 font-semibold text-rose-800">{payError}</p>}
             {payModal.channel === 'MPESA' ? (
               <div>
                 <label className="block font-semibold text-slate-600 mb-1">
-                  M-Pesa Phone Number (STK Push)
+                  M-Pesa phone number
                 </label>
                 <input
                   required
+                  type="tel"
+                  aria-label="M-Pesa phone number"
                   value={payModal.phone}
                   onChange={(e) => setPayModal({ ...payModal, phone: e.target.value })}
                   placeholder="0712345678 or +254712345678"
@@ -1618,7 +1148,7 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
               </button>
               <button
                 type="submit"
-                disabled={payingInPlace}
+                disabled={payingInPlace || (payModal.channel === 'MPESA' && !stkAvailable)}
                 className={`rounded-xl px-5 py-2 font-bold text-white disabled:opacity-50 ${
                   payModal.channel === 'MPESA'
                     ? 'bg-[#047857] hover:bg-[#1F5F30]'
@@ -1627,8 +1157,8 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
               >
                 {payModal.channel === 'MPESA'
                   ? payingInPlace
-                    ? 'Sending STK Push...'
-                    : 'Push M-Pesa STK Prompt'
+                    ? 'Sending…'
+                    : 'Send M-Pesa prompt'
                   : payingInPlace
                   ? 'Processing...'
                   : 'Confirm & Submit Payment'}
@@ -1640,7 +1170,7 @@ export const ClientFacilitiesModule: React.FC<ClientFacilitiesModuleProps> = ({
 
       <MpesaStkPushModal
         session={stkSession}
-        onClose={() => setStkSession(null)}
+        onClose={() => { setStkSession(null); void onReload(); }}
         onCompleted={async (completed) => {
           onNotify(
             `M-Pesa payment confirmed (${completed.mpesa_receipt_no}) — facility schedule & balance updated.`

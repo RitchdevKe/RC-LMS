@@ -68,10 +68,12 @@ export const MpesaStkPushModal: React.FC<MpesaStkPushModalProps> = ({
   // Poll every 2 seconds while awaiting handset PIN confirmation
   useEffect(() => {
     if (!current || current.status !== 'PENDING') return;
-    let active = true;
+    let active = true, tick = 0;
     const timer = window.setInterval(async () => {
       try {
-        const res = await apiFetch<{ stkRequest: StkPushSession }>(`/mpesa/stk/${current.id}`);
+        // Now and then ask Safaricom directly, in case its cancel or failure message never reached us.
+        const ask = ++tick % 10 === 0 && current.daraja_mode === 'LIVE_DARAJA';
+        const res = await apiFetch<{ stkRequest: StkPushSession }>(`/mpesa/stk/${current.id}${ask ? '/query' : ''}`, ask ? { method: 'POST' } : undefined);
         if (active && res?.stkRequest) {
           setCurrent(res.stkRequest);
         }
@@ -241,7 +243,7 @@ export const MpesaStkPushModal: React.FC<MpesaStkPushModalProps> = ({
               <div className="flex items-start gap-3 rounded-2xl border border-emerald-300 bg-emerald-50 p-4 text-emerald-950">
                 <ShieldCheck className="w-5 h-5 text-emerald-700 shrink-0 mt-0.5" />
                 <div className="space-y-1">
-                  <p className="font-bold">Payment Cleared &amp; Posted to Ledger</p>
+                  <p className="font-bold">Payment received and recorded</p>
                   <p className="text-[11px] text-emerald-900">
                     M-Pesa Receipt:{' '}
                     <strong className="font-mono">{current.mpesa_receipt_no}</strong>

@@ -7,6 +7,7 @@ import { createSessionForUser } from '../src/middleware/auth.js';
 import { monthlyDue } from '../src/domain/loanDates.js';
 import { dueMonth } from '../src/domain/borrowerProducts.js';
 import { agreedInstalments, loanPlan } from '../src/domain/instalments.js';
+import { ingestC2bTransaction } from '../src/domain/mpesaDaraja.js';
 import { addCalendarDaysISO, todayNairobiISO } from '../src/domain/money.js';
 
 test('Agreed instalments: fixed monthly interest, exact totals, part months by the day', () => {
@@ -203,5 +204,70 @@ test('Company loan instalments: underpayments, ageing, default, rate, restructur
     balanced();
   } finally {
     await new Promise((ok) => server.close(ok));
+  }
+});
+
+test('An SME pays an instalment by M-Pesa prompt: recorded only on success, whole shillings, once', async () => {
+  const db = resetDbForTests(':memory:');
+  seedDatabase(db);
+  const old = process.env.RITCH_ALLOW_SIMULATED_FACILITY_STK;
+  process.env.RITCH_ALLOW_SIMULATED_FACILITY_STK = '1';
+  const server = createApp({ skipSeed: true }).listen(0, '127.0.0.1');
+  await new Promise<void>((ok) => server.once('listening', ok));
+  const base = 'http://127.0.0.1:' + (server.address() as { port: number }).port + '/api/';
+  try {
+    db.exec(`UPDATE users SET portal='CLIENT',role='CLIENT_ADMIN',role_id='rol_client_admin' WHERE id='usr_sme1_app';
+      UPDATE smes SET kyb_status='VERIFIED',status='ACTIVE',working_capital_enabled=1 WHERE id='sme_1'; UPDATE accounting_periods SET status='OPEN'`);
+    const token: Record<string, string> = {};
+    const call = async (user: string, path: string, body?: object) => {
+      const r = await fetch(base + path, { method: body ? 'POST' : 'GET', headers: { Authorization: 'Bearer ' + (token[user] ??= createSessionForUser(user)), 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) });
+      return { status: r.status, json: await r.json() as any };
+    };
+    const co = 'usr_sme1_app', start = addCalendarDaysISO(dueMonth(todayNairobiISO(), -3), -5);
+    const app = (await call(co, 'credit/applications', { productFamily: 'WORKING_CAPITAL', structure: 'TERM', requestedAmountKes: 220000, tenorMonths: 12, purpose: 'Stock' })).json.application;
+    const fac = (await call('usr_credit_1', `credit/applications/${app.id}/decide`, { decision: 'APPROVE', rationale: 'Verified', disburseImmediately: true, loanDate: start, interestRateBps: 275 })).json.facility;
+    const schedule = async () => (await call(co, `credit/facilities/${fac.id}/schedule`)).json;
+    const prompt = (amountKes: number) => call(co, 'mpesa/stk/initiate', { paymentPurpose: 'FACILITY_REPAYMENT', facilityId: fac.id, amountKes, phone: '0712345678' });
+    const result = (id: string, outcome: string, mpesaReceiptNo?: string) => call(co, `mpesa/stk/${id}/simulate-callback`, { outcome, mpesaReceiptNo });
+    const receipts = () => Number(db.prepare('SELECT COUNT(*) n FROM payment_receipts WHERE facility_id=?').get(fac.id)!.n);
+
+    // The company sees the same instalments as Main.
+    const mine = await schedule(), main = (await call('usr_admin_1', `credit/facilities/${fac.id}/schedule`)).json;
+    assert.equal(mine.instalments.length, 12);
+    assert.deepEqual(mine.instalments, main.instalments);
+    assert.equal(mine.plan.monthlyInstalmentCents, 2438333);
+
+    const cents = await prompt(24383.33);
+    assert.equal(cents.status, 400);
+    assert.match(cents.json.error, /whole shillings/);
+
+    // Nothing is recorded while waiting, or when the prompt is cancelled.
+    const cancelled = (await prompt(24384)).json.stkRequest;
+    assert.equal(receipts(), 0);
+    assert.equal((await result(cancelled.id, 'CANCEL')).json.stkRequest.status, 'CANCELLED');
+    assert.equal(receipts(), 0);
+    assert.equal((await schedule()).plan.totalPaidCents, 0);
+
+    // Success records it at once, and the extra shilling part goes to the next instalment.
+    const paid = (await prompt(24384)).json.stkRequest;
+    assert.equal((await result(paid.id, 'ACCEPT', 'SLK9PAY001')).json.stkRequest.status, 'COMPLETED');
+    const after = await schedule();
+    assert.equal(receipts(), 1);
+    assert.deepEqual([after.plan.totalPaidCents, after.instalments[0].status, after.instalments[1].paidCents], [2438400, 'PAID', 67]);
+    assert.equal((await result(paid.id, 'ACCEPT', 'SLK9PAY001')).json.alreadyProcessed, true);
+    assert.equal(receipts(), 1);
+
+    // The Paybill message for the same payment can arrive first. The prompt then links to it.
+    const account = String(db.prepare('SELECT account_no FROM facility_payment_accounts WHERE facility_id=?').get(fac.id)!.account_no);
+    const race = (await prompt(1000)).json.stkRequest;
+    ingestC2bTransaction(db, { transId: 'SLK9PAY002', amountKes: 1000, billRefNumber: account, msisdn: '254712345678', sourceChannel: 'SANDBOX_SIMULATED' });
+    assert.equal(receipts(), 2);
+    assert.equal((await result(race.id, 'ACCEPT', 'SLK9PAY002')).json.stkRequest.status, 'COMPLETED');
+    assert.equal(receipts(), 2);
+    assert.equal((await schedule()).plan.totalPaidCents, 2538400);
+    assert.equal(db.prepare('SELECT COUNT(*) n FROM (SELECT journal_id FROM journal_lines GROUP BY journal_id HAVING SUM(debit_cents)<>SUM(credit_cents))').get()!.n, 0);
+  } finally {
+    if (old === undefined) delete process.env.RITCH_ALLOW_SIMULATED_FACILITY_STK; else process.env.RITCH_ALLOW_SIMULATED_FACILITY_STK = old;
+    server.close();
   }
 });

@@ -633,6 +633,8 @@ mpesaRouter.post(
       if (!canSettleStk(cfg,paymentPurpose)) return void res.status(503).json({error:'Facility repayments require a configured production M-Pesa gateway. Use a statement-backed repayment.'});
       const reqCents = kesToCents(parsedAmountKes);
       if (!Number.isSafeInteger(reqCents) || reqCents<=0 || reqCents/100!==parsedAmountKes) return void res.status(400).json({error:'Enter a positive amount in whole cents.'});
+      // Safaricom charges whole shillings. A cents amount would be paid but never match its confirmation.
+      if (reqCents % 100) return void res.status(400).json({error:'M-Pesa takes whole shillings only. Remove the cents from the amount.'});
       const outCents = allocateReceipt(db, fac, null, reqCents).plan?.payoffCents ?? Number(fac.outstanding_principal_cents || 0);
       if (outCents <= 0 || reqCents > outCents) {
         res.status(400).json({

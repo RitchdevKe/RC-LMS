@@ -17,6 +17,7 @@ import {
 import { apiFetch, downloadKycOriginal } from '../../api/client';
 import { AuthUser, formatKes } from '../../types';
 import { Badge } from '../../components/common/Badge';
+import { mpesaKes } from '../../utils/mpesa';
 import { MpesaStkPushModal, StkPushSession } from '../../components/common/MpesaStkPushModal';
 import { ClientDashboardModule } from './ClientDashboardModule';
 import { ClientCreditScoringModule } from './ClientCreditScoringModule';
@@ -153,12 +154,14 @@ export const ClientPortal: React.FC<{
   const allocation = payForm.allocation ? allocations.find(a => a.id === payForm.allocation) : (allocations.length === 1 ? allocations[0] : undefined);
   // Payments that Finance confirms may include interest; the others are applied to principal straight away.
   const payable = allocation && allocation.cents + (facility?.instalment || ['BANK_TRANSFER', 'MPESA_CODE'].includes(payForm.channel) ? Number(facility?.accrued_interest_fees_cents || 0) : 0);
+  // M-Pesa takes whole shillings; the other ways to pay keep the cents.
+  const kesFor = (cents: number, owed?: number) => String(payForm.channel === 'MPESA' ? mpesaKes(cents, owed) : cents / 100);
   const chooseFacility = (id: string, pct?: number) => {
     const chosen = payableFacilities.find(f => f.id === id);
     const options = allocationsFor(chosen);
     const target = (facility?.id === id ? options.find(a => a.id === allocation?.id) : undefined) ?? (options.length === 1 ? options[0] : undefined);
     setPayForm(prev => ({...prev, facilityId: id, allocation: target?.id ?? '', externalRef: '',
-      amountKes: pct && target ? String((pct === 1 && chosen?.instalment ? chosen.instalment.payoffCents : Math.max(1, Math.round(target.cents * pct))) / 100) : chosen?.instalment?.nextDueCents ? String(chosen.instalment.nextDueCents / 100) : ''}));
+      amountKes: pct && target ? kesFor(pct === 1 && chosen?.instalment ? chosen.instalment.payoffCents : Math.max(1, Math.round(target.cents * pct)), chosen?.instalment?.payoffCents ?? target.cents) : chosen?.instalment?.nextDueCents ? kesFor(chosen.instalment.nextDueCents, chosen.instalment.payoffCents) : ''}));
     setMsg(null);
     setErr(null);
   };
@@ -166,7 +169,7 @@ export const ClientPortal: React.FC<{
   // Start with this month's instalment. The borrower can clear it and type another amount.
   useEffect(() => {
     const next = Number(facility?.instalment?.nextDueCents || 0);
-    if (next) setPayForm(prev => prev.amountKes === '' ? {...prev, amountKes: String(next / 100)} : prev);
+    if (next) setPayForm(prev => prev.amountKes === '' ? {...prev, amountKes: String(prev.channel === 'MPESA' ? mpesaKes(next, facility?.instalment?.payoffCents) : next / 100)} : prev);
   }, [facData]);
 
   const submitRepayment = async (e: React.FormEvent) => {
@@ -242,7 +245,7 @@ export const ClientPortal: React.FC<{
                 <select
                   aria-label="Payment channel"
                   value={payForm.channel}
-                  onChange={(e) => setPayForm({ ...payForm, channel: e.target.value, externalRef:'', valueDate:'' })}
+                  onChange={(e) => setPayForm({ ...payForm, channel: e.target.value, externalRef:'', valueDate:'', amountKes: e.target.value === 'MPESA' && payForm.amountKes ? String(mpesaKes(Math.round(Number(payForm.amountKes) * 100), payable)) : payForm.amountKes })}
                   className="w-full rounded-xl border border-[#DCE4F2] px-3 py-2"
                 >
                   {facData.stkAvailable && <option value="MPESA">M-Pesa STK Push</option>}
@@ -256,9 +259,9 @@ export const ClientPortal: React.FC<{
                 <input
                   type="number"
                   required
-                  min={0.01}
-                  step={0.01}
-                  max={payable ? payable / 100 : undefined}
+                  min={payForm.channel === 'MPESA' ? 1 : 0.01}
+                  step={payForm.channel === 'MPESA' ? 1 : 0.01}
+                  max={payable ? (payForm.channel === 'MPESA' ? Math.floor(payable / 100) : payable / 100) : undefined}
                   aria-label="Amount in KES"
                   value={payForm.amountKes}
                   onChange={(e) => setPayForm({ ...payForm, amountKes: e.target.value })}
@@ -271,7 +274,7 @@ export const ClientPortal: React.FC<{
                 {Number(payForm.amountKes) > 0 && Math.round(Number(payForm.amountKes) * 100) < facility.instalment.expectedNowCents && <p className="font-semibold text-amber-900">{formatKes(facility.instalment.expectedNowCents - Math.round(Number(payForm.amountKes) * 100))} will still be due after this payment.</p>}
                 {Math.round(Number(payForm.amountKes) * 100) > facility.instalment.expectedNowCents && Math.round(Number(payForm.amountKes) * 100) < facility.instalment.payoffCents && <p className="font-semibold text-[#126430]">{formatKes(Math.round(Number(payForm.amountKes) * 100) - facility.instalment.expectedNowCents)} extra is carried forward to your next instalment.</p>}
                 <div className="flex flex-wrap gap-2 pt-1">{([['Instalment', facility.instalment.nextDueCents], ...(facility.instalment.arrearsCents > facility.instalment.nextDueCents ? [['All overdue', facility.instalment.arrearsCents]] : []), ['Full balance', facility.instalment.payoffCents]] as Array<[string, number]>)
-                  .map(([name, cents]) => <button key={name} type="button" className="rounded-xl border bg-white px-3 py-2 font-semibold" onClick={() => setPayForm({...payForm, amountKes: String(cents / 100)})}>{name}</button>)}</div>
+                  .map(([name, cents]) => <button key={name} type="button" className="rounded-xl border bg-white px-3 py-2 font-semibold" onClick={() => setPayForm({...payForm, amountKes: kesFor(cents, facility.instalment.payoffCents)})}>{name}</button>)}</div>
               </div>}
               {activeNav === 'client:dashboard' && allocation && !facility?.instalment && <div className="flex flex-wrap gap-2">
                 {[25,50,100].map(pct=><button type="button" key={pct} className="rounded-xl border px-3 py-3" onClick={()=>chooseFacility(facility.id,pct/100)}>{pct===100?'Full Balance':pct+'%'}</button>)}
