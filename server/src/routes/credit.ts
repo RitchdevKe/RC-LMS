@@ -3,6 +3,7 @@ import { MAX_UPLOAD_BYTES, MAX_UPLOAD_MB } from '../domain/uploadLimit.js';
 import { compressUpload } from '../domain/compressUpload.js';
 import { payrollBills,payrollCeiling } from '../domain/payrollBilling.js';
 import { payrollRateBps } from '../domain/advanceFee.js';
+import { applicationTerms, companyLoanTerms, isCompanyLoan, LOAN_TERMS, readLoanTerms } from '../domain/loanTerms.js';
 import { OPEN_LOAN_DEMAND } from '../domain/loanDemand.js';
 import { isSubmoduleAllowed } from '../domain/rbac.js';
 import { applicationProduct, createError, deleteBlocker, familyProduct, FAMILY_RULES, makeStandard, NO_MINIMUM, productLoanCount, termsError, type ProductChanges } from '../domain/products.js';
@@ -10,8 +11,8 @@ import {salaryStatement} from '../domain/salaryStatement.js';
 import {statement as loanStatement} from '../domain/loanStatement.js';
 import {companyDetails,facilityAccounts} from '../domain/loanAccounts.js';
 import { dueMonth, productError } from '../domain/borrowerProducts.js';
-import { loanPlan, restartPlan } from '../domain/instalments.js';
-import { closedPeriodError, firstDueOf, maturityOf, pastDateError } from '../domain/loanDates.js';
+import { loanPlan, moveRepaymentDay, restartPlan } from '../domain/instalments.js';
+import { closedPeriodError, firstDueOf, maturityOf, pastDateError, REPAYMENT_DAY_RULE, validRepaymentDay } from '../domain/loanDates.js';
 import { confirmedNetPayroll, payrollCapacity, withPayrollCapacity } from '../domain/employerLimits.js';
 import { companyClient, clientOwner, ownsClientRecord } from '../domain/clientOwner.js';
 import { queuedReview, startPageReviews } from '../domain/pageReviewQueue.js';
@@ -156,7 +157,7 @@ creditRouter.get(
         const s=db.prepare('SELECT payroll_financing_enabled,salary_advance_enabled FROM smes WHERE id=?').get(a.smeId||'');
         return (p.family==='PAYROLL_FINANCING'&&s?.payroll_financing_enabled)||(p.family==='SALARY_ADVANCE'&&s?.salary_advance_enabled);
       });
-      res.json({ products: allowed });
+      res.json({ products: a.portal==='CLIENT'&&companyClient(a) ? allowed.map(p=>({...p,...companyLoanTerms(db,a.smeId||'',p)})) : allowed });
       return;
     }
 
@@ -432,14 +433,14 @@ creditRouter.get(
       const owner = clientOwner(req.auth!);
       const apps = db
         .prepare(`SELECT ca.*,(SELECT interest_rate_bps FROM application_submission_sources WHERE application_id=ca.id) submission_interest_bps FROM credit_applications ca WHERE borrower_type = ? AND borrower_id = ? ORDER BY created_at DESC`)
-        .all(owner.type, owner.id);
+        .all(owner.type, owner.id).map(withTerms(db));
       res.json({ applications: apps });
       return;
     }
     if (req.auth!.portal === 'SME') {
       const apps = db
         .prepare(`SELECT * FROM credit_applications WHERE borrower_type = 'SME' AND borrower_id = ? ORDER BY created_at DESC`)
-        .all(req.auth!.smeId || '');
+        .all(req.auth!.smeId || '').map(withTerms(db));
       res.json({ applications: apps });
       return;
     }
@@ -473,7 +474,7 @@ creditRouter.get(
          LEFT JOIN application_submission_sources src ON src.application_id=ca.id
          ORDER BY ca.created_at DESC`
       )
-      .all();
+      .all().map(withTerms(db));
     const smes = db.prepare(`SELECT id, legal_name, trading_name, sector, is_isp_telecom, kyb_status,working_capital_enabled,payroll_financing_enabled,salary_advance_enabled FROM smes ORDER BY legal_name ASC`).all();
     const individuals = db
       .prepare(`SELECT id, full_name, business_activity, kyc_status FROM individual_customers ORDER BY full_name ASC`)
@@ -481,13 +482,18 @@ creditRouter.get(
     const limits=db.prepare(`SELECT f.id,f.facility_no,f.obligor_id,f.fee_bps,f.interest_rate_bps FROM facilities f
       WHERE f.product_family='PAYROLL_FINANCING' AND f.status='ACTIVE' AND f.obligor_type='SME'
         AND NOT EXISTS (SELECT 1 FROM payroll_application_intents i WHERE i.application_id=f.application_id AND i.kind='LOAN')`).all();
+    const loanProducts=db.prepare("SELECT * FROM products WHERE family IN ('WORKING_CAPITAL','DIGITAL_INFRASTRUCTURE')").all();
     for(const s of smes) Object.assign(s,{
+      loanTerms:Object.fromEntries(loanProducts.map(p=>[p.id,companyLoanTerms(db,String(s.id),p)])),
       payrollLimits:limits.filter(f=>f.obligor_id===s.id).map(f=>({...f,batch_rate_bps:payrollRateBps(db,String(s.id),Number(f.interest_rate_bps)),available:payrollCapacity(db,String(f.id)).available})),
       confirmedPayrollCents:s.payroll_financing_enabled?confirmedNetPayroll(db,String(s.id)).cents:0,
     });
     res.json({ applications: apps, smes, individuals });
   }
 );
+
+/** Company loans carry the interest and fees that apply to them. */
+const withTerms = (db: ReturnType<typeof getDb>) => (app: Record<string, any>) => (isCompanyLoan(app as any) ? { ...app, terms: applicationTerms(db, app) } : app);
 
 const SME_CREDIT_ROLES = new Set(['PRIMARY_OWNER', 'DIRECTOR', 'FINANCE_MANAGER']);
 const CLIENT_CREDIT_ROLES = new Set(['INDIVIDUAL_BORROWER', 'PRIMARY_OWNER', 'CLIENT_ADMIN', 'DIRECTOR', 'FINANCE_MANAGER']);
@@ -547,6 +553,11 @@ creditRouter.post(
       return;
     }
     const months = b.tenorMonths;
+    const repaymentDay = req.body.repaymentDay as unknown;
+    if (repaymentDay != null && !validRepaymentDay(repaymentDay)) return void res.status(400).json({ error: REPAYMENT_DAY_RULE });
+    const asked = readLoanTerms(req.body);
+    if (typeof asked === 'string') return void res.status(400).json({ error: asked });
+    if (Object.keys(asked).length && req.auth!.portal !== 'ADMIN') return void res.status(403).json({ error: 'MKASH sets the interest and fees.' });
     if (months !== undefined) {
       if (typeof months !== 'number' || !Number.isInteger(months) || months < 1 || months > 120)
         return void res.status(400).json({ error: 'Choose a term of 1 to 120 months.' });
@@ -650,6 +661,8 @@ creditRouter.post(
       const current=!company.working_capital_enabled?'EMPLOYER':company.payroll_financing_enabled||company.salary_advance_enabled?'BOTH':'SME';
       if(b.borrowerType!==current)return void res.status(409).json({error:'Borrower type changed. Refresh the application.'});
     }
+    if (Object.keys(asked).length && !isCompanyLoan({ product_family: b.productFamily, borrower_type: borrowerType }))
+      return void res.status(400).json({ error: 'Only SME loans can have their own interest and fees.' });
     const issue=productError(db,borrowerType,borrowerId,b.productFamily);
     if(issue)return void res.status(400).json({error:issue});
     if(b.productFamily==='INDIVIDUAL_LOAN'&&(![30,60,90].includes(b.tenorDays??0)||b.structure!=='TERM'))
@@ -713,8 +726,9 @@ creditRouter.post(
         id, application_no, product_family, product_subtype, structure, borrower_type, borrower_id, borrower_name,
         requested_amount_cents, tenor_days, purpose, drr_cents, mrr_cents, arr_cents,
         monthly_revenue_cents, monthly_expense_cents, collateral_summary, technical_notes,
-        risk_score, risk_grade, affordability_status, assigned_officer, status, created_at, product_id, tenor_months
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'SUBMITTED', ?, ?, ?)`
+        risk_score, risk_grade, affordability_status, assigned_officer, status, created_at, product_id, tenor_months, repayment_day,
+        interest_rate_bps, fee_bps, access_fee_bps, maintenance_fee_bps
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'SUBMITTED', ?, ?, ?, ?, ?, ?, ?, ?)`
     ).run(
       id,
       appNo,
@@ -740,7 +754,9 @@ creditRouter.post(
       assignedOfficer,
       now,
       product.id,
-      months ?? null
+      months ?? null,
+      takesRepaymentDay({ product_family: b.productFamily, structure: b.structure || 'TERM', borrower_type: borrowerType, tenor_months: months }) ? repaymentDay as number ?? null : null,
+      ...LOAN_TERMS.map((t) => asked[t.column] ?? null)
     );
 
     if (payrollKind) db.prepare('INSERT INTO payroll_application_intents(application_id,kind,limit_facility_id) VALUES(?,?,?)')
@@ -751,7 +767,7 @@ creditRouter.post(
       action: 'CREDIT_APPLICATION_SUBMITTED',
       entityType: 'CREDIT_APPLICATION',
       entityId: id,
-      after: { applicationNo: appNo, productFamily: b.productFamily, borrowerType, borrowerId, requestedAmountCents: reqCents, payrollKind, payrollLimitId:b.payrollLimitId, confirmedPayrollCents:payroll?.cents, salarySnapshots:payroll?.rows.map(r=>r.snapshotId) },
+      after: { applicationNo: appNo, productFamily: b.productFamily, borrowerType, borrowerId, requestedAmountCents: reqCents, payrollKind, payrollLimitId:b.payrollLimitId, confirmedPayrollCents:payroll?.cents, salarySnapshots:payroll?.rows.map(r=>r.snapshotId), ...(Object.keys(asked).length ? { agreedTerms: asked } : {}) },
       reason: `Application ${appNo} submitted for ${borrowerName}`,
     });
 
@@ -1838,8 +1854,10 @@ creditRouter.post(
       conditions?: string[];
     };
     const loanDate = req.body.loanDate as unknown;
-    const agreedRate = req.body.interestRateBps as unknown;
-    if (agreedRate !== undefined && !validRate(agreedRate)) return void res.status(400).json({ error: RATE_RULE });
+    const agreed = readLoanTerms(req.body);
+    if (typeof agreed === 'string') return void res.status(400).json({ error: agreed });
+    const agreedDay = req.body.repaymentDay as unknown;
+    if (agreedDay != null && !validRepaymentDay(agreedDay)) return void res.status(400).json({ error: REPAYMENT_DAY_RULE });
     const validDecisions = ['APPROVE', 'CONDITIONALLY_APPROVE', 'DECLINE', 'RETURN_TO_UNDERWRITING'];
     if (!decision || !validDecisions.includes(decision)) {
       res.status(400).json({ error: `Invalid decision. Must be one of: ${validDecisions.join(', ')}.` });
@@ -1870,6 +1888,7 @@ creditRouter.post(
           requested_amount_cents: number;
           tenor_days: number;
           tenor_months: number | null;
+          repayment_day: number | null;
           status: string;
           assigned_officer: string | null;
         }
@@ -1944,8 +1963,10 @@ creditRouter.post(
     }
     // A company loan starts on the date staff give, or on the day the bank line shows the money left.
     const companyLoan = app.borrower_type === 'SME' && app.product_family !== 'PAYROLL_FINANCING';
-    if (decision === 'APPROVE' && agreedRate !== undefined && !companyLoan)
-      return void res.status(400).json({ error: 'Only SME loans can have their own interest rate.' });
+    if (decision === 'APPROVE' && Object.keys(agreed).length && !companyLoan)
+      return void res.status(400).json({ error: 'Only SME loans can have their own interest and fees.' });
+    // The repayment date given at approval replaces the one on the application.
+    if (decision === 'APPROVE' && agreedDay !== undefined && takesRepaymentDay(app)) app.repayment_day = agreedDay as number | null;
     let start = today;
     if (decision === 'APPROVE' && loanDate) {
       if (!companyLoan) return void res.status(400).json({ error: 'Only SME loans can be backdated.' });
@@ -2044,10 +2065,12 @@ creditRouter.post(
 
     const baseRateBps = source ?Number(source.interest_rate_bps):prodCfg?.interest_rate_bps ?? (app.product_family === 'PAYROLL_FINANCING' ? 350 : app.product_family === 'SALARY_ADVANCE' ? 0 : 300);
     const payrollLine=db.prepare("SELECT f.fee_bps,f.interest_rate_bps FROM payroll_application_intents i JOIN facilities f ON f.id=i.limit_facility_id WHERE i.application_id=? AND i.kind='LOAN'").get(app.id);
-    const facRateBps = app.product_family==='PAYROLL_FINANCING' ? payrollRateBps(db,app.borrower_id,Number(payrollLine?.interest_rate_bps??baseRateBps)) : agreedRate !== undefined ? Number(agreedRate) : baseRateBps;
-    const facFeeBps = payrollLine ? Number(payrollLine.fee_bps) : prodCfg?.fee_bps ?? (app.product_family === 'SALARY_ADVANCE' ? 1000 : 200);
-    const facAccessFeeBps = prodCfg?.access_fee_bps ?? 0;
-    const facMaintFeeBps = prodCfg?.maintenance_fee_bps ?? 0;
+    // Company loans: what the approver confirmed, else the application's terms, else the company's own rates.
+    const terms = companyLoan ? { ...applicationTerms(db, app), ...agreed } : null;
+    const facRateBps = app.product_family==='PAYROLL_FINANCING' ? payrollRateBps(db,app.borrower_id,Number(payrollLine?.interest_rate_bps??baseRateBps)) : terms ? terms.interest_rate_bps : baseRateBps;
+    const facFeeBps = terms ? terms.fee_bps : payrollLine ? Number(payrollLine.fee_bps) : prodCfg?.fee_bps ?? (app.product_family === 'SALARY_ADVANCE' ? 1000 : 200);
+    const facAccessFeeBps = terms?.access_fee_bps ?? prodCfg?.access_fee_bps ?? 0;
+    const facMaintFeeBps = terms?.maintenance_fee_bps ?? prodCfg?.maintenance_fee_bps ?? 0;
     const prodVersion = source?Number(source.product_version):prodCfg?.version ?? 1;
 
     db.prepare(
@@ -2055,8 +2078,8 @@ creditRouter.post(
         id, facility_no, application_id, product_family, product_subtype, structure,
         obligor_type, obligor_id, obligor_name, approved_limit_cents, disbursed_principal_cents,
         outstanding_principal_cents, accrued_interest_fees_cents, interest_rate_bps, interest_period, fee_bps, access_fee_bps, maintenance_fee_bps,
-        repayment_mode, auto_debit_allowed, next_due_date, maturity_date, days_past_due, status, product_version, agreement_ref, created_at, start_date
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 'MONTHLY', ?, ?, ?, ?, ?, ?, ?, 0, 'ACTIVE', ?, ?, ?, ?)`
+        repayment_mode, auto_debit_allowed, next_due_date, maturity_date, days_past_due, status, product_version, agreement_ref, created_at, start_date, repayment_day
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 'MONTHLY', ?, ?, ?, ?, ?, ?, ?, 0, 'ACTIVE', ?, ?, ?, ?, ?)`
     ).run(
       facId,
       facNo,
@@ -2081,8 +2104,20 @@ creditRouter.post(
       prodVersion,
       `AGR-${facNo}`,
       now,
-      start
+      start,
+      app.repayment_day
     );
+    // Terms agreed on this loan become the company's rates in Settings, for its next loans.
+    const settled = terms ? companyLoanTerms(db, app.borrower_id, prodCfg) : null;
+    for (const t of LOAN_TERMS) {
+      if (!terms || !settled || terms[t.column] === settled[t.column]) continue;
+      db.prepare("DELETE FROM rate_overrides WHERE entity_type='SME' AND entity_id=? AND rule_key=?").run(app.borrower_id, t.rule);
+      db.prepare(`INSERT INTO rate_overrides (id, entity_type, entity_id, entity_name, rule_key, override_value, notes, updated_by, updated_at)
+        VALUES (?, 'SME', ?, ?, ?, ?, ?, ?, ?)`).run(newId('ovr'), app.borrower_id, app.borrower_name, t.rule, String(terms[t.column] / 100), `Agreed on loan ${facNo}`, req.auth!.userId, now);
+      logCreditAudit(db, req, { correlationId: 'RATES_RULES', smeId: app.borrower_id, action: 'COMPANY_LOAN_TERMS_SET', entityType: 'SME', entityId: app.borrower_id,
+        before: { [t.column]: settled[t.column] }, after: { [t.column]: terms[t.column] }, reason: `Agreed on loan ${facNo}` });
+    }
+    if (agreedDay !== undefined) db.prepare('UPDATE credit_applications SET repayment_day=? WHERE id=?').run(app.repayment_day, app.id);
 
     db.prepare(
       `UPDATE credit_applications SET status = ?, decision_rationale = ?, decided_by = ?, decided_at = ? WHERE id = ?`
@@ -2152,7 +2187,7 @@ creditRouter.post(
       entityType: 'CREDIT_APPLICATION',
       entityId: app.id,
       before: { status: app.status },
-      after: { status: shouldDisburse ? 'DISBURSED' : 'APPROVED', decision, facilityId: facId, facilityNo: facNo, disbursedCents: disbursed, ...(agreedRate !== undefined ? { interestRateBps: facRateBps, productRateBps: baseRateBps } : {}), ...(payoutRef ? { payoutRef, automaticRef: !evidence } : {}), loanDate: start, ...(start < today ? { backdated: true } : {}) },
+      after: { status: shouldDisburse ? 'DISBURSED' : 'APPROVED', decision, facilityId: facId, facilityNo: facNo, disbursedCents: disbursed, ...(terms ? { terms, productRateBps: baseRateBps } : {}), ...(payoutRef ? { payoutRef, automaticRef: !evidence } : {}), loanDate: start, ...(start < today ? { backdated: true } : {}) },
       reason: fullRationale,
     });
 
@@ -2545,8 +2580,62 @@ function withInstalments(db: DatabaseSync, f: any, borrower = false) {
 }
 
 const splitFee = (cents: number) => (cents <= 0 ? 0 : cents <= 50000 ? 1500 : cents <= 250000 ? 3500 : cents <= 1000000 ? 7500 : cents <= 3500000 ? 10500 : 11000);
+const takesRepaymentDay = (app: { product_family: string; structure: string; borrower_type: string; tenor_months?: number | null }) =>
+  ['WORKING_CAPITAL', 'DIGITAL_INFRASTRUCTURE'].includes(app.product_family) && app.structure === 'TERM' && app.borrower_type === 'SME' && !!app.tenor_months;
 const RATE_RULE = 'Enter a monthly interest rate from 0% to 100%, with at most two decimal places.';
 const validRate = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 10000;
+
+/** Changes the day of the month instalments fall due on a running loan. */
+creditRouter.post(
+  '/facilities/:id/repayment-day',
+  requirePortal('ADMIN'),
+  requireSubmodule('loans:register', 'loans:working-capital', 'loans:digital-infra'),
+  requireCapability('canApprove'),
+  (req, res) => {
+    const { repaymentDay, all, reason } = (req.body || {}) as { repaymentDay?: unknown; all?: unknown; reason?: unknown };
+    if (!validRepaymentDay(repaymentDay)) return void res.status(400).json({ error: REPAYMENT_DAY_RULE });
+    if (typeof reason !== 'string' || !reason.trim() || reason.length > 500) return void res.status(400).json({ error: 'Give a reason of up to 500 characters.' });
+    const db = getDb(), id = String(req.params.id);
+    return runInTx(db, () => {
+      const fac = db.prepare('SELECT facility_no, obligor_id, status, repayment_day, maturity_date FROM facilities WHERE id=?').get(id);
+      if (!fac || !['ACTIVE', 'OVERDUE', 'RESTRUCTURED'].includes(String(fac.status))) return void res.status(404).json({ error: 'This loan has no open monthly instalments.' });
+      if (all === true && db.prepare("SELECT 1 FROM payment_receipts WHERE facility_id=? AND clearing_status<>'RETURNED'").get(id))
+        return void res.status(409).json({ error: 'A payment is already recorded on this loan, so only instalments that are not due yet can move.' });
+      const error = moveRepaymentDay(db, id, repaymentDay, all === true);
+      if (error) return void res.status(409).json({ error });
+      const plan = loanPlan(db, id)!;
+      logCreditAudit(db, req, { correlationId: String(fac.facility_no), smeId: String(fac.obligor_id), action: 'FACILITY_REPAYMENT_DATE_CHANGED', entityType: 'FACILITY', entityId: id,
+        before: { repaymentDay: fac.repayment_day, maturityDate: fac.maturity_date }, after: { repaymentDay, all: all === true, maturityDate: plan.rows.at(-1)!.dueDate }, reason: reason.trim() });
+      res.json({ plan });
+    });
+  }
+);
+
+/** Changes the repayment date on an application that has not been decided. */
+creditRouter.post(
+  '/applications/:id/repayment-day',
+  requirePortal('ADMIN', 'CLIENT', 'SME'),
+  requireSubmodule('credit:applications'),
+  requireCapability('canAdd'),
+  (req, res) => {
+    const day = req.body?.repaymentDay as unknown;
+    if (day !== null && !validRepaymentDay(day)) return void res.status(400).json({ error: REPAYMENT_DAY_RULE });
+    const a = req.auth!, db = getDb(), id = String(req.params.id);
+    if ((a.portal === 'SME' && !SME_CREDIT_ROLES.has(a.role)) || (a.portal === 'CLIENT' && !CLIENT_CREDIT_ROLES.has(a.role)))
+      return void res.status(403).json({ error: 'Your role cannot change a credit application.' });
+    const app = db.prepare('SELECT * FROM credit_applications WHERE id=?').get(id) as any;
+    if (!app || (a.portal === 'SME' && (app.borrower_type !== 'SME' || app.borrower_id !== a.smeId)) || (a.portal === 'CLIENT' && !ownsClientRecord(a, app.borrower_type, app.borrower_id)))
+      return void res.status(404).json({ error: 'Credit application not found' });
+    if (!takesRepaymentDay(app)) return void res.status(409).json({ error: 'Only SME term loans set in months have a monthly repayment date.' });
+    if (!['SUBMITTED', 'UNDERWRITING', 'CONDITIONALLY_APPROVED'].includes(app.status)) return void res.status(409).json({ error: 'This application is already decided. Change the date on the loan instead.' });
+    return runInTx(db, () => {
+      db.prepare('UPDATE credit_applications SET repayment_day=? WHERE id=?').run(day, id);
+      logCreditAudit(db, req, { correlationId: app.application_no, smeId: app.borrower_id, action: 'APPLICATION_REPAYMENT_DATE_CHANGED', entityType: 'CREDIT_APPLICATION', entityId: id,
+        before: { repaymentDay: app.repayment_day }, after: { repaymentDay: day }, reason: 'Repayment date changed' });
+      res.json({ repaymentDay: day });
+    });
+  }
+);
 
 /** Corrects the agreed monthly rate before the first payment. After that, restructure the loan instead. */
 creditRouter.post(

@@ -1,5 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite';
-import { dueMonth } from './borrowerProducts.js';
+import { monthlyDue, nearestDay, onDay } from './loanDates.js';
 import { receiptAllocation, receivableAccountFor } from './invoiceSettlement.js';
 import { addCalendarDaysISO, nowNairobiISO, todayNairobiISO } from './money.js';
 
@@ -10,9 +10,11 @@ import { addCalendarDaysISO, nowNairobiISO, todayNairobiISO } from './money.js';
 export type InstalmentStatus = 'PAID' | 'PART_PAID' | 'OVERDUE' | 'DUE_SOON' | 'UPCOMING';
 export type Instalment = { instalmentNo: number; startDate: string; dueDate: string; openingBalanceCents: number; principalCents: number; interestCents: number;
   totalDueCents: number; closingBalanceCents: number; paidInterestCents: number; paidPrincipalCents: number; paidCents: number; shortfallCents: number;
-  daysLate: number; status: InstalmentStatus };
+  interestDays: number; daysLate: number; status: InstalmentStatus };
 type Row = Record<string, any>;
-type Terms = { start: string; end: string; principal: number; rateBps: number; months: boolean; carried?: number };
+type Terms = { start: string; end: string; principal: number; rateBps: number; months: boolean; carried?: number; day?: number | null;
+  /** Dates kept after the repayment date was changed, with the days of interest each instalment carries (30 is a full month). */
+  set?: Array<{ date: string; days: number }> };
 
 export function installInstalments(db: DatabaseSync) {
   db.exec(`
@@ -22,6 +24,8 @@ export function installInstalments(db: DatabaseSync) {
       principal_cents INTEGER NOT NULL CHECK(principal_cents>0), carried_interest_cents INTEGER NOT NULL DEFAULT 0 CHECK(carried_interest_cents>=0),
       cash_before_cents INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL
     );
+    -- Written when the repayment date is changed on a running loan: every instalment's date from then on.
+    CREATE TABLE IF NOT EXISTS instalment_dates(facility_id TEXT PRIMARY KEY REFERENCES facilities(id) ON DELETE CASCADE, dates_json TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS loan_defaults(
       id INTEGER PRIMARY KEY, facility_id TEXT NOT NULL REFERENCES facilities(id) ON DELETE CASCADE,
       arrears_cents INTEGER NOT NULL, reason TEXT NOT NULL, marked_by TEXT NOT NULL, marked_at TEXT NOT NULL,
@@ -33,21 +37,23 @@ export function installInstalments(db: DatabaseSync) {
 
 /** The agreed instalments, before any payment. */
 export function agreedInstalments(t: Terms) {
-  const step = (i: number) => (t.months ? dueMonth(t.start, i) : addCalendarDaysISO(t.start, i * 30));
+  const step = (i: number) => (t.months ? monthlyDue(t.start, i, t.day) : addCalendarDaysISO(t.start, i * 30));
   const dates: string[] = [];
-  for (let i = 1; i <= 600 && step(i) < t.end; i++) dates.push(step(i));
-  dates.push(t.end);
+  if (t.set) dates.push(...t.set.map((s) => s.date));
+  else {
+    for (let i = 1; i <= 600 && step(i) < t.end; i++) dates.push(step(i));
+    dates.push(t.end);
+  }
   const full = (t.principal * t.rateBps) / 10000, share = Math.floor(t.principal / dates.length);
   let balance = t.principal;
   return dates.map((dueDate, i) => {
     const startDate = i ? dates[i - 1] : t.start, last = i === dates.length - 1;
     // A final part-month is charged by the day; every other month carries the full fixed interest.
-    const whole = !last || dueDate === step(i + 1);
-    const days = Math.max(0, Math.round((Date.parse(dueDate) - Date.parse(startDate)) / 86400000));
-    const interestCents = Math.round(whole ? full : (full * Math.min(30, days)) / 30) + (i ? 0 : t.carried ?? 0);
+    const days = t.set ? t.set[i].days : !last || dueDate === step(i + 1) ? 30 : Math.min(30, Math.max(0, Math.round((Date.parse(dueDate) - Date.parse(startDate)) / 86400000)));
+    const interestCents = Math.round((full * days) / 30) + (i ? 0 : t.carried ?? 0);
     const principalCents = last ? balance : share, openingBalanceCents = balance;
     balance -= principalCents;
-    return { instalmentNo: i + 1, startDate, dueDate, openingBalanceCents, principalCents, interestCents, totalDueCents: principalCents + interestCents, closingBalanceCents: balance };
+    return { instalmentNo: i + 1, startDate, dueDate, openingBalanceCents, principalCents, interestCents, totalDueCents: principalCents + interestCents, closingBalanceCents: balance, interestDays: days };
   });
 }
 
@@ -62,7 +68,9 @@ export function loanPlan(db: DatabaseSync, facilityId: string, asOf = todayNairo
   if (f.status === 'RESTRUCTURED' && !fresh) return null;
   const app = db.prepare('SELECT tenor_months FROM credit_applications WHERE id=?').get(f.application_id);
   const principal = Number(fresh?.principal_cents ?? f.disbursed_principal_cents), start = String(fresh?.start_date ?? f.start_date);
-  const agreed = agreedInstalments({ start, end: String(f.maturity_date), principal, rateBps: Number(f.interest_rate_bps), months: !!fresh || !!app?.tenor_months, carried: Number(fresh?.carried_interest_cents ?? 0) });
+  const kept = db.prepare('SELECT dates_json FROM instalment_dates WHERE facility_id=?').get(f.id);
+  const monthly = !!fresh || !!app?.tenor_months;
+  const agreed = agreedInstalments({ start, end: String(f.maturity_date), principal, rateBps: Number(f.interest_rate_bps), months: monthly, day: f.repayment_day, set: kept && JSON.parse(String(kept.dates_json)), carried: Number(fresh?.carried_interest_cents ?? 0) });
 
   const outstanding = Number(f.outstanding_principal_cents), settled = f.status === 'SETTLED' || outstanding <= 0;
   let principalPool = Math.max(0, principal - outstanding);
@@ -87,7 +95,10 @@ export function loanPlan(db: DatabaseSync, facilityId: string, asOf = todayNairo
   const arrearsCents = sum(late, (r) => r.shortfallCents), daysLate = late[0]?.daysLate ?? 0;
   const mark = db.prepare('SELECT d.*, u.full_name marked_by_name FROM loan_defaults d LEFT JOIN users u ON u.id=d.marked_by WHERE d.facility_id=? AND d.cleared_at IS NULL').get(f.id) as Row | undefined;
   return {
-    asOf, rateBps: Number(f.interest_rate_bps), startDate: start, principalCents: principal, outstandingPrincipalCents: outstanding, interestPaidCents: interestPaid,
+    asOf, monthly, repaymentDay: f.repayment_day ? Number(f.repayment_day) : null,
+    // Paid towards instalments that are not due yet, so carried forward to them.
+    advanceCents: settled ? 0 : sum(rows.filter((r) => r.dueDate > asOf), (r) => r.paidCents),
+    rateBps: Number(f.interest_rate_bps), startDate: start, principalCents: principal, outstandingPrincipalCents: outstanding, interestPaidCents: interestPaid,
     monthlyInterestCents: Math.round((principal * Number(f.interest_rate_bps)) / 10000), monthlyInstalmentCents: rows[1]?.totalDueCents ?? rows[0].totalDueCents,
     totalExpectedCents: sum(rows, (r) => r.totalDueCents), totalPaidCents: sum(rows, (r) => r.paidCents), remainingCents: sum(rows, (r) => r.shortfallCents),
     nextDueDate: next?.dueDate ?? null, nextDueCents: next?.shortfallCents ?? 0, arrearsCents, daysLate, oldestDueDate: late[0]?.dueDate ?? null,
@@ -138,6 +149,7 @@ export function recordInstalmentReceipt(db: DatabaseSync, facilityId: string, re
     db.prepare('INSERT INTO loan_payment_splits(receipt_id,invoice_id,period,principal_cents,charges_cents) VALUES(?,NULL,?,?,?)').run(receiptId, date.slice(0, 7), split.principalCents, split.interestCents);
   const short = split.plan.expectedNowCents - cents;
   if (short > 0) db.prepare("UPDATE payment_receipts SET proof_notes=trim(COALESCE(proof_notes,'')||' '||?) WHERE id=?").run(`Underpayment: KES ${(short / 100).toFixed(2)} short of KES ${(split.plan.expectedNowCents / 100).toFixed(2)} due.`, receiptId);
+  if (short < 0 && cents < split.plan.payoffCents) db.prepare("UPDATE payment_receipts SET proof_notes=trim(COALESCE(proof_notes,'')||' '||?) WHERE id=?").run(`Overpayment: KES ${(-short / 100).toFixed(2)} carried forward to the next instalment.`, receiptId);
   const now = loanPlan(db, facilityId);
   if (now?.nextDueDate) db.prepare('UPDATE facilities SET next_due_date=? WHERE id=?').run(now.nextDueDate, facilityId);
   if (now && !now.arrearsCents) db.prepare("UPDATE loan_defaults SET cleared_at=?, cleared_by='SYSTEM', clear_reason='Arrears paid' WHERE facility_id=? AND cleared_at IS NULL").run(nowNairobiISO(), facilityId);
@@ -147,11 +159,29 @@ export function recordInstalmentReceipt(db: DatabaseSync, facilityId: string, re
 export function restartPlan(db: DatabaseSync, facilityId: string) {
   const plan = loanPlan(db, facilityId);
   if (!plan || plan.outstandingPrincipalCents <= 0) return false;
+  db.prepare('DELETE FROM instalment_dates WHERE facility_id=?').run(facilityId);
   db.prepare(`INSERT INTO instalment_plans(facility_id,start_date,principal_cents,carried_interest_cents,cash_before_cents,created_at) VALUES(?,?,?,?,?,?)
     ON CONFLICT(facility_id) DO UPDATE SET start_date=excluded.start_date,principal_cents=excluded.principal_cents,
       carried_interest_cents=excluded.carried_interest_cents,cash_before_cents=excluded.cash_before_cents,created_at=excluded.created_at`)
     .run(facilityId, todayNairobiISO(), plan.outstandingPrincipalCents, plan.interestToDateCents, cashIn(db, facilityId), nowNairobiISO());
   return true;
+}
+
+/** Moves instalments to another day of the month. Those already due keep their dates unless `all` is set. Returns why it cannot, or null. */
+export function moveRepaymentDay(db: DatabaseSync, facilityId: string, day: number, all: boolean): string | null {
+  const plan = loanPlan(db, facilityId);
+  if (!plan || plan.outstandingPrincipalCents <= 0) return 'This loan has no open monthly instalments.';
+  if (!plan.monthly) return 'This loan runs in days, so it has no monthly repayment date. Restructure it to change its dates.';
+  const today = todayNairobiISO();
+  const from = all ? 0 : plan.rows.findIndex((r) => r.dueDate > today);
+  if (from < 0) return 'Every instalment is already due, so there is no later date to move.';
+  const first = all ? monthlyDue(plan.startDate, 1, day) : nearestDay(plan.rows[from].dueDate, day, today);
+  const dates = plan.rows.map((r, i) => ({ date: i < from ? r.dueDate : onDay(first, i - from, day), days: r.interestDays }));
+  db.prepare('INSERT INTO instalment_dates(facility_id,dates_json) VALUES(?,?) ON CONFLICT(facility_id) DO UPDATE SET dates_json=excluded.dates_json').run(facilityId, JSON.stringify(dates));
+  db.prepare('UPDATE facilities SET repayment_day=?, maturity_date=? WHERE id=?').run(day, dates.at(-1)!.date, facilityId);
+  const now = loanPlan(db, facilityId)!;
+  db.prepare('UPDATE facilities SET next_due_date=? WHERE id=?').run(now.nextDueDate, facilityId);
+  return null;
 }
 
 /** Interest lines for the loan statement. Interest already on an invoice is not listed twice. */

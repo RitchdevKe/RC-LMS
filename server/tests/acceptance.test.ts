@@ -10261,9 +10261,12 @@ test('SEC-SETTINGS-2: Rates & Rules changes follow the approval rule; profile, w
     const sme = db.prepare('SELECT id, trading_name FROM smes LIMIT 1').get() as { id: string; trading_name: string } | undefined;
     if (sme) {
       const ovr = await call('usr_admin_1', '/operations/settings/rate-overrides', 'POST', { entityType: 'SME', entityId: sme.id, entityName: 'Someone Else Ltd', ruleKey: 'CUSTOM_MONTHLY_RATE_PCT', overrideValue: '2.5' });
-      assert.ok([200, 201].includes(ovr.status));
-      assert.equal(((await ovr.json()) as { override: { entity_name: string } }).override.entity_name, sme.trading_name);
+      assert.equal(ovr.status, 409, 'company loan rates follow the Rates & Rules approval');
     }
+    const partner = db.prepare('SELECT id, full_name FROM affiliates LIMIT 1').get() as { id: string; full_name: string };
+    const own = await call('usr_admin_1', '/operations/settings/rate-overrides', 'POST', { entityType: 'AFFILIATE', entityId: partner.id, entityName: 'Someone Else Ltd', ruleKey: 'AFF_YEAR1_RATE_PCT', overrideValue: '0.5' });
+    assert.ok([200, 201].includes(own.status));
+    assert.equal(((await own.json()) as { override: { entity_name: string } }).override.entity_name, partner.full_name);
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }

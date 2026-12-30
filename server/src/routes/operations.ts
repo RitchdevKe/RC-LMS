@@ -18,6 +18,8 @@ import { hashPassword } from '../db/seed.js';
 import { PASSWORD_RULE, passwordPolicyError } from '../domain/passwords.js';
 import { FEATURES, FEATURE_BY_KEY } from '../domain/features.js';
 import { COMPANY_PF_PREFIX, COMPANY_PF_RULE, COMPANY_FEE_PREFIX, COMPANY_FEE_RULE, companyFeeError, companyFeePct } from '../domain/advanceFee.js';
+import { applicationTerms, isCompanyLoan, loanTermError, loanTermForKey, repriceOpenLoans } from '../domain/loanTerms.js';
+import { familyProduct } from '../domain/products.js';
 import { ALL_ADMIN_SUBMODULES, ALL_WIDGET_DEFS, capabilityIn, hasCapability, isSubmoduleAllowed, resolveRoleIdForCode } from '../domain/rbac.js';
 import { fetchTililBalance, resolveTililConfig, sendTililSmsBatch } from '../domain/tililSms.js';
 
@@ -275,12 +277,12 @@ operationsRouter.get(
     .prepare(
       `SELECT id, application_no, product_family, product_subtype, borrower_name, requested_amount_cents,
               (SELECT interest_rate_bps FROM application_submission_sources src WHERE src.application_id=credit_applications.id) AS submission_interest_bps,
-              tenor_days, tenor_months, risk_score, risk_grade, affordability_status, assigned_officer, status, created_at
+              tenor_days, tenor_months, repayment_day, structure, borrower_type, borrower_id, product_id, interest_rate_bps, fee_bps, access_fee_bps, maintenance_fee_bps, risk_score, risk_grade, affordability_status, assigned_officer, status, created_at
        FROM credit_applications
        WHERE status IN ('SUBMITTED','UNDERWRITING','CONDITIONALLY_APPROVED')
        ORDER BY created_at DESC`
     )
-    .all() as any[];
+    .all().map((a: any) => (isCompanyLoan(a) ? { ...a, terms: applicationTerms(db, a) } : a)) as any[];
 
   const affiliateReferrals = db
     .prepare(
@@ -3232,13 +3234,14 @@ operationsRouter.get(
     meta: `${a.affiliate_code} · Current ${(Number(a.commission_rate_bps || 100) / 100).toFixed(2)}%`,
   }));
   const smeTargets = (
-    db.prepare(`SELECT id, trading_name, sector, kyb_status, salary_advance_enabled FROM smes ORDER BY trading_name`).all() as any[]
+    db.prepare(`SELECT id, trading_name, sector, kyb_status, salary_advance_enabled, working_capital_enabled FROM smes ORDER BY trading_name`).all() as any[]
   ).map((s) => ({
     entityType: 'SME' as const,
     id: s.id,
     name: s.trading_name,
     meta: `${s.sector} · ${s.kyb_status}`,
     advances: s.salary_advance_enabled === 1,
+    borrows: s.working_capital_enabled === 1,
   }));
 
   const canViewAudit = isSubmoduleAllowed(req.auth!.access, 'settings:audit-trail');
@@ -3311,6 +3314,7 @@ operationsRouter.get(
     rateOverrides:visible('rates-rules')?rateOverrides:[],
     rateChangeRequests:visible('rates-rules')?db.prepare("SELECT id, summary_json, reason, requested_by, requested_by_name, requested_at FROM settings_change_requests WHERE kind='RATES_RULES' AND status='PENDING' ORDER BY requested_at").all():[],
     payrollRateBps:db.prepare("SELECT interest_rate_bps FROM products WHERE family='PAYROLL_FINANCING' ORDER BY is_default DESC,version DESC LIMIT 1").get()?.interest_rate_bps,
+    loanStandard: familyProduct(db, 'WORKING_CAPITAL'),
     overrideTargets:visible('rates-rules','roles')?[...affTargets, ...smeTargets]:[],
     loginActivity,
     auditEvents,
@@ -4191,7 +4195,7 @@ operationsRouter.put('/settings/rates-rules', requirePortal('ADMIN'), requireSub
   for (const u of updates) {
     if (typeof u?.key === 'string' && rateChange(u.key)) {
       const value = String(u.value ?? '').trim();
-      const err = (u.key.startsWith(COMPANY_FEE_PREFIX) && value!=='' && Number(value)===0 ? 'Salary advances require a positive fee.' : null) || companyFeeError(value) || (companyFeeTarget(getDb(), u.key) ? null : 'Company not found.');
+      const err = (u.key.startsWith(COMPANY_FEE_PREFIX) && value!=='' && Number(value)===0 ? 'Salary advances require a positive fee.' : null) || rateError(u.key, value) || (companyFeeTarget(getDb(), u.key) ? null : 'Company not found.');
       if (err) return void res.status(400).json({ error: err });
       updateMap.set(u.key, value === '' ? '' : String(Number(value)));
       continue;
@@ -4230,8 +4234,8 @@ operationsRouter.put('/settings/rates-rules', requirePortal('ADMIN'), requireSub
     const changed = clean.filter((u) => current.get(u.key) !== u.value);
     if (!changed.length) return void res.status(400).json({ error: 'Nothing changed. Edit a rate or rule before saving.' });
     const summary = changed.map((u) => rateChange(u.key) ? {
-      key: u.key, label: `${companyRule(u.key)===COMPANY_PF_RULE?'Payroll interest':'Salary advance rate'} for ${companyFeeTarget(db, u.key)!.name}`,
-      from: current.get(u.key) ? `${current.get(u.key)}%` : (u.key.startsWith(COMPANY_FEE_PREFIX)?'Rate missing':'Facility rate'), to: u.value ? `${u.value}%` : (u.key.startsWith(COMPANY_FEE_PREFIX)?'Block new advances':'Facility rate'),
+      key: u.key, label: `${loanTermForKey(u.key) ? loanTermForKey(u.key)!.label : companyRule(u.key)===COMPANY_PF_RULE?'Payroll interest':'Salary advance rate'} for ${companyFeeTarget(db, u.key)!.name}`,
+      from: current.get(u.key) ? `${current.get(u.key)}%` : (u.key.startsWith(COMPANY_FEE_PREFIX)?'Rate missing':loanTermForKey(u.key)?'Product rate':'Facility rate'), to: u.value ? `${u.value}%` : (u.key.startsWith(COMPANY_FEE_PREFIX)?'Block new advances':loanTermForKey(u.key)?'Product rate':'Facility rate'),
     } : ({ key: u.key, label: POLICY_RULE_BOUNDS[u.key]?.label || u.key, from: current.get(u.key) ?? null, to: u.value }));
     const requestId = newId('scr');
     const now = nowNairobiISO();
@@ -4244,15 +4248,16 @@ operationsRouter.put('/settings/rates-rules', requirePortal('ADMIN'), requireSub
     });
     return void res.status(202).json({ pendingApproval: true, requestId, message: 'Rates & Rules change sent for approval. Nothing changes until it is approved.' });
   }
-  applyRatesRules(db, clean, req.auth!, reason || 'Updated Rates & Rules matrix');
-  res.json({ ok: true });
+  const repriced = applyRatesRules(db, clean, req.auth!, reason || 'Updated Rates & Rules matrix');
+  res.json({ ok: true, repriced });
 });
 
+const rateError = (key: string, value: string) => (loanTermForKey(key) ? loanTermError(value) : companyFeeError(value));
 function companyRule(key:string) {
-  return key.startsWith(COMPANY_PF_PREFIX) ? COMPANY_PF_RULE : COMPANY_FEE_RULE;
+  return loanTermForKey(key)?.rule ?? (key.startsWith(COMPANY_PF_PREFIX) ? COMPANY_PF_RULE : COMPANY_FEE_RULE);
 }
 function rateChange(key:string) {
-  return key.startsWith(COMPANY_PF_PREFIX) || key.startsWith(COMPANY_FEE_PREFIX);
+  return !!loanTermForKey(key) || key.startsWith(COMPANY_PF_PREFIX) || key.startsWith(COMPANY_FEE_PREFIX);
 }
 function companyFeeTarget(db: ReturnType<typeof getDb>, key: string) {
   return db.prepare('SELECT id, trading_name AS name FROM smes WHERE id=?').get(key.slice(key.indexOf(':')+1)) as { id: string; name: string } | undefined;
@@ -4260,6 +4265,7 @@ function companyFeeTarget(db: ReturnType<typeof getDb>, key: string) {
 
 function applyRatesRules(db: ReturnType<typeof getDb>, updates: Array<{ key: string; value: string }>, actor: { userId: string; role: string }, reason: string) {
   const now = nowNairobiISO();
+  const repriced: string[] = [];
   runInTx(db, () => {
     for (const u of updates) {
       if (rateChange(u.key)) {
@@ -4271,7 +4277,14 @@ function applyRatesRules(db: ReturnType<typeof getDb>, updates: Array<{ key: str
           VALUES (?, 'SME', ?, ?, ?, ?, ?, ?, ?)`).run(newId('ovr'), sme.id, sme.name, rule, u.value, reason, actor.userId, now);
         db.prepare(`INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, sme_id, action, entity_type, entity_id, before_json, after_json, reason, created_at)
           VALUES (?, 'RATES_RULES', ?, ?, 'ADMIN', ?, ?, 'SME', ?, ?, ?, ?, ?)`)
-          .run(newId('aud'), actor.userId, actor.role, sme.id, rule===COMPANY_PF_RULE?'COMPANY_PAYROLL_RATE_SET':'COMPANY_ADVANCE_RATE_SET', sme.id, JSON.stringify({ ratePct: before }), JSON.stringify({ ratePct: u.value || null }), reason, now);
+          .run(newId('aud'), actor.userId, actor.role, sme.id, loanTermForKey(u.key)?'COMPANY_LOAN_TERMS_SET':rule===COMPANY_PF_RULE?'COMPANY_PAYROLL_RATE_SET':'COMPANY_ADVANCE_RATE_SET', sme.id, JSON.stringify({ ...(loanTermForKey(u.key) ? { rule } : {}), ratePct: before }), JSON.stringify({ ...(loanTermForKey(u.key) ? { rule } : {}), ratePct: u.value || null }), reason, now);
+        const term = loanTermForKey(u.key);
+        for (const loan of term ? repriceOpenLoans(db, sme.id, [term.column]) : []) {
+          if (!repriced.includes(loan.facilityNo)) repriced.push(loan.facilityNo);
+          db.prepare(`INSERT INTO audit_events (id, correlation_id, actor_user_id, actor_role, portal, sme_id, action, entity_type, entity_id, before_json, after_json, reason, created_at)
+            VALUES (?, ?, ?, ?, 'ADMIN', ?, 'FACILITY_RATE_CHANGED', 'FACILITY', ?, ?, ?, ?, ?)`)
+            .run(newId('aud'), loan.facilityNo, actor.userId, actor.role, sme.id, loan.id, JSON.stringify(loan.before), JSON.stringify(loan.after), `Settings > Rates & Rules: ${reason}`, now);
+        }
         continue;
       }
       upsertConfigKey(db, u.key, String(u.value), 'POLICY', 'Policy rate/rule setting', 'Credit Policy', actor.userId, now);
@@ -4281,6 +4294,7 @@ function applyRatesRules(db: ReturnType<typeof getDb>, updates: Array<{ key: str
        VALUES (?, 'RATES_RULES', ?, ?, 'ADMIN', 'RATES_RULES_UPDATED', 'CONFIG_REGISTER', 'RATES_RULES', ?, ?, ?)`
     ).run(newId('aud'), actor.userId, actor.role, JSON.stringify(updates), reason, now);
   });
+  return repriced;
 }
 
 operationsRouter.post('/settings/change-requests/:id/decide', requirePortal('ADMIN'), requireSubmodule('settings:rates-rules'), requireCapability('canApprove'), (req, res) => {
@@ -4298,7 +4312,7 @@ operationsRouter.post('/settings/change-requests/:id/decide', requirePortal('ADM
   const updates = JSON.parse(request.payload_json) as Array<{ key: string; value: string }>;
   if (decision === 'APPROVE') {
     for (const u of updates) {
-      const err = rateChange(u.key) ? (companyFeeTarget(db, u.key) ? (u.key.startsWith(COMPANY_FEE_PREFIX) && u.value!=='' && Number(u.value)===0?'A positive salary advance fee is required.':companyFeeError(u.value)) : 'This company no longer exists. Reject the change.') : validatePolicyUpdate(u.key, u.value);
+      const err = rateChange(u.key) ? (companyFeeTarget(db, u.key) ? (u.key.startsWith(COMPANY_FEE_PREFIX) && u.value!=='' && Number(u.value)===0?'A positive salary advance fee is required.':rateError(u.key,u.value)) : 'This company no longer exists. Reject the change.') : validatePolicyUpdate(u.key, u.value);
       if (err) return void res.status(409).json({ error: err });
     }
     const crossErr = policyCrossFieldError(db, new Map(updates.map((u) => [u.key, u.value])));
@@ -4365,6 +4379,7 @@ operationsRouter.post('/settings/rate-overrides', requirePortal('ADMIN'), requir
     res.status(404).json({ error: `${entityType} entity not found: ${entityId}` });
     return;
   }
+  if (entityType === 'SME') return void res.status(409).json({ error: 'Set company rates under Loan interest and fees by company, so they follow the approval rule.' });
   if (notes !== undefined && notes !== null && (typeof notes !== 'string' || notes.length > 500)) return void res.status(400).json({ error: 'Notes must be 500 characters or fewer.' });
   const authoritativeName = targetRow.name;
   const now = nowNairobiISO();

@@ -11,7 +11,7 @@ type Summary={
   reference:string;channel:string;amount:number;borrowerId:string;borrower:string;family:string;
   date:string;items:{ref:string;name:string;amount:number;balance:number}[];
   slip?:{ext:string;bytes:number;sha256:string};
-  instalment?:{expected:number;interest:number;principal:number};
+  instalment?:{clears?:boolean;expected:number;interest:number;principal:number};
   statement?:string;invoice?:string;drawdown?:string;promise?:string;
 };
 type Stored={id:string;kind:Kind;record_id:string;reference:string;channel:string;family:string;maker:string;summary_json:string;payload_json:string;status:string};

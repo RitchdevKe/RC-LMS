@@ -1,6 +1,7 @@
 import { TenorField } from '../../components/common/TenorField';
 import { hasMinimum, tenorLabel } from '../../utils/loanTerms';
-import { canBackdate, LoanDateField, LoanRateField, PayoutNote, rateBps } from './LoanDateField';
+import { ApplicationRepaymentDay } from '../../components/InstalmentPlan';
+import { hasRepaymentDay, LoanRepaymentDay, canBackdate, LoanDateField, LoanTermsFields, PayoutNote, TERMS_NOTE, termsBody, termsText, type LoanTerms } from './LoanDateField';
 import { ceiling, PayrollQuote } from '../../components/PayrollQuote';
 import {IndividualQuote} from './IndividualQuote';
 import { NumberField } from '../../components/common/NumberField';
@@ -115,6 +116,7 @@ export const CreditModule: React.FC<CreditModuleProps> = ({
     requestedAmountKes: 0,
     tenorDays: 0,
     tenorMonths: undefined as number | undefined,
+    repaymentDay: undefined as number | undefined,
     purpose: '',
     monthlyRevenueKes: 0,
     monthlyExpenseKes: 0,
@@ -130,8 +132,10 @@ export const CreditModule: React.FC<CreditModuleProps> = ({
   const [rationale, setRationale] = useState('Cash flow, KYB/KYC, and collateral verified per MKASH credit policy.');
   const [disburseImmediately, setDisburseImmediately] = useState(true);
   const [loanDate, setLoanDate] = useState('');
-  const [loanRate, setLoanRate] = useState('');
-  useEffect(() => setLoanRate(''), [decisionModal?.id]);
+  const [loanTerms, setLoanTerms] = useState<LoanTerms>({});
+  const [newTerms, setNewTerms] = useState<LoanTerms>({});
+  const [loanDay, setLoanDay] = useState<number | undefined>();
+  useEffect(() => { setLoanTerms(termsText(decisionModal?.terms)); setLoanDay(decisionModal?.repayment_day ?? undefined); }, [decisionModal?.id]);
   // Each product's own limits, so the form checks the same minimum and maximum as the server.
   const [products, setProducts] = useState<Array<{ id: string; name: string; family: string; structure: string; status: string; is_default: number;
     version: number; fee_bps:number; interest_rate_bps: number; min_amount_cents: number; max_amount_cents: number }>>([]);
@@ -163,7 +167,7 @@ export const CreditModule: React.FC<CreditModuleProps> = ({
     const pick=offered(type).find(p=>p.id===productId)||offered(type).find(p=>p.is_default)||offered(type)[0];
     setAppForm(prev=>({...prev,borrowerType:person?'INDIVIDUAL':'SME',borrowerId:borrower?.id||'',
       productFamily:type,productId:pick?.id||'',
-      structure:pf||pick?.structure==='REVOLVING'?'REVOLVING':'TERM',requestedAmountKes:pf?ceiling(borrower?.confirmedPayrollCents,limit?.fee_bps??pick?.fee_bps,limit?.available)/100:0,tenorDays:person||pf?30:180,tenorMonths:person||pf?undefined:6,purpose:'',monthlyRevenueKes:0,monthlyExpenseKes:0}));
+      structure:pf||pick?.structure==='REVOLVING'?'REVOLVING':'TERM',requestedAmountKes:pf?ceiling(borrower?.confirmedPayrollCents,limit?.fee_bps??pick?.fee_bps,limit?.available)/100:0,tenorDays:person||pf?30:180,tenorMonths:person||pf?undefined:6,repaymentDay:undefined,purpose:'',monthlyRevenueKes:0,monthlyExpenseKes:0}));
   };
   useEffect(()=>{
     if(!creditStart||!smes.length)return;
@@ -177,6 +181,8 @@ export const CreditModule: React.FC<CreditModuleProps> = ({
   const selectedLimit=company?.payrollLimits?.find((f:any)=>f.id===payrollLimit);
   const minKes=appForm.productFamily==='PAYROLL_FINANCING'?0.01:product&&hasMinimum(product.family)?product.min_amount_cents/100:0.01;
   const maxKes=appForm.productFamily==='PAYROLL_FINANCING'?Math.min(ceiling(company?.confirmedPayrollCents,selectedLimit?.fee_bps??product?.fee_bps,selectedLimit?.available),product?.max_amount_cents??Infinity)/100:product?product.max_amount_cents/100:undefined;
+  const ownTerms=company&&product&&canBackdate({product_family:appForm.productFamily,borrower_type:appForm.borrowerType})?company.loanTerms?.[product.id]:null;
+  useEffect(()=>setNewTerms(termsText(ownTerms)),[newAppOpen,appForm.borrowerId,product?.id,!!ownTerms]);
   const structures=product?.structure.split('_OR_')||['TERM'];
   const structure=(structures.includes(appForm.structure)?appForm.structure:structures[0]) as 'TERM'|'REVOLVING'|'ADVANCE';
   const blocked=!appForm.borrowerId||!product||(!individual&&!(appForm.productFamily==='PAYROLL_FINANCING'?company?.payroll_financing_enabled:company?.working_capital_enabled));
@@ -252,7 +258,8 @@ export const CreditModule: React.FC<CreditModuleProps> = ({
           rationale,
           disburseImmediately:decision==='APPROVE'&&disburseImmediately&&decisionModal.product_family!=='PAYROLL_FINANCING',
           loanDate: decision==='APPROVE'&&canBackdate(decisionModal)&&loanDate||undefined,
-          interestRateBps: decision==='APPROVE'&&canBackdate(decisionModal)?rateBps(loanRate):undefined,
+          ...(decision==='APPROVE'&&canBackdate(decisionModal)?termsBody(loanTerms):{}),
+          repaymentDay: decision==='APPROVE'&&hasRepaymentDay(decisionModal)?loanDay??null:undefined,
           conditions: decision === 'CONDITIONALLY_APPROVE' ? selectedConditions : [],
         }),
       });
@@ -446,12 +453,14 @@ export const CreditModule: React.FC<CreditModuleProps> = ({
                   </div>
 
                   <div className="space-y-4 p-5 text-xs">
+                    {hasRepaymentDay(selectedApp) && <ApplicationRepaymentDay key={selectedApp.id} app={selectedApp} canEdit={canAdd} onSaved={onReload} />}
+                    {selectedApp.terms && <p className="rounded-xl border border-[#DCE4F2] p-3"><b>Interest and fees</b><br />{selectedApp.terms.interest_rate_bps / 100}% a month · Processing fee {selectedApp.terms.fee_bps / 100}% · Access fee {selectedApp.terms.access_fee_bps / 100}% · Maintenance fee {selectedApp.terms.maintenance_fee_bps / 100}%</p>}
                     <details className="rounded-xl border border-[#DCE4F2] p-3">
                       <summary className="cursor-pointer font-semibold">Submission sources</summary>
                       <p className="mt-2">Borrower: {selectedApp.borrower_type} · {selectedApp.borrower_id}</p>
                       {selectedApp.submission_product_id ? <>
                         <p>Product: {selectedApp.submission_product_id} · version {selectedApp.submission_product_version}</p>
-                        <p>Interest: {selectedApp.submission_interest_bps / 100}% ({selectedApp.submission_interest_period}) · Fee: {selectedApp.submission_fee_bps / 100}% · Access: {selectedApp.submission_access_bps / 100}% · Maintenance: {selectedApp.submission_maintenance_bps / 100}%</p>
+                        <p>Product interest: {selectedApp.submission_interest_bps / 100}% ({selectedApp.submission_interest_period}) · Fee: {selectedApp.submission_fee_bps / 100}% · Access: {selectedApp.submission_access_bps / 100}% · Maintenance: {selectedApp.submission_maintenance_bps / 100}%</p>
                         <p>Documents: {JSON.parse(selectedApp.submission_documents).map((d: {id: string; version: number; status: string}) => d.id + ' v' + d.version + ' (' + d.status + ')').join(', ') || 'None recorded at submission'}</p>
                         <p>External checks: {JSON.parse(selectedApp.submission_checks).map((c: {id: string; reference: string; status: string}) => c.id + ' · ' + c.reference + ' (' + c.status + ')').join(', ') || 'None recorded at submission'}</p>
                       </> : <p>Historical application. Submission-time evidence and rate snapshot unavailable.</p>}
@@ -735,7 +744,7 @@ export const CreditModule: React.FC<CreditModuleProps> = ({
             try {
               await apiFetch('/credit/applications', {
                 method: 'POST',
-                body: JSON.stringify({...appForm,structure,...(appForm.productFamily==='PAYROLL_FINANCING'?{payrollPurpose:payrollLimit?'LOAN':'LIMIT',payrollLimitId:payrollLimit||undefined}:{}),productId:product?.id,borrowerType:group,expectedVersion:product?.version}),
+                body: JSON.stringify({...appForm,structure,...(appForm.productFamily==='PAYROLL_FINANCING'?{payrollPurpose:payrollLimit?'LOAN':'LIMIT',payrollLimitId:payrollLimit||undefined}:{}),...(ownTerms?termsBody(newTerms,ownTerms):{}),productId:product?.id,borrowerType:group,expectedVersion:product?.version}),
               });
               setNewAppOpen(false);
               setAppForm((prev) => ({ ...prev, purpose: '', collateralSummary: '', technicalNotes: '' }));
@@ -830,11 +839,13 @@ export const CreditModule: React.FC<CreditModuleProps> = ({
                 <select className="mt-1 w-full rounded-xl border px-3 py-2" value={appForm.tenorDays} onChange={e=>setAppForm({...appForm,tenorDays:Number(e.target.value)})}>
                   {[1,2,3].map(n=><option key={n} value={30*n}>{n} month{n>1?'s':''}</option>)}
                 </select></label>:appForm.productFamily!=='PAYROLL_FINANCING'?<div><span className="mb-1 block font-bold text-[#162E6E]">Loan tenure</span>
-                <TenorField value={appForm} onChange={next=>setAppForm(prev=>({...prev,...next}))}/></div>:<label className="block font-bold text-[#162E6E]">Tenor (Days)
+                <TenorField instalments={structure==='TERM'} value={appForm} onChange={next=>setAppForm(prev=>({...prev,...next}))}/></div>:<label className="block font-bold text-[#162E6E]">Tenor (Days)
                 <NumberField required min={30} max={payrollLimit?30:3650} disabled={!!payrollLimit} value={appForm.tenorDays||''} onChange={e=>setAppForm({...appForm,tenorDays:Number(e.target.value)})} className="mt-1 w-full rounded-xl border px-3 py-2" />
               </label>}
             </div>
           </div>
+
+          {ownTerms&&<LoanTermsFields value={newTerms} onChange={setNewTerms} standard={ownTerms} note={TERMS_NOTE}/>}
 
           <input
             required
@@ -848,7 +859,7 @@ export const CreditModule: React.FC<CreditModuleProps> = ({
           {individual&&<IndividualQuote amount={Math.round(appForm.requestedAmountKes*100)} days={appForm.tenorDays} rate={product?.interest_rate_bps??0}/>}
           {payrollLimit&&<PayrollQuote amount={appForm.requestedAmountKes} net={company?.confirmedPayrollCents} line={selectedLimit} choose={n=>setAppForm(prev=>({...prev,requestedAmountKes:n}))}/>}
           {payrollLimit && !maxKes && <p role="alert">No confirmed payroll or available credit. Review the roster and limit first.</p>}
-          {!payrollLimit&&product&&!!maxKes&&<p>{(product.interest_rate_bps/100).toFixed(2)}% a month. {hasMinimum(product.family)?`Amounts from KES ${minKes.toLocaleString()} to KES ${maxKes.toLocaleString()}`:`Any amount up to KES ${maxKes.toLocaleString()}`}.</p>}
+          {!payrollLimit&&product&&!!maxKes&&<p>{ownTerms?'':(product.interest_rate_bps/100).toFixed(2)+'% a month. '}{hasMinimum(product.family)?`Amounts from KES ${minKes.toLocaleString()} to KES ${maxKes.toLocaleString()}`:`Any amount up to KES ${maxKes.toLocaleString()}`}.</p>}
           {!individual&&!isScorecardApplicable(appForm.productFamily) && (
             <div className="rounded-xl border border-[#17803A]/35 bg-[#F2FAF3] px-3 py-2 text-[11px] text-[#126430]">
               <strong>Fully Secured Product:</strong> {appForm.productFamily.replace('_', ' ')} is exempt from Alternative-Data Risk Scoring (which applies only to Working Capital & Digital Infrastructure Financing).
@@ -975,7 +986,7 @@ export const CreditModule: React.FC<CreditModuleProps> = ({
             {decisionModal.product_family!=='INDIVIDUAL_LOAN' && decisionModal.product_family !== 'PAYROLL_FINANCING' && disburseImmediately && (
               <PayoutNote />
             )}
-            {canBackdate(decisionModal)&&<><LoanDateField value={loanDate} onChange={setLoanDate}/><LoanRateField value={loanRate} onChange={setLoanRate}/></>}
+            {canBackdate(decisionModal)&&<><LoanDateField value={loanDate} onChange={setLoanDate}/><LoanTermsFields value={loanTerms} onChange={setLoanTerms} standard={decisionModal.terms} note={TERMS_NOTE}/>{hasRepaymentDay(decisionModal)&&<LoanRepaymentDay value={loanDay} onChange={setLoanDay}/>}</>}
 
             <div className="grid grid-cols-2 gap-2">
               {decisionModal.product_family==='INDIVIDUAL_LOAN'?

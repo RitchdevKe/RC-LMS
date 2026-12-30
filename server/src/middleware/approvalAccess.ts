@@ -1,4 +1,5 @@
 import type { RequestHandler } from 'express';
+import { LOAN_TERMS } from '../domain/loanTerms.js';
 import { ApprovalError,authorizeStep,policy,reviewState } from '../domain/approvalRules.js';
 import { getDb,runInTx } from '../db/index.js';
 import { requireCapability, requireSubmodule } from './auth.js';
@@ -50,12 +51,18 @@ function signOrRun(kind: keyof typeof sources, req: Parameters<RequestHandler>[0
   const id = recordId ?? String(req.params.docId ?? req.params.id);
   const key = controlKey[kind];
   const b = req.body || {};
-  const proposal = kind==='batch' && req.path.endsWith('/disburse-mpesa') ? {rail:'MPESA_B2C',...b} : { decision: b.action ?? b.status ?? b.attributionStatus ?? b.reviewStatus ?? b.decision ?? null, invoiceId: b.invoiceId ?? null, smeId: b.smeId ?? null };
+  const proposal = kind==='batch' && req.path.endsWith('/disburse-mpesa') ? {rail:'MPESA_B2C',...b} : { decision: b.action ?? b.status ?? b.attributionStatus ?? b.reviewStatus ?? b.decision ?? null, invoiceId: b.invoiceId ?? null, smeId: b.smeId ?? null, ...(kind==='credit' && b.decision==='APPROVE' ? loanTerms(b) : {}) };
   const outcome = evaluateApproval(db, key, id, req.auth!, maker, proposal);
   if (outcome.kind === 'forbidden') return void res.status(403).json({ error: 'An independent checker must decide this record. ' + outcome.error });
-  if (outcome.kind === 'conflict') return void res.status(409).json({ error: outcome.error });
+  if (outcome.kind === 'conflict') {
+    const first = kind==='credit' && db.prepare('SELECT actor_name, terms FROM approval_signatures WHERE action_key=? AND record_id=? AND terms IS NOT NULL ORDER BY signed_at, rowid').get(key, id);
+    return void res.status(409).json({ error: first ? `${first.actor_name} approved these terms: ${first.terms}. Enter the same terms to approve, or decline the application.` : outcome.error });
+  }
   if (outcome.kind === 'pending') {
-    runInTx(db, outcome.commit);
+    runInTx(db, () => {
+      outcome.commit();
+      if (kind==='credit' && b.decision==='APPROVE') db.prepare('UPDATE approval_signatures SET terms=? WHERE action_key=? AND record_id=? AND actor=?').run(describeTerms(b), key, id, req.auth!.userId);
+    });
     return void res.status(202).json({ approvalPending: true, signed: outcome.signed, required: outcome.required, message: outcome.message });
   }
   runInTx(db, () => {
@@ -109,6 +116,14 @@ export function approvalAccess(kind: keyof typeof sources, capability: 'canEdit'
   };
 }
 
+/** Loan terms chosen at approval. Every approver must sign the same ones. */
+const loanTerms = (b: any) => ({ disburse: b.disburseImmediately !== false, loanDate: b.loanDate || null, rates: LOAN_TERMS.map((t) => b[t.field] ?? null), day: b.repaymentDay ?? null });
+function describeTerms(b: any) {
+  const t = loanTerms(b);
+  return [t.disburse ? 'paid out on approval' : 'not paid out on approval', t.loanDate ? `starts ${t.loanDate}` : 'starts on the approval date',
+    ...LOAN_TERMS.flatMap((x, i) => (t.rates[i] === null ? [] : [`${x.label.toLowerCase()} ${Number(t.rates[i]) / 100}%`])), t.day ? `repayment date ${t.day} of each month` : 'no set repayment date'].join(', ');
+}
+
 type Kind=keyof typeof sources;
 const tables:Record<Kind,string>={batch:'payroll_batches',cheque:'payment_receipts',credit:'credit_applications',
   commission:'commission_accruals',referral:'affiliate_referrals',kyc:'documents',risk:'credit_score_documents'};
@@ -118,7 +133,8 @@ function proposalFor(kind:Kind,b:any){
     case 'batch':return {release:true};
     case 'cheque':return b.action==='CLEAR'?{action:'CLEAR',invoiceId:b.invoiceId||null}:null;
     case 'credit':return ['APPROVE','CONDITIONALLY_APPROVE'].includes(b.decision)?
-      {decision:b.decision,rationale:b.rationale,conditions:b.conditions||[],disburseImmediately:b.disburseImmediately!==false,statementRef:b.statementRef||'',...(b.loanDate?{loanDate:b.loanDate}:{})}:null;
+      {decision:b.decision,rationale:b.rationale,conditions:b.conditions||[],disburseImmediately:b.disburseImmediately!==false,statementRef:b.statementRef||'',...(b.loanDate?{loanDate:b.loanDate}:{}),
+        ...Object.fromEntries(LOAN_TERMS.filter(t=>b[t.field]!=null).map(t=>[t.field,b[t.field]])),...(b.repaymentDay!=null?{repaymentDay:b.repaymentDay}:{})}:null;
     case 'referral':return b.attributionStatus==='APPROVED'?{smeId:b.smeId,activationDate:b.activationDate||null}:null;
     case 'kyc':return b.status==='VERIFIED'?{status:'VERIFIED'}:null;
     case 'commission':return b.status==='APPROVED'?{status:'APPROVED'}:null;

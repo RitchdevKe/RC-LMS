@@ -370,7 +370,7 @@ financeRouter.post(
       if(hold({...(slip?{slip}:{}),reference:externalRef.trim(),channel,amount:amountCents,date:vDate,borrowerId:fac.obligor_id,borrower:fac.obligor_name,
         family:fac.product_family,statement:statement?String(statement.id):undefined,invoice:invoice?String(invoice.invoice_no):undefined,
         drawdown:drawdownId?String(db.prepare('SELECT drawdown_no FROM facility_drawdowns WHERE id=?').get(drawdownId)?.drawdown_no):undefined,
-        ...(allocation.plan?{instalment:{expected:allocation.plan.expectedNowCents,interest:allocation.interestCents,principal:allocation.principalCents}}:{}),
+        ...(allocation.plan?{instalment:{expected:allocation.plan.expectedNowCents,interest:allocation.interestCents,principal:allocation.principalCents,...(amountCents>=allocation.plan.payoffCents?{clears:true}:{})}}:{}),
         items:[{ref:fac.facility_no,name:fac.obligor_name,amount:amountCents,balance:outstandingCents}]}))return;
       const cnt = (db.prepare(`SELECT COUNT(*) AS cnt FROM payment_receipts`).get() as { cnt: number }).cnt;
       const rcpId = newId('rcp');

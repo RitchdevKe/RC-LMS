@@ -2,7 +2,22 @@ import type { DatabaseSync } from 'node:sqlite';
 import { dueMonth } from './borrowerProducts.js';
 import { addCalendarDaysISO, todayNairobiISO } from './money.js';
 
-type Tenor = { tenor_days: number; tenor_months?: number | null };
+type Tenor = { tenor_days: number; tenor_months?: number | null; repayment_day?: number | null };
+
+/** The agreed day in the month nearest to `target`, always after `after`. Short months use their last day. */
+export function nearestDay(target: string, day: number, after: string): string {
+  const options = [-1, 0, 1, 2].map((n) => onDay(target, n, day)).filter((d) => d > after);
+  const gap = (d: string) => Math.abs(Date.parse(d) - Date.parse(target));
+  return options.reduce((best, d) => (gap(d) < gap(best) ? d : best));
+}
+/** The given day of the month, `months` after the month of `date`. */
+export const onDay = (date: string, months: number, day: number) => dueMonth(`${date.slice(0, 8)}${String(day).padStart(2, '0')}`, months);
+
+/** Due date of a monthly instalment: the agreed repayment day, or the day of the month the loan started. */
+export const monthlyDue = (start: string, i: number, day?: number | null) => (day ? onDay(nearestDay(dueMonth(start, 1), day, start), i - 1, day) : dueMonth(start, i));
+
+export const REPAYMENT_DAY_RULE = 'Choose a repayment date from the 1st to the 31st.';
+export const validRepaymentDay = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= 31;
 
 /** Why a loan or payout date cannot be used, or null. Past dates are fine; future dates and typing slips are not. */
 export function pastDateError(value: unknown, label = 'loan date'): string | null {
@@ -27,11 +42,11 @@ export function beforeLoanError(fac: { facility_no: string; start_date?: string 
 
 /** Months run to the same day of the month; days are counted exactly. */
 export function maturityOf(start: string, app: Tenor): string {
-  return app.tenor_months ? dueMonth(start, app.tenor_months) : addCalendarDaysISO(start, app.tenor_days || 180);
+  return app.tenor_months ? monthlyDue(start, app.tenor_months, app.repayment_day) : addCalendarDaysISO(start, app.tenor_days || 180);
 }
 
 /** First instalment: a month in, or at maturity when the loan is shorter than that. */
 export function firstDueOf(start: string, app: Tenor): string {
-  const due = app.tenor_months ? dueMonth(start, 1) : addCalendarDaysISO(start, 30), maturity = maturityOf(start, app);
+  const due = app.tenor_months ? monthlyDue(start, 1, app.repayment_day) : addCalendarDaysISO(start, 30), maturity = maturityOf(start, app);
   return due < maturity ? due : maturity;
 }

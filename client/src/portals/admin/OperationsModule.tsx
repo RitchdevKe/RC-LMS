@@ -1,5 +1,5 @@
 import { tenorLabel } from '../../utils/loanTerms';
-import { canBackdate, LoanDateField, LoanRateField, PayoutNote, rateBps } from './LoanDateField';
+import { hasRepaymentDay, LoanRepaymentDay, canBackdate, LoanDateField, LoanTermsFields, PayoutNote, TERMS_NOTE, termsBody, termsText, type LoanTerms } from './LoanDateField';
 import {IndividualQuote} from './IndividualQuote';
 import { NumberField } from '../../components/common/NumberField';
 import { ApprovalPending } from '../../api/client';
@@ -245,7 +245,7 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
     decision: 'APPROVE' as 'APPROVE' | 'CONDITIONALLY_APPROVE' | 'DECLINE',
     rationale: '',
     disburseImmediately: false,
-    loanDate: '', loanRate: '',
+    loanDate: '', terms: {} as LoanTerms, repaymentDay: undefined as number | undefined,
   });
 
   const [newTaskOpen, setNewTaskOpen] = useState(false);
@@ -467,13 +467,14 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
     await runAction(`decide-${creditDecisionModal.id}`, async () => {
       const saved = await apiFetch<{ payoutRef?: string }>(`/credit/applications/${creditDecisionModal.id}/decide`, {
         method: 'POST',
-        body: JSON.stringify({ ...creditDecisionForm, approvalInbox: true,
+        body: JSON.stringify({ ...creditDecisionForm, terms: undefined, interestRateBps: undefined, feeBps: undefined, accessFeeBps: undefined, maintenanceFeeBps: undefined, approvalInbox: true,
           loanDate: creditDecisionForm.decision === 'APPROVE' && canBackdate(creditDecisionModal) && creditDecisionForm.loanDate || undefined,
-          interestRateBps: creditDecisionForm.decision === 'APPROVE' && canBackdate(creditDecisionModal) ? rateBps(creditDecisionForm.loanRate) : undefined }),
+          ...(creditDecisionForm.decision === 'APPROVE' && canBackdate(creditDecisionModal) ? termsBody(creditDecisionForm.terms) : {}),
+          repaymentDay: creditDecisionForm.decision === 'APPROVE' && hasRepaymentDay(creditDecisionModal) ? creditDecisionForm.repaymentDay ?? null : undefined }),
       });
       onNotify(`Credit decision (${creditDecisionForm.decision}) recorded for ${creditDecisionModal.application_no}.${saved.payoutRef ? ` Payout reference: ${saved.payoutRef}.` : ''}`);
       setCreditDecisionModal(null);
-      setCreditDecisionForm({ decision: 'APPROVE', rationale: '', disburseImmediately: false, loanDate: '', loanRate: '' });
+      setCreditDecisionForm({ decision: 'APPROVE', rationale: '', disburseImmediately: false, loanDate: '', terms: {} as LoanTerms, repaymentDay: undefined as number | undefined });
       onReload();
     });
   };
@@ -1355,8 +1356,9 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
                             type="button"
                             onClick={() => {
                               setCreditDecisionModal(a);
-                              setCreditDecisionForm(opsData.approvalProgress?.find(p=>p.kind==='credit'&&p.id===a.id)?.proposal ??
-                                { decision: 'APPROVE', rationale: '', disburseImmediately: a.product_family==='INDIVIDUAL_LOAN', loanDate: '', loanRate: '' });
+                              const signed = opsData.approvalProgress?.find(p=>p.kind==='credit'&&p.id===a.id)?.proposal;
+                              setCreditDecisionForm({ decision: 'APPROVE', rationale: '', disburseImmediately: a.product_family==='INDIVIDUAL_LOAN', loanDate: '', ...signed,
+                                terms: signed ? termsText({ interest_rate_bps: signed.interestRateBps, fee_bps: signed.feeBps, access_fee_bps: signed.accessFeeBps, maintenance_fee_bps: signed.maintenanceFeeBps }) : termsText(a.terms), repaymentDay: (signed ? signed.repaymentDay : a.repayment_day) ?? undefined });
                             }}
                             className="rounded-xl bg-[#17803A] px-3 py-1.5 font-bold text-white hover:bg-[#126430]"
                           >
@@ -2573,7 +2575,8 @@ export const OperationsModule: React.FC<OperationsModuleProps> = ({
               )}
               {creditDecisionForm.decision === 'APPROVE' && canBackdate(creditDecisionModal) &&
                 <><LoanDateField value={creditDecisionForm.loanDate} onChange={(loanDate) => setCreditDecisionForm({ ...creditDecisionForm, loanDate })} />
-                <LoanRateField value={creditDecisionForm.loanRate} onChange={(loanRate) => setCreditDecisionForm({ ...creditDecisionForm, loanRate })} /></>}
+                <LoanTermsFields value={creditDecisionForm.terms} onChange={(terms) => setCreditDecisionForm({ ...creditDecisionForm, terms })} standard={creditDecisionModal.terms} note={TERMS_NOTE} />
+                {hasRepaymentDay(creditDecisionModal) && <LoanRepaymentDay value={creditDecisionForm.repaymentDay} onChange={(repaymentDay) => setCreditDecisionForm({ ...creditDecisionForm, repaymentDay })} />}</>}
               <div>
                 <label className="mb-1 block font-bold text-[#162E6E]">Mandatory Decision Rationale (Audited)</label>
                 <textarea

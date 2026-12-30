@@ -1257,6 +1257,10 @@ function openDatabase(resolved: string): DatabaseSync {
   // The day a loan began, which can be earlier than the day it was recorded.
   if (!hasColumn(db, 'facilities', 'start_date')) db.exec('ALTER TABLE facilities ADD COLUMN start_date TEXT');
   // Set when the borrower chose months: the loan then ends on the same day of the month, not after 30-day blocks.
+  if (!hasColumn(db, 'approval_signatures', 'terms')) db.exec('ALTER TABLE approval_signatures ADD COLUMN terms TEXT');
+  // Interest and fees staff entered on the application. Empty means the company's or product's own terms.
+  for (const c of ['interest_rate_bps', 'fee_bps', 'access_fee_bps', 'maintenance_fee_bps']) if (!hasColumn(db, 'credit_applications', c)) db.exec(`ALTER TABLE credit_applications ADD COLUMN ${c} INTEGER`);
+  for (const t of ['credit_applications', 'facilities']) if (!hasColumn(db, t, 'repayment_day')) db.exec(`ALTER TABLE ${t} ADD COLUMN repayment_day INTEGER`);
   if (!hasColumn(db, 'credit_applications', 'tenor_months')) db.exec('ALTER TABLE credit_applications ADD COLUMN tenor_months INTEGER');
   db.exec(APPLICATION_SOURCE_TRIGGER);
   installRecordProvenance(db);

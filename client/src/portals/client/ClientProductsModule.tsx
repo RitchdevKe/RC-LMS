@@ -1,3 +1,4 @@
+import { ApplicationRepaymentDay } from '../../components/InstalmentPlan';
 import { TenorField, type Tenor } from '../../components/common/TenorField';
 import { amountRange, tenorLabel } from '../../utils/loanTerms';
 import {IndividualProduct} from './IndividualProduct';
@@ -46,6 +47,7 @@ export interface ClientApplyFormState {
   requestedAmountKes: number;
   tenorDays: number;
   tenorMonths?: number;
+  repaymentDay?: number;
   purpose: string;
   monthlyRevenueKes: number;
   monthlyExpenseKes: number;
@@ -88,6 +90,7 @@ interface ApplicationRow {
   requested_amount_cents: number;
   tenor_days: number;
   tenor_months?: number | null;
+  repayment_day?: number | null;
   purpose: string;
   drr_cents?: number;
   mrr_cents?: number;
@@ -309,6 +312,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
     amountKes: number;
     tenorDays: number;
   tenorMonths?: number;
+  repaymentDay?: number;
     purpose: string;
     monthlyRevenueKes: number;
     monthlyExpenseKes: number;
@@ -322,6 +326,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
     amountKes: number;
     tenorDays: number;
   tenorMonths?: number;
+  repaymentDay?: number;
     purpose: string;
     monthlyRevenueKes: number;
     monthlyExpenseKes: number;
@@ -606,6 +611,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
       amountKes: nextAmt,
       tenorDays: (opts.tenor || applyForm).tenorDays,
       tenorMonths: (opts.tenor || applyForm).tenorMonths,
+      repaymentDay: applyForm.repaymentDay,
       purpose: applyForm.purpose,
       monthlyRevenueKes: applyForm.monthlyRevenueKes,
       monthlyExpenseKes: applyForm.monthlyExpenseKes,
@@ -634,6 +640,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
           requestedAmountKes: quickApplyModal.amountKes,
           tenorDays: quickApplyModal.tenorDays,
           tenorMonths: quickApplyModal.tenorMonths,
+          repaymentDay: quickApplyModal.repaymentDay,
           purpose: quickApplyModal.purpose.trim(),
           monthlyRevenueKes: quickApplyModal.monthlyRevenueKes,
           monthlyExpenseKes: quickApplyModal.monthlyExpenseKes,
@@ -726,6 +733,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
           requestedAmountKes: applyForm.requestedAmountKes,
           tenorDays: applyForm.tenorDays,
           tenorMonths: applyForm.tenorMonths,
+          repaymentDay: applyForm.repaymentDay,
           purpose: applyForm.purpose.trim(),
           monthlyRevenueKes: applyForm.monthlyRevenueKes,
           monthlyExpenseKes: applyForm.monthlyExpenseKes,
@@ -789,6 +797,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
       amountKes: Math.round(Number(app.requested_amount_cents || 0) / 100),
       tenorDays: app.tenor_days || 180,
       tenorMonths: app.tenor_months || undefined,
+      repaymentDay: app.repayment_day || undefined,
       purpose: app.purpose || '',
       monthlyRevenueKes: Math.round(Number(app.monthly_revenue_cents || 0) / 100),
       monthlyExpenseKes: Math.round(Number(app.monthly_expense_cents || 0) / 100),
@@ -818,6 +827,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
           requestedAmountKes: cloneModal.amountKes,
           tenorDays: cloneModal.tenorDays,
           tenorMonths: cloneModal.tenorMonths,
+          repaymentDay: cloneModal.repaymentDay,
           purpose: cloneModal.purpose.trim(),
           monthlyRevenueKes: cloneModal.monthlyRevenueKes,
           monthlyExpenseKes: cloneModal.monthlyExpenseKes,
@@ -1724,7 +1734,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
 
                   <div>
                     <label className="block font-semibold text-slate-600 mb-1.5">Loan tenure</label>
-                    <TenorField value={applyForm} onChange={(next) => setApplyForm((prev) => ({ ...prev, ...next }))} />
+                    <TenorField instalments={applyForm.structure === 'TERM'} value={applyForm} onChange={(next) => setApplyForm((prev) => ({ ...prev, ...next }))} />
                   </div>
 
                   <div className="flex justify-end pt-2 border-t border-slate-100">
@@ -2499,6 +2509,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
                 </button>
               </div>
 
+              {selectedApp.structure === 'TERM' && !!selectedApp.tenor_months && !!user.smeId && <ApplicationRepaymentDay key={selectedApp.id} app={selectedApp} canEdit={!user.isPreview} onSaved={onReload} />}
               <div className="rounded-2xl bg-[#F7F9FE] border border-[#DCE4F2] p-4 grid grid-cols-2 gap-3">
                 <div>
                   <span className="text-[#4A5878]">Requested Amount</span>
@@ -2684,7 +2695,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
               </div>
               <div>
                 <label className="block font-semibold text-slate-600 mb-1">Loan tenure</label>
-                <TenorField value={quickApplyModal} onChange={(next) => setQuickApplyModal({ ...quickApplyModal, ...next })} />
+                <TenorField instalments={quickApplyModal.structure === 'TERM'} value={quickApplyModal} onChange={(next) => setQuickApplyModal({ ...quickApplyModal, ...next })} />
               </div>
               <div>
                 <label className="block font-semibold text-slate-600 mb-1">Monthly Revenue (KES)</label>
@@ -2811,7 +2822,7 @@ export const ClientProductsModule: React.FC<ClientProductsModuleProps> = ({
               </div>
               <div>
                 <label className="block font-semibold text-slate-600 mb-1">Loan tenure</label>
-                <TenorField value={cloneModal} onChange={(next) => setCloneModal({ ...cloneModal, ...next })} />
+                <TenorField instalments={cloneModal.structure === 'TERM'} value={cloneModal} onChange={(next) => setCloneModal({ ...cloneModal, ...next })} />
               </div>
               <div>
                 <label className="block font-semibold text-slate-600 mb-1">Monthly Revenue (KES)</label>

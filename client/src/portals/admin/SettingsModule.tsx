@@ -35,6 +35,7 @@ import { AuthUser } from '../../types';
 import { Badge } from '../../components/common/Badge';
 import { AccessControl } from './AccessControl';
 import { COMPANY_PF_RULE, COMPANY_FEE_RULE, CompanyRates } from './CompanyRates';
+import { CompanyLoanRates, LOAN_RULES } from './CompanyLoanRates';
 import { useInitiatorMayApprove } from '../../hooks/useApprovalControls';
 
 export interface SettingsHubPayload {
@@ -145,12 +146,14 @@ export interface SettingsHubPayload {
     updated_by: string;
     updated_at: string;
   }>;
+  loanStandard?: Record<'interest_rate_bps' | 'fee_bps' | 'access_fee_bps' | 'maintenance_fee_bps', number>;
   overrideTargets?: Array<{
     entityType: 'AFFILIATE' | 'SME';
     id: string;
     name: string;
     meta: string;
     advances?: boolean;
+    borrows?: boolean;
   }>;
   loginActivity?: Array<{
     id: string;
@@ -1468,13 +1471,14 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
   // =========================================================================
   if (sub === 'rates-rules') {
     const filteredTargets = overrideTargets.filter((t) => {
+      if (t.entityType !== 'AFFILIATE') return false;
       const q = overrideSearch.trim().toLowerCase();
       if (!q) return true;
       return `${t.name} ${t.meta} ${t.entityType}`.toLowerCase().includes(q);
     });
 
     const standardPct = Number(cfgMap.get('SA_PROCESSING_FEE_BPS') ?? 1000) / 100;
-    const partnerOverrides = rateOverrides.filter((r) => r.rule_key !== COMPANY_FEE_RULE && r.rule_key !== COMPANY_PF_RULE);
+    const partnerOverrides = rateOverrides.filter((r) => r.rule_key !== COMPANY_FEE_RULE && r.rule_key !== COMPANY_PF_RULE && !LOAN_RULES.includes(r.rule_key));
     const saveCompanyRate = async (key: string, value: string, reason: string, name: string) => {
       setBusyKey('company-rate');
       try {
@@ -1491,6 +1495,16 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
       } finally {
         setBusyKey(null);
       }
+    };
+
+    const saveLoanRates = async (updates: Array<{ key: string; value: string }>, reason: string, name: string) => {
+      setBusyKey('company-rate');
+      try {
+        const res = await apiFetch<{ pendingApproval?: boolean; message?: string; repriced?: string[] }>('/operations/settings/rates-rules', { method: 'PUT', body: JSON.stringify({ updates, reason: reason || `Loan interest and fees for ${name}` }) });
+        onNotify(res.pendingApproval ? (res.message || 'Sent for approval.') : `Loan rates saved for ${name}.${res.repriced?.length ? ` Updated open loan${res.repriced.length > 1 ? 's' : ''} ${res.repriced.join(', ')}.` : ''}`);
+        onReload();
+        return true;
+      } catch (e) { onError(e instanceof Error ? e.message : 'Unable to save these rates.'); return false; } finally { setBusyKey(null); }
     };
 
     const saveGlobalRatesRules = (e: React.FormEvent) => {
@@ -1613,6 +1627,7 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
           </section>
         )}
 
+        <CompanyLoanRates data={settingsData} canEdit={canEdit} busy={busyKey === 'company-rate'} save={saveLoanRates} />
         <CompanyRates data={settingsData} standardPct={standardPct} canEdit={canEdit} busy={busyKey === 'company-rate'} save={saveCompanyRate} />
         <CompanyRates payroll data={settingsData} standardPct={Number((settingsData as any).payrollRateBps ?? 350)/100} canEdit={canEdit} busy={busyKey === 'company-rate'} save={saveCompanyRate} />
 
@@ -1813,7 +1828,7 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
           {/* Right 5 Cols: Partner & Obligor Custom Overrides */}
           <div className="lg:col-span-5 rounded-2xl border border-[#DCE4F2] bg-white p-5 space-y-4 shadow-xs text-xs">
             <h2 className="border-b border-[#DCE4F2] pb-2.5 text-sm font-extrabold text-[#162E6E]">
-              Partner &amp; Obligor Custom Overrides
+              Affiliate rates
             </h2>
 
             <div className="relative">
@@ -1821,7 +1836,7 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
               <input
                 value={overrideSearch}
                 onChange={(e) => setOverrideSearch(e.target.value)}
-                placeholder="Search affiliate partner or SME obligor to override..."
+                placeholder="Search affiliate partner..."
                 className="w-full rounded-xl border border-[#DCE4F2] py-2 pl-8 pr-3 text-xs focus:border-[#0149C5] focus:outline-none"
               />
             </div>
@@ -1836,8 +1851,8 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
                     type="button"
                     onClick={() => {
                       setSelectedOverrideTarget(t);
-                      setOverrideRuleKey(t.entityType === 'AFFILIATE' ? 'AFF_YEAR1_RATE_PCT' : 'CUSTOM_MONTHLY_RATE_PCT');
-                      setOverrideValue(t.entityType === 'AFFILIATE' ? '0.75' : '3.25');
+                      setOverrideRuleKey('AFF_YEAR1_RATE_PCT');
+                      setOverrideValue('0.75');
                     }}
                     className={`flex w-full items-center justify-between rounded-xl border px-3 py-2 text-left transition ${
                       isSel
@@ -1872,14 +1887,7 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
                       onChange={(e) => setOverrideRuleKey(e.target.value)}
                       className="w-full rounded-lg border border-[#DCE4F2] bg-white px-2.5 py-1.5"
                     >
-                      {selectedOverrideTarget.entityType === 'AFFILIATE' ? (
-                        <option value="AFF_YEAR1_RATE_PCT">Year-1 Rate % (0.25–1.00)</option>
-                      ) : (
-                        <>
-                          <option value="CUSTOM_MONTHLY_RATE_PCT">Custom Monthly Rate %</option>
-                          <option value="CUSTOM_ACCESS_FEE_PCT">Custom Access Fee %</option>
-                        </>
-                      )}
+                      <option value="AFF_YEAR1_RATE_PCT">Year-1 Rate % (0.25–1.00)</option>
                     </select>
                   </div>
                   <div>

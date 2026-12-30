@@ -179,6 +179,7 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
     requestedAmountKes: '',
     tenorDays: 360,
     tenorMonths: undefined as number | undefined,
+    repaymentDay: undefined as number | undefined,
     purpose: '',
     mrrKes: '',
     monthlyRevenueKes: '',
@@ -369,6 +370,7 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
       structure: meta.defaultStructure,
       tenorDays: family==='PAYROLL_FINANCING'?30:meta.defaultTenor,
       tenorMonths: undefined,
+      repaymentDay: undefined,
     }));
   };
 
@@ -418,6 +420,7 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
           requestedAmountKes: appForm.requestedAmountKes === '' ? undefined : Number(appForm.requestedAmountKes),
           tenorDays: appForm.tenorDays,
           tenorMonths: appForm.tenorMonths,
+          repaymentDay: appForm.repaymentDay,
           purpose: appForm.purpose.trim(),
           drrKes: policyPreview.drrKes,
           mrrKes: appForm.mrrKes === '' ? undefined : Number(appForm.mrrKes),
@@ -1300,7 +1303,7 @@ export const SmeFacilitiesModule: React.FC<SmeFacilitiesModuleProps> = ({
                     {appForm.productFamily === 'PAYROLL_FINANCING' ? 'Tenure (days)' : 'Loan tenure'}
                   </label>
                   {appForm.productFamily !== 'PAYROLL_FINANCING' ? (
-                    <TenorField value={appForm} onChange={(next) => setAppForm((prev) => ({ ...prev, ...next }))}
+                    <TenorField instalments={appForm.structure === 'TERM'} value={appForm} onChange={(next) => setAppForm((prev) => ({ ...prev, ...next }))}
                       className="rounded-xl border border-[#DCE4F2] bg-[#F7F9FE] px-3 py-2 text-xs font-bold text-[#162E6E]" />
                   ) : <><div className="flex items-center gap-1.5">
                     <input

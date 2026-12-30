@@ -4,6 +4,7 @@ import { resetDbForTests } from '../src/db/index.js';
 import { seedDatabase } from '../src/db/seed.js';
 import { createApp } from '../src/app.js';
 import { createSessionForUser } from '../src/middleware/auth.js';
+import { monthlyDue } from '../src/domain/loanDates.js';
 import { dueMonth } from '../src/domain/borrowerProducts.js';
 import { agreedInstalments, loanPlan } from '../src/domain/instalments.js';
 import { addCalendarDaysISO, todayNairobiISO } from '../src/domain/money.js';
@@ -14,6 +15,12 @@ test('Agreed instalments: fixed monthly interest, exact totals, part months by t
   assert.ok(rows.every((r) => r.interestCents === 605000));
   assert.deepEqual([rows[0].dueDate, rows[0].totalDueCents, rows[0].closingBalanceCents, rows[11].dueDate, rows[11].closingBalanceCents], ['2026-11-13', 2438333, 20166667, '2027-10-13', 0]);
   assert.equal(rows.reduce((n, r) => n + r.totalDueCents, 0), 29260000);
+  // An agreed repayment day: the first is the one nearest to a month in, short months use their last day, the count stays the same.
+  const due = (day: number, start = '2026-10-13') => Array.from({ length: 5 }, (_, i) => monthlyDue(start, i + 1, day));
+  assert.deepEqual(due(5), ['2026-11-05', '2026-12-05', '2027-01-05', '2027-02-05', '2027-03-05']);
+  assert.deepEqual(due(31), ['2026-10-31', '2026-11-30', '2026-12-31', '2027-01-31', '2027-02-28']);
+  assert.equal(monthlyDue('2026-10-25', 1, 5), '2026-12-05');
+  assert.equal(monthlyDue('2027-01-31', 1, 1), '2027-03-01');
   const days = agreedInstalments({ start: '2026-10-01', end: '2026-11-15', principal: 100000, rateBps: 300, months: false });
   assert.deepEqual(days.map((r) => [r.dueDate, r.principalCents, r.interestCents]), [['2026-10-31', 50000, 3000], ['2026-11-15', 50000, 1500]]);
 });
@@ -125,6 +132,74 @@ test('Company loan instalments: underpayments, ageing, default, rate, restructur
     assert.equal((await report(q.payoffCents + 100)).status >= 400, true);
     const ok = await report(q.payoffCents);
     assert.ok(ok.status < 300, ok.json.error);
+    
+    // Repayment day: asked for on the application, changed before approval, then moved on the running loan.
+    const bad = await call(co, 'credit/applications', { productFamily: 'WORKING_CAPITAL', structure: 'TERM', requestedAmountKes: 220000, tenorMonths: 12, purpose: 'Day', repaymentDay: 32 });
+    assert.equal(bad.status, 400);
+    const app = (await call(co, 'credit/applications', { productFamily: 'WORKING_CAPITAL', structure: 'TERM', requestedAmountKes: 220000, tenorMonths: 12, purpose: 'Day', repaymentDay: 10 })).json.application;
+    assert.equal(app.repayment_day, 10);
+    assert.equal((await call('usr_client_1', `credit/applications/${app.id}/repayment-day`, { repaymentDay: 5 })).status, 404);
+    assert.equal((await call(co, `credit/applications/${app.id}/repayment-day`, { repaymentDay: 5 })).status, 200);
+    const third = (await call(checker, `credit/applications/${app.id}/decide`, { decision: 'APPROVE', rationale: 'Verified', disburseImmediately: true, loanDate: start, interestRateBps: 275 })).json.facility;
+    let d = plan(third.id);
+    assert.deepEqual([d.rows.length, d.repaymentDay, d.rows.every((r) => r.dueDate.endsWith('-05') && r.interestCents === 605000), third.maturity_date, third.next_due_date], [12, 5, true, d.rows[11].dueDate, d.rows[0].dueDate]);
+    assert.equal((await call(co, `credit/applications/${app.id}/repayment-day`, { repaymentDay: 6 })).status, 409);
+    const move = (user: string, body: object) => call(user, `credit/facilities/${third.id}/repayment-day`, body);
+    assert.equal((await move(co, { repaymentDay: 20, reason: 'Payday' })).status, 403);
+    assert.equal((await move(checker, { repaymentDay: 20 })).status, 400);
+    const before = d.rows, was = before.filter((r) => r.dueDate <= today).length;
+    assert.equal((await move(checker, { repaymentDay: 20, reason: 'Payday' })).status, 200);
+    d = plan(third.id);
+    assert.deepEqual(d.rows.map((r) => r.totalDueCents), before.map((r) => r.totalDueCents));
+    assert.deepEqual(d.rows.slice(0, was).map((r) => r.dueDate), before.slice(0, was).map((r) => r.dueDate));
+    assert.ok(d.rows.slice(was).every((r) => r.dueDate.endsWith('-20') && r.dueDate > today));
+    assert.equal(db.prepare('SELECT maturity_date m FROM facilities WHERE id=?').get(third.id)!.m, d.rows[11].dueDate);
+    assert.equal((await move(checker, { repaymentDay: 28, all: true, reason: 'Typed wrong' })).status, 200);
+    assert.ok(plan(third.id).rows.every((r) => r.dueDate.endsWith('-28')));
+
+    // An overpayment is carried forward: the next instalment asks only for the rest.
+    d = plan(third.id);
+    const over = await pay(third.id, d.expectedNowCents + 1000000);
+    assert.ok(over.status < 300, over.json.error);
+    const ahead = plan(third.id);
+    assert.deepEqual([ahead.arrearsCents, ahead.advanceCents, ahead.nextDueCents], [0, 1000000, 1438333]);
+    assert.match(String(db.prepare('SELECT proof_notes n FROM payment_receipts WHERE facility_id=? ORDER BY rowid DESC').get(third.id)!.n), /Overpayment: KES 10000\.00 carried forward/);
+    assert.equal((await move(checker, { repaymentDay: 1, all: true, reason: 'No' })).status, 409);
+    // With two approvers, the second must agree to the same rate and dates as the first.
+    db.prepare("INSERT OR REPLACE INTO approval_controls(action_key,approvers,allow_initiator,changed_by,changed_by_name,changed_at) VALUES(?,2,0,'usr_admin_1','Admin','2026-01-01')").run('CREDIT_DECISION');
+    const two = (await call(co, 'credit/applications', { productFamily: 'WORKING_CAPITAL', structure: 'TERM', requestedAmountKes: 90000, tenorMonths: 6, purpose: 'Two approvers' })).json.application;
+    const sign = (user: string, over: object) => call(user, `credit/applications/${two.id}/decide`, { decision: 'APPROVE', rationale: 'Verified', disburseImmediately: true, interestRateBps: 275, repaymentDay: 5, ...over });
+    assert.equal((await sign(checker, {})).status, 202);
+    const differs = await sign(admin, { interestRateBps: 100 });
+    assert.equal(differs.status, 409);
+    assert.match(differs.json.error, /loan interest 2\.75%, repayment date 5/);
+    assert.equal((await sign(admin, {})).json.facility.interest_rate_bps, 275);
+
+    // Loan interest and fees set in Settings reach open loans without payments, and terms agreed on an application reach Settings.
+    db.prepare("INSERT OR REPLACE INTO approval_controls(action_key,approvers,allow_initiator,changed_by,changed_by_name,changed_at) VALUES(?,1,0,'usr_admin_1','Admin','2026-01-01')").run('CREDIT_DECISION');
+    const facility = (id: string) => db.prepare('SELECT interest_rate_bps r, fee_bps f, access_fee_bps a FROM facilities WHERE id=?').get(id)!;
+    const setting = (rule: string) => db.prepare("SELECT override_value v FROM rate_overrides WHERE entity_id='sme_1' AND rule_key=?").get(rule)?.v;
+    const apply = (user: string, over: object) => call(user, 'credit/applications', { productFamily: 'WORKING_CAPITAL', structure: 'TERM', borrowerType: 'SME', borrowerId: 'sme_1', requestedAmountKes: 70000, tenorMonths: 6, purpose: 'Terms ' + JSON.stringify(over), ...over });
+    assert.equal((await apply(co, { interestRateBps: 100 })).status, 403);
+    assert.equal((await apply(admin, { feeBps: 10001 })).status, 400);
+    const fresh = await apply(admin, { interestRateBps: 225, feeBps: 150 });
+    assert.equal(fresh.status, 201, fresh.json.error);
+    assert.equal(setting('CUSTOM_PROCESSING_FEE_PCT'), undefined);
+    const paidRate = facility(third.id).r;
+    const four = (await call(checker, `credit/applications/${fresh.json.application.id}/decide`, { decision: 'APPROVE', rationale: 'Verified', disburseImmediately: true })).json.facility;
+    assert.deepEqual([four.interest_rate_bps, four.fee_bps], [225, 150]);
+    assert.deepEqual([setting('CUSTOM_MONTHLY_RATE_PCT'), setting('CUSTOM_PROCESSING_FEE_PCT'), setting('CUSTOM_ACCESS_FEE_PCT')], ['2.25', '1.5', undefined]);
+    const put = async (updates: object[]) => { const r = await fetch(base + 'operations/settings/rates-rules', { method: 'PUT', headers: { Authorization: 'Bearer ' + (token[admin] ??= createSessionForUser(admin)), 'Content-Type': 'application/json' }, body: JSON.stringify({ updates }) }); return { status: r.status, json: await r.json() as any }; };
+    db.prepare("INSERT OR REPLACE INTO approval_controls(action_key,approvers,allow_initiator,changed_by,changed_by_name,changed_at) VALUES(?,1,1,'usr_admin_1','Admin','2026-01-01')").run('RATES_RULES_CHANGE');
+    assert.equal((await put([{ key: 'COMPANY_LOAN_RATE:sme_1', value: '101' }])).status, 400);
+    const changed = await put([{ key: 'COMPANY_LOAN_RATE:sme_1', value: '2.75' }]);
+    assert.equal(changed.status, 200, changed.json.error);
+    assert.ok(changed.json.repriced.includes(four.facility_no));
+    assert.equal(facility(four.id).r, 275);
+    assert.equal(plan(four.id).monthlyInterestCents, 192500);
+    assert.equal(facility(third.id).r, paidRate, 'a loan with a payment keeps its rate');
+    const next = (await apply(co, {})).json.application;
+    assert.equal((await call(checker, `credit/applications/${next.id}/decide`, { decision: 'APPROVE', rationale: 'Verified', disburseImmediately: true })).json.facility.interest_rate_bps, 275);
     balanced();
   } finally {
     await new Promise((ok) => server.close(ok));

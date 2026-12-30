@@ -138,7 +138,8 @@ function Review({rows,refresh,current,setCurrent}:{
      <div className="rounded-xl bg-[#F1F5FC] p-3"><b>{formatKes(s.amount)}</b> &middot; {s.channel} &middot; {s.reference}
        <p>{s.invoice&&!s.statement?'Invoice':'Value date'} {s.invoice&&!s.statement?s.invoice:s.date} &middot; {s.statement?'Statement linked':s.channel==='CHEQUE'?'Subject to clearing':s.channel==='BANK_TRANSFER'?'Recorded by bank reference':'Manual entry'}</p>
        <p>Submitted by {current.submitted_by}</p>{s.drawdown&&<p>Drawdown {s.drawdown}</p>}{s.promise&&<p>Promise {s.promise}</p>}{s.instalment&&<><p>Interest {formatKes(s.instalment.interest)} &middot; Principal {formatKes(s.instalment.principal)}</p>
-         {s.instalment.expected>s.amount&&<p className="font-semibold text-amber-900">Underpayment: {formatKes(s.instalment.expected-s.amount)} short of the {formatKes(s.instalment.expected)} due.</p>}</>}{s.invoice&&<p>{s.invoice}</p>}
+         {s.instalment.expected>s.amount&&<p className="font-semibold text-amber-900">Underpayment: {formatKes(s.instalment.expected-s.amount)} short of the {formatKes(s.instalment.expected)} due.</p>}
+         {s.amount>s.instalment.expected&&!s.instalment.clears&&<p className="font-semibold text-[#126430]">Overpayment: {formatKes(s.amount-s.instalment.expected)} is carried forward to the next instalment.</p>}</>}{s.invoice&&<p>{s.invoice}</p>}
      </div>
      {s.revisions?.map((c:Row)=><div key={c.line} className="rounded-xl bg-amber-50 p-3 text-amber-950">
        <strong>{c.batch} · Prepared payroll adjustment</strong>
@@ -321,6 +322,7 @@ function Pay({target,context,drawdowns,close,done,user}:{target:Target;context:C
       <p>Monthly instalment <b>{formatKes(plan.monthlyInstalmentCents)}</b>{plan.nextDueDate&&<> · {plan.arrearsCents>0?'oldest unpaid was due':'next due'} {plan.nextDueDate}</>}</p>
       {plan.arrearsCents>0&&<p className="text-red-800">Overdue <b>{formatKes(plan.arrearsCents)}</b> · {plan.daysLate} days late</p>}
       {total>0&&total<plan.expectedNowCents&&<p className="font-semibold text-amber-900">{formatKes(plan.expectedNowCents-total)} will still be due after this payment.</p>}
+      {total>plan.expectedNowCents&&total<plan.payoffCents&&<p className="font-semibold text-[#126430]">Overpayment: {formatKes(total-plan.expectedNowCents)} is carried forward to the next instalment.</p>}
     </div>}
     {!!bills.length&&<label className="block">Apply to<select className={field} value={bill?.id||''} onChange={e=>{setInvoice(e.target.value);const d=draws.find(d=>d.loan_invoice_id===e.target.value);if(d)setDrawdown(d.id)}}>
       <option value="" disabled={!!currentDraw?.loan_invoice_id}>Facility principal</option>{bills.map(i=><option key={i.id} value={i.id}>{i.invoice_no} &middot; {formatKes(i.total_amount_cents-i.paid_amount_cents)}</option>)}</select></label>}

@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
 import { apiFetch } from '../api/client';
 import { formatKes } from '../types';
+import { ordinal, RepaymentDaySelect } from './common/TenorField';
 
 export type InstalmentRow = { instalmentNo: number; dueDate: string; openingBalanceCents: number; principalCents: number; interestCents: number; totalDueCents: number;
   closingBalanceCents: number; paidCents: number; shortfallCents?: number; daysLate?: number; status: string };
-export type PlanTotals = { rateBps: number; principalCents: number; outstandingPrincipalCents: number; monthlyInterestCents: number; monthlyInstalmentCents: number;
+export type PlanTotals = { rateBps: number; monthly: boolean; repaymentDay: number | null; advanceCents: number; principalCents: number; outstandingPrincipalCents: number; monthlyInterestCents: number; monthlyInstalmentCents: number;
   totalExpectedCents: number; totalPaidCents: number; remainingCents: number; nextDueDate: string | null; nextDueCents: number; arrearsCents: number; daysLate: number;
   expectedNowCents: number; payoffCents: number; ageing: { d1to30: number; d31to60: number; d61to89: number; over90: number };
   inDefault: boolean; defaultMark: { reason: string; markedAt: string; markedBy: string } | null };
@@ -60,12 +61,13 @@ export function PlanSummary({ plan }: { plan: PlanTotals }) {
   const late = plan.arrearsCents > 0;
   return <div className="space-y-3">
     <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
-      {([['Monthly instalment', formatKes(plan.monthlyInstalmentCents), `${plan.rateBps / 100}% a month, ${formatKes(plan.monthlyInterestCents)} interest`],
+      {([['Monthly instalment', formatKes(plan.monthlyInstalmentCents), `${plan.rateBps / 100}% a month, ${formatKes(plan.monthlyInterestCents)} interest${plan.repaymentDay ? `. Due on the ${ordinal(plan.repaymentDay)}` : ''}`],
         ['Loan balance left', formatKes(plan.outstandingPrincipalCents), `of ${formatKes(plan.principalCents)}`],
         ['Paid so far', formatKes(plan.totalPaidCents), `of ${formatKes(plan.totalExpectedCents)} expected`],
         [late ? 'Overdue now' : 'Next payment', formatKes(late ? plan.arrearsCents : plan.nextDueCents), late ? `${plan.daysLate} days late` : plan.nextDueDate ? 'due ' + day(plan.nextDueDate) : 'Nothing due']])
         .map(([k, v, note], i) => <div key={k} className={box + ' break-words ' + (i === 3 && late ? 'border-red-200 bg-red-50 text-red-900' : 'bg-white')}><p className="text-[11px] font-semibold">{k}</p><strong className="text-sm tabular-nums">{v}</strong><p className="text-[11px]">{note}</p></div>)}
     </div>
+    {plan.advanceCents > 0 && <p className="rounded-xl bg-emerald-50 p-3 text-emerald-900"><b>{formatKes(plan.advanceCents)}</b> paid in advance and carried forward to the next instalments.</p>}
     {late && <div className={box + ' bg-white'}>
       <p className="mb-1 font-bold">Overdue by age</p>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">{([['1–30 days', plan.ageing.d1to30], ['31–60 days', plan.ageing.d31to60], ['61–89 days', plan.ageing.d61to89], ['90+ days', plan.ageing.over90]] as Array<[string, number]>)
@@ -77,7 +79,8 @@ export function PlanSummary({ plan }: { plan: PlanTotals }) {
 
 /** Loads one loan's instalments. Staff who may approve can also correct the rate and record a default. */
 export function LoanInstalments({ id, manage = false, version, onChanged }: { id: string; manage?: boolean; version?: unknown; onChanged?: () => void }) {
-  const [data, setData] = useState<Schedule>(), [error, setError] = useState(''), [form, open] = useState<'' | 'rate' | 'default'>('');
+  const [data, setData] = useState<Schedule>(), [error, setError] = useState(''), [form, open] = useState<'' | 'rate' | 'default' | 'repayment-day'>('');
+  const [day_, setDay] = useState<number>(), [all, setAll] = useState(false);
   const [rate, setRate] = useState(''), [reason, setReason] = useState(''), [busy, wait] = useState(false), [turn, again] = useState(0);
   useEffect(() => {
     let alive = true;
@@ -90,7 +93,7 @@ export function LoanInstalments({ id, manage = false, version, onChanged }: { id
   const save = async () => {
     wait(true); setError('');
     try {
-      await apiFetch(`/credit/facilities/${id}/${form}`, { method: 'POST', body: JSON.stringify(form === 'rate' ? { interestRateBps: Math.round(Number(rate) * 100), reason } : { clear: !!plan.defaultMark, reason }) });
+      await apiFetch(`/credit/facilities/${id}/${form}`, { method: 'POST', body: JSON.stringify(form === 'repayment-day' ? { repaymentDay: day_, all, reason } : form === 'rate' ? { interestRateBps: Math.round(Number(rate) * 100), reason } : { clear: !!plan.defaultMark, reason }) });
       open(''); setReason(''); again((n) => n + 1); onChanged?.();
     } catch (e: any) { setError(e.message); } finally { wait(false); }
   };
@@ -100,16 +103,37 @@ export function LoanInstalments({ id, manage = false, version, onChanged }: { id
     <PlanSummary plan={plan} />
     {manage && plan.outstandingPrincipalCents > 0 && <div className="flex flex-wrap gap-2">
       {plan.totalPaidCents === 0 && <button type="button" className={quiet} onClick={() => { open(form === 'rate' ? '' : 'rate'); setRate(String(plan.rateBps / 100)); setReason(''); setError(''); }}>Change interest rate</button>}
+      {plan.monthly && <button type="button" className={quiet} onClick={() => { open(form === 'repayment-day' ? '' : 'repayment-day'); setDay(plan.repaymentDay ?? undefined); setAll(false); setReason(''); setError(''); }}>Change repayment date</button>}
       {(plan.defaultMark || plan.arrearsCents > 0) && <button type="button" className={quiet} onClick={() => { open(form === 'default' ? '' : 'default'); setReason(''); setError(''); }}>{plan.defaultMark ? 'Remove default' : 'Record default'}</button>}
     </div>}
     {form && <div className="grid gap-3 rounded-xl border border-[#CED9EF] bg-[#F7F9FE] p-3 sm:grid-cols-2">
       {form === 'rate' && <label className="font-semibold">Interest a month (%)<input type="number" min="0" max="100" step="0.01" className={field} value={rate} onChange={(e) => setRate(e.target.value)} /></label>}
+      {form === 'repayment-day' && <label className="font-semibold">Repayment date<RepaymentDaySelect empty="Choose a date" className={field} value={day_} onChange={setDay} /></label>}
+      {form === 'repayment-day' && plan.totalPaidCents === 0 && <label className="font-semibold">Which instalments<select className={field} value={all ? 'all' : ''} onChange={(e) => setAll(!!e.target.value)}><option value="">Those not due yet</option><option value="all">All, from the start of the loan</option></select></label>}
       <label className="font-semibold">Reason<input className={field} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} /></label>
       {form === 'rate' && <p className="sm:col-span-2">Every instalment is recalculated from the loan start date. This is only possible before the first payment.</p>}
-      <div className="flex gap-2 sm:col-span-2"><button type="button" className="rc-btn-primary min-h-11 rounded-xl px-4 font-bold disabled:opacity-50" disabled={busy || !reason.trim() || (form === 'rate' && (rate === '' || !(Number(rate) >= 0)))} onClick={save}>Save</button>
+      {form === 'repayment-day' && <p className="sm:col-span-2">{all ? 'Every instalment moves, including those already due, so days late are counted again.' : 'Instalments already due keep their dates.'} The amounts do not change.</p>}
+      <div className="flex gap-2 sm:col-span-2"><button type="button" className="rc-btn-primary min-h-11 rounded-xl px-4 font-bold disabled:opacity-50" disabled={busy || !reason.trim() || (form === 'repayment-day' && !day_) || (form === 'rate' && (rate === '' || !(Number(rate) >= 0)))} onClick={save}>Save</button>
         <button type="button" className={quiet} onClick={() => open('')}>Cancel</button></div>
     </div>}
     {error && <p role="alert" className="text-red-800">{error}</p>}
     <InstalmentTable rows={data.instalments} />
   </section>;
+}
+
+/** Repayment date on an application. It can change until the application is decided. */
+export function ApplicationRepaymentDay({ app, canEdit, onSaved }: { app: { id: string; status: string; repayment_day?: number | null }; canEdit: boolean; onSaved: () => unknown }) {
+  const [value, set] = useState(app.repayment_day ?? undefined), [saved, keep] = useState(app.repayment_day ?? undefined), [note, tell] = useState(''), [busy, wait] = useState(false);
+  const open = canEdit && ['SUBMITTED', 'UNDERWRITING', 'CONDITIONALLY_APPROVED'].includes(app.status);
+  const save = async () => {
+    wait(true);
+    try { await apiFetch(`/credit/applications/${app.id}/repayment-day`, { method: 'POST', body: JSON.stringify({ repaymentDay: value ?? null }) }); keep(value); tell('Repayment date saved.'); await onSaved(); }
+    catch (e: any) { tell(e.message); } finally { wait(false); }
+  };
+  return <div className="rounded-xl border border-[#DCE4F2] p-3"><b>Repayment date</b>
+    {open ? <div className="mt-1 flex flex-wrap gap-2"><div className="min-w-0 flex-1"><RepaymentDaySelect value={value} onChange={(d) => { set(d); tell(''); }} /></div>
+      {value !== saved && <button type="button" disabled={busy} onClick={save} className="rc-btn-primary rounded-xl px-4 py-2 font-bold disabled:opacity-50">Save</button>}</div>
+      : <p>{saved ? ordinal(saved) + ' of each month' : 'Same day the loan starts'}</p>}
+    {note && <p role="status" className="mt-1">{note}</p>}
+  </div>;
 }
