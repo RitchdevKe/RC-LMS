@@ -13,6 +13,7 @@ import {
   RefreshCw,
   ShieldCheck,
 } from 'lucide-react';
+import { useInitiatorMayApprove } from '../../hooks/useApprovalControls';
 import { apiFetch } from '../../api/client';
 import { AuthUser, formatKes } from '../../types';
 import { Badge } from '../../components/common/Badge';
@@ -111,7 +112,7 @@ export const PayrollOpsModule: React.FC<PayrollOpsModuleProps> = ({
   // 1. Batches Workbench State
   const [batchStatusFilter, setBatchStatusFilter] = useState('ALL');
   const [selectedBatchId, setSelectedBatchId] = useState<string>('');
-  const [batchDetail, setBatchDetail] = useState<{ batch: any; lines: any[] } | null>(null);
+  const [batchDetail, setBatchDetail] = useState<{ batch: any; lines: any[]; employerApprovers?: string[] } | null>(null);
   const [loadingLines, setLoadingLines] = useState(false);
   const [releasing, setReleasing] = useState(false);
   const [refreshingBatches, setRefreshingBatches] = useState(false);
@@ -177,8 +178,25 @@ export const PayrollOpsModule: React.FC<PayrollOpsModuleProps> = ({
 
   const [confirmation,confirmPayouts]=useState<{batch:any;lines:any[]}|null>(null);
   const unpaid=batchDetail?.lines.filter(l=>l.payout_status!=='PAID')||[];
-  const inFlight=unpaid.some(l=>['PENDING','TIMEOUT'].includes(l.b2c_status));
   const mobileOnly=unpaid.length>0&&unpaid.every(l=>l.payout_channel==='MPESA'&&l.net_payout_cents>=1000&&l.net_payout_cents%100===0);
+  const preparerOk=useInitiatorMayApprove('PAYROLL_BATCH_RELEASE');
+  const payBlocked=(()=>{
+    const b=batchDetail?.batch;
+    if(!b)return '';
+    if(b.status==='PREPARED'){
+      const who=batchDetail?.employerApprovers||[];
+      return (who.length?who.join(' or '):'The employer')+' must approve this payroll first: Payroll portal → Payroll → Batches → Approve & Lock Batch.'
+        +(who.length?'':' No one at this company can approve yet. Add an owner, director or payroll approver login.');
+    }
+    if(!user||user.isPreview)return 'Preview is view only. Sign in directly to pay.';
+    if(!user.access?.capabilities.canApprove||!user.access?.capabilities.canPay)return 'Your role needs approve and pay permissions to send salaries.';
+    if(user.userId===b.approved_by_sme)return 'You approved this payroll for the employer. Another Main approver must send it.';
+    if(user.userId===b.prepared_by&&!preparerOk)return 'You prepared this payroll, so another Main approver must send it. A Super Admin can change this in Settings → Approval Rules → Employer payroll batch release.';
+    if(Number(b.pending_payment_reviews)>0)return 'Review the pending employer receipt first.';
+    if(!mobileOnly)return 'M-Pesa can only pay whole-shilling amounts of KES 10 or more to M-Pesa numbers. Pay the others outside MKASH and record them below.';
+    return '';
+  })();
+  const inFlight=unpaid.some(l=>['PENDING','TIMEOUT'].includes(l.b2c_status));
   useEffect(()=>{
     if(!inFlight||!selectedBatchId||releasing)return;
     let active=true;
@@ -397,14 +415,21 @@ export const PayrollOpsModule: React.FC<PayrollOpsModuleProps> = ({
                   <div className="px-4"><PayrollBreakdown batch={batchDetail.batch}/></div>
                   {Number(batchDetail.batch.pending_payment_reviews)>0&&<p className="m-4 rounded-xl bg-amber-50 p-4 font-semibold text-amber-950">Approval paused. Review the pending employer receipt under Payments → Inbound → Payment approvals, then refresh.</p>}
                   {inFlight&&<p role="status" className="m-4 rounded-xl bg-blue-50 p-3 text-blue-950">Waiting for M-Pesa results. Check any timeouts with Safaricom before retrying. Paid employees will not be paid again.</p>}
-                  {canReleaseBatch(batchDetail.batch,user)&&!inFlight&&<>
-                    <div className="m-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-green-200 bg-green-50 p-4 text-sm text-green-950">
-                      <div><strong>{unpaid.length} unpaid · {formatKes(unpaid.reduce((n,l)=>n+l.net_payout_cents,0))}</strong>
-                        <p>{!mobileOnly?'All unpaid lines must be whole-shilling M-Pesa payouts of KES 10 or more.':!user?.access?.capabilities.canPay?'Payment permission required.':'Send the remaining payouts from 4201785.'}</p></div>
-                      <button type="button" className="min-h-11 rounded-xl bg-[#14692F] px-4 py-2 font-bold text-white disabled:opacity-50"
-                        disabled={!user?.access?.capabilities.canPay||!mobileOnly||releasing||refreshingBatches}
-                        onClick={()=>confirmPayouts({batch:batchDetail.batch,lines:unpaid})}>Disburse via M-Pesa</button>
-                    </div>
+                  {['PREPARED','SME_APPROVED','RELEASE_PENDING','PARTIALLY_DISBURSED'].includes(batchDetail.batch.status)&&!inFlight&&<>
+                    <section aria-label="Pay employees" className="m-4 rounded-xl border border-[#CFDAEF] bg-[#F7F9FE] p-4 text-sm text-[#162E6E]">
+                      <ol className="grid gap-2 sm:grid-cols-3">
+                        {[['Prepared',true],['Employer approves',!!batchDetail.batch.approved_by_sme],['MKASH approves and pays',false]].map(([step,done],i)=>
+                          <li key={String(step)} className={'flex items-center gap-2 rounded-lg px-3 py-2 font-semibold '+(done?'bg-green-50 text-green-900':'bg-white')}>
+                            {done?<CheckCircle2 size={17} aria-label="Done"/>:<span aria-hidden="true" className="shrink-0">{i+1}.</span>}{step}</li>)}
+                      </ol>
+                      <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+                        <div className="min-w-0 flex-1 basis-60"><strong>{unpaid.length} unpaid · {formatKes(unpaid.reduce((n,l)=>n+l.net_payout_cents,0))}</strong>
+                          <p id="pay-reason" className={payBlocked?'mt-1 font-medium text-amber-900':'mt-1'}>{payBlocked||'Sends the salaries to M-Pesa from 4201785. You confirm each name first.'}</p></div>
+                        <button type="button" aria-describedby="pay-reason" className="min-h-11 rounded-xl bg-[#14692F] px-4 py-2 font-bold text-white disabled:opacity-50"
+                          disabled={!!payBlocked||releasing||refreshingBatches}
+                          onClick={()=>confirmPayouts({batch:batchDetail.batch,lines:unpaid})}>Approve &amp; disburse salaries</button>
+                      </div>
+                    </section>
                     <Modal open={!!confirmation} title="Confirm M-Pesa payroll" onClose={()=>!releasing&&confirmPayouts(null)}>
                       {confirmation&&<div className="space-y-4 text-sm">
                         <p>{confirmation.batch.batch_no} · {confirmation.batch.period_label} · Paybill 4201785</p>
@@ -415,7 +440,7 @@ export const PayrollOpsModule: React.FC<PayrollOpsModuleProps> = ({
                       </div>}
                     </Modal>
                   </>}
-                  {canReleaseBatch(batchDetail.batch, user) && !inFlight && (
+                  {canReleaseBatch(batchDetail.batch, user, preparerOk) && !inFlight && (
                     <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#DCE4F2] bg-[#FFFBEB] px-5 py-3 text-xs">
                       <span>Already paid outside MKASH? Import an outbound statement for each employee with payout account as counterparty and batch number as notes.</span>
                       <button

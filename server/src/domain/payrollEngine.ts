@@ -1,3 +1,4 @@
+import { payrollReleaseBlocked } from './approvalControls.js';
 import {revisionPlan,revisePreparedPayroll,type Revision} from './payrollPaymentReview.js';
 import {queueNotice} from './paymentNotices.js';
 import {payrollEmployees,salaryDestination} from './payrollDestinations.js';
@@ -434,10 +435,8 @@ export function releasePayrollBatch(
   if (!batch) {
     throw new Error('Payroll batch not found.');
   }
-  if (batch.prepared_by === params.siscomApproverUserId || batch.approved_by_sme === params.siscomApproverUserId) {
-    const err = Object.assign(new Error('An independent checker must release this payroll batch.'), { statusCode: 403 });
-    throw err;
-  }
+  const blocked = payrollReleaseBlocked(db, batch, params.siscomApproverUserId);
+  if (blocked) throw Object.assign(new Error(blocked), { statusCode: 403 });
   if (!batch.approved_by_sme || !['SME_APPROVED','RELEASE_PENDING','PARTIALLY_DISBURSED'].includes(batch.status)) {
     const err = new Error(
       `Cannot release batch in status ${batch.status}. Employer approval (SME_APPROVED) is mandatory.`

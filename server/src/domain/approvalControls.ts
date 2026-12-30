@@ -45,6 +45,13 @@ export function approvalControl(db: DatabaseSync, key: ApprovalActionKey): Appro
   return { key, approvers, allowInitiator: approvers === 1 && Number(row?.allow_initiator ?? defaultAllow) === 1, changedBy: row?.changed_by_name ?? null, changedAt: row?.changed_at ?? null };
 }
 
+/** Who may not send a payroll: the employer's approver, and its preparer unless Approval Rules lets them. */
+export function payrollReleaseBlocked(db: DatabaseSync, batch: { prepared_by?: unknown; approved_by_sme?: unknown }, userId: string): string | null {
+  if (batch.approved_by_sme === userId) return 'You approved this payroll for the employer. An independent checker in Main must send it.';
+  if (batch.prepared_by === userId && !approvalControl(db, 'PAYROLL_BATCH_RELEASE').allowInitiator) return 'You prepared this payroll. An independent checker in Main must send it.';
+  return null;
+}
+
 export function listApprovalControls(db: DatabaseSync) {
   return APPROVAL_ACTIONS.map((a) => ({ ...a, ...approvalControl(db, a.key) }));
 }

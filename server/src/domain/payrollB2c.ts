@@ -3,6 +3,7 @@ import type {DatabaseSync} from 'node:sqlite';
 import {allowsDemoData,isIsolatedDatabase,runInTx} from '../db/index.js';
 import {reserveB2c,resolveB2cConfig} from './mpesaDaraja.js';
 import {normalizeKenyanMsisdn} from './mpesaStk.js';
+import {payrollReleaseBlocked} from './approvalControls.js';
 import {payrollCapacity} from './employerLimits.js';
 import {grossPayroll} from './payrollBilling.js';
 import {checkLineDeductions,getPayrollBatchDetails} from './payrollEngine.js';
@@ -13,7 +14,8 @@ export function reservePayroll(db:DatabaseSync,id:string,actor:{userId:string;ro
     const {batch:b,lines}=getPayrollBatchDetails(db,id);
     if(!b || !b.approved_by_sme || !b.locked_at || !['SME_APPROVED','RELEASE_PENDING','PARTIALLY_DISBURSED'].includes(String(b.status)))
       throw Error('The employer must approve and lock the payroll first.');
-    if([b.prepared_by,b.approved_by_sme].includes(actor.userId))throw Error('An independent Main checker is required.');
+    const blocked=payrollReleaseBlocked(db,b,actor.userId);
+    if(blocked)throw Error(blocked);
     const unpaid=lines.filter(l=>l.payout_status!=='PAID');
     const pending=unpaid.reduce((n,l)=>n+Number(l.net_payout_cents),0);
     if(!unpaid.length || review.version!==b.version || review.amount!==pending ||

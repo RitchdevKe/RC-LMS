@@ -610,7 +610,12 @@ smeRouter.get(
     res.status(403).json({ error: 'Tenant isolation violation: cannot inspect another SME payroll batch.' });
     return;
   }
-  res.json(details);
+  // Main shows who at the employer can approve, so a waiting batch never looks stuck.
+  const employerApprovers = req.auth!.portal !== 'ADMIN' ? undefined : db.prepare(`SELECT id,full_name,portal,role,role_id FROM users
+    WHERE portal='SME' AND sme_id=? AND status='ACTIVE' AND id<>?`).all(batchSmeId, String((details.batch as { prepared_by?: string }).prepared_by || ''))
+    .filter((u) => SME_MANAGERS.includes(String(u.role)) && resolveUserAccess(db, u as unknown as Parameters<typeof resolveUserAccess>[1]).capabilities.canApprove)
+    .map((u) => String(u.full_name));
+  res.json({ ...details, employerApprovers });
 });
 
 smeRouter.put('/payroll-destinations/:employeeId',requirePortal('SME','ADMIN'),requireSubmodule('payroll:batches'),requireCapability('canEdit'),(req,res)=>{

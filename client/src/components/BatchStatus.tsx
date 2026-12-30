@@ -1,4 +1,5 @@
 import type { AuthUser } from '../types';
+import { useInitiatorMayApprove } from '../hooks/useApprovalControls';
 import { ArrowRight } from 'lucide-react';
 
 type Batch = { status: string; prepared_by: string; approved_by_sme?: string | null };
@@ -20,12 +21,13 @@ export function releaseStage(batch: Batch) {
   return ['SME_APPROVED', 'RELEASE_PENDING', 'PARTIALLY_DISBURSED'].includes(batch.status);
 }
 
-export function canReleaseBatch(batch: Batch, user?: AuthUser) {
+/** `preparerOk` is the Approval Rules choice that lets the preparer send a payroll too. */
+export function canReleaseBatch(batch: Batch, user?: AuthUser, preparerOk = false) {
   return releaseStage(batch) && !!user && !user.isPreview && user.portal === 'ADMIN' &&
-    !!user.access?.capabilities.canApprove && user.userId !== batch.prepared_by && user.userId !== batch.approved_by_sme;
+    !!user.access?.capabilities.canApprove && (preparerOk || user.userId !== batch.prepared_by) && user.userId !== batch.approved_by_sme;
 }
 
-function nextStep(batch: Batch, user?: AuthUser) {
+function nextStep(batch: Batch, user?: AuthUser, preparerOk = false) {
   if (!user || user.isPreview) return 'View only. Sign in directly to take action.';
   if (batch.status === 'PREPARED') {
     if (user.userId === batch.prepared_by) return user.access?.capabilities.canEdit
@@ -35,7 +37,7 @@ function nextStep(batch: Batch, user?: AuthUser) {
     return 'Wait for an authorised employer approver to lock the batch in Payroll.';
   }
   if (releaseStage(batch)) {
-    if (canReleaseBatch(batch, user)) return batch.status === 'PARTIALLY_DISBURSED'
+    if (canReleaseBatch(batch, user, preparerOk)) return batch.status === 'PARTIALLY_DISBURSED'
       ? 'Check payment evidence and retry failed payouts only.'
       : 'Verify payment evidence before submitting for release.';
     return 'An independent MKASH approver must review payment evidence before release.';
@@ -47,11 +49,12 @@ function nextStep(batch: Batch, user?: AuthUser) {
 }
 
 export function BatchStatus({batch, user}: {batch: Batch; user?: AuthUser}) {
+  const preparerOk = useInitiatorMayApprove('PAYROLL_BATCH_RELEASE');
   return <span className="batch-status block rounded-xl border border-[#CFDAEF] bg-[#F4F7FD] p-3 text-left">
     <strong className="block text-sm text-[#162E6E]">{batchLabel(batch.status)}</strong>
     <span className="mt-1 flex gap-1.5 text-[13px] font-medium text-[#2C3B58]">
       <ArrowRight aria-hidden="true" size={15} className="mt-0.5 shrink-0" />
-      <span>{nextStep(batch,user)}</span>
+      <span>{nextStep(batch,user,preparerOk)}</span>
     </span>
   </span>;
 }
