@@ -1,6 +1,6 @@
 import { useKeptState } from '../../hooks/useKeptState';
 import { PASSWORD_HINT, PASSWORD_INPUT } from '../../utils/password';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useVisibleRefresh } from '../../api/useVisibleRefresh';
 import { apiFetch } from '../../api/client';
 import { AuthUser } from '../../types';
@@ -96,8 +96,10 @@ export const AdminModulesPart1: React.FC<{creditStart?:{id:string;family:string}
   const area = activeNav === 'credit:products' ? 'products' : mod === 'marketing' ? 'crm' : mod;
   const [ready, setReady] = useKeptState<Record<string, boolean>>('main1:ready', {});
 
-  const readData = async () => {
-    setErr(null);
+  // A refresh nobody asked for leaves messages alone: it clears only a failure of its own.
+  const refreshError = useRef<string | null>(null);
+  const readData = async (background = false) => {
+    if (!background) setErr(null);
     try {
       if (mod === 'marketing' || mod === 'crm') {
         setLeadsData(await apiFetch('/crm/leads'));
@@ -140,15 +142,20 @@ export const AdminModulesPart1: React.FC<{creditStart?:{id:string;family:string}
           statusHistory: d.statusHistory || [],
         });
       }
+      const own = refreshError.current;
+      refreshError.current = null;
+      if (own) setErr((shown) => (shown === own ? null : shown));
     } catch (e: unknown) {
-      setErr(e instanceof Error ? e.message : 'Failed to load data');
+      const message = e instanceof Error ? e.message : 'Failed to load data';
+      refreshError.current = message;
+      setErr(message);
     } finally {
       setReady((r) => (r[area] ? r : { ...r, [area]: true }));
     }
   };
 
   const loadData = () => readData();
-  useVisibleRefresh(() => readData(), mod === 'payroll' || mod === 'loans');
+  useVisibleRefresh(() => readData(true), mod === 'payroll' || mod === 'loans');
   useEffect(() => {
     setMsg(null); // a confirmation belongs to the screen it came from
     loadData();

@@ -1,3 +1,4 @@
+import { useBatchDetail } from './useBatchDetail';
 import { PayrollAmounts, PayrollPayout, payoutBlock, superAdmin, unpaidLines, type BatchDetail } from '../../components/PayrollPayout';
 import { batchLabel, BatchStatus, releaseStage } from '../../components/BatchStatus';
 import { BatchPay } from '../../components/PayrollDestination';
@@ -112,8 +113,6 @@ export const PayrollOpsModule: React.FC<PayrollOpsModuleProps> = ({
   // 1. Batches Workbench State
   const [batchStatusFilter, setBatchStatusFilter] = useState('ALL');
   const [selectedBatchId, setSelectedBatchId] = useState<string>('');
-  const [batchDetail, setBatchDetail] = useState<BatchDetail | null>(null);
-  const [loadingLines, setLoadingLines] = useState(false);
   const [refreshingBatches, setRefreshingBatches] = useState(false);
 
   // 2. Maturity Simulator & Manual Repayment Modal
@@ -137,7 +136,6 @@ export const PayrollOpsModule: React.FC<PayrollOpsModuleProps> = ({
   useEffect(() => {
     if (filteredBatches.length === 0) {
       setSelectedBatchId('');
-      setBatchDetail(null);
       return;
     }
     if (!selectedBatchId || !filteredBatches.some((b) => b.id === selectedBatchId)) {
@@ -145,22 +143,9 @@ export const PayrollOpsModule: React.FC<PayrollOpsModuleProps> = ({
     }
   }, [filteredBatches, selectedBatchId]);
 
-  const selectedStatus = batches.find((b) => b.id === selectedBatchId)?.status;
-  useEffect(() => {
-    let current = true;
-    // A refresh of the batch on screen happens quietly; only a different batch clears it.
-    setBatchDetail((shown) => (shown?.batch?.id === selectedBatchId ? shown : null));
-    if (sub !== 'batches' || !selectedBatchId) {
-      setLoadingLines(false);
-      return;
-    }
-    setLoadingLines(batchDetail?.batch?.id !== selectedBatchId);
-    apiFetch<BatchDetail>(`/sme/payroll-batches/${selectedBatchId}`)
-      .then((result) => { if (current) setBatchDetail(result); })
-      .catch((error) => { if (current) onError(error instanceof Error ? error.message : 'Failed to load batch lines'); })
-      .finally(() => { if (current) setLoadingLines(false); });
-    return () => { current = false; };
-  }, [sub, selectedBatchId, selectedStatus, payrollData]);
+  // The list is refreshed every 15 seconds and on return to the page. Each new list also refreshes the open batch.
+  const { detail: batchDetail, failure: detailError, loadedAt, refresh: refreshDetail, show: showBatch } =
+    useBatchDetail(sub === 'batches' ? selectedBatchId : '', payrollData);
 
   // Metrics for Batches
   const batchMetrics = useMemo(() => {
@@ -177,44 +162,23 @@ export const PayrollOpsModule: React.FC<PayrollOpsModuleProps> = ({
   );
 
   const [payOpen,setPayOpen]=useState(false);
-  const [amountsOpen,setAmountsOpen]=useState(false);
+  // The payroll as it was when the window opened, so saving is refused if it has changed since.
+  const [amountsFor,setAmountsFor]=useState<BatchDetail|null>(null);
   const unpaid=unpaidLines(batchDetail);
   const preparerOk=useInitiatorMayApprove('PAYROLL_BATCH_RELEASE');
   const payBlocked=payoutBlock(batchDetail,user,preparerOk);
   const canChangeAmounts=superAdmin(user)&&['SME_APPROVED','RELEASE_PENDING'].includes(batchDetail?.batch.status)&&unpaid.length===batchDetail?.lines.length;
   const inFlight=unpaid.some(l=>['PENDING','TIMEOUT'].includes(l.b2c_status));
+  // While M-Pesa is still answering, check more often. A failed check does not stop the next one.
   useEffect(()=>{
-    if(!inFlight||!selectedBatchId)return;
-    let active=true;
+    if(!inFlight)return;
     const timer=setInterval(async()=>{
-      try{
-        const result=await apiFetch<{batch:any;lines:any[]}>('/sme/payroll-batches/'+selectedBatchId);
-        if(!active)return;
-        setBatchDetail(result);
-        if(!result.lines.some(l=>l.b2c_status==='PENDING'||l.b2c_status==='TIMEOUT'))void onReload();
-      }catch{clearInterval(timer)}
-    },8000);
-    return ()=>{active=false;clearInterval(timer)};
-  },[inFlight,selectedBatchId]);
-  // A batch waiting on someone else moves on by itself: no need to reload the page.
-  const waiting=!inFlight&&!payOpen&&!amountsOpen&&['PREPARED','SME_APPROVED','RELEASE_PENDING'].includes(batchDetail?.batch.status);
-  useEffect(()=>{
-    if(!waiting||!selectedBatchId)return;
-    let active=true;
-    const refresh=async()=>{
       if(document.hidden)return;
-      try{
-        const result=await apiFetch<{batch:any;lines:any[]}>('/sme/payroll-batches/'+selectedBatchId);
-        if(!active)return;
-        const changed=result.batch.status!==batchDetail?.batch.status;
-        setBatchDetail(result);
-        if(changed)void onReload();
-      }catch{/* The next check tries again. */}
-    };
-    const timer=setInterval(refresh,15000);
-    window.addEventListener('focus',refresh);document.addEventListener('visibilitychange',refresh);
-    return ()=>{active=false;clearInterval(timer);window.removeEventListener('focus',refresh);document.removeEventListener('visibilitychange',refresh)};
-  },[waiting,selectedBatchId,batchDetail?.batch.status]);
+      const result=await refreshDetail();
+      if(result&&!result.lines.some(l=>['PENDING','TIMEOUT'].includes(l.b2c_status)))void onReload();
+    },8000);
+    return ()=>clearInterval(timer);
+  },[inFlight,refreshDetail]);
   const openRepay = (drw: any) => {
     setRepayForm({
       channel: 'BANK_TRANSFER',
@@ -232,9 +196,9 @@ export const PayrollOpsModule: React.FC<PayrollOpsModuleProps> = ({
   return (
     <div className="space-y-5">
       {payOpen&&batchDetail&&<PayrollPayout batchId={batchDetail.batch.id} user={user} onClose={()=>setPayOpen(false)}
-        onDone={(m,d)=>{setPayOpen(false);if(d)setBatchDetail(d);onNotify(m);void onReload()}}/>}
-      {amountsOpen&&batchDetail&&<PayrollAmounts detail={batchDetail} onClose={()=>setAmountsOpen(false)}
-        onDone={(m,d)=>{setAmountsOpen(false);setBatchDetail(d);onNotify(m);void onReload()}}/>}
+        onDone={(m,d)=>{setPayOpen(false);if(d)showBatch(d);onNotify(m);void onReload()}}/>}
+      {amountsFor&&<PayrollAmounts detail={amountsFor} onClose={()=>setAmountsFor(null)}
+        onDone={(m,d)=>{setAmountsFor(null);showBatch(d);onNotify(m);void onReload()}}/>}
       {/* ==================== 1. BATCHES — DISBURSEMENT & NETTING COMMAND CENTER ==================== */}
       {sub === 'batches' && (
         <>
@@ -337,11 +301,13 @@ export const PayrollOpsModule: React.FC<PayrollOpsModuleProps> = ({
 
             {/* Right Beneficiary Lines & Release Console (8 cols) */}
             <div className="min-w-0 xl:col-span-8">
-              {loadingLines ? (
-                <div role="status" className="rounded-2xl border border-[#DCE4F2] bg-white p-8 text-center text-xs text-[#4A5878]">
-                  Loading employee payouts…
+              {batchDetail && detailError && (
+                <div role="alert" className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-950">
+                  <span>Could not refresh this payroll. Showing it as of {loadedAt?.toLocaleTimeString('en-KE',{timeZone:'Africa/Nairobi'})}. It will be tried again automatically.</span>
+                  <button type="button" onClick={()=>void refreshDetail()} className="min-h-9 rounded-lg border border-amber-300 bg-white px-3 font-bold">Try again</button>
                 </div>
-              ) : batchDetail?.batch && batchDetail.batch.id === selectedBatchId ? (
+              )}
+              {batchDetail ? (
                 <div className="overflow-hidden rounded-2xl border border-[#DCE4F2] bg-white shadow-xs">
                   <div className="bg-gradient-to-r from-[#162E6E] to-[#042A9C] p-5 text-white">
                     <div className="flex flex-wrap items-center justify-between gap-3">
@@ -406,7 +372,7 @@ export const PayrollOpsModule: React.FC<PayrollOpsModuleProps> = ({
                         :<button type="button" aria-describedby="pay-reason" className="min-h-11 rounded-xl bg-[#14692F] px-4 py-2 font-bold text-white disabled:opacity-50"
                           disabled={!!payBlocked||refreshingBatches}
                           onClick={()=>setPayOpen(true)}>Approve &amp; disburse salaries</button>}
-                        {canChangeAmounts&&<button type="button" onClick={()=>setAmountsOpen(true)} className="min-h-11 rounded-xl border border-[#0149C5] bg-white px-4 py-2 font-bold text-[#0149C5]">Change amounts</button>}
+                        {canChangeAmounts&&<button type="button" onClick={()=>setAmountsFor(batchDetail)} className="min-h-11 rounded-xl border border-[#0149C5] bg-white px-4 py-2 font-bold text-[#0149C5]">Change amounts</button>}
                       </div>
                     </section>
                   </>}
@@ -463,9 +429,14 @@ export const PayrollOpsModule: React.FC<PayrollOpsModuleProps> = ({
                     </table>
                   </div>
                 </div>
+              ) : detailError ? (
+                <div role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 p-8 text-center text-sm text-rose-900">
+                  <p>Could not load this payroll. {detailError}</p>
+                  <button type="button" onClick={()=>void refreshDetail()} className="mt-3 min-h-11 rounded-xl border border-rose-300 bg-white px-4 font-bold">Try again</button>
+                </div>
               ) : (
-                <div className="rounded-2xl border border-[#DCE4F2] bg-white p-8 text-center text-xs text-[#4A5878]">
-                  {filteredBatches.length ? 'Select a batch to review employee payouts and deductions.' : 'No employee payouts to display.'}
+                <div role="status" className="rounded-2xl border border-[#DCE4F2] bg-white p-8 text-center text-xs text-[#4A5878]">
+                  {filteredBatches.length ? 'Loading employee payouts…' : 'No employee payouts to display.'}
                 </div>
               )}
             </div>
