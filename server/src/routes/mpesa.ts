@@ -224,6 +224,7 @@ mpesaRouter.post('/b2c/result', (req, res) => {
       resultCode,
       resultDesc,
       mpesaReceiptNo: receiptNo ? String(receiptNo) : undefined,
+      recipient: pMap.get('ReceiverPartyPublicName'),
       amountKes: pMap.has('TransactionAmount') ? Number(pMap.get('TransactionAmount')) : undefined,
       utilityBalanceKes: Number.isFinite(utilRaw) ? utilRaw : undefined,
       workingBalanceKes: Number.isFinite(workRaw) ? workRaw : undefined,

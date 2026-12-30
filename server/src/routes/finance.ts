@@ -1,4 +1,6 @@
 import { beforeLoanError, closedPeriodError } from '../domain/loanDates.js';
+import {bankSlip} from '../domain/bankSlip.js';
+import {capabilityIn as canRevise} from '../domain/rbac.js';
 import {payrollInvoice} from '../domain/payrollBilling.js';
 import {paymentRegister} from '../domain/paymentRegister.js';
 import {issueCredit} from '../domain/loanAccounts.js';
@@ -1524,15 +1526,20 @@ financeRouter.post(
     const { smeId, advanceIds, channel, externalRef } = req.body as {
       smeId: string;
       advanceIds: string[];
-      channel: 'BANK_TRANSFER' | 'MPESA';
+      channel: 'BANK_TRANSFER' | 'MPESA' | 'CHEQUE';
       externalRef: string;
     };
-    if (typeof smeId !== 'string' || !smeId.trim() || !Array.isArray(advanceIds) || !advanceIds.length || !advanceIds.every(id => typeof id === 'string' && id.trim()) || typeof externalRef !== 'string' || !externalRef.trim() || (channel !== undefined && !['BANK_TRANSFER','MPESA'].includes(channel))) {
+    if (typeof smeId !== 'string' || !smeId.trim() || !Array.isArray(advanceIds) || !advanceIds.length || !advanceIds.every(id => typeof id === 'string' && id.trim()) || typeof externalRef !== 'string' || !externalRef.trim() || (channel !== undefined && !['BANK_TRANSFER','MPESA','CHEQUE'].includes(channel))) {
       res.status(400).json({ error: 'smeId, advanceIds, and externalRef are required.' });
       return;
     }
     if(req.auth!.isPreview)return void res.status(403).json({error:'Preview cannot record payments.'});
     const {allocations,statementId}=req.body;
+    const slip=bankSlip(req.body.bankSlip)?.meta;
+    if(req.body.bankSlip!==undefined && (!slip || channel!=='BANK_TRANSFER'))
+      return void res.status(400).json({error:'Use a valid PDF, JPG or PNG bank slip up to 3 MB.'});
+    if(channel==='CHEQUE' && (!statementId||!allocations||req.body.cleared!==true))
+      return void res.status(400).json({error:'Confirm the cheque has cleared against a bank statement before crediting advances.'});
     const ids=advanceIds.map(id=>id.trim());
     const amounts=new Map<string,{amountCents:number;balanceCents:number}>();
     if(allocations!==undefined){
@@ -1548,13 +1555,24 @@ financeRouter.post(
     }
     const results = processEmployerSalaryAdvanceRemittance(getDb(), {
       ...(allocations!==undefined?{allocations:amounts,statementId}:{}),
-      hold:(statement,items)=>{
+      reviseDraft:!!allocations && req.body.reviseDraft===true,
+      hold:(statement,items,revisions)=>{
+        if(revisions&&!canRevise(req.auth!.access,review?'canApprove':'canEdit','payroll:batches')){
+          res.status(403).json({error:'Payroll batch permissions required to revise deductions.'});return true;
+        }
+        if(statement.value_date>todayNairobiISO()){
+          res.status(400).json({error:'The payment must have cleared already.'});return true;
+        }
         const db=getDb();
+        if(!review && revisions?.some(c=>db.prepare(`SELECT 1 FROM manual_repayments p JOIN json_each(p.summary_json,'$.revisions') j
+            WHERE p.borrower_id=? AND p.status='PENDING' AND json_extract(j.value,'$.batch')=?`).get(smeId,c.batch))){
+          res.status(409).json({error:'Review the existing payment for this payroll before adding another.'});return true;
+        }
         const company=String(db.prepare('SELECT legal_name FROM smes WHERE id=?').get(smeId)!.legal_name);
         if(review&&db.prepare('SELECT 1 FROM reconciliation_entries WHERE id=? AND imported_by=?').get(statement.id,req.auth!.userId)){
           res.status(403).json({error:'Someone other than the statement importer must approve.'});return true;
         }
-        return hold({reference:externalRef.trim(),channel:channel||'BANK_TRANSFER',amount:statement.amount_cents,date:statement.value_date,
+        return hold({...(slip?{slip}:{}),...(revisions?{revisions}:{}),reference:externalRef.trim(),channel:channel||'BANK_TRANSFER',amount:statement.amount_cents,date:statement.value_date,
           borrowerId:smeId,borrower:company,family:'SALARY_ADVANCE',statement:statement.id,
           items:items.map(row=>({ref:row.advance_no,name:String(db.prepare('SELECT employee_name FROM salary_advances WHERE id=?').get(row.id)!.employee_name),
             amount:row.amountCents,balance:row.remaining+row.amountCents}))});

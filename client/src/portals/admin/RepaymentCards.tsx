@@ -4,7 +4,7 @@ import { mayDo } from '../../utils/access';
 import {StatementButton} from '../../components/LoanStatement';
 import { BorrowerRequests } from './BorrowerRequests';
 import { useEffect, useState } from 'react';
-import { apiFetch } from '../../api/client';
+import { apiFetch, getStoredToken } from '../../api/client';
 import { formatKes, type AuthUser } from '../../types';
 import { DrawdownAllocation } from './DrawdownAllocation';
 import { Modal } from '../../components/common/Modal';
@@ -16,7 +16,7 @@ const primary='rc-btn-primary min-h-11 rounded-xl px-5 py-2 text-sm font-bold di
 const normalize=(s:string)=>s?.trim().toLowerCase();
 const money=(s:string)=>/^\d+(\.\d{1,2})?$/.test(s)?Math.round(Number(s)*100):s===''?0:NaN;
 const amount=(cents:number)=>(cents/100).toFixed(2);
-type Advance={employee_id:string;status:string;requested_amount_cents:number;id:string;employee_name:string;advance_no:string;requested_at:string;remaining_recovery_cents:number;reserved_batch?:string};
+type Advance={employee_id:string;status:string;requested_amount_cents:number;id:string;employee_name:string;advance_no:string;requested_at:string;remaining_recovery_cents:number;reserved_batch?:string;revision_batch?:string};
 type Paid={advance_no:string;employee_name:string;amount_cents:number;remaining_cents:number};
 type Receipt={company:string;reference:string;number:string;date:string;channel:string;rows:Paid[]};
 
@@ -63,7 +63,7 @@ function ReceiptView({receipt,close}:{receipt:Receipt;close:()=>void}){
 
 
 type Row=Record<string,any>;
-type Context={companies:Row[];statements:Row[];invoices:Row[];requests:Row[]};
+type Context={revisable?:string[];companies:Row[];statements:Row[];invoices:Row[];requests:Row[]};
 const labels:Record<string,string>={SALARY_ADVANCE:'Salary Advance',PAYROLL_FINANCING:'Payroll Credit',WORKING_CAPITAL:'Working Capital',DIGITAL_INFRASTRUCTURE:'Digital Infra',INDIVIDUAL_LOAN:'Individual Loan'};
 const endpoint='/finance/repayments';
 const due=(r:Row)=>Number(r.remaining_recovery_cents??r.outstanding_principal_cents??0)+(r.product_family==='PAYROLL_FINANCING'?Number(r.accrued_interest_fees_cents||0):0);
@@ -76,6 +76,15 @@ function Review({rows,refresh}:{rows:Row[];refresh:()=>void}){
  const [receipt,setReceipt]=useState<Receipt>();
  const pending=rows.filter(r=>r.status==='PENDING');
  const s=current?.summary;
+ async function downloadSlip(){
+   try{
+     const response=await fetch('/api'+endpoint+'/'+current!.id+'/slip',{headers:{Authorization:'Bearer '+getStoredToken()}});
+     if(!response.ok)throw Error('The bank slip is unavailable to this login.');
+     const url=URL.createObjectURL(await response.blob());
+     const a=document.createElement('a');a.href=url;a.download='bank-slip.'+s.slip.ext;a.click();
+     setTimeout(()=>URL.revokeObjectURL(url),3000);
+   }catch(e:any){setError(e.message)}
+ }
  async function decide(decision:string){
    if(!current||!note.trim()||saving)return;
    wait(true);setError('');
@@ -114,6 +123,7 @@ function Review({rows,refresh}:{rows:Row[];refresh:()=>void}){
   {receipt&&<ReceiptView receipt={receipt} close={()=>setReceipt(undefined)}/>}
   <Modal open={!!current} title="Review payment" onClose={()=>{if(!saving)setCurrent(undefined)}}>
     {current&&<div className="space-y-3 break-words text-sm">
+     {s.slip&&<button className={secondary} onClick={downloadSlip}>Download bank slip ({s.slip.ext.toUpperCase()})</button>}
      <strong>{s.borrower} &middot; {labels[s.family]}</strong>
      <div className="rounded-xl bg-[#F1F5FC] p-3"><b>{formatKes(s.amount)}</b> &middot; {s.channel} &middot; {s.reference}
        <p>{s.invoice&&!s.statement?'Invoice':'Value date'} {s.invoice&&!s.statement?s.invoice:s.date} &middot; {s.statement?'Statement linked':s.channel==='CHEQUE'?'Subject to clearing':'Manual entry'}</p>
@@ -192,13 +202,24 @@ function Pay({target,context,drawdowns,close,done,user}:{target:Target;context:C
  const names=[owner.legal_name,owner.trading_name,loan?.obligor_name].filter(Boolean).map(normalize);
  const lines=[...(imported?[imported]:[]),...context.statements].filter(r=>r.channel===channel&&names.includes(normalize(r.counterparty)));
  const statement=lines.find(r=>normalize(r.statement_ref)===normalize(reference));
- const cheque=channel==='CHEQUE';
+ const cheque=channel==='CHEQUE'&&!salary;
+ const [cleared,setCleared]=useState(false);
+ const [slip,setSlip]=useState<File>();
+ const needsClearance=salary&&channel==='CHEQUE';
+ const needsSlip=salary&&channel==='BANK_TRANSFER';
+ async function readSlip(file:File){
+   return new Promise<string>((resolve,reject)=>{
+     const reader=new FileReader();
+     reader.onload=()=>resolve(String(reader.result));reader.onerror=()=>reject(Error('Could not read the selected slip.'));
+     reader.readAsDataURL(file);
+   });
+ }
  const selected=advances.filter(a=>money(values[a.id]||'')>0);
  const allocated=selected.reduce((n,a)=>n+money(values[a.id]),0);
  const balanced=!salary||(total===allocated&&advances.every(a=>{
    const n=money(values[a.id]||'');return Number.isSafeInteger(n)&&n>=0&&n<=due(a)&&(!a.reserved_batch||!n)
  }));
- const valid=Number.isSafeInteger(total)&&total>0&&total<=max&&balanced&&reference.trim()&&date&&
+ const valid=(!needsClearance||cleared)&&(!needsSlip||slip&&slip.size>0&&slip.size<=3145728)&&Number.isSafeInteger(total)&&total>0&&total<=max&&balanced&&reference.trim()&&date&&
    (cheque||(statement&&statement.amount_cents===total&&statement.value_date===date));
  const canImport=mayDo(user,'canImport','payments:reconciliations');
  function enter(s:string){
@@ -225,7 +246,7 @@ function Pay({target,context,drawdowns,close,done,user}:{target:Target;context:C
    setBusy(true);setError('');
    try{
      const base={channel,externalRef:reference.trim(),statementId:statement?.id};
-     const body=salary?{...base,smeId:owner.id,advanceIds:selected.map(a=>a.id),allocations:selected.map(a=>({
+     const body=salary?{...base,reviseDraft:true,cleared:needsClearance&&cleared,bankSlip:needsSlip&&slip?await readSlip(slip):undefined,smeId:owner.id,advanceIds:selected.map(a=>a.id),allocations:selected.map(a=>({
        advanceId:a.id,balanceCents:due(a),amountCents:money(values[a.id])
      }))}:{...base,facilityId:loan!.id,amountKes:total/100,valueDate:date,invoiceId:bill?.id||undefined,drawdownId:drawdown||undefined};
      const response=await apiFetch<{message:string;pendingApproval:boolean}>(salary?'/finance/salary-advance-remittance':'/finance/payments/inbound',
@@ -238,11 +259,16 @@ function Pay({target,context,drawdowns,close,done,user}:{target:Target;context:C
    <div className="rounded-xl bg-[#F2F6FD] p-3"><strong>{owner.legal_name}</strong><p>{target.title}</p>
     <p>Available to repay <b>{formatKes(max)}</b></p></div>
    {!review?<><div className="grid gap-3 sm:grid-cols-2">
-     <label>Payment method<select className={field} value={channel} onChange={e=>{method(e.target.value);ref('');setDate('');enter('')}}>
-       <option value="BANK_TRANSFER">Bank transfer</option><option value="MPESA">M-Pesa</option>{!salary&&<option value="CHEQUE">Cheque</option>}
+     <label>Payment method<select className={field} value={channel} onChange={e=>{setSlip(undefined);setCleared(false);method(e.target.value);ref('');setDate('');enter('')}}>
+       <option value="BANK_TRANSFER">Bank transfer</option><option value="MPESA">M-Pesa</option><option value="CHEQUE">{salary?'Cleared cheque':'Cheque'}</option>
      </select></label>
      <label>Amount (KES)<input className={field} type="number" inputMode="decimal" min="0.01" step="0.01" max={max/100} value={value} onChange={e=>enter(e.target.value)}/></label>
     </div>
+    {needsSlip&&<label className="block font-semibold">Upload bank slip (PDF, JPG or PNG, up to 3 MB)
+       <input className={field} type="file" accept="application/pdf,image/jpeg,image/png" onChange={e=>setSlip(e.target.files?.[0])}/>
+       {slip&&<span className="break-all">{slip.name}{slip.size>3145728?' exceeds 3 MB':''}</span>}</label>}
+    {needsClearance&&<label className="block rounded-xl bg-amber-50 p-3"><input type="checkbox" checked={cleared} onChange={e=>setCleared(e.target.checked)}/> I verified this cheque has cleared on the bank statement. Use the clearing date below.</label>}
+    {salary&&channel==='MPESA'&&<p>Use employer account <strong>{owner.salary_account}</strong>. For an existing paybill receipt, match it in Payments → Reconciliations instead of recording it twice.</p>}
     <button className={secondary} onClick={()=>enter(amount(max))}>Pay full balance</button>
     {!!bills.length&&<label className="block">Apply to<select className={field} value={bill?.id||''} onChange={e=>{setInvoice(e.target.value);const d=draws.find(d=>d.loan_invoice_id===e.target.value);if(d)setDrawdown(d.id)}}>
       <option value="" disabled={!!currentDraw?.loan_invoice_id}>Facility principal</option>{bills.map(i=><option key={i.id} value={i.id}>{i.invoice_no} &middot; {formatKes(i.total_amount_cents-i.paid_amount_cents)}</option>)}</select></label>}
@@ -263,6 +289,8 @@ function Pay({target,context,drawdowns,close,done,user}:{target:Target;context:C
     {total>max&&<p role="alert" className="text-red-800">Amount exceeds the outstanding balance.</p>}
    </>:<p>{channel.replace('_',' ')} &middot; {reference} &middot; {date} {currentDraw&&' · '+currentDraw.drawdown_no} {bill&&' · '+bill.invoice_no} &middot; <strong>{formatKes(total)}</strong></p>}
    {salary&&<>
+    {needsSlip&&review&&<p className="break-all">Bank slip: {slip?.name}</p>}
+    {advances.some(a=>a.revision_batch)&&<p>Approval revises the prepared payroll deductions and employee payouts. Review the updated batch before locking.</p>}
     {!review&&<div className="flex flex-wrap items-center justify-between gap-2"><b>Oldest advances first</b>
       <span>Allocated automatically</span></div>}
     {(review?selected:advances).map(a=><div key={a.id} className="grid items-center gap-2 border-t py-2 sm:grid-cols-[1fr_10rem]">
@@ -323,7 +351,8 @@ export function RepaymentCards({family,user,facilities=emptyRows,advances=emptyR
        const staff=new Map<string,any[]>();
        if(salary)for(const row of rows)staff.set(row.employee_id,[...(staff.get(row.employee_id)||[]),row]);
        const start=(list:any[],title:string)=>setPay({owner:c,title,...(salary?{advances:list}:{loan:list[0]})});
-       const eligible=salary?[...openRows].sort(ordered):openRows;
+       const eligible=salary?[...openRows].sort(ordered).map(r=>r.reserved_batch&&ctx.revisable?.includes(r.reserved_batch)?
+         {...r,revision_batch:r.reserved_batch,reserved_batch:undefined}:r):openRows;
        const reserved=salary?eligible.findIndex(r=>r.reserved_batch):-1;
        const payable=(reserved<0?eligible:eligible.slice(0,reserved)).filter(r=>!r.reserved_batch&&!['WRITTEN_OFF','SETTLED'].includes(r.status));
        return <article key={c.id} className="min-w-0 space-y-4 rounded-2xl border border-[#8FB4FF] bg-white p-4 shadow-sm sm:p-5">
@@ -337,7 +366,7 @@ export function RepaymentCards({family,user,facilities=emptyRows,advances=emptyR
         {(salary||family==='PAYROLL_FINANCING')&&<div className="rounded-xl bg-blue-50 p-3 text-sm">
           <p>{salary?'Employer salary advance':'Payroll financing'} account <strong className="font-mono text-lg">{(salary?c.salary_account:c.payroll_account)||'Unavailable'}</strong></p>
           {salary&&<p>Pay this account only. Payments cover the oldest advances first across all employees.</p>}
-          {reserved>=0&&<p className="font-semibold">Payroll reservation in {eligible[reserved].reserved_batch}. Reconcile before paying the reserved balance.</p>}
+          {reserved>=0&&<p className="font-semibold">Payroll reservation in {eligible[reserved].reserved_batch}. Review pending payments in Payments → Inbound before locking. Locked deductions cannot be paid twice.</p>}
         </div>}
         <div className="grid grid-cols-2 gap-3 rounded-xl border border-[#D9E3F6] bg-[#F7F9FE] p-3 sm:grid-cols-4">
           {Object.entries({'Outstanding':formatKes(sum(rows)),[salary?'Advances':'Facilities']:openRows.length+' open',

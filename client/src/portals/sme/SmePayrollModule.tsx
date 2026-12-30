@@ -394,6 +394,7 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
   };
 
   const handleApproveBatch = async (batchId: string) => {
+    if(!activeBatch||activeBatch.id!==batchId||activeBatch.pending_payment_reviews||!window.confirm('Approve and lock '+activeBatch.batch_no+' for '+formatKes(activeBatch.total_payout_cents)+'? Verify the employee payouts and deductions first.')) return;
     setApprovingBatchId(batchId);
     try {
       const res = await apiFetch<{ batch: any }>(`/sme/payroll-batches/${batchId}/sme-approve`, {
@@ -946,6 +947,13 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
                   Employer approval
                 </div>
                 <h1 className="font-display font-bold">Batches and approvals</h1>
+                {activeBatch?.status==='PREPARED'&&<div className="my-3 flex flex-wrap items-center gap-3 rounded-xl border border-[#BED4EB] bg-[#F2F7FF] p-4 text-sm text-[#162E6E]">
+                  <div><strong>{activeBatch.batch_no} · {activeBatch.total_employees} employees · {formatKes(activeBatch.total_payout_cents)}</strong>
+                  <p>{activeBatch.pending_payment_reviews?'Awaiting repayment review by MKASH in Main → Payments → Inbound. Refresh once reviewed.':isMakerSameAsChecker?'Another employer approver must lock this batch.':!canApproveRole||user.isPreview?'Sign in with an employer approval account.':'Check employee payouts below before approving.'}</p></div>
+                  <button type="button" className="min-h-11 rounded-xl bg-[#14692F] px-4 py-2 font-bold text-white disabled:bg-slate-600"
+                    disabled={!!activeBatch.pending_payment_reviews||!!user.isPreview||loadingDetail||!canApproveRole||isMakerSameAsChecker||!!approvingBatchId}
+                    onClick={()=>handleApproveBatch(activeBatch.id)}>Approve &amp; Lock Batch</button>
+                </div>}
                 <p className="pay-subtitle">Review payment details before locking. The preparer cannot approve their own batch.</p>
               </div>
 
@@ -1236,6 +1244,7 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
                             <div className="flex items-center gap-1.5 text-xs font-bold text-amber-900">
                               <ShieldAlert className="h-4 w-4 text-amber-700" />
                               Employer approval
+                              {Number(activeBatch.pending_payment_reviews)>0&&<span> · Pending payment review in Main</span>}
                             </div>
                             <p className="text-[11px] text-amber-900/85">
                               Prepared by User ID <code>{activeBatch.prepared_by}</code>. Signed in
@@ -1256,7 +1265,7 @@ export const SmePayrollModule: React.FC<SmePayrollModuleProps> = ({
                           <button
                             type="button"
                             disabled={
-                              user.isPreview || loadingDetail || !canApproveRole ||
+                              !!activeBatch.pending_payment_reviews || user.isPreview || loadingDetail || !canApproveRole ||
                               isMakerSameAsChecker ||
                               approvingBatchId === activeBatch.id
                             }

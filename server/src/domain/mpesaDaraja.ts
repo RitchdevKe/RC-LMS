@@ -1,5 +1,5 @@
 import {queueHeldSalaryNotice,queueNotice} from './paymentNotices.js';
-import {processEmployerSalaryAdvanceRemittance,recoveryBalance,payrollReservation} from './payrollEngine.js';
+import {releasePayrollBatch,processEmployerSalaryAdvanceRemittance,recoveryBalance,payrollReservation} from './payrollEngine.js';
 import {planPayment,postPlan} from './loanAccounts.js';
 import { applyFacilityPayment, applyInvoicePayment, invoicePaymentError, receiptAllocation } from './invoiceSettlement.js';
 import type { DatabaseSync } from 'node:sqlite';
@@ -380,7 +380,13 @@ function checkTestExpense(db: DatabaseSync) {
   }
 }
 
-export async function initiateB2cDisbursement(
+export async function initiateB2cDisbursement(db:DatabaseSync,params:Parameters<typeof reserveB2c>[1]) {
+  if(params.sourceType?.trim()==='PAYROLL_LINE')throw Error('Use the payroll approval workflow.');
+  return reserveB2c(db,params)();
+}
+
+// Reserve all lines synchronously. Only submit to Safaricom after the approval transaction commits.
+export function reserveB2c(
   db: DatabaseSync,
   params: {
     phone: string;
@@ -395,7 +401,7 @@ export async function initiateB2cDisbursement(
     actorRole: string;
     requestId?: string;
   }
-): Promise<{ transaction: B2cRecord; responseMessage: string }> {
+): ()=>Promise<{ transaction: B2cRecord; responseMessage: string }> {
   const msisdn = normalizeKenyanMsisdn(params.phone);
   if (!msisdn) {
     throw new Error('Enter a valid Kenyan M-Pesa phone number (e.g., 0712345678 or +254712345678).');
@@ -414,7 +420,7 @@ export async function initiateB2cDisbursement(
   }
 
   // A rehearsal can exercise the same instruction and callback logic without resolving any credentials.
-  const cfg = isIsolatedDatabase(db) ? null : resolveB2cConfig(db);
+  const cfg = isIsolatedDatabase(db) || (params.sourceType==='PAYROLL_LINE'&&allowsDemoData(db)) ? null : resolveB2cConfig(db);
   const amountCents = kesToCents(amountKes);
   if (cfg && (cfg.env === 'production' || process.env.NODE_ENV === 'production') && (cfg.env !== 'production' || !cfg.isB2cLiveConfigured)) {
     throw new Error('Production B2C requires a dedicated payout shortcode, OAuth credentials, an initiator, an encrypted security credential and a protected HTTPS callback.');
@@ -436,7 +442,7 @@ export async function initiateB2cDisbursement(
       if (prior.initiated_by !== params.actorUserId || prior.phone_msisdn !== msisdn || prior.amount_cents !== amountCents || prior.command_id !== commandId ||
           prior.source_type !== (params.sourceType || 'DIRECT_DISBURSEMENT') || (params.sourceId && prior.source_id!==params.sourceId))
         throw new Error('Payout request ID already used for different details.');
-      return {transaction:prior,responseMessage:'Existing payout request. Check its status before taking further action.'};
+      return async()=>({transaction:prior,responseMessage:'Existing payout request. Check its status before taking further action.'});
     }
     conversationId = originatorConversationId;
     darajaMode = 'LIVE_DARAJA';
@@ -555,6 +561,11 @@ export async function initiateB2cDisbursement(
     });
   });
 
+  let started=false;
+  return async()=>{
+  if(started || !db.prepare("SELECT 1 FROM mpesa_b2c_transactions WHERE id=? AND status='PENDING'").get(b2cId))
+    throw Error('Payout reservation is unavailable.');
+  started=true;
   if (cfg?.isB2cLiveConfigured) {
     try {
     const token = await fetchDarajaAccessToken(cfg);
@@ -601,6 +612,7 @@ export async function initiateB2cDisbursement(
 
   const transaction = db.prepare(`SELECT * FROM mpesa_b2c_transactions WHERE id = ?`).get(b2cId) as unknown as B2cRecord;
   return { transaction, responseMessage };
+  };
 }
 
 export function applyB2cCallback(
@@ -614,6 +626,7 @@ export function applyB2cCallback(
     amountKes?: number;
     utilityBalanceKes?: number;
     workingBalanceKes?: number;
+    recipient?:string;
     timedOut?: boolean;
     actorUserId?: string;
   }
@@ -638,6 +651,8 @@ export function applyB2cCallback(
     }
 
     if (params.originatorConversationId && params.originatorConversationId !== row.originator_conversation_id) throw new Error('B2C originator reference mismatch.');
+    if(row.source_type==='PAYROLL_LINE' && !params.timedOut && (!params.originatorConversationId || !params.conversationId))
+      throw Error('Both payroll payout references are required.');
     if (row.status !== 'PENDING' && !(row.status === 'TIMEOUT' && !params.timedOut)) {
       return { alreadyProcessed: true, transaction: row };
     }
@@ -682,6 +697,10 @@ export function applyB2cCallback(
           now,
           row.instruction_id
         );
+      }
+      if(row.source_type==='PAYROLL_LINE'){
+        db.prepare("UPDATE payroll_lines SET payout_status='FAILED',failure_reason=? WHERE id=? AND payout_status<>'PAID'")
+          .run('M-Pesa rejected payout ('+params.resultCode+')',row.source_id);
       }
       if (row.source_type==='SALARY_ADVANCE' && row.instruction_id) {
         db.prepare(`UPDATE salary_advances SET status='FAILED' WHERE id=? AND status='REQUESTED'
@@ -737,7 +756,25 @@ export function applyB2cCallback(
     if (db.prepare("SELECT 1 FROM mpesa_b2c_transactions WHERE mpesa_receipt_no=? COLLATE NOCASE AND id<>?").get(receiptCode,row.id)) {
       throw new Error('Provider receipt already used for another payout.');
     }
-    if (row.source_type==='SALARY_ADVANCE') {
+    if(row.source_type==='PAYROLL_LINE') {
+      const line=db.prepare(`SELECT l.* FROM payroll_lines l JOIN payment_instructions p ON p.source_id=l.id
+        WHERE p.id=? AND p.direction='OUTBOUND' AND p.source_type='PAYROLL_LINE' AND p.channel='MPESA_B2C'
+        AND p.amount_cents=l.net_payout_cents AND p.created_by=? AND l.id=? AND l.payout_channel='MPESA'`)
+        .get(row.instruction_id,row.initiated_by,row.source_id);
+      const receiver=params.recipient?.split(/\s+-\s+/)[0]?.trim();
+      if(!line||!params.mpesaReceiptNo?.trim()||params.amountKes===undefined||line.net_payout_cents!==row.amount_cents||
+         normalizeKenyanMsisdn(String(line.payout_account))!==row.phone_msisdn||
+         (receiver && /^\+?\d{9,12}$/.test(receiver) && normalizeKenyanMsisdn(receiver)!==row.phone_msisdn))
+        throw Error('Invalid M-Pesa payroll receipt, amount or beneficiary.');
+      if(db.prepare("SELECT 1 FROM reconciliation_entries WHERE channel='MPESA' AND statement_ref=? COLLATE NOCASE").get(receiptCode))
+        throw Error('Receipt already exists. Review the payroll payment.');
+      releasePayrollBatch(db,{batchId:String(line.batch_id),siscomApproverUserId:row.initiated_by,
+        confirmedB2c:{lineId:String(line.id),instructionId:String(row.instruction_id),receipt:receiptCode}});
+      db.prepare(`INSERT INTO reconciliation_entries(id,statement_ref,channel,direction,value_date,counterparty,amount_cents,
+        matched_entity_type,matched_entity_id,matched_ref,match_status,notes,reconciled_by,created_at)
+        VALUES(?,?,'MPESA','OUTBOUND',?,?,?,'PAYMENT_INSTRUCTION',?,?,'MATCHED',?,'SERVICE:daraja',?)`)
+        .run(newId('rec'),receiptCode,todayNairobiISO(),line.payout_account,row.amount_cents,row.instruction_id,receiptCode,'Payroll B2C '+row.id,now);
+    } else if (row.source_type==='SALARY_ADVANCE') {
       const instruction = db.prepare(`SELECT * FROM payment_instructions WHERE id=? AND source_type='SALARY_ADVANCE'
         AND source_id=? AND channel='MPESA_B2C' AND status IN ('SUBMITTED','UNKNOWN')`).get(row.instruction_id,row.source_id);
       if (!instruction || instruction.amount_cents!==row.amount_cents ||

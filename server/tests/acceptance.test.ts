@@ -10642,3 +10642,113 @@ test('SEC-CSP: every response carries a script-restricting content security poli
     server.close();
   }
 });
+
+test('Payroll B2C only funds verified employee results and keeps unknown payouts reserved',async()=>{
+  const db=setupFreshDb(), server=http.createServer(createApp({skipSeed:true}));
+  await new Promise<void>(ok=>server.listen(0,'127.0.0.1',ok));
+  const base='http://127.0.0.1:'+(server.address() as {port:number}).port+'/api';
+  const admin=createSessionForUser('usr_admin_1'), owner=createSessionForUser('usr_sme1_app');
+  async function call(token:string,path:string,body?:any,expected=200){
+    const res=await fetch(base+path,{method:body?'POST':'GET',headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:body&&JSON.stringify(body)});
+    const text=await res.text();
+    assert.equal(res.status,expected,path+' '+text.slice(0,200));
+    return JSON.parse(text);
+  }
+  try{
+    const batch=preparePayrollBatch(db,{smeId:'sme_1',periodLabel:'2026-11',facilityId:'fac_pf_1',preparedBy:'usr_sme1_prep',
+      lines:[{employeeId:'emp_1',netSalaryCents:2955900},{employeeId:'emp_2',netSalaryCents:2955900}]}).batch!;
+    const path='/sme/payroll-batches/'+batch.id;
+    const send=path+'/disburse-mpesa',body={version:batch.version,amount:batch.total_payout_cents,attempts:[null,null],confirm:true};
+    const txs=()=>db.prepare("SELECT * FROM mpesa_b2c_transactions WHERE source_type='PAYROLL_LINE' ORDER BY rowid").all() as any[];
+    await call(admin,send,body,409);
+    await call(owner,path+'/sme-approve',{version:batch.version});
+    await call(owner,send,body,403);
+    await call(admin,send,{...body,amount:1},409);
+    const dashboard=async()=>Object.fromEntries((await call(admin,'/dashboard/overview')).coreMetrics.map((m:any)=>[m.id,m.valueCents]));
+    const before=await dashboard();
+    assert.equal(txs().length,0);
+    await call(admin,send,body);
+    await call(admin,send,body,409);
+    await call(admin,path+'/release',{},400);
+    const [a,b]=txs();
+    assert.equal(txs().length,2);
+    assert.equal(a.daraja_mode,'SANDBOX_SIMULATED');
+    assert.equal(b.command_id,'BusinessPayment');
+    assert.deepEqual(await dashboard(),before);
+    const result=(t:any,receipt:string,delta=0,code=0)=>({Result:{ConversationID:t.conversation_id,
+      OriginatorConversationID:t.originator_conversation_id,ResultCode:code,TransactionID:receipt,
+      ResultParameters:{ResultParameter:[{Key:'TransactionAmount',Value:t.amount_cents/100+delta}]}}});
+    const url='/mpesa/b2c/result';
+    await call('',url,result(a,'PAYROLL01',1),400);
+    await call('',url,result(a,'PAYROLL01'));
+    await call('',url,result(a,'PAYROLL01'));
+    assert.equal((await call(admin,path)).batch.status,'PARTIALLY_DISBURSED');
+    const part=await dashboard();
+    assert.ok(part.pf_exposure>before.pf_exposure && part.demand_pipeline<before.demand_pipeline);
+    await call('','/mpesa/b2c/timeout',result(b,''));
+    await call(admin,send,{...body,amount:b.amount_cents,attempts:[b.id]},409);
+    await call('',url,result(b,'PAYROLL01'),400);
+    await call('',url,result(b,'PAYROLL02'));
+    const paid=await call(admin,path),after=await dashboard();
+    assert.equal(paid.batch.status,'DISBURSED');
+    assert.equal(after.pf_exposure-before.pf_exposure,paid.batch.funded_cents);
+    assert.equal(before.demand_pipeline-after.demand_pipeline,paid.batch.funded_cents);
+    assert.equal(before.sa_exposure-after.sa_exposure,batch.total_sa_deduction_cents);
+    assert.equal(db.prepare("SELECT count(*) n FROM reconciliation_entries WHERE statement_ref LIKE 'PAYROLL0%' AND match_status='MATCHED'").get()!.n,2);
+    assert.equal(db.prepare("SELECT count(*) n FROM payment_instructions WHERE source_type='PAYROLL_LINE' AND status='SUCCESS'").get()!.n,2);
+    assert.equal(db.prepare("SELECT count(*) n FROM journals WHERE source_module='PAYROLL_FINANCING' AND source_event_id=?").get(batch.id)!.n,2);
+    assert.equal(db.prepare("SELECT SUM(debit_cents-credit_cents) n FROM journal_lines WHERE journal_id IN (SELECT id FROM journals WHERE source_event_id=?)").get(batch.id)!.n,0);
+    await call(admin,send,body,409);
+  }finally{server.close()}
+});
+
+test('Employer payment channels require evidence and an independent decision before revising prepared payroll',async()=>{
+  const db=setupFreshDb(), server=http.createServer(createApp({skipSeed:true}));
+  await new Promise<void>(ok=>server.listen(0,'127.0.0.1',ok));
+  const base='http://127.0.0.1:'+(server.address() as {port:number}).port+'/api';
+  const admin=createSessionForUser('usr_admin_1'),owner=createSessionForUser('usr_sme1_app');
+  const call=(path:string,body?:any,token=admin)=>fetch(base+path,{method:body?'POST':'GET',
+    headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:body&&JSON.stringify(body)});
+  const exposure=async()=>((await (await call('/dashboard/overview')).json()) as any).coreMetrics.find((m:any)=>m.id==='sa_exposure').valueCents;
+  try{
+    const batch=preparePayrollBatch(db,{smeId:'sme_1',periodLabel:'2026-11',facilityId:'fac_pf_1',preparedBy:'usr_sme1_prep',
+      lines:[{employeeId:'emp_2',netSalaryCents:2955900}]}).batch!;
+    const path='/sme/payroll-batches/'+batch.id;
+    const company=db.prepare("SELECT legal_name FROM smes WHERE id='sme_1'").get()!.legal_name;
+    const slip='data:application/pdf;base64,'+Buffer.from('%PDF-1.6\n%Example payment\n%%EOF').toString('base64');
+    let version=1,balance=1000000;
+    for(const channel of ['BANK_TRANSFER','CHEQUE','MPESA']){
+      const before=await exposure(),ext='TEST-SA-'+channel;
+      const evidence=await call('/finance/reconciliations/import',{statementRef:ext,counterparty:company,amountKes:20,channel,direction:'INBOUND',valueDate:todayNairobiISO()});
+      assert.ok(evidence.ok,await evidence.clone().text());
+      const statementId=(await evidence.json() as any).entry.id;
+      const body={channel,externalRef:ext,smeId:'sme_1',advanceIds:['sa_seed_1'],reviseDraft:true,statementId,
+        allocations:[{advanceId:'sa_seed_1',amountCents:2000,balanceCents:balance}],
+        bankSlip:channel==='BANK_TRANSFER'?slip:undefined,cleared:channel==='CHEQUE'};
+      const url='/finance/salary-advance-remittance';
+      if(channel==='CHEQUE')assert.equal((await call(url,{...body,cleared:false})).status,400);
+      if(channel==='BANK_TRANSFER')assert.equal((await call(url,{...body,bankSlip:'invalid'})).status,400);
+      const submitted=await call(url,body);
+      assert.equal(submitted.status,202,await submitted.clone().text());
+      const id=(await submitted.clone().json() as any).id;
+      if(channel==='BANK_TRANSFER'){
+        const file='/finance/repayments/'+id+'/slip';
+        assert.equal((await call(file,undefined,owner)).status,403);
+        assert.match(await (await call(file)).text(),/^%PDF/);
+      }
+      assert.equal((await call('/finance/repayments/'+id,{decision:'APPROVE',note:'maker'})).status,403);
+      assert.equal((await call(path+'/sme-approve',{version},owner)).status,400);
+      assert.equal(await exposure(),before);
+      const approved=await approveRecordedPayment(submitted);
+      assert.equal(approved.status,200,await approved.clone().text());
+      balance-=2000;
+      assert.equal(await exposure(),before-2000);
+      const revised=await (await call(path,undefined,owner)).json() as any;
+      assert.equal(revised.batch.total_sa_deduction_cents,balance);
+      assert.equal(revised.batch.total_payout_cents,2955900-balance);
+      assert.equal(revised.batch.version,++version);
+      assert.equal(revised.batch.pending_payment_reviews,0);
+    }
+    assert.equal((await call(path+'/sme-approve',{version},owner)).status,200);
+  }finally{server.close()}
+});

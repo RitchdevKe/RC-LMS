@@ -175,6 +175,38 @@ export const PayrollOpsModule: React.FC<PayrollOpsModuleProps> = ({
     [simDisbDate, simNextPayroll]
   );
 
+  const [confirmation,confirmPayouts]=useState<{batch:any;lines:any[]}|null>(null);
+  const unpaid=batchDetail?.lines.filter(l=>l.payout_status!=='PAID')||[];
+  const inFlight=unpaid.some(l=>['PENDING','TIMEOUT'].includes(l.b2c_status));
+  const mobileOnly=unpaid.length>0&&unpaid.every(l=>l.payout_channel==='MPESA'&&l.net_payout_cents>=1000&&l.net_payout_cents%100===0);
+  useEffect(()=>{
+    if(!inFlight||!selectedBatchId||releasing)return;
+    let active=true;
+    const timer=setInterval(async()=>{
+      try{
+        const result=await apiFetch<{batch:any;lines:any[]}>('/sme/payroll-batches/'+selectedBatchId);
+        if(!active)return;
+        setBatchDetail(result);
+        if(!result.lines.some(l=>l.b2c_status==='PENDING'||l.b2c_status==='TIMEOUT'))void onReload();
+      }catch{clearInterval(timer)}
+    },8000);
+    return ()=>{active=false;clearInterval(timer)};
+  },[inFlight,selectedBatchId,releasing]);
+  async function disburse(){
+    if(!confirmation||releasing)return;
+    const {batch,lines}=confirmation;
+    setReleasing(true);
+    try{
+      const result=await apiFetch<{batch:any;lines:any[]}>('/sme/payroll-batches/'+batch.id+'/disburse-mpesa',{
+        method:'POST',body:JSON.stringify({confirm:true,amount:lines.reduce((n,l)=>n+l.net_payout_cents,0),
+          attempts:lines.map(l=>l.b2c_attempt||null),version:batch.version})
+      });
+      setBatchDetail(result);
+      onNotify(batch.batch_no+' submitted. Only confirmed M-Pesa receipts count as paid.');
+      await onReload();
+    }catch(e){onError(e instanceof Error?e.message:'Refresh and check payout status before retrying.')}
+    finally{confirmPayouts(null);setReleasing(false)}
+  }
   const handleRelease = async (batchId: string) => {
     setReleasing(true);
     try {
@@ -363,9 +395,29 @@ export const PayrollOpsModule: React.FC<PayrollOpsModuleProps> = ({
 
                   <div className="p-4 pb-0"><BatchStatus batch={batchDetail.batch} user={user}/></div>
                   <div className="px-4"><PayrollBreakdown batch={batchDetail.batch}/></div>
-                  {canReleaseBatch(batchDetail.batch, user) && (
+                  {Number(batchDetail.batch.pending_payment_reviews)>0&&<p className="m-4 rounded-xl bg-amber-50 p-4 font-semibold text-amber-950">Approval paused. Review the pending employer receipt under Payments → Inbound → Payment approvals, then refresh.</p>}
+                  {inFlight&&<p role="status" className="m-4 rounded-xl bg-blue-50 p-3 text-blue-950">Waiting for M-Pesa results. Check any timeouts with Safaricom before retrying. Paid employees will not be paid again.</p>}
+                  {canReleaseBatch(batchDetail.batch,user)&&!inFlight&&<>
+                    <div className="m-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-green-200 bg-green-50 p-4 text-sm text-green-950">
+                      <div><strong>{unpaid.length} unpaid · {formatKes(unpaid.reduce((n,l)=>n+l.net_payout_cents,0))}</strong>
+                        <p>{!mobileOnly?'All unpaid lines must be whole-shilling M-Pesa payouts of KES 10 or more.':!user?.access?.capabilities.canPay?'Payment permission required.':'Send the remaining payouts from 4201785.'}</p></div>
+                      <button type="button" className="min-h-11 rounded-xl bg-[#14692F] px-4 py-2 font-bold text-white disabled:opacity-50"
+                        disabled={!user?.access?.capabilities.canPay||!mobileOnly||releasing||refreshingBatches}
+                        onClick={()=>confirmPayouts({batch:batchDetail.batch,lines:unpaid})}>Disburse via M-Pesa</button>
+                    </div>
+                    <Modal open={!!confirmation} title="Confirm M-Pesa payroll" onClose={()=>!releasing&&confirmPayouts(null)}>
+                      {confirmation&&<div className="space-y-4 text-sm">
+                        <p>{confirmation.batch.batch_no} · {confirmation.batch.period_label} · Paybill 4201785</p>
+                        {confirmation.lines.map(l=><div key={l.id} className="flex flex-wrap justify-between gap-2 border-b py-2"><span>{l.employee_name} · {l.payout_account}</span><strong>{formatKes(l.net_payout_cents)}</strong></div>)}
+                        <p>Confirm these employees have not already been paid. Final approval sends real money. Each successful callback posts the payout and recovers that employee’s advances.</p>
+                        <div className="flex flex-wrap gap-3"><button disabled={releasing} type="button" onClick={()=>confirmPayouts(null)}>Cancel</button>
+                        <button className="rc-btn-primary rounded-xl p-3" type="button" disabled={releasing} onClick={disburse}>{releasing?'Submitting…':'Confirm and send '+formatKes(confirmation.lines.reduce((n,l)=>n+l.net_payout_cents,0))}</button></div>
+                      </div>}
+                    </Modal>
+                  </>}
+                  {canReleaseBatch(batchDetail.batch, user) && !inFlight && (
                     <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#DCE4F2] bg-[#FFFBEB] px-5 py-3 text-xs">
-                      <span>Import an outbound statement per employee with the payout account as counterparty and the batch number as notes.</span>
+                      <span>Already paid outside MKASH? Import an outbound statement for each employee with payout account as counterparty and batch number as notes.</span>
                       <button
                         type="button"
                         disabled={releasing || refreshingBatches || user?.isPreview}
@@ -374,11 +426,11 @@ export const PayrollOpsModule: React.FC<PayrollOpsModuleProps> = ({
                       >
                         {batchDetail.batch.status === 'PARTIALLY_DISBURSED' ? (
                           <>
-                            <RefreshCw className="h-3.5 w-3.5" /> Retry Failed Lines Only
+                            <RefreshCw className="h-3.5 w-3.5" /> Record external payments
                           </>
                         ) : (
                           <>
-                            <Play className="h-3.5 w-3.5" /> Release Payroll Batch
+                            <Play className="h-3.5 w-3.5" /> Release Payroll Batch (external payments)
                           </>
                         )}
                       </button>
@@ -425,7 +477,7 @@ export const PayrollOpsModule: React.FC<PayrollOpsModuleProps> = ({
                                 {formatKes(l.net_payout_cents)}
                               </td>
                               <td data-label="Payment status" className="px-3 py-2.5">
-                                <Badge tone={payTone(l.payout_status)}>{l.payout_status}</Badge>
+                                <Badge tone={payTone(l.payout_status)}>{l.b2c_status==='PENDING'?'Awaiting M-Pesa':l.b2c_status==='TIMEOUT'?'Timeout · review':l.payout_status}</Badge>
                                 {l.provider_ref && (
                                   <div className="mt-0.5 font-mono-num text-[10px] text-[#4A5878]">{l.provider_ref}</div>
                                 )}

@@ -382,6 +382,17 @@ export function approvePayrollBatchBySme(
  * - Creates Payroll Financing drawdown with earliest-of-3 maturity constraints
  * - Posts balanced double-entry accounting journals
  */
+export function checkLineDeductions(db:DatabaseSync,smeId:string,line:{employee_id:string;employee_name:string;linked_advance_ids:string;sa_deduction_cents:number;net_salary_cents:number;net_payout_cents:number}) {
+  const current=db.prepare(`SELECT a.id,${ADVANCE_REMAINING_CENTS_SQL} due FROM salary_advances a
+    WHERE a.sme_id=? AND a.employee_id=? AND a.status IN ('DISBURSED','EMPLOYER_OVERDUE') AND a.settlement_ref IS NULL`)
+    .all(smeId,line.employee_id);
+  const expected=new Set<string>(JSON.parse(line.linked_advance_ids));
+  if(current.length!==expected.size || current.some(a=>!expected.has(String(a.id))) ||
+    current.reduce((sum,a)=>sum+Number(a.due),0)!==line.sa_deduction_cents ||
+    line.net_salary_cents!==line.net_payout_cents+line.sa_deduction_cents)
+    throw Object.assign(new Error('Salary advances changed for '+line.employee_name+'. Review the batch before release.'),{statusCode:409});
+}
+
 export function releasePayrollBatch(
   db: DatabaseSync,
   params: {
@@ -390,6 +401,7 @@ export function releasePayrollBatch(
     disbursementDateISO?: string;
     simulateFailEmployeeIds?: string[];
     requireSettlementEvidence?: boolean;
+    confirmedB2c?: {lineId:string;instructionId:string;receipt:string};
   }
 ) {
   const batch = db
@@ -434,6 +446,9 @@ export function releasePayrollBatch(
     throw err;
   }
 
+  if (!params.confirmedB2c && db.prepare(`SELECT 1 FROM payment_instructions p JOIN payroll_lines l ON p.source_id=l.id
+      WHERE p.source_type='PAYROLL_LINE' AND l.batch_id=? AND l.payout_status<>'PAID' AND p.status IN ('SUBMITTED','UNKNOWN','SUCCESS','QUEUED')`).get(batch.id))
+    throw new Error('A payroll payout is already in progress. Check its M-Pesa result before recording any payment.');
   const disbursementDate = params.disbursementDateISO || todayNairobiISO();
   let nextPayrollDate = batch.next_payroll_date;
   if (nextPayrollDate <= disbursementDate) {
@@ -483,14 +498,8 @@ export function releasePayrollBatch(
         continue;
       }
 
-      const current=db.prepare(`SELECT a.id,${ADVANCE_REMAINING_CENTS_SQL} due FROM salary_advances a
-        WHERE a.sme_id=? AND a.employee_id=? AND a.status IN ('DISBURSED','EMPLOYER_OVERDUE') AND a.settlement_ref IS NULL`)
-        .all(batch.sme_id,line.employee_id);
-      const expected=new Set<string>(JSON.parse(line.linked_advance_ids));
-      if(current.length!==expected.size || current.some(a=>!expected.has(String(a.id))) ||
-        current.reduce((sum,a)=>sum+Number(a.due),0)!==line.sa_deduction_cents ||
-        line.net_salary_cents!==line.net_payout_cents+line.sa_deduction_cents)
-        throw Object.assign(new Error('Salary advances changed for '+line.employee_name+'. Review the batch before release.'),{statusCode:409});
+      if (params.confirmedB2c && line.id!==params.confirmedB2c.lineId) { failedCount++; continue; }
+      checkLineDeductions(db,batch.sme_id,line);
 
       if (failSet.has(line.employee_id)) {
         failedCount++;
@@ -535,17 +544,24 @@ export function releasePayrollBatch(
         }
         if (!evidence) throw new Error(`Import one unmatched outbound statement line for ${line.employee_name}, using the payout account as counterparty and ${batch.batch_no} as notes.`);
       }
-      const providerRef = evidence?.statement_ref || `PAY-${batch.batch_no}-${line.employee_id.slice(-4).toUpperCase()}`;
+      const providerRef = params.confirmedB2c?.receipt || evidence?.statement_ref || `PAY-${batch.batch_no}-${line.employee_id.slice(-4).toUpperCase()}`;
       if(rail==='AIRTEL')airtelPaidCents+=line.net_payout_cents;
       if (rail === 'MPESA') mpesaPaidCents += line.net_payout_cents;
-      const instructionId = newId('pay');
+      const instructionId = params.confirmedB2c?.instructionId || newId('pay');
 
       db.prepare(
         `UPDATE payroll_lines SET payout_status = 'PAID', provider_ref = ?, failure_reason = NULL, paid_at = ? WHERE id = ?`
       ).run(providerRef, now, line.id);
 
-      db.prepare(
-        `INSERT OR IGNORE INTO payment_instructions (
+      if (params.confirmedB2c) {
+        const updated=db.prepare(`UPDATE payment_instructions SET status='SUCCESS',provider_ref=?,updated_at=?
+          WHERE id=? AND source_id=? AND source_type='PAYROLL_LINE' AND channel='MPESA_B2C'
+          AND status IN ('UNKNOWN','SUBMITTED') AND amount_cents=? AND EXISTS (
+            SELECT 1 FROM mpesa_b2c_transactions t WHERE t.instruction_id=payment_instructions.id AND t.status='COMPLETED'
+            AND t.mpesa_receipt_no=? AND t.initiated_by=?)`).run(providerRef,now,instructionId,line.id,line.net_payout_cents,providerRef,params.siscomApproverUserId);
+        if(rail!=='MPESA'||!updated.changes)throw Error('No confirmed payroll instruction for this line.');
+      } else db.prepare(
+        `INSERT INTO payment_instructions (
           id, idempotency_key, direction, channel, source_type, source_id,
           counterparty_name, account_ref, amount_cents, provider_ref, status, created_by, created_at, updated_at
         ) VALUES (?, ?, 'OUTBOUND', ?, 'PAYROLL_LINE', ?, ?, ?, ?, ?, 'SUCCESS', ?, ?, ?)`
@@ -586,6 +602,7 @@ export function releasePayrollBatch(
       newlySettledSaCents += deductedCents;
     }
 
+    if(params.confirmedB2c && newlyPaidTotalCents===0)throw Error('No pending line matches this result.');
     const finalStatus = failedCount > 0 ? 'PARTIALLY_DISBURSED' : 'DISBURSED';
 
     db.prepare(
@@ -839,7 +856,8 @@ export function processEmployerSalaryAdvanceRemittance(
     allocations?: Map<string,{amountCents:number;balanceCents:number}>;
     statementId?: string;
     hold?: (statement:{id:string;value_date:string;amount_cents:number},items:Array<{id:string;advance_no:string;amountCents:number;remaining:number}>,revisions?:Revision[])=>boolean;
-    channel: 'BANK_TRANSFER' | 'MPESA';
+    channel: 'BANK_TRANSFER' | 'MPESA' | 'CHEQUE';
+    reviseDraft?:boolean;
     externalRef: string;
     actorUserId: string;
     /** A paybill payment already banked in suspense (2200), matched here by a person. */
@@ -868,7 +886,7 @@ export function processEmployerSalaryAdvanceRemittance(
       else {
         const reserved = payrollReservation(db, smeId, id);
         const amountCents = recoveryBalance(db, id, adv.requested_amount_cents);
-        if (reserved && !(params.paybill && !params.paybill.automatic && params.hold)) reason = 'Already reserved for payroll batch ' + reserved.batch_no;
+        if (reserved && !((params.reviseDraft || (params.paybill && !params.paybill.automatic)) && params.hold)) reason = 'Already reserved for payroll batch ' + reserved.batch_no;
         else if (!amountCents) reason = 'Recovery invoice already paid in full.';
         else {
           const requested=params.allocations?.get(id);
@@ -908,7 +926,7 @@ export function processEmployerSalaryAdvanceRemittance(
       return results;
     }
     const evidence = statement[0]; // Matched in full before any balance is changed.
-    const revisions=params.paybill&&!params.paybill.automatic&&params.hold?revisionPlan(db,smeId,candidates):[];
+    const revisions=(params.reviseDraft||params.paybill&&!params.paybill.automatic)&&params.hold?revisionPlan(db,smeId,candidates):[];
     if(params.hold?.(evidence,candidates,revisions.length?revisions:undefined))return [];
     const ref = params.allocations?'REM-ALLOC-'+evidence.id:'REM-' + externalRef + '-' + candidates[0].id;
     const journalId = postJournal(db, {
@@ -973,7 +991,16 @@ export function getPayrollBatchDetails(db: DatabaseSync, batchId: string) {
   const lines = db
     .prepare(`SELECT pl.*, (SELECT GROUP_CONCAT(a.advance_no, ', ') FROM json_each(pl.linked_advance_ids) j JOIN salary_advances a ON a.id=j.value AND a.employee_id=pl.employee_id) AS advance_refs, ns.period_label AS roster_period, ns.net_salary_cents AS roster_salary_cents, ns.roster_period_id FROM payroll_lines pl LEFT JOIN net_salary_snapshots ns ON ns.id = pl.salary_snapshot_id WHERE pl.batch_id = ? ORDER BY pl.employee_name ASC`)
     .all(batchId);
+  const attempts=db.prepare(`SELECT t.source_id,t.id,t.status FROM mpesa_b2c_transactions t JOIN payroll_lines l ON l.id=t.source_id
+    WHERE t.source_type='PAYROLL_LINE' AND l.batch_id=? ORDER BY t.rowid`).all(batchId);
+  const latest=new Map(attempts.map(t=>[t.source_id,t]));
+  for(const line of lines){
+    const tx=latest.get(line.id);
+    if(tx)Object.assign(line,{b2c_status:tx.status,b2c_attempt:tx.id});
+  }
   if(batch?.status==='PREPARED'){
+    batch.pending_payment_reviews=db.prepare(`SELECT count(*) n FROM manual_repayments p JOIN json_each(p.summary_json,'$.revisions') c
+      WHERE p.borrower_id=? AND p.status='PENDING' AND json_extract(c.value,'$.batch')=?`).get(batch.sme_id,batch.batch_no)!.n;
     const lookup=db.prepare('SELECT * FROM '+payrollEmployees+' WHERE id=? AND sme_id=?');
     for(const l of lines){
       const emp=lookup.get(l.employee_id,batch.sme_id);

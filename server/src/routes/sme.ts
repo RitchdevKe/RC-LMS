@@ -1,4 +1,5 @@
 import { beforeLoanError, closedPeriodError } from '../domain/loanDates.js';
+import {reservePayroll} from '../domain/payrollB2c.js';
 import { salaryLimitCents } from '../domain/salaryBands.js';
 import { todayNairobiISO as bandDate } from '../domain/money.js';
 import {changeDestination,DestinationError,payrollEmployees,forPayroll} from '../domain/payrollDestinations.js';
@@ -699,6 +700,28 @@ smeRouter.post(
     res.status(status).json({ error: err instanceof Error ? err.message : 'Approval failed' });
   }
 });
+
+smeRouter.post('/payroll-batches/:batchId/disburse-mpesa',
+  requirePortal('ADMIN'),requireSubmodule('payroll:batches'),requireCapability('canApprove'),requireCapability('canPay'),
+  (req,res,next)=>{
+    const b=req.body||{};
+    if(req.auth!.isPreview || b.confirm!==true || !Array.isArray(b.attempts)|| !Number.isSafeInteger(b.amount)||!Number.isSafeInteger(b.version))
+      return void res.status(400).json({error:'Review the locked batch and confirm the M-Pesa payouts.'});
+    req.body={amount:b.amount,attempts:b.attempts,version:b.version};
+    next();
+  },queueGate('batch'),approvalCount('batch'),(req,res)=>{
+    const db=getDb(),id=String(req.params.batchId);
+    try{
+      const sends=reservePayroll(db,id,req.auth!,req.body);
+      // Approval middleware commits synchronously. Never issue network calls before it commits.
+      setImmediate(async()=>{
+        for(const send of sends){
+          try{await send()}catch{console.error('Check payroll provider acknowledgement',id)}
+        }
+      });
+      res.json(getPayrollBatchDetails(db,id));
+    }catch(e){res.status(409).json({error:e instanceof Error?e.message:'Could not reserve payroll payouts.'})}
+  });
 
 smeRouter.post(
   '/payroll-batches/:batchId/release',

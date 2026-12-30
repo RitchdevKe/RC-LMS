@@ -1,3 +1,4 @@
+import { bankSlip } from '../domain/bankSlip.js';
 import { Router,type Request,type Response,type RequestHandler } from 'express';
 import { getDb,newId,runInTx } from '../db/index.js';
 import { nowNairobiISO } from '../domain/money.js';
@@ -9,6 +10,7 @@ type Kind='LOAN'|'ADVANCES'|'INVOICE'|'PROMISE';
 type Summary={
   reference:string;channel:string;amount:number;borrowerId:string;borrower:string;family:string;
   date:string;items:{ref:string;name:string;amount:number;balance:number}[];
+  slip?:{ext:string;bytes:number;sha256:string};
   statement?:string;invoice?:string;drawdown?:string;promise?:string;
 };
 type Stored={id:string;kind:Kind;record_id:string;reference:string;family:string;maker:string;summary_json:string;payload_json:string;status:string};
@@ -55,6 +57,16 @@ export function manualPayment(kind:Kind,action:Action,source?:'C2B'):RequestHand
 }
 
 export const repaymentReview=Router();
+repaymentReview.get('/:id/slip',(req,res)=>{
+  const a=req.auth!;
+  if(a.isPreview || !hasCapability(a.access,'canView')|| !visible(a,'SALARY_ADVANCE'))return void res.sendStatus(403);
+  const row=getDb().prepare("SELECT * FROM manual_repayments WHERE id=? AND kind='ADVANCES' AND channel='BANK_TRANSFER'").get(req.params.id) as Stored|undefined;
+  if(!row || (a.userId!==row.maker&&!approves(a,row.family)))return void res.sendStatus(403);
+  const slip=bankSlip(JSON.parse(row.payload_json).bankSlip);
+  if(!slip||slip.meta.sha256!==JSON.parse(row.summary_json).slip?.sha256)return void res.sendStatus(404);
+  res.set({'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff','Content-Type':'application/octet-stream',
+    'Content-Disposition':'attachment; filename="bank-slip.'+slip.meta.ext+'"'}).send(slip.data);
+});
 repaymentReview.get('/',(req,res)=>{
   const a=req.auth!;
   if(!hasCapability(a.access,'canView'))return void res.sendStatus(403);
@@ -69,7 +81,7 @@ repaymentReview.get('/',(req,res)=>{
     (SELECT count(*) FROM sme_employees e WHERE e.sme_id=s.id AND e.status='ACTIVE') AS staff
     FROM smes s ORDER BY s.legal_name`).all();
   const statements=!a.isPreview&&capabilityIn(a.access,'canPay','payments:inbound',...Object.values(tabs))?db.prepare(`SELECT r.id,r.counterparty,r.channel,r.statement_ref,r.amount_cents,r.value_date
-    FROM reconciliation_entries r WHERE r.direction='INBOUND' AND r.channel IN ('MPESA','BANK_TRANSFER') AND r.match_status='UNMATCHED'
+    FROM reconciliation_entries r WHERE r.direction='INBOUND' AND r.channel IN ('MPESA','BANK_TRANSFER','CHEQUE') AND r.match_status='UNMATCHED'
       AND r.matched_entity_id IS NULL AND NOT EXISTS(SELECT 1 FROM manual_repayments p WHERE p.reference=r.statement_ref COLLATE NOCASE AND p.channel=r.channel AND p.status='PENDING')
       ORDER BY r.value_date DESC`).all():[];
   const facilities=db.prepare('SELECT id,obligor_id,obligor_name,product_family FROM facilities').all()
@@ -81,7 +93,11 @@ repaymentReview.get('/',(req,res)=>{
   const names=new Set([...scoped.flatMap(c=>[c.legal_name,c.trading_name]),...facilities.map(f=>f.obligor_name)]
     .filter(Boolean).map(v=>String(v).trim().toLowerCase()));
   const invoices=db.prepare(`SELECT id,facility_id,invoice_no,total_amount_cents,paid_amount_cents FROM invoices WHERE facility_id IS NOT NULL AND status IN ('ISSUED','PARTIALLY_PAID','OVERDUE')`).all().filter(i=>ids.has(i.facility_id));
-  res.json({companies:scoped,statements:statements.filter(s=>names.has(String(s.counterparty).trim().toLowerCase())),invoices,requests:rows.filter(r=>visible(a,String(r.family))).map(({summary_json,maker,...r})=>({
+  const revisable= !a.isPreview && visible(a,'SALARY_ADVANCE') && capabilityIn(a.access,'canEdit','payroll:batches')
+    ? db.prepare(`SELECT b.batch_no FROM payroll_batches b WHERE b.status='PREPARED' AND b.locked_at IS NULL
+       AND NOT EXISTS (SELECT 1 FROM manual_repayments p JOIN json_each(p.summary_json,'$.revisions') c
+         WHERE p.status='PENDING' AND p.borrower_id=b.sme_id AND json_extract(c.value,'$.batch')=b.batch_no)`).all().map(b=>b.batch_no):[];
+  res.json({revisable,companies:scoped,statements:statements.filter(s=>names.has(String(s.counterparty).trim().toLowerCase())),invoices,requests:rows.filter(r=>visible(a,String(r.family))).map(({summary_json,maker,...r})=>({
     ...r,summary:JSON.parse(String(summary_json)),mine:maker===a.userId,canReview:!a.isPreview&&maker!==a.userId&&approves(a,String(r.family))
   }))});
 });

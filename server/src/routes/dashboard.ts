@@ -1,3 +1,4 @@
+import {ADVANCE_REMAINING_CENTS_SQL} from '../domain/payrollEngine.js';
 import { OPEN_LOAN_DEMAND } from '../domain/loanDemand.js';
 import { Router } from 'express';
 import { getDb, newId } from '../db/index.js';
@@ -57,10 +58,10 @@ dashboardRouter.get('/overview', requireSubmodule('dashboard:overview', 'dashboa
     .prepare(
       `SELECT
          COUNT(*) AS total_advances,
-         COALESCE(SUM(CASE WHEN status IN ('DISBURSED','EMPLOYER_OVERDUE') THEN requested_amount_cents ELSE 0 END), 0) AS sa_outstanding_cents,
+         COALESCE(SUM(${ADVANCE_REMAINING_CENTS_SQL}), 0) AS sa_outstanding_cents,
          COALESCE(SUM(requested_amount_cents), 0) AS sa_total_disbursed_cents,
          COALESCE(SUM(processing_fee_cents), 0) AS sa_fee_income_cents
-       FROM salary_advances WHERE status IN ${fundedStatuses}`
+       FROM salary_advances a WHERE status IN ${fundedStatuses}`
     )
     .get() as Record<string, number>;
 
@@ -114,8 +115,8 @@ dashboardRouter.get('/overview', requireSubmodule('dashboard:overview', 'dashboa
   }>;
 
   const saRowsAll = db
-    .prepare(`SELECT substr(requested_at, 1, 7) AS ym, requested_amount_cents, processing_fee_cents, status FROM salary_advances WHERE status IN ${fundedStatuses}`)
-    .all() as Array<{ ym: string; requested_amount_cents: number; processing_fee_cents: number; status: string }>;
+    .prepare(`SELECT substr(requested_at, 1, 7) AS ym, ${ADVANCE_REMAINING_CENTS_SQL} due, requested_amount_cents, processing_fee_cents, status FROM salary_advances a WHERE status IN ${fundedStatuses}`)
+    .all() as Array<{ ym: string; due:number; requested_amount_cents: number; processing_fee_cents: number; status: string }>;
 
   const rcpByMonthMap = new Map<string, number>();
   for (const row of db
@@ -162,7 +163,7 @@ dashboardRouter.get('/overview', requireSubmodule('dashboard:overview', 'dashboa
   const facOutPrior = facRowsAll.filter((r) => r.ym < firstYm).reduce((a, b) => a + b.outstanding_principal_cents, 0);
   const saOutPrior = saRowsAll
     .filter((r) => r.ym < firstYm && ['DISBURSED', 'EMPLOYER_OVERDUE'].includes(r.status))
-    .reduce((a, b) => a + b.requested_amount_cents, 0);
+    .reduce((a, b) => a + b.due, 0);
 
   let priorCleared = 0;
   for (const [ym, cents] of rcpByMonthMap.entries()) {
@@ -184,7 +185,7 @@ dashboardRouter.get('/overview', requireSubmodule('dashboard:overview', 'dashboa
       facRowsAll.filter((r) => r.ym === ym).reduce((a, b) => a + b.outstanding_principal_cents, 0) +
       saRowsAll
         .filter((r) => r.ym === ym && ['DISBURSED', 'EMPLOYER_OVERDUE'].includes(r.status))
-        .reduce((a, b) => a + b.requested_amount_cents, 0),
+        .reduce((a, b) => a + b.due, 0),
     facOutPrior + saOutPrior
   );
   const pipelineSpark = buildCumulativeSeries((ym) => appByMonthMap.get(ym) || 0, priorPipe);
@@ -203,7 +204,7 @@ dashboardRouter.get('/overview', requireSubmodule('dashboard:overview', 'dashboa
     (ym) =>
       saRowsAll
         .filter((r) => r.ym === ym && ['DISBURSED', 'EMPLOYER_OVERDUE'].includes(r.status))
-        .reduce((a, b) => a + b.requested_amount_cents, 0),
+        .reduce((a, b) => a + b.due, 0),
     saOutPrior
   );
   const famSpark = (fam: string) =>
